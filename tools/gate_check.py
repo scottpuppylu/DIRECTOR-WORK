@@ -67,7 +67,8 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              fails and Standard notes it.
   --hash FILE  print the SHA-256 that ORDER_SHA256 compares (line endings counted as LF) and the DISPATCH line to log.
              3.0.0 (R6, hard line): for a work order the DISPATCH line comes only when tools/spec_gate.py passes for
-             its brief (--brief, else BRIEF.md in the order's folder or the one above); else `FAIL SPEC_GATE`, exit 1
+             its brief (--brief, else BRIEF.md in the order's folder, its DIRECTOR/, or above an orders/ folder); else
+             `FAIL SPEC_GATE`, exit 1
   --preflight REPORT ORDER
              before moving a review made with an older version to this one: list, one `LACKS` line each, what the
              report, order, evidence and dispatch log lack for a Strict review now (a HEAD that is not 40 hex digits, a
@@ -735,15 +736,17 @@ def is_order(text, path=None):
 
 
 def find_brief(order_path, brief=None):
-    """The brief an order serves: --brief, else BRIEF.md in the order's folder, in DIRECTOR/ beside the order, or in the
-    folder above (DIRECTOR/orders/)."""
+    """The brief an order serves: --brief, else BRIEF.md in the order's folder, in DIRECTOR/ beside the order, or, for
+    an order in an orders/ folder only, in the folder above (DIRECTOR/orders/ -> DIRECTOR/BRIEF.md). Any other folder
+    above is not looked at: a brief of some other project higher up must not open this order's gate."""
     if brief:
         return pathlib.Path(brief)
     folder = pathlib.Path(order_path).resolve().parent
-    for place in (folder / "BRIEF.md", folder / "DIRECTOR" / "BRIEF.md", folder.parent / "BRIEF.md"):
+    above = folder.name.lower() == "orders"
+    for place in (folder / "BRIEF.md", folder / "DIRECTOR" / "BRIEF.md") + ((folder.parent / "BRIEF.md",) if above else ()):
         if place.is_file():
             return place
-    return folder.parent / "BRIEF.md"
+    return folder.parent / "BRIEF.md" if above else folder / "BRIEF.md"
 
 
 def load_spec_gate():

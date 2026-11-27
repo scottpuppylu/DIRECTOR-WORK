@@ -13719,6 +13719,17 @@ def test_hash_order_300(tmp):
     module = mutant(TOOLS / g, [("    if path is None:\n        return False\n", "    return False\n")], "p2_8_path")
     if module is not None:
         killed("P2-8 only the GOVERNANCE line counts", not module.is_order(plain, in_orders))
+    # a passing brief in a folder above that is not orders/ (another project higher up) does not open the gate
+    up = d / "up"
+    spec_brief_300(up)
+    lower = up / "proj" / "WO-007-page.md"
+    lower.parent.mkdir()
+    lower.write_text(plain.replace("WO-005", "WO-007"), encoding="utf-8")
+    expect("hash P2-8: a brief two folders up (not orders/) does not count", g, 1, "--hash", lower,
+           says="FAIL SPEC_GATE", lacks="rev=")
+    module = mutant(TOOLS / g, [('    above = folder.name.lower() == "orders"\n', "    above = True\n")], "p2_8_above")
+    if module is not None:
+        killed("P2-8 the folder above counts only for orders/", module.find_brief(lower).resolve() == (up / "BRIEF.md").resolve())
 
 
 def test_bootstrap_sub_300(tmp):
