@@ -136,7 +136,7 @@ GIT_GROUPS = {
     "test_report_vs_audit_225", "test_gate_order_225", "test_after_verdict_225", "test_scope_shared_225",
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
     "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
-    "test_delivery_300", "test_final_225", "test_final_outcome_300",
+    "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
 }
 
 
@@ -9552,10 +9552,16 @@ def test_release_222(tmp):
            says="VERSION is 1.2.0 but the first CHANGELOG.md heading at HEAD is 1.1.0")
     rel_git(other, "tag", "-a", "v1.0.0-x.2", "-m", "v1.0.0-x.2")
     rel_git(other, "push", "-q", "origin", "refs/tags/v1.0.0-x.2")
+    # 3.0.0 (plan 6.9-3): the upstream version and the -<label>.N serial are compared as one pair (the DeepSeek
+    # port's rule); the serial may start again at 1 when the upstream version moves on
     restart = rel_clone(origin, base / "restart")
     rel_commit(restart, "1.1.0-x.1")
-    expect("release 2.2.2: a -<label>.N serial that restarts stops", r, 1, "--repo", restart, *cfg,
-           says=["-x.1 is not above the -x.N of the remote tag(s) v1.0.0-x.2", "use -x.3"])
+    expect("release 3.0.0: a new upstream version may start the -<label>.N serial again", r, 0, "--repo", restart,
+           *cfg, says="STEP version: OK 1.1.0-x.1", lacks="serial never restarts")
+    lower = rel_clone(origin, base / "lower")
+    rel_commit(lower, "1.0.0-x.1")
+    expect("release 3.0.0: the same upstream version with a lower serial stops", r, 1, "--repo", lower, *cfg,
+           says="does not sort above the remote tag(s)")
     serial = rel_clone(origin, base / "serial")
     rel_commit(serial, "1.1.0-x.3")
     expect("release 2.2.2: a -<label>.N above every remote one passes", r, 0, "--repo", serial, *cfg,
@@ -12924,6 +12930,257 @@ def test_delivery_300(tmp):
     check("delivery docs: CHANGELOG Unreleased has delivery.py", "delivery.py" in log)
 
 
+def test_worktree_300(tmp):
+    """3.0.0 (D3, G6): worktree.py, one generic copy of the DeepSeek port's worker worktree tools. open makes one git
+    worktree per worker outside the project folder and refuses a folder that exists or sits inside the project;
+    status says 隔離 worktree / 共用 checkout from the git folders (commondir), so a report's WORKTREE field is never
+    written by hand; cwd is the first step of a run (a subfolder or another folder is BLOCKED); temp points TEMP at the
+    work folder; same tells a worktree of the repo from a clone (the git common dir, G6)."""
+    d = tmp / "worktree_300"
+    repo = d / "proj"
+    repo.mkdir(parents=True)
+    g = lambda *a, cwd=repo: subprocess.run(["git", *a], cwd=cwd, capture_output=True, encoding="utf-8")  # noqa: E731
+    g("init", "-q", "-b", "main")
+    g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "i")
+    t = "worktree.py"
+    if not (TOOLS / t).is_file():
+        check("d3: tools/worktree.py exists", False, "missing")
+        return
+    target = d / "wt" / "WO-001"
+    expect("d3: open makes one worktree per worker beside the project", t, 0, "open", repo, "--order", "WO-001",
+           says=[f"WORKER_WORKTREE: {target.resolve()} branch=wt/wo-001 base=HEAD", "WORKTREE: 隔離 worktree"])
+    check("d3: the worktree is a linked checkout on its own branch",
+          g("rev-parse", "--abbrev-ref", "HEAD", cwd=target).stdout.strip() == "wt/wo-001")
+    expect("d3: open refuses a folder that exists, removes nothing", t, 1, "open", repo, "--order", "WO-001",
+           says=["WORKER_WORKTREE: FAIL", "exists; one worktree per worker, nothing removed"])
+    check("d3: the refused worktree is still there", (target / ".git").is_file())
+    expect("d3: open refuses an order id that is not a plain name", t, 2, "open", repo, "--order", "../x",
+           says="letters, digits, . _ - only")
+    expect("d3: open refuses a worktree inside the project folder", t, 1, "open", repo, "--order", "WO-002",
+           "--root", repo / "inner", says=["WORKER_WORKTREE: FAIL", "inside the project folder"])
+    check("d3: nothing was made inside the project", not (repo / "inner").exists())
+    expect("d3: open --branch --base", t, 0, "open", repo, "--order", "WO-003", "--branch", "wo3", "--base", "main",
+           says="branch=wo3 base=main")
+    expect("d3: status of a worker worktree", t, 0, "status", target, says=f"WORKTREE: 隔離 worktree {target.resolve()}")
+    expect("d3: status of the main checkout", t, 0, "status", repo, says="WORKTREE: 共用 checkout（主 checkout）")
+    sub = target / "src"
+    sub.mkdir()
+    expect("d3: status from a subfolder names the checkout", t, 0, "status", sub,
+           says=f"隔離 worktree {target.resolve()}")
+    outside = d / "plain"
+    outside.mkdir()
+    expect("d3: status outside a checkout", t, 2, "status", outside, says="WORKTREE: NOT_A_CHECKOUT")
+    expect("d3: cwd in the workspace is OK", t, 0, "cwd", target, cwd=target, says="CWD: OK")
+    expect("d3: cwd in a subfolder is BLOCKED", t, 1, "cwd", target, cwd=sub,
+           says=["BLOCKED: cwd", "a subfolder of the workspace", "write nothing"])
+    expect("d3: cwd in another folder is BLOCKED", t, 1, "cwd", target, cwd=outside, says="not the workspace")
+    expect("d3: temp points TEMP / TMP / TMPDIR at the work folder", t, 0, "temp", target,
+           says=["TEMP_ENV:", "POWERSHELL: $env:TEMP=", "$env:TMPDIR=", "BASH: export TEMP="])
+    check("d3: temp made <work>/tmp", (target / "tmp").is_dir())
+    clone = d / "clone"
+    subprocess.run(["git", "clone", "-q", str(repo), str(clone)], capture_output=True)
+    expect("g6: a worker worktree and its project are the same repo", t, 0, "same", target, repo,
+           says="SAME_REPO: YES")
+    expect("g6: a clone is another repo", t, 1, "same", clone, repo, says="SAME_REPO: NO")
+    expect("g6: outside a repo is not the same repo", t, 1, "same", outside, repo, says="SAME_REPO: NO")
+    source = (TOOLS / t).read_text(encoding="utf-8")
+    check("g6: worktree.py reads the git folders through _common (one copy)", "_common.py" in source
+          and "find_repo" in source and "same_repo" in source)
+    module = mutant(TOOLS / t, [("    if repo.linked:", "    if True:")], "wt_status_always_isolated")
+    if module is not None:
+        killed("d3: status tells the main checkout from a worktree",
+               "隔離" in (module.worktree_line(repo) or ""))
+    module = mutant(TOOLS / t, [("    if inside(target, repo.root):", "    if False:")], "wt_inside_allowed")
+    if module is not None:
+        code, _ = module.open_worktree(repo, "WO-009", root=repo / "inner2")
+        killed("d3: a worktree inside the project is refused", code == 0)
+
+
+def test_loop_wait_tools_300(tmp):
+    """3.0.0 (D5): one loop detection core for every platform. The DeepSeek port's after-the-fact reader kept its own
+    copy of loop_guard's logic to leave out waiting on a child (wait_agent); the base core now takes that as a
+    setting, wait_tools, in the same config schema, so the live hook and the after-the-fact reader share one copy.
+    A wait call is never a repeat, poll or ping-pong by itself; a failed one is still a child error."""
+    lg = mutant(TOOLS / "loop_guard.py", [], "lg_wait_real")
+    if lg is None:
+        return
+
+    def ev(seq, tool, args="a", status="ok", result="r1"):
+        return {"seq": seq, "session": "S", "agent": None, "tool": tool, "args": args, "input": args,
+                "status": status, "result": result, "error_class": None, "error_text_known": False}
+
+    waits = [ev(n, "wait_agent") for n in range(1, 6)]
+    cats = lambda found: [h["category"] for h in found]  # noqa: E731
+    check("d5: without wait_tools five wait calls are a poll", cats(lg.detect(waits)) == ["poll_no_progress"],
+          cats(lg.detect(waits)))
+    try:
+        conf = lg.config({"schema_version": 1, "wait_tools": ["wait_agent"], "child_tools": ["subagent", "wait_agent"]})
+    except Exception as error:  # noqa: BLE001 - the old core refuses the key
+        check("d5: config takes wait_tools", False, str(error))
+        return
+    check("d5: config takes wait_tools", conf["wait_tools"] == ["wait_agent"])
+    check("d5: the default is no wait tools (DW behaviour unchanged)", lg.config()["wait_tools"] == [])
+    check("d5: with wait_tools the waits are not a loop", lg.detect(waits, conf) == [], cats(lg.detect(waits, conf)))
+    turns = []
+    for n in range(8):
+        turns += [ev(2 * n + 1, "Bash", "a"), ev(2 * n + 2, "wait_agent", "w")]
+    check("d5: calls in turn with a wait are not a ping-pong when the wait is left out",
+          "ping_pong" not in cats(lg.detect(turns, conf)))
+    check("d5: the same call between the waits is still found (unchanged result: a poll)",
+          cats(lg.detect(turns, conf)) == ["poll_no_progress"], cats(lg.detect(turns, conf)))
+    failed = waits[:2] + [ev(3, "wait_agent", status="error", result="e1")]
+    check("d5: a failed wait at the end is still child_error_unhandled",
+          cats(lg.detect(failed, conf)) == ["child_error_unhandled"], cats(lg.detect(failed, conf)))
+    check("d5: the hook does not remind on a wait call",
+          lg.hook_check(waits[:4], dict(ev(5, "wait_agent"), status=None, result=None), conf) is None)
+    for bad in ({"wait_tools": "wait_agent"}, {"wait_tools": [1]}):
+        try:
+            lg.config(bad)
+            ok = False
+        except lg.InputError:
+            ok = True
+        check(f"d5: a bad wait_tools is refused: {bad}", ok)
+    cfg = _write_text(tmp / "loop_wait_300.json", json.dumps({"schema_version": 1, "wait_tools": ["wait_agent"]}) + "\n")
+    log = tmp / "loop_wait_300.jsonl"
+    entry = {"kind": "result", "session_id": "S", "agent_id": None, "tool": "wait_agent", "input": "{}",
+             "result": {"status": "ok", "sha256": "ab" * 32, "length": 2}}
+    log.write_text("".join(json.dumps(dict(entry, seq=n)) + chr(10) for n in range(1, 6)), encoding="utf-8")
+    expect("d5: scan without wait_tools finds the waits", "loop_guard.py", 1, "scan", "--audit", log,
+           says="LOOP_GUARD: FOUND")
+    expect("d5: scan --config with wait_tools leaves them out", "loop_guard.py", 0, "scan", "--audit", log,
+           "--config", cfg, says="LOOP_GUARD: NONE events=5")
+    doc = (TOOLS / "loop_guard.py").read_text(encoding="utf-8")
+    check("d5: the module text names the shared core and wait_tools", "wait_tools" in doc.split('"""')[1]
+          and "one copy" in doc.split('"""')[1])
+    module = mutant(TOOLS / "loop_guard.py", [('    calls = [e for e in events if e["tool"] not in wait]',
+                                               '    calls = list(events)')], "lg_wait_ignored")
+    if module is not None:
+        killed("d5: wait_tools is applied", module.detect(waits, conf) != [])
+
+
+def test_install_300(tmp):
+    """3.0.0 (C7): install.py copies the rules' tools/ into a project's DIRECTOR/tools/ from a versioned file list with
+    content hashes (the same list base_sync_check reads). The copy is put together in a staging folder and checked
+    first, the old folder is kept as a verified backup before an upgrade, files the project added are kept, and a
+    second install waits its turn (a lock folder: BUSY, nothing changed)."""
+    d = tmp / "install_300"
+    rules, to = d / "rules", d / "proj" / "DIRECTOR" / "tools"
+    (rules / "tools" / "sub").mkdir(parents=True)
+    (rules / "tools" / "__pycache__").mkdir()
+    (rules / "VERSION").write_text("1.0.0\n", encoding="utf-8")
+    (rules / "tools" / "a.py").write_text("print('v1')\n", encoding="utf-8")
+    (rules / "tools" / "sub" / "b.txt").write_text("b\n", encoding="utf-8")
+    (rules / "tools" / "__pycache__" / "a.cpython.pyc").write_bytes(b"\0")
+    t = "install.py"
+    if not (TOOLS / t).is_file():
+        check("c7: tools/install.py exists", False, "missing")
+        return
+    code, out = run(t, "manifest", "--rules", rules, "--json")
+    try:
+        listed = json.loads(out)
+    except ValueError:
+        listed = {}
+    files = {f.get("path"): f for f in listed.get("files", [])}
+    check("c7: manifest lists the tools with size and sha256, no caches", code == 0
+          and listed.get("schema") == "dw-install/1" and listed.get("version") == "1.0.0"
+          and sorted(files) == ["a.py", "sub/b.txt"]
+          and files["a.py"].get("sha256") == hashlib.sha256((rules / "tools" / "a.py").read_bytes()).hexdigest()
+          and files["a.py"].get("bytes") == (rules / "tools" / "a.py").stat().st_size, out[:300])
+    expect("c7: a dry run plans the copy and writes nothing", t, 0, "install", "--rules", rules, "--to", to,
+           says=["ADD    a.py", "ADD    sub/b.txt", "INSTALL: DRY_RUN add=2 update=0 remove=0 same=0 local=0"])
+    check("c7: the dry run made no folder", not to.exists())
+    expect("c7: --execute installs", t, 0, "install", "--rules", rules, "--to", to, "--execute",
+           says=["INSTALL: DONE version=1.0.0 files=2"], lacks="BACKUP")
+    check("c7: the files are there with the install record", (to / "a.py").read_text(encoding="utf-8") == "print('v1')\n"
+          and (to / "INSTALL_MANIFEST.json").is_file())
+    check("c7: no staging folder is left", not [p for p in to.parent.iterdir() if ".staging-" in p.name])
+    expect("c7: check passes right after", t, 0, "check", "--to", to, says="INSTALL_CHECK: PASS files=2")
+    expect("c7: a rerun with nothing new changes nothing", t, 0, "install", "--rules", rules, "--to", to, "--execute",
+           says="INSTALL: OK nothing to change", lacks="BACKUP")
+    check("c7: no backup when nothing changed", not [p for p in to.parent.iterdir() if ".bak-" in p.name])
+    (to / "mine.txt").write_text("mine\n", encoding="utf-8")
+    (to / "__pycache__").mkdir()
+    (to / "__pycache__" / "x.pyc").write_bytes(b"\0")
+    (to / "a.py").write_text("print('edited')\n", encoding="utf-8")
+    expect("c7: check finds a changed file and notes a local one", t, 1, "check", "--to", to,
+           says=["CHANGED a.py", "~ LOCAL mine.txt", "INSTALL_CHECK: FAIL"], lacks="x.pyc")
+    (rules / "VERSION").write_text("1.1.0\n", encoding="utf-8")
+    (rules / "tools" / "a.py").write_text("print('v2')\n", encoding="utf-8")
+    (rules / "tools" / "c.py").write_text("c\n", encoding="utf-8")
+    (rules / "tools" / "sub" / "b.txt").unlink()
+    expect("c7: an upgrade dry run", t, 0, "install", "--rules", rules, "--to", to,
+           says=["UPDATE a.py", "ADD    c.py", "REMOVE sub/b.txt", "~ EDITED a.py", "~ LOCAL mine.txt (kept)",
+                 "INSTALL: DRY_RUN add=1 update=1 remove=1 same=0 local=1"])
+    (d / "proj" / "DIRECTOR" / "tools.install.lock").mkdir()
+    expect("c7: a second install waits (BUSY), nothing changed", t, 1, "install", "--rules", rules, "--to", to,
+           "--execute", says="INSTALL: BUSY")
+    check("c7: BUSY left the old files", (to / "a.py").read_text(encoding="utf-8") == "print('edited')\n")
+    lock = d / "proj" / "DIRECTOR" / "tools.install.lock"
+    other = d / "p2" / "tools"
+    (d / "p2" / "tools.install.lock").mkdir(parents=True)
+    module = mutant(TOOLS / t, [("    if not take_lock(lock):", "    if False:")], "install_no_lock")
+    if module is not None:
+        code, _ = module.install(rules, other, execute=True)
+        killed("c7: the lock is checked", code == 0)
+    lock.rmdir()
+    expect("c7: the upgrade backs up the old folder first", t, 0, "install", "--rules", rules, "--to", to, "--execute",
+           says=["BACKUP: ", "tools.bak-1.0.0-", "verified", "INSTALL: DONE version=1.1.0 files=2"])
+    backups = [p for p in to.parent.iterdir() if p.name.startswith("tools.bak-1.0.0-")]
+    check("c7: the backup holds the old files as they were", len(backups) == 1
+          and (backups[0] / "a.py").read_text(encoding="utf-8") == "print('edited')\n"
+          and (backups[0] / "sub" / "b.txt").is_file(), str(backups))
+    check("c7: the new files are in, the removed one is gone, the local one is kept",
+          (to / "a.py").read_text(encoding="utf-8") == "print('v2')\n" and (to / "c.py").is_file()
+          and not (to / "sub" / "b.txt").exists() and (to / "mine.txt").read_text(encoding="utf-8") == "mine\n")
+    check("c7: the lock is gone after the install", not lock.exists())
+    expect("c7: check passes after the upgrade", t, 0, "check", "--to", to, says="INSTALL_CHECK: PASS files=2")
+    expect("c7: check of a folder never installed", t, 2, "check", "--to", d / "none", says="INSTALL_CHECK: NOT_INSTALLED")
+    expect("c7: --rules without VERSION is refused", t, 2, "install", "--rules", d / "proj", "--to", d / "x",
+           says="no VERSION")
+
+
+def test_audit_source_300(tmp):
+    """3.0.0 (C9): a log rebuilt from transcripts keeps, for every source file, its name, SHA-256, line count and byte
+    count (the shared audit format of the four versions; the Codex port already wrote the line count)."""
+    folder = tmp / "audit_source_300"
+    main_t = ta_transcripts(folder / "projects" / "p")
+    out = folder / "rebuilt.jsonl"
+    expect("c9: transcript_audit build", "transcript_audit.py", 0, "build", "--out", out, "--transcript", main_t)
+    try:
+        first = json.loads(out.read_text(encoding="utf-8").splitlines()[0])
+    except (OSError, ValueError, IndexError):
+        first = {}
+    records = (first.get("source") or {}).get("transcripts") or []
+    files = sorted(main_t.parent.rglob("*.jsonl"))
+    want = {}
+    for path in files:
+        raw = path.read_bytes()
+        want[path.name] = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "lines": raw.count(b"\n")
+                           + (1 if raw and not raw.endswith(b"\n") else 0)}
+    got = {r.get("name"): {k: r.get(k) for k in ("sha256", "bytes", "lines")} for r in records}
+    check("c9: every source file has its sha256, bytes and lines", bool(records) and got == want,
+          f"{got} != {want}")
+
+
+def test_variant_readme_300(tmp):
+    """3.0.0 (D8, G8): every variant's README follows templates/VARIANT_README.md: what it adds, what it takes from
+    the base byte for byte (and the base files it overrides, with a reason), and an honest NOT_PORTED list; the version
+    is the upstream version plus the variant serial."""
+    path = TOOLS.parent / "templates" / "VARIANT_README.md"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    check("d8: templates/VARIANT_README.md exists", bool(text))
+    heads = [line for line in text.splitlines() if line.startswith("## ")]
+    check("d8: three parts in order: 新增, 沿用上游, 拿掉（NOT_PORTED）",
+          [h for h in heads if h.startswith(("## 新增", "## 沿用上游", "## 拿掉"))]
+          == ["## 新增（只有這個變體有）", "## 沿用上游（和基板逐位元組相同）", "## 拿掉（NOT_PORTED）"], str(heads))
+    check("g8: the NOT_PORTED table says why and what is lost", "| 基板功能 | 為什麼沒做 | 少了它會怎樣 | 替代做法 |" in text)
+    check("d8: overrides of base files are listed with a reason", "| 基板檔 | 改了什麼 | 理由 |" in text)
+    check("d8: each upstream item gets a 怎麼處理 row in the CHANGELOG", "| 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |" in text)
+    check("d8: version = upstream version + variant serial", "BASE_VERSION" in text and "3.0.0-cld.1" in text)
+    check("d8: the template names the shared file list", "install.py manifest" in text and "base_sync_check.py" in text)
+    check("d8: no drive paths in the template", not re.search(r"[A-Za-z]:[\/]", text))
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13088,6 +13345,11 @@ def main():
         guarded(test_director_in_project_300, tmp)
         guarded(test_handoff_300, tmp)
         guarded(test_delivery_300, tmp)
+        guarded(test_worktree_300, tmp)
+        guarded(test_loop_wait_tools_300, tmp)
+        guarded(test_install_300, tmp)
+        guarded(test_audit_source_300, tmp)
+        guarded(test_variant_readme_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

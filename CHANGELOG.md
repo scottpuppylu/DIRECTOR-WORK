@@ -34,6 +34,10 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - selftest 新增 `test_handoff_300`（R5、C3、C10）：export 的計數和清單內容、清單沒有絕對路徑、清單不進 git、verify PASS 和三種 STALE（規格改了、多了沒 commit 的檔、多派一張工單）、INDEX 缺檔或沒指到、INVALID 四種、key 放錯位置、quiz 不洩漏答案、15/15、14/15 過、13/15 不過、缺答案、紀錄太薄時 quiz FAIL，以及文件裡的提示詞和工具列。
 - `tools/delivery.py`（C2 硬底線、C4，取自 cdxdw 的交付合約和驗收紀錄，簡化成平台無關的一個檔）：`record` 只在候選 commit 就是要交付的 HEAD 時寫 `DIRECTOR/evidence/DELIVERY.json`，記下每個交付檔的大小和 SHA-256（commit 裡的檔取 commit 的版本，有沒 commit 的改動是 `DIRTY`；建置產物取磁碟上的）；換候選就清掉舊判定（`JUDGMENTS_RESET`）。`judge` 每個驗收條件、每個環境、每種判定各記一筆：auto（自動跑）、manual（手動 E2E）、review、po，附證據檔的雜湊。`check` 重新核對：交付 SHA、檔案大小雜湊、E2E 紀錄的 `CANDIDATE:`、證據有沒有被改、每個 AUTO／REVIEW 條件在每個環境都有 PASS（手動跑不能代替自動跑），PO 條件只印 `PENDING_PO`。缺紀錄、壞 JSON、非 UTF-8 是 INVALID（exit 2）。
 - selftest 新增 `test_delivery_300`（C2、C4）：候選不是 HEAD、短 SHA、repo 外和絕對路徑、缺檔、沒 commit 的改動；紀錄內容（大小、雜湊、相對路徑）；判定的錯誤輸入；手動跑不算自動跑、一個環境不能代替另一個、最後一筆算數、PO 判定；成品變了、證據變了、E2E 跑的是別的候選、交付 SHA 被改、壞紀錄；`--final` 沒紀錄、找不到 repo 都 FAIL，`--warn` 不放行；換候選清掉判定；拿掉 SHA 比對的 mutation。`test_final_225`、`test_final_outcome_300` 會過的案例補一份交付紀錄。
+- `tools/worktree.py`（D3、G6，取自 dshdw 的 worker worktree 和 cwd 檢查）：`open` 每個 worker 開一個 git worktree，放在專案旁邊（預設 `<REPO>/../wt/<工單>`，分支 `wt/<工單>`）；開在專案資料夾裡面、資料夾已存在、工單代號有怪字元都拒絕，不刪任何東西。`status` 印報告要抄的 `WORKTREE:` 行（從 git 資料夾判斷，子模組不會被當成 worktree）；`cwd` 是開工第一步，目前資料夾不是工作區（子資料夾也不算）就 BLOCKED、什麼都不寫；`temp` 把 TEMP／TMP／TMPDIR 指到 `<工作資料夾>/tmp`；`same` 用 git common dir 判斷兩個資料夾是不是同一個 repo（G6）。
+- `tools/install.py`（C7）：安裝或升級 `DIRECTOR/tools/`。`manifest` 是有版號的檔案清單（每個檔的大小和 SHA-256）；`install` 預設只列要做的事，`--execute` 才裝：拿鎖（第二個安裝印 BUSY）、在暫存資料夾組好並逐檔驗雜湊、舊資料夾整個改名成 `.bak-<舊版>-<時間>` 並驗過、再換上新的，任何一步失敗就放回舊的；專案自己加的檔保留，裝過後被改的檔列 `~ EDITED`（備份裡有）。`check` 照 `INSTALL_MANIFEST.json` 核對。
+- `templates/VARIANT_README.md`（D8、G8）：變體 README 範本，固定四節：新增、沿用上游（轉接覆寫要列理由）、拿掉（NOT_PORTED：為什麼沒做、少了會怎樣、替代做法）、跟上游的紀錄。
+- selftest 新增 `test_worktree_300`、`test_loop_wait_tools_300`、`test_install_300`、`test_audit_source_300`、`test_variant_readme_300`（上面各項，含 mutation）。
 
 ### 行為改變
 
@@ -47,6 +51,9 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `gate_check --hash`（R6）：工單（有 `GOVERNANCE =` 行的檔）的初衷卡沒過 `spec_gate` 就不印 DISPATCH 行，exit 1。初衷卡依序找 `--brief`、工單同資料夾、工單旁的 `DIRECTOR/`、上一層（`DIRECTOR/orders/` 的情形）；都沒有就是 FAIL。報告、裁決不受影響。`gate_check --brief --snapshot` 也要求上面的內容檢查。
 - `dispatch_check --log`（R6）：log 裡有 DISPATCH 行，而 log 旁的 `BRIEF.md`（或 `--brief`）沒過 `spec_gate`，就是 FAIL、exit 1，不必加 `--strict`。沒有 DISPATCH 行的 log（還在談需求、做調查）不受影響。
 - 總監資料夾的位置（R3、G4）：預設從 repo 外（`<WS>/DIRECTOR/`）改成專案資料夾裡的 `<REPO>/DIRECTOR/`，但不進 git。`bootstrap_repo.py` 的預設清單多了 `DIRECTOR/`（寫進所有 worktree 共用的 exclude 檔）；git 已經在追蹤 `DIRECTOR/` 是 FAIL，要不要移出版控由 PO 決定。小白快速路徑先寫 `DIRECTOR/.gitignore`（內容 `*`），不必等工具。`BOOTSTRAP`、`README`、`docs/12` 跟著改。
+- `loop_guard`（D5）：`--config` 檔可設 `wait_tools`（等 subagent 結果的工具名稱）。這些呼叫不算重複、輪流或輪詢；參數被拒、subagent 失敗沒人處理照舊報。判斷和門檻只有 `loop_guard.py` 這一份，各平台的 hook 都呼叫它。
+- `transcript_audit`（C9）：重建紀錄的 `sources` 每個檔多一個 `lines`（行數），和 `sha256`、`bytes` 一起記。
+- `release.py`（plan 6.9-3）：變體版號改成「上游版號＋`-標籤.N`」整組比較，只要整組比遠端每個 tag 都大就可以。上游版號變大時序號可以從 1 重來（`v2.2.1-x.2` 之後可以發 `2.2.2-x.1`）；比遠端小的照舊停下。2.6.0 要求序號永遠不重來。
 - 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
   - `gate_check --po-acceptance`：空檔或不是 JSON 的檔，從 `~ UNBOUND_PO_REPLY` 註記（OK）改成 `INVALID PO_ACCEPTANCE file`（FAIL，exit 1）。檔案可讀但記錄清單是空的，照舊是註記。
   - `round_check`：空檔，或不是 UTF-8 的檔，從 `ROUNDS: PASS` 改成 FAIL（`INVALID empty file`／`INVALID not UTF-8 text`）。內容沒有 FIX_ROUNDS 的檔照舊通過。
@@ -73,6 +80,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 ### 遷移
 
 - 最終驗收（C2、C4）：最終裁決前跑 `delivery.py record --candidate <CANDIDATE_HEAD> --order <WO> --env <環境> --file <交付的檔>`（在要交付的 checkout 上），每個驗收條件、每個環境用 `delivery.py judge` 記判定，再跑 `gate_check --final`。E2E 紀錄可以加一行 `CANDIDATE: <commit>`，寫了就要和交付紀錄一致。
+- 安裝（C7）：`DIRECTOR/tools/` 改用 `install.py install --to <WS>/DIRECTOR/tools --execute` 安裝和升級（BOOTSTRAP 第 3 步）。舊的手動複製照樣能用；第一次用 install.py 時，沒有安裝紀錄，原有的檔都算 `~ LOCAL`，會整個備份後保留，確認不要了再自己移走。
 - 換總監（R5）：在 `DIRECTOR/` 補一個 `INDEX.md`（骨架在 `templates/DIRECTOR_FILES.md`），五個檔名都要寫到。沒有 INDEX 時 `handoff.py export` 是 FAIL `NO_INDEX`，其他工具不受影響。
 - 初衷卡（R6）：在 `DIRECTOR/BRIEF.md` 補「使用者確認原話」欄、「## 未決事項」（沒有就寫「- 無」）和「## 現成方案調查」兩節，再跑一次 `spec_gate.py approve --brief DIRECTOR/BRIEF.md`，把印出的 `BRIEF_LOCKED` 行寫進 `DIRECTOR_LOG`。沒做之前 `gate_check --hash` 不印 DISPATCH 行、`dispatch_check --log` 是 FAIL。原話要照使用者當時說的抄，沒有紀錄就回頭問使用者，不要代填。
 - 總監資料夾（R3）：舊專案的 DIRECTOR 放在 repo 外，照樣能用，不必搬。想搬進專案：先停下所有 worker，把整個 `<WS>/DIRECTOR/` 移到 `<REPO>/DIRECTOR/`，跑 `bootstrap_repo.py --repo <REPO>`（要印 `DIRECTOR/: added`），再把 `CLAUDE.md` 總監段落、`director_work.json`、排程和監看裡寫的舊路徑改成新的。`git status` 看不到 `DIRECTOR` 才算搬完。
@@ -85,6 +93,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 ### 延後
 
 - 換手測試的真實跨平台路線（DW→cdx、cdx→DW、DW→dsh、DW→agy，R5／C3）：基板只放工具、範本和自動測試（`test_handoff_300` 用假的答案檔驗計分）。真的換平台要在 Codex、DeepSeek、Antigravity 上開對話，屬於各變體的工作，所以在各變體發版前跑，結果記在那一版的 CHANGELOG。同平台換帳號也一樣。
+- `base_sync_check.py`（C7 的後半）：逐檔比對變體和基板的工具要等第一個變體（clddw）才有東西可比，所以留到第二階段和 clddw 一起做。基板先提供它要讀的同一份清單（`install.py manifest`、`files_of`），範本 `VARIANT_README.md` 已寫好它的規則。
 
 ## 2.6.0 — 2026-11-22
 

@@ -54,7 +54,7 @@
 
 ## 1. 取得規則包並讀完
 
-1. 把本規則包放到專案外的位置：`git clone https://github.com/scottpuppylu/DIRECTOR-WORK <RULES>`（PO 給了本機路徑就直接用）。第 3 步再把整個 `tools/` 複製到 `DIRECTOR/tools/`。
+1. 把本規則包放到專案外的位置：`git clone https://github.com/scottpuppylu/DIRECTOR-WORK <RULES>`（PO 給了本機路徑就直接用）。第 3 步用 `tools/install.py` 裝到 `DIRECTOR/tools/`。
    沒有 git 程式時，PO 可以從 GitHub 下載 ZIP 解開放到 `<RULES>`，版本的 commit 記 `NONE (ZIP)`；這樣只能讀規則、跑不需要 git 的工具，完整導入和派工要 git（第 0 步第 1 點）。
    PO 給了連結，就算同意下載這一個專案。跑工具前先讀過它的程式碼；第一輪會跑 `setup_project_settings.py`、`context_probe.py`、`usage_report.py`、`memory_size_check.py`、`gate_check.py`，其他的等要用時再讀。
    記下規則包的版本（`<RULES>/VERSION` 加上 `git -C <RULES> rev-parse --short HEAD`），第 3 步寫進 `DIRECTOR_OPERATING_RULES.md`。
@@ -88,7 +88,7 @@ DIRECTOR/
   PO_PENDING.md                 PO 待決頁的本機帳（templates/PO_PENDING.md）；網頁用不了時就是唯一的待決頁
   GUARDS.md  BASELINE_METRICS.md  第 11、8 步
   orders/  reviews/  research/  research/ 放探測、用量、plugin 清單這類量測的原始輸出
-  tools/                        整個 <RULES>/tools/ 複製過來；第 11 步的 guard_check.py 也放這裡
+  tools/                        `python -I -X utf8 <RULES>/tools/install.py install --to <WS>/DIRECTOR/tools --execute`（先備份、驗雜湊；`check --to` 核對）；第 11 步的 guard_check.py 也放這裡
   director_work.json            從 director_work.example.json 改，範例裡的假 plugin 名稱要刪掉
 ```
 

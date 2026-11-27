@@ -20,9 +20,9 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              from that branch)
   version    VERSION at HEAD equals the first `## ` heading of CHANGELOG.md at HEAD; tag v<version> is not on the
              remote yet, or already points at HEAD (a rerun); <version> sorts above every remote tag of the same shape
-             (<major>.<minor>.<patch>[-<label>.<n>]) - 2.2.0-x.2 after 2.2.1-x.1 fails; and <n> is above the <n> of
-             every remote tag with the same label: a -<label>.N serial never restarts when the base version moves on
-             (after v2.2.1-x.2 comes 2.2.2-x.3, not 2.2.2-x.1)
+             (<major>.<minor>.<patch>[-<label>.<n>]) - 2.2.0-x.2 after 2.2.1-x.1 fails. 3.0.0 (series plan 6.9-3):
+             the upstream version and the -<label>.<n> serial are compared as one pair, so a variant's serial may
+             start again when the upstream version moves on (after v2.2.1-x.2, 2.2.2-x.1 is fine; 2.2.1-x.1 is not)
   selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
   scan       <remote>/<branch>..HEAD, everything that goes public: paths (DIRECTOR/, CLAUDE.local.md,
              .claude/settings.local.json, Claude session transcripts), added lines (secret formats from
@@ -335,17 +335,8 @@ class Release:
         if higher:
             raise Stop(f"{tag} does not sort above the remote tag(s) {', '.join(higher)}",
                        f"use a version above {higher[-1]} (for example bump the base version, not only the -label.n)")
-        if key[4]:
-            # a -<label>.N counter is its own serial: it only goes up, also when the base version moves on
-            # (2.2.1-x.2 -> 2.2.2-x.3, never 2.2.2-x.1)
-            same = sorted((name for name in remote_tags if name != tag and version_key(name)
-                           and version_key(name)[4] == key[4] and version_key(name)[5] >= key[5]),
-                          key=lambda name: version_key(name)[5])
-            if same:
-                top_n = version_key(same[-1])[5]
-                raise Stop(f"{tag}: -{key[4]}.{key[5]} is not above the -{key[4]}.N of the remote tag(s) "
-                           f"{', '.join(same)}; the -{key[4]}.N serial never restarts",
-                           f"use -{key[4]}.{top_n + 1} (VERSION and CHANGELOG)")
+        # 3.0.0 (series plan 6.9-3, the DeepSeek port's rule): the whole (upstream version, -label.N) pair must sort
+        # above every remote tag (the check above) and the tag must be new; the serial is not compared on its own
         others = [name for name in remote_tags if not version_key(name)]
         self.step("version", "OK", f"{version} = CHANGELOG top; {tag} " + ("already at HEAD (rerun)" if self.tag_done
                   else "is new") + f"; above {len(remote_tags) - len(others) - (1 if self.tag_done else 0)} remote tag(s)"

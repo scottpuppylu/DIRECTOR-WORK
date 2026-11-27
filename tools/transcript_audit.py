@@ -19,7 +19,7 @@ hook log. One line per tool call that has a result in the transcript:
   duration_ms              null (the transcript does not time the tool)
   ts                       the tool_result line's timestamp, as YYYY-MM-DDTHH:MM:SS.mmm+00:00
 Lines are sorted by ts (ties in reading order) and chained from seq 1. Line 1 is kind=rebuild with a `source` field
-(by, version, transcripts with name / sha256 / bytes, lines, no_result, duplicates, no_time) so a rebuilt log is never
+(by, version, transcripts with name / sha256 / lines / bytes, lines, no_result, duplicates, no_time) so a rebuilt log is never
 taken for one the hook wrote while the agent worked. Only `assistant` / `user` lines are read (the api-request copies
 of the same blocks are not). A tool_use with no result (still running, cut transcript) is not written and is counted
 as no_result; a tool_use_id seen again is counted as duplicates (the first one is kept); a result whose time cannot be
@@ -127,15 +127,16 @@ def read_calls(files):
     calls, results, counts, sources = {}, {}, {"duplicates": 0, "bad_lines": 0}, []
     order = 0
     for path in files:
-        sha, size = hashlib.sha256(), 0
+        sha, size, nlines = hashlib.sha256(), 0, 0
         with open(path, "rb") as fh:  # line by line: a long session's transcript can be hundreds of MB
             for raw in fh:
                 sha.update(raw)
                 size += len(raw)
+                nlines += 1
                 line = parse(raw, counts)
                 if line is not None:
                     order = take(line, order, calls, results, counts)
-        sources.append({"name": path.name, "sha256": sha.hexdigest(), "bytes": size})
+        sources.append({"name": path.name, "sha256": sha.hexdigest(), "lines": nlines, "bytes": size})  # 3.0.0 (C9)
     return calls, results, counts, sources
 
 

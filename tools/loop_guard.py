@@ -27,10 +27,13 @@ One key gets one category, the most specific: retry_same_error, then poll_no_pro
 of a ping_pong finding is not also reported as repeat or poll_no_progress.
 
 --config FILE (JSON, all keys optional): {"schema_version": 1, "window": 20, "repeat": 3, "retry_errors": 2,
-"poll": 3, "ping_pong": 6, "bad_args": 2, "child_tools": ["Agent", "Task"], "allow": [{"tool": "Bash",
-"input": "<regex on the input JSON text>", "max": 30, "why": "waits for the build"}]}. An allow entry is a legitimate
-poll: matching calls are not reported as repeat or poll_no_progress until they reach "max" (default: never); a
-retry with the same error is still reported. The regex is matched inside the tool; it is never printed.
+"poll": 3, "ping_pong": 6, "bad_args": 2, "child_tools": ["Agent", "Task"], "wait_tools": [], "allow": [{"tool":
+"Bash", "input": "<regex on the input JSON text>", "max": 30, "why": "waits for the build"}]}. An allow entry is a
+legitimate poll: matching calls are not reported as repeat or poll_no_progress until they reach "max" (default:
+never); a retry with the same error is still reported. The regex is matched inside the tool; it is never printed.
+wait_tools (3.0.0, D5) are tools whose repeated call is the normal way to wait on a child (the DeepSeek port's
+wait_agent): they are left out of repeat, retry_same_error, poll_no_progress and ping_pong, and still count for
+bad_args and child_error_unhandled.
 
 Output shows tool names, hashes, counts and seq numbers only, never argument text:
   LOOP repeat tool=Bash args=1a2b3c4d5e6f count=4 seq=10..18 session=abcd1234
@@ -43,8 +46,11 @@ each tool call on the tail of the same action log and the call about to run. It 
 legitimate wait does not fill the context. It does nothing while the environment has DW_LOOP_GUARD set (hook_guard sets
 it for any process it starts), like DW_HOOK_REVIEW.
 
-The detection core (event_of, events_from_entries, detect, coverage, hook_check) is pure: a list of events in, a list
-of findings out, no files and no clock, so another host can feed it its own events. Standard library only.
+The detection core (config, event_of, events_from_entries, detect, coverage, hook_check, should_remind) is pure: a
+list of events in, a list of findings out, no files and no clock, so another host can feed it its own events. Since
+3.0.0 (D5) it is the one copy of the logic and the thresholds for every platform: the live hook here and each port's
+after-the-fact reader load this file and pass their events and the same config schema, instead of keeping a copy
+that drifts. Standard library only.
 Concepts borrowed (no code): stuck-loop thresholds and circuit breakers from MIT-licensed agent projects (see
 CHANGELOG 2.4.0 Credits).
 """
@@ -61,7 +67,7 @@ import sys
 
 CATEGORIES = ("repeat", "retry_same_error", "poll_no_progress", "ping_pong", "bad_args", "child_error_unhandled")
 DEFAULTS = {"window": 20, "repeat": 3, "retry_errors": 2, "poll": 3, "ping_pong": 6, "bad_args": 2,
-            "child_tools": ["Agent", "Task"], "allow": []}
+            "child_tools": ["Agent", "Task"], "wait_tools": [], "allow": []}
 THRESHOLD = {"repeat": "repeat", "retry_same_error": "retry_errors", "poll_no_progress": "poll",
              "ping_pong": "ping_pong", "bad_args": "bad_args", "child_error_unhandled": None}
 VALIDATION = re.compile(r"InputValidationError|Invalid tool parameters|invalid_type|required parameter|"
@@ -114,9 +120,9 @@ def config(raw=None):
             continue
         if key not in DEFAULTS:
             raise InputError(f"config: unknown key {key!r}")
-        if key == "child_tools":
+        if key in ("child_tools", "wait_tools"):
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
-                raise InputError("config: child_tools must be a list of tool names")
+                raise InputError(f"config: {key} must be a list of tool names")
         elif key == "allow":
             if not isinstance(value, list):
                 raise InputError("config: allow must be a list")
@@ -207,15 +213,17 @@ def detect_stream(stream, events, conf):
         event["_pos"] = pos
     window = conf["window"]
     found, ping_keys = [], set()
+    wait = set(conf.get("wait_tools") or ())
+    calls = [e for e in events if e["tool"] not in wait]  # 3.0.0 (D5): waiting on a child is not a loop by itself
     # ping_pong: A B A B ...
     run_start = None
-    for i in range(len(events) + 1):
-        ok = (i < len(events) and i >= 2 and (events[i]["tool"], events[i]["args"]) == (events[i - 2]["tool"], events[i - 2]["args"])
-              and (events[i]["tool"], events[i]["args"]) != (events[i - 1]["tool"], events[i - 1]["args"]))
+    for i in range(len(calls) + 1):
+        ok = (i < len(calls) and i >= 2 and (calls[i]["tool"], calls[i]["args"]) == (calls[i - 2]["tool"], calls[i - 2]["args"])
+              and (calls[i]["tool"], calls[i]["args"]) != (calls[i - 1]["tool"], calls[i - 1]["args"]))
         if ok and run_start is None:
             run_start = i - 2
         if not ok and run_start is not None:
-            group = events[run_start:i]
+            group = calls[run_start:i]
             if len(group) >= conf["ping_pong"]:
                 a, b = group[0], group[1]
                 found.append(finding("ping_pong", stream, group, tools=[a["tool"], b["tool"]], args=[a["args"], b["args"]]))
@@ -223,7 +231,7 @@ def detect_stream(stream, events, conf):
             run_start = None
     # repeat / retry_same_error / poll_no_progress, per key
     positions = collections.OrderedDict()
-    for event in events:
+    for event in calls:
         positions.setdefault((event["tool"], event["args"]), []).append(event)
     for key, occurrences in positions.items():
         best = {"retry_same_error": None, "poll_no_progress": None, "repeat": None}
