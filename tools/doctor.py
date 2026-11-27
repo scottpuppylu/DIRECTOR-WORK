@@ -470,7 +470,7 @@ def main():
             log, problem = None, str(error)
         if log is None:
             item("MISSING", "audit_log", problem)
-        elif not log.exists():
+        elif not log.exists() or (log.is_file() and log.stat().st_size == 0):  # 3.0.0 (G2): verify calls an empty log EMPTY
             item("CONFIGURED_NOT_VERIFIED", "audit_log", f"hooks set; {log.as_posix()} has no entries yet")
         else:
             done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "audit_log.py"), "verify", "--log", str(log)],

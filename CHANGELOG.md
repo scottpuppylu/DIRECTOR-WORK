@@ -6,6 +6,47 @@
 - **MINOR**：新增規則、文件、工具或選項，舊檔案照樣通過。
 - **PATCH**：修正文字、修 bug，規則不變。
 
+## Unreleased（3.0.0 草稿，未發版）
+
+MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`VERSION` 仍是 2.6.0，`release.py` 看到最上面不是版本號就會停下，這是故意的。兩個原則：每加一條規則就要併掉另一條；硬線靠工具，不靠文字。
+
+### 新增
+
+- `tools/_common.py`（G1）：工具共用的原子寫入（`write_bytes_atomic`／`write_text_atomic`／`write_json_atomic`）、log 尾端讀取（`tail_lines`／`tail_jsonl`）和 git 路徑判斷。waiver、gate_check、setup_project_settings、transcript_audit、line_brief、loop_guard 改用它。
+- `_common.exit_code_from`／`gate_status`（G2）：從命令輸出讀結束碼。要剛好讀到一個結束碼才算數；沒有結束行、兩個不同的碼、空字串或不是文字，結果都是 INVALID，不會是 PASS。
+- selftest 新增 `test_gate_fail_closed_300`（G2）：每個閘門工具在缺檔、空檔、解析失敗、逾時、子程序非 0、程式找不到時，都必須 exit 1 或 2、沒有 traceback、沒有 PASS／OK／CLEAN 結論行；另有 mutation test，把每個新檢查拿掉後要有案例變錯。
+
+### 行為改變
+
+- `line_brief`（G1）：讀 log 尾端時，被截斷的第一行會丟掉，不再印出半行。
+- `line_brief --log-lines 0`（G1）：什麼都不印。2.6.0 會印出整段。
+- 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
+  - `gate_check --po-acceptance`：空檔或不是 JSON 的檔，從 `~ UNBOUND_PO_REPLY` 註記（OK）改成 `INVALID PO_ACCEPTANCE file`（FAIL，exit 1）。檔案可讀但記錄清單是空的，照舊是註記。
+  - `round_check`：空檔，或不是 UTF-8 的檔，從 `ROUNDS: PASS` 改成 FAIL（`INVALID empty file`／`INVALID not UTF-8 text`）。內容沒有 FIX_ROUNDS 的檔照舊通過。
+  - `memory_size_check`：空檔或不是 UTF-8 的檔是 `INVALID EMPTY`／`INVALID NOT_UTF8`（exit 1）。多檔模式的最後一行可能是 `SIZE: INVALID`，並多一個 ` invalid=n` 欄位。
+  - `audit_log verify`：空的 log 從 `OK` 改成 `INVALID EMPTY`，最後一行是 `EMPTY`，exit 1。`doctor` 把空的 log 視為「設定了但還沒驗證」（CONFIGURED_NOT_VERIFIED），和不存在的 log 一樣。
+  - `dispatch_check --log`：空的 log 從 `DISPATCH_CHECK: OK records=0` 改成 `FAIL input`（exit 2）。log 有內容但沒有 DISPATCH 行，照舊是 OK。
+  - `setup_check`：目標檔不是 UTF-8 時，從 traceback 改成一行 `INVALID not UTF-8 text`（FAIL）。
+  - `delete_guard`：
+    - 沒有東西可搜（沒給 `--repo` 也沒給 `--refs`）時，從 `DELETE_GUARD: CLEAN`（exit 0）改成 `DELETE_GUARD: NOT_RUN`（exit 2）。
+    - 有一個 `--refs` 對不到任何檔，或有參考檔讀不了：exit 2。
+    - `--list` 不是 UTF-8：exit 2，不再噴 traceback。
+
+對齊初衷：
+1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過。依據：PLAN §6.9 G2、agy `run_checked` P0。
+2. Desktop：都是本機命令列工具，沒有新的每輪步驟。
+3. 服務的初衷：
+   - 初衷 5（成品要真的對）：沒跑到或讀不到，就不算過。
+   - 初衷 2（省額度）：共用 `_common`，不用每支工具各寫一份。
+4. 核心：每輪必讀沒有變長；只用標準庫；git 只讀。
+5. 舊檔案和舊指令：照常的檔案照樣通過。只有上面列出的「拿不到結果」情況，從通過改成 FAIL、INVALID 或 NOT_RUN，所以是 MAJOR。
+
+### 遷移
+
+- 腳本若把 `delete_guard` 沒給 `--repo`／`--refs` 時的 exit 0 當成「可以刪」，現在會拿到 exit 2：請補上要搜的範圍。
+- 若把空的 audit log、空的 DIRECTOR_LOG、空的 RESUME_STATE 當成通過，現在會失敗：先寫入第一筆記錄，或改給正確的檔案。
+- 讀 `memory_size_check` 最後一行的腳本，請注意新的 `INVALID` 狀態和 ` invalid=n` 欄位（加在結尾）。
+
 ## 2.6.0 — 2026-11-22
 
 MINOR（工單 WO-DW-260）：把 11-15～11-21 那一週的八個教訓（收件匣 L-079～L-086）寫成規則，加兩個新工具、三個工具的新選項。舊檔案和舊設定照樣通過。

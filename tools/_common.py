@@ -6,6 +6,9 @@ Python 3.9 or later; nothing here starts a process.
   git folders    git_dir / git_common_dir / find_repo / same_repo / exclude_file: tell a checkout, a linked worktree
                  and its main checkout apart by reading .git, gitdir: and commondir only (works where git is missing).
   log tails      read_tail / tail_lines / tail_jsonl: one read of the end of a log, the cut first line dropped.
+  gate results   exit_code_from / gate_status (G2): a gate that cannot read a result never passes. A missing exit
+                 code, two different ones, an empty or unreadable input is INVALID, never PASS (the agy P0: a
+                 workflow took output without a `Command exited with code N` line for exit 0).
 
 The tools run under `python -I`, which leaves the tools folder off sys.path, so a tool loads this file by path:
 
@@ -20,6 +23,7 @@ Where each part comes from (the best of the four versions, merged):
                  commondir (a submodule) is no longer taken for a linked worktree.
   log tails      DW loop_guard.tail_entries and line_brief.tail; agydw agy_common.scan_tail_for_step is the same idea
                  for Antigravity's step logs and stays in that adapter.
+  gate results   the agydw tools/agy_audit.py exit-line patterns, read strictly: no line or two codes is no result.
 """
 import collections
 import contextlib
@@ -211,6 +215,29 @@ def tail_jsonl(path, limit=TAIL_BYTES):
         if isinstance(entry, dict):
             out.append(entry)
     return out
+
+
+# ------------------------------------------------------------------ gate results (G2) --------------------------------
+# A line that states a command's exit code, at the start of a line: `Command exited with code 3` (Antigravity),
+# `Exit code: 3`, `EXIT_CODE: 3`, `exit=3`.
+EXIT_LINE = re.compile(r"^[ \t]*(?:Command exited with code|Exit code:|EXIT_CODE[ \t]*[:=]|exit=)[ \t]*(-?\d+)\b",
+                       re.M | re.I)
+
+
+def exit_code_from(text, pattern=EXIT_LINE):
+    """The exit code a command's text output states, or None: no such line, or lines with two different codes (a
+    command can print a line that looks like the harness's own). None is no result; gate_status(None) is INVALID."""
+    if not isinstance(text, str):
+        return None
+    codes = {int(m.group(1)) for m in pattern.finditer(text)}
+    return codes.pop() if len(codes) == 1 else None
+
+
+def gate_status(code):
+    """PASS only for exit code 0; INVALID for no code (None, or not a whole number); FAIL for any other code."""
+    if isinstance(code, bool) or not isinstance(code, int):
+        return "INVALID"
+    return "PASS" if code == 0 else "FAIL"
 
 
 def main(argv=None):

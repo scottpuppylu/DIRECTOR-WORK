@@ -11,10 +11,12 @@ Prints size in bytes, a rough token estimate (bytes / 2, mixed Chinese / English
 --kind resume (2.2.2): limit 20480 bytes, any line over 4096 bytes is OVER too (docs/06); --config director_work.json
   reads `resume.max_bytes` / `resume.max_line_bytes`. --max-bytes / --max-line-bytes win over both.
 One --file without --kind, --glob or --workstreams prints the 2.2.1 report for that file. Otherwise each file gets one
-line `OK  ` / `OVER` and the last line is `SIZE: PASS|OVER|MISSING files=n over=n [missing=n]`; a glob that matches
-nothing or a registered path that is not there counts as missing. --workstreams reads the RESUME_STATE column of the
-ACTIVE_WORKSTREAMS.md table (templates/DIRECTOR_FILES.md), or any `...RESUME_STATE*.md` path in it; a relative path is
-read from that file's folder. Exit 1 when a file is over or missing, 0 otherwise.
+line `OK  ` / `OVER` and the last line is `SIZE: PASS|OVER|INVALID|MISSING files=n over=n [invalid=n] [missing=n]`; a
+glob that matches nothing or a registered path that is not there counts as missing. --workstreams reads the
+RESUME_STATE column of the ACTIVE_WORKSTREAMS.md table (templates/DIRECTOR_FILES.md), or any `...RESUME_STATE*.md`
+path in it; a relative path is read from that file's folder. 3.0.0 (G2): an empty file (`INVALID EMPTY`) or one that
+is not UTF-8 text (`INVALID NOT_UTF8`) is never PASS, in both modes. Exit 1 when a file is over, invalid or missing,
+0 otherwise.
 Without --file, --glob or --workstreams it looks at ~/.claude/projects/<current-folder-as-project-dir>/memory/MEMORY.md.
 Only reads; tidy by hand: the memory index per docs/09_memory.md, a RESUME_STATE per docs/06_resume_lossless.md (move
 closed sections to RESUME_HISTORY_<YYYYMMDD>.md beside it, never delete them).
@@ -36,6 +38,18 @@ def measure(raw):
     longest = max(range(len(lines)), key=lambda n: len(lines[n].rstrip(b"\r")))
     return {"bytes": len(raw), "tokens": len(raw) // 2, "lines": len(raw.decode("utf-8", "replace").splitlines()),
             "longest_line": longest + 1, "longest_bytes": len(lines[longest].rstrip(b"\r"))}
+
+
+def unreadable(raw):
+    """3.0.0 (G2): `INVALID EMPTY` for a file with nothing in it, `INVALID NOT_UTF8` for one that is not UTF-8 text;
+    None when it can be read. A file read on every call that holds nothing (or garbage) is broken, never small."""
+    if not raw.strip():
+        return "INVALID EMPTY"
+    try:
+        raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return "INVALID NOT_UTF8"
+    return None
 
 
 def over_limits(facts, max_bytes, max_line_bytes):
@@ -150,6 +164,10 @@ def legacy(path, max_bytes, top):
         print(f"NOT_FOUND {path}")
         return 1
     raw = path.read_bytes()
+    problem = unreadable(raw)
+    if problem:
+        print(f"{problem} {path.name}")
+        return 1
     lines = raw.decode("utf-8", "replace").splitlines()
     size = len(raw)
     links = [m for line in lines for m in re.findall(r"\]\(([^)]+)\)", line)]
@@ -218,7 +236,7 @@ def main(argv=None):
         targets += paths
     if not targets and not missing:
         ap.error("give --file, --glob or --workstreams")
-    seen, over, checked = set(), 0, 0
+    seen, over, checked, invalid = set(), 0, 0, []
     for target in targets:
         path = pathlib.Path(target)
         key = str(path.resolve()).lower() if path.exists() else str(path)
@@ -229,6 +247,10 @@ def main(argv=None):
             missing.append(f"NOT_FOUND {path}")
             continue
         raw = path.read_bytes()
+        problem = unreadable(raw)
+        if problem:
+            invalid.append(f"{problem} {path}")
+            continue
         facts, checked = measure(raw), checked + 1
         bad = over_limits(facts, max_bytes, max_line_bytes)
         over += bool(bad)
@@ -242,7 +264,7 @@ def main(argv=None):
         print(f"{'OVER' if bad else 'OK  '} {path}: {facts['bytes']} bytes (limit {max_bytes}), ~{facts['tokens']} tokens, "
               f"longest line {facts['longest_line']}: {facts['longest_bytes']} bytes{line_limit}{movable}"
               + (f"; over: {', '.join(bad)}" if bad else ""))
-    for line in missing:
+    for line in invalid + missing:
         print(line)
     for note in notes:
         print(f"  ~ {note}")
@@ -251,9 +273,10 @@ def main(argv=None):
                "resume_archive.py (dry-run first, then --execute); the header, the current state, open items and recent "
                "sections stay (docs/06)") if kind == "resume" else "tidy per docs/09_memory.md"
         print(f"  ~ {how}")
-    status = "OVER" if over else "MISSING" if missing else "PASS"
-    print(f"SIZE: {status} files={checked} over={over}" + (f" missing={len(missing)}" if missing else ""))
-    return 1 if over or missing else 0
+    status = "OVER" if over else "INVALID" if invalid else "MISSING" if missing else "PASS"
+    print(f"SIZE: {status} files={checked} over={over}" + (f" invalid={len(invalid)}" if invalid else "")
+          + (f" missing={len(missing)}" if missing else ""))
+    return 1 if over or invalid or missing else 0
 
 
 if __name__ == "__main__":

@@ -96,6 +96,7 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              the PO's acceptance records (schema po-acceptance-v1: candidate_id, commit, entry, entry_sha256,
              manifest_sha256, offered_message_ref, reply_ref, outcome seen / changes / accepted / null, replied_at,
              excerpt); a record missing a binding is `~ UNBOUND_PO_REPLY`. With --candidate the commit must be it.
+             3.0.0 (G2): a file that is empty or not JSON is FAIL (`INVALID PO_ACCEPTANCE file`), not a note.
              2.2 (F09): the product is checked too, from --artifact-root (default: the record file's folder): the
              entry must be a file inside it, with entry_sha256 when the record has it; an optional `manifest` path
              must hash to manifest_sha256. A missing or changed file, an entry outside the root, or one reply_ref used
@@ -851,12 +852,12 @@ def acceptance_problems(record, candidate=None):
 
 
 def check_po_acceptance(text, notes, candidate=None, root=None):
-    """PO_ACCEPTANCE.json (題4 P-2), notes only: each record bound, or UNBOUND_PO_REPLY with what it lacks.
+    """PO_ACCEPTANCE.json (題4 P-2), notes only: each record bound, or UNBOUND_PO_REPLY with what it lacks. A file with
+    no record to read (empty, not JSON) is a problem (3.0.0 G2): nothing was checked.
     root (2.2, F09): the folder the entry and manifest paths are read from; None skips the product check."""
     records, problem = acceptance_records(text)
-    if problem:
-        notes.append(f"UNBOUND_PO_REPLY file: {problem}; no record read")
-        return []
+    if problem:  # 3.0.0 (G2): no record could be read, so nothing was checked; that is never OK
+        return [f"INVALID PO_ACCEPTANCE file: {problem}; no record read"]
     if not records:
         notes.append("PO_ACCEPTANCE: no record")
     shared = shared_replies(records)

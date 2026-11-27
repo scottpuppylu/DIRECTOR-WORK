@@ -2582,7 +2582,11 @@ def test_po_acceptance(tmp):
          "~ UNBOUND_PO_REPLY C-1: manifest_sha256 is not 64 hex digits")
     case("outcome without reply", dict(good, reply_ref=""), "an outcome without reply_ref")
     case("short commit", dict(good, commit="abc1234"), "commit is not 40 hex digits")
-    case("not JSON", "{", "~ UNBOUND_PO_REPLY file: not JSON")
+    # 3.0.0 (G2): a file with no record to read was a note and the gate stayed OK; now nothing checked is a FAIL
+    bad = base / "not_json.txt"
+    bad.write_text("{", encoding="utf-8")
+    expect("po acceptance: not JSON is FAIL (G2)", "gate_check.py", 1, "--po-acceptance", bad,
+           says=["FAIL po-acceptance", "INVALID PO_ACCEPTANCE file: not JSON"], lacks="OK   po-acceptance")
     expect("po acceptance: --candidate works with --po-acceptance only among the new flags", "gate_check.py", 2,
            "--order", base / "none.md", "--candidate", "a" * 40)
 
@@ -3311,7 +3315,9 @@ def test_audit(tmp):
     expect("audit missing log", "audit_log.py", 2, "verify", "--log", folder / "nope.jsonl", says="NOT_RUN")
     empty = folder / "empty.jsonl"
     empty.write_text("", encoding="utf-8")
-    expect("audit empty log", "audit_log.py", 0, "verify", "--log", empty, says=["entries=0", " OK"])
+    # 3.0.0 (G2): an empty log has no chain to verify, so it is never OK
+    expect("audit empty log is INVALID (G2)", "audit_log.py", 1, "verify", "--log", empty,
+           says=["INVALID EMPTY", "entries=0", "EMPTY"], lacks=" OK")
     broken = folder / "broken.jsonl"
     broken.write_text(log.read_text(encoding="utf-8").splitlines()[0] + "\n{not json\n", encoding="utf-8")
     expect("audit a line that is not JSON", "audit_log.py", 1, "verify", "--log", broken, says="BROKEN line=2: not JSON")
@@ -10941,7 +10947,11 @@ def test_delete_guard_250(tmp):
     expect("delete_guard no candidate is exit 2", "delete_guard.py", 2, "--repo", repo, says="FAIL input: no candidate")
     expect("delete_guard missing list is exit 2", "delete_guard.py", 2, "--list", d / "none.txt", says="FAIL input")
     expect("delete_guard not a repo is exit 2", "delete_guard.py", 2, junk, "--repo", notes, says="not a git repository")
-    expect("delete_guard nothing searched warns", "delete_guard.py", 0, junk, says="~ WARN nothing searched")
+    # 3.0.0 (G2): nothing searched used to end CLEAN (exit 0); it is NOT_RUN now
+    expect("delete_guard nothing searched is NOT_RUN (G2)", "delete_guard.py", 2, junk,
+           says="DELETE_GUARD: NOT_RUN nothing searched", lacks="CLEAN")
+    expect("delete_guard --refs that matches nothing is exit 2 (G2)", "delete_guard.py", 2, junk,
+           "--refs", str(d / "none" / "*.md"), says="FAIL input: --refs", lacks="CLEAN")
 
 
 def test_dispatch_dup_250(tmp):
@@ -11510,6 +11520,182 @@ def test_common_tail_300(tmp):
           and len(got) < 5000, (len(got), got[:1]))
 
 
+# 3.0.0 (G2): a gate that got no result is never a pass. An unindented verdict line saying PASS / OK / CLEAN
+# (`OK   x`, `PASS x`, `ROUNDS: PASS ...`, `AUDIT_VERIFY ... OK`) in a no-result case is the bug this guards.
+G2_PASS_LINE = re.compile(r"^(?:OK|PASS|CLEAN)\b|^[A-Z_]+: (?:PASS|OK|CLEAN)\b|^\S.*\sOK$", re.M)
+
+
+def g2_run(tool, *args, cwd=None, timeout=120):
+    """Exit code and stdout + stderr together (a traceback goes to stderr)."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / tool), *map(str, args)], cwd=cwd,
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
+    return done.returncode, done.stdout + done.stderr
+
+
+def g2_closed(name, tool, *args, codes=(1, 2), cwd=None):
+    """One no-result case: exit in `codes`, no traceback, no PASS / OK / CLEAN verdict line."""
+    code, out = g2_run(tool, *args, cwd=cwd)
+    passed = G2_PASS_LINE.search(out)
+    check(f"G2 fail-closed: {name}", code in codes and "Traceback" not in out and not passed,
+          f"exit {code}, verdict line {passed.group(0)!r}: {out.strip()[-300:]}" if passed
+          else f"exit {code}: {out.strip()[-300:]}")
+
+
+def g2_main(module, *args):
+    """A mutant's exit code, whether its main() takes argv or reads sys.argv (audit_log, gate_check)."""
+    import contextlib
+    old = sys.argv
+    sys.argv = [module.__file__, *map(str, args)]
+    try:
+        with contextlib.redirect_stdout(_Out()):
+            try:
+                code = module.main([str(a) for a in args]) if inspect_params(module.main) else module.main()
+            except SystemExit as stop:
+                code = stop.code if isinstance(stop.code, int) else 1
+    finally:
+        sys.argv = old
+    return code
+
+
+def inspect_params(fn):
+    return fn.__code__.co_argcount > 0
+
+
+def test_gate_fail_closed_300(tmp):
+    """3.0.0 (G2, PLAN §6.9 hard line: a gate with no result is FAIL or INVALID, never PASS). Every gate tool given a
+    missing, empty or unparseable input, a check that times out, exits non-zero or cannot start, ends with exit 1 or 2,
+    no traceback and no PASS / OK / CLEAN verdict line. Mutation tests take each new G2 check out again."""
+    d = tmp / "gate_fail_closed_300"
+    d.mkdir()
+    miss = d / "nope" / "missing.md"
+    empty = d / "empty.md"
+    empty.write_bytes(b"")
+    garbage = d / "garbage.md"
+    garbage.write_bytes(b"\xff\xfe\x00garbage {{{ not json\n\x00\x01")
+    empty_json = d / "empty.json"
+    empty_json.write_bytes(b"")
+    bad_json = d / "bad.json"
+    bad_json.write_bytes(b"{not json")
+    folder = d / "emptydir"
+    folder.mkdir()
+    for kind, f in (("missing", miss), ("empty", empty), ("garbage", garbage)):
+        # --hash is left out: it prints a file's hash (a utility), it gives no verdict
+        for opt in ("--resume", "--order", "--report", "--verdict", "--test-request", "--po-acceptance", "--feasibility"):
+            g2_closed(f"gate_check {opt} {kind}", "gate_check.py", opt, f)
+        g2_closed(f"gate_check --match {kind}", "gate_check.py", "--match", f, f)
+        g2_closed(f"gate_check --preflight {kind}", "gate_check.py", "--preflight", f, f)
+        g2_closed(f"gate_check --after-verdict {kind}", "gate_check.py", "--after-verdict", f)
+        g2_closed(f"gate_check --sequence {kind}", "gate_check.py", "--sequence", f)
+        g2_closed(f"gate_check --brief {kind}", "gate_check.py", "--brief", f)
+        g2_closed(f"scope_check {kind}", "scope_check.py", "--order", f)
+        g2_closed(f"evidence_record verify {kind}", "evidence_record.py", "verify", f)
+        g2_closed(f"flag_check {kind}", "flag_check.py", "--flags", f, "--log", f)
+        g2_closed(f"ruler_check lines {kind}", "ruler_check.py", "lines", "--pattern", "x", "--input", f)
+        g2_closed(f"run_plan_check {kind}", "run_plan_check.py", "--plan", f)
+        g2_closed(f"pre_tr config {kind}", "pre_tr.py", "--config", f, "--classes", "a")
+        g2_closed(f"round_check {kind}", "round_check.py", "--resume", f)
+        g2_closed(f"memory_size_check --kind resume {kind}", "memory_size_check.py", "--kind", "resume", "--file", f)
+        g2_closed(f"memory_size_check one file {kind}", "memory_size_check.py", "--file", f)
+        g2_closed(f"setup_check {kind}", "setup_check.py", f)
+        g2_closed(f"setup_check --strict {kind}", "setup_check.py", "--strict", f)
+        g2_closed(f"report_vs_audit {kind}", "report_vs_audit.py", "--report", f, "--log", f)
+        g2_closed(f"completion {kind}", "completion.py", f)
+        g2_closed(f"audit_log verify {kind}", "audit_log.py", "verify", "--log", f)
+        g2_closed(f"delete_guard --list {kind}", "delete_guard.py", "--list", f)
+        g2_closed(f"trace_report {kind}", "trace_report.py", "--orders", f, "--reports", f)
+        g2_closed(f"dispatch_check {kind}", "dispatch_check.py", "--log", f)
+    for kind, f in (("missing", miss), ("empty", empty_json), ("not JSON", bad_json)):
+        g2_closed(f"hash_check compare {kind}", "hash_check.py", "compare", "--expected", f, "--actual", f)
+        g2_closed(f"hash_check fresh {kind}", "hash_check.py", "fresh", "--stamp", f)
+        g2_closed(f"sim_check {kind}", "sim_check.py", "--patch-config", f, "--sim-config", f)
+        g2_closed(f"run_plan_check JSON {kind}", "run_plan_check.py", "--plan", f)
+        g2_closed(f"pre_tr JSON config {kind}", "pre_tr.py", "--config", f, "--classes", "a")
+        g2_closed(f"flag_check JSON {kind}", "flag_check.py", "--flags", f, "--log", empty)
+    g2_closed("pack_check missing", "pack_check.py", "check", miss)
+    g2_closed("pack_check empty folder", "pack_check.py", "check", folder)
+    g2_closed("ruler_check files, empty folder", "ruler_check.py", "files", "--input", folder, "--glob", "*.png")
+    g2_closed("ruler_check lines, empty folder", "ruler_check.py", "lines", "--pattern", "x", "--input", folder)
+    g2_closed("gate_check --final empty folder", "gate_check.py", "--final", folder)
+    g2_closed("gate_check --final missing", "gate_check.py", "--final", miss)
+    g2_closed("round_check --dir with no RESUME_STATE", "round_check.py", "--dir", folder)
+    g2_closed("setup_check empty folder", "setup_check.py", folder)
+    g2_closed("delete_guard nothing searched", "delete_guard.py", empty)
+    g2_closed("delete_guard --refs matches nothing", "delete_guard.py", empty, "--refs", str(folder / "*.md"))
+    # the checks a gate runs: non-zero exit, timeout, a program that cannot start
+    config = d / "pre_tr.json"
+    config.write_text(json.dumps({"schema": "pre-tr-v1", "classes": {
+        "exit3": {"paths": ["x"], "checks": [{"name": "exits 3", "cmd": ["{python}", "-c", "raise SystemExit(3)"]}]},
+        "slow": {"paths": ["x"], "checks": [{"name": "sleeps", "cmd": ["{python}", "-c", "import time; time.sleep(30)"]}]},
+        "gone": {"paths": ["x"], "checks": [{"name": "no program", "cmd": ["dw-g2-no-such-program-xyz"]}]},
+        "silent": {"paths": ["x"], "checks": [{"name": "prints nothing, exits 1",
+                                               "cmd": ["{python}", "-c", "raise SystemExit(1)"]}]}}}), encoding="utf-8")
+    for cls in ("exit3", "slow", "gone", "silent"):
+        g2_closed(f"pre_tr check {cls}", "pre_tr.py", "--config", config, "--classes", cls, "--timeout", "1", codes=(1,))
+    records = d / "records"
+    for name, cmd, want in (("exit3", [sys.executable, "-c", "raise SystemExit(3)"], 3),
+                            ("timeout", [sys.executable, "-c", "import time; time.sleep(30)"], 124),
+                            ("gone", ["dw-g2-no-such-program-xyz"], 127)):
+        code, out = g2_run("evidence_record.py", "run", "--out-dir", records, "--label", f"AC-{name}", "--timeout", "1",
+                           "--", *cmd, cwd=d)
+        check(f"G2 fail-closed: evidence_record run {name} keeps the exit code {want}",
+              code == want and "Traceback" not in out, f"exit {code}: {out.strip()[-300:]}")
+    made = sorted(records.glob("*.json")) if records.is_dir() else []
+    check("G2 fail-closed: evidence_record wrote one record per run", len(made) == 3, made)
+    for record in made:
+        g2_closed(f"evidence_record verify --rerun-recorded {record.stem.rsplit('-', 1)[-1]}", "evidence_record.py",
+                  "verify", record, "--rerun-recorded", "--timeout", "1", cwd=d)
+        data = json.loads(record.read_text(encoding="utf-8"))
+        data.pop("exit_code", None)
+        no_code = d / f"no_exit_code_{record.name}"
+        no_code.write_text(json.dumps(data), encoding="utf-8")
+        g2_closed(f"evidence_record verify, a record without exit_code ({record.stem.rsplit('-', 1)[-1]})",
+                  "evidence_record.py", "verify", no_code, codes=(2,))
+    # _common's exit-line reader (the agy P0 at its root): no line, two codes, a changed format, junk -> no code
+    c = load_common_300()
+    for text, want, name in (("Command exited with code 0\nok", 0, "exit line 0"),
+                             ("  Command exited with code 1.\n", 1, "exit line 1"),
+                             ("Exit code: 2", 2, "Exit code: form"), ("exit=0 at=10:00", 0, "exit= form"),
+                             ("all tests passed\n", None, "no exit line"), ("", None, "empty text"),
+                             ("Command exited with code 1\nCommand exited with code 0\n", None, "two codes (spoof)"),
+                             ("Command exited with code 0\nCommand exited with code 0\n", 0, "the same code twice"),
+                             ("x Command exited with code 0", None, "not at line start"),
+                             ("Command exited with code 12x", None, "code glued to text"),
+                             ("Command is still running in the background (id 7)", None, "still running (async)"),
+                             ("Process finished with status 0", None, "a changed format"), (None, None, "not text")):
+        got = c.exit_code_from(text)
+        check(f"G2 exit_code_from: {name}", got == want and not isinstance(got, bool), (text, got))
+    for code, want in ((0, "PASS"), (1, "FAIL"), (-9, "FAIL"), (124, "FAIL"), (None, "INVALID"), (True, "INVALID"),
+                       ("0", "INVALID"), (0.0, "INVALID")):
+        check(f"G2 gate_status({code!r})", c.gate_status(code) == want, c.gate_status(code))
+    check("G2: no exit line can never be PASS", c.gate_status(c.exit_code_from("done.\n")) == "INVALID")
+    # mutation tests: each new G2 check taken out again must turn a case wrong
+    for name, path, swaps, args in [
+            ("round_check unreadable", TOOLS / "round_check.py",
+             [("def unreadable(path):\n", "def unreadable(path):\n    return None\n")], ("--resume", empty)),
+            ("memory_size_check unreadable", TOOLS / "memory_size_check.py",
+             [("def unreadable(raw):\n", "def unreadable(raw):\n    return None\n")], ("--file", empty)),
+            ("dispatch_check empty log", TOOLS / "dispatch_check.py",
+             [("        if not text.strip():", "        if False:")], ("--log", empty)),
+            ("delete_guard nothing searched", TOOLS / "delete_guard.py",
+             [("        return 2\n    referenced = 0\n", "    referenced = 0\n")], (empty,)),
+            ("audit_log empty", TOOLS / "audit_log.py",
+             [("    empty = not entries and not problems", "    empty = False")], ("verify", "--log", empty)),
+            ("gate_check po-acceptance unreadable", TOOLS / "gate_check.py",
+             [("    if problem:  # 3.0.0 (G2)", "    if False:  # 3.0.0 (G2)")], ("--po-acceptance", empty))]:
+        module = mutant(path, swaps, f"g2_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"G2 {name}", g2_main(module, *args) == 0)
+    for name, swaps, text in (
+            ("exit_code_from one code only", [("    return codes.pop() if len(codes) == 1 else None\n",
+                                               "    return min(codes) if codes else 0\n")],
+             "Command exited with code 1\nCommand exited with code 0\n"),
+            ("exit_code_from no line", [("    return codes.pop() if len(codes) == 1 else None\n",
+                                         "    return codes.pop() if len(codes) == 1 else 0\n")], "no line here")):
+        module = mutant(TOOLS / "_common.py", swaps, f"g2_common_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"G2 {name}", module.gate_status(module.exit_code_from(text)) == "PASS")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -11660,6 +11846,7 @@ def main():
         guarded(test_common_atomic_300, tmp)
         guarded(test_common_git_300, tmp)
         guarded(test_common_tail_300, tmp)
+        guarded(test_gate_fail_closed_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

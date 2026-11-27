@@ -338,7 +338,10 @@ def main(argv=None):
     for path in a.dirs:
         target, notes = state_file(path), []
         if target.is_file():
-            problems = check_setup(target.read_text(encoding="utf-8-sig"), notes)
+            try:
+                problems = check_setup(target.read_text(encoding="utf-8-sig"), notes)
+            except UnicodeDecodeError as error:  # 3.0.0 (G2): one FAIL line, never a traceback
+                problems = [f"INVALID not UTF-8 text ({error.reason} at byte {error.start}); save it as UTF-8 and run again"]
         else:
             problems = ["file not found"]
         if target.parent.is_dir() and (pathlib.Path(path).is_dir() or target.name == "DIRECTOR_STATE.md"):

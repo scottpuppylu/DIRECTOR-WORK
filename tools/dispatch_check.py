@@ -29,8 +29,8 @@ of their repositories (token Jaccard: shared words / all words; CJK text counts 
 Prints `~ WARN DUP <score> <source>: <text>` for each line at or above the threshold, best first, and a last line
 `DUP_CHECK: OK|WARN compared=n matches=n threshold=x`. Look before dispatching; it may be a false alarm.
 
-Exit 0 (warnings included) unless --strict, then 1 on a warning; 2 on an input error (missing file, bad table, no
---log and no --dup, a --repo that git cannot read).
+Exit 0 (warnings included) unless --strict, then 1 on a warning; 2 on an input error (missing, empty or non-UTF-8
+--log, bad table, no --log and no --dup, a --repo that git cannot read).
 """
 import argparse
 import glob
@@ -174,6 +174,9 @@ def main(argv=None):
             text = pathlib.Path(a.log).read_text(encoding="utf-8-sig")
         except (OSError, ValueError) as error:
             print(f"FAIL input: {type(error).__name__}: {error}")
+            return 2
+        if not text.strip():  # 3.0.0 (G2): an empty log gives no result, never OK records=0
+            print(f"FAIL input: {a.log} is empty; there is no record to check")
             return 2
         records = dispatch_records(text)
         warns = effort_warnings(records, table)
