@@ -13658,6 +13658,37 @@ def test_handoff_names_300(tmp):
         killed("P2-13 startswith again", module.right("無法確定", "NONE"))
 
 
+def test_hash_order_300(tmp):
+    """3.0.0 review P2-8 (R6): gate_check --hash gates a hand-written order without the `GOVERNANCE =` line too, when
+    it sits in orders/ or its name starts with WO-<n>; a task report named after the order is not an order.
+    Mutation tested."""
+    d = tmp / "hash_order_300"
+    director = d / "DIRECTOR"
+    (director / "orders").mkdir(parents=True)
+    plain = "# WO-005 名單頁\n請做一個名單頁。\n"
+    in_orders = director / "orders" / "list-page.md"
+    in_orders.write_text(plain, encoding="utf-8")
+    named = d / "WO-006-login.md"
+    named.write_text(plain.replace("WO-005", "WO-006"), encoding="utf-8")
+    report = d / "WO-006_TASK_REPORT.md"
+    report.write_text("# TASK REPORT WO-006\n", encoding="utf-8")
+    g = "gate_check.py"
+    expect("hash P2-8: an order in orders/ without GOVERNANCE is gated (no brief)", g, 1, "--hash", in_orders,
+           says=["FAIL SPEC_GATE", "NO_BRIEF"], lacks="rev=")
+    expect("hash P2-8: a WO-<n> file without GOVERNANCE is gated", g, 1, "--hash", named, says="FAIL SPEC_GATE",
+           lacks="rev=")
+    expect("hash P2-8: a task report named after the order is not an order", g, 0, "--hash", report, lacks="SPEC_GATE")
+    spec_brief_300(director)
+    expect("hash P2-8: the order in orders/ passes once the spec passes", g, 0, "--hash", in_orders,
+           says=["DISPATCH", "rev="], lacks="FAIL SPEC_GATE")
+    real = mutant(TOOLS / g, [], "p2_8_real")
+    check("hash P2-8: in process", real is not None and real.is_order(plain, in_orders) and real.is_order(plain, named)
+          and not real.is_order(plain, report) and not real.is_order(plain))
+    module = mutant(TOOLS / g, [("    if path is None:\n        return False\n", "    return False\n")], "p2_8_path")
+    if module is not None:
+        killed("P2-8 only the GOVERNANCE line counts", not module.is_order(plain, in_orders))
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13835,6 +13866,7 @@ def main():
         guarded(test_worktree_gate_300, tmp)
         guarded(test_delivery_bind_300, tmp)
         guarded(test_handoff_names_300, tmp)
+        guarded(test_hash_order_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

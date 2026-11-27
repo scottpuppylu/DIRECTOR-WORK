@@ -719,9 +719,19 @@ def write_snapshot(data, folder, name):
     return common.write_bytes_atomic(target, data), True  # 3.0.0 G1: the shared atomic write
 
 
-def is_order(text):
-    """A work order: it has the fixed block's `GOVERNANCE =` line (a report or a verdict has none)."""
-    return bool(re.search(r"^[ \t]*GOVERNANCE[ \t]*=", text, re.M))
+def is_order(text, path=None):
+    """A work order: it has the fixed block's `GOVERNANCE =` line (a report or a verdict has none), or (review P2-8:
+    a hand-written order without that line) it sits in an orders/ folder, or its file name starts with `WO-<n>` and
+    does not name a report, verdict, review, test request or resume file."""
+    if re.search(r"^[ \t]*GOVERNANCE[ \t]*=", text, re.M):
+        return True
+    if path is None:
+        return False
+    path = pathlib.Path(path)
+    if path.resolve().parent.name.lower() == "orders":
+        return True
+    return bool(re.match(r"WO-\d+(?!\d)", path.name, re.I)) and not re.search(
+        r"REPORT|VERDICT|REVIEW|REQUEST|RESUME", path.name.upper())
 
 
 def find_brief(order_path, brief=None):
@@ -2408,7 +2418,7 @@ def main():
         text, digest = data.decode("utf-8-sig", errors="replace"), order_hash(data)
         ids, identity = order_identity(text, path)
         print(f"{digest}  {path}")
-        if is_order(text) and spec_gate_failed(path, a.brief):  # 3.0.0 (R6): no DISPATCH line before the spec passes
+        if is_order(text, path) and spec_gate_failed(path, a.brief):  # 3.0.0 (R6): no DISPATCH line before the spec passes
             missing.append(path)
         else:
             print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest}")
