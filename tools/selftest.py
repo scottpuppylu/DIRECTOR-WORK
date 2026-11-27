@@ -13207,9 +13207,9 @@ def test_optional_items_300(tmp):
     check("c8: a setting alone is not proof", "只寫設定不算" in line, line[:80])
     check("c8: no new bullet for it", sum("隔離要能驗證" in l for l in docs07.splitlines()) == 1)
     text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    body = re.search(r"^## Unreleased[^\n]*\n(.*?)(?=^## \d)", text, re.M | re.S)
+    body = re.search(r"^## (?:Unreleased|3\.0\.0)[^\n]*\n(.*?)(?=^## \d)", text, re.M | re.S)
     body = body.group(1) if body else ""
-    later = re.search(r"^### 延後\n(.*?)(?=^### |\Z)", body, re.M | re.S)
+    later =re.search(r"^### 延後\n(.*?)(?=^### |\Z)", body, re.M | re.S)
     later = later.group(1) if later else ""
     for item, word in (("C5", "CI 收據"), ("C6", "整合試跑")):
         rows = [l for l in later.splitlines() if word in l and f"（{item}" in l]
@@ -13250,6 +13250,27 @@ def test_chain_size_300(tmp):
           str(plain))
     for path in ("docs/13_bootstrap_details.md", "docs/14_user_guide.md"):
         check(f"g5: {path} exists (the details moved out of the chain)", (root / path).is_file())
+
+
+def test_version_300(tmp):
+    """3.0.0 (item 8): the release is written down: VERSION says 3.0.0, the top CHANGELOG section is 3.0.0 with a
+    date (release.py reads the first heading and stops on a mismatch), no Unreleased draft is left above it, and the
+    section keeps its 新增 / 行為改變 / 遷移 / 延後 parts and the 對齊初衷 line."""
+    root = TOOLS.parent
+    version = (root / "VERSION").read_text(encoding="utf-8").strip()
+    check("3.0.0: VERSION is 3.0.0", version == "3.0.0", version)
+    text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    heads = re.findall(r"^## ([^\n]*)", text, re.M)
+    top = heads[0] if heads else ""
+    check("3.0.0: the first CHANGELOG heading is 3.0.0 with a date",
+          re.fullmatch(r"3\.0\.0 — \d{4}-\d{2}-\d{2}", top) is not None, top)
+    check("3.0.0: no Unreleased draft left", not any(h.startswith("Unreleased") for h in heads), str(heads[:2]))
+    body = re.search(r"^## 3\.0\.0[^\n]*\n(.*?)(?=^## \d)", text, re.M | re.S)
+    body = body.group(1) if body else ""
+    for part in ("### 新增", "### 行為改變", "### 遷移", "### 延後"):
+        check(f"3.0.0: the section has {part}", f"\n{part}\n" in "\n" + body, part)
+    check("3.0.0: the section has 對齊初衷", "對齊初衷" in body)
+    check("3.0.0: the section no longer calls itself a draft", "草稿" not in body.split("\n### ")[0], body[:80])
 
 
 def find_repo_300(path):
@@ -13423,6 +13444,7 @@ def main():
         guarded(test_variant_readme_300, tmp)
         guarded(test_optional_items_300, tmp)
         guarded(test_chain_size_300, tmp)
+        guarded(test_version_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
