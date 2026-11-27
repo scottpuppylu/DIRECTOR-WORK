@@ -137,6 +137,7 @@ GIT_GROUPS = {
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
     "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
     "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
+    "test_delivery_bind_300",
     "test_worktree_gate_300",
 }
 
@@ -4687,10 +4688,10 @@ def test_final_225(tmp):
     (e2e / "empty.txt").write_text("", encoding="utf-8")
     expect("final 2.2.5: an empty file is no evidence", g, 1, "--final", director, says="  - E2E: no end-to-end")
     run_file = _write_text(e2e / "run.txt", "python -m tool run a.csv\n3 rows\nEXIT_CODE: 0\n")
-    delivery_ok_300(base, director)  # 3.0.0 (C2): a final PASS also needs the delivery record
+    head = delivery_ok_300(base, director)  # 3.0.0 (C2): a final PASS also needs the delivery record
     expect("final 2.2.5: evidence without ENTRY_POINT is a WARN", g, 0, "--final", director,
            says=["OK   final", "~ WARN E2E: no record in", "`ENTRY_POINT:`"])
-    run_file.write_text("ENTRY_POINT: python -m tool run\n3 rows\nEXIT_CODE: 0\n", encoding="utf-8")
+    run_file.write_text(f"ENTRY_POINT: python -m tool run\n3 rows\nEXIT_CODE: 0\nCANDIDATE: {head}\n", encoding="utf-8")
     expect("final 2.2.5: evidence with ENTRY_POINT", g, 0, "--final", director, says="OK   final", lacks="WARN E2E")
     expect("final 2.2.5: a folder that does not exist", g, 2, "--final", base / "nope")
     real = mutant(TOOLS / "gate_check.py", [], "gate_check_final225_real")
@@ -12760,10 +12761,26 @@ def delivery_ok_300(repo, director):
         g("add", "app.txt")
         g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first")
     head = g("rev-parse", "HEAD").stdout.strip()
-    record = {"schema": "dw-delivery/1", "order": None, "candidate": head, "delivered": head, "recorded": "2026-11-28 03:00",
-              "environments": ["default"], "judgments": [],
-              "files": [{"path": "app.txt", "source": "commit", "bytes": 3, "sha256": hashlib.sha256(b"v1\n").hexdigest()}]}
+    (director / "orders").mkdir(parents=True, exist_ok=True)
+    (director / "orders" / "WO-900-final.md").write_text(
+        "# WO-900\n| ID | 類型 | 要求 |\n|---|---|---|\n| AC-1 | AUTO | 跑得起來 |\n", encoding="utf-8")
+    (director / "GATE_VERDICT_WO-900.md").write_text(f"CANDIDATE_HEAD: {head}\n", encoding="utf-8")
     (director / "evidence").mkdir(parents=True, exist_ok=True)
+    proof = b"auto run: exit 0\n"
+    (director / "evidence" / "auto-900.md").write_bytes(proof)
+    e2e = director / "evidence" / "E2E"
+    for path in sorted(e2e.rglob("*")) if e2e.is_dir() else []:  # review P2-6: every E2E record names its candidate
+        try:
+            text = path.read_bytes().decode("utf-8") if path.is_file() else None
+        except UnicodeDecodeError:
+            text = None
+        if text and "CANDIDATE:" not in text:
+            path.write_text(text + ("" if text.endswith("\n") else "\n") + f"CANDIDATE: {head}\n", encoding="utf-8")
+    record = {"schema": "dw-delivery/1", "order": "WO-900", "candidate": head, "delivered": head,
+              "verdict": "GATE_VERDICT_WO-900.md", "recorded": "2026-11-28 03:00", "environments": ["default"],
+              "judgments": [{"ac": "AC-1", "env": "default", "kind": "auto", "outcome": "PASS", "by": "t", "at": "x",
+                             "evidence": "evidence/auto-900.md", "evidence_sha256": hashlib.sha256(proof).hexdigest()}],
+              "files": [{"path": "app.txt", "source": "commit", "bytes": 3, "sha256": hashlib.sha256(b"v1\n").hexdigest()}]}
     (director / "evidence" / "DELIVERY.json").write_text(json.dumps(record), encoding="utf-8")
     return head
 
@@ -12799,6 +12816,9 @@ def test_delivery_300(tmp):
     review.write_text("總監看過截圖：第一列最早\n", encoding="utf-8")
     (director / "evidence" / "po.md").write_text("PO 回覆：再改一下字\n", encoding="utf-8")
     record = director / "evidence" / "DELIVERY.json"
+    verdict = director / "reviews" / "GATE_VERDICT_WO-001.md"  # review P1-4: the candidate the verdict judged
+    verdict.parent.mkdir()
+    verdict.write_text(f"VERDICT: PASS\nCANDIDATE_HEAD: {head}\n", encoding="utf-8")
     dl, gc = "delivery.py", "gate_check.py"
     base = ("--director", director, "--repo", repo)
 
@@ -12919,6 +12939,7 @@ def test_delivery_300(tmp):
     new = g("rev-parse", "HEAD").stdout.strip()
     expect("delivery C2: the old candidate is no longer HEAD", dl, 1, "record", *base, "--candidate", head,
            "--file", "app.txt", says="DELIVERY_SHA_MISMATCH")
+    verdict.write_text(f"VERDICT: PASS\nCANDIDATE_HEAD: {new}\n", encoding="utf-8")
     expect("delivery C4: a new candidate drops the old judgments", dl, 0, "record", *base, "--candidate", new,
            "--order", "WO-001", "--env", "win", "--env", "linux", "--file", "app.txt", says="JUDGMENTS_RESET 8")
     data = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
@@ -12927,7 +12948,9 @@ def test_delivery_300(tmp):
 
     lone = repo / "DIRECTOR2"
     (lone / "evidence").mkdir(parents=True)
-    bad = {"schema": "dw-delivery/1", "order": None, "candidate": "3" * 40, "delivered": new, "recorded": "x",
+    (lone / "orders").mkdir()
+    (lone / "orders" / "WO-001.md").write_text("# WO-001\nGOVERNANCE = Direct\n", encoding="utf-8")  # the written exception
+    bad = {"schema": "dw-delivery/1", "order": "WO-001", "candidate": "3" * 40, "delivered": new, "recorded": "x",
            "environments": ["default"], "judgments": [],
            "files": [{"path": "app.txt", "source": "commit", "bytes": 3, "sha256": hashlib.sha256(b"v2\n").hexdigest()}]}
     (lone / "evidence" / "DELIVERY.json").write_text(json.dumps(bad), encoding="utf-8")
@@ -13438,6 +13461,144 @@ def test_worktree_gate_300(tmp):
         killed("P1-3 open skips the spec gate", code == 0)
 
 
+def test_delivery_bind_300(tmp):
+    """3.0.0 review P1-4, P1-5, P1-6, P2-6, P2-7 (C2 hard line, C4): the delivered candidate is the one the latest gate
+    verdict judged, and HEAD has not moved on since the record; no order, no judged conditions and an unreadable
+    acceptance type never pass; every E2E record names its candidate; two files for one order are ambiguous.
+    Mutation tested."""
+    d = tmp / "delivery_bind_300"
+    repo = d / "proj"
+    repo.mkdir(parents=True)
+    g = lambda *a: subprocess.run(["git", *a], cwd=repo, capture_output=True, encoding="utf-8")  # noqa: E731
+    who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+    g("init", "-q", "-b", "main")
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    g("add", "app.txt")
+    g(*who, "commit", "-q", "-m", "first")
+    x = g("rev-parse", "HEAD").stdout.strip()
+    director = repo / "DIRECTOR"
+    (director / "orders").mkdir(parents=True)
+    (director / ".gitignore").write_text("*\n", encoding="utf-8")
+    order = director / "orders" / "WO-003-login.md"
+    order.write_text("# WO-003\nGOVERNANCE = Standard\n| ID | 類型 | 要求 |\n|---|---|---|\n| AC-1 | AUTO | 跑得起來 |\n",
+                     encoding="utf-8")
+    e2e = director / "evidence" / "E2E"
+    e2e.mkdir(parents=True)
+    run_log = e2e / "run.log"
+    run_log.write_text(f"ENTRY_POINT: python app.py\nCANDIDATE: {x}\nEXIT_CODE: 0\n", encoding="utf-8")
+    record = director / "evidence" / "DELIVERY.json"
+    dl, gc = "delivery.py", "gate_check.py"
+    base = ("--director", director, "--repo", repo)
+    rec = ("record", *base, "--file", "app.txt")
+
+    expect("bind P1-5: record without --order", dl, 1, *rec, "--candidate", x, says=["NO_ORDER", "DELIVERY_RECORD: FAIL"])
+    expect("bind P1-4: record with no verdict for the order", dl, 1, *rec, "--candidate", x, "--order", "WO-003",
+           says=["NO_VERDICT WO-003", "DELIVERY_RECORD: FAIL"])
+    verdict = director / "reports" / "GATE_VERDICT_WO-003.md"
+    verdict.parent.mkdir()
+    verdict.write_text(f"VERDICT: PASS\nCANDIDATE_HEAD: {x}\n", encoding="utf-8")
+    expect("bind P1-4: record of the judged candidate", dl, 0, *rec, "--candidate", x, "--order", "WO-003",
+           says="DELIVERY_RECORD: DONE")
+    data = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
+    check("bind P1-4: the record names its verdict", data.get("verdict") == "reports/GATE_VERDICT_WO-003.md", str(data)[:200])
+    (director / "evidence" / "auto.md").write_text("exit 0\n", encoding="utf-8")
+    expect("bind: judge AC-1", dl, 0, "judge", "--director", director, "--ac", "AC-1", "--kind", "auto", "--outcome", "PASS",
+           "--evidence", "evidence/auto.md", says="DELIVERY_JUDGE: DONE")
+    expect("bind: a clean delivery", dl, 0, "check", *base, says="DELIVERY_CHECK: PASS", lacks=["HEAD_MOVED", "VERDICT"])
+    expect("bind: gate_check --final passes", gc, 0, "--final", director, says="OK   final")
+
+    (repo / "app.txt").write_text("v2 never reviewed\n", encoding="utf-8")
+    g("add", "app.txt")
+    g(*who, "commit", "-q", "-m", "after the verdict")
+    y = g("rev-parse", "HEAD").stdout.strip()
+    expect("bind P1-4 B: HEAD moved on after the record", dl, 1, "check", *base, says=["HEAD_MOVED", "DELIVERY_CHECK: FAIL"])
+    expect("bind P1-4 B: gate_check --final fails on it", gc, 1, "--final", director, says=["FAIL final", "HEAD_MOVED"])
+    expect("bind P1-4 B: --delivered names the commit to push", dl, 0, "check", *base, "--delivered", x,
+           says="DELIVERY_CHECK: PASS")
+    kept = record.read_bytes()
+    expect("bind P1-4 A: recording an unreviewed HEAD", dl, 1, *rec, "--candidate", y, "--order", "WO-003",
+           says=["VERDICT_MISMATCH", "DELIVERY_RECORD: FAIL"])
+    check("bind P1-4 A: nothing written", record.read_bytes() == kept)
+    newer = director / "reports" / "GATE_VERDICT_WO-003_r2.md"
+    newer.write_text(f"VERDICT: PASS\nCANDIDATE_HEAD: {y}\n", encoding="utf-8")
+    os.utime(newer, (verdict.stat().st_mtime + 60,) * 2)
+    expect("bind P1-4: a newer verdict judged another commit", dl, 1, "check", *base, "--delivered", x,
+           says="VERDICT_MISMATCH")
+    newer.rename(director / "reports" / "old_r2.txt")
+
+    run_log.write_text("ENTRY_POINT: python app.py\nEXIT_CODE: 0\n", encoding="utf-8")
+    expect("bind P2-6: an E2E record without CANDIDATE", dl, 1, "check", *base, "--delivered", x,
+           says="E2E_NO_CANDIDATE run.log")
+    run_log.write_text(f"ENTRY_POINT: python app.py\nCANDIDATE: {x}\nEXIT_CODE: 0\n", encoding="utf-8")
+
+    good = order.read_text(encoding="utf-8")
+    order.write_text(good.replace("| AUTO |", "| <AUTO / REVIEW / PO> |"), encoding="utf-8")
+    expect("bind P1-6: a template placeholder type", dl, 1, "check", *base, "--delivered", x,
+           says="UNKNOWN_KIND AC-1")
+    order.write_text(good.replace("| AUTO |", "| AUTO（自動） |"), encoding="utf-8")
+    expect("bind P1-6: a type with extra words", dl, 1, "check", *base, "--delivered", x, says="UNKNOWN_KIND AC-1")
+    order.write_text("# WO-003\nGOVERNANCE = Standard\n沒有驗收表\n", encoding="utf-8")
+    expect("bind P1-6: no acceptance row at all", dl, 1, "check", *base, "--delivered", x, says="NO_CONDITIONS WO-003")
+    order.write_text(good, encoding="utf-8")
+    other = director / "orders" / "WO-003-old.md"
+    other.write_text(good, encoding="utf-8")
+    expect("bind P2-7: two files for one order", dl, 1, "check", *base, "--delivered", x, says="AMBIGUOUS_ORDER WO-003")
+    other.rename(director / "old-WO-003.txt")
+    expect("bind: clean again", dl, 0, "check", *base, "--delivered", x, says="DELIVERY_CHECK: PASS")
+
+    raw = json.loads(kept.decode("utf-8"))
+    raw["order"] = None
+    record.write_text(json.dumps(raw), encoding="utf-8")
+    expect("bind P1-5: a record without an order", dl, 1, "check", *base, "--delivered", x, says="NO_ORDER")
+    expect("bind P1-5: gate_check --final fails on it", gc, 1, "--final", director, says=["FAIL final", "NO_ORDER"])
+    record.write_bytes(kept)
+
+    direct = d / "direct"
+    (direct / "orders").mkdir(parents=True)
+    (direct / "orders" / "WO-004.md").write_text("# WO-004\nGOVERNANCE = Direct\n只改文件\n", encoding="utf-8")
+    expect("bind: a Direct order is the written exception", dl, 0, "record", "--director", direct, "--repo", repo,
+           "--file", "app.txt", "--candidate", y, "--order", "WO-004", says="DELIVERY_RECORD: DONE")
+    expect("bind: a Direct order passes with a note", dl, 0, "check", "--director", direct, "--repo", repo,
+           says=["DIRECT WO-004", "NO_CONDITIONS WO-004", "DELIVERY_CHECK: PASS"])
+
+    real = mutant(TOOLS / dl, [], "p1_4_real")
+
+    def problems(module, folder=director, shipped=x):
+        try:
+            return module.check_delivery(folder, repo, shipped)[0]
+        except Exception as error:  # a crash is no silent pass
+            return [f"CRASH {error!r}"]
+
+    check("bind: in process, the real check passes the clean record", real is not None and not problems(real),
+          str(real and problems(real)))
+    module = mutant(TOOLS / dl, [("        if now_head != delivered:\n", "        if False:\n")], "p1_4_head")
+    if module is not None:
+        killed("P1-4 HEAD not compared", not problems(module, shipped=None))
+    newer.write_text(f"CANDIDATE_HEAD: {y}\n", encoding="utf-8")
+    os.utime(newer, (verdict.stat().st_mtime + 60,) * 2)
+    module = mutant(TOOLS / dl, [('            elif judged != candidate:\n                problems.append(f"VERDICT_MISMATCH: 最新',
+                                  '            elif False:\n                problems.append(f"VERDICT_MISMATCH: 最新')],
+                    "p1_4_verdict")
+    if module is not None:
+        killed("P1-4 verdict not compared", not problems(module))
+    newer.unlink()
+    raw["order"] = None
+    record.write_text(json.dumps(raw), encoding="utf-8")
+    module = mutant(TOOLS / dl, [('problems.append("NO_ORDER: 交付紀錄', 'notes.append("NO_ORDER: 交付紀錄')], "p1_5_order")
+    if module is not None:
+        killed("P1-5 no order passes", not problems(module))
+    record.write_bytes(kept)
+    order.write_text(good.replace("| AUTO |", "| <AUTO / REVIEW / PO> |"), encoding="utf-8")
+    module = mutant(TOOLS / dl, [('problems += [f"UNKNOWN_KIND', 'notes += [f"UNKNOWN_KIND')], "p1_6_kind")
+    if module is not None:
+        killed("P1-6 unknown kind passes", not problems(module))
+    order.write_text("# WO-003\nGOVERNANCE = Standard\n", encoding="utf-8")
+    module = mutant(TOOLS / dl, [("(notes if direct else problems).append(", "notes.append(")], "p1_6_none")
+    if module is not None:
+        killed("P1-6 no conditions passes", not problems(module))
+    order.write_text(good, encoding="utf-8")
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13613,6 +13774,7 @@ def main():
         guarded(test_spec_reapprove_300, tmp)
         guarded(test_spec_content_300, tmp)
         guarded(test_worktree_gate_300, tmp)
+        guarded(test_delivery_bind_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

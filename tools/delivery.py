@@ -6,24 +6,32 @@ condition has its own judgment in every environment.
                      [--director DIRECTOR] [--repo REPO]
   delivery.py judge  --ac AC-n [--env NAME] --kind auto|manual|review|po --outcome PASS|FAIL|NOT_RUN
                      --evidence PATH [--by WHO] [--director DIRECTOR]
-  delivery.py check  [--director DIRECTOR] [--repo REPO]
+  delivery.py check  [--director DIRECTOR] [--repo REPO] [--delivered SHA]
 
 The record is DIRECTOR/evidence/DELIVERY.json. --director defaults to DIRECTOR/ under the current folder, --repo to the
 git checkout that holds it (R3 layout).
 
 record  the candidate (40 hex, the commit the verdict reviewed) must be the repo's HEAD, the version that is delivered:
-        otherwise `DELIVERY_SHA_MISMATCH` and nothing is written. Each --file (relative to the repo; a folder means every
-        file in it) is recorded with its size and SHA-256: a committed file from the commit itself (an uncommitted change
+        otherwise `DELIVERY_SHA_MISMATCH` and nothing is written. --order is required (`NO_ORDER`), and exactly one
+        DIRECTOR/orders/<WO-ID>*.md may match (`ORDER_NOT_FOUND`, `AMBIGUOUS_ORDER`). Review P1-4: the candidate must
+        be the `CANDIDATE_HEAD` of the latest *VERDICT* file naming the order (anywhere under DIRECTOR/; latest by
+        modification time): none is `NO_VERDICT`, another commit `VERDICT_MISMATCH`, and nothing is written. A Direct
+        order (`GOVERNANCE = Direct`) has no gate verdict and is the one written exception. Each --file (relative to
+        the repo; a folder means every file in it) is recorded with its size and SHA-256: a committed file from the commit itself (an uncommitted change
         to it is `DIRTY`), any other file (a build output) from disk. Paths are relative. Recording a new candidate
         drops the judgments of the old one (`JUDGMENTS_RESET n`): they were about another product.
 judge   one judgment: an AC of the order, an environment of the record (needed when there are several), a kind and an
         outcome, with the evidence file (inside the director folder; its SHA-256 is kept). auto = an automatic run,
         manual = a manual end-to-end run, review = the director's review, po = the PO's own judgment. The latest
         judgment of one AC, environment and kind counts.
-check   candidate == delivered (`DELIVERY_SHA`); the delivered commit exists and every file still has its size and
+check   candidate == delivered (`DELIVERY_SHA`); the delivered commit is still the repo's HEAD, or --delivered SHA (the
+        commit to be pushed) (`HEAD_MOVED`); the latest verdict of the order still names the candidate
+        (`VERDICT_MISMATCH`, `NO_VERDICT`); the delivered commit exists and every file still has its size and
         hash (`CHANGED`, `MISSING`; no git repo to check against is `NOT_CHECKED files`, a failure); an E2E record under
-        evidence/E2E/ that names another `CANDIDATE:` (`E2E_OTHER_CANDIDATE`); evidence changed after its judgment
-        (`EVIDENCE_CHANGED`). With the order (DIRECTOR/orders/<WO-ID>*.md) every AUTO condition needs a PASS `auto`
+        evidence/E2E/ that names another `CANDIDATE:` (`E2E_OTHER_CANDIDATE`) or none (`E2E_NO_CANDIDATE`); evidence
+        changed after its judgment (`EVIDENCE_CHANGED`). No order in the record is `NO_ORDER` (review P1-5). An
+        acceptance row whose type is not AUTO / REVIEW / PO is `UNKNOWN_KIND AC-n`, an order with no AC row is
+        `NO_CONDITIONS` (a note for a Direct order) (review P1-6). Every AUTO condition needs a PASS `auto`
         judgment and every REVIEW condition a PASS `review` judgment in every environment (`JUDGMENT_MISSING`; a manual
         run never stands in for the automatic one); a FAIL is `JUDGMENT_FAIL`; a PO condition without the PO's judgment
         is `PENDING_PO`, a note: final PO acceptance stays with the PO. `gate_check.py --final` runs this check.
@@ -53,6 +61,8 @@ KINDS = ("auto", "manual", "review", "po")
 OUTCOMES = ("PASS", "FAIL", "NOT_RUN")
 NEEDS = {"AUTO": "auto", "REVIEW": "review", "PO": "po"}
 CANDIDATE_LINE = re.compile(r"^[ \t]*CANDIDATE[ \t]*[:=][ \t]*`?([0-9a-fA-F]{7,40})\b", re.M)
+CANDIDATE_HEAD = re.compile(r"^[ \t]*CANDIDATE_HEAD[ \t]*[:=][ \t]*`?([0-9a-fA-F]{7,40})\b", re.M)
+DIRECT = re.compile(r"^[ \t]*GOVERNANCE[ \t]*[:=][ \t]*`?Direct\b", re.M | re.I)
 
 
 class Invalid(Exception):
@@ -125,6 +135,44 @@ def now():
     return datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %z")
 
 
+def full_commit(repo, value):
+    """The 40-hex commit value names in repo, or None."""
+    code, out = git(repo, "rev-parse", "--verify", "--quiet", f"{value}^{{commit}}")
+    out = out.strip().lower()
+    return out if code == 0 and HEX40.fullmatch(out) else None
+
+
+def order_file(director, order):
+    """(path, problem): the order DIRECTOR/orders/<WO-ID>*.md; exactly one may match (review P2-7)."""
+    folder = director / "orders"
+    found = sorted(p for p in folder.glob(f"{order}*.md") if re.fullmatch(re.escape(order) + r"(?:\D.*)?\.md", p.name)) \
+        if folder.is_dir() else []
+    if not found:
+        return None, f"ORDER_NOT_FOUND {order}: orders/ 裡找不到工單，沒辦法核對驗收條件"
+    if len(found) > 1:
+        return None, (f"AMBIGUOUS_ORDER {order}: orders/ 裡有 {len(found)} 個檔都像這張工單（"
+                      + "、".join(p.name for p in found[:4]) + "）；舊的移走，只留一個")
+    return found[0], None
+
+
+def verdict_candidate(director, repo, order):
+    """(verdict file, its CANDIDATE_HEAD as a full commit, problem) of the latest *VERDICT* file naming the order
+    (review P1-4: the delivered candidate is the one the gate verdict judged)."""
+    rx = re.compile(re.escape(order) + r"(?!\d)", re.I)
+    found = [p for p in director.rglob("*.md") if ".git" not in p.parts and "VERDICT" in p.name.upper()
+             and rx.search(p.name)]
+    if not found:
+        return None, None, (f"NO_VERDICT {order}: 找不到這張工單的裁決（檔名有 VERDICT 和 {order}，寫 CANDIDATE_HEAD）；"
+                            "交付的候選要是裁決驗過的那個")
+    latest = max(found, key=lambda p: (p.stat().st_mtime, p.name))
+    named = CANDIDATE_HEAD.search(latest.read_bytes().decode("utf-8-sig", errors="replace"))
+    full = full_commit(repo, named.group(1).lower()) if named else None
+    rel = latest.relative_to(director).as_posix()
+    if full is None:
+        return rel, None, f"NO_VERDICT {rel}: 裁決的 CANDIDATE_HEAD 沒寫，或不是 repo 裡的 commit"
+    return rel, full, None
+
+
 def cmd_record(a, director, repo):
     candidate = (a.candidate or "").strip().lower()
     if not HEX40.fullmatch(candidate):
@@ -139,6 +187,20 @@ def cmd_record(a, director, repo):
     problems = []
     if candidate != head:
         problems.append(f"DELIVERY_SHA_MISMATCH: 候選 {candidate[:12]} 不是要交付的 HEAD {head[:12]}：交付的版本必須就是驗過的版本")
+    verdict = None
+    if not a.order:
+        problems.append("NO_ORDER: 要用 --order 寫工單：沒有工單就沒辦法核對每個驗收條件（review P1-5）")
+    else:
+        path, problem = order_file(director, a.order)
+        if problem:
+            problems.append(problem)
+        elif not DIRECT.search(path.read_bytes().decode("utf-8-sig", errors="replace")):
+            verdict, judged, problem = verdict_candidate(director, repo, a.order)
+            if problem:
+                problems.append(problem)
+            elif judged != candidate:
+                problems.append(f"VERDICT_MISMATCH: 裁決 {verdict} 驗的是 {judged[:12]}，不是候選 {candidate[:12]}："
+                                "沒驗過的 commit 不能交付，先為它重新裁決")
     files = []
     for name in names:
         data = committed(repo, head, name)
@@ -166,8 +228,8 @@ def cmd_record(a, director, repo):
         judgments = old["judgments"]
     elif old and old["judgments"]:
         print(f"  ~ JUDGMENTS_RESET {len(old['judgments'])}: 舊的判定是候選 {str(old.get('candidate'))[:12]} 的，不沿用")
-    record = {"schema": SCHEMA, "order": a.order, "candidate": candidate, "delivered": head, "recorded": now(),
-              "environments": envs, "files": files, "judgments": judgments}
+    record = {"schema": SCHEMA, "order": a.order, "candidate": candidate, "delivered": head, "verdict": verdict,
+              "recorded": now(), "environments": envs, "files": files, "judgments": judgments}
     write_json_atomic(director / RECORD, record)
     print(f"DELIVERY_RECORD: DONE files={len(files)} candidate={candidate[:12]} environments={','.join(envs)}")
     return 0
@@ -197,15 +259,9 @@ def cmd_judge(a, director):
     return 0
 
 
-def order_conditions(director, order):
-    """{AC: type} of the order's acceptance table, or None when the order file is not found."""
-    folder = director / "orders"
-    found = sorted(p for p in folder.glob(f"{order}*.md") if re.fullmatch(re.escape(order) + r"(?:\D.*)?\.md", p.name)) \
-        if folder.is_dir() else []
-    if not found:
-        return None
-    text = found[0].read_bytes().decode("utf-8-sig", errors="replace")
-    column, out = 1, {}
+def order_conditions(text):
+    """({AC: type}, [AC rows whose type is not AUTO / REVIEW / PO]) of an order's acceptance table (review P1-6)."""
+    column, out, unknown = 1, {}, []
     for line in text.splitlines():
         if not line.lstrip().startswith("|"):
             continue
@@ -213,16 +269,19 @@ def order_conditions(director, order):
         if any(c in ("類型", "type") for c in cells):
             column = next(i for i, c in enumerate(cells) if c in ("類型", "type"))
             continue
-        if cells and AC.fullmatch(cells[0]) and column < len(cells):
-            kind = cells[column].strip("`* ").upper()
+        if cells and AC.fullmatch(cells[0]):
+            kind = cells[column].strip("`* ").upper() if column < len(cells) else ""
             if kind in NEEDS:
                 out[cells[0]] = kind
-    return out
+            else:
+                unknown.append((cells[0], kind))
+    return out, unknown
 
 
-def check_delivery(director, repo=None):
+def check_delivery(director, repo=None, shipped=None):
     """(problems, notes) of DIRECTOR/evidence/DELIVERY.json. A missing or unreadable record is a problem here
-    (gate_check --final); delivery.py check turns it into INVALID."""
+    (gate_check --final); delivery.py check turns it into INVALID. shipped: the commit to be pushed (default the
+    repo's HEAD), which must still be the delivered one."""
     director = pathlib.Path(director)
     problems, notes = [], []
     try:
@@ -242,6 +301,10 @@ def check_delivery(director, repo=None):
     elif git(repo, "cat-file", "-e", f"{delivered}^{{commit}}")[0]:
         problems.append(f"DELIVERY_SHA: repo 裡沒有交付的 commit {delivered[:12]}")
     else:
+        now_head = full_commit(repo, shipped or "HEAD")  # review P1-4 B: HEAD moved on after the record
+        if now_head != delivered:
+            problems.append(f"HEAD_MOVED: 要交付的 {str(now_head or shipped)[:12]} 不是交付紀錄的 {delivered[:12]}："
+                            "紀錄之後又有 commit，要重新裁決、重新 record")
         for entry in data["files"]:
             name = entry.get("path") if isinstance(entry, dict) else None
             if not isinstance(name, str):
@@ -254,10 +317,13 @@ def check_delivery(director, repo=None):
             elif digest(body) != {"bytes": entry.get("bytes"), "sha256": entry.get("sha256")}:
                 problems.append(f"CHANGED {name}: 大小或雜湊和交付紀錄不同，成品變了")
     e2e = director / "evidence" / "E2E"
-    for path in sorted(p for p in e2e.rglob("*") if p.is_file()) if e2e.is_dir() else []:
+    for path in sorted(p for p in e2e.rglob("*") if p.is_file() and p.stat().st_size) if e2e.is_dir() else []:
         text = path.read_bytes().decode("utf-8", errors="replace")
         named = CANDIDATE_LINE.search(text)
-        if named and not candidate.startswith(named.group(1).lower()):
+        if not named:  # review P2-6: a record that names no candidate does not count
+            problems.append(f"E2E_NO_CANDIDATE {path.relative_to(e2e).as_posix()}: 紀錄沒有 `CANDIDATE: <commit>` 行，"
+                            "不知道跑的是哪個版本")
+        elif not candidate.startswith(named.group(1).lower()):
             problems.append(f"E2E_OTHER_CANDIDATE {path.relative_to(e2e).as_posix()}: 跑的是 {named.group(1)[:12]}，"
                             f"不是交付的 {candidate[:12]}")
     envs = data["environments"]
@@ -278,12 +344,29 @@ def check_delivery(director, repo=None):
             problems.append(f"JUDGMENT_FAIL {tag}")
     passed = {key for key, row in latest.items() if row["outcome"] == "PASS"}
     order = data.get("order")
-    conditions = order_conditions(director, order) if order else None
-    if not order:
-        notes.append("NOT_CHECKED judgments: 交付紀錄沒寫工單（record --order），沒核對每個驗收條件")
-    elif conditions is None:
-        problems.append(f"ORDER_NOT_FOUND {order}: orders/ 裡找不到工單，沒辦法核對驗收條件")
+    path, problem = order_file(director, order) if order else (None, None)
+    text = path.read_bytes().decode("utf-8-sig", errors="replace") if path else ""
+    conditions, unknown = order_conditions(text)
+    direct = bool(DIRECT.search(text))
+    if not order:  # review P1-5: no order, no judgments checked, no final PASS
+        problems.append("NO_ORDER: 交付紀錄沒寫工單（record --order），沒辦法核對每個驗收條件")
+    elif problem:
+        problems.append(problem)
     else:
+        if not direct and repo is not None:
+            verdict, judged, problem = verdict_candidate(director, repo, order)
+            if problem:
+                problems.append(problem)
+            elif judged != candidate:
+                problems.append(f"VERDICT_MISMATCH: 最新的裁決 {verdict} 驗的是 {judged[:12]}，交付紀錄的候選是 "
+                                f"{candidate[:12]}")
+        elif direct:
+            notes.append(f"DIRECT {order}: Direct 工單，沒有裁決可比；候選只和 HEAD 比")
+        problems += [f"UNKNOWN_KIND {ac}: 類型 `{kind or '(空白)'}` 不是 AUTO / REVIEW / PO" for ac, kind in unknown]
+        if not conditions and not unknown:
+            (notes if direct else problems).append(
+                f"NO_CONDITIONS {order}: 工單的驗收表讀不到任何 AC 列（| AC-n | AUTO / REVIEW / PO | …）"
+                + ("；Direct 工單明寫可以沒有" if direct else ""))
         for env in envs:
             counts = {}
             for ac, kind in sorted(conditions.items(), key=lambda x: int(x[0][3:])):
@@ -321,6 +404,7 @@ def main(argv=None):
     ap.add_argument("--outcome", choices=OUTCOMES)
     ap.add_argument("--evidence", metavar="PATH")
     ap.add_argument("--by", metavar="WHO")
+    ap.add_argument("--delivered", metavar="SHA", help="check: the commit to be pushed (default HEAD)")
     a = ap.parse_args(argv)
     tag = {"record": "DELIVERY_RECORD", "judge": "DELIVERY_JUDGE", "check": "DELIVERY_CHECK"}[a.action]
     try:
@@ -338,7 +422,7 @@ def main(argv=None):
                 raise Invalid("找不到 git repo（給 --repo）")
             return cmd_record(a, director, repo)
         load(director)  # no record, broken JSON or not UTF-8: INVALID, not FAIL
-        problems, notes = check_delivery(director, repo)
+        problems, notes = check_delivery(director, repo, a.delivered)
         for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
             print(line)
         print(f"{tag}: {'FAIL' if problems else 'PASS'}")
