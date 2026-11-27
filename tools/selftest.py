@@ -13145,7 +13145,7 @@ def test_loop_wait_tools_300(tmp):
 
 def test_install_300(tmp):
     """3.0.0 (C7): install.py copies the rules' tools/ into a project's DIRECTOR/tools/ from a versioned file list with
-    content hashes (the same list base_sync_check reads). The copy is put together in a staging folder and checked
+    content hashes (the list the variant-side base_sync_check is meant to read). The copy is put together in a staging folder and checked
     first, the old folder is kept as a verified backup before an upgrade, files the project added are kept, and a
     second install waits its turn (a lock folder: BUSY, nothing changed)."""
     d = tmp / "install_300"
@@ -13764,6 +13764,31 @@ def test_bootstrap_sub_300(tmp):
             killed(f"P2-10 {name}", first != 0)
 
 
+def test_review_docs_300(tmp):
+    """3.0.0 review 5-1, 5-3, 5-4, 5-5: the docs say what the tools do after the fixes - base_sync_check is not
+    claimed in the base yet, the spec gate is not claimed to stop what skips its tools, delivery binds the candidate
+    to the verdict, and VARIANT_README is three parts plus the upstream record."""
+    root = TOOLS.parent
+    log = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    top = log.split("\n## ", 2)[1]
+    install = (root / "tools" / "install.py").read_text(encoding="utf-8")
+    old_5_3 = "不靠 hook，所以小白模式（不裝 hook_guard）也擋得住。"
+    old_5_4 = "`record` 只在候選 commit 就是要交付的 HEAD 時寫"
+
+    def problems(top, install):
+        return {
+            "5-1 install.py says base_sync_check already reads the list": "base_sync_check reads the same list" in install,
+            "5-3 the spec gate is claimed to stop everything without hooks": old_5_3 in top or "基板擋不到" not in top,
+            "5-4 record is described as binding only to HEAD": old_5_4 in top or "CANDIDATE_HEAD" not in top,
+            "5-5 VARIANT_README is called four fixed parts": "固定四節" in top or "三段" not in top,
+        }
+    for name, bad in problems(top, install).items():
+        check(f"review docs: {name}", not bad)
+    # counterexamples: each old sentence put back is caught
+    back = problems(top + old_5_3 + old_5_4 + "固定四節", install + "base_sync_check reads the same list")
+    check("review docs: counterexample, every old sentence put back is caught", all(back.values()), str(back))
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13943,6 +13968,7 @@ def main():
         guarded(test_handoff_names_300, tmp)
         guarded(test_hash_order_300, tmp)
         guarded(test_bootstrap_sub_300, tmp)
+        guarded(test_review_docs_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

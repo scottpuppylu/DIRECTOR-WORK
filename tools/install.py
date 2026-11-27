@@ -5,8 +5,9 @@
   python -I -X utf8 tools/install.py check --to DIRECTOR/tools
 
 manifest  the versioned file list: VERSION of the rules checkout and every file under its tools/ with its size and
-          SHA-256 (caches left out). base_sync_check reads the same list (files_of / manifest), so an install and
-          a variant's sync check never disagree about what the base holds.
+          SHA-256 (caches left out). The variant-side base_sync_check (phase 2; in each variant until it moves into the
+          base in 3.0.1) is meant to read this same list (files_of / manifest), so an install and a sync check do
+          not disagree about what the base holds (review 5-1).
 install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED` for an installed file changed
           since the last install, `~ LOCAL` for a file the project added (kept). --execute:
             1. takes the lock folder <to>.install.lock (mkdir; a second install prints BUSY and changes nothing);
