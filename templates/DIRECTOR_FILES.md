@@ -1,5 +1,22 @@
 <!-- BOOTSTRAP 第 3 步其餘檔案的骨架。每段複製成 DIRECTOR/ 下的同名檔，把 <...> 換掉。 -->
 
+## INDEX.md
+
+換總監的唯一入口（3.0.0，R5；`templates/DIRECTOR_HANDOFF.md`）。五個檔名都要寫到，`handoff.py` 會查。
+
+```text
+# INDEX — <專案名稱>
+這是什麼：<一句話，和初衷卡一樣>
+回報語言：<繁體中文…>
+- 規格：BRIEF.md（快照在 brief-history/）
+- 決策：DECISION_REGISTER.md
+- 目前進度和下一步：RESUME_STATE.md 頂部四行
+- 未決事項：PO_PENDING.md（待決頁網址見 DIRECTOR_STATE.md）
+- 日誌：DIRECTOR_LOG.md
+- 換手清單：HANDOFF_MANIFEST.md（`handoff.py export` 產生）
+- 其他：DIRECTOR_STATE.md、ACTIVE_WORKSTREAMS.md、GUARDS.md、orders/
+```
+
 ## DIRECTOR_OPERATING_RULES.md
 
 ```text

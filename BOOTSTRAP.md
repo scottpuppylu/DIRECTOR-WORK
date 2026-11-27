@@ -21,7 +21,7 @@
 使用者選了小白模式（或啟動提示詞已寫明），**同一輪**就開始談需求，不先做完整建置。一般模式不走快速路徑，照第 0 步起的順序。
 
 1. 唯讀確認：第 0 步第 1～3 點（repo、既有規則與記憶、時鐘）。不是 git repo、認不出是哪個專案、既有規則禁止寫檔、指定的位置屬於另一個專案，就照第 0 步和該規則原本的處理（停下問，或只在聊天進行），不寫任何檔。
-2. 寫最少狀態（啟動提示詞已授權；只寫 `<WS>/DIRECTOR/`（預設 `<REPO>/DIRECTOR/`），不改專案的其他檔、不跑會產生檔案的指令）：先寫 `DIRECTOR/.gitignore`，內容一行 `*`（整個資料夾不進 git，不必等工具），再寫 `<WS>/DIRECTOR/` 下的 `DIRECTOR_STATE.md`（保留第一輪寫的 `PO_PAGE_URL`、`PO_PAGE_PINNED` 兩行）、`DECISION_REGISTER.md`（模式與已知的 PO 指示，`docs/12` 第一節第 2 點）、`PO_PENDING.md`、`RESUME_STATE.md`（頂部四行要填，`NEXT_STEP` 寫「談需求」）。`<WS>` 照第 3 步的預設；每個檔開頭註明「快速路徑，機制尚未建立」。
+2. 寫最少狀態（啟動提示詞已授權；只寫 `<WS>/DIRECTOR/`（預設 `<REPO>/DIRECTOR/`），不改專案的其他檔、不跑會產生檔案的指令）：先寫 `DIRECTOR/.gitignore`，內容一行 `*`（整個資料夾不進 git，不必等工具），再寫 `<WS>/DIRECTOR/` 下的 `INDEX.md`、`DIRECTOR_STATE.md`（保留第一輪寫的 `PO_PAGE_URL`、`PO_PAGE_PINNED` 兩行）、`DECISION_REGISTER.md`（模式與已知的 PO 指示，`docs/12` 第一節第 2 點）、`PO_PENDING.md`、`RESUME_STATE.md`（頂部四行要填，`NEXT_STEP` 寫「談需求」）。`<WS>` 照第 3 步的預設；每個檔開頭註明「快速路徑，機制尚未建立」。
 3. 同一輪問第一個需求問題：「這是給誰用的？第一版讓他做成哪一件事就有用？」使用者已經說過的內容直接採用，不重問；之後照 `docs/12` 第三節。
 4. 中途中斷：新對話從 `<WS>/DIRECTOR/RESUME_STATE.md` 和 `PO_PENDING.md` 接回同一個問題。
 5. 其餘步驟延後：
@@ -77,6 +77,7 @@
 
 ```text
 DIRECTOR/
+  INDEX.md                      換總監的唯一入口：規格、決策、進度、待決、日誌各在哪（3.0.0，templates/DIRECTOR_FILES.md）
   DIRECTOR_OPERATING_RULES.md   本專案版規則：只寫和本規則包不同的地方，其餘寫「照 <RULES>/docs/xx」
   DIRECTOR_STATE.md             總表：專案概況、目前階段、各工作線狀態、下一步；第一輪寫的 PO_PAGE_URL、PO_PAGE_PINNED 兩行保留
   ACTIVE_WORKSTREAMS.md         誰在做什麼：session 名稱、工單、RESUME_STATE 路徑、模型、effort、優先序

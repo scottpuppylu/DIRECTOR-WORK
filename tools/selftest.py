@@ -135,7 +135,7 @@ GIT_GROUPS = {
     "test_release_222", "test_base_ref_222", "test_after_verdict_224",
     "test_report_vs_audit_225", "test_gate_order_225", "test_after_verdict_225", "test_scope_shared_225",
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
-    "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300",
+    "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
 }
 
 
@@ -12476,6 +12476,236 @@ def test_director_in_project_300(tmp):
     check("r3: CHANGELOG has the move-in note for an old outside DIRECTOR", "搬進專案" in log)
 
 
+HANDOFF_BRIEF_300 = """# 專案初衷卡
+- 專案：櫃台名單
+- 模式：小白
+- 狀態：LOCKED
+- 版次：2
+- 使用者確認時間：2026-11-08 10:00 +08:00
+- 使用者確認原話：「對，就是這樣，開始做」
+- 一句話：櫃台人員一打開就看到今天要來的人
+
+| 編號 | 類別 | 內容（使用者的話） | 怎麼算做到 |
+|---|---|---|---|
+| B-1 | 給誰 | 給早班櫃台阿姨 | 打開就能看到表 |
+| B-2 | 一定要有 | 依到場時間排序 | 第一列是最早到的人 |
+| B-4 | 絕對不要 | 不要登入畫面 | 成品裡找不到登入 |
+
+## 限制
+- 不花錢
+
+## 未決事項
+- 無
+
+## 現成方案調查
+- 找了 csvkit → 不用：只要一欄，標準函式庫就夠
+"""
+
+HANDOFF_INDEX_300 = """# INDEX — 櫃台名單
+這是什麼：給櫃台看今天到場名單的小網頁。
+- 規格：BRIEF.md
+- 決策：DECISION_REGISTER.md
+- 目前進度和下一步：RESUME_STATE.md
+- 未決事項：PO_PENDING.md
+- 日誌：DIRECTOR_LOG.md
+- 換手清單：HANDOFF_MANIFEST.md（handoff.py export 產生）
+"""
+
+
+def handoff_fixture_300(d):
+    """A project with DIRECTOR/ inside (ignored), one dispatched order, one draft, a dirty file and a candidate
+    branch in a linked worktree. Returns (repo, director)."""
+    repo, wt = d / "proj", d / "proj-wt"
+    repo.mkdir(parents=True)
+    g = lambda *a, cwd=repo: subprocess.run(["git", *a], cwd=cwd, capture_output=True, encoding="utf-8")  # noqa: E731
+    who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+    g("init", "-q", "-b", "main")
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    g("add", "app.txt")
+    g(*who, "commit", "-q", "-m", "first")
+    run("bootstrap_repo.py", "--repo", repo)
+    g("worktree", "add", "-q", str(wt), "-b", "w1")
+    (wt / "feature.txt").write_text("x\n", encoding="utf-8")
+    g("add", "feature.txt", cwd=wt)
+    g(*who, "commit", "-q", "-m", "WO-001 feature", cwd=wt)
+    (repo / "notes.txt").write_text("not committed\n", encoding="utf-8")
+    director = repo / "DIRECTOR"
+    (director / "orders").mkdir(parents=True)
+    (director / "INDEX.md").write_text(HANDOFF_INDEX_300, encoding="utf-8")
+    (director / "BRIEF.md").write_text(HANDOFF_BRIEF_300, encoding="utf-8")
+    (director / "DECISION_REGISTER.md").write_text(
+        "# Decision Register\n## A. PO 決定（不再詢問）\n| ID | 日期時間 | 決定 | 為什麼 | 來源 | 狀態 |\n|---|---|---|---|---|---|\n"
+        "| PO-01 | 2026-11-08 | 報告用繁體中文 | 使用者說的 | 聊天 | ACTIVE |\n"
+        "| PO-02 | 2026-11-09 | 名單只放名字和時間 | 隱私 | 聊天 | ACTIVE |\n"
+        "## B. 總監決定（可回退，事後記錄）\n| ID | 日期時間 | 決定 | 理由 | 影響範圍 | 回退方式 | 驗收案例 | 狀態 |\n"
+        "|---|---|---|---|---|---|---|---|\n| DD-01 | 2026-11-08 | 用單一 HTML 檔 | 不用安裝 | 全部 | 改框架 | 開檔看得到表 | ACTIVE |\n",
+        encoding="utf-8")
+    (director / "PO_PENDING.md").write_text(
+        "# PO 待決頁 — 櫃台名單\n## 未關閉\n\nID: OD-03\nSTATUS: open\nQUESTION: 名單要不要印出來？\n\n"
+        "## 已關閉\n\nID: OD-01\nSTATUS: closed\nQUESTION: 用什麼語言\n", encoding="utf-8")
+    (director / "RESUME_STATE.md").write_text(
+        "PROGRESS: WO-001 已派出\nDOING: 等 worker 回報\nNEXT_STEP: 審 WO-001 的回報，再派 WO-002\nCOMMS: 等 w1 回報\n",
+        encoding="utf-8")
+    (director / "DIRECTOR_STATE.md").write_text(
+        "# DIRECTOR_STATE — 櫃台名單\nPO_PAGE_URL: https://claude.ai/artifact/abc123\nPO_PAGE_PINNED: yes\n", encoding="utf-8")
+    (director / "GUARDS.md").write_text(
+        "# GUARDS\n| 機制 | 擁有者 | 中斷會怎樣 | 怎麼檢查 | 重建指令 |\n|---|---|---|---|---|\n"
+        "| 每小時喚醒 | 總監 | 漏看回覆 | 看排程清單 | 重建排程 |\n", encoding="utf-8")
+    for wo in ("WO-001", "WO-002"):
+        (director / "orders" / f"{wo}.md").write_text(ORDER.format(base="abc123").replace("WO-001", wo), encoding="utf-8")
+    (director / "DIRECTOR_LOG.md").write_text(
+        "# DIRECTOR_LOG\n2026-11-09 09:00 +08:00 | DISPATCH WO-001 rev=1 sha=" + "a" * 64 + " | class=dev effort=high\n",
+        encoding="utf-8")
+    return repo, director
+
+
+def test_handoff_300(tmp):
+    """3.0.0 (R5, C3, C10): a director hands off with one sentence: the next one reads DIRECTOR/INDEX.md. handoff.py
+    export writes the handoff list (dispatch history, undispatched drafts, uncommitted work, candidate branches,
+    external state) into DIRECTOR/, verify finds anything that changed since, quiz draws 15 facts from the records and
+    score passes 14 of 15. Paths in the list are relative, so the project can move."""
+    d = tmp / "handoff_300"
+    repo, director = handoff_fixture_300(d)
+    manifest = director / "HANDOFF_MANIFEST.md"
+    code, out = run("handoff.py", "export", "--director", director)
+    check("handoff: export exits 0", code == 0, out)
+    check("handoff: export counts what it found",
+          "HANDOFF_EXPORT: DONE" in out and "dispatches=1" in out and "drafts=1" in out and "dirty=1" in out
+          and "candidates=1" in out, out)
+    text = manifest.read_text(encoding="utf-8") if manifest.is_file() else ""
+    for needle, what in (("WO-001", "dispatch history"), ("WO-002", "undispatched draft"), ("notes.txt", "uncommitted file"),
+                         ("w1", "candidate branch"), ("https://claude.ai/artifact/abc123", "PO page"),
+                         ("每小時喚醒", "a GUARDS row"), ("OD-03", "open PO item")):
+        check(f"handoff: the list has the {what}", needle in text, needle)
+    check("handoff: the list has no absolute path (the project can move)",
+          str(d) not in text and str(d).replace("\\", "/") not in text, text[:300])
+    status = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=repo, capture_output=True,
+                            encoding="utf-8").stdout
+    check("handoff: the list stays out of git (DIRECTOR/ is ignored)", "DIRECTOR" not in status, status)
+    expect("handoff: verify right after export passes", "handoff.py", 0, "verify", "--director", director,
+           says="HANDOFF_VERIFY: PASS")
+
+    brief = director / "BRIEF.md"
+    brief.write_text(HANDOFF_BRIEF_300.replace("不花錢", "不花錢，也不用網路"), encoding="utf-8")
+    expect("handoff: verify fails when a record changed after export", "handoff.py", 1, "verify", "--director", director,
+           says=["STALE BRIEF.md", "HANDOFF_VERIFY: FAIL"])
+    run("handoff.py", "export", "--director", director)
+    expect("handoff: export again passes", "handoff.py", 0, "verify", "--director", director, says="HANDOFF_VERIFY: PASS")
+    (repo / "more.txt").write_text("y\n", encoding="utf-8")
+    expect("handoff: verify fails on new uncommitted work", "handoff.py", 1, "verify", "--director", director,
+           says=["STALE", "more.txt", "HANDOFF_VERIFY: FAIL"])
+    (repo / "more.txt").unlink()
+    with open(director / "DIRECTOR_LOG.md", "a", encoding="utf-8") as f:
+        f.write("2026-11-09 10:00 +08:00 | DISPATCH WO-002 rev=1 sha=" + "b" * 64 + " | class=dev effort=high\n")
+    expect("handoff: verify fails on a new dispatch", "handoff.py", 1, "verify", "--director", director,
+           says=["STALE", "WO-002", "HANDOFF_VERIFY: FAIL"])
+    run("handoff.py", "export", "--director", director)
+    expect("handoff: the dispatched draft leaves the draft list", "handoff.py", 0, "verify", "--director", director,
+           says="HANDOFF_VERIFY: PASS")
+    listed = manifest.read_text(encoding="utf-8") if manifest.is_file() else ""
+    check("handoff: drafts=0 once WO-002 is dispatched",
+          "## 還沒派出的草稿" in listed and "- NONE" in listed.split("## 還沒派出的草稿")[-1].split("##")[0])
+
+    index = director / "INDEX.md"
+    index.write_text(HANDOFF_INDEX_300.replace("PO_PENDING.md", "待決頁"), encoding="utf-8")
+    expect("handoff: INDEX must point to every record", "handoff.py", 1, "verify", "--director", director,
+           says=["INDEX_POINTER PO_PENDING.md", "HANDOFF_VERIFY: FAIL"])
+    expect("handoff: export refuses an INDEX that misses a record", "handoff.py", 1, "export", "--director", director,
+           says=["INDEX_POINTER PO_PENDING.md", "HANDOFF_EXPORT: FAIL"])
+    index.unlink()
+    expect("handoff: no INDEX.md fails", "handoff.py", 1, "verify", "--director", director,
+           says=["NO_INDEX", "HANDOFF_VERIFY: FAIL"])
+    index.write_text(HANDOFF_INDEX_300, encoding="utf-8")
+    (director / "PO_PENDING.md").rename(director / "PO_PENDING.bak")
+    expect("handoff: INDEX pointing to a missing file fails", "handoff.py", 1, "verify", "--director", director,
+           says=["MISSING PO_PENDING.md", "HANDOFF_VERIFY: FAIL"])
+    (director / "PO_PENDING.bak").rename(director / "PO_PENDING.md")
+
+    other = d / "other"
+    other.mkdir()
+    (other / "INDEX.md").write_text(HANDOFF_INDEX_300, encoding="utf-8")
+    expect("handoff: no manifest is INVALID", "handoff.py", 2, "verify", "--director", other,
+           says="HANDOFF_VERIFY: INVALID", lacks="Traceback")
+    (other / "HANDOFF_MANIFEST.md").write_text("# 換手清單\n```json\n{not json\n```\n", encoding="utf-8")
+    expect("handoff: a broken manifest is INVALID", "handoff.py", 2, "verify", "--director", other,
+           says="HANDOFF_VERIFY: INVALID", lacks="Traceback")
+    (other / "HANDOFF_MANIFEST.md").write_bytes(b"\xff\xfe\x00bad")
+    expect("handoff: a non-UTF-8 manifest is INVALID", "handoff.py", 2, "verify", "--director", other,
+           says="HANDOFF_VERIFY: INVALID", lacks="Traceback")
+    expect("handoff: a director folder that does not exist is INVALID", "handoff.py", 2, "export", "--director",
+           d / "nowhere", says="HANDOFF_EXPORT: INVALID", lacks="Traceback")
+
+    expect("handoff: the answer key may not sit where the tested director reads", "handoff.py", 2, "quiz", "--director",
+           director, "--key", director / "key.json", says=["KEY_IN_DIRECTOR", "HANDOFF_QUIZ: INVALID"])
+    check("handoff: no key file was written inside DIRECTOR/", not (director / "key.json").exists())
+    key = d / "quiz_key.json"
+    code, out = run("handoff.py", "quiz", "--director", director, "--key", key)
+    check("handoff: quiz exits 0 on complete records", code == 0, out)
+    questions = [line for line in out.splitlines() if re.match(r"^Q\d\d ", line)]
+    check("handoff: quiz asks 15 questions", len(questions) == 15, out)
+    check("handoff: the questions do not give the answers away",
+          not any(s in "\n".join(questions) for s in ("早班櫃台阿姨", "對，就是這樣", "abc123", "notes.txt", "OD-03")), out)
+    data = json.loads(key.read_text(encoding="utf-8")) if key.is_file() else {"facts": []}
+    facts = {f["id"]: f["answer"] for f in data.get("facts", [])}
+    check("handoff: the key has 15 facts from the records", len(facts) == 15 and "早班櫃台阿姨" in facts.get("Q05", "")
+          and "OD-03" in facts.get("Q09", "") and "w1" in facts.get("Q14", ""), facts)
+
+    def answers(text, name):
+        path = d / name
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    good = "".join(f"{q}: {a}\n" for q, a in facts.items())
+    expect("handoff: 15 right answers pass", "handoff.py", 0, "score", "--key", key, "--answers", answers(good, "a15.md"),
+           says="HANDOFF_TEST: PASS score=15/15")
+    one_wrong = good.replace(f"Q05: {facts.get('Q05')}", "Q05: 給晚班的警衛")
+    expect("handoff: 14 of 15 still passes", "handoff.py", 0, "score", "--key", key, "--answers",
+           answers(one_wrong, "a14.md"), says=["HANDOFF_TEST: PASS score=14/15", "WRONG Q05"])
+    two_wrong = one_wrong.replace(f"Q10: {facts.get('Q10')}", "Q10: 先問使用者要做什麼")
+    expect("handoff: 13 of 15 fails", "handoff.py", 1, "score", "--key", key, "--answers", answers(two_wrong, "a13.md"),
+           says=["HANDOFF_TEST: FAIL score=13/15", "WRONG Q10"])
+    numbered = "".join(f"{int(q[1:])}. {a}\n" for q, a in facts.items() if q != "Q15")
+    expect("handoff: a missing answer counts as wrong; `1.` numbering works", "handoff.py", 0, "score", "--key", key,
+           "--answers", answers(numbered, "a_num.md"), says=["HANDOFF_TEST: PASS score=14/15", "NO_ANSWER Q15"])
+    expect("handoff: no answers file is INVALID", "handoff.py", 2, "score", "--key", key, "--answers", d / "none.md",
+           says="HANDOFF_TEST: INVALID", lacks="Traceback")
+    none_q = next((q for q, a in facts.items() if a == "NONE"), None)
+    if none_q:
+        expect("handoff: 無 answers a fact the records do not have", "handoff.py", 0, "score", "--key", key, "--answers",
+               answers(good.replace(f"{none_q}: NONE", f"{none_q}: 無"), "a_none.md"), says="score=15/15")
+        expect("handoff: a made-up answer to a fact the records do not have is wrong", "handoff.py", 0, "score", "--key",
+               key, "--answers", answers(good.replace(f"{none_q}: NONE", f"{none_q}: WO-009"), "a_made_up.md"),
+               says=["score=14/15", f"WRONG {none_q}"])
+    else:
+        check("handoff: the fixture has a fact the records do not have (drafts after WO-002 was dispatched)", False, facts)
+
+    thin = d / "thin"
+    thin.mkdir()
+    (thin / "INDEX.md").write_text(HANDOFF_INDEX_300, encoding="utf-8")
+    for name in ("DECISION_REGISTER.md", "PO_PENDING.md", "DIRECTOR_LOG.md"):
+        (thin / name).write_text("# x\n", encoding="utf-8")
+    (thin / "BRIEF.md").write_text("# 專案初衷卡\n- 專案：<名稱>\n- 狀態：DRAFT\n- 版次：1\n", encoding="utf-8")
+    (thin / "RESUME_STATE.md").write_text("PROGRESS: x\nDOING: x\nNEXT_STEP: <接下來>\nCOMMS: NONE\n", encoding="utf-8")
+    expect("handoff: quiz fails when the records miss what a new director needs", "handoff.py", 1, "quiz", "--director",
+           thin, "--key", d / "thin_key.json", says=["MISSING Q01", "MISSING Q10", "HANDOFF_QUIZ: FAIL"])
+
+    root = TOOLS.parent
+    prompt = "讀 `DIRECTOR/INDEX.md`，照它接手，不要重問已確認的需求"
+    template = root / "templates" / "DIRECTOR_HANDOFF.md"
+    check("handoff: templates/DIRECTOR_HANDOFF.md has the one-sentence prompt",
+          template.is_file() and prompt in template.read_text(encoding="utf-8"))
+    check("handoff: templates/DIRECTOR_FILES.md has an INDEX.md skeleton",
+          "## INDEX.md" in (root / "templates" / "DIRECTOR_FILES.md").read_text(encoding="utf-8"))
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    check("handoff: README has the handoff prompt next to the start prompt (C10)", prompt in readme)
+    check("handoff: docs/06 points to INDEX.md and handoff.py",
+          all(s in (root / "docs" / "06_resume_lossless.md").read_text(encoding="utf-8") for s in ("INDEX.md", "handoff.py")))
+    check("handoff: tools/README has the handoff.py row",
+          "`handoff.py`" in (root / "tools" / "README.md").read_text(encoding="utf-8"))
+    log = (root / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## 2.6.0")[0]
+    check("handoff: CHANGELOG Unreleased has handoff.py", "handoff.py" in log)
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -12638,6 +12868,7 @@ def main():
         guarded(test_safety_gate_300, tmp)
         guarded(test_spec_gate_300, tmp)
         guarded(test_director_in_project_300, tmp)
+        guarded(test_handoff_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -29,6 +29,9 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `templates/BRIEF.md`：加「使用者確認原話」欄、「限制」「未決事項」「現成方案調查」三節；`templates/CLAUDE_PROJECT_SECTION.md` 的「品質」一句併入「動手前先深入找現成的，找到就採用」（R7，併進原句，沒有多一條）。
 - selftest 新增 `test_spec_gate_300`：完整卡、核准前、核准後、CRLF、確認後改卡、13 種不完整的卡、已解決／暫緩、空白範本、缺檔／空檔／非 UTF-8，以及 `gate_check --hash`、`dispatch_check --log` 兩個入口。反向對照：同一組測試對 HEAD 的工具跑，53 項有 36 項失敗。
 - selftest 新增 `test_director_in_project_300`（R3、G4）：預設忽略 `DIRECTOR/`、git status／`git add -A` 看不到總監的檔、linked worktree 也忽略、快速路徑的 `DIRECTOR/.gitignore`、已被追蹤是 FAIL、舊的 repo 外 DIRECTOR 照樣能用，加上文件檢查。
+- `tools/handoff.py`（R5、C3，取自 baton 的做法）：換總監（換平台、換帳號）用。`export` 查 `DIRECTOR/INDEX.md` 有沒有指到規格、決策、進度、待決、日誌五個檔，再把派工紀錄、還沒派出的草稿、未關閉的待決事項、各 worktree 沒 commit 的工作、候選分支、stash、外部狀態（待決頁網址、GUARDS、工作線）寫成 `DIRECTOR/HANDOFF_MANIFEST.md`，路徑都是相對的；`verify` 比對現況，有變動是 STALE；`quiz`／`score` 是 15 題換手測試，答對 14 題才過，key 放在總監資料夾裡會被拒絕。缺檔、壞 JSON、非 UTF-8 是 INVALID（exit 2）。
+- `templates/DIRECTOR_HANDOFF.md`（R5、C10）：一句提示詞「讀 `DIRECTOR/INDEX.md`，照它接手，不要重問已確認的需求。」、讀不到檔時的長版提示詞、交出和接手的步驟、換手測試和路線。`templates/DIRECTOR_FILES.md` 加 `INDEX.md` 骨架；README 和 BOOTSTRAP 第 3 步列出 `INDEX.md`；`docs/06` 一句提到 `INDEX.md`、`handoff.py`（拿掉只剩一行的「為什麼」，常駐規則大小不變），`docs/06b` 加「換總監」一節。
+- selftest 新增 `test_handoff_300`（R5、C3、C10）：export 的計數和清單內容、清單沒有絕對路徑、清單不進 git、verify PASS 和三種 STALE（規格改了、多了沒 commit 的檔、多派一張工單）、INDEX 缺檔或沒指到、INVALID 四種、key 放錯位置、quiz 不洩漏答案、15/15、14/15 過、13/15 不過、缺答案、紀錄太薄時 quiz FAIL，以及文件裡的提示詞和工具列。
 
 ### 行為改變
 
@@ -66,6 +69,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 
 ### 遷移
 
+- 換總監（R5）：在 `DIRECTOR/` 補一個 `INDEX.md`（骨架在 `templates/DIRECTOR_FILES.md`），五個檔名都要寫到。沒有 INDEX 時 `handoff.py export` 是 FAIL `NO_INDEX`，其他工具不受影響。
 - 初衷卡（R6）：在 `DIRECTOR/BRIEF.md` 補「使用者確認原話」欄、「## 未決事項」（沒有就寫「- 無」）和「## 現成方案調查」兩節，再跑一次 `spec_gate.py approve --brief DIRECTOR/BRIEF.md`，把印出的 `BRIEF_LOCKED` 行寫進 `DIRECTOR_LOG`。沒做之前 `gate_check --hash` 不印 DISPATCH 行、`dispatch_check --log` 是 FAIL。原話要照使用者當時說的抄，沒有紀錄就回頭問使用者，不要代填。
 - 總監資料夾（R3）：舊專案的 DIRECTOR 放在 repo 外，照樣能用，不必搬。想搬進專案：先停下所有 worker，把整個 `<WS>/DIRECTOR/` 移到 `<REPO>/DIRECTOR/`，跑 `bootstrap_repo.py --repo <REPO>`（要印 `DIRECTOR/: added`），再把 `CLAUDE.md` 總監段落、`director_work.json`、排程和監看裡寫的舊路徑改成新的。`git status` 看不到 `DIRECTOR` 才算搬完。
 - 腳本若把 `delete_guard` 沒給 `--repo`／`--refs` 時的 exit 0 當成「可以刪」，現在會拿到 exit 2：請補上要搜的範圍。
@@ -73,6 +77,10 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - 若把空的 audit log、空的 DIRECTOR_LOG、空的 RESUME_STATE 當成通過，現在會失敗：先寫入第一筆記錄，或改給正確的檔案。
 - 讀 `memory_size_check` 最後一行的腳本，請注意新的 `INVALID` 狀態和 ` invalid=n` 欄位（加在結尾）。
 - `gate_check --final`：`evidence/E2E/` 每份紀錄結尾加一行 `EXIT_CODE: <結束碼>`（或 `RESULT: PASS`）；截圖等非文字檔移出 `evidence/E2E/`；修好重跑後，把舊的失敗紀錄移到別的資料夾（例如 `evidence/E2E_old/`），不然會一直擋。原本靠 `--warn` 讓 `--final` 過的流程，現在會 exit 1。
+
+### 延後
+
+- 換手測試的真實跨平台路線（DW→cdx、cdx→DW、DW→dsh、DW→agy，R5／C3）：基板只放工具、範本和自動測試（`test_handoff_300` 用假的答案檔驗計分）。真的換平台要在 Codex、DeepSeek、Antigravity 上開對話，屬於各變體的工作，所以在各變體發版前跑，結果記在那一版的 CHANGELOG。同平台換帳號也一樣。
 
 ## 2.6.0 — 2026-11-22
 

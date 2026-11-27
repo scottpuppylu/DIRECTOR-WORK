@@ -382,6 +382,14 @@ flowchart TD
     W5 --> Z
 ```
 
+**換平台或換帳號接手總監**（例如從 Claude Code 換到 Codex）：在新的對話選同一個專案資料夾，貼這一句就好：
+
+```text
+讀 `DIRECTOR/INDEX.md`，照它接手，不要重問已確認的需求。
+```
+
+新總監只靠 `DIRECTOR/` 裡的紀錄接手，不用搬對話紀錄。舊總監先跑 `handoff.py export` 列出還沒做完的事，新總監先跑 `verify` 核對（`templates/DIRECTOR_HANDOFF.md`）。
+
 <details>
 <summary>給想深入的人：worker 回報的那一行長怎樣</summary>
 
