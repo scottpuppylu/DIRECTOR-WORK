@@ -38,6 +38,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `tools/install.py`（C7）：安裝或升級 `DIRECTOR/tools/`。`manifest` 是有版號的檔案清單（每個檔的大小和 SHA-256）；`install` 預設只列要做的事，`--execute` 才裝：拿鎖（第二個安裝印 BUSY）、在暫存資料夾組好並逐檔驗雜湊、舊資料夾整個改名成 `.bak-<舊版>-<時間>` 並驗過、再換上新的，任何一步失敗就放回舊的；專案自己加的檔保留，裝過後被改的檔列 `~ EDITED`（備份裡有）。`check` 照 `INSTALL_MANIFEST.json` 核對。
 - `templates/VARIANT_README.md`（D8、G8）：變體 README 範本，固定四節：新增、沿用上游（轉接覆寫要列理由）、拿掉（NOT_PORTED：為什麼沒做、少了會怎樣、替代做法）、跟上游的紀錄。
 - selftest 新增 `test_worktree_300`、`test_loop_wait_tools_300`、`test_install_300`、`test_audit_source_300`、`test_variant_readme_300`（上面各項，含 mutation）。
+- 「隔離要能驗證」（C8，原理）：併進 `docs/07` 盲審稽核那一行，沒有新條目；各平台的檢查程式留在 adapter（cdxdw 已有）。selftest `test_optional_items_300` 檢查它和 C5、C6 的延後紀錄。
 
 ### 行為改變
 
@@ -94,6 +95,8 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 
 - 換手測試的真實跨平台路線（DW→cdx、cdx→DW、DW→dsh、DW→agy，R5／C3）：基板只放工具、範本和自動測試（`test_handoff_300` 用假的答案檔驗計分）。真的換平台要在 Codex、DeepSeek、Antigravity 上開對話，屬於各變體的工作，所以在各變體發版前跑，結果記在那一版的 CHANGELOG。同平台換帳號也一樣。
 - `base_sync_check.py`（C7 的後半）：逐檔比對變體和基板的工具要等第一個變體（clddw）才有東西可比，所以留到第二階段和 clddw 一起做。基板先提供它要讀的同一份清單（`install.py manifest`、`files_of`），範本 `VARIANT_README.md` 已寫好它的規則。
+- CI 收據（C5）：留到 3.0.x。理由：cdxdw 的做法要讀 GitHub 的 CI run、attempt 和 workflow 指紋，綁在它自己的整合狀態機上（`cdx_work.py`），抽成平台無關又預設關閉的選項，要先定好收據格式和沒有 CI 的專案怎麼辦；這次硬做只會多一份沒人用的檢查。現在的替代：`delivery.py` 記交付 SHA，`gate_check --final` 核對。
+- 整合試跑（C6）：留到 3.0.x。理由：兩張以上工單合起來試跑，要先有合併順序和衝突的規則，cdxdw 的版本同樣綁在它的狀態機上；基板目前只有單張工單的候選 commit 和證據，先不加新的必讀步驟。現在的替代：總監把要合的分支開在一個整合 worktree（`worktree.py open`）照常跑 CHECKS。
 
 ## 2.6.0 — 2026-11-22
 

@@ -13181,6 +13181,29 @@ def test_variant_readme_300(tmp):
     check("d8: no drive paths in the template", not re.search(r"[A-Za-z]:[\/]", text))
 
 
+def test_optional_items_300(tmp):
+    """3.0.0 (C5, C6, C8): the optional items. C8 is a principle merged into the blind-review audit line (an isolation
+    counts only when a record or a check proves it); C5 (CI receipts) and C6 (integration trial runs) wait for 3.0.x,
+    each with its reason in the CHANGELOG, so no reader takes them for done."""
+    root = TOOLS.parent
+    docs07 = (root / "docs" / "07_quality_gates.md").read_text(encoding="utf-8")
+    audit = [line for line in docs07.splitlines() if line.startswith("- **盲審稽核**")]
+    check("c8: one blind-review audit line", len(audit) == 1, str(len(audit)))
+    line = audit[0] if audit else ""
+    check("c8: isolation must be verifiable, merged into that line", "隔離要能驗證" in line, line[:80])
+    check("c8: a setting alone is not proof", "只寫設定不算" in line, line[:80])
+    check("c8: no new bullet for it", sum("隔離要能驗證" in l for l in docs07.splitlines()) == 1)
+    text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    body = re.search(r"^## Unreleased[^\n]*\n(.*?)(?=^## \d)", text, re.M | re.S)
+    body = body.group(1) if body else ""
+    later = re.search(r"^### 延後\n(.*?)(?=^### |\Z)", body, re.M | re.S)
+    later = later.group(1) if later else ""
+    for item, word in (("C5", "CI 收據"), ("C6", "整合試跑")):
+        rows = [l for l in later.splitlines() if word in l and f"（{item}" in l]
+        check(f"{item.lower()}: deferred to 3.0.x with a reason", len(rows) == 1 and "留到 3.0.x" in rows[0]
+              and "理由" in rows[0], str(rows)[:120])
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13350,6 +13373,7 @@ def main():
         guarded(test_install_300, tmp)
         guarded(test_audit_source_300, tmp)
         guarded(test_variant_readme_300, tmp)
+        guarded(test_optional_items_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
