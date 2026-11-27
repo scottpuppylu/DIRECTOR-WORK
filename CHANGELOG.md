@@ -80,6 +80,21 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 4. 核心：每輪必讀沒有變長；只用標準庫；git 只讀。
 5. 舊檔案和舊指令：照常的檔案照樣通過。只有上面列出的「拿不到結果」情況，從通過改成 FAIL、INVALID 或 NOT_RUN；初衷卡沒過規格閘門（R6）的工單不再印 DISPATCH 行；`--final` 的端到端紀錄現在要寫出結束結果。所以是 MAJOR。
 
+### 審查修正（獨立審查第一階段，總監裁定）
+
+- P1-1、P2-2 `spec_gate approve`：卡在核准後改過（CHANGED），要用比最新快照高的版次、新的確認時間和使用者原話才能再核准，不然是 `REAPPROVE_WITHOUT_CONFIRM`，`gate_check --brief --snapshot` 也一樣擋；最新快照照版次的數字挑（10 在 9 後面）。
+- P1-2 `spec_gate`：R6 也查內容，空的是 `INCOMPLETE_SPEC`：一句話要寫；B 表要有「給誰」和「一定要有」兩列；每列的內容和怎麼算做到都要填，不能留 `<佔位>`；「## 限制」要有一項（「- 無」也算回答）。寫在 ``` 區塊裡的列不算。
+- P1-3 `worktree.py open`：開 worktree 前先跑規格閘門，卡沒過就不開。
+- P1-4、P1-5、P1-6、P2-6、P2-7 `delivery.py`：`record` 要帶 `--order`，候選要等於最新裁決的 `CANDIDATE_HEAD`（Direct 例外）；`check` 再核對 HEAD 還是交付的 commit（`HEAD_MOVED`）、最新裁決還是同一個候選；驗收列的類型不是 AUTO／REVIEW／PO 是 `UNKNOWN_KIND`；E2E 紀錄沒有 `CANDIDATE:` 是 `E2E_NO_CANDIDATE`；同一個編號有兩張工單是 `AMBIGUOUS_ORDER`，不再挑排序第一個。
+- P1-7、P2-13 `handoff.py`：`WO-003-login.md` 認得是 WO-003（`WO-0010` 不是 WO-001）；計分時「無」要完全相等，「無法確定」不算答「無」。
+- P1-8、P2-3 `safety_gate`：`TESTS_LOCKED:` 底下沒有項目，或 `- NONE` 沒寫 `# 原因`，都是 FAIL。
+- P2-1 `spec_gate`：未決事項要以「已解決：」或「暫緩：」開頭才算處理完，句中出現這兩個詞不算。
+- P2-8 `gate_check --hash`：放在 `orders/` 底下、或檔名是 `WO-<n>` 開頭的手寫工單，少了 `GOVERNANCE =` 行也照樣先過規格閘門才印 DISPATCH 行。
+- P2-10 `bootstrap_repo.py`：`--repo` 給子資料夾時，先換成 checkout 的最上層再檢查；同一行不會再寫第二次。
+- 5-2（裁定為 P1）小白模式必讀鏈：談需求前要讀的部分拆成 `docs/12a_before_brief.md`，整條鏈 23,785 bytes，在 24 KB 上限內；`memory_size_check --chain` 量得到小白鏈。
+- 5-1、5-3、5-4、5-5 文件：`install.py` 不再說 base_sync_check 已經在讀清單；規格閘門寫清楚只有 `gate_check --hash`、`dispatch_check --log`、`worktree.py open` 會跑，其他路要靠 adapter 的 hook；`record` 要帶 `--order`，候選要等於裁決的 `CANDIDATE_HEAD`；VARIANT_README 是三段加「跟上游的紀錄」。
+- 隱私（裁定）：新增 `tools/privacy_scan.py` 和 `tools/privacy_allow.txt`。掃整棵樹的每個檔和路徑名稱：磁碟代號路徑、使用者資料夾、email、token 格式、擁有者其他專案的代號、帳號名（公開 repo 網址除外）、本機詞表。允許清單每條都要理由，只放公開 repo 網址、測試網域和 DW 系列自己的公開名稱。`release.py` 多一步 `privacy`（掃 HEAD 的檔），任何 HIT 都停在 push 之前。範本和文件裡的 `<碟>:/PROJECT`、`<碟>:/X` 等改成 `<WS>`；`doctor.py` 改讀 `%ProgramFiles%`，原始碼裡不寫磁碟代號；selftest 的測試資料改成執行時才組出來。
+
 ### 遷移
 
 - 最終驗收（C2、C4）：最終裁決前跑 `delivery.py record --candidate <CANDIDATE_HEAD> --order <WO> --env <環境> --file <交付的檔>`（在要交付的 checkout 上），每個驗收條件、每個環境用 `delivery.py judge` 記判定，再跑 `gate_check --final`。E2E 紀錄可以加一行 `CANDIDATE: <commit>`，寫了就要和交付紀錄一致。
@@ -93,6 +108,9 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 - 若把空的 audit log、空的 DIRECTOR_LOG、空的 RESUME_STATE 當成通過，現在會失敗：先寫入第一筆記錄，或改給正確的檔案。
 - 讀 `memory_size_check` 最後一行的腳本，請注意新的 `INVALID` 狀態和 ` invalid=n` 欄位（加在結尾）。
 - `gate_check --final`：`evidence/E2E/` 每份紀錄結尾加一行 `EXIT_CODE: <結束碼>`（或 `RESULT: PASS`）；截圖等非文字檔移出 `evidence/E2E/`；修好重跑後，把舊的失敗紀錄移到別的資料夾（例如 `evidence/E2E_old/`），不然會一直擋。原本靠 `--warn` 讓 `--final` 過的流程，現在會 exit 1。
+- 用 `release.py` 發版的專案：發版多一步 `privacy`。先跑 `privacy_scan.py --repo <REPO>` 清掉 HIT（工作區路徑寫 `<WS>`）；真的要公開的例外（公開 repo 網址、測試網域）寫進 `tools/privacy_allow.txt`，每條附理由。
+- 初衷卡（審查 P1-2）：舊卡只有欄位名稱、內容空白的，現在是 `INCOMPLETE_SPEC`：回頭問使用者補上一句話、給誰、一定要有和限制，再跑一次 approve。
+- 未決事項（審查 P2-1）：處理完的項目改成以「已解決：」或「暫緩：」開頭。
 
 ### 延後
 
@@ -100,6 +118,18 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 - `base_sync_check.py`（C7 的後半）：逐檔比對變體和基板的工具要等第一個變體（clddw）才有東西可比，所以留到第二階段和 clddw 一起做。基板先提供它要讀的同一份清單（`install.py manifest`、`files_of`），範本 `VARIANT_README.md` 已寫好它的規則。
 - CI 收據（C5）：留到 3.0.x。理由：cdxdw 的做法要讀 GitHub 的 CI run、attempt 和 workflow 指紋，綁在它自己的整合狀態機上（`cdx_work.py`），抽成平台無關又預設關閉的選項，要先定好收據格式和沒有 CI 的專案怎麼辦；這次硬做只會多一份沒人用的檢查。現在的替代：`delivery.py` 記交付 SHA，`gate_check --final` 核對。
 - 整合試跑（C6）：留到 3.0.x。理由：兩張以上工單合起來試跑，要先有合併順序和衝突的規則，cdxdw 的版本同樣綁在它的狀態機上；基板目前只有單張工單的候選 commit 和證據，先不加新的必讀步驟。現在的替代：總監把要合的分支開在一個整合 worktree（`worktree.py open`）照常跑 CHECKS。
+
+### 留到 3.0.x（審查第一階段的其餘 P2）
+
+- P2-4 safety_gate 只比預設強度、PO 回覆沒有簽核欄：要先定 DECISION_REGISTER 的強度欄位格式和 PO 簽核的寫法，這是新規格，不是修錯。
+- P2-5 safety_gate 用 repo 根目錄的相對路徑讀候選 commit：`--repo` 給子資料夾時才會錯，現行流程都從 repo 根目錄跑；要和 P2-10 一樣先換 toplevel，連同它的測試一起做。
+- P2-9 worktree.py 預設位置跨專案撞名：只會 FAIL「exists」，不會刪東西；改預設位置會動到已經開好的 worktree 和文件，要附遷移。
+- P2-11 bootstrap 只寫本機的 info/exclude、`DIRECTOR/` 規則沒有 `/` 前綴：改成同時寫 `DIRECTOR/.gitignore` 和 `/DIRECTOR/`，要先確認各變體的快速路徑都一樣寫，免得兩套規則打架。
+- P2-12 handoff 的 repo_state 在 detached HEAD 時找不到候選分支：要改讀 `init.defaultBranch`／`origin/HEAD`，並加 `NOT_CHECKED candidates`；換手測試的真實路線本來就排在各變體發版前，一起做。
+- P2-14 install.py 第一次裝到已有舊檔的資料夾：舊檔目前一律 `~ LOCAL` 保留並備份，不會刪錯；`--adopt`／`--clean-stale` 是新選項，要先定清掉的規則。
+- P2-15 install manifest 只涵蓋 `tools/`：要擴到 docs、templates，和 base_sync_check 搬進基板（3.0.1）一起做，清單只改一次。
+- P2-16 release.py 整組版號：變體 repo 帶著基板的 `v3.0.0` 標籤時，`3.0.0-cld.1` 會被擋；比對規則本身正確，發變體前先確認變體 repo 沒有基板的 tag 即可。
+- P2-17 memory_size_check --chain：沒有錯誤；同一檔給兩次會重複計算並印 DUP，偏保守，保留。
 
 ## 2.6.0 — 2026-11-22
 
