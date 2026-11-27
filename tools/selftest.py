@@ -1120,7 +1120,7 @@ def test_onboarding_v210(tmp):
                ("docs/12_chat_to_product.md", "建 `tools/`，跑 `gate_check --order` 和追溯核對"),
                ("BOOTSTRAP.md", "貼卡前只備好首批工單草稿，`gate_check --order` 和追溯核對留到鎖卡後、開第一位 worker 前"),
                ("BOOTSTRAP.md", "表中標「延後」的步驟到那時才做"),
-               ("README.md", "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12；在 Claude Desktop 上另讀 11）")]
+               ("README.md", "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）")]
     for path, needle in wanted:
         total += 1
         if needle not in docs[path]:
@@ -13305,6 +13305,29 @@ def test_chain_size_300(tmp):
     code, out = run("memory_size_check.py", "--chain", *chain)
     check("plan 6.9-2: the chain is within 24 KB (memory_size_check --chain)", code == 0 and "CHAIN: PASS" in out,
           out.strip().splitlines()[-1] if out.strip() else out)
+    # review 5-2 (ruled P1): beginner mode reads docs/12a in its first round, so its chain is measured too
+    beginner = chain + [root / "docs/12a_before_brief.md"]
+    code, out = run("memory_size_check.py", "--chain", *beginner)
+    check("review 5-2: the beginner chain (+ docs/12a) is within 24 KB", code == 0 and "CHAIN: PASS" in out,
+          out.strip().splitlines()[-1] if out.strip() else out)
+    boot = (root / "BOOTSTRAP.md").read_text(encoding="utf-8")
+    check("review 5-2: the beginner reads docs/12a, not the whole docs/12, before the talk",
+          "| 1 | 讀 README、本檔、`docs/12a`，和每輪必讀的" in boot and "小白模式另讀 12a" in readme
+          and "小白模式另讀 12；" not in readme)
+    short = (root / "docs/12a_before_brief.md").read_text(encoding="utf-8")
+    check("review 5-2: docs/12a keeps the first question and the three reply states",
+          "這是給誰用的？第一版讓他做成哪一件事就有用？" in short
+          and all(f"`{s}`" in short for s in ("LOCK_ONLY", "LOCK_AND_USER_ASKED", "NO_START")))
+    padded = tmp / "chain_size_300"
+    padded.mkdir(parents=True, exist_ok=True)
+    copies = []
+    for path in beginner:
+        copy = padded / path.name
+        copy.write_bytes(path.read_bytes() + (b"\n" + "長".encode("utf-8") * 400 if path.name.startswith("12a") else b""))
+        copies.append(copy)
+    code, out = run("memory_size_check.py", "--chain", *copies)
+    check("review 5-2: counterexample, docs/12a 1.2 KB longer makes the beginner chain FAIL",
+          code != 0 and "CHAIN: FAIL" in out, out.strip().splitlines()[-1] if out.strip() else out)
     listed = set(re.findall(r"`(docs/[^`]+\.md)`", readme))
     missing = sorted(p.relative_to(root).as_posix() for p in (root / "docs").glob("*.md")
                      if p.relative_to(root).as_posix() not in listed)

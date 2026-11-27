@@ -14,7 +14,7 @@
    選小白模式時，同一輪就開始問我想做什麼；你可以先在專案的 DIRECTOR/ 寫最少的狀態檔，
    不改專案的其他檔（BOOTSTRAP.md「小白快速路徑」）。
 1. 依序讀 README.md → BOOTSTRAP.md → README 檔案地圖標「每輪必讀」的 docs/01、03、06、08；
-   其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12；在 Claude Desktop 上另讀 11）。
+   其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）。
 2. 照 BOOTSTRAP.md 在本專案建置總監制：DIRECTOR/ 資料夾、CLAUDE.md 的總監段落、
    你自己的 RESUME_STATE、決策登記、PO 待決頁、壓縮門檻設定、記憶索引檢查。
    小白模式下，完整建置等談完需求、要開第一位 worker 前再做。
@@ -47,7 +47,7 @@
 
 ## 檔案地圖
 
-總監只讀這條鏈：本檔 → `BOOTSTRAP.md` → 標「每輪必讀」的四份（合計上限 24 KB，`tools/memory_size_check.py --chain` 量）。「每輪必讀」是總監每次恢復或換新 session 時要讀的；「需要時才讀」只在做那件事時讀。檔案寫得短，讀它本身就省額度。
+總監只讀這條鏈：本檔 → `BOOTSTRAP.md` → 標「每輪必讀」的四份；小白模式再加 `docs/12a`（兩條鏈各自上限 24 KB，`tools/memory_size_check.py --chain` 量）。「每輪必讀」是總監每次恢復或換新 session 時要讀的；「需要時才讀」只在做那件事時讀。檔案寫得短，讀它本身就省額度。
 
 | 檔案 | 內容 | 何時讀 |
 |---|---|---|
@@ -66,6 +66,7 @@
 | `docs/09_memory.md` | 記憶索引的大小與整理 | 每週、超過門檻時 |
 | `docs/10_lessons_learned.md` | 原專案的教訓；每輪必讀規則的理由 | 寫新規則前；判斷必讀規則的邊界情況時 |
 | `docs/11_claude_desktop.md` | 在 Claude Desktop 上開 worker、傳訊息、讀額度和上下文視窗用哪個工具 | 在 Desktop 上建置與操作時 |
+| `docs/12a_before_brief.md` | 談需求前必讀：怎麼問、貼卡、鎖卡 | 小白模式第一輪 |
 | `docs/12_chat_to_product.md` | 一般 / 小白模式、專案初衷卡、待決頁網頁（選擇題與成品截圖）、不做歪的檢查 | 建置時；談需求、開選擇題、寫工單時 |
 | `docs/13_bootstrap_details.md` | BOOTSTRAP 第 0～14 步的完整做法 | 建置做到那一步時 |
 | `docs/14_user_guide.md` | 給使用者的說明：準備、怎麼開始、畫面、中斷後、小幫手、常見問題、名詞、防護、原則 | 想深入時；回答使用者的問題時 |

@@ -17,7 +17,7 @@
    沒有 git 程式時，PO 可以從 GitHub 下載 ZIP 解開放到 `<RULES>`，版本的 commit 記 `NONE (ZIP)`；這樣只能讀規則、跑不需要 git 的工具，完整導入和派工要 git（第 0 步第 1 點）。
    PO 給了連結，就算同意下載這一個專案。跑工具前先讀過它的程式碼；第一輪會跑 `setup_project_settings.py`、`context_probe.py`、`usage_report.py`、`memory_size_check.py`、`gate_check.py`，其他的等要用時再讀。
    記下規則包的版本（`<RULES>/VERSION` 加上 `git -C <RULES> rev-parse --short HEAD`），第 3 步寫進 `DIRECTOR_OPERATING_RULES.md`。
-2. 讀 `README.md`、本檔和 README 標「每輪必讀」的 `docs/01、03、06、08`。其他文件照 README 檔案地圖的「何時讀」需要時才讀：`PURPOSE.md` 在談需求前，`docs/12` 在選完模式後，Claude Desktop 上另讀 `docs/11`，建置做到哪一步就讀這份同號的段落（3.0.0）。
+2. 讀 `README.md`、本檔和 README 標「每輪必讀」的 `docs/01、03、06、08`。其他文件照 README 檔案地圖的「何時讀」需要時才讀：`PURPOSE.md` 在談需求前，小白模式選完模式就讀 `docs/12a`（在必讀鏈裡），`docs/12` 在談需求、開選擇題時，Claude Desktop 上另讀 `docs/11`，建置做到哪一步就讀這份同號的段落（3.0.0）。
 3. 之後每輪只讀 README 標「每輪必讀」的檔。
 
 ## 2. 盤點專案（唯讀，結論寫檔）
