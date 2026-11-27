@@ -12080,6 +12080,25 @@ def test_safety_gate_300(tmp):
                typed.replace(none_lock, f"TESTS_LOCKED: tests/test parser.py sha256={digest}\n"))
     order_case("a malformed item fails", 1, typed.replace(none_lock, "TESTS_LOCKED:\n- tests/x.py sha256=123\n"),
                says="is not `<path> sha256=<64 hex>`")
+    empty_lock = typed.replace(none_lock, "TESTS_LOCKED:\n")  # review P1-8
+    order_case("review P1-8: an empty TESTS_LOCKED fails", 1, empty_lock, says="TESTS_LOCKED: empty")
+    bare_none = typed.replace(none_lock, "TESTS_LOCKED:\n- NONE\n")  # review P2-3
+    order_case("review P2-3: NONE without its reason fails", 1, bare_none, says="`NONE` needs its reason")
+    order_case("review P2-3: NONE with an empty reason fails", 1, typed.replace(none_lock, "TESTS_LOCKED:\n- NONE  #\n"),
+               says="`NONE` needs its reason")
+    order_case("review P2-3: the one-line NONE with its reason passes", 0,
+               typed.replace(none_lock, "TESTS_LOCKED: NONE  # docs only\n"), lacks="TESTS_LOCKED")
+    for name, swap, case in (
+            ("P1-8 empty lock passes", ("    if not items:  # review P1-8", "    if False:  # review P1-8"), empty_lock),
+            ("P2-3 NONE reason ignored", ("        if not NONE_WHY.search(text):", "        if False:"), bare_none)):
+        module = mutant(TOOLS / "safety_gate.py", [swap], "rev_" + name.split()[0].replace("-", "_"))
+        if module is not None:
+            found = []
+            try:
+                module.check_tests(case, repo, found, [])
+            except Exception as error:  # a crash is no silent pass
+                found.append(repr(error))
+            killed(name, not found)
     order_case("strength light without the PO fails", 1, no_lock, config={"strength": "light"},
                says=["~ SAFETY strength light (director_work.json): no gate on", "a worker may not turn a safety gate off",
                      "write a PO_PENDING entry naming strength"])
@@ -12204,7 +12223,7 @@ def test_safety_gate_300(tmp):
              lambda m: problems_of(m, no_lock, m.load_config()[0]) == []),
             ("D1 an open PO entry counts as answered",
              [('if status in ("answered", "closed") and answer and not re.fullmatch(', 'if not re.fullmatch(')],
-             lambda m: m.po_decided(folders[8], "strength") == "answered"),
+             lambda m: m.po_decided(folders[12], "strength") == "answered"),  # the open PO entry (4 review cases first)
             ("D1 strict lets STOP_RULES run long", [("        elif max(rounds) > limit:\n", "        elif False:\n")],
              lambda m: problems_of(m, with_lock, m.from_data(strict)[0]) == [])):
         module = mutant(safety_path, swaps, name)

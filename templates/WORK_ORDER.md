@@ -73,7 +73,7 @@ CHECKS:
 - AC-1: ["python", "-I", "-m", "unittest", "tests.test_parser"]
 ```
 
-- `TESTS_LOCKED`（3.0.0，Standard / Strict 必填，除非 `strength` 是 light）：開工前先寫好驗收測試，用 `python -I tools/safety_gate.py --lock-tests <測試檔...> --repo <repo>` 印出清單貼在下面；路徑有空白時工具會加引號。沒有測試檔的工作（例如只改文件）寫 `- NONE  # 原因`。鎖住的測試檔變了，`gate_check --order` 判 FAIL；`--match --candidate <commit>` 從候選 commit 讀檔比對，worker 改了測試再 commit 也會被抓到。測試有問題時回報 BLOCKED，不要自己改：
+- `TESTS_LOCKED`（3.0.0，Standard / Strict 必填，除非 `strength` 是 light）：開工前先寫好驗收測試，用 `python -I tools/safety_gate.py --lock-tests <測試檔...> --repo <repo>` 印出清單貼在下面；路徑有空白時工具會加引號。沒有測試檔的工作（例如只改文件）寫 `- NONE  # 原因`；`#` 後面一定要有原因，只寫 `TESTS_LOCKED:` 底下空白也是 FAIL。鎖住的測試檔變了，`gate_check --order` 判 FAIL；`--match --candidate <commit>` 從候選 commit 讀檔比對，worker 改了測試再 commit 也會被抓到。測試有問題時回報 BLOCKED，不要自己改：
 
 ```text
 TESTS_LOCKED:

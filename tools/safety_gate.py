@@ -139,6 +139,9 @@ def field(text, key):
     return re.split(r"\s+#", m.group(1))[0].strip() if m else None
 
 
+NONE_WHY = re.compile(r"^[ 	]*(?:-[ 	]+|TESTS_LOCKED[ 	]*[:：=][ 	]*)NONE[ 	]+#[ 	]*\S", re.M)
+
+
 def list_items(text, key):
     """Items of a `KEY:` line followed by `- item` lines (comments after ` #` dropped); None when the key is missing."""
     lines = text.splitlines()
@@ -282,7 +285,13 @@ def check_tests(text, repo, problems, notes, candidate=None):
         problems.append("TESTS_LOCKED: missing; write the acceptance tests before dispatch, then paste the lines "
                         "`safety_gate.py --lock-tests <test files>` prints (or `- NONE  # why there is no test`)")
         return
-    if not items or items == ["NONE"]:  # docs-only work; the `# why` comment stays in the order for the reviewer
+    if not items:  # review P1-8: an empty lock locks nothing
+        problems.append("TESTS_LOCKED: empty; list the locked tests (`safety_gate.py --lock-tests <test files>`) or "
+                        "write `- NONE  # why there is no test`")
+        return
+    if items == ["NONE"]:  # docs-only work; the reason stays in the order for the reviewer
+        if not NONE_WHY.search(text):  # review P2-3
+            problems.append("TESTS_LOCKED: `NONE` needs its reason after `#` (`- NONE  # why there is no test`)")
         return
     for item in items:
         parsed = locked_path(item)
