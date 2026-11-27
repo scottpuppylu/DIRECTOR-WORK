@@ -14,6 +14,9 @@ The brief (templates/BRIEF.md) fails when any of these holds:
   NO_CONFIRM_WORDS `使用者確認原話` (the user's own words when confirming) is empty, NONE or a <placeholder>
   OPEN_ITEMS       the `## 未決事項` section is missing, or one of its items says neither 已解決 nor
                    暫緩 with the user's words in 「…」 (write `- 無` when there are none)
+  INCOMPLETE_SPEC  R6's content is not written (review P1-2): `一句話` is empty or a <placeholder>; the B table has no
+                   `給誰` row or no `一定要有` row; a B row's 內容 or 怎麼算做到 is empty or a <placeholder>; or the
+                   `## 限制` section is missing or has no `- ` item other than a <placeholder> (`- 無` is an answer)
   NO_PRIOR_ART     the `## 現成方案調查` section (R7: what was searched, what is used, why not the others) is missing
                    or has no `- ` item other than a <placeholder> (the instruction text does not count)
   NOT_APPROVED     check only: no snapshot of this exact brief in the snapshot folder; `approve` writes it
@@ -120,6 +123,37 @@ def reapprove_problem(data, folder):
             + "；改過的需求要先給使用者看、版次 +1、記下這次確認的時間和原話，再跑 approve")
 
 
+def brief_rows(text):
+    """[(B-n, cells)] of the B table's rows; rows inside ``` fences do not count."""
+    text = re.sub(r"^[ \t]*```.*?^[ \t]*```[^\n]*$", "", text, flags=re.M | re.S)
+    rows = []
+    for line in text.splitlines():
+        if line.lstrip().startswith("|"):
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            key = re.sub(r"[*`\s]", "", cells[0])
+            if re.fullmatch(r"B-\d+", key):
+                rows.append((key, cells))
+    return rows
+
+
+def spec_problems(text):
+    """[(INCOMPLETE_SPEC, why)]: R6 items 1-4 (給誰, 一定要有, 絕對不要, 怎麼算做到) and the limits are written."""
+    found = []
+    if not filled(field(text, "一句話")):
+        found.append(("INCOMPLETE_SPEC", "「一句話」沒填：用使用者自己的話寫這個東西是什麼、給誰用"))
+    rows = brief_rows(text)
+    for kind in ("給誰", "一定要有"):
+        if not any(len(cells) > 1 and kind in cells[1] for _, cells in rows):
+            found.append(("INCOMPLETE_SPEC", f"B 表沒有「{kind}」那一列"))
+    for key, cells in rows:
+        if len(cells) < 4 or not filled(cells[2]) or not filled(cells[3]):
+            found.append(("INCOMPLETE_SPEC", f"{key} 的內容或「怎麼算做到」沒填（還是空的或 <…>）"))
+    limits = section(text, "限制")
+    if limits is None or not [item for item in items(limits) if item and not PLACEHOLDER.search(item)]:
+        found.append(("INCOMPLETE_SPEC", "「## 限制」沒寫：預算、時間、平台、授權……使用者說過的限制；沒有就寫「- 無」"))
+    return found
+
+
 def content_problems(text):
     """[(code, plain-words reason)] for the brief's content; [] when it is a complete, confirmed spec."""
     text = strip_comments(text)
@@ -143,6 +177,7 @@ def content_problems(text):
             settled = "已解決" in item or ("暫緩" in item and re.search(r"「[^」]+」", item))
             if PLACEHOLDER.search(item) or not settled:
                 found.append(("OPEN_ITEMS", f"未決事項還沒清掉：「{item[:60]}」（寫「已解決：…」，或「暫緩：使用者原話「…」」）"))
+    found += spec_problems(text)
     prior = section(text, "現成方案調查")
     real = [item for item in items(prior or []) if filled(item)]
     if prior is None or not real:

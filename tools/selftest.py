@@ -2378,11 +2378,15 @@ BRIEF_V1 = """# 專案初衷卡
 - 版次：1
 - 使用者確認時間：2026-11-08 10:00 +08:00
 - 使用者確認原話：「對，開始做」
+- 一句話：給櫃台匯出名單的小工具
 
 | 編號 | 類別 | 內容（使用者的話） | 怎麼算做到 |
 |---|---|---|---|
 | B-1 | 給誰 | 給櫃台 | 打開就能看到表 |
 | B-2 | 一定要有 | 匯出姓名 | CSV 只有 name 欄 |
+
+## 限制
+- 不花錢
 
 ## 不問使用者、由總監決定的事
 - DD-1 用標準函式庫
@@ -12301,10 +12305,12 @@ SPEC_OK = """# 專案初衷卡
 - 版次：1
 - 使用者確認時間：2026-11-08 10:00 +08:00
 - 使用者確認原話：「對，就是這樣，開始做」
+- 一句話：給櫃台看今天名單的小網頁
 
 | 編號 | 類別 | 內容（使用者的話） | 怎麼算做到 |
 |---|---|---|---|
 | B-1 | 給誰 | 給櫃台 | 打開就能看到表 |
+| B-2 | 一定要有 | 依到場時間排序 | 第一列是最早到的人 |
 
 ## 限制
 - 不花錢
@@ -13352,6 +13358,49 @@ def test_spec_reapprove_300(tmp):
         killed("P2-2 an older approved 版次 passes", module.check(brief, folder)[0] == "PASS")
 
 
+def test_spec_content_300(tmp):
+    """3.0.0 review P1-2: the spec gate checks R6's content, not only the confirm fields. The blank template with only
+    the status, 版次, confirm time and words, open items and prior-art survey filled in is INCOMPLETE_SPEC; so is a brief
+    with no 一句話, no 給誰 or 一定要有 row, a row whose 怎麼算做到 is a <placeholder>, or no 限制."""
+    d = tmp / "spec_content_300"
+    blank = (TEMPLATES / "BRIEF.md").read_text(encoding="utf-8")
+    only_fields = (blank.replace("- 狀態：<DRAFT | LOCKED>", "- 狀態：LOCKED").replace("- 版次：<1>", "- 版次：1")
+                   .replace("- 使用者確認時間：<讀系統時鐘；DRAFT 時寫 NONE>", "- 使用者確認時間：2026-11-08 10:00 +08:00")
+                   .replace("- 使用者確認原話：<使用者確認時說的話，原文照抄；DRAFT 時寫 NONE>", "- 使用者確認原話：「好」")
+                   .replace("- <找了什麼 → 用哪個／不用的理由>", "- 找了 csvkit → 不用：標準函式庫就夠"))
+    check("content: the fixture fills the confirm fields", "狀態：LOCKED" in only_fields and "「好」" in only_fields
+          and "找了 csvkit" in only_fields)
+    expect("content: the blank template is INCOMPLETE_SPEC", "spec_gate.py", 1, "approve", "--brief",
+           spec_brief_300(d / "blank", blank, approve=False), says="INCOMPLETE_SPEC")
+    brief = spec_brief_300(d / "fields", only_fields, approve=False)
+    expect("content: the template with only the confirm fields filled is blocked", "spec_gate.py", 1, "approve",
+           "--brief", brief, says=["INCOMPLETE_SPEC", "一句話", "B-3", "限制", "SPEC_GATE: FAIL"],
+           lacks=["NOT_LOCKED", "NO_CONFIRM", "NO_PRIOR_ART"])
+    check("content: a blocked approve writes no snapshot", not (d / "fields" / "brief-history").exists())
+    row_b2 = "| B-2 | 一定要有 | 依到場時間排序 | 第一列是最早到的人 |\n"
+    bad = [("no 一句話", SPEC_OK.replace("- 一句話：給櫃台看今天名單的小網頁\n", ""), "「一句話」沒填"),
+           ("a placeholder 一句話", SPEC_OK.replace("給櫃台看今天名單的小網頁", "<一句話>"), "「一句話」沒填"),
+           ("no 給誰 row", SPEC_OK.replace("| B-1 | 給誰 | 給櫃台 | 打開就能看到表 |\n", ""), "沒有「給誰」"),
+           ("no 一定要有 row", SPEC_OK.replace(row_b2, ""), "沒有「一定要有」"),
+           ("a <…> 怎麼算做到", SPEC_OK.replace("第一列是最早到的人", "<…>"), "B-2 的內容"),
+           ("an empty 內容", SPEC_OK.replace("依到場時間排序", ""), "B-2 的內容"),
+           ("a short row", SPEC_OK.replace(row_b2, "| B-2 | 一定要有 | 依到場時間排序 |\n"), "B-2 的內容"),
+           ("a 一定要有 row only inside a fence", SPEC_OK.replace(row_b2, "```\n" + row_b2 + "```\n"), "沒有「一定要有」"),
+           ("no 限制 section", SPEC_OK.replace("## 限制\n- 不花錢\n", ""), "「## 限制」沒寫"),
+           ("a placeholder 限制", SPEC_OK.replace("- 不花錢", "- <預算>"), "「## 限制」沒寫")]
+    for number, (name, text, why) in enumerate(bad):
+        expect(f"content: {name} is INCOMPLETE_SPEC", "spec_gate.py", 1, "approve", "--brief",
+               spec_brief_300(d / f"bad{number}", text, approve=False), says=["INCOMPLETE_SPEC", why])
+    expect("content: 限制 `- 無` is an answer", "spec_gate.py", 0, "approve", "--brief",
+           spec_brief_300(d / "none", SPEC_OK.replace("- 不花錢", "- 無"), approve=False), says="SPEC_GATE: PASS")
+    expect("content: a bold B id counts", "spec_gate.py", 0, "approve", "--brief",
+           spec_brief_300(d / "bold", SPEC_OK.replace("| B-2 |", "| **B-2** |"), approve=False), says="SPEC_GATE: PASS")
+    module = mutant(TOOLS / "spec_gate.py", [("    found += spec_problems(text)\n", "    found += []\n")], "p1_2_content")
+    if module is not None:
+        killed("P1-2 the R6 content is not checked", module.check(brief, d / "fields" / "mut")[0] != "FAIL"
+               or not any("INCOMPLETE_SPEC" in line for line in module.check(brief, d / "fields" / "mut")[1]))
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13525,6 +13574,7 @@ def main():
         guarded(test_chain_size_300, tmp)
         guarded(test_version_300, tmp)
         guarded(test_spec_reapprove_300, tmp)
+        guarded(test_spec_content_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
