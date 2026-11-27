@@ -346,7 +346,7 @@ PATCH（版本號照 PO 指定；WO-DW-225：WO-DS-008 r2 試跑學到的修進�
 ### report_vs_audit：H1 誤報與時間錯（B2）
 
 - 問題：WO-DS-008 r2 三組報告重跑，claude 2 條、dsh-nosdd 4 條（6～9）是指令確實有跑的誤報；同時 nosdd 1～4、10 和 sdd 的裁決／LOG 時間是真的寫錯，卻沒有被歸類。
-- 誤報修正：`at=` 收全形 `～`／`〜` 區間；比對前兩邊都拿掉只設 TEMP／TMP／TMPDIR／PYTHONIOENCODING／PYTHONUTF8 的句子和指令前的這類指定；紀錄裡的相對路徑照那筆呼叫的資料夾（`workdir`／`cwd`、同一呼叫較早的 `cd`）解開；Git Bash 的 `/d/x` 等於 `d:/x`；shell 函式呼叫展開成函式本體；一句的主張可以少寫紀錄裡無害的選項（附註），會削弱執行的選項（`--force`、`--warn`、`--skip…` 之類）少寫照樣 FAIL。`transcript_audit.py build` 預設不再截 500 字，`--input-limit` 截過的行標 `input_cut`。
+- 誤報修正：`at=` 收全形 `～`／`〜` 區間；比對前兩邊都拿掉只設 TEMP／TMP／TMPDIR／PYTHONIOENCODING／PYTHONUTF8 的句子和指令前的這類指定；紀錄裡的相對路徑照那筆呼叫的資料夾（`workdir`／`cwd`、同一呼叫較早的 `cd`）解開；Git Bash 的 `/<碟>/x` 等於 `<碟>:/x`；shell 函式呼叫展開成函式本體；一句的主張可以少寫紀錄裡無害的選項（附註），會削弱執行的選項（`--force`、`--warn`、`--skip…` 之類）少寫照樣 FAIL。`transcript_audit.py build` 預設不再截 500 字，`--input-limit` 截過的行標 `input_cut`。
 - 時間錯照抓，而且分類：每條 FAIL 標 `類別：沒跑 / 時間不符 / 結束碼不符 / 格式`，最後一行多 `time_mismatch=n not_run=n`；`--tolerance-min` 預設 10。`--lead 檔` 查 lead 自己寫的 GATE_VERDICT、DIRECTOR_LOG：每個時間戳拿最早寫進這行的那筆呼叫比，加 `--repo` 時 COMMIT 行另外和 commit 時間比。
 - 最上層攔下所有例外，exit 2 一行，不印 Traceback。
 - H1 每一類各做一筆去識別 fixture（假路徑、假 session），寫進 selftest 並做 13 個 mutation。nosdd 5（commit 訊息和紀錄不同）判 FAIL（沒跑）：紀錄裡沒有那則訊息的 commit，報告的主張證明不了，寧可要人看。

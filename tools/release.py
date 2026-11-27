@@ -29,6 +29,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              secret_mask.py, key = value secrets with a real-looking value, email addresses other than noreply and
              *.invalid, <drive>:/Users/<name> paths), commit messages and commit author / committer emails. gitleaks
              runs too when it is on PATH (not required)
+  privacy    3.0.0 (privacy ruling): tools/privacy_scan.py reads every file and path of HEAD, not only the change:
+             drive-letter paths, user folders, emails, token formats, the owner's other code names and account name,
+             words from privacy_banned.local.txt. An allowed hit needs an entry with its reason in
+             tools/privacy_allow.txt. Any hit, or an allow file it cannot read, stops before anything is pushed
   push       git push <remote> HEAD:refs/heads/<branch> (never --force), then ls-remote must equal HEAD
   tag        git tag -a v<version> on HEAD, git push <remote> refs/tags/v<version> (one tag, never --tags), then
              ls-remote must show the tag peeled to HEAD
@@ -136,6 +140,13 @@ def gh_repo_from_url(url):
 
 def secret_module():
     spec = importlib.util.spec_from_file_location("secret_mask", HERE / "secret_mask.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def privacy_module():
+    spec = importlib.util.spec_from_file_location("privacy_scan", HERE / "privacy_scan.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -386,6 +397,25 @@ class Release:
                        "history: rewrite the unpushed commits), then run again")
         self.step("scan", "OK", f"{self.upstream}..HEAD: {files} changed file(s), commits, authors: nothing private")
 
+    def privacy(self):
+        """3.0.0 privacy ruling: the whole tree of HEAD (privacy_scan.py), not only base..HEAD; any hit stops."""
+        module = privacy_module()
+        try:
+            hits, files, binary = module.scan(self.repo, "HEAD")
+        except module.Invalid as error:
+            raise Stop(f"privacy_scan cannot run: {error}",
+                       "fix it (every entry of tools/privacy_allow.txt needs `<rule>: <regex> | <reason>`), commit, "
+                       "run again")
+        if hits:
+            for rule, name, number, shown in hits[:40]:
+                print(f"  - HIT {rule} {name}:{number} {shown}")
+            if len(hits) > 40:
+                print(f"  - ... and {len(hits) - 40} more")
+            raise Stop(f"privacy_scan: {len(hits)} hit(s) in the files of HEAD",
+                       "replace them (a workspace path is written <WS>); only a public name of this series or a test "
+                       "mail domain may get an allow entry with its reason in tools/privacy_allow.txt; commit, run again")
+        self.step("privacy", "OK", f"privacy_scan: {files} file(s) of HEAD, nothing private ({binary} binary skipped)")
+
     def push(self):
         head = self.head()
         remote_sha = self.remote_branch_sha()
@@ -514,6 +544,7 @@ def main(argv=None):
         version = job.check_version()
         job.selftest()
         job.scan()
+        job.privacy()
         if state == "diverged" and not a.execute:
             job.planned.insert(0, f"git switch -c release/{version} {job.upstream}; git merge --no-ff <current branch>")
             job.planned.append(f"git push {job.remote} HEAD:refs/heads/{job.branch}  (the merge, fast-forward)")

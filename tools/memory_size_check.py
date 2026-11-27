@@ -3,7 +3,7 @@ RESUME_STATE.md files every resume reads in full.
 
   memory_size_check.py [--file F]                         one memory index (default limit 6144 bytes)
   memory_size_check.py --kind resume --file F [--file G]  one line per file, then `SIZE: PASS|OVER files=n over=n`
-  memory_size_check.py --kind resume --glob "D:/X/**/RESUME_STATE*.md"
+  memory_size_check.py --kind resume --glob "<WS>/**/RESUME_STATE*.md"
   memory_size_check.py --kind resume --workstreams <DIRECTOR>/ACTIVE_WORKSTREAMS.md
   memory_size_check.py --chain CLAUDE.md DIRECTOR/RESUME_STATE.md ...   one must-read chain (3.0.0, 24 KB default)
 

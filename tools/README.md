@@ -13,7 +13,8 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `memory_size_check.py` | 檢查記憶索引大小，超過門檻 exit 1；2.2.2 起 `--kind resume` 一次量多份 RESUME_STATE（`--file` 多次、`--glob`、`--workstreams`），每檔一行並印可搬 bytes；3.0.0 起 `--chain` 量整條必讀鏈（合計 ≤ 24 KB、列出跨檔重複段落） | 不寫 | 不花 |
 | `resume_archive.py`（2.2.2） | RESUME_STATE 瘦身：把很多輪以前的段落和表頭 `Before:` 舊紀錄原文搬到同資料夾 `RESUME_HISTORY_<YYYYMMDD>.md`；近期、現況、未結不動；預設 dry-run | 只有 `--execute` 才寫：先寫 `.bak`，再改 RESUME_STATE 和歷史檔；驗證不過就還原 | 不花 |
 | `gate_check.py` | 檢查 RESUME_STATE（2.2.2 起含大小，shadow）、工單（2.2.2 起含 BASE_REF 新鮮度，會 `git fetch`）、TASK REPORT、裁決的欄位和用詞；`--match` 逐條對照報告和工單的驗收條件，加 `--evidence-dir` 再核對證據紀錄；`--hash` 印工單雜湊（3.0.0：工單的初衷卡沒過 `spec_gate` 就不印 DISPATCH 行）；2.2.4 `--after-verdict` 列出最後一份裁決之後動到 SCOPE 外程式碼的 commit（shadow） | 不寫 | 不花 |
-| `release.py`（2.2.2） | 發版一次到位：fetch → 工作樹乾淨 → 比對遠端主線（落後停、分岔停或 `--merge`）→ HEAD 的 VERSION 與 CHANGELOG 最上段一致、tag 排序高於遠端所有 tag → selftest → 公開掃描 → push → annotated tag → `gh release create --latest`，每步用 ls-remote／`gh release view` 驗。預設 dry run | 只有 `--execute` 動遠端；`--merge --execute` 開本機分支 | 不花 |
+| `release.py`（2.2.2） | 發版一次到位：fetch → 工作樹乾淨 → 比對遠端主線（落後停、分岔停或 `--merge`）→ HEAD 的 VERSION 與 CHANGELOG 最上段一致、tag 排序高於遠端所有 tag → selftest → 公開掃描 → 全樹隱私掃描（3.0.0）→ push → annotated tag → `gh release create --latest`，每步用 ls-remote／`gh release view` 驗。預設 dry run | 只有 `--execute` 動遠端；`--merge --execute` 開本機分支 | 不花 |
+| `privacy_scan.py`（3.0.0） | 整棵樹的隱私掃描：磁碟代號路徑、使用者資料夾、email、token 格式、擁有者其他專案代號和帳號名（公開 repo 網址除外）、`privacy_banned.local.txt` 的詞；允許清單 `tools/privacy_allow.txt` 每條都要理由。`release.py` 發版前跑，有 HIT 就停 | 不寫 | 不花 |
 | `setup_check.py`（2.2.0） | 建置完成的檢查：`DIRECTOR_STATE.md` 的 `PO_PAGE_URL` 和 `PO_PAGE_PINNED` 兩行是不是三種合法寫法之一；2.2.1 起另查旁邊的 `PO_PENDING.md`、`RESUME_STATE.md` 表頭（2.2.2 加大小）、`director_work.json`（shadow，`--strict` 才失敗） | 不寫 | 不花 |
 | `dispatch_check.py`（2.5.0） | 派工紀錄：DISPATCH 行沒寫難度類別和 effort、或 effort 不在 `docs/05` 的表裡，印 WARN；`--dup` 派工前比對各線 NEXT_STEP 和最近 commit，重疊高就 WARN；3.0.0 起 log 有 DISPATCH 行而初衷卡沒過 `spec_gate` 是 FAIL | 不寫 | 不花 |
 | `delete_guard.py`（2.5.0） | 刪除前：候選路徑還有沒有被追蹤檔（`git grep -F`）或 RESUME_STATE／計畫檔（`--refs`）提到；有就 exit 1。從不刪檔 | 不寫 | 不花 |
@@ -107,7 +108,7 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
   - 以下寫「擋」「deny」「exit 2」的地方都是 block 模式；remind / ask 模式同一批呼叫得到提醒或 ask。
 - Bash 的 here-document（`cat <<'EOF' ... EOF`、`<<-`、不加引號的 `EOF`）內容是資料，不是指令，不檢查；不加引號時內容裡的 `$(...)` 和反引號照樣會執行，照樣檢查。找不到結尾那一行的 here-document 照原文檢查，藏不了指令。`<<<` 不是 here-document。
 - 只在引號外拆 `&&`、`;`、`|`、`$(...)`。引號裡的字串只有被執行時才檢查：`bash` / `sh -c`、`cmd /c`、`powershell -Command`、`eval`、`Invoke-Expression`，以及雙引號裡的 `$(...)`。所以 `grep "git stash"`、`git commit -m "...git push..."`、`echo "git push origin"` 不會被擋。
-- 略過 `git -C <dir>`、`-c k=v` 這類全域選項；`C:\...\git.exe` 這種反斜線路徑也認得。
+- 略過 `git -C <dir>`、`-c k=v` 這類全域選項；`<碟>:\...\git.exe` 這種反斜線路徑也認得。
 - 依名稱結束程序：`Stop-Process` 沒帶 `-Id` 一律擋，包括 `Get-Process x | Stop-Process`。
 - 放行：`git stash push -m <標記>`、`stash apply / list / show`、`git clean -n`、`reset --soft`、`taskkill /PID`、`Stop-Process -Id`。
 - 不加 `--rules` 時**沒有涵蓋刪檔**：`rm -rf`、`Remove-Item -Recurse` 照常執行，刪檔照 `docs/08` 和 `docs/06b`「刪檔之前」。
@@ -286,7 +287,7 @@ python -I -X utf8 doctor.py --probe --director <DIRECTOR>        # 容器裡：�
   - Windows 上 < 2.1.310 而且找不到 Git Bash → `hook without Git Bash: NOT_ENFORCED`。
   - < 2.1.314：Monitor 的指令不經過 hook → `Monitor commands: NOT_ENFORCED`。
   - PATH 上任何一個 < 2.1.295 → `WARN`（PATH 順序一變就會用到它）。要不要移除或更新由 PO 決定，doctor 不動它。
-- 設定層：使用者（`~/.claude/settings.json`）、專案（`.claude/settings.json`）、本機（`.claude/settings.local.json`）、managed（Windows `C:/Program Files/ClaudeCode/managed-settings.json`，其他 `/etc/claude-code/managed-settings.json`）。hook 和權限清單各層相加；`env` 的鍵和 `defaultMode` 取最高一層的值；任一層 `disableAllHooks: true` → 所有 hook 項目 NOT_ENFORCED。
+- 設定層：使用者（`~/.claude/settings.json`）、專案（`.claude/settings.json`）、本機（`.claude/settings.local.json`）、managed（Windows `%ProgramFiles%\ClaudeCode\managed-settings.json`，其他 `/etc/claude-code/managed-settings.json`）。hook 和權限清單各層相加；`env` 的鍵和 `defaultMode` 取最高一層的值；任一層 `disableAllHooks: true` → 所有 hook 項目 NOT_ENFORCED。
 - `hook_guard`：要有 matcher `*`、`onFailure: block`、`--profile` 的項目，再實際跑一次（和 setup 的 hook 測試相同，依 `--mode` 判斷，不帶 `--audit`、`--pause-flag`、`--review`）。ENFORCED 那行寫出模式（`mode remind` 等）。
 - `audit_log`：PostToolUse 和 PostToolUseFailure 都要指到同一份紀錄；紀錄存在就跑 `verify`。
 - `permissions`：依 hook 的 `--mode` 算要的清單。規則檔對這個 profile 產生的每一條都在 → CONFIGURED_NOT_VERIFIED（由 Claude Code 執行，doctor 無法實測）。remind 模式只要機密規則（G50）的 deny，就寫 `remind mode: only the secret rules' deny is written`；清單裡還留著這個模式不要的規則權限（例如從 block 換成 remind 卻沒重跑 setup）→ MISSING，因為那條照樣會擋。`defaultMode` 是 `bypassPermissions` → WARN。
@@ -325,7 +326,7 @@ python -I -X utf8 usage_report.py --all --json-out <file>
 ```text
 python -I -X utf8 memory_size_check.py --file <memory-index> [--max-bytes 6144]
 python -I -X utf8 memory_size_check.py --kind resume --workstreams <DIRECTOR>/ACTIVE_WORKSTREAMS.md   # 2.2.2：巡查量所有工作線
-python -I -X utf8 memory_size_check.py --kind resume --glob "D:/X/**/RESUME_STATE*.md" [--config director_work.json]
+python -I -X utf8 memory_size_check.py --kind resume --glob "<WS>/**/RESUME_STATE*.md" [--config director_work.json]
 python -I -X utf8 memory_size_check.py --kind resume --file A.md --file B.md
 python -I -X utf8 memory_size_check.py --chain CLAUDE.md DIRECTOR/RESUME_STATE.md ...   # 3.0.0：一條必讀鏈
 ```
@@ -447,11 +448,25 @@ python -I -X utf8 tools/release.py --merge [--execute]   # 和遠端主線分岔
 
 - 從 DW-DS ds.3（`claude/ds3-tools`）移植；DSH／ds 專屬的部分拿掉。3.0.0 起版號整組比較（上游版號＋`-<label>.N` 一起比，計畫 6.9-3）：上游版號變大，序號可以從 1 重來；同一個上游版號，序號只能變大。
 - **從 commit 發版，不從工作樹**：VERSION 和 CHANGELOG.md 用 `git show HEAD:VERSION` 讀。有追蹤中的檔案改了沒 commit（含 staged），dry run 也一樣停在 `STEP FAIL: worktree`，印出是哪些檔（VERSION 改了會印工作樹和 HEAD 各是哪一版）和 `NEXT:` 下一步（commit 或還原）。未追蹤的檔不算。
-- 步驟：fetch（只更新 remote-tracking 和 tag）→ worktree → 比對 `<remote>/<branch>`（UP_TO_DATE／AHEAD 可發；BEHIND 停；DIVERGED 停，或 `--merge`）→ version（HEAD 的 VERSION＝CHANGELOG 第一個 `## `；tag 還不在遠端或已指向 HEAD；排序高於遠端所有 tag）→ selftest（預設 `python -I -X utf8 tools/selftest.py`）→ 公開掃描 `<remote>/<branch>..HEAD`：路徑（`DIRECTOR/`、`CLAUDE.local.md`、`.claude/settings.local.json`、Claude session 紀錄）、新增行（`secret_mask.py` 的秘密格式、像真值的 `key = value`、noreply 和 `*.invalid` 以外的 email、`<磁碟>:/Users/<名稱>` 路徑）、commit 訊息、作者／提交者 email；PATH 上有 gitleaks 也一起跑 → push（不 force）→ annotated tag → `gh release create --verify-tag --latest`，notes 取 CHANGELOG 該段。
+- 步驟：fetch（只更新 remote-tracking 和 tag）→ worktree → 比對 `<remote>/<branch>`（UP_TO_DATE／AHEAD 可發；BEHIND 停；DIVERGED 停，或 `--merge`）→ version（HEAD 的 VERSION＝CHANGELOG 第一個 `## `；tag 還不在遠端或已指向 HEAD；排序高於遠端所有 tag）→ selftest（預設 `python -I -X utf8 tools/selftest.py`）→ 公開掃描 `<remote>/<branch>..HEAD`：路徑（`DIRECTOR/`、`CLAUDE.local.md`、`.claude/settings.local.json`、Claude session 紀錄）、新增行（`secret_mask.py` 的秘密格式、像真值的 `key = value`、noreply 和 `*.invalid` 以外的 email、`<磁碟>:/Users/<名稱>` 路徑）、commit 訊息、作者／提交者 email；PATH 上有 gitleaks 也一起跑 → privacy（3.0.0：和 `privacy_scan.py --rev HEAD` 同一套規則，讀 HEAD 的每個檔和路徑，不只改動；任何 HIT 或讀不懂的允許清單都停）→ push（不 force）→ annotated tag → `gh release create --verify-tag --latest`，notes 取 CHANGELOG 該段。
 - 重跑時已完成的步驟印 `SKIP`（分支已是 HEAD、tag 已指向 HEAD、Release 已存在）。
 - 結尾 `RELEASE: DRY_RUN|DONE|FAIL`；失敗時 `STEP FAIL: ...` 和 `NEXT: ...`。exit 0 乾淨或完成、1 某步失敗、2 不能跑。
 - 設定：`--config director_work.json` 的 `"release"`（`remote`、`branch`、`title`、`tag_message`（`{version}` 會代入）、`selftest`、`gh_repo`）；沒寫用預設，不認得的鍵直接拒絕（exit 2）。
 - 只在發版時跑，不是每輪步驟。push、tag、Release 仍要 PO 核准（`docs/08`）。
+
+## privacy_scan.py（3.0.0）
+
+```text
+python -I -X utf8 tools/privacy_scan.py                 # 工作樹：追蹤中＋未追蹤（不含 ignore 的）
+python -I -X utf8 tools/privacy_scan.py --rev HEAD      # 某個 commit 的檔（release.py 用這個）
+python -I -X utf8 tools/privacy_scan.py --words <檔>    # 另加私人詞（真名、真 email），一行一個
+```
+
+- 讀每個檔的每一行和每個路徑名稱（`release.py` 的公開掃描只看這次改動，舊的漏洞看不到）。二進位檔（有 NUL）跳過並計數。
+- 規則：`drive_path`（`<碟>:/`、`<碟>:\`；工作區一律寫 `<WS>`）、`user_folder`（`/Users/<名>`、`\Users\<名>`、`/home/<名>`）、`email`、`token`（`secret_mask.py` 的格式）、`code_name`（擁有者其他專案的代號，在工具裡用跳脫字元存，工具不會掃到自己）、`owner_handle`（擁有者帳號名，公開 repo 網址以外）、`private_word`（`--words` 或 repo 根目錄的 `privacy_banned.local.txt`；這個檔只放本機，用 `bootstrap_repo.py --add privacy_banned.local.txt` 讓 git 忽略）。
+- 每個 HIT 印 `HIT <規則> <路徑>:<行>` 和遮住的片段，原文不整段印出。結尾 `PRIVACY_SCAN: CLEAN|FAIL|INVALID`；exit 0／1／2。
+- 允許清單 `tools/privacy_allow.txt`：一行 `<規則>: <regex> | <理由>`，沒有理由、規則不認得、regex 壞掉都是 INVALID。允許只蓋住它自己對到的那一段，同一行別的私人資料照樣 HIT。清單只放公開 repo 網址、測試網域（example.invalid、example.com）和 DW 系列自己的公開名稱；其他的改檔案，不加例外。
+- 已知限制：真名只能靠本機詞表，CI 上沒有這個檔就查不到；Git Bash 的 `/<碟>/` 路徑形式不算磁碟路徑。
 
 ## setup_check.py（2.2.0）
 
@@ -737,7 +752,7 @@ python -I -X utf8 usage_mix.py --since 2026-11-01 [--until ...] [--session <id �
 ## status_gen.py（1.3.0）
 
 ```text
-python -I -X utf8 status_gen.py --out <線的資料夾>/status.py --log <log> --hash-file <檔> --outputs <資料夾> --disk D:/ --disk-min-gib 20 --git <worktree>
+python -I -X utf8 status_gen.py --out <線的資料夾>/status.py --log <log> --hash-file <檔> --outputs <資料夾> --disk <WS> --disk-min-gib 20 --git <worktree>
 python -I -X utf8 status_gen.py --out <DIRECTOR>/status.py --config templates/status_director.json   # 總監版：先把路徑改成專案自己的
 ```
 
@@ -811,7 +826,7 @@ python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.js
   - 兩種 shadow WARN（exit code 不變）：`RAN:` 清單裡沒有 `` `指令` `` 的一行（沒東西可比）；報告寫 `SCOPE_CHECK: … PASS`，但跑了報告裡多數指令的那個 agent 最後一次 commit 之後沒有成功跑過 `scope_check.py`。
 - 2.2.4（WO-DS-006 試跑重跑出的 64 條誤判，去識別後做成 selftest 案例）：
   - 變數先展開再比：同一呼叫或同一 agent 較早的呼叫裡的指定（`X=v`、`export X=v`、`$x = 'v'`、here-string、`$env:X = v`、`set X=v`、PowerShell 的 `a + b`）給 `$X`、`${X}`、`$env:X`、`%X%` 值；找不到值的變數在它那個詞裡代表任意文字。
-  - `git -C DIR x` 當成 `cd DIR ; git x`；全形 `；` 也是分句。字中的 `...`／`…` 代表任意文字（`.../repo`、`D:/.../x.py`）；7 位以上的短 hex 對到以它開頭的完整 hex；宣告的絕對路徑可以對到紀錄裡以它結尾的相對路徑；兩個中日文詞之間的詞一起略過。
+  - `git -C DIR x` 當成 `cd DIR ; git x`；全形 `；` 也是分句。字中的 `...`／`…` 代表任意文字（`.../repo`、`<WS>/.../x.py`）；7 位以上的短 hex 對到以它開頭的完整 hex；宣告的絕對路徑可以對到紀錄裡以它結尾的相對路徑；兩個中日文詞之間的詞一起略過。
   - `at=` 收 `HH:MM:SS` 和區間 `HH:MM–HH:MM`（區間長度加進誤差）；`AC-1 .. AC-6` 有空格也算範圍；選項順序不同（每個選項連同它的值）也算同一條指令；`python -c "..."` 去掉啟動程式後太短時連啟動程式一起比。
   - RAN: 之前就開的 ``` 圍欄不算 RAN 區塊。多段主張沒有一筆呼叫全包時，可以依時間順序在不同呼叫裡逐段找到（OK，附註記）。
   - **UNVERIFIED**（in log cut part）：主張在任何呼叫都找不到，但 `at=` 範圍內有一筆被截在 500 字的呼叫、而且同一報告另一條指令對到了它。主張可能在被截掉的那段，紀錄證明不了有跑、也證明不了沒跑，所以是獨立狀態：不算 OK、不算 FAIL，最後一行另計 `unverified=n`，exit code 不變；審查的人要自己看這幾條。在截斷呼叫留下來的那段就對得到的主張仍是 OK。
@@ -822,7 +837,7 @@ python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.js
 - 2.2.5（WO-DW-225 B2，WO-DS-008 r2 的誤報與時間錯）：
   - `at=` 收全形 `～`／`〜` 區間；`--tolerance-min` 預設 10。
   - 比對前兩邊都拿掉只設 TEMP / TMP / TMPDIR / PYTHONIOENCODING / PYTHONUTF8 的句子，和指令前面的這類指定（`TEMP=x python ...`、`env TEMP=x ...`）。
-  - 紀錄裡的相對路徑另外照那筆呼叫的資料夾（輸入的 `workdir` / `cwd`、同一呼叫較早的 `cd`、`Set-Location`、`pushd`）解成絕對路徑再比；Git Bash 的 `/d/x` 等於 `d:/x`。shell 函式定義（`name(){ ...; }`）先拿掉，呼叫處展開。
+  - 紀錄裡的相對路徑另外照那筆呼叫的資料夾（輸入的 `workdir` / `cwd`、同一呼叫較早的 `cd`、`Set-Location`、`pushd`）解成絕對路徑再比；Git Bash 的 `/<碟>/x` 等於 `<碟>:/x`。shell 函式定義（`name(){ ...; }`）先拿掉，呼叫處展開。
   - 一句的主張可以少寫紀錄裡的選項（OK，附註少了哪些），但會削弱執行的選項（`-f`、`-n`、`-k`、`--force`、`--warn`、`--dry-run`、`--no-...`、`--skip...`、`--allow...`、`--ignore...`、`--quick`、`--only` 之類）少寫照樣 FAIL。
   - 每條 FAIL 標類別：`沒跑 / 時間不符 / 結束碼不符 / 格式`；最後一行多 `time_mismatch=n not_run=n`。沒跑的主張，`at=` 附近開頭兩個詞相同的呼叫列為提示。
   - `--lead 檔`（可重複）：查 lead 自己寫的檔（GATE_VERDICT、DIRECTOR_LOG）。RAN 行照樣當主張；每一行以 `YYYY-MM-DD HH:MM` 開頭的時間戳，拿最早把這一行寫進去的那筆呼叫比：比呼叫晚 1 分鐘以上、或早超過 `--tolerance-min`，FAIL（時間不符）。加 `--repo` 時，寫了 COMMIT 和 7 位以上 hex 的行另外和那個 commit 的時間比。找不到寫入呼叫的行另計 `stamps_unfound=n`。

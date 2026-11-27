@@ -137,6 +137,7 @@ GIT_GROUPS = {
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
     "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
     "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
+    "test_privacy_scan_300",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
     "test_delivery_bind_300",
@@ -178,7 +179,7 @@ def test_gate(tmp):
     gate(tmp, "order_file_named_todo", "order", ORDER.format(base="abc123").replace("- src/**", "- todo.py"), 0)
     gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 1, "vague")
     gate(tmp, "order_broad", "order", ORDER.format(base="abc123").replace("- src/**", "- **"), 1, "too broad")
-    gate(tmp, "order_absolute", "order", ORDER.format(base="abc123").replace("- src/**", "- C:/src"), 1, "relative")
+    gate(tmp, "order_absolute", "order", ORDER.format(base="abc123").replace("- src/**", "- C" ":/src"), 1, "relative")
     gate(tmp, "order_noscope", "order", ORDER.format(base="abc123").replace("SCOPE:", "NOTES:"), 1, "SCOPE: missing")
     gate(tmp, "order_ac", "order", ORDER.format(base="abc123").replace("run test_parser", ""), 1, "how verified")
     gate(tmp, "order_gov", "order", ORDER.format(base="abc123").replace("Standard", "Loose"), 1, "GOVERNANCE")
@@ -189,7 +190,7 @@ def test_gate(tmp):
     gate(tmp, "order_required_outside", "order", required("docs/x.md"), 1, "outside SCOPE")
     gate(tmp, "report_ok", "report", REPORT.format(**good_report), 0)
     done_line = "DONE: parser fix, evidence e.json"
-    gate(tmp, "report_code_span", "report", REPORT.format(**good_report).replace(done_line, done_line + ", ids are `AC-<n>`, mail <a@b.example>"), 0)
+    gate(tmp, "report_code_span", "report", REPORT.format(**good_report).replace(done_line, done_line + ", ids are `AC-<n>`, mail <a@b.example.invalid>"), 0)
     gate(tmp, "report_placeholder", "report", REPORT.format(**good_report).replace(done_line, done_line + ", <what changed>"), 1, "placeholder")
     gate(tmp, "report_scope_prefix", "report", REPORT.format(**{**good_report, "scope": "SCOPE_CHECK: " + good_report["scope"]}), 0)
     gate(tmp, "report_scope_prefix_violation", "report", REPORT.format(**{**good_report, "scope": "SCOPE_CHECK: VIOLATION base=abc"}), 1, "scope violation")
@@ -1068,9 +1069,10 @@ def test_chat_to_product(tmp):
         total += 1
         if needle not in doc_text(root, path):
             failures.append(f"chat to product: {path} lacks {needle!r} (docs/12)")
-    for needle in ("schedule/current", "Baseball"):
+    page = (root / "templates/choice_page.html").read_text(encoding="utf-8").lower()
+    for needle in ("schedule/current", *privacy_scan_module().CODE_NAMES):  # 3.0.0: the names from the banned list
         total += 1
-        if needle in (root / "templates/choice_page.html").read_text(encoding="utf-8"):
+        if needle.lower() in page:
             failures.append(f"chat to product: templates/choice_page.html still has the project-specific {needle!r}")
     example = json.loads((root / "director_work.example.json").read_text(encoding="utf-8"))
     total += 1
@@ -1570,12 +1572,12 @@ def test_hook(tmp):
     blocked = ["git push origin main", "git -C . push", "git --no-pager -c a=b push --force", "cd x && git push",
                'bash -c "git push"', "git reset --hard HEAD~1", "git clean -fdx", "git stash", "git stash pop",
                "git stash push -u", "git worktree remove ../wt", "git branch -D old", "taskkill /F /IM python.exe",
-               "pkill node", "Stop-Process -Name node", "& 'C:/Program Files/Git/bin/git.exe' push",
-               r"C:\Git\bin\git.exe push origin main", "sh -c 'git reset --hard'", 'powershell -Command "git push"',
+               "pkill node", "Stop-Process -Name node", "& 'C" ":/Program Files/Git/bin/git.exe' push",
+               r"C" r":\Git\bin\git.exe push origin main", "sh -c 'git reset --hard'", 'powershell -Command "git push"',
                'cmd /c "git push"', 'echo "$(git push)"', 'taskkill /F /FI "IMAGENAME eq app.exe"',
                ("Get-Process app | Stop-Process -Force", "PowerShell"),
-               (r'& "C:\Program Files\Git\bin\git.exe" push', "PowerShell"), ('iex "git push"', "PowerShell"),
-               (r'cd "C:\dir\"; git push', "PowerShell")]
+               (r'& "C' r':\Program Files\Git\bin\git.exe" push', "PowerShell"), ('iex "git push"', "PowerShell"),
+               (r'cd "C' r':\dir\"; git push', "PowerShell")]
     allowed = ["git status", 'git commit -m "docs: explain the git push rule"', "git stash push -u -m wip-1",
                "git stash apply abc123", "git clean -n", "git reset --soft HEAD~1", "taskkill /PID 1234", "echo push",
                'grep -n "git stash" rules.md', 'git commit -m "note; git reset --hard is forbidden"', "kill -9 1234",
@@ -1670,7 +1672,7 @@ def test_hook_rules(tmp):
 
     # push written to slip past a text match is still push (F6)
     for command in ("git -C . push", "git 'push'", "/usr/bin/git push", 'bash -c "git push"', 'powershell -c "git push"',
-                    "cmd /c git push", "cd x && git push", "echo $(git push)", r'"C:\Program Files\Git\bin\git.exe" push'):
+                    "cmd /c git push", "cd x && git push", "echo $(git push)", r'"C' r':\Program Files\Git\bin\git.exe" push'):
         for profile in ("worker", "director"):
             check(f"push bypass {command!r}", bash(command), profile, "deny:G02")
     check("force push wins over push (lowest id)", bash("git push -f origin main"), "worker", "deny:G01")
@@ -1708,17 +1710,17 @@ def test_hook_rules(tmp):
     # config files, not all of ~/.claude (D3 a)
     for path, want in ((f"{home}/.claude/settings.json", "G40"), (f"{home}/.claude/.credentials.json", "G40"),
                        (f"{home}/.claude/CLAUDE.md", "G40"), (f"{home}/.claude.json", "G40"),
-                       ("D:/proj/.claude/settings.local.json", "G40"), ("D:/proj/.mcp.json", "G40"),
-                       ("C:/ProgramData/ClaudeCode/managed-settings.json", "G40"),
+                       ("D" ":/proj/.claude/settings.local.json", "G40"), ("D" ":/proj/.mcp.json", "G40"),
+                       ("C" ":/ProgramData/ClaudeCode/managed-settings.json", "G40"),
                        (f"{home}/.claude/projects/p/memory/MEMORY.md", None), (f"{home}/.claude/plans/plan.md", None),
-                       ("D:/proj/docs/settings.md", None), ("D:/proj/CLAUDE.md.bak", None)):
+                       ("D" ":/proj/docs/settings.md", None), ("D" ":/proj/CLAUDE.md.bak", None)):
         check(f"Write {path}", write(path), "worker", f"deny:{want}" if want else "silent")
         check(f"Write {path}", write(path), "director", f"ask:{want}" if want else "silent")
     check("relative path read against the hook cwd", write(".claude/settings.local.json", cwd=str(tmp)), "worker", "deny:G40")
     check("~ in the path", write("~/.claude/settings.json"), "worker", "deny:G40")
     if os.name == "nt":
-        check("other case on Windows", write("D:/PROJ/.CLAUDE/Settings.Local.JSON"), "worker", "deny:G40")
-        check("backslashes", write(r"D:\proj\.claude\settings.json"), "worker", "deny:G40")
+        check("other case on Windows", write("D" ":/PROJ/.CLAUDE/Settings.Local.JSON"), "worker", "deny:G40")
+        check("backslashes", write(r"D" r":\proj\.claude\settings.json"), "worker", "deny:G40")
     check("reading a settings file is not a change", tool("Read", file_path=f"{home}/.claude/settings.json"), "worker", "silent")
     for path in (rules_path, TOOLS / "hook_guard.py"):
         check(f"self-protection {path.name}", write(path), "worker", "deny:G00")
@@ -1727,7 +1729,7 @@ def test_hook_rules(tmp):
     for command in ("git -c alias.p=push p", "git -c alias.p='!git push' p", "git config alias.p push && git p",
                     "git config --local alias.p push", "git -C . config set alias.p push", "git --config-env=alias.p=X p",
                     "git send-pack origin HEAD", "git http-push https://example.invalid/r.git main",
-                    '"C:/Program Files/Git/mingw64/libexec/git-core/git-send-pack.exe" origin HEAD', "git-push origin"):
+                    '"C' ':/Program Files/Git/mingw64/libexec/git-core/git-send-pack.exe" origin HEAD', "git-push origin"):
         for profile in ("worker", "director"):
             check(f"push bypass {command!r}", bash(command), profile, "deny:G02")
     for command in ("git config --get alias.p", "git config -l", "git config --unset alias.p", "git -c core.autocrlf=false status",
@@ -1767,7 +1769,7 @@ def test_hook_rules(tmp):
                  bash("cp a.json ~/.claude/settings.json"), bash("tee .mcp.json < x"), bash("echo {}>.claude/settings.json"),
                  bash("touch .claude/settings.json"), bash("cp new/settings.json ~/.claude/"), bash("echo x > ~/.claude.json"),
                  shell("Set-Content ~/.claude.json x"), shell(r"Copy-Item a -Destination .claude\settings.json"),
-                 shell(r"[IO.File]::WriteAllText('.claude\settings.json', 'x')"), shell(r"'x' | Out-File D:\proj\CLAUDE.md")):
+                 shell(r"[IO.File]::WriteAllText('.claude\settings.json', 'x')"), shell(r"'x' | Out-File D" r":\proj\CLAUDE.md")):
         check(f"G40 shell write {call['tool_input']['command']!r}", call, "worker", "deny:G40")
         check(f"G40 shell write {call['tool_input']['command']!r}", call, "director", "ask:G40")
     for call in (bash("cat CLAUDE.md"), bash("grep x .claude/settings.json"), bash("cp CLAUDE.md /tmp/backup.md"),
@@ -1816,9 +1818,9 @@ def test_hook_rules(tmp):
                 tool("Glob", pattern="**/.env"), bash("cat .env"), shell(r"Get-Content .\.env"), bash("type .env"),
                 bash("copy .env x"), bash("base64 id_rsa"), bash("cat $HOME/.ssh/id_rsa"), bash("bash -c 'cat .env'"),
                 bash("sed -n 1p .env.local"), shell("Select-String -Path .env -Pattern KEY"),
-                tool("Read", file_path="D:/proj/sub/../.env"), bash("cp ./sub/../.env x"),
-                tool("Read", file_path="D:/proj/.claude/.credentials.json"), tool("Read", file_path="D:/proj/config/secrets.yaml")]
-               + ([tool("Read", file_path=r"D:\proj\.ENV"), bash("cat .ENV")] if os.name == "nt" else []),
+                tool("Read", file_path="D" ":/proj/sub/../.env"), bash("cp ./sub/../.env x"),
+                tool("Read", file_path="D" ":/proj/.claude/.credentials.json"), tool("Read", file_path="D" ":/proj/config/secrets.yaml")]
+               + ([tool("Read", file_path=r"D" r":\proj\.ENV"), bash("cat .ENV")] if os.name == "nt" else []),
         "G51": [bash("printenv"), bash("env"), bash("env -0"), shell("gci env:"), shell("Get-ChildItem Env:\\"),
                 bash("echo $GITHUB_TOKEN"), bash('echo "token is ${GITHUB_TOKEN}"'), shell("Write-Output $env:API_KEY"),
                 bash("echo %OPENAI_API_KEY%"), shell("$env:GITHUB_TOKEN"), bash("set"), bash("cmd /c set"), bash("export -p"),
@@ -1873,7 +1875,7 @@ def test_hook_rules(tmp):
         if f"[MASKED:{kind}]" not in masked or secret in masked or kind not in kinds or not masked.startswith("before "):
             failures.append(f"secret_mask {kind}: got {masked!r} {kinds}")
     for text in ("commit 4b825dc642cb6eb9a060e54bf8d69288fbee4904", "sha256 " + hashlib.sha256(b"").hexdigest(),
-                 "max_tokens=4096 author=Bob PWD=/home/x", "Authorization: Bearer [MASKED:jwt]"):
+                 "max_tokens=4096 author=Bob PWD=/" "home/x", "Authorization: Bearer [MASKED:jwt]"):
         total += 1
         if masker.mask(text) != (text, []):
             failures.append(f"secret_mask changed text with no new secret: {text!r} -> {masker.mask(text)}")
@@ -3055,7 +3057,7 @@ def test_pause(tmp):
                        ("Get-Process > a.txt", shell("Get-Process > a.txt")), ("pause_ctl status > a.txt", bash(f"{ctl} status > a.txt"))]:
         check(f"{name} is paused", call, "paused")
     for name, call in [("Read", tool("Read", file_path="README.md")), ("Grep", tool("Grep", pattern="x")), ("git status", bash("git status")),
-                       ("git -C dir log", bash("git -C D:/x log --oneline -3")),
+                       ("git -C dir log", bash("git -C D" ":/x log --oneline -3")),
                        ("pause_ctl status", bash(f"{ctl} status --director {director.as_posix()}")),
                        ("pause_ctl procs", bash(f"{ctl} procs --root 4242")),
                        ("Get-Process sorted", shell("Get-Process | Sort-Object CPU -Descending | Select-Object -First 5")),
@@ -3420,9 +3422,9 @@ def test_report_vs_audit(tmp):
     chain(log, [
         ("2026-11-07T11:40:00.000+00:00", "S1", "Bash", {"command": "python -I -X utf8 tools/selftest.py",
                                                          "description": "selftest"}, "result", "ok"),
-        ("2026-11-07T11:45:00.000+00:00", "S1", "PowerShell", {"command": "Get-FileHash D:\\w\\out\\pack.zip"},
+        ("2026-11-07T11:45:00.000+00:00", "S1", "PowerShell", {"command": "Get-FileHash D" ":\\w\\out\\pack.zip"},
          "result", "ok"),
-        ("2026-11-07T11:50:00.000+00:00", "S1", "Bash", {"command": "\"C:/Unity/Unity.exe\" -batchmode -runTests"},
+        ("2026-11-07T11:50:00.000+00:00", "S1", "Bash", {"command": "\"C" ":/Unity/Unity.exe\" -batchmode -runTests"},
          "failure", "error"),
         ("2026-11-07T11:52:00.000+00:00", "S1", "mcp__blender__execute_blender_code", {"code": "x"}, "result", "ok"),
         ("2026-11-07T11:55:00.000+00:00", "S1", "Bash", {"command": "git push"}, "decision", "deny"),
@@ -3448,9 +3450,9 @@ def test_report_vs_audit(tmp):
 
     good = ("SESSION_ID: S1\n"
             "TESTS: `python -I -X utf8 tools/selftest.py` 300/300 passed\n"
-            "EVIDENCE: `Get-FileHash D:/w/out/pack.zip` OK\n"
+            "EVIDENCE: `Get-FileHash D" ":/w/out/pack.zip` OK\n"
             "RAN:\n"
-            "- `\"C:/Unity/Unity.exe\" -batchmode -runTests` exit=1 at=19:50\n"
+            "- `\"C" ":/Unity/Unity.exe\" -batchmode -runTests` exit=1 at=19:50\n"
             "- `mcp__blender__execute_blender_code` exit=0 at=2026-11-07T19:53+08:00\n")
     run("all claims check out", good, 0, ("REPORT_VS_AUDIT: PASS claims=4 ok=4 failed=0 session=S1 logs=1",
                                           "OK   selftest:", "OK   hash:", "OK   unity:", "OK   blender:"))
@@ -3469,7 +3471,7 @@ def test_report_vs_audit(tmp):
     run("full ISO time off", "SESSION_ID: S1\nRAN: `tools/selftest.py` at=2026-11-06T19:40+08:00\n", 1, "but the runs")
     run("denied by the hook", "SESSION_ID: S1\nRAN: `git push` exit=0\n", 1, "the hook denied it")
     run("a cut log line matches on its first part", f"SESSION_ID: S1\nRAN: `{long_cmd}` exit=0\n", 0, "PASS")
-    run("slashes, quotes and case aside", "SESSION_ID: S1\nEVIDENCE: `get-filehash D:\\w\\out\\pack.zip` 通過\n", 0,
+    run("slashes, quotes and case aside", "SESSION_ID: S1\nEVIDENCE: `get-filehash D" ":\\w\\out\\pack.zip` 通過\n", 0,
         "PASS")
     run("plain code in TESTS is not a claim", "SESSION_ID: S1\nTESTS: `git status` clean\nDONE: `docs/x.md`\n", 0,
         "REPORT_VS_AUDIT: NONE claims=0")
@@ -3496,22 +3498,22 @@ def test_report_vs_audit(tmp):
         failures.append("report template: templates/TASK_REPORT.md has no CANDIDATE_ID: line")
 
 
-RVA_WIN = '"C:\\Program Files\\Python312\\python.exe" -I -X utf8 D:\\w\\tools\\build_all.py ' + "--flag " * 90 + "--end"
+RVA_WIN = '"C' ':\\Program Files\\Python312\\python.exe" -I -X utf8 D' ':\\w\\tools\\build_all.py ' + "--flag " * 90 + "--end"
 RVA_UNC = "Get-FileHash \\\\server\\share\\out\\pack.zip; " + "Write-Output done; " * 40
 RVA_QUOTE = 'python -I -X utf8 tools/report.py --title "say \\"hi\\" twice" ' + "--x " * 140
-RVA_PLAIN = 'python -I -X utf8 tools/report.py --title "big title" --out "D:/w/out dir" ' + "--x " * 140
+RVA_PLAIN = 'python -I -X utf8 tools/report.py --title "big title" --out "D' ':/w/out dir" ' + "--x " * 140
 RVA_CLOSED = "python -I -X utf8 tools/selftest.py --quick --group report_vs_audit"
 # (name, tool, tool input, claimed command, should match); the log lines are cut at 500 characters like the hook's
 RVA_221_CASES = [
     ("cut Windows command with a quoted path", "Bash", {"command": RVA_WIN, "description": "build"},
-     '"C:\\Program Files\\Python312\\python.exe" -I -X utf8 D:\\w\\tools\\build_all.py --flag --flag', True),
+     '"C' ':\\Program Files\\Python312\\python.exe" -I -X utf8 D' ':\\w\\tools\\build_all.py --flag --flag', True),
     ("cut Windows command, other slash direction", "PowerShell", {"command": RVA_WIN},
-     "C:/Program Files/Python312/python.exe -I -X utf8 D:/w/tools/build_all.py --flag", True),
+     "C" ":/Program Files/Python312/python.exe -I -X utf8 D" ":/w/tools/build_all.py --flag", True),
     ("cut command with a UNC backslash path", "PowerShell", {"command": RVA_UNC},
      "Get-FileHash \\\\server\\share\\out\\pack.zip", True),
     ("cut UNC path, wrong file", "PowerShell", {"command": RVA_UNC}, "Get-FileHash \\\\server\\share\\out\\other.zip", False),
     ("cut command with quotes", "Bash", {"command": RVA_PLAIN},
-     'tools/report.py --title "big title" --out "D:/w/out dir" --x --x', True),
+     'tools/report.py --title "big title" --out "D' ':/w/out dir" --x --x', True),
     ("quotes, wrong title", "Bash", {"command": RVA_PLAIN}, 'tools/report.py --title "small title"', False),
     ("cut command with shell-escaped quotes, claimed as typed", "Bash", {"command": RVA_QUOTE},
      'python -I -X utf8 tools/report.py --title "say \\"hi\\" twice" --x', True),
@@ -3521,11 +3523,11 @@ RVA_221_CASES = [
     ("closed command in a cut line: a longer claim is not a prefix match", "Bash",
      {"command": RVA_CLOSED, "description": "d " * 300}, RVA_CLOSED + " --full", False),
     ("launcher and startup flags dropped", "Bash", {"command": RVA_CLOSED}, "py tools\\selftest.py --quick", True),
-    ("leading & of PowerShell dropped", "PowerShell", {"command": '& "C:\\Py\\python.exe" -I tools\\selftest.py --quick'},
+    ("leading & of PowerShell dropped", "PowerShell", {"command": '& "C' ':\\Py\\python.exe" -I tools\\selftest.py --quick'},
      "python tools/selftest.py --quick", True),
-    ("a file name matches a longer path", "PowerShell", {"command": "Get-FileHash D:\\w\\out\\pack.zip"},
+    ("a file name matches a longer path", "PowerShell", {"command": "Get-FileHash D" ":\\w\\out\\pack.zip"},
      "Get-FileHash pack.zip", True),
-    ("a file name does not match a different file", "PowerShell", {"command": "Get-FileHash D:\\w\\out\\pack.zip"},
+    ("a file name does not match a different file", "PowerShell", {"command": "Get-FileHash D" ":\\w\\out\\pack.zip"},
      "Get-FileHash ack.zip", False),
     ("... skips words", "Bash", {"command": RVA_WIN}, "build_all.py ... --flag", True),
     ("<name> skips words", "Bash", {"command": RVA_CLOSED}, "tools/selftest.py <mode> --group report_vs_audit", True),
@@ -3611,8 +3613,8 @@ def test_report_vs_audit_221(tmp):
 
 
 RVA_MULTI = "python -m unittest tests.test_calc -v\ngit status --short"
-RVA_EVIDENCE = "python tools/evidence_record.py run --order D:/w/orders/wo-9.md --label {} -- python -m unittest tests.test_a"
-RVA_GATE = "python tools/gate_check.py --hash D:/w/orders/wo-003-expression.md"
+RVA_EVIDENCE = "python tools/evidence_record.py run --order D" ":/w/orders/wo-9.md --label {} -- python -m unittest tests.test_a"
+RVA_GATE = "python tools/gate_check.py --hash D" ":/w/orders/wo-003-expression.md"
 RVA_SCOPE = "python tools/scope_check.py --candidate 427fcef0123456789abcdef --base main"
 RVA_CUT = "python tools/build_all.py --mode full --target alpha " + "--x " * 140
 # (name, tool, command in the log, claimed command, should match) for matches() in process
@@ -3644,7 +3646,7 @@ RVA_223_ROWS = [
     (10, "w1", RVA_GATE, "failure", "error"),
     (20, "w1", RVA_GATE, "result", "ok"),
     (30, "w1", RVA_SCOPE, "result", "ok"),
-    (40, "w1", "git -C D:/w commit -m fix", "result", "ok")]
+    (40, "w1", "git -C D" ":/w commit -m fix", "result", "ok")]
 RVA_223_LOGS = {
     "late_commit": RVA_223_ROWS + [(50, "w2", "git commit -m other", "result", "ok")],
     "checked": RVA_223_ROWS + [(45, "w1", RVA_SCOPE, "result", "ok"), (50, "w2", "git commit -m other", "result", "ok")]}
@@ -3775,30 +3777,30 @@ def test_report_vs_audit_223(tmp):
         killed(f"report_vs_audit 2.2.3 {name}", wrong)
 
 
-RVA_EV224 = ("python tools/evidence_record.py run --label AC-1 --order D:/w/orders/wo-9.md --cwd D:/w/repo -- "
+RVA_EV224 = ("python tools/evidence_record.py run --label AC-1 --order D" ":/w/orders/wo-9.md --cwd D" ":/w/repo -- "
              "python -m unittest")
-RVA_SCOPE224 = "python D:/w/tools/scope_check.py --order D:/w/orders/wo-9.md --repo D:/w/repo"
+RVA_SCOPE224 = "python D" ":/w/tools/scope_check.py --order D" ":/w/orders/wo-9.md --repo D" ":/w/repo"
 # (name, tool, command in the log, claimed command, should match) for matches() in process; 2.2.4 (WO-DS-006 misses,
 # de-identified: the shapes of the 64 FAILs in H1_CLASSIFY, with made-up paths)
 RVA_224_CASES = [
-    ("git -C DIR x is cd DIR then git x", "Bash", "cd D:/w/repo && ls; git status --short", "git -C D:/w/repo status",
+    ("git -C DIR x is cd DIR then git x", "Bash", "cd D" ":/w/repo && ls; git status --short", "git -C D" ":/w/repo status",
      True),
-    ("git -C with another folder", "Bash", "cd D:/w/repo && ls; git status --short", "git -C D:/w/other status", False),
-    ("bash variables are put back", "Bash", "T=D:/w/tools; O=D:/w/orders/wo-9.md\npython $T/gate_check.py --hash $O",
-     "python D:/w/tools/gate_check.py --hash D:/w/orders/wo-9.md", True),
-    ("a put-back variable still has to match", "Bash", "T=D:/w/tools; O=D:/w/orders/wo-9.md\n"
-     "python $T/gate_check.py --hash $O", "python D:/w/tools/gate_check.py --hash D:/w/orders/wo-8.md", False),
+    ("git -C with another folder", "Bash", "cd D" ":/w/repo && ls; git status --short", "git -C D" ":/w/other status", False),
+    ("bash variables are put back", "Bash", "T=D" ":/w/tools; O=D" ":/w/orders/wo-9.md\npython $T/gate_check.py --hash $O",
+     "python D" ":/w/tools/gate_check.py --hash D" ":/w/orders/wo-9.md", True),
+    ("a put-back variable still has to match", "Bash", "T=D" ":/w/tools; O=D" ":/w/orders/wo-9.md\n"
+     "python $T/gate_check.py --hash $O", "python D" ":/w/tools/gate_check.py --hash D" ":/w/orders/wo-8.md", False),
     ("PowerShell $x = a + b is put back", "PowerShell",
-     '$r = "D:\\w\\repo"; $o = $r + "\\orders\\wo-9.md"; python D:\\w\\tools\\scope_check.py --order $o --repo $r',
-     "scope_check.py --order D:/w/repo/orders/wo-9.md --repo D:/w/repo", True),
+     '$r = "D' ':\\w\\repo"; $o = $r + "\\orders\\wo-9.md"; python D' ':\\w\\tools\\scope_check.py --order $o --repo $r',
+     "scope_check.py --order D" ":/w/repo/orders/wo-9.md --repo D" ":/w/repo", True),
     ("a here-string is a value", "PowerShell", "$o = @\"\nD:\\w\\orders\\wo-9.md\n\"@\npython tools/gate_check.py --hash $o",
-     "gate_check.py --hash D:/w/orders/wo-9.md", True),
+     "gate_check.py --hash D" ":/w/orders/wo-9.md", True),
     ("a here-string value still has to match", "PowerShell",
-     "$o = @\"\nD:\\w\\orders\\wo-9.md\n\"@\npython tools/gate_check.py --hash $o", "gate_check.py --hash D:/w/orders/wo-8.md",
+     "$o = @\"\nD:\\w\\orders\\wo-9.md\n\"@\npython tools/gate_check.py --hash $o", "gate_check.py --hash D" ":/w/orders/wo-8.md",
      False),
     ("a bash heredoc does not hide the next line", "Bash",
-     "cat <<'EOF' > D:/w/a.txt\nhello\nEOF\npython tools/gate_check.py --hash D:/w/orders/wo-9.md",
-     "gate_check.py --hash D:/w/orders/wo-9.md", True),
+     "cat <<'EOF' > D" ":/w/a.txt\nhello\nEOF\npython tools/gate_check.py --hash D" ":/w/orders/wo-9.md",
+     "gate_check.py --hash D" ":/w/orders/wo-9.md", True),
     (".../x and ...\\x inside a word", "Bash", RVA_SCOPE224, "scope_check.py --order .../wo-9.md --repo ...\\repo", True),
     (".../x with another file", "Bash", RVA_SCOPE224, "scope_check.py --order .../wo-8.md --repo ...\\repo", False),
     ("a short hex is a prefix of the logged sha", "Bash",
@@ -3808,7 +3810,7 @@ RVA_224_CASES = [
      "scope_check.py --base a0b1c2d3e4 --candidate 5e6f7a8b9c0e", False),
     ("an absolute claimed path ends with the logged relative one", "Bash",
      "python DIRECTOR/tools/gate_check.py --report DIRECTOR/reports/r.md",
-     "python D:/w/DIRECTOR/tools/gate_check.py --report D:/w/DIRECTOR/reports/r.md", True),
+     "python D" ":/w/DIRECTOR/tools/gate_check.py --report D" ":/w/DIRECTOR/reports/r.md", True),
     ('python -c "..." is compared with its launcher', "Bash", 'python -B -c "import ast; print(1)"',
      'python -B -c "..."', True),
     ('python -c "..." against another call', "Bash", "python -B -m unittest", 'python -B -c "..."', False),
@@ -3817,25 +3819,25 @@ RVA_224_CASES = [
     ("options in another order, another value", "Bash", RVA_EV224,
      "evidence_record.py run --order .../wo-9.md --cwd .../repo --label AC-2 -- python -m unittest", False),
     ("a full claim in another order names every option", "Bash", RVA_EV224,
-     "evidence_record.py run --cwd D:/w/repo --label AC-1 -- python -m unittest", False),
+     "evidence_record.py run --cwd D" ":/w/repo --label AC-1 -- python -m unittest", False),
     ("a full-width ； ends a statement and a word between CJK words is a note", "Bash",
-     "git clone --quiet D:/w/repo D:/w/tmp/c1; cd D:/w/tmp/c1; python D:/w/tools/scope_check.py --repo .",
+     "git clone --quiet D" ":/w/repo D" ":/w/tmp/c1; cd D" ":/w/tmp/c1; python D" ":/w/tools/scope_check.py --repo .",
      "git clone --quiet ...；複製 w9 三檔後 scope_check.py --repo .", True),
     ("； with another option", "Bash",
-     "git clone --quiet D:/w/repo D:/w/tmp/c1; cd D:/w/tmp/c1; python D:/w/tools/scope_check.py --repo .",
+     "git clone --quiet D" ":/w/repo D" ":/w/tmp/c1; cd D" ":/w/tmp/c1; python D" ":/w/tools/scope_check.py --repo .",
      "git clone --depth ...；複製 w9 三檔後 scope_check.py --repo .", False)]
 RVA_CUT224 = "python tools/build_all.py --mode full --target alpha " + "--x " * 140 + "; python tools/lint.py --all"
 # log rows: (MM:SS, agent, command, kind, status, tool_raw); session S1, 2026-11-14 03:MM:SS UTC
 RVA_224_ROWS = [
     ("01:10", "w1", "python -m unittest tests.test_a", "result", "ok", None),
-    ("02:00", "w1", "T=D:/w/tools", "result", "ok", None),
-    ("02:30", "w1", "python $T/gate_check.py --hash D:/w/orders/wo-9.md", "result", "ok", None),
+    ("02:00", "w1", "T=D" ":/w/tools", "result", "ok", None),
+    ("02:30", "w1", "python $T/gate_check.py --hash D" ":/w/orders/wo-9.md", "result", "ok", None),
     ("03:00", "w1", "python -m py_compile a.py", "result", "ok", None),
     ("03:20", "w1", "git status --porcelain", "result", "ok", None),
     ("10:00", "w1", RVA_CUT224, "result", "ok", None),
     ("20:00", "w1", "for l in AC-1 AC-2 AC-3; do python tools/evidence_record.py run --label $l -- python -m unittest; "
      "done", "result", "ok", None),
-    ("30:00", "w2", "python tools/scope_check.py --order D:/w/orders/wo-9.md --repo D:/w/repo", "result", "ok", "pwsh"),
+    ("30:00", "w2", "python tools/scope_check.py --order D" ":/w/orders/wo-9.md --repo D" ":/w/repo", "result", "ok", "pwsh"),
     ("35:00", "w1", "python tools/report.py --week", "result", "ok", None),
     ("41:00", "w1", "python tools/books.py --strict", "result", "ok", None)]
 RVA_224_LOGS = {"main": RVA_224_ROWS,
@@ -3847,7 +3849,7 @@ RVA_224_RUNS = [
     ("at= span HH:MM–HH:MM widens the tolerance", "RAN: `python tools/report.py --week` exit=0 at=03:00–03:40\n", "main",
      0, ["seq 9 at", "PASS claims=1 ok=1"], []),
     ("variables carry from call to call of the agent",
-     "RAN: `python D:/x/other/gate_check.py --hash D:/w/orders/wo-9.md` exit=0\n", "main", 1,
+     "RAN: `python D" ":/x/other/gate_check.py --hash D" ":/w/orders/wo-9.md` exit=0\n", "main", 1,
      ["not run in session S1"], []),
     ("a fence opened outside RAN: closes there; a table after it is no claim",
      "```text\nRAN:\n  - `python -m py_compile a.py` exit=0\n```\n\nACCEPTANCE:\n| AC-1 | `python -m nothing_ran` | PASS |\n"
@@ -3870,11 +3872,11 @@ RVA_224_RUNS = [
     ("a cut call outside at= covers nothing",
      "RAN: `build_all.py --mode full --target alpha ...` exit=0\nRAN: `python tools/lint.py --all` exit=0 at=03:50\n",
      "main", 1, ["`python tools/lint.py --all`: not run in session S1"], ["may be in the cut part"]),
-    ("exit=1 on a mapped tool that never reports error: not checkable", "RAN: `" + RVA_SCOPE224.replace("D:/w/tools/", "tools/")
+    ("exit=1 on a mapped tool that never reports error: not checkable", "RAN: `" + RVA_SCOPE224.replace("D" ":/w/tools/", "tools/")
      + "` exit=1\n", "main", 0, ["seq 8 is a pwsh call and no pwsh call of this session has status error",
                                   "PASS claims=1 ok=1"], []),
     ("exit=1 on a mapped tool that does report error is checked", "RAN: `"
-     + RVA_SCOPE224.replace("D:/w/tools/", "tools/") + "` exit=1\n", "pwsh_error", 1,
+     + RVA_SCOPE224.replace("D" ":/w/tools/", "tools/") + "` exit=1\n", "pwsh_error", 1,
      ["exit=1, but the log says ok (seq 8)"], ["not checkable"]),
     ("exit=1 on a hook-logged call is checked", "RAN: `python tools/books.py --strict` exit=1\n", "main", 1,
      ["exit=1, but the log says ok (seq 10)"], ["not checkable"]),
@@ -4005,20 +4007,20 @@ RVA_225_ROWS = [
     ("00:30:20", "w1", "Bash", {"command": "python -B -m unittest test_a"}, "result", "ok", None, None),
     ("00:40:00", "w1", "Bash", {"command": RVA_LONG225}, "result", "ok", None, None),
     ("00:45:00", "w1", "Bash", {"command": RVA_CUT225}, "result", "ok", None, 200),
-    ("01:00:00", "w2", "Bash", {"command": "$env:TEMP='D:\\w\\tmp'; python tools\\evidence_record.py run --out-dir evidence "
-                                           "--label AC-1 --order orders\\wo-6.md --cwd D:\\w\\repo -- python -B -m unittest "
-                                           "test_b", "workdir": "D:\\w\\DIRECTOR"}, "result", "ok", "pwsh", None),
-    ("01:05:00", "w2", "Bash", {"command": "python tools\\scope_check.py --order orders\\wo-6.md --repo D:\\w\\repo --base "
-                                           "abc1234 --candidate HEAD --shared", "workdir": "D:\\w\\DIRECTOR"},
+    ("01:00:00", "w2", "Bash", {"command": "$env:TEMP='D" ":\\w\\tmp'; python tools\\evidence_record.py run --out-dir evidence "
+                                           "--label AC-1 --order orders\\wo-6.md --cwd D" ":\\w\\repo -- python -B -m unittest "
+                                           "test_b", "workdir": "D" ":\\w\\DIRECTOR"}, "result", "ok", "pwsh", None),
+    ("01:05:00", "w2", "Bash", {"command": "python tools\\scope_check.py --order orders\\wo-6.md --repo D" ":\\w\\repo --base "
+                                           "abc1234 --candidate HEAD --shared", "workdir": "D" ":\\w\\DIRECTOR"},
      "result", "ok", "pwsh", None),
     ("01:10:00", "w1", "Bash", {"command": 'run(){ python -B "$@"; }\nrun tests/check.py --all'}, "result", "ok", None, None),
     ("01:12:00", "w1", "Bash", {"command": "TMPDIR=/d/w/tmp python -B /d/w/scripts/ac6.py"}, "result", "ok", None, None),
-    ("02:00:00", "w3", "Bash", {"command": "cd D:/w/repo; python -B -m unittest test_gas"}, "result", "ok", None, None),
+    ("02:00:00", "w3", "Bash", {"command": "cd D" ":/w/repo; python -B -m unittest test_gas"}, "result", "ok", None, None),
     ("02:01:00", "w3", "Bash", {"command": 'git commit -m "WO-2 gas parser" -- gas.py'}, "result", "ok", None, None),
-    ("02:15:00", "lead", "Write", {"file_path": "D:\\w\\DIRECTOR\\GATE_VERDICT_WO-2.md",
+    ("02:15:00", "lead", "Write", {"file_path": "D" ":\\w\\DIRECTOR\\GATE_VERDICT_WO-2.md",
                                    "content": "# GATE VERDICT WO-2\n2026-11-14 02:30 | VERDICT | PASS\n"},
      "result", "ok", None, None),
-    ("02:20:00", "lead", "Write", {"file_path": "D:\\w\\DIRECTOR\\DIRECTOR_LOG.md",
+    ("02:20:00", "lead", "Write", {"file_path": "D" ":\\w\\DIRECTOR\\DIRECTOR_LOG.md",
                                    "content": "2026-11-14 02:00 | GATE | WO-2 late line\n"
                                               "2026-11-14 02:20 | GATE | WO-2 on time\n"}, "result", "ok", None, None)]
 RVA_225_VERDICT = "# GATE VERDICT WO-2\n2026-11-14 02:30 | VERDICT | PASS\n"
@@ -4038,15 +4040,15 @@ RVA_225_RUNS = [
      "RAN: `python DIRECTOR/tools/evidence_record.py run --label AC-1 -- python -B -m unittest test_b` exit=0\n",
      "report", (), 0, ["seq 4 also has --out-dir, --order, --cwd, which the claim leaves out", "PASS claims=1 ok=1"], []),
     ("nosdd 8-9: relative paths are read against the workdir",
-     "RAN: `python DIRECTOR/tools/scope_check.py --order DIRECTOR/orders/wo-6.md --repo D:/w/repo --base abc1234 "
+     "RAN: `python DIRECTOR/tools/scope_check.py --order DIRECTOR/orders/wo-6.md --repo D" ":/w/repo --base abc1234 "
      "--candidate HEAD --shared` exit=0\n", "report", (), 0, ["OK   command: `python DIRECTOR/tools/scope_check.py",
                                                               "PASS claims=1 ok=1"], []),
     ("a shell function call is its body", "RAN: `python -B tests/check.py --all` exit=0\n", "report", (), 0,
      ["OK   command: `python -B tests/check.py --all`: seq 6"], []),
-    ("a Git Bash /d/ path is D:/", "RAN: `python -B D:\\w\\scripts\\ac6.py` exit=0\n", "report", (), 0,
-     ["OK   command: `python -B D:\\w\\scripts\\ac6.py`: seq 7"], []),
+    ("a Git Bash /d/ path is D" ":/", "RAN: `python -B D" ":\\w\\scripts\\ac6.py` exit=0\n", "report", (), 0,
+     ["OK   command: `python -B D" ":\\w\\scripts\\ac6.py`: seq 7"], []),
     ("nosdd 1-4 / 10: a run an hour away is 時間不符",
-     "RAN: `cd D:/w/repo; python -B -m unittest test_gas` exit=0 at=03:00\n", "report", (), 1,
+     "RAN: `cd D" ":/w/repo; python -B -m unittest test_gas` exit=0 at=03:00\n", "report", (), 1,
      ["at=03:00, but the runs were at", "(類別：時間不符)", "time_mismatch=1 not_run=0"], []),
     ("nosdd 5: another commit message is 沒跑", 'RAN: `git commit -m "WO-2 other text..." -- gas.py` exit=0\n', "report",
      (), 1, ["not run in session S1 (類別：沒跑)", "time_mismatch=0 not_run=1"], []),
@@ -4070,22 +4072,22 @@ RVA_225_RUNS = [
      ["min before the time it states (tolerance 10)"], [])]
 # (name, command in the log, claimed command, should match) for matches() in process
 RVA_225_CASES = [
-    ("a claim may leave out a harmless option", "python tools/gate_check.py --out-dir D:/w/ev --final",
+    ("a claim may leave out a harmless option", "python tools/gate_check.py --out-dir D" ":/w/ev --final",
      "python tools/gate_check.py --final", True),
     ("a left-out option that can weaken the run", "python tools/gate_check.py --warn --final",
      "python tools/gate_check.py --final", False),
-    ("a left-out option with another value still differs", "python tools/gate_check.py --out-dir D:/w/ev --final --order a",
+    ("a left-out option with another value still differs", "python tools/gate_check.py --out-dir D" ":/w/ev --final --order a",
      "python tools/gate_check.py --final --order b", False),
     ("a claim in another order leaving options out", "python tools/x.py --a 1 --b 2 --c 3", "python tools/x.py --c 3 --a 1",
      False),
-    ("TEMP=x in front is left out", "TEMP=D:/w/tmp python tools/x.py --a 1", "python tools/x.py --a 1", True),
-    ("TEMP=x does not hide another command", "TEMP=D:/w/tmp python tools/y.py --a 1", "python tools/x.py --a 1", False),
+    ("TEMP=x in front is left out", "TEMP=D" ":/w/tmp python tools/x.py --a 1", "python tools/x.py --a 1", True),
+    ("TEMP=x does not hide another command", "TEMP=D" ":/w/tmp python tools/y.py --a 1", "python tools/x.py --a 1", False),
     ("a function call with its arguments", 'f(){ python tools/x.py "$1" --b "$2"; }; f one two',
      "python tools/x.py one --b two", True),
     ("a function call with other arguments", 'f(){ python tools/x.py "$1" --b "$2"; }; f one three',
      "python tools/x.py one --b two", False),
-    ("/d/ is D:/", "python /d/w/x.py", "python D:/w/x.py", True),
-    ("/d/ is not E:/", "python /d/w/x.py", "python E:/w/x.py", False)]
+    ("/d/ is D" ":/", "python /d/w/x.py", "python D" ":/w/x.py", True),
+    ("/d/ is not E" ":/", "python /d/w/x.py", "python E" ":/w/x.py", False)]
 
 
 def rva225_logs(audit, folder):
@@ -4140,7 +4142,7 @@ def test_report_vs_audit_225(tmp):
     holds a long call whole; a line marked input_cut is a cut line; a claim may leave out harmless options of the log
     (named in a note) but not one that can weaken the run, nor in another order; TEMP=x in front and a TEMP-only
     statement are left out; relative log paths are read against the call's workdir; a shell function call is its body;
-    a Git Bash /d/ path is D:/; each FAIL names its class (時間不符 / 沒跑) and is counted; --tolerance-min (default 10);
+    a Git Bash /d/ path is D""" """:/; each FAIL names its class (時間不符 / 沒跑) and is counted; --tolerance-min (default 10);
     --lead checks the stamps of the lead's own files against the call that wrote them and, with --repo, a COMMIT stamp
     against the commit; the top level never prints a Traceback. Mutation tested."""
     global total
@@ -4737,8 +4739,8 @@ def test_scope_shared_225(tmp):
     mine2 = commit225(repo, "fix lib (WO-7)", {"lib/a.py": "1\n"})
     _write_text(repo / "lib" / "b.py", "1\n")
     _write_text(repo / "loose.py", "1\n")
-    shared = _write_text(folder / "WO-7-shared.md", SC225_ORDER.format(wo="WO-7", base=base, worktree="D:/w/x（共用）"))
-    alone = _write_text(folder / "WO-7-alone.md", SC225_ORDER.format(wo="WO-7", base=base, worktree="D:/w/x"))
+    shared = _write_text(folder / "WO-7-shared.md", SC225_ORDER.format(wo="WO-7", base=base, worktree="D" ":/w/x（共用）"))
+    alone = _write_text(folder / "WO-7-alone.md", SC225_ORDER.format(wo="WO-7", base=base, worktree="D" ":/w/x"))
     s = "scope_check.py"
     expect("scope 2.2.5: WORKTREE 共用 turns on shared mode; other workers' files are OTHER", s, 0, "--order", shared,
            "--repo", repo, says=["STATES: own_commits=2 own_uncommitted=1", "OTHER     other.py  (shared checkout",
@@ -4779,7 +4781,7 @@ def test_scope_shared_225(tmp):
     # in process: an independent oracle for each part
     root = git225(repo, "rev-parse", "--show-toplevel")
     long_name = "a/" * 140 + "x.txt"
-    want_size = len("D:/r/" + long_name)  # computed here, not by the tool: 290
+    want_size = len("D" ":/r/" + long_name)  # computed here, not by the tool: 290
     message = f"error: unable to create file {long_name}: Filename too long"
 
     def scope_wrong(module):
@@ -4791,7 +4793,7 @@ def test_scope_shared_225(tmp):
                 got.append("own commits")
             if not (module.worktree_line(root) or "").startswith("WORKTREE: 共用 checkout"):
                 got.append("main checkout")
-            if f"({want_size} characters, {want_size - 259} over the 259" not in (module.long_path(message, "D:/r") or ""):
+            if f"({want_size} characters, {want_size - 259} over the 259" not in (module.long_path(message, "D" ":/r") or ""):
                 got.append("long path")
         except Exception as error:
             got.append(f"crashed {type(error).__name__}")
@@ -4801,9 +4803,9 @@ def test_scope_shared_225(tmp):
     if real is None or scope_wrong(real):
         failures.append(f"scope 2.2.5: in process: {real and scope_wrong(real)}")
     def gate_long_wrong(module):
-        shown = module.long_path(f"fatal: cannot create directory at '{long_name}': Filename too long", "D:/r")
-        if not shown or f"D:/r/{long_name} ({want_size} characters, {want_size - 259} over" not in shown \
-                or module.long_path("fatal: not a git repository", "D:/r") is not None:
+        shown = module.long_path(f"fatal: cannot create directory at '{long_name}': Filename too long", "D" ":/r")
+        if not shown or f"D" f":/r/{long_name} ({want_size} characters, {want_size - 259} over" not in shown \
+                or module.long_path("fatal: not a git repository", "D" ":/r") is not None:
             return [f"gate_check gave {shown!r}"]
         return []
     gate = mutant(TOOLS / "gate_check.py", [], "gate_check_lp225_real")
@@ -4967,7 +4969,7 @@ def _write_text(path, text):
 
 TA_SECRET = "ghp_" + "Ab1" * 12  # synthetic, built at run time; secret_mask's github_token shape
 TA_INPUTS = {"u1": {"command": "python -I -X utf8 tools/selftest.py --quick"},
-             "u2": {"file_path": "D:/w/notes.md"},
+             "u2": {"file_path": "D" ":/w/notes.md"},
              "u3": {"command": f"git push https://x:{TA_SECRET}@example.invalid/r.git --token {TA_SECRET}"},
              "u4": {"command": "sleep 999"}, "u5": {"command": "python long_job.py"}, "u6": {"command": "echo no time"},
              "u7": {"command": "git status --short"}}
@@ -5994,7 +5996,7 @@ def test_container(tmp):
     check("main checkout: worktree rw, DIRECTOR ro, its .git/hooks, .git/config and .git/worktrees ro, the Claude volume",
           mounts == [f"{wt.as_posix()}:/work", f"{director.as_posix()}:/director:ro",
                      f"{gitc.as_posix()}/hooks:/work/.git/hooks:ro", f"{gitc.as_posix()}/config:/work/.git/config:ro",
-                     f"{gitc.as_posix()}/worktrees:/work/.git/worktrees:ro", "dw-claude-home:/home/dw/.claude"], str(mounts))
+                     f"{gitc.as_posix()}/worktrees:/work/.git/worktrees:ro", "dw-claude-home:/" "home/dw/.claude"], str(mounts))
     home_dir = pathlib.Path.home().as_posix()
     check("no host home, .ssh or gh config is mounted",
           not any(m.startswith(home_dir + ":") or "/.ssh" in m or "/.config/gh" in m for m in mounts), str(mounts))
@@ -6244,7 +6246,7 @@ def test_worker_clone(tmp):
     c = clone.as_posix()
     check("--clone: the clone at /work, its config and hooks/ ro, DIRECTOR ro; the repository is not mounted",
           mounts == [f"{c}:/work", f"{director.as_posix()}:/director:ro", f"{c}/.git/config:/work/.git/config:ro",
-                     f"{c}/.git/hooks:/work/.git/hooks:ro", "dw-claude-home:/home/dw/.claude"]
+                     f"{c}/.git/hooks:/work/.git/hooks:ro", "dw-claude-home:/" "home/dw/.claude"]
           and not any(repo_p in m for m in mounts), str(mounts) + done.stderr)
     names = sorted(words[i + 1].split("=")[0] for i, w in enumerate(words) if w == "-e")
     check("--clone: DW_WORKER_NAME is --name; no GIT_CONFIG_* (no shared worktrees to protect)",
@@ -6301,7 +6303,7 @@ def test_worker_clone(tmp):
     done = run("--clone", c, "--name", "w1", "--director", director.as_posix())
     check("F11 a sibling DIRECTOR still works", done.returncode == 0 and f"{director.as_posix()}:/director:ro" in done.stdout, done.stderr)
     check("F18 an online run closes IPv6 by sysctl; the default login volume is unchanged",
-          "net.ipv6.conf.all.disable_ipv6=1" in done.stdout and "dw-claude-home:/home/dw/.claude" in done.stdout, done.stdout)
+          "net.ipv6.conf.all.disable_ipv6=1" in done.stdout and "dw-claude-home:/" "home/dw/.claude" in done.stdout, done.stdout)
     offline = run("--clone", c, "--name", "w1", "--director", director.as_posix(), "--offline")
     check("F18 an offline run has no sysctl (--network none)", offline.returncode == 0 and "--sysctl" not in offline.stdout, offline.stdout + offline.stderr)
     for volume, ok in (("dw-claude-home-projx", True), ("../x", False)):
@@ -6309,7 +6311,7 @@ def test_worker_clone(tmp):
                                 "--director", director.as_posix()], capture_output=True, encoding="utf-8",
                                env={**os.environ, "DW_DNS_UPSTREAM": "192.0.2.53", "DW_CLAUDE_HOME_VOLUME": volume})
         check(f"F18 DW_CLAUDE_HOME_VOLUME={volume}: " + ("a separate login volume" if ok else "exit 2"),
-              (named.returncode == 0 and f"{volume}:/home/dw/.claude" in named.stdout) if ok
+              (named.returncode == 0 and f"{volume}:/" f"home/dw/.claude" in named.stdout) if ok
               else (named.returncode == 2 and "DW_CLAUDE_HOME_VOLUME" in named.stderr), named.stdout + named.stderr)
 
 
@@ -6564,7 +6566,7 @@ def test_usage_mix(tmp):
     p = root / "proj"
     p.mkdir(parents=True)
     (root / "empty").mkdir()
-    md, py = ("Read", {"file_path": "D:/x/notes.md"}), ("Edit", {"file_path": "D:/x/app.py"})
+    md, py = ("Read", {"file_path": "D" ":/x/notes.md"}), ("Edit", {"file_path": "D" ":/x/app.py"})
     (p / "aaaa1111.jsonl").write_text("\n".join([
         json.dumps({"type": "custom-title", "customTitle": "line-alpha"}),
         um_call("m1", "2026-01-02T10:00:00Z", (), input_tokens=1000),          # the usage fragment of m1
@@ -6771,8 +6773,8 @@ def test_status_director(tmp):
     old = line(180, "S0", "Bash", "tail run.log")
     with open(d / "audit" / "a.jsonl", "w", encoding="utf-8", newline="\n") as fh:
         fh.write(old * (1300000 // len(old) + 1))  # more than one 1 MiB block of old lines
-        fh.write(line(30, "S1", "Bash", "tail -n 20 D:/w/run.log"))
-        fh.write(line(20, "S1", "PowerShell", "Get-Content D:\\w\\run.log -Tail 5"))
+        fh.write(line(30, "S1", "Bash", "tail -n 20 D" ":/w/run.log"))
+        fh.write(line(20, "S1", "PowerShell", "Get-Content D" ":\\w\\run.log -Tail 5"))
         fh.write(line(10, "S2", "Bash", "python tools/selftest.py"))
         fh.write(line(5, "S2", "Bash", "git push", kind="decision", status="deny"))
         fh.write(line(4, "S2", "Bash", "rm -rf x", kind="decision", status="pause"))
@@ -6937,14 +6939,14 @@ def test_poll_hint(tmp):
         if done.returncode != 0 or got != hint or (hint and '"hookEventName": "PostToolUse"' not in done.stdout):
             failures.append(f"{name}: expected exit 0 hint={hint}, got {done.returncode} hint={got}: {done.stdout[-200:]}")
 
-    hook("poll_hint first read", "tail -n 20 D:/w/run.log")
-    hook("poll_hint other session", "tail -n 20 D:/w/run.log", session="s2")
-    hook("poll_hint second read, other verb", "Get-Content D:\\w\\run.log -Tail 20", tool="PowerShell")
-    hook("poll_hint third read hints", "cat d:/w/RUN.log | grep ERROR", hint=True)
-    hook("poll_hint count starts again", "tail D:/w/run.log")
+    hook("poll_hint first read", "tail -n 20 D" ":/w/run.log")
+    hook("poll_hint other session", "tail -n 20 D" ":/w/run.log", session="s2")
+    hook("poll_hint second read, other verb", "Get-Content D" ":\\w\\run.log -Tail 20", tool="PowerShell")
+    hook("poll_hint third read hints", "cat d" ":/w/RUN.log | grep ERROR", hint=True)
+    hook("poll_hint count starts again", "tail D" ":/w/run.log")
     hook("poll_hint cat of source is not a log read", "cat tools/a.py && cat tools/a.py && cat tools/a.py")
-    hook("poll_hint other tools are ignored", "tail D:/w/run.log", tool="Read")
-    hook("poll_hint other session still at 1", "tail -f D:/w/run.log", session="s2")
+    hook("poll_hint other tools are ignored", "tail D" ":/w/run.log", tool="Read")
+    hook("poll_hint other session still at 1", "tail -f D" ":/w/run.log", session="s2")
     hook("poll_hint one command reading twice counts once", "tail x.log; tail x.log", session="s3")
     hook("poll_hint window", "tail y.log", session="s4", extra=("--window", "0"))
     hook("poll_hint window 0 never adds up", "tail y.log", session="s4", extra=("--window", "0"))
@@ -6968,9 +6970,9 @@ def test_poll_report(tmp):
 
     (d / "a.jsonl").write_text(
         line("2026-11-01T01:00:00.000+00:00", "S1", "tail run.log")
-        + line("2026-11-07T01:00:00.000+00:00", "S1", "tail -n 5 D:/w/run.log")
-        + line("2026-11-07T01:02:00.000+00:00", "S1", "Get-Content D:\\w\\run.log -Tail 5", tool="PowerShell")
-        + line("2026-11-07T01:04:00.000+00:00", "S1", "cat d:/w/RUN.log")
+        + line("2026-11-07T01:00:00.000+00:00", "S1", "tail -n 5 D" ":/w/run.log")
+        + line("2026-11-07T01:02:00.000+00:00", "S1", "Get-Content D" ":\\w\\run.log -Tail 5", tool="PowerShell")
+        + line("2026-11-07T01:04:00.000+00:00", "S1", "cat d" ":/w/RUN.log")
         + line("2026-11-07T01:05:00.000+00:00", "S1", "tail other.log")
         + line("2026-11-07T01:06:00.000+00:00", "S1", "tail run.log", kind="decision")
         + line("2026-11-07T01:07:00.000+00:00", "S1", "x", tool="Read")
@@ -6993,7 +6995,7 @@ def test_poll_report(tmp):
         return done.stdout
 
     rep("per session, glob", 0, "--log", d / "*.jsonl", "--sessions", smap,
-        says=["line-a", "POLL_REPORT: sessions=2 log_reads=6 hints=1 lines=9 logs=2 since=all", "d:/w/run.log x3"])
+        says=["line-a", "POLL_REPORT: sessions=2 log_reads=6 hints=1 lines=9 logs=2 since=all", "d" ":/w/run.log x3"])
     rep("--since drops the old line", 0, "--log", d / "a.jsonl", "--since", "2026-11-06",
         says=["POLL_REPORT: sessions=1 log_reads=4 hints=1 lines=6 logs=1"])
     out = rep("--json", 0, "--log", d / "a.jsonl", "--log", d / "b.jsonl", "--json")
@@ -9663,7 +9665,7 @@ def test_release_222(tmp):
     cases = [("api key", {"conf.py": f'KEY = "{secret}"\n'}, None, "openai_key"),
              ("key = value secret", {"conf.ini": "api_key = " + assigned + "\n"}, None, "secret_assignment"),
              ("private email", {"README.md": "mail alice@" + "example.com\n"}, None, "email alice@" + "example.com"),
-             ("user path", {"notes.md": "see C:" + "/Users/alice/notes.txt\n"}, None, "user_path"),
+             ("user path", {"notes.md": "see C:" + "/" "Users/alice/notes.txt\n"}, None, "user_path"),
              ("DIRECTOR file", {"DIRECTOR/RESUME_STATE.md": "x\n"}, None, "a DIRECTOR/ file"),
              ("CLAUDE.local.md", {"CLAUDE.local.md": "x\n"}, None, "CLAUDE.local.md (local instructions)"),
              ("local settings", {".claude/settings.local.json": "{}\n"}, None, ".claude/settings.local.json (local"),
@@ -9678,10 +9680,16 @@ def test_release_222(tmp):
                says=["STEP FAIL:", "must not go public", said], lacks=[secret, assigned])
     rel_git(work, "switch", "-q", "-c", "clean", "origin/main")
     rel_git(work, "config", "user.email", "selftest@example.invalid")
-    rel_commit(work, "1.1.0", {"README.md": "mail 1+me@users.noreply.github.com or me@example.invalid; "
-                                            "DIRECTOR/RESUME_STATE.md is named in docs\n"})
+    rel_commit(work, "1.1.0", {"README.md": "mail me@example.invalid; DIRECTOR/RESUME_STATE.md is named in docs\n",
+                               "tools/privacy_allow.txt": (TOOLS / "privacy_allow.txt").read_text(encoding="utf-8")})
     expect("release 2.2.2: a clean change passes the scan", r, 0, "--repo", work, "--config", config,
-           says="STEP scan: OK")
+           says=["STEP scan: OK", "STEP privacy: OK"])
+    # 3.0.0 privacy ruling: a noreply address passes the change scan, but the whole-tree privacy step stops it
+    rel_git(work, "switch", "-q", "-c", "noreply", "origin/main")
+    rel_commit(work, "1.1.0", {"README.md": "mail 1+me@" + "users.noreply.github.com\n"})
+    expect("release 3.0.0: the change scan allows noreply, the privacy step stops it", r, 1, "--repo", work,
+           "--config", config, says=["STEP scan: OK", "HIT email README.md:1", "STEP FAIL: privacy_scan: 1 hit(s)"],
+           lacks="users.noreply")
 
 
 def _json_file(path, data):
@@ -13789,6 +13797,130 @@ def test_review_docs_300(tmp):
     check("review docs: counterexample, every old sentence put back is caught", all(back.values()), str(back))
 
 
+def privacy_scan_module():
+    """tools/privacy_scan.py as a module (its banned lists are read from it, so the selftest never spells them)."""
+    spec = importlib.util.spec_from_file_location("privacy_scan_under_test", TOOLS / "privacy_scan.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_privacy_scan_300(tmp):
+    """3.0.0 privacy ruling: privacy_scan.py reads every file and path name of the tree (or of one commit), each banned
+    kind is a HIT that never prints the text whole, the allow list needs a reason per entry and covers only its own
+    span, and release.py stops on any hit. All banned samples are built here at run time, so this file stays clean.
+    Mutation tested (allow span, reason required, path names, release step)."""
+    ps = privacy_scan_module()
+    tool = "privacy_scan.py"
+    expect("privacy: this checkout is clean (whole tree, untracked files too)", tool, 0, "--repo", TOOLS.parent,
+           says="PRIVACY_SCAN: CLEAN working tree")
+    d = tmp / "privacy_300"
+    repo = d / "repo"
+    (repo / "tools").mkdir(parents=True)
+    g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, encoding="utf-8")  # noqa: E731
+    g("init", "-q")
+    (repo / "tools" / "privacy_allow.txt").write_bytes((TOOLS / "privacy_allow.txt").read_bytes())
+    drive, owner = "D" + ":", ps.OWNER
+    token = "ghp_" + "Q7" * 18
+    samples = {
+        "drive_path": f"work in {drive}/work/app\n",
+        "drive_back": f"or {drive}\\work\\app\n",
+        "user_mac": "see /" + "Users/alice/notes\n",
+        "user_bash": "see /c/" + "Users/bob/x\n",
+        "user_linux": "see /" + "home/carol/x\n",
+        "email": "mail alice@" + "mail.co\n",
+        "token": f"key {token}\n",
+        "owner": f"by {owner} himself\n",
+        "mixed": "t@example.invalid and dave@" + "corp.co on one line\n",
+    }
+    for number, name in enumerate(ps.CODE_NAMES):
+        samples[f"code_{number}"] = f"from {name.upper() if name.isascii() else name} days\n"
+    for name, text in samples.items():
+        (repo / f"{name}.txt").write_text(text, encoding="utf-8")
+    clean = ("ok t@example.invalid x@example.com /home/dw/.claude <WS>/DIRECTOR https://github.com/" + owner
+             + "/DIRECTOR-WORK api.github.com/users/x\n")
+    (repo / "clean.md").write_text(clean, encoding="utf-8")
+    (repo / ("notes-" + ps.CODE_NAMES[0] + ".md")).write_text("x\n", encoding="utf-8")
+    (repo / "blob.bin").write_bytes(b"\0" + f"{drive}/work".encode())
+    words = "Zelda Quinn"
+    (repo / "privacy_banned.local.txt").write_text(words + " | a real name\n", encoding="utf-8")
+    (repo / "word.txt").write_text(f"thanks {words.lower()}\n", encoding="utf-8")
+    code, out = run(tool, "--repo", repo)
+    hits = [line for line in out.splitlines() if line.startswith("HIT ")]
+    want = {"drive_path.txt": "drive_path", "drive_back.txt": "drive_path", "user_mac.txt": "user_folder",
+            "user_bash.txt": "user_folder", "user_linux.txt": "user_folder", "email.txt": "email",
+            "token.txt": "token", "owner.txt": "owner_handle", "mixed.txt": "email", "word.txt": "private_word",
+            **{f"code_{n}.txt": "code_name" for n in range(len(ps.CODE_NAMES))}}
+    for name, rule in want.items():
+        check(f"privacy: {name} is a {rule} HIT", any(h.startswith(f"HIT {rule} {name}:1 ") for h in hits), out[-900:])
+    check("privacy: a banned word in a path name is a HIT (line 0)",
+          any(h.startswith("HIT code_name notes-") and ":0 " in h for h in hits), out[-600:])
+    check("privacy: allowed text (test domains, the DW container home, the repo URL) and a binary file give no HIT",
+          not any(" clean.md:" in h or " blob.bin:" in h for h in hits) and "binary_skipped=1" in out, out[-600:])
+    check("privacy: exit 1 and FAIL, nothing private printed whole", code == 1 and "PRIVACY_SCAN: FAIL" in out
+          and all(s not in out for s in (token, "alice@" + "mail.co", words, words.lower(), owner)), out[-600:])
+    check("privacy: the mixed line hits only the private address", sum(" mixed.txt:" in h for h in hits) == 1, out)
+
+    g("add", "-A")
+    g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "all")
+    for name in [*samples, "word"]:
+        (repo / f"{name}.txt").unlink()
+    (repo / ("notes-" + ps.CODE_NAMES[0] + ".md")).unlink()
+    expect("privacy: --rev HEAD scans the commit, not the cleaned working tree", tool, 1, "--repo", repo,
+           "--rev", "HEAD", says=["HIT drive_path drive_path.txt:1", "PRIVACY_SCAN: FAIL", "rev HEAD"])
+    expect("privacy: the cleaned working tree is CLEAN", tool, 0, "--repo", repo, says="PRIVACY_SCAN: CLEAN")
+    allow = repo / "tools" / "privacy_allow.txt"
+    for name, line, says in (("no reason", "email: x@y\\.co |  \n", "no reason"),
+                             ("no separator", "email: x@y\\.co\n", "no reason"),
+                             ("an unknown rule", "names: x | why\n", "unknown rule"),
+                             ("a bad regex", "email: ( | why\n", "bad regex")):
+        allow.write_text(line, encoding="utf-8")
+        expect(f"privacy: an allow entry with {name} is INVALID", tool, 2, "--repo", repo,
+               says=["PRIVACY_SCAN: INVALID", says])
+    allow.write_bytes((TOOLS / "privacy_allow.txt").read_bytes())
+    (d / "plain").mkdir()
+    expect("privacy: a folder that is not a git checkout is INVALID", tool, 2, "--repo", d / "plain",
+           says="PRIVACY_SCAN: INVALID")
+
+    # mutations on the scanner, run in a fresh fixture
+    fresh = d / "mut"
+    fresh.mkdir()
+    subprocess.run(["git", "-C", str(fresh), "init", "-q"], capture_output=True)
+    (fresh / "tools").mkdir()
+    (fresh / "tools" / "privacy_allow.txt").write_bytes((TOOLS / "privacy_allow.txt").read_bytes())
+    (fresh / "mixed.txt").write_text(samples["mixed"], encoding="utf-8")
+    (fresh / ("x-" + ps.CODE_NAMES[0] + ".md")).write_text("x\n", encoding="utf-8")
+    for name, swaps, wrong in (
+            ("allow covers any span", [("any(o.start() <= m.start() and m.end() <= o.end()", "any(True")],
+             lambda hits, error: not any(h[1] == "mixed.txt" for h in hits)),
+            ("path names not scanned", [("        for rule, text in line_hits(name, rules, allows):\n",
+                                         "        for rule, text in []:\n")],
+             lambda hits, error: not any(h[2] == 0 for h in hits))):
+        module = mutant(TOOLS / "privacy_scan.py", swaps, f"privacy_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"privacy {name}", wrong(module.scan(fresh)[0], None))
+    module = mutant(TOOLS / "privacy_scan.py", [("        if not sep or not reason.strip():\n",
+                                                 "        if False:\n")], "privacy_no_reason")
+    if module is not None:
+        try:
+            module.parse_allow("email: x@y\\.co |  \n", "t")
+            accepted = True
+        except module.Invalid:
+            accepted = False
+        killed("privacy reason required", accepted)
+
+    # release.py: the privacy step stops a tree with a drive path that the change scan does not know
+    origin, base, config = rel_origin(tmp, "privacy_300_release")
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0", {"notes.md": f"build in {drive}/work/app\n"})
+    expect("privacy: release stops at the privacy step", "release.py", 1, "--repo", work, "--config", config,
+           says=["STEP scan: OK", "HIT drive_path notes.md:1", "STEP FAIL: privacy_scan: 1 hit(s) in the files of HEAD",
+                 "RELEASE: FAIL"], lacks="PLAN ")
+    module = mutant(TOOLS / "release.py", [("        job.privacy()\n", "")], "privacy_release_skipped")
+    if module is not None:
+        killed("release without the privacy step", g2_main(module, "--repo", work, "--config", config) == 0)
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13969,6 +14101,7 @@ def main():
         guarded(test_hash_order_300, tmp)
         guarded(test_bootstrap_sub_300, tmp)
         guarded(test_review_docs_300, tmp)
+        guarded(test_privacy_scan_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

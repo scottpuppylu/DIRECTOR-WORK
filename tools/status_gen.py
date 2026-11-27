@@ -35,7 +35,7 @@ not run makes status.py exit 1.
 Settings come from --config FILE (JSON, below) and/or the flags; a flag replaces the config's value.
 
   {"schema_version": 1, "name": "line-a", "logs": ["run/out.log"], "log_lines": 8, "hash_files": ["run/hashes.txt"],
-   "checksum": ["build/app.zip"], "outputs": ["run/frames"], "output_count": 5, "disk": "D:/", "disk_min_gib": 20,
+   "checksum": ["build/app.zip"], "outputs": ["run/frames"], "output_count": 5, "disk": "<WS>", "disk_min_gib": 20,
    "git": ".", "max_lines": 60, "width": 160}
 
 Relative paths are resolved against the config file's folder (flags: the current folder) and written into status.py
@@ -546,7 +546,7 @@ def main(argv=None):
     ap.add_argument("--checksum", action="append", default=[], metavar="FILE")
     ap.add_argument("--outputs", action="append", default=[], metavar="DIR")
     ap.add_argument("--output-count", type=int)
-    ap.add_argument("--disk", metavar="PATH", help="a path on the drive to measure, e.g. D:/")
+    ap.add_argument("--disk", metavar="PATH", help="a path on the drive to measure, e.g. <WS>")
     ap.add_argument("--disk-min-gib", type=float)
     ap.add_argument("--git", metavar="DIR")
     ap.add_argument("--max-lines", type=int)

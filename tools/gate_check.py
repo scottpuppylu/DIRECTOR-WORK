@@ -2265,7 +2265,7 @@ def long_path(message, root):
     over = (f"{size} characters, {size - WINDOWS_PATH_MAX} over the {WINDOWS_PATH_MAX} Windows allows"
             if size > WINDOWS_PATH_MAX else f"{size} characters")
     return (f"path too long for git on Windows: {full or root} ({over}); use a shorter origin / worktree folder "
-            "(for example D:/w/<name>) or `git config core.longpaths true` in that repository")
+            "(for example <WS>/<name> on a short path) or `git config core.longpaths true` in that repository")
 
 
 def base_git(repo, *args, timeout=120):
