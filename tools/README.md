@@ -47,7 +47,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `pause_ctl.py` | 暫停開關：`on` / `off` 寫入或移除 `<DIRECTOR>/PAUSE` 並記進 `DIRECTOR_LOG.md`，`status` 印目前狀態；`procs` 依 CPU 增量列出停機後程序樹還剩哪些 | `on` / `off` 只寫旗標檔和 LOG 一行；`procs` 不寫、不結束任何程序 | 不花 |
 | `audit_log.py` | 動作紀錄：PostToolUse / PostToolUseFailure hook 把每個工具呼叫寫成一行有雜湊鏈的 JSONL；`verify` 檢查鏈和總監的錨點，`head` 印錨點，`cite` 印 TASK REPORT 引用的區段；`recover`（2.2.0）留複本後接著寫 | `append` 只寫紀錄檔和它的 `.lock`；其他不寫 | 不花 |
 | `guard_rules.json` | `hook_guard.py --rules` 的規則檔：每條規則的類別、worker / director 的結論、比對方式、正反例子和要寫進 settings 的權限規則 | — | — |
-| `_common.py`（3.0.0） | 共用函式庫，不單獨執行：原子寫入（先寫暫存檔再取代，寫到一半當掉也不留壞檔）、只讀檔判斷 `.git` 和 worktree（用 git common dir 認出同一個 repo 的 worktree，沒裝 git 也能用）、一次讀完紀錄檔尾端。其他工具用路徑載入它（`-I` 不從工具資料夾載入模組） | 不寫（呼叫它的工具才寫） | 不花 |
+| `_common.py`（3.0.0） | 共用函式庫，不單獨執行：原子寫入（先寫暫存檔再取代，寫到一半當掉也不留壞檔）、只讀檔判斷 `.git` 和 worktree（用 git common dir 認出同一個 repo 的 worktree，沒裝 git 也能用）、一次讀完紀錄檔尾端、用量數字的共用規則（D7：不是非負數的值算 0 並標成 partial）。其他工具用路徑載入它（`-I` 不從工具資料夾載入模組） | 不寫（呼叫它的工具才寫） | 不花 |
 | `selftest.py` | 用正反案例測 gate_check、trace_report、metrics_report、scope_check、evidence_record、hook_guard（含 `--review`，用假的 claude）、pause_ctl、audit_log、doctor（假的 claude 版本、暫存的設定層）和 `--hooks`、`--runtime-guard` 安裝；查用詞、必讀文件大小、`PURPOSE.md` 結構和 CHANGELOG 的「對齊初衷」 | 只寫暫存資料夾，結束刪除 | 不花 |
 
 ## setup_project_settings.py
@@ -312,6 +312,7 @@ python -I -X utf8 usage_report.py --all --json-out <file>
 
 - 只印數字，不印對話內容。輸出可能很長時用 `--json-out` 存檔，對話只看結論。
 - 找不到紀錄時印 `NO_DATA` 並 exit 1，不是實測的 0。
+- 3.0.0（D7）：usage 欄位不是非負數（布林值、文字、負數、無限大、整個 usage 不是物件）時，那個值算 0，結果多 `partial: true`、`invalid_count`、`invalid_fields`，再印一行 `PARTIAL usage: …` 列出前五個欄位和值。這時總數是下限，不是實測值。exit code 不變。
 
 ## memory_size_check.py
 
@@ -697,6 +698,7 @@ python -I -X utf8 usage_mix.py --since 2026-11-01 [--until ...] [--session <id �
 - RESTART 行：新 session 第一次呼叫的上下文、新 session 或壓縮後到第一個實際動手的呼叫數和等價量、依上下文大小的單價，和由這些算出的損益兩平點（`docs/04`「開新 session 划不划算」）。
 - 損益兩平點背後的樣本（到實際動手的新 session 數、>=170K 和新 session 那一段的呼叫數）最少的一項少於 5 個時，印 `RESTART break-even NOT_ENOUGH_DATA (n=…)`，不下結論（2.5.0；`--min-cases N` 可調）。
 - `--reads [N]`（2.5.0）：在 LOOPS 前多印 `READS` 行，列出被讀最多次的前 N 個路徑（預設 20）、次數和加權成本（Read 工具，以及 cat / head / tail / `sed -n` / Get-Content 這類讀檔命令）。用來找出可以改成摘要或快取的重讀。路徑只印在本機畫面，不寫入任何檔案；沒有 `--reads` 時不印路徑。
+- 3.0.0（D7）：被計入的呼叫裡，usage 欄位不是非負數（布林值、文字、負數、無限大、usage 不是物件）時，那個值算 0，結果多 `partial`、`invalid_count`、`invalid_fields`，RESULT 前多一行 `PARTIAL usage: …`。範圍外的呼叫不算。exit code 不變。
 - LOOPS 行（2.4.0）只算 `--since`／`--until` 範圍內的呼叫，依每次呼叫自己的時間（2.5.0 修正：2.4.0 用檔案修改時間挑整份 transcript，加了 `--until` 仍是「到現在為止」的累計）。
 - `--patterns <檔>` 加專案自己的字（執行檔、審查工具名、建置指令），讓 shell 指令歸到對的類別；鍵可以是 `wait_board`、`render`、`engine_run`、`log_check`、`git`、`disk`、`review_tools`、`list_files`、`review_read`、`engine_mcp`、`python`、`build`、`shell_search`、`file_ops`、`sys_query`。專案字只放在那個檔，不進工具。
 - 只印比例和數字，不印訊息內容。紀錄格式不是官方介面，改版後可能讀不到；讀不到就印 UNKNOWN，不印 0。

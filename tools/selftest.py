@@ -11857,6 +11857,111 @@ def test_memory_chain_300(tmp):
             killed(f"D4 {name}", wrong(*call_main(module, *args)))
 
 
+def test_usage_partial_300(tmp):
+    """3.0.0 (D7): a usage value that is not a non-negative number (bool, text, negative, not finite, list) counts as 0
+    and marks the result partial, in _common, usage_mix.py and usage_report.py; a clean read says partial false and
+    prints no PARTIAL line; a bad value outside the --since window is not counted; mutations of each check."""
+    c = load_common_300()
+    for value, want in ((5, 5), (2.5, 2.5), (0, 0), (None, 0)):
+        invalid = []
+        got = c.usage_number(value, "f", invalid)
+        check(f"usage_number keeps {value!r}", got == want and not invalid, (got, invalid))
+    for value in (True, False, -5, -0.5, "12", float("inf"), float("nan"), [1], {"a": 1}):
+        invalid = []
+        got = c.usage_number(value, "f", invalid)
+        check(f"usage_number refuses {value!r}", got == 0 and type(got) is int and len(invalid) == 1
+              and invalid[0][0] == "f", (got, invalid))
+    invalid = []
+    check("usage_numbers: a record that is not an object is one invalid field",
+          c.usage_numbers([1, 2], ("a", "b"), "usage.", invalid) == [0, 0] and invalid == [("usage", "list([1, 2])")],
+          invalid)
+    check("usage_numbers: no record is zeros and fine", c.usage_numbers(None, ("a",), "usage.", invalid) == [0], invalid)
+    check("usage_partial clean", c.usage_partial([]) == {"partial": False, "invalid_count": 0, "invalid_fields": []},
+          c.usage_partial([]))
+    check("partial_line clean is None", c.partial_line([]) is None, c.partial_line([]))
+    many = [(f"f{i}", "bool(True)") for i in range(7)]
+    check("partial_line names five and counts the rest", "7 value(s)" in c.partial_line(many)
+          and "(+2 more)" in c.partial_line(many) and "lower bound" in c.partial_line(many), c.partial_line(many))
+
+    root = tmp / "usage_partial_300"
+    for name in ("bad", "clean"):
+        (root / name).mkdir(parents=True)
+    (root / "bad" / "aaaa1111.jsonl").write_text("\n".join([
+        um_call("m0", "2026-01-01T09:00:00Z", (), input_tokens=-7),              # before the --since window
+        um_call("m1", "2026-01-02T10:00:00Z", (), input_tokens=True),
+        um_call("m2", "2026-01-02T10:01:00Z", (), input_tokens=-5, output_tokens=10),
+        um_call("m3", "2026-01-02T10:02:00Z", (), input_tokens=1000, output_tokens="12"),
+        um_call("m4", "2026-01-02T10:03:00Z", (), input_tokens=1000),
+        um_call("m4", "2026-01-02T10:03:00Z", (), cache_read_input_tokens=float("inf")),  # a later fragment of m4
+        json.dumps({"type": "assistant", "timestamp": "2026-01-02T10:04:00Z",
+                    "message": {"id": "m5", "content": [], "usage": ["x"]}}),
+        um_call("m6", "2026-01-02T10:05:00Z", (), input_tokens=3000, output_tokens=20)]) + "\n", encoding="utf-8")
+    (root / "clean" / "bbbb2222.jsonl").write_text("\n".join([
+        um_call("c1", "2026-01-02T10:00:00Z", (), input_tokens=1000, output_tokens=10),
+        um_call("c2", "2026-01-02T10:01:00Z", (), input_tokens=2000, cache_read_input_tokens=500)]) + "\n",
+        encoding="utf-8")
+    bad, clean = ("--root", root, "--project-dir", "bad", "--no-loops"), ("--root", root, "--project-dir", "clean",
+                                                                         "--no-loops")
+    expect("D7 usage_mix names the bad values", "usage_mix.py", 0, *bad, says=[
+        "PARTIAL usage: 6 value(s)", "usage.input_tokens=int(-7)", "usage.input_tokens=bool(True)",
+        "usage.input_tokens=int(-5)", "usage.output_tokens=str('12')", "(+1 more)", "lower bound", "RESULT "])
+    code, out = run("usage_mix.py", *bad, "--json")
+    try:
+        res = json.loads(out)
+    except ValueError:
+        res = {}
+    check("D7 usage_mix --json partial", code == 0 and res.get("partial") is True and res.get("invalid_count") == 6
+          and res.get("invalid_fields") == ["usage", "usage.cache_read_input_tokens", "usage.input_tokens",
+                                            "usage.output_tokens"], out[-400:])
+    expect("D7 usage_mix: a bad value before --since is not counted", "usage_mix.py", 0, *bad, "--since", "2026-01-02",
+           says="PARTIAL usage: 5 value(s)", lacks="int(-7)")
+    expect("D7 usage_mix clean: no PARTIAL line", "usage_mix.py", 0, *clean, says="RESULT ", lacks="PARTIAL")
+    code, out = run("usage_mix.py", *clean, "--json")
+    check("D7 usage_mix clean --json partial false", code == 0 and '"partial": false' in out and '"invalid_count": 0' in out,
+          out[-300:])
+
+    json_out = root / "report.json"
+    expect("D7 usage_report names the bad values", "usage_report.py", 0, "--root", root, "--project-dir", "bad",
+           "--json-out", json_out, says=['partial: true', 'invalid_count: 5', "PARTIAL usage: 5 value(s)",
+                                        "usage.input_tokens=bool(True)", 'totals: {"calls": 7'])
+    try:
+        saved = json.loads(json_out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    check("D7 usage_report --json-out partial", saved.get("partial") is True and saved.get("totals", {}).get("input") == 5000
+          and saved.get("totals", {}).get("output") == 30, saved)
+    expect("D7 usage_report clean: partial false, no PARTIAL line", "usage_report.py", 0, "--root", root, "--project-dir",
+           "clean", says=["partial: false", "invalid_count: 0"], lacks="PARTIAL")
+
+    common_path = TOOLS / "_common.py"
+    for name, swaps, wrong in (
+            ("D7 a bool is taken as a count", [("and not isinstance(value, bool) and math.isfinite", "and math.isfinite")],
+             lambda m: m.usage_number(True, "f", []) != 0),
+            ("D7 a negative number is taken", [("math.isfinite(value) and value >= 0:", "math.isfinite(value):")],
+             lambda m: m.usage_number(-5, "f", []) != 0),
+            ("D7 the partial flag is dropped", [('{"partial": bool(invalid),', '{"partial": False,')],
+             lambda m: m.usage_partial([("f", "x")])["partial"] is not True),
+            ("D7 a list record is taken as empty", [("    if not isinstance(record, dict):\n        if invalid is not None:",
+                                                     "    if not isinstance(record, dict):\n        if False:")],
+             lambda m: (lambda inv: (m.usage_numbers([1], ("a",), "usage.", inv), not inv)[1])([]))):
+        module = mutant(common_path, swaps, name)
+        killed(name, module is not None and wrong(module))
+    module = mutant(TOOLS / "usage_mix.py", [("    res.update(common.usage_partial(invalid))\n    if invalid:\n"
+                                              "        res[\"partial_line\"]", "    if invalid:\n        res[\"partial_line\"]")],
+                    "D7 usage_mix drops the partial fields")
+    if module is not None:
+        code, out = call_main(module, *bad, "--json")
+    killed("D7 usage_mix drops the partial fields", module is not None and '"partial": true' not in out)
+    module = mutant(TOOLS / "usage_mix.py", [('            usage = dict(zip(WEIGHTS, common.usage_numbers(raw, list(WEIGHTS), '
+                                              '"usage.", invalid)))\n            call = ',
+                                              '            usage = dict(zip(WEIGHTS, common.usage_numbers(raw, list(WEIGHTS), '
+                                              '"usage.", None)))\n            call = ')],
+                    "D7 usage_mix forgets the bad values of a new call")
+    if module is not None:
+        code, out = call_main(module, *bad)
+    killed("D7 usage_mix forgets the bad values of a new call", module is not None and "PARTIAL usage: 6 value(s)" not in out)
+
+
 def test_final_outcome_300(tmp):
     """3.0.0 (D2, hard line): gate_check --final needs an end-to-end record that ended, and ended well: a non-zero exit
     code or a failure marker in any record blocks, no record with `EXIT_CODE: 0` / `RESULT: PASS` is E2E_INCOMPLETE, a
@@ -12094,6 +12199,7 @@ def main():
         guarded(test_bootstrap_repo_300, tmp)
         guarded(test_memory_chain_300, tmp)
         guarded(test_final_outcome_300, tmp)
+        guarded(test_usage_partial_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

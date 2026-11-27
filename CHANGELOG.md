@@ -16,6 +16,9 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `_common.exit_code_from`／`gate_status`（G2）：從命令輸出讀結束碼。要剛好讀到一個結束碼才算數；沒有結束行、兩個不同的碼、空字串或不是文字，結果都是 INVALID，不會是 PASS。
 - `tools/bootstrap_repo.py`（D6，取自 dshdw）：把只在本機用的檔（預設 `.claude/settings.local.json`，`--add` 可加 `CLAUDE.local.md` 等）寫進 git 真正讀的 exclude 檔（`git rev-parse --git-path info/exclude`，所有 worktree 共用）。在 linked worktree 裡 `.git` 是檔案，以前文件教的 `echo ... >> <REPO>/.git/info/exclude` 會失敗。寫完用 `git check-ignore` 確認才算 DONE；已被追蹤的檔是 FAIL（要 PO 決定）；`--check` 只回報。不 commit、不改 `.gitignore`。
 - `memory_size_check --chain FILE...`（D4，取自 dshdw）：量一條必讀鏈（開工前一起讀的檔）。每個檔一行 `CHAIN`（位元組、CRLF 檔另列 LF 位元組、約略 token），再列出兩個檔共有、連續 3 行以上的段落（`DUP a:行-行 = b:行-行 (n lines)`；空行略過，只有標點的行不當段落開頭），最後一行 `CHAIN: PASS|FAIL|INVALID|MISSING files= bytes= (limit) lf_bytes= ~tokens= dups=`。上限預設 24576 位元組（PLAN §6.9-2 的 24 KB 必讀上限），`--max-bytes` 可改。超過是 FAIL；空檔、不是 UTF-8 的檔是 INVALID（照 G2）；重複段落只列出，不會 FAIL。除了 `--max-bytes` 不能和別的選項一起用。
+- `_common.usage_number`／`usage_numbers`／`usage_partial`／`partial_line`（D7，取自 dshdw ds.7）：基板共用的用量格式。token 數必須是非負的有限數；布林值（`True` 不是 1 個 token）、文字（連 `"12"` 也不收）、負數、無限大、清單都算 0，並記下欄位名稱。只要有一個這種值，結果就是 `partial`。哪個檔、哪些欄位存用量，由各平台的轉接自己讀；遇到不是數字的值怎麼處理，統一照這裡。
+- `usage_report`、`usage_mix`（D7）：改用上面的共用規則。輸出多 `partial`、`invalid_count`、`invalid_fields` 三個欄位；有壞值時多印一行 `PARTIAL usage: …`，說明總數是下限，不是實測值。以前布林值 `True` 會被當成 1、負數會照加、`"12"` 會讓 `usage_report` 噴 traceback。exit code 不變。
+- selftest 新增 `test_usage_partial_300`（D7）：單元案例、兩支工具的壞值和乾淨案例、`--since` 範圍外的壞值不算，加上 6 個 mutation。
 - selftest 新增 `test_gate_fail_closed_300`（G2）：每個閘門工具在缺檔、空檔、解析失敗、逾時、子程序非 0、程式找不到時，都必須 exit 1 或 2、沒有 traceback、沒有 PASS／OK／CLEAN 結論行；另有 mutation test，把每個新檢查拿掉後要有案例變錯。
 
 ### 行為改變
@@ -38,10 +41,11 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
     - `--list` 不是 UTF-8：exit 2，不再噴 traceback。
 
 對齊初衷：
-1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、D4、D2、agy `run_checked` P0。
+1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、D4、D2、D7、agy `run_checked` P0。
 2. Desktop：都是本機命令列工具，沒有新的每輪步驟。
 3. 服務的初衷：
    - 初衷 5（成品要真的對）：沒跑到或讀不到，就不算過；端到端沒跑完、跑失敗，不能給最終 PASS。
+   - 初衷 2（省額度）：用量數字讀不懂時標成 partial，不會把壞值算進總數，報表不會看起來比實際省。
    - 初衷 2（省額度）：共用 `_common`，不用每支工具各寫一份。
 4. 核心：每輪必讀沒有變長；只用標準庫；git 只讀。
 5. 舊檔案和舊指令：照常的檔案照樣通過。只有上面列出的「拿不到結果」情況，從通過改成 FAIL、INVALID 或 NOT_RUN；`--final` 的端到端紀錄現在要寫出結束結果。所以是 MAJOR。

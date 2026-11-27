@@ -9,6 +9,10 @@ Python 3.9 or later; nothing here starts a process.
   gate results   exit_code_from / gate_status (G2): a gate that cannot read a result never passes. A missing exit
                  code, two different ones, an empty or unreadable input is INVALID, never PASS (the agy P0: a
                  workflow took output without a `Command exited with code N` line for exit 0).
+  usage numbers  usage_number / usage_numbers / usage_partial / partial_line (D7): a token count is a non-negative
+                 finite number; a bool, text, a negative or not-finite number counts as 0 and marks the total
+                 `partial`. Which file and which fields hold the counts is each platform's own (its adapter reads
+                 them); the rule for a value that is not a count is this one.
 
 The tools run under `python -I`, which leaves the tools folder off sys.path, so a tool loads this file by path:
 
@@ -24,10 +28,12 @@ Where each part comes from (the best of the four versions, merged):
   log tails      DW loop_guard.tail_entries and line_brief.tail; agydw agy_common.scan_tail_for_step is the same idea
                  for Antigravity's step logs and stays in that adapter.
   gate results   the agydw tools/agy_audit.py exit-line patterns, read strictly: no line or two codes is no result.
+  usage numbers  dshdw ds.7 dsh_usage.read_number / read_usage (A1): bad fields are named and the result is partial.
 """
 import collections
 import contextlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -238,6 +244,52 @@ def gate_status(code):
     if isinstance(code, bool) or not isinstance(code, int):
         return "INVALID"
     return "PASS" if code == 0 else "FAIL"
+
+
+# ------------------------------------------------------------------ usage numbers (D7) -------------------------------
+def usage_number(value, field="value", invalid=None):
+    """A token count from a platform's usage record: a non-negative finite int or float is itself. None (the record
+    has no such field) is 0 and fine. Anything else is 0 and `(field, what it was)` is added to invalid: a bool (True is
+    not 1 token), text (even "12"), a negative or not-finite number, a list or an object. A total that took such a 0 is
+    partial, never a measured number (3.0.0 D7, from dshdw ds.7)."""
+    if value is None:
+        return 0
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
+        return value
+    if invalid is not None:
+        kind = "bool" if isinstance(value, bool) else type(value).__name__
+        invalid.append((field, f"{kind}({value!r})"[:40]))
+    return 0
+
+
+def usage_numbers(record, keys, prefix="", invalid=None):
+    """[usage_number(record[key]) for key in keys]. None gives zeros; a record that is not an object is one invalid
+    field (prefix without its dot, or "usage") and gives zeros."""
+    if record is None:
+        return [0] * len(keys)
+    if not isinstance(record, dict):
+        if invalid is not None:
+            invalid.append((prefix.rstrip(".") or "usage", f"{type(record).__name__}({record!r})"[:40]))
+        return [0] * len(keys)
+    return [usage_number(record.get(key), prefix + key, invalid) for key in keys]
+
+
+def usage_partial(invalid):
+    """The fields every usage report carries: {"partial": bool, "invalid_count": n, "invalid_fields": sorted names}."""
+    invalid = invalid or []
+    return {"partial": bool(invalid), "invalid_count": len(invalid),
+            "invalid_fields": sorted({field for field, _ in invalid})}
+
+
+def partial_line(invalid, shown=5):
+    """One line for a partial usage read, or None when nothing was invalid: how many values, the first few, and that the
+    totals are a lower bound, not a measurement."""
+    if not invalid:
+        return None
+    first = ", ".join(f"{field}={what}" for field, what in invalid[:shown])
+    more = f" (+{len(invalid) - shown} more)" if len(invalid) > shown else ""
+    return (f"PARTIAL usage: {len(invalid)} value(s) were not a non-negative number and count as 0: {first}{more}; "
+            "the totals are a lower bound, not a measurement")
 
 
 def main(argv=None):
