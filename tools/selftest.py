@@ -137,6 +137,7 @@ GIT_GROUPS = {
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
     "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
     "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
+    "test_worktree_gate_300",
 }
 
 
@@ -12969,6 +12970,7 @@ def test_worktree_300(tmp):
     if not (TOOLS / t).is_file():
         check("d3: tools/worktree.py exists", False, "missing")
         return
+    spec_brief_300(repo / "DIRECTOR")  # review P1-3: open runs the spec gate first
     target = d / "wt" / "WO-001"
     expect("d3: open makes one worktree per worker beside the project", t, 0, "open", repo, "--order", "WO-001",
            says=[f"WORKER_WORKTREE: {target.resolve()} branch=wt/wo-001 base=HEAD", "WORKTREE: 隔離 worktree"])
@@ -13401,6 +13403,41 @@ def test_spec_content_300(tmp):
                or not any("INCOMPLETE_SPEC" in line for line in module.check(brief, d / "fields" / "mut")[1]))
 
 
+def test_worktree_gate_300(tmp):
+    """3.0.0 review P1-3 (R6: no branch or worktree before the spec is confirmed; beginner mode has no hook):
+    worktree.py open runs spec_gate.py check first and makes nothing unless it passes."""
+    d = tmp / "worktree_gate_300"
+    repo = d / "proj"
+    repo.mkdir(parents=True)
+    g = lambda *a, cwd=repo: subprocess.run(["git", *a], cwd=cwd, capture_output=True, encoding="utf-8")  # noqa: E731
+    g("init", "-q", "-b", "main")
+    g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "i")
+    t = "worktree.py"
+    branches = lambda: g("branch", "--list").stdout  # noqa: E731
+    expect("wt gate: open with no brief is refused", t, 1, "open", repo, "--order", "WO-001",
+           says=["NO_BRIEF", "WORKER_WORKTREE: FAIL SPEC_GATE", "nothing made"])
+    check("wt gate: no worktree folder and no branch after the refusal",
+          not (d / "wt" / "WO-001").exists() and "wt/wo-001" not in branches())
+    spec_brief_300(repo / "DIRECTOR", SPEC_OK.replace("LOCKED", "DRAFT"), approve=False)
+    expect("wt gate: open with a draft brief is refused", t, 1, "open", repo, "--order", "WO-001",
+           says=["NOT_LOCKED", "FAIL SPEC_GATE"])
+    spec_brief_300(repo / "DIRECTOR", approve=False)
+    expect("wt gate: open before approve is refused", t, 1, "open", repo, "--order", "WO-001", says="NOT_APPROVED")
+    spec_brief_300(repo / "DIRECTOR")
+    expect("wt gate: open after approve makes the worktree", t, 0, "open", repo, "--order", "WO-001",
+           says=["SPEC_GATE: PASS", "WORKTREE: 隔離 worktree"])
+    (repo / "DIRECTOR" / "BRIEF.md").write_text(SPEC_OK.replace("給櫃台", "給大家"), encoding="utf-8")
+    expect("wt gate: open after the brief changed is refused", t, 1, "open", repo, "--order", "WO-002", says="CHANGED")
+    check("wt gate: the refused WO-002 made nothing", not (d / "wt" / "WO-002").exists() and "wt/wo-002" not in branches())
+    other = spec_brief_300(d / "outside")
+    expect("wt gate: --brief names an outside brief (old layout)", t, 0, "open", repo, "--order", "WO-003",
+           "--brief", other, says="SPEC_GATE: PASS")
+    module = mutant(TOOLS / t, [("    if not passed:\n", "    if False:\n")], "p1_3_wt_gate")
+    if module is not None:
+        code, _ = module.open_worktree(repo, "WO-004")
+        killed("P1-3 open skips the spec gate", code == 0)
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13575,6 +13612,7 @@ def main():
         guarded(test_version_300, tmp)
         guarded(test_spec_reapprove_300, tmp)
         guarded(test_spec_content_300, tmp)
+        guarded(test_worktree_gate_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
