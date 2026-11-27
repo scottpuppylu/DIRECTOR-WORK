@@ -12,8 +12,8 @@ The brief (templates/BRIEF.md) fails when any of these holds:
   NOT_LOCKED       `狀態：LOCKED` is missing (a draft is not a confirmed spec) or `版次` is not a number
   NO_CONFIRM_TIME  `使用者確認時間` is empty, NONE or a <placeholder>
   NO_CONFIRM_WORDS `使用者確認原話` (the user's own words when confirming) is empty, NONE or a <placeholder>
-  OPEN_ITEMS       the `## 未決事項` section is missing, or one of its items says neither 已解決 nor
-                   暫緩 with the user's words in 「…」 (write `- 無` when there are none)
+  OPEN_ITEMS       the `## 未決事項` section is missing, or one of its items starts with neither 已解決：
+                   nor 暫緩： with the user's words in 「…」 (write `- 無` when there are none)
   INCOMPLETE_SPEC  R6's content is not written (review P1-2): `一句話` is empty or a <placeholder>; the B table has no
                    `給誰` row or no `一定要有` row; a B row's 內容 or 怎麼算做到 is empty or a <placeholder>; or the
                    `## 限制` section is missing or has no `- ` item other than a <placeholder> (`- 無` is an answer)
@@ -174,7 +174,8 @@ def content_problems(text):
         for item in listed:
             if item.lower() in EMPTY[1:]:
                 continue
-            settled = "已解決" in item or ("暫緩" in item and re.search(r"「[^」]+」", item))
+            settled = re.match(r"已解決[:：][ \t]*\S", item) or (  # review P2-1: the item starts with it
+                re.match(r"暫緩[:：]", item) and re.search(r"「[^」]+」", item))
             if PLACEHOLDER.search(item) or not settled:
                 found.append(("OPEN_ITEMS", f"未決事項還沒清掉：「{item[:60]}」（寫「已解決：…」，或「暫緩：使用者原話「…」」）"))
     found += spec_problems(text)

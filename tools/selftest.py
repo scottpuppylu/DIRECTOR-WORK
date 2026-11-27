@@ -12385,6 +12385,12 @@ def test_spec_gate_300(tmp):
            ("an open item", SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 要不要匯出 Excel"), "OPEN_ITEMS"),
            ("put off without the user's words", SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- Excel 暫緩"), "OPEN_ITEMS"),
            ("a placeholder item", SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- <待決>"), "OPEN_ITEMS"),
+           ("review P2-1: 已解決 inside a question",
+            SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 是否已解決？待確認"), "OPEN_ITEMS"),
+           ("review P2-1: 暫緩 not at the start",
+            SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 不要暫緩，使用者說「要做」"), "OPEN_ITEMS"),
+           ("review P2-1: 已解決： with nothing after it",
+            SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 已解決："), "OPEN_ITEMS"),
            ("no open-items section", SPEC_OK.replace("## 未決事項\n- 無\n", ""), "OPEN_ITEMS"),
            ("an empty open-items section", SPEC_OK.replace("## 未決事項\n- 無\n", "## 未決事項\n\n"), "OPEN_ITEMS"),
            ("an empty prior-art survey", SPEC_OK.replace("- 找了 csvkit → 不用：只要一欄，標準函式庫就夠\n", ""), "NO_PRIOR_ART"),
@@ -12396,9 +12402,14 @@ def test_spec_gate_300(tmp):
         expect(f"spec: {name} is blocked by approve", "spec_gate.py", 1, "approve", "--brief", brief,
                says=[code_word, "SPEC_GATE: FAIL"])
         check(f"spec: {name}: a failed approve writes no snapshot", not (brief.parent / "brief-history").exists())
-    settled = SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 已解決：只匯出姓名\n- Excel 暫緩：使用者原話「先不用，之後再說」")
+    settled = SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 已解決：只匯出姓名\n- 暫緩：Excel，使用者原話「先不用，之後再說」")
     expect("spec: items 已解決 or 暫緩 with the user's words pass", "spec_gate.py", 0, "approve", "--brief",
            spec_brief_300(d / "settled", settled, approve=False), says="SPEC_GATE: PASS")
+    module = mutant(TOOLS / "spec_gate.py", [(r'settled = re.match(r"已解決[:：][ \t]*\S", item) or (',
+                                              'settled = "已解決" in item or (')], "p2_1_settled")
+    if module is not None:
+        killed("P2-1 已解決 as a substring again", not any(
+            c == "OPEN_ITEMS" for c, _ in module.content_problems(SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 是否已解決？待確認"))))
     template = spec_brief_300(d / "template", (TEMPLATES / "BRIEF.md").read_text(encoding="utf-8"), approve=False)
     expect("spec: the blank template is blocked", "spec_gate.py", 1, "approve", "--brief", template,
            says=["NOT_LOCKED", "NO_CONFIRM_WORDS", "NO_PRIOR_ART"])
