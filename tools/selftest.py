@@ -135,7 +135,7 @@ GIT_GROUPS = {
     "test_release_222", "test_base_ref_222", "test_after_verdict_224",
     "test_report_vs_audit_225", "test_gate_order_225", "test_after_verdict_225", "test_scope_shared_225",
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
-    "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300",
+    "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300",
 }
 
 
@@ -12402,6 +12402,80 @@ def test_spec_gate_300(tmp):
           "動手做之前先深入找現成的" in section.split("- **品質**", 1)[-1].split("\n")[0])
 
 
+def test_director_in_project_300(tmp):
+    """3.0.0 (R3, G4): the director's files live inside the project, in <REPO>/DIRECTOR/, and git never sees them.
+    bootstrap_repo ignores DIRECTOR/ by default (the shared exclude file, so every worktree), a DIRECTOR/ git already
+    tracks FAILs (untracking it is the PO's call), the fast path's self-ignoring DIRECTOR/.gitignore counts as ignored,
+    and an old setup with DIRECTOR outside the project keeps working. The docs put DIRECTOR inside the project."""
+    d = tmp / "director_in_project_300"
+    repo, wt = d / "proj", d / "proj-wt"
+    repo.mkdir(parents=True)
+    g = lambda *a, cwd=repo: subprocess.run(["git", *a], cwd=cwd, capture_output=True, encoding="utf-8")  # noqa: E731
+    g("init", "-q")
+    g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "i")
+    g("worktree", "add", "-q", str(wt), "-b", "w1")
+    expect("r3: --check lists DIRECTOR/ by default", "bootstrap_repo.py", 1, "--repo", repo, "--check",
+           says=["TODO  DIRECTOR/", "BOOTSTRAP_REPO: TODO"])
+    expect("r3: bootstrap ignores DIRECTOR/", "bootstrap_repo.py", 0, "--repo", repo,
+           says=["DONE  DIRECTOR/: added; git check-ignore confirms", "BOOTSTRAP_REPO: DONE"])
+    for name in ("BRIEF.md", "DIRECTOR_LOG.md", "orders/WO-001.md", "brief-history/1-abc.md"):
+        (repo / "DIRECTOR" / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / "DIRECTOR" / name).write_text("x\n", encoding="utf-8")
+    status = g("status", "--porcelain", "--untracked-files=all").stdout
+    check("r3: git status shows none of the director's files", "DIRECTOR" not in status, status)
+    added = g("add", "-A")
+    staged = g("diff", "--cached", "--name-only").stdout
+    check("r3: git add -A stages none of them", added.returncode == 0 and "DIRECTOR" not in staged, staged)
+    check("r3: a worker's linked worktree ignores DIRECTOR/ too",
+          g("check-ignore", "-q", "--", "DIRECTOR/BRIEF.md", cwd=wt).returncode == 0)
+    expect("r3: rerun is OK", "bootstrap_repo.py", 0, "--repo", wt, says="OK    DIRECTOR/: already ignored")
+
+    fast = d / "fast"
+    fast.mkdir()
+    g("init", "-q", cwd=fast)
+    (fast / "DIRECTOR").mkdir()
+    (fast / "DIRECTOR" / ".gitignore").write_text("*\n", encoding="utf-8")
+    (fast / "DIRECTOR" / "RESUME_STATE.md").write_text("x\n", encoding="utf-8")
+    check("r3: the fast path's DIRECTOR/.gitignore (*) hides the folder before any tool runs",
+          "DIRECTOR" not in g("status", "--porcelain", "--untracked-files=all", cwd=fast).stdout)
+    expect("r3: bootstrap counts the self-ignoring folder as ignored", "bootstrap_repo.py", 0, "--repo", fast,
+           says="OK    DIRECTOR/: already ignored")
+
+    kept = d / "kept"
+    (kept / "DIRECTOR").mkdir(parents=True)
+    g("init", "-q", cwd=kept)
+    (kept / "DIRECTOR" / "DIRECTOR_LOG.md").write_text("x\n", encoding="utf-8")
+    g("add", "DIRECTOR/DIRECTOR_LOG.md", cwd=kept)
+    g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "t", cwd=kept)
+    expect("r3: a DIRECTOR/ git tracks FAILs (the PO decides to untrack it)", "bootstrap_repo.py", 1, "--repo", kept,
+           says=["FAIL  DIRECTOR/: tracked in the repo", "BOOTSTRAP_REPO: FAIL"])
+
+    legacy = d / "legacy-ws"
+    (legacy / "DIRECTOR" / "orders").mkdir(parents=True)
+    (legacy / "repo").mkdir()
+    g("init", "-q", cwd=legacy / "repo")
+    expect("r3: an old setup with DIRECTOR outside the project still bootstraps", "bootstrap_repo.py", 0, "--repo",
+           legacy / "repo", says="BOOTSTRAP_REPO: DONE")
+    order = legacy / "DIRECTOR" / "orders" / "WO-001.md"
+    order.write_text(ORDER.format(base="abc123"), encoding="utf-8")
+    spec_brief_300(legacy / "DIRECTOR")
+    expect("r3: an old outside DIRECTOR/orders/ still finds its brief", "gate_check.py", 0, "--hash", order,
+           says="  DISPATCH WO-001 rev=")
+
+    root = TOOLS.parent
+    boot = (root / "BOOTSTRAP.md").read_text(encoding="utf-8")
+    check("r3: BOOTSTRAP puts DIRECTOR inside the project by default", "預設放在專案資料夾裡的 `<REPO>/DIRECTOR/`" in boot)
+    check("r3: BOOTSTRAP's fast path writes the self-ignoring .gitignore first", "DIRECTOR/.gitignore" in boot)
+    check("r3: BOOTSTRAP no longer writes state outside the repo", "在 repo 外寫最少狀態" not in boot)
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    check("r3: README no longer says DIRECTOR sits beside the project",
+          "專案旁邊" not in readme and "預設放 repo 外" not in readme and "放在專案外面" not in readme)
+    check("r3: docs/12 no longer writes state outside the repo",
+          "repo 外寫最少狀態" not in (root / "docs" / "12_chat_to_product.md").read_text(encoding="utf-8"))
+    log = (root / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## 2.6.0")[0]
+    check("r3: CHANGELOG has the move-in note for an old outside DIRECTOR", "搬進專案" in log)
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -12563,6 +12637,7 @@ def main():
         guarded(test_usage_partial_300, tmp)
         guarded(test_safety_gate_300, tmp)
         guarded(test_spec_gate_300, tmp)
+        guarded(test_director_in_project_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

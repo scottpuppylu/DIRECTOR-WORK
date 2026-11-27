@@ -2,13 +2,13 @@
 
 照順序做。每一步做完才做下一步。標「問 PO」的，放上待決頁（第 6 步：PO 的 Claude 私人頁面加本機 `PO_PENDING.md`）並列進第一份回報，不自己做。
 照文件做不下去時（文件沒寫、寫錯、工具失敗），在 `DIRECTOR/DIRECTOR_LOG.md` 記一行 `BOOTSTRAP_STUCK 第 <n> 步 <原因>`；第 3 步之前卡住的，建好後補記。這是 `PURPOSE.md`「新專案導入時卡住的次數」的來源。
-`<RULES>` 指本規則包在本機的位置，`<REPO>` 指新專案的 git repo，`<WS>` 指放共用狀態的位置（見第 3 步）。
+`<RULES>` 指本規則包在本機的位置，`<REPO>` 指新專案的 git repo，`<WS>` 指總監資料夾 `DIRECTOR/` 所在的位置，預設就是 `<REPO>`（見第 3 步）。
 
 ## 先問模式（第一則回覆）
 
 讀完啟動提示詞，**第一則回覆之前、同一輪**先做完下面四件事。兩種模式都做；啟動提示詞的「建置時就把待決頁做成我的 Claude 私人頁面並置頂」就是授權，不另外問。
 
-1. 唯讀確認第 0 步第 1～3 點（repo、既有規則與記憶、時鐘），並照第 1 步把規則包放到 `<RULES>`。第 0 步要停下問的情況（不是 git repo、既有規則禁止在 repo 外寫檔……），第 2、3 點照做，第 4 點不寫檔，網址只放在回覆裡；之後第一次寫 `<WS>/DIRECTOR/DIRECTOR_STATE.md` 時（小白快速路徑第 2 點或第 6 步第 3 點，先到的那一步），用那則回覆裡的網址補寫兩行，第 13 步前的 `setup_check` 會擋下沒補的。
+1. 唯讀確認第 0 步第 1～3 點（repo、既有規則與記憶、時鐘），並照第 1 步把規則包放到 `<RULES>`。第 0 步要停下問的情況（不是 git repo、既有規則禁止寫檔……），第 2、3 點照做，第 4 點不寫檔，網址只放在回覆裡；之後第一次寫 `<WS>/DIRECTOR/DIRECTOR_STATE.md` 時（小白快速路徑第 2 點或第 6 步第 3 點，先到的那一步），用那則回覆裡的網址補寫兩行，第 13 步前的 `setup_check` 會擋下沒補的。
 2. 發布待決頁並置頂：第 6 步第 1 點（`pin: true`）。
 3. 開第一題「一般模式還是小白模式？」：第 6 步第 2 點，題號 `CH-00`、`brief: []`、status `open`，兩個選項各附一句說明（`docs/12` 第一節）。啟動提示詞已寫明模式就不開這題。
 4. 寫 `<WS>/DIRECTOR/DIRECTOR_STATE.md` 的 `PO_PAGE_URL`、`PO_PAGE_PINNED` 兩行（第 6 步第 3 點）；`<WS>` 照第 3 步的預設。
@@ -20,8 +20,8 @@
 
 使用者選了小白模式（或啟動提示詞已寫明），**同一輪**就開始談需求，不先做完整建置。一般模式不走快速路徑，照第 0 步起的順序。
 
-1. 唯讀確認：第 0 步第 1～3 點（repo、既有規則與記憶、時鐘）。不是 git repo、認不出是哪個專案、既有規則禁止在 repo 外寫檔、指定的位置屬於另一個專案，就照第 0 步和該規則原本的處理（停下問，或只在聊天進行），不寫任何檔。
-2. 在 repo 外寫最少狀態（啟動提示詞已授權；不改 repo 裡任何檔、不跑會產生檔案的指令）：`<WS>/DIRECTOR/` 下的 `DIRECTOR_STATE.md`（保留第一輪寫的 `PO_PAGE_URL`、`PO_PAGE_PINNED` 兩行）、`DECISION_REGISTER.md`（模式與已知的 PO 指示，`docs/12` 第一節第 2 點）、`PO_PENDING.md`、`RESUME_STATE.md`（頂部四行要填，`NEXT_STEP` 寫「談需求」）。`<WS>` 照第 3 步的預設；每個檔開頭註明「快速路徑，機制尚未建立」。
+1. 唯讀確認：第 0 步第 1～3 點（repo、既有規則與記憶、時鐘）。不是 git repo、認不出是哪個專案、既有規則禁止寫檔、指定的位置屬於另一個專案，就照第 0 步和該規則原本的處理（停下問，或只在聊天進行），不寫任何檔。
+2. 寫最少狀態（啟動提示詞已授權；只寫 `<WS>/DIRECTOR/`（預設 `<REPO>/DIRECTOR/`），不改專案的其他檔、不跑會產生檔案的指令）：先寫 `DIRECTOR/.gitignore`，內容一行 `*`（整個資料夾不進 git，不必等工具），再寫 `<WS>/DIRECTOR/` 下的 `DIRECTOR_STATE.md`（保留第一輪寫的 `PO_PAGE_URL`、`PO_PAGE_PINNED` 兩行）、`DECISION_REGISTER.md`（模式與已知的 PO 指示，`docs/12` 第一節第 2 點）、`PO_PENDING.md`、`RESUME_STATE.md`（頂部四行要填，`NEXT_STEP` 寫「談需求」）。`<WS>` 照第 3 步的預設；每個檔開頭註明「快速路徑，機制尚未建立」。
 3. 同一輪問第一個需求問題：「這是給誰用的？第一版讓他做成哪一件事就有用？」使用者已經說過的內容直接採用，不重問；之後照 `docs/12` 第三節。
 4. 中途中斷：新對話從 `<WS>/DIRECTOR/RESUME_STATE.md` 和 `PO_PENDING.md` 接回同一個問題。
 5. 其餘步驟延後：
@@ -73,7 +73,7 @@
 
 ## 3. 建立 DIRECTOR/ 資料夾
 
-位置：多個 worktree 要共用同一份狀態，所以**預設放在 repo 外、所有 worktree 都看得到的位置**，例如 repo 的上一層 `<WS>/DIRECTOR/`。專案只有一個 checkout、PO 又希望版控時，可以放 repo 內；但要用容器 worker 時不行（2.2.0 起 `run_worker.sh` 拒絕 DIRECTOR 在 repo／clone 內，exit 2）。位置由總監決定（登記 DD），寫進第一份回報，不用開待決題。
+位置：預設放在專案資料夾裡的 `<REPO>/DIRECTOR/`（3.0.0，R3：總監的檔跟著專案走，交接只看一個資料夾），但不進 git：`bootstrap_repo.py` 把 `DIRECTOR/` 寫進 git 共用的 exclude 檔，每個 worktree 都忽略它；快速路徑先寫的 `DIRECTOR/.gitignore`（`*`）也算。git 已經在追蹤 `DIRECTOR/` 時 `bootstrap_repo` 是 FAIL，要不要移出版控由 PO 決定。worker 的 linked worktree 或 clone 開在專案資料夾外（容器 worker 也一樣：`run_worker.sh` 拒絕 DIRECTOR 和可寫的掛載重疊，exit 2）。舊專案把 DIRECTOR 放在 repo 外（`<WS>/DIRECTOR/`）照樣能用，工具都吃明確的路徑。位置由總監決定（登記 DD），寫進第一份回報，不用開待決題。
 
 ```text
 DIRECTOR/
@@ -132,7 +132,7 @@ DIRECTOR/
 1. 填好 `DIRECTOR/director_work.json`（`window`: 250000，`plugins_off` 先留空，`mode` 填一開始選的 `general` 或 `beginner`）。
 2. 報告模式：`python -I -X utf8 <WS>/DIRECTOR/tools/setup_project_settings.py --repo <REPO> --config <WS>/DIRECTOR/director_work.json`
 3. 確認每個 worktree 都是 `MISSING` 或 `OK`。`NOT_IGNORED` 代表 `.claude/settings.local.json` 會被 commit；沒有 `.gitignore` 的新 repo 一定會這樣。處理：
-   - 先把 `.claude/settings.local.json` 加進 git 的 exclude 檔（只在本機、不進版控，所有 worktree 共用）：`python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO>`，要印 `BOOTSTRAP_REPO: DONE`。不要手打 `echo ... >> <REPO>/.git/info/exclude`：`<REPO>` 是 linked worktree 時 `.git` 是檔案，那個路徑不存在。重跑報告模式要變成 `MISSING`。
+   - 先把 `.claude/settings.local.json` 和 `DIRECTOR/` 加進 git 的 exclude 檔（只在本機、不進版控，所有 worktree 共用）：`python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO>`，要印 `BOOTSTRAP_REPO: DONE`。不要手打 `echo ... >> <REPO>/.git/info/exclude`：`<REPO>` 是 linked worktree 時 `.git` 是檔案，那個路徑不存在。重跑報告模式要變成 `MISSING`。
    - 在待決頁開一題：要不要改成寫進 `.gitignore`（這會改 repo，要 commit）。PO 回覆前不動 `.gitignore`。
 4. 寫入：同一行加 `--apply`。再跑一次報告模式，要全部 `OK`。
 5. 驗證生效（不花額度）：`python -I -X utf8 <WS>/DIRECTOR/tools/context_probe.py --cwd <REPO> --json-out <WS>/DIRECTOR/research/probe-<日期>.json`（約 20 秒，會啟動一次完整的 claude CLI）。預期 `maxTokens: 250000`、`autoCompactThreshold: 217000`（25 萬減去預留緩衝，CLI 改版可能略有不同）；`autocompactSource` 說明是哪個鍵生效。

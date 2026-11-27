@@ -28,6 +28,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `tools/spec_gate.py`（R6、R7、C1，硬底線）：規格閘門。初衷卡要 `LOCKED`、版次是數字、有「使用者確認時間」和「使用者確認原話」、「未決事項」每項寫「已解決」或「暫緩」加使用者原話（沒有就寫「- 無」）、「現成方案調查」至少一項；`approve` 寫 `<版次>-<sha>.md` 快照（和 `gate_check --brief --snapshot` 同一個檔）並印 `BRIEF_LOCKED` 行，`check` 核對卡在確認後沒再改過（改了是 CHANGED，回到關卡重談、重新確認）。讀不到、空檔、不是 UTF-8 是 INVALID。不靠 hook，所以小白模式（不裝 hook_guard）也擋得住。
 - `templates/BRIEF.md`：加「使用者確認原話」欄、「限制」「未決事項」「現成方案調查」三節；`templates/CLAUDE_PROJECT_SECTION.md` 的「品質」一句併入「動手前先深入找現成的，找到就採用」（R7，併進原句，沒有多一條）。
 - selftest 新增 `test_spec_gate_300`：完整卡、核准前、核准後、CRLF、確認後改卡、13 種不完整的卡、已解決／暫緩、空白範本、缺檔／空檔／非 UTF-8，以及 `gate_check --hash`、`dispatch_check --log` 兩個入口。反向對照：同一組測試對 HEAD 的工具跑，53 項有 36 項失敗。
+- selftest 新增 `test_director_in_project_300`（R3、G4）：預設忽略 `DIRECTOR/`、git status／`git add -A` 看不到總監的檔、linked worktree 也忽略、快速路徑的 `DIRECTOR/.gitignore`、已被追蹤是 FAIL、舊的 repo 外 DIRECTOR 照樣能用，加上文件檢查。
 
 ### 行為改變
 
@@ -39,6 +40,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `line_brief --log-lines 0`（G1）：什麼都不印。2.6.0 會印出整段。
 - `gate_check --hash`（R6）：工單（有 `GOVERNANCE =` 行的檔）的初衷卡沒過 `spec_gate` 就不印 DISPATCH 行，exit 1。初衷卡依序找 `--brief`、工單同資料夾、工單旁的 `DIRECTOR/`、上一層（`DIRECTOR/orders/` 的情形）；都沒有就是 FAIL。報告、裁決不受影響。`gate_check --brief --snapshot` 也要求上面的內容檢查。
 - `dispatch_check --log`（R6）：log 裡有 DISPATCH 行，而 log 旁的 `BRIEF.md`（或 `--brief`）沒過 `spec_gate`，就是 FAIL、exit 1，不必加 `--strict`。沒有 DISPATCH 行的 log（還在談需求、做調查）不受影響。
+- 總監資料夾的位置（R3、G4）：預設從 repo 外（`<WS>/DIRECTOR/`）改成專案資料夾裡的 `<REPO>/DIRECTOR/`，但不進 git。`bootstrap_repo.py` 的預設清單多了 `DIRECTOR/`（寫進所有 worktree 共用的 exclude 檔）；git 已經在追蹤 `DIRECTOR/` 是 FAIL，要不要移出版控由 PO 決定。小白快速路徑先寫 `DIRECTOR/.gitignore`（內容 `*`），不必等工具。`BOOTSTRAP`、`README`、`docs/12` 跟著改。
 - 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
   - `gate_check --po-acceptance`：空檔或不是 JSON 的檔，從 `~ UNBOUND_PO_REPLY` 註記（OK）改成 `INVALID PO_ACCEPTANCE file`（FAIL，exit 1）。檔案可讀但記錄清單是空的，照舊是註記。
   - `round_check`：空檔，或不是 UTF-8 的檔，從 `ROUNDS: PASS` 改成 FAIL（`INVALID empty file`／`INVALID not UTF-8 text`）。內容沒有 FIX_ROUNDS 的檔照舊通過。
@@ -65,6 +67,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 ### 遷移
 
 - 初衷卡（R6）：在 `DIRECTOR/BRIEF.md` 補「使用者確認原話」欄、「## 未決事項」（沒有就寫「- 無」）和「## 現成方案調查」兩節，再跑一次 `spec_gate.py approve --brief DIRECTOR/BRIEF.md`，把印出的 `BRIEF_LOCKED` 行寫進 `DIRECTOR_LOG`。沒做之前 `gate_check --hash` 不印 DISPATCH 行、`dispatch_check --log` 是 FAIL。原話要照使用者當時說的抄，沒有紀錄就回頭問使用者，不要代填。
+- 總監資料夾（R3）：舊專案的 DIRECTOR 放在 repo 外，照樣能用，不必搬。想搬進專案：先停下所有 worker，把整個 `<WS>/DIRECTOR/` 移到 `<REPO>/DIRECTOR/`，跑 `bootstrap_repo.py --repo <REPO>`（要印 `DIRECTOR/: added`），再把 `CLAUDE.md` 總監段落、`director_work.json`、排程和監看裡寫的舊路徑改成新的。`git status` 看不到 `DIRECTOR` 才算搬完。
 - 腳本若把 `delete_guard` 沒給 `--repo`／`--refs` 時的 exit 0 當成「可以刪」，現在會拿到 exit 2：請補上要搜的範圍。
 - Standard／Strict 工單（D1）：每張都加 `TESTS_LOCKED:`。有驗收測試的，先寫好測試，用 `safety_gate.py --lock-tests <測試檔> --repo <repo>` 印出清單貼上；沒有測試檔的寫 `- NONE  # 原因`。2.2.3 的一行寫法 `TESTS_LOCKED: <路徑> sha256=<64 位>` 照樣讀。專案若要維持 2.x 的行為（不查），PO 在 PO_PENDING 回覆後，`director_work.json` 寫 `"strength": "light"`。
 - 若把空的 audit log、空的 DIRECTOR_LOG、空的 RESUME_STATE 當成通過，現在會失敗：先寫入第一筆記錄，或改給正確的檔案。

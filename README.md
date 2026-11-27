@@ -10,9 +10,9 @@
 
 0. 先問我要用一般模式還是小白模式，我選了再開始其餘建置。
    建置時就把待決頁做成我的 Claude 私人頁面並置頂：問模式之前就發布，這一題也放上去，
-   網址記在專案旁邊（專案資料夾外）的 DIRECTOR/DIRECTOR_STATE.md。
-   選小白模式時，同一輪就開始問我想做什麼；你可以先在專案旁邊寫最少的狀態檔，
-   不改專案裡的任何檔（BOOTSTRAP.md「小白快速路徑」）。
+   網址記在專案裡的 DIRECTOR/DIRECTOR_STATE.md（DIRECTOR/ 不進 git）。
+   選小白模式時，同一輪就開始問我想做什麼；你可以先在專案的 DIRECTOR/ 寫最少的狀態檔，
+   不改專案的其他檔（BOOTSTRAP.md「小白快速路徑」）。
 1. 依序讀 README.md → PURPOSE.md → BOOTSTRAP.md → docs/ 01 到 10（含 06b）和 12；在 Claude Desktop 上另讀 11。
    小白模式先讀 01、03、06、08、12，其餘最晚在派第一張工單前讀完；一般模式不變。
 2. 照 BOOTSTRAP.md 在本專案建置總監制：DIRECTOR/ 資料夾、CLAUDE.md 的總監段落、
@@ -166,8 +166,8 @@ flowchart LR
 1. 打開 Claude Code，資料夾選你的專案，開一個新 session，取名「總監」。
 2. 把本頁最上面的啟動提示詞整段貼給它。
 3. 它會先問你要用**一般模式**還是**小白模式**（見下一節），選一個。選小白模式的話，它在同一則回覆就開始問你想做什麼，不會先讓你等一長串建置。
-4. 一般模式：等它建置。它會讀這個 repo 的文件，在專案旁邊建一個 `DIRECTOR/` 資料夾，在專案的 `CLAUDE.md`（Claude Code 每次開工都會讀的專案說明檔）最上方加一段說明，原內容不動。
-5. 小白模式：它先在專案旁邊寫最少的狀態檔，不動專案裡的檔案，一邊跟你聊需求。完整建置等你確認要開工、要開第一位 AI 助手之前才做。
+4. 一般模式：等它建置。它會讀這個 repo 的文件，在專案裡建一個 `DIRECTOR/` 資料夾（不進 git），在專案的 `CLAUDE.md`（Claude Code 每次開工都會讀的專案說明檔）最上方加一段說明，原內容不動。
+5. 小白模式：它先在專案的 `DIRECTOR/` 寫最少的狀態檔，不動專案的其他檔案，一邊跟你聊需求。完整建置等你確認要開工、要開第一位 AI 助手之前才做。
 6. 兩種模式碰到推送、付費、刪除、帳號、會影響其他專案的事，都會先列出來問你，不會自己做。
 7. 一般模式建好後，它給你第一份回報，接著跟你聊需求：做給誰、要做出什麼、一定要有和絕對不要的。聊到能寫成一張「專案初衷卡」，你確認了它才開工。
 8. 小白模式它會把卡和開工說明放在同一則，你一句「卡片對，請開一位 AI 助手做這一批」就是同時確認卡和同意開工；想改就直接說哪裡要改。
@@ -229,7 +229,7 @@ B 小白模式：現在就開始聊你想做什麼；技術的事我照預設決
 
 ```text
 1. 結論：建置完成。
-2. 建了什麼：DIRECTOR/ 放在專案上一層；CLAUDE.md 加了總監段落（已在本機 commit，未推送）；待決頁 https://claude.ai/artifact/…（已置頂在你的側邊欄），本機帳在 DIRECTOR/PO_PENDING.md。
+2. 建了什麼：DIRECTOR/ 放在專案裡、不進 git；CLAUDE.md 加了總監段落（已在本機 commit，未推送）；待決頁 https://claude.ai/artifact/…（已置頂在你的側邊欄），本機帳在 DIRECTOR/PO_PENDING.md。
 3. 驗證結果：壓縮門檻設定 OK、探測數字相符；記憶索引大小在門檻內。沒驗證的寫 NOT_VERIFIED。
 4. 和本專案規則的衝突：無。
 5. 要你決定：OD-01 git 身分、OD-02 第一條工作線的編制。
@@ -402,10 +402,9 @@ RESUMED <TASK_ID> at <checkpoint>; next=...; waiting=...; redo=...
 節錄，完整清單見 `BOOTSTRAP.md` 第 3 步：
 
 ```text
-工作區/
-├── 你的專案/                    git repo
-│   └── CLAUDE.md                最上方加一段「總監」說明，原內容不動
-└── DIRECTOR/                    總監的所有狀態；預設放 repo 外，所有 worktree 共用
+你的專案/                        git repo
+├── CLAUDE.md                    最上方加一段「總監」說明，原內容不動
+└── DIRECTOR/                    總監的所有狀態；git 忽略它，不會被 commit 或推送
     ├── DIRECTOR_STATE.md        總監的設定和現況（待決頁網址 PO_PAGE_URL 在這裡）
     ├── RESUME_STATE.md          總監做到哪、下一步
     ├── PO_PENDING.md            要你決定的事（待決頁的本機帳）
@@ -421,7 +420,7 @@ RESUMED <TASK_ID> at <checkpoint>; next=...; waiting=...; redo=...
 ```
 
 - **worktree**：同一個 repo 開出的另一個工作資料夾。每位 worker 用自己的 worktree 和分支，互不踩到。
-- `DIRECTOR/` 放在專案外面，所以不會跟著你的程式碼一起被推送。
+- `DIRECTOR/` 在專案資料夾裡，但 git 忽略它，所以不會跟著你的程式碼一起被推送。
 
 ## 你平常要做的事
 

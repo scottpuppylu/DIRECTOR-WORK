@@ -5,8 +5,9 @@
   python -I -X utf8 bootstrap_repo.py --repo <REPO> --check                             # only report
   python -I -X utf8 bootstrap_repo.py --repo <REPO> --add CLAUDE.local.md               # one more local-only file
 
-Default entry: `.claude/settings.local.json` (setup_project_settings.py writes it and leaves a worktree alone while
-git would commit it: NOT_IGNORED). The line goes into the repo's shared info/exclude, the file
+Default entries: `.claude/settings.local.json` (setup_project_settings.py writes it and leaves a worktree alone while
+git would commit it: NOT_IGNORED) and `DIRECTOR/` (3.0.0, R3: the director's files live inside the project and never
+reach git; a folder that ignores itself with a `DIRECTOR/.gitignore` of `*` already counts as ignored). The line goes into the repo's shared info/exclude, the file
 `git rev-parse --git-path info/exclude` names: in a linked worktree `.git` is a file, so `<worktree>/.git/info/exclude`
 does not exist and an `echo ... >> .git/info/exclude` there fails; the shared file covers every worktree of the repo.
 The path comes from _common.exclude_file (reads .git, gitdir: and commondir only).
@@ -24,7 +25,7 @@ import pathlib
 import subprocess
 import sys
 
-DEFAULT_ENTRIES = (".claude/settings.local.json",)
+DEFAULT_ENTRIES = (".claude/settings.local.json", "DIRECTOR/")
 HEADER = "# DW bootstrap_repo: local-only files (all worktrees of this repo)\n"
 
 
@@ -99,7 +100,10 @@ def main(argv=None):
             results.append(("OK", entry, "already ignored"))
         elif tracked(repo, entry):
             results.append(("FAIL", entry, "tracked in the repo: an exclude line cannot hide it; untracking it "
-                                           "changes the repo and needs the PO"))
+                                           "changes the repo and needs the PO" + (
+                                               " (R3: the director's files stay in the project but out of git; "
+                                               "`git rm -r --cached DIRECTOR` once the PO agrees)"
+                                               if entry == "DIRECTOR/" else "")))
         else:
             missing.append(entry)
     if missing and a.check:
