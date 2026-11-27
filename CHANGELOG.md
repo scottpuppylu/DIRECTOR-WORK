@@ -22,6 +22,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 
 - `setup_project_settings` 的 `NOT_IGNORED`（D6）：提示改成 `bootstrap_repo.py`，並印出要寫的 exclude 檔實際位置（linked worktree 也對）。判定本身沒變。`BOOTSTRAP.md` 第 4、7 步改用 `bootstrap_repo.py`。
 - agy adapter（G2，agy P0，`build/agy-base` 另一個 repo）：`templates/workflows/gate_verify_workflow.py` 拿不到結束碼時判 `INVALID`，不再判 `PASS`。舊版只看回覆第一行，沒有「非 0 結束碼」那行就當通過，所以命令還在跑、格式改了、空回覆、結束碼前多一行標頭都會假 PASS；新版要整段回覆裡剛好一個結束碼。agy 自己的 selftest 新增一組，8 種回覆比對：舊版 4 個假 PASS → 新版 0。agy 的 CHANGELOG 要求最上面是版本號，所以記在這裡。
+- `gate_check --final`（D2，取自 dshdw，硬底線）：只有「`evidence/E2E/` 有非空的檔」不夠了，還要真的跑完而且成功。任何一份紀錄有非零結束碼（`EXIT_CODE: 1`、`exit=1`、`Command exited with code 1`），或有一行以 `FAIL`、`FAILED`、`ERROR:`、Python traceback 開頭，就 FAIL；至少一份紀錄要有 `EXIT_CODE: 0`（或 `exit=0`）或 `RESULT: PASS`（RESULT／STATUS／VERDICT 配 PASS／OK／SUCCESS），否則 `E2E_INCOMPLETE`；不是 UTF-8 文字的紀錄也是 FAIL。`--warn` 不再把 `--final` 降成 WARN。`templates/GATE_VERDICT.md` G 節、`docs/02`、`tools/README.md` 跟著改。
 - `line_brief`（G1）：讀 log 尾端時，被截斷的第一行會丟掉，不再印出半行。
 - `line_brief --log-lines 0`（G1）：什麼都不印。2.6.0 會印出整段。
 - 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
@@ -37,19 +38,20 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
     - `--list` 不是 UTF-8：exit 2，不再噴 traceback。
 
 對齊初衷：
-1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、D4、agy `run_checked` P0。
+1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、D4、D2、agy `run_checked` P0。
 2. Desktop：都是本機命令列工具，沒有新的每輪步驟。
 3. 服務的初衷：
-   - 初衷 5（成品要真的對）：沒跑到或讀不到，就不算過。
+   - 初衷 5（成品要真的對）：沒跑到或讀不到，就不算過；端到端沒跑完、跑失敗，不能給最終 PASS。
    - 初衷 2（省額度）：共用 `_common`，不用每支工具各寫一份。
 4. 核心：每輪必讀沒有變長；只用標準庫；git 只讀。
-5. 舊檔案和舊指令：照常的檔案照樣通過。只有上面列出的「拿不到結果」情況，從通過改成 FAIL、INVALID 或 NOT_RUN，所以是 MAJOR。
+5. 舊檔案和舊指令：照常的檔案照樣通過。只有上面列出的「拿不到結果」情況，從通過改成 FAIL、INVALID 或 NOT_RUN；`--final` 的端到端紀錄現在要寫出結束結果。所以是 MAJOR。
 
 ### 遷移
 
 - 腳本若把 `delete_guard` 沒給 `--repo`／`--refs` 時的 exit 0 當成「可以刪」，現在會拿到 exit 2：請補上要搜的範圍。
 - 若把空的 audit log、空的 DIRECTOR_LOG、空的 RESUME_STATE 當成通過，現在會失敗：先寫入第一筆記錄，或改給正確的檔案。
 - 讀 `memory_size_check` 最後一行的腳本，請注意新的 `INVALID` 狀態和 ` invalid=n` 欄位（加在結尾）。
+- `gate_check --final`：`evidence/E2E/` 每份紀錄結尾加一行 `EXIT_CODE: <結束碼>`（或 `RESULT: PASS`）；截圖等非文字檔移出 `evidence/E2E/`；修好重跑後，把舊的失敗紀錄移到別的資料夾（例如 `evidence/E2E_old/`），不然會一直擋。原本靠 `--warn` 讓 `--final` 過的流程，現在會 exit 1。
 
 ## 2.6.0 — 2026-11-22
 

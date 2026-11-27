@@ -373,7 +373,7 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
   - 每張工單要有自己的規格審查：LOG 裡整行 `SPEC_REVIEW <WO-ID> tokens=.. issues=.. adopted=..`，或 `reviews/` 下檔名含工單編號的 `*SPEC_REVIEW*` 檔（照 DW-DS ds.4 B4 的做法搬回）。都沒有就 FAIL。
   - 審查要來自別的 session：規格審查的 `session=`（或審查檔的 `SESSION_ID:`）要和寫工單的（DISPATCH 行 `| session=`，或工單的 `SESSION_ID:`）不同；裁決（檔名含 VERDICT 和工單編號）的 `SESSION_ID:` 要和 TASK REPORT 的不同。相同 FAIL，缺一邊印 `~ WARN SESSION`。
   - 每張工單印一行 `OK` / `FAIL` / `WARN` / `SKIP sequence <工單> (GOVERNANCE x)`。只讀（`git log`）。
-- `--final <資料夾>`（2.2.5，B5）：DIRECTOR 資料夾（或含 `DIRECTOR/` 的資料夾）的 `evidence/E2E/` 沒有非空的檔就 FAIL。提示（不會 FAIL）：E2E 紀錄沒有 `ENTRY_POINT:` 行；DECISION_REGISTER.md 的 DD 表沒有「驗收案例」欄，或某條 DD（SUPERSEDED 除外）的驗收案例是空的，印 `~ WARN DD_CASE`。
+- `--final <資料夾>`（2.2.5，B5）：DIRECTOR 資料夾（或含 `DIRECTOR/` 的資料夾）的 `evidence/E2E/` 沒有非空的檔就 FAIL。3.0.0（D2，硬底線）：還要真的跑完而且成功——任何紀錄有非零結束碼（`EXIT_CODE: 1`、`exit=1`、`Command exited with code 1`），或有一行以 `FAIL`、`FAILED`、`ERROR:`、Python traceback 開頭，就 FAIL；至少一份紀錄要有明確的成功結束（`EXIT_CODE: 0` 或 `RESULT: PASS`），否則 `E2E_INCOMPLETE`；不是 UTF-8 文字的紀錄也 FAIL（`evidence/E2E/` 只放文字 log）。舊的失敗紀錄留著會一直擋，修好重跑後把它移到別的資料夾（例如 `evidence/E2E_old/`）。`--warn` 對 `--final` 無效。提示（不會 FAIL）：E2E 紀錄沒有 `ENTRY_POINT:` 行；DECISION_REGISTER.md 的 DD 表沒有「驗收案例」欄，或某條 DD（SUPERSEDED 除外）的驗收案例是空的，印 `~ WARN DD_CASE`。
 - 長路徑（2.2.5，B11）：git 報 `Filename too long` 時，`gate_check` 和 `scope_check` 印一行 `path too long for git on Windows: <路徑> (<n> characters, <m> over the 259 Windows allows)`，再附處理方式（換短一點的 origin／worktree 資料夾），不只轉出 git 原本的 fatal。
 - 沒填的範本一定不過（`<...>` 算沒填）。工單的 SCOPE / FORBIDDEN 不能寫 `**` 或「相關檔案」這類話。
 - RESULT 寫 PASS 但有 `NOT_RUN` 的測試、越界或沒查範圍，都不過。

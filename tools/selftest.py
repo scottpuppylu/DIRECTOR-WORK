@@ -4609,7 +4609,7 @@ def final_wrong(module, base):
     for name, folder, content, want_problem, want_notes, not_notes in (
             ("no evidence folder", base / "nothing_here", None, True, [], []),
             ("only an empty file", base / "DIRECTOR", None, True, FINAL225_DD_NOTES, ["DD-03"]),
-            ("evidence", base / "DIRECTOR", "ENTRY_POINT: python -m tool run\n3 rows\n", False, FINAL225_DD_NOTES,
+            ("evidence", base / "DIRECTOR", "ENTRY_POINT: python -m tool run\n3 rows\nEXIT_CODE: 0\n", False, FINAL225_DD_NOTES,
              ["DD-03", "WARN E2E"])):
         if content is None:
             if run_file.exists():
@@ -4623,7 +4623,9 @@ def final_wrong(module, base):
             wrong.append(f"{name}: crashed {type(error).__name__}")
             continue
         text = "\n".join(notes)
-        if bool(problems) != want_problem or any(s not in text for s in want_notes) or any(s in text for s in not_notes):
+        no_evidence = any(p.startswith("E2E: no end-to-end evidence") for p in problems)  # 3.0.0: not E2E_INCOMPLETE
+        if (no_evidence if want_problem else bool(problems)) != want_problem or any(s not in text for s in want_notes) \
+                or any(s in text for s in not_notes):
             wrong.append(f"{name}: {problems} {notes}")
     return wrong
 
@@ -4644,13 +4646,14 @@ def test_final_225(tmp):
     expect("final 2.2.5: no E2E evidence fails", g, 1, "--final", director,
            says=["FAIL final", "  - E2E: no end-to-end evidence in"] + FINAL225_DD_NOTES, lacks=["DD-03", "DD-01,"])
     expect("final 2.2.5: the folder holding DIRECTOR/ works too", g, 1, "--final", base, says="  - E2E: no end-to-end")
-    expect("final 2.2.5: --warn", g, 0, "--final", director, "--warn", says="WARN final")
+    expect("final 3.0.0 D2: --warn no longer softens it", g, 1, "--final", director, "--warn",
+           says=["FAIL final", "--warn does not soften --final"])
     (e2e / "empty.txt").write_text("", encoding="utf-8")
     expect("final 2.2.5: an empty file is no evidence", g, 1, "--final", director, says="  - E2E: no end-to-end")
-    run_file = _write_text(e2e / "run.txt", "python -m tool run a.csv\n3 rows\n")
+    run_file = _write_text(e2e / "run.txt", "python -m tool run a.csv\n3 rows\nEXIT_CODE: 0\n")
     expect("final 2.2.5: evidence without ENTRY_POINT is a WARN", g, 0, "--final", director,
            says=["OK   final", "~ WARN E2E: no record in", "`ENTRY_POINT:`"])
-    run_file.write_text("ENTRY_POINT: python -m tool run\n3 rows\n", encoding="utf-8")
+    run_file.write_text("ENTRY_POINT: python -m tool run\n3 rows\nEXIT_CODE: 0\n", encoding="utf-8")
     expect("final 2.2.5: evidence with ENTRY_POINT", g, 0, "--final", director, says="OK   final", lacks="WARN E2E")
     expect("final 2.2.5: a folder that does not exist", g, 2, "--final", base / "nope")
     real = mutant(TOOLS / "gate_check.py", [], "gate_check_final225_real")
@@ -11854,6 +11857,85 @@ def test_memory_chain_300(tmp):
             killed(f"D4 {name}", wrong(*call_main(module, *args)))
 
 
+def test_final_outcome_300(tmp):
+    """3.0.0 (D2, hard line): gate_check --final needs an end-to-end record that ended, and ended well: a non-zero exit
+    code or a failure marker in any record blocks, no record with `EXIT_CODE: 0` / `RESULT: PASS` is E2E_INCOMPLETE, a
+    record that is not UTF-8 text blocks, an old failed record blocks until moved out, --warn does not soften it."""
+    d = tmp / "final_outcome_300"
+
+    def make(name, records):
+        director = d / f"case {len(folders)}" / "DIRECTOR"  # names hold characters a folder cannot
+        for rel, content in records.items():
+            path = director / "evidence" / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
+        return director
+
+    entry = "ENTRY_POINT: python -m tool run\n3 rows\n"
+    good = entry + "EXIT_CODE: 0\n"
+    cases = (  # name, records, exit, says
+        ("EXIT_CODE 0", {"E2E/run.txt": good}, 0, "OK   final"),
+        ("RESULT PASS", {"E2E/run.txt": entry + "RESULT: PASS\n"}, 0, "OK   final"),
+        ("exit=0", {"E2E/run.txt": entry + "done exit=0\n"}, 0, "OK   final"),
+        ("Command exited with code 0", {"E2E/run.txt": entry + "Command exited with code 0\n"}, 0, "OK   final"),
+        ("FAIL inside a line is no marker", {"E2E/run.txt": good + "case 3: no FAIL here\n"}, 0, "OK   final"),
+        ("no outcome", {"E2E/run.txt": entry}, 1, "E2E_INCOMPLETE: no record in"),
+        ("non-zero exit", {"E2E/run.txt": entry + "EXIT_CODE: 1\n"}, 1, "E2E: run.txt recorded non-zero exit code (1)"),
+        ("negative exit", {"E2E/run.txt": entry + "EXIT_CODE: -1\n"}, 1, "recorded non-zero exit code (-1)"),
+        ("non-zero beside PASS", {"E2E/run.txt": entry + "EXIT_CODE: 2\nRESULT: PASS\n"}, 1, "non-zero exit code (2)"),
+        ("traceback", {"E2E/run.txt": "Traceback (most recent call last):\n  boom\n" + good}, 1,
+         "E2E: run.txt line 1 starts with a failure marker (Traceback"),
+        ("FAIL line", {"E2E/run.txt": good + "FAIL  case 3\n"}, 1, "line 4 starts with a failure marker (FAIL)"),
+        ("ERROR: line", {"E2E/sub/run.txt": good + "ERROR: no such file\n"}, 1, "E2E: sub/run.txt line 4"),
+        ("an old failed record beside a good one", {"E2E/new.txt": good, "E2E/old.txt": entry + "EXIT_CODE: 1\n"}, 1,
+         "E2E: old.txt recorded non-zero exit code (1)"),
+        ("the old failed record moved out", {"E2E/new.txt": good, "E2E_old/old.txt": entry + "EXIT_CODE: 1\n"}, 0,
+         "OK   final"),
+        ("not UTF-8 beside a good one", {"E2E/new.txt": good, "E2E/shot.png": b"\x89PNG\r\n\x1a\n\xff\xfe"}, 1,
+         "E2E: shot.png is not UTF-8 text"))
+    folders = {}
+    for name, records, code, says in cases:
+        folders[name] = make(name, records)
+        expect(f"final D2: {name}", "gate_check.py", code, "--final", folders[name], says=says,
+               lacks="OK   final" if code else None)
+    expect("final D2: --warn does not soften it", "gate_check.py", 1, "--final", folders["no outcome"], "--warn",
+           says=["FAIL final", "--warn does not soften --final"], lacks="WARN final")
+    expect("final D2: --warn on a passing folder", "gate_check.py", 0, "--final", folders["EXIT_CODE 0"], "--warn",
+           says="OK   final", lacks="does not soften")
+
+    def wrong_in_process(module):
+        """The cases this module's final_problems gets wrong."""
+        bad = []
+        for name, _, code, _ in cases:
+            try:
+                got = bool(module.final_problems(str(folders[name]), []))
+            except Exception as error:
+                bad.append(f"{name}: crashed {type(error).__name__}")
+                continue
+            if got != bool(code):
+                bad.append(name)
+        return bad
+
+    real = mutant(TOOLS / "gate_check.py", [], "d2_real")
+    check("final D2: in process, every case right", real is not None and not wrong_in_process(real),
+          str(real and wrong_in_process(real)))
+    for name, swaps in (
+            ("non-zero exit ignored", [("    problems = [f\"recorded non-zero exit code ({code})\" for code in dict.fromkeys(c for c in codes if c != 0)]\n",
+                                        "    problems = []\n")]),
+            ("failure marker ignored", [("    marker = E2E_FAIL_MARKER.search(text)\n", "    marker = None\n")]),
+            ("no completed outcome needed", [("        if not completed:\n", "        if False:\n")]),
+            ("not UTF-8 let through", [('                problems.append(f"E2E: {name} is not UTF-8 text',
+                                        '                notes.append(f"E2E: {name} is not UTF-8 text')])):
+        module = mutant(TOOLS / "gate_check.py", swaps, f"d2_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"D2 {name}", wrong_in_process(module))
+    module = mutant(TOOLS / "gate_check.py", [("        late_failed += bool(problems)  # 3.0.0 (D2)",
+                                               "        late_failed += bool(problems) and not a.warn  # 3.0.0 (D2)")],
+                    "d2_warn_softens")
+    if module is not None:
+        killed("D2 --warn softens it", g2_main(module, "--final", folders["no outcome"], "--warn") == 0)
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -12011,6 +12093,7 @@ def main():
         guarded(test_gate_fail_closed_300, tmp)
         guarded(test_bootstrap_repo_300, tmp)
         guarded(test_memory_chain_300, tmp)
+        guarded(test_final_outcome_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

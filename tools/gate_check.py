@@ -148,7 +148,14 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
   --final DIR
              final acceptance of the DIRECTOR folder DIR (or a folder holding DIRECTOR/): FAIL without end-to-end
              evidence, a non-empty file in evidence/E2E/ (the lead ran the spec's scenarios once through the product's
-             public entry point). Notes (never fail): an E2E record without an `ENTRY_POINT:` line, a
+             public entry point). 3.0.0 (D2, from dshdw 2.6.0-ds.7, a hard line): the run must have ended, and ended
+             well. Each record is read as UTF-8 text (one that is not: FAIL, keep only text logs there); a record with
+             a non-zero exit code (`EXIT_CODE: 1`, `exit=1`, `Command exited with code 1`) or a line starting with
+             FAIL, FAILED, ERROR: or a Python traceback FAILs; and at least one record must show an explicit completed
+             outcome, `EXIT_CODE: 0` (or `exit=0`) or `RESULT: PASS` (RESULT / STATUS / VERDICT, PASS / OK / SUCCESS),
+             else `E2E_INCOMPLETE`. An old failed record left in evidence/E2E/ keeps blocking: move it out (to
+             evidence/E2E_old/, say) after the fixed run. --warn does not soften these. Notes (never fail): an E2E
+             record without an `ENTRY_POINT:` line, a
              DECISION_REGISTER.md table of DD rows without a 驗收案例 column, and each DD row (not SUPERSEDED) whose
              驗收案例 cell is empty: `~ WARN DD_CASE`.
 
@@ -1754,6 +1761,23 @@ def sequence_problems(order_text, order_path, log_text, log_path, repo, notes):
 
 
 E2E_ENTRY = re.compile(r"^[ \t]*ENTRY_POINT[ \t]*[:=][ \t]*\S", re.M)
+# 3.0.0 (D2, from dshdw 2.6.0-ds.7): how an end-to-end record says how its run ended
+E2E_EXIT = re.compile(r"^[ \t]*EXIT_CODE[ \t]*[:=][ \t]*(-?\d+)\b|\bexit[ \t]*=[ \t]*(-?\d+)\b"
+                      r"|\bCommand exited with code[ \t]+(-?\d+)\b", re.I | re.M)
+E2E_FAIL_MARKER = re.compile(r"^[ \t]*(?:FAILED\b|FAIL\b|ERROR:|Traceback \(most recent call last\):)", re.M)
+E2E_PASS_MARKER = re.compile(r"^[ \t]*(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:PASS|OK|SUCCESS)\b", re.I | re.M)
+
+
+def e2e_outcome(text):
+    """3.0.0 (D2): (problems, completed) of one end-to-end record: every non-zero exit code and the first failure
+    marker are problems; completed when there is none and the record shows exit 0 or a PASS line."""
+    codes = [int(next(g for g in found.groups() if g is not None)) for found in E2E_EXIT.finditer(text)]
+    problems = [f"recorded non-zero exit code ({code})" for code in dict.fromkeys(c for c in codes if c != 0)]
+    marker = E2E_FAIL_MARKER.search(text)
+    if marker:
+        line = text.count("\n", 0, marker.start()) + 1
+        problems.append(f"line {line} starts with a failure marker ({marker.group(0).strip()})")
+    return problems, not problems and (0 in codes or bool(E2E_PASS_MARKER.search(text)))
 
 
 FEAS_FIELD = re.compile(r"^[ \t]*(FEASIBILITY|FEASIBLE_COUNT|SCRIPT|RESULT)[ \t]*[:=][ \t]*(.*?)[ \t]*$", re.M)
@@ -1843,8 +1867,23 @@ def final_problems(folder, notes):
     if not records:
         problems.append(f"E2E: no end-to-end evidence in {e2e}; before the final verdict the lead runs the spec's "
                         "scenarios once through the product's public entry point and keeps the output there")
-    elif not any(E2E_ENTRY.search(read_or_none(p) or "") for p in records):
-        notes.append(f"WARN E2E: no record in {e2e} names its `ENTRY_POINT:` (the one public entry point it ran)")
+    else:
+        texts = [(p, read_or_none(p)) for p in records]
+        if not any(E2E_ENTRY.search(text or "") for _, text in texts):
+            notes.append(f"WARN E2E: no record in {e2e} names its `ENTRY_POINT:` (the one public entry point it ran)")
+        completed = 0
+        for path, text in texts:  # 3.0.0 (D2): the run ended, and ended well
+            name = path.relative_to(e2e).as_posix()
+            if text is None:
+                problems.append(f"E2E: {name} is not UTF-8 text (or cannot be read): its outcome cannot be checked; "
+                                "keep only text logs in evidence/E2E/")
+                continue
+            found, done = e2e_outcome(text)
+            problems += [f"E2E: {name} {problem}" for problem in found]
+            completed += done
+        if not completed:
+            problems.append(f"E2E_INCOMPLETE: no record in {e2e} shows an explicit completed outcome (a line "
+                            "`EXIT_CODE: 0` or `RESULT: PASS`); a run that did not finish is not done")
     register = base / "DECISION_REGISTER.md"
     text = read_or_none(register) if register.is_file() else None
     if text is None:
@@ -2288,8 +2327,10 @@ def main():
             ap.error(f"--final: folder not found: {a.final}")
         notes = []
         problems = final_problems(a.final, notes)
-        late_failed += bool(problems) and not a.warn
-        print(f"{('WARN' if a.warn else 'FAIL') if problems else 'OK  '} final {a.final}")
+        late_failed += bool(problems)  # 3.0.0 (D2): a hard line, --warn does not soften it
+        print(f"{'FAIL' if problems else 'OK  '} final {a.final}")
+        if problems and a.warn:
+            notes.append("--warn does not soften --final (3.0.0 hard line: no finished end-to-end run, no final PASS)")
         for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
             print(line)
     for path in a.feasibility:  # 2.3.0 (N2)
