@@ -683,26 +683,14 @@ def carried_notes(ac, name, bound, binding, notes):
 def write_snapshot(data, folder, name):
     """(path, written) of folder/name holding data, written atomically: a temp file in the same folder, fsync, then a
     rename over the name. A file already there with the same hash is kept, so a retry writes nothing."""
-    import tempfile
-    folder = pathlib.Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / name
+    import importlib.util
+    target = pathlib.Path(folder) / name
     if target.is_file() and order_hash(target.read_bytes()) == order_hash(data):
         return target, False
-    fd, tmp = tempfile.mkstemp(prefix=".snapshot-", suffix=".part", dir=str(folder))
-    try:
-        with os.fdopen(fd, "wb") as out:
-            out.write(data)
-            out.flush()
-            os.fsync(out.fileno())
-        os.replace(tmp, str(target))
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-    return target, True
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    common = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(common)
+    return common.write_bytes_atomic(target, data), True  # 3.0.0 G1: the shared atomic write
 
 
 def print_brief(path, folder=None):
