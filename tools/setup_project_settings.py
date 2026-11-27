@@ -756,10 +756,7 @@ def main():
         if perms and any(m.startswith("permissions.") for m in miss):
             install_permissions(data, perms, ours)
         path.parent.mkdir(exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:  # Path.write_text(newline=) needs 3.10
-            fh.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-        os.replace(tmp, path)
+        load_tool("_common").write_json_atomic(path, data)  # 3.0.0 G1: fsync, unique temp name, temp removed on failure
         again = wanted_missing(json.loads(path.read_text(encoding="utf-8")), window, plugins_off, hooks, want, perms, wt_audit,
                                runtime, ours, extra)
         if again:
