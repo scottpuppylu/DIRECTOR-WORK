@@ -43,7 +43,6 @@ import datetime
 import hashlib
 import importlib.util
 import json
-import os
 import pathlib
 import re
 import sys
@@ -58,6 +57,13 @@ class CannotRun(Exception):
 
 def load_audit():
     spec = importlib.util.spec_from_file_location("audit_log", pathlib.Path(__file__).with_name("audit_log.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def load_common():
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -245,16 +251,9 @@ def build(a):
         prev = entry["hash"]
         lines.append(audit.canonical(entry) + "\n")
     out.parent.mkdir(parents=True, exist_ok=True)
-    temporary = out.with_name(f"{out.name}.tmp-{os.getpid()}")
     try:
-        with open(temporary, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write("".join(lines))
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(temporary, out)
+        load_common().write_text_atomic(out, "".join(lines))  # 3.0.0 G1: temp, fsync, replace, temp removed on failure
     except OSError as error:
-        if temporary.exists():
-            temporary.unlink()
         print(f"NOT_WRITTEN {out}: {error}")
         return 1
     sessions = {row[2]["session_id"] for row in rows}
