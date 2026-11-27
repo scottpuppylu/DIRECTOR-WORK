@@ -17,10 +17,15 @@ The brief (templates/BRIEF.md) fails when any of these holds:
   NO_PRIOR_ART     the `## 現成方案調查` section (R7: what was searched, what is used, why not the others) is missing
                    or has no `- ` item other than a <placeholder> (the instruction text does not count)
   NOT_APPROVED     check only: no snapshot of this exact brief in the snapshot folder; `approve` writes it
-  CHANGED          check only: snapshots exist, none is this brief: the brief changed after the user confirmed it,
-                   so the spec goes back through the gate (talk it over, 版次 +1, confirm again, approve again)
+  CHANGED          check only: snapshots exist, none of the latest 版次 is this brief: the brief changed after the
+                   user confirmed it (or went back to an older approved 版次), so the spec goes back through the gate
+                   (talk it over, 版次 +1, confirm again, approve again)
+  REAPPROVE_WITHOUT_CONFIRM
+                   approve only: snapshots exist and this brief is a new one, but its 版次 is not above the latest
+                   snapshot's, or its 使用者確認時間 / 使用者確認原話 are the same as there: a changed brief is approved
+                   again only after the user confirmed it again (an approve cannot wash a CHANGED away)
 
-approve runs the same content checks; when they pass it writes <DIR>/<版次>-<sha256>.md atomically (the same file
+approve runs the same content checks and the REAPPROVE check; when they pass it writes <DIR>/<版次>-<sha256>.md atomically (the same file
 `gate_check.py --brief --snapshot` writes; an identical file is kept) and prints the BRIEF_LOCKED line for
 DIRECTOR_LOG.md. The sha256 reads CRLF as LF.
 
@@ -78,6 +83,43 @@ def revision(text):
     return int(m.group(1)) if m else None
 
 
+SNAPSHOT_NAME = re.compile(r"(\d+)-([0-9a-f]{64})\.md")
+
+
+def snapshots(folder):
+    """[(版次, path)] of the <版次>-<sha256>.md snapshots in folder, ordered by the 版次 number (10 after 9)."""
+    folder = pathlib.Path(folder)
+    found = [(int(m.group(1)), path) for path in (folder.glob("*-*.md") if folder.is_dir() else [])
+             if (m := SNAPSHOT_NAME.fullmatch(path.name))]
+    return sorted(found, key=lambda pair: (pair[0], pair[1].name))
+
+
+def reapprove_problem(data, folder):
+    """3.0.0 review P1-1: None, or why approving this brief would wash a CHANGED away. With snapshots there, a brief
+    that is not one of them needs a 版次 above the latest snapshot's and a confirm time and words of its own."""
+    found = snapshots(folder)
+    sha = brief_hash(data)
+    latest_rev, latest = found[-1] if found else (None, None)
+    if not found or any(rev == latest_rev and path.name.endswith(f"-{sha}.md") and brief_hash(path.read_bytes()) == sha
+                        for rev, path in found):
+        return None  # the latest approved brief itself: approve again keeps its file
+    text = strip_comments(data.decode("utf-8-sig", errors="replace"))
+    try:
+        old = strip_comments(latest.read_bytes().decode("utf-8-sig"))
+    except (OSError, UnicodeDecodeError):
+        old = ""
+    rev, why = revision(text), []
+    if rev is None or rev <= latest_rev:
+        why.append(f"版次 {rev} 沒有大於最近核准的 {latest_rev}")
+    for name in ("使用者確認時間", "使用者確認原話"):
+        if field(text, name) == field(old, name):
+            why.append(f"{name}和 {latest.name} 一樣")
+    if not why:
+        return None
+    return ("REAPPROVE_WITHOUT_CONFIRM: 初衷卡在核准之後改過，可是" + "、".join(why)
+            + "；改過的需求要先給使用者看、版次 +1、記下這次確認的時間和原話，再跑 approve")
+
+
 def content_problems(text):
     """[(code, plain-words reason)] for the brief's content; [] when it is a complete, confirmed spec."""
     text = strip_comments(text)
@@ -123,16 +165,20 @@ def check(brief, folder, approve=False):
     lines = [f"  - {code}: {why}" for code, why in content_problems(text)]
     folder = pathlib.Path(folder)
     if not lines and approve:
+        stale = reapprove_problem(data, folder)
+        if stale:
+            return "FAIL", [f"  - {stale}"]
         target, written = write_snapshot(data, folder, f"{rev}-{sha}.md")
         lines.append(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
         lines.append(f"  BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}")
         return "PASS", lines
     if not lines:
         target = folder / f"{rev}-{sha}.md"
-        if not (target.is_file() and brief_hash(target.read_bytes()) == sha):
-            others = sorted(folder.glob("*-*.md")) if folder.is_dir() else []
-            if others:
-                lines.append(f"  - CHANGED: 初衷卡在確認之後又改過（最近核准的是 {others[-1].name}）；"
+        found = snapshots(folder)
+        approved = target.is_file() and brief_hash(target.read_bytes()) == sha
+        if not approved or rev < found[-1][0]:  # only the latest 版次 counts (review P2-2)
+            if found:
+                lines.append(f"  - CHANGED: 初衷卡在確認之後又改過（最近核准的是 {found[-1][1].name}）；"
                              "需求改了要回到關卡：和使用者談、版次 +1、重新確認，再跑 approve")
             else:
                 lines.append(f"  - NOT_APPROVED: {folder} 裡沒有這份初衷卡的快照；使用者確認後跑 "

@@ -2392,6 +2392,9 @@ def main():
         if unmet:
             ap.error("--brief with --snapshot: the spec gate does not pass: " + "; ".join(code for code, _ in unmet)
                      + " (tools/spec_gate.py check)")
+        stale = load_spec_gate().reapprove_problem(pathlib.Path(a.brief).read_bytes(), a.snapshot)  # review P1-1
+        if stale:
+            ap.error("--brief with --snapshot: " + stale)
     if a.order_history and not a.match:
         ap.error("--order-history works with --match")
     if a.order_history and not pathlib.Path(a.order_history).is_dir():

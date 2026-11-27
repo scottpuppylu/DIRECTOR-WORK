@@ -13282,6 +13282,76 @@ def test_version_300(tmp):
     check("3.0.0: the section no longer calls itself a draft", "草稿" not in body.split("\n### ")[0], body[:80])
 
 
+def test_spec_reapprove_300(tmp):
+    """3.0.0 review P1-1 / P2-2: an approve cannot wash a CHANGED away. A brief changed after its snapshot is approved
+    again only with a higher 版次 and a new confirm time and words; only the latest 版次's snapshot counts (10 after 9),
+    and gate_check --brief --snapshot refuses the same re-approve."""
+    d = tmp / "spec_reapprove_300"
+    brief = spec_brief_300(d / "a")
+    folder = d / "a" / "brief-history"
+    changed = SPEC_OK.replace("給櫃台", "給櫃台和會計")
+    brief.write_text(changed, encoding="utf-8")
+    expect("reapprove: the changed brief is CHANGED", "spec_gate.py", 1, "check", "--brief", brief, says="CHANGED")
+    expect("reapprove: approve of the changed brief with nothing else changed is refused", "spec_gate.py", 1, "approve",
+           "--brief", brief, says=["REAPPROVE_WITHOUT_CONFIRM", "SPEC_GATE: FAIL"])
+    check("reapprove: a refused approve writes no snapshot", len(list(folder.glob("*.md"))) == 1)
+    expect("reapprove: the brief stays CHANGED after the refused approve", "spec_gate.py", 1, "check", "--brief", brief,
+           says="CHANGED")
+    only_rev = changed.replace("版次：1", "版次：2")
+    brief.write_text(only_rev, encoding="utf-8")
+    expect("reapprove: 版次 +1 with the old confirm time and words is refused", "spec_gate.py", 1, "approve",
+           "--brief", brief, says=["REAPPROVE_WITHOUT_CONFIRM", "使用者確認時間", "使用者確認原話"])
+    new_time = only_rev.replace("2026-11-08 10:00 +08:00", "2026-11-09 09:30 +08:00")
+    brief.write_text(new_time, encoding="utf-8")
+    expect("reapprove: a new time with the old words is refused", "spec_gate.py", 1, "approve", "--brief", brief,
+           says="使用者確認原話", lacks="使用者確認時間和")
+    confirmed = new_time.replace("「對，就是這樣，開始做」", "「加上會計也可以，就這樣」")
+    brief.write_text(confirmed, encoding="utf-8")
+    expect("reapprove: 版次 +1 with a new confirm time and words passes", "spec_gate.py", 0, "approve", "--brief", brief,
+           says="BRIEF_LOCKED rev=2")
+    expect("reapprove: the re-confirmed brief passes check", "spec_gate.py", 0, "check", "--brief", brief,
+           says="SPEC_GATE: PASS")
+    old = SPEC_OK
+    brief.write_text(old, encoding="utf-8")
+    expect("reapprove: going back to the older approved 版次 is CHANGED (only the latest counts)", "spec_gate.py", 1,
+           "check", "--brief", brief, says=["CHANGED", "2-"])
+    expect("reapprove: an approve of the older approved 版次 is refused too", "spec_gate.py", 1, "approve", "--brief",
+           brief, says=["REAPPROVE_WITHOUT_CONFIRM", "沒有大於最近核准的 2"])
+
+    # 版次 9 and 10: the latest is picked by number, not by name
+    nine = spec_brief_300(d / "b", SPEC_OK.replace("版次：1", "版次：9"))
+    ten = SPEC_OK.replace("版次：1", "版次：10").replace("2026-11-08 10:00", "2026-11-10 10:00").replace(
+        "「對，就是這樣，開始做」", "「第十版可以」")
+    nine.write_text(ten, encoding="utf-8")
+    expect("reapprove: 版次 10 after 9 is approved", "spec_gate.py", 0, "approve", "--brief", nine, says="rev=10")
+    nine.write_text(ten.replace("給櫃台", "給大家"), encoding="utf-8")
+    expect("reapprove: CHANGED names the latest snapshot by number (10, not 9)", "spec_gate.py", 1, "check", "--brief",
+           nine, says="最近核准的是 10-")
+    expect("reapprove: 版次 10 again (not above 10) is refused", "spec_gate.py", 1, "approve", "--brief", nine,
+           says=["REAPPROVE_WITHOUT_CONFIRM", "沒有大於最近核准的 10"])
+
+    # gate_check --brief --snapshot writes the same snapshot and refuses the same way
+    gbrief = spec_brief_300(d / "c")
+    gbrief.write_text(changed, encoding="utf-8")
+    expect("reapprove: gate_check --brief --snapshot refuses a re-approve without a new confirm", "gate_check.py", 2,
+           "--brief", gbrief, "--snapshot", d / "c" / "brief-history")
+    check("reapprove: gate_check wrote no snapshot", len(list((d / "c" / "brief-history").glob("*.md"))) == 1)
+
+    # mutation: with the re-approve check taken out, the changed brief is approved and passes again
+    module = mutant(TOOLS / "spec_gate.py", [("        if stale:\n            return \"FAIL\", [f\"  - {stale}\"]",
+                                              "        if False:\n            return \"FAIL\", [f\"  - {stale}\"]")],
+                    "p1_1_reapprove")
+    if module is not None:
+        m = spec_brief_300(d / "m")
+        m.write_text(changed, encoding="utf-8")
+        status, _ = module.check(m, d / "m" / "brief-history", approve=True)
+        killed("P1-1 approve washes CHANGED away", status == "PASS")
+    module = mutant(TOOLS / "spec_gate.py", [("if not approved or rev < found[-1][0]:", "if not approved:")],
+                    "p2_2_latest")
+    if module is not None:
+        killed("P2-2 an older approved 版次 passes", module.check(brief, folder)[0] == "PASS")
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13454,6 +13524,7 @@ def main():
         guarded(test_optional_items_300, tmp)
         guarded(test_chain_size_300, tmp)
         guarded(test_version_300, tmp)
+        guarded(test_spec_reapprove_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
