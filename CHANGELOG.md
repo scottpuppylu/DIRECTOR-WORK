@@ -15,6 +15,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `tools/_common.py`（G1）：工具共用的原子寫入（`write_bytes_atomic`／`write_text_atomic`／`write_json_atomic`）、log 尾端讀取（`tail_lines`／`tail_jsonl`）和 git 路徑判斷。waiver、gate_check、setup_project_settings、transcript_audit、line_brief、loop_guard 改用它。
 - `_common.exit_code_from`／`gate_status`（G2）：從命令輸出讀結束碼。要剛好讀到一個結束碼才算數；沒有結束行、兩個不同的碼、空字串或不是文字，結果都是 INVALID，不會是 PASS。
 - `tools/bootstrap_repo.py`（D6，取自 dshdw）：把只在本機用的檔（預設 `.claude/settings.local.json`，`--add` 可加 `CLAUDE.local.md` 等）寫進 git 真正讀的 exclude 檔（`git rev-parse --git-path info/exclude`，所有 worktree 共用）。在 linked worktree 裡 `.git` 是檔案，以前文件教的 `echo ... >> <REPO>/.git/info/exclude` 會失敗。寫完用 `git check-ignore` 確認才算 DONE；已被追蹤的檔是 FAIL（要 PO 決定）；`--check` 只回報。不 commit、不改 `.gitignore`。
+- `memory_size_check --chain FILE...`（D4，取自 dshdw）：量一條必讀鏈（開工前一起讀的檔）。每個檔一行 `CHAIN`（位元組、CRLF 檔另列 LF 位元組、約略 token），再列出兩個檔共有、連續 3 行以上的段落（`DUP a:行-行 = b:行-行 (n lines)`；空行略過，只有標點的行不當段落開頭），最後一行 `CHAIN: PASS|FAIL|INVALID|MISSING files= bytes= (limit) lf_bytes= ~tokens= dups=`。上限預設 24576 位元組（PLAN §6.9-2 的 24 KB 必讀上限），`--max-bytes` 可改。超過是 FAIL；空檔、不是 UTF-8 的檔是 INVALID（照 G2）；重複段落只列出，不會 FAIL。除了 `--max-bytes` 不能和別的選項一起用。
 - selftest 新增 `test_gate_fail_closed_300`（G2）：每個閘門工具在缺檔、空檔、解析失敗、逾時、子程序非 0、程式找不到時，都必須 exit 1 或 2、沒有 traceback、沒有 PASS／OK／CLEAN 結論行；另有 mutation test，把每個新檢查拿掉後要有案例變錯。
 
 ### 行為改變
@@ -36,7 +37,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
     - `--list` 不是 UTF-8：exit 2，不再噴 traceback。
 
 對齊初衷：
-1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、agy `run_checked` P0。
+1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、D4、agy `run_checked` P0。
 2. Desktop：都是本機命令列工具，沒有新的每輪步驟。
 3. 服務的初衷：
    - 初衷 5（成品要真的對）：沒跑到或讀不到，就不算過。

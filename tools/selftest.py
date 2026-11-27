@@ -11789,6 +11789,71 @@ def test_bootstrap_repo_300(tmp):
         killed(f"D6 {name}", wrong or "tracked.local" in (exclude.read_text(encoding="utf-8") if exclude.is_file() else ""))
 
 
+def test_memory_chain_300(tmp):
+    """3.0.0 (D4): memory_size_check --chain measures one must-read chain: the sum against 24576 bytes (or --max-bytes),
+    the passages of 3+ lines two files share (maximal, blank lines skipped, punctuation-only lines never start one),
+    empty / non-UTF-8 files INVALID, missing files MISSING; --chain refuses the other options."""
+    d = tmp / "memory_chain_300"
+    d.mkdir()
+    shared = "".join(f"- shared rule {n}: keep it once\n" for n in range(5))
+    a, b = d / "CLAUDE.md", d / "RESUME STATE.md"
+    a.write_bytes(("# rules\n\n" + shared + "- only in a\n").encode("utf-8"))  # LF: write_text would make CRLF
+    b.write_bytes(("# resume\n" + shared.replace("\n", "\n\n", 1) + "- only in b\n").replace("\n", "\r\n").encode("utf-8"))
+    size = len(a.read_bytes()) + len(b.read_bytes())
+    lf = len(a.read_bytes()) + len(b.read_bytes().replace(b"\r\n", b"\n"))
+    m = "memory_size_check.py"
+    expect("chain D4: a small chain passes, with its sum and the 24 KB default", m, 0, "--chain", a, b,
+           says=[f"CHAIN: PASS files=2 bytes={size} (limit 24576) lf_bytes={lf}", f"CHAIN {a}: ", f"CHAIN {b}: ",
+                 " (LF ", "dups=1"])
+    expect("chain D4: one shared passage, maximal, blank line skipped", m, 0, "--chain", a, b,
+           says=f"DUP {a}:3-7 = {b}:2-7 (5 lines)", lacks="(3 lines)")
+    expect("chain D4: --max-bytes below the sum is FAIL", m, 1, "--chain", a, b, "--max-bytes", size - 1,
+           says=[f"CHAIN: FAIL files=2 bytes={size} (limit {size - 1})", "one rule in, one rule out"])
+    expect("chain D4: --max-bytes equal to the sum passes", m, 0, "--chain", a, b, "--max-bytes", size,
+           says="CHAIN: PASS")
+    big = d / "big.md"
+    big.write_bytes(b"x" * 25000 + b"\n")
+    expect("chain D4: over 24576 bytes by default is FAIL", m, 1, "--chain", a, big, says="CHAIN: FAIL", lacks="DUP ")
+    expect("chain D4: a missing file is MISSING", m, 1, "--chain", a, d / "gone.md",
+           says=["NOT_FOUND", "CHAIN: MISSING files=1", "missing=1"])
+    empty, latin = d / "empty.md", d / "latin.md"
+    empty.write_bytes(b" \n")
+    latin.write_bytes(b"caf\xe9\n")
+    expect("chain D4: an empty file is INVALID", m, 1, "--chain", a, empty, says=["INVALID EMPTY", "CHAIN: INVALID", "invalid=1"])
+    expect("chain D4: a non-UTF-8 file is INVALID", m, 1, "--chain", a, latin, says=["INVALID NOT_UTF8", "CHAIN: INVALID"])
+    expect("chain D4: over the limit wins over INVALID", m, 1, "--chain", big, big, empty, says="CHAIN: FAIL")
+    fences = d / "fences.md"
+    fences.write_text("```\n---\n|---|\n```\n", encoding="utf-8")
+    expect("chain D4: punctuation-only lines are not a shared passage", m, 0, "--chain", fences, fences,
+           says="dups=0", lacks="DUP ")
+    same = d / "same.md"
+    same.write_text(shared + "\n" + shared, encoding="utf-8")
+    expect("chain D4: repeats inside one file are not listed", m, 0, "--chain", same, says="dups=0")
+    expect("chain D4: --chain with --kind is a usage error", m, 2, "--chain", a, "--kind", "resume")
+    expect("chain D4: --chain with --file is a usage error", m, 2, "--chain", a, "--file", b)
+    expect("chain D4: --max-bytes 0 is a usage error", m, 2, "--chain", a, "--max-bytes", 0)
+    expect("chain D4: the 2.2.1 single-file report is unchanged", m, 0, "--file", a, lacks="CHAIN")
+
+    for name, swaps, args, wrong in (
+            ("no limit", [("    over = total > max_bytes\n", "    over = False\n")], ("--chain", a, big),
+             lambda code, out: code != 1),
+            ("24 KB default", [("CHAIN_LIMIT = 24576  #", "CHAIN_LIMIT = 10 ** 9  #")], ("--chain", a, big),
+             lambda code, out: code != 1),
+            ("empty file read", [("            invalid.append(path)\n            print(f\"{problem} {path}\")\n",
+                                  "            print(f\"{problem} {path}\")\n")], ("--chain", a, empty),
+             lambda code, out: code != 1),
+            ("missing ignored", [('"FAIL" if over else "INVALID" if invalid else "MISSING" if missing else "PASS"',
+                                  '"FAIL" if over else "INVALID" if invalid else "PASS"')], ("--chain", a, d / "gone.md"),
+             lambda code, out: code != 1),
+            ("passage not extended", [("                    k += 1\n", "                    break\n")], ("--chain", a, b),
+             lambda code, out: "(5 lines)" not in out),
+            ("trivial lines start passages", [("            if TRIVIAL.fullmatch(lines[i][1]):\n", "            if False:\n")],
+             ("--chain", fences, fences), lambda code, out: "dups=0" not in out)):
+        module = mutant(TOOLS / "memory_size_check.py", swaps, f"d4_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"D4 {name}", wrong(*call_main(module, *args)))
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -11945,6 +12010,7 @@ def main():
         guarded(test_common_tail_300, tmp)
         guarded(test_gate_fail_closed_300, tmp)
         guarded(test_bootstrap_repo_300, tmp)
+        guarded(test_memory_chain_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
