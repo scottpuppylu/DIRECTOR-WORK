@@ -137,6 +137,7 @@ GIT_GROUPS = {
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
     "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
     "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
+    "test_bootstrap_sub_300",
     "test_handoff_names_300",
     "test_delivery_bind_300",
     "test_worktree_gate_300",
@@ -13689,6 +13690,57 @@ def test_hash_order_300(tmp):
         killed("P2-8 only the GOVERNANCE line counts", not module.is_order(plain, in_orders))
 
 
+def test_bootstrap_sub_300(tmp):
+    """3.0.0 review P2-10 (R3): bootstrap_repo run with --repo set to a subfolder checks the patterns from the checkout's
+    top, and never writes the same exclude line twice (a rerun after a FAIL adds nothing). Mutation tested."""
+    d = tmp / "bootstrap_sub_300"
+    top = d / "proj"
+    sub = top / "app" / "src"
+    sub.mkdir(parents=True)
+    g = lambda *a, cwd=top: subprocess.run(["git", *a], cwd=cwd, capture_output=True, encoding="utf-8")  # noqa: E731
+    g("init", "-q")
+    (top / ".gitignore").write_text("!reincluded.local\n", encoding="utf-8")
+    g("add", ".gitignore")
+    g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i")
+    exclude = top / ".git" / "info" / "exclude"
+    expect("bootstrap P2-10: run from a subfolder is DONE", "bootstrap_repo.py", 0, "--repo", sub,
+           says=["DONE  .claude/settings.local.json: added; git check-ignore confirms", "BOOTSTRAP_REPO: DONE"])
+    check("bootstrap P2-10: git ignores it at the top", g("check-ignore", "-q", "--", ".claude/settings.local.json")
+          .returncode == 0)
+    once = exclude.read_bytes()
+    expect("bootstrap P2-10: a rerun from the subfolder is OK", "bootstrap_repo.py", 0, "--repo", sub,
+           says="OK    .claude/settings.local.json: already ignored")
+    check("bootstrap P2-10: the rerun writes nothing", exclude.read_bytes() == once)
+    for n in (1, 2):
+        expect(f"bootstrap P2-10: a negated entry FAILs (run {n})", "bootstrap_repo.py", 1, "--repo", sub,
+               "--add", "reincluded.local", says="FAIL  reincluded.local: added, but git check-ignore")
+    text = exclude.read_text(encoding="utf-8")
+    check("bootstrap P2-10: the FAILed line is written once, not once per run",
+          text.count("reincluded.local\n") == 1 and text.count(".claude/settings.local.json\n") == 1, text)
+
+    for name, swaps, run_twice in (
+            ("no toplevel", [("    if code == 0 and top.strip():\n", "    if False:\n")], False),
+            ("no dedupe", [("            fresh = [entry for entry in missing if entry not in have]",
+                            "            fresh = list(missing)")], True)):
+        module = mutant(TOOLS / "bootstrap_repo.py", swaps, f"p2_10_{name.replace(' ', '_')}")
+        if module is None:
+            continue
+        fresh = d / f"m {name}"
+        inner = fresh / "a" / "b"
+        inner.mkdir(parents=True)
+        g("init", "-q", cwd=fresh)
+        (fresh / ".gitignore").write_text("!reincluded.local\n", encoding="utf-8")
+        args = ["--repo", inner] + (["--add", "reincluded.local"] if run_twice else [])
+        first = g2_main(module, *args)
+        if run_twice:
+            g2_main(module, *args)
+        text = (fresh / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+        if run_twice:
+            killed(f"P2-10 {name}", text.count("reincluded.local\n") > 1)
+        else:
+            killed(f"P2-10 {name}", first != 0)
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13867,6 +13919,7 @@ def main():
         guarded(test_delivery_bind_300, tmp)
         guarded(test_handoff_names_300, tmp)
         guarded(test_hash_order_300, tmp)
+        guarded(test_bootstrap_sub_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

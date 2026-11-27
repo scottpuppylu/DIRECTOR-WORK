@@ -84,6 +84,9 @@ def main(argv=None):
     if not repo.is_dir():
         print(f"BOOTSTRAP_REPO: FAIL input: repo not found: {repo}")
         return 2
+    code, top = git(repo, "rev-parse", "--show-toplevel")  # review P2-10: patterns are checked from the top
+    if code == 0 and top.strip():
+        repo = pathlib.Path(top.strip()).resolve()
     path = load_common().exclude_file(repo)
     if path is None:
         print(f"BOOTSTRAP_REPO: FAIL input: {repo} is not in a git checkout (no .git)")
@@ -111,10 +114,13 @@ def main(argv=None):
     elif missing:
         try:
             text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+            have = {line.strip() for line in text.splitlines()}
+            fresh = [entry for entry in missing if entry not in have]  # review P2-10: never the same line twice
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8", newline="\n") as handle:
-                handle.write(("" if not text or text.endswith("\n") else "\n") + ("" if HEADER in text else HEADER)
-                             + "".join(entry + "\n" for entry in missing))
+            if fresh:
+                with path.open("a", encoding="utf-8", newline="\n") as handle:
+                    handle.write(("" if not text or text.endswith("\n") else "\n")
+                                 + ("" if HEADER in text else HEADER) + "".join(entry + "\n" for entry in fresh))
         except OSError as error:
             results += [("FAIL", entry, f"{path} not written: {error}") for entry in missing]
         else:
