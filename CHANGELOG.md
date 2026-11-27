@@ -32,9 +32,12 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `tools/handoff.py`（R5、C3，取自 baton 的做法）：換總監（換平台、換帳號）用。`export` 查 `DIRECTOR/INDEX.md` 有沒有指到規格、決策、進度、待決、日誌五個檔，再把派工紀錄、還沒派出的草稿、未關閉的待決事項、各 worktree 沒 commit 的工作、候選分支、stash、外部狀態（待決頁網址、GUARDS、工作線）寫成 `DIRECTOR/HANDOFF_MANIFEST.md`，路徑都是相對的；`verify` 比對現況，有變動是 STALE；`quiz`／`score` 是 15 題換手測試，答對 14 題才過，key 放在總監資料夾裡會被拒絕。缺檔、壞 JSON、非 UTF-8 是 INVALID（exit 2）。
 - `templates/DIRECTOR_HANDOFF.md`（R5、C10）：一句提示詞「讀 `DIRECTOR/INDEX.md`，照它接手，不要重問已確認的需求。」、讀不到檔時的長版提示詞、交出和接手的步驟、換手測試和路線。`templates/DIRECTOR_FILES.md` 加 `INDEX.md` 骨架；README 和 BOOTSTRAP 第 3 步列出 `INDEX.md`；`docs/06` 一句提到 `INDEX.md`、`handoff.py`（拿掉只剩一行的「為什麼」，常駐規則大小不變），`docs/06b` 加「換總監」一節。
 - selftest 新增 `test_handoff_300`（R5、C3、C10）：export 的計數和清單內容、清單沒有絕對路徑、清單不進 git、verify PASS 和三種 STALE（規格改了、多了沒 commit 的檔、多派一張工單）、INDEX 缺檔或沒指到、INVALID 四種、key 放錯位置、quiz 不洩漏答案、15/15、14/15 過、13/15 不過、缺答案、紀錄太薄時 quiz FAIL，以及文件裡的提示詞和工具列。
+- `tools/delivery.py`（C2 硬底線、C4，取自 cdxdw 的交付合約和驗收紀錄，簡化成平台無關的一個檔）：`record` 只在候選 commit 就是要交付的 HEAD 時寫 `DIRECTOR/evidence/DELIVERY.json`，記下每個交付檔的大小和 SHA-256（commit 裡的檔取 commit 的版本，有沒 commit 的改動是 `DIRTY`；建置產物取磁碟上的）；換候選就清掉舊判定（`JUDGMENTS_RESET`）。`judge` 每個驗收條件、每個環境、每種判定各記一筆：auto（自動跑）、manual（手動 E2E）、review、po，附證據檔的雜湊。`check` 重新核對：交付 SHA、檔案大小雜湊、E2E 紀錄的 `CANDIDATE:`、證據有沒有被改、每個 AUTO／REVIEW 條件在每個環境都有 PASS（手動跑不能代替自動跑），PO 條件只印 `PENDING_PO`。缺紀錄、壞 JSON、非 UTF-8 是 INVALID（exit 2）。
+- selftest 新增 `test_delivery_300`（C2、C4）：候選不是 HEAD、短 SHA、repo 外和絕對路徑、缺檔、沒 commit 的改動；紀錄內容（大小、雜湊、相對路徑）；判定的錯誤輸入；手動跑不算自動跑、一個環境不能代替另一個、最後一筆算數、PO 判定；成品變了、證據變了、E2E 跑的是別的候選、交付 SHA 被改、壞紀錄；`--final` 沒紀錄、找不到 repo 都 FAIL，`--warn` 不放行；換候選清掉判定；拿掉 SHA 比對的 mutation。`test_final_225`、`test_final_outcome_300` 會過的案例補一份交付紀錄。
 
 ### 行為改變
 
+- `gate_check --final`（C2，硬底線）：也跑 `delivery.py check`。沒有 `evidence/DELIVERY.json`（`NO_DELIVERY`）、交付的 commit 不是驗過的候選、交付的檔變了、找不到 repo 核對檔案、E2E 紀錄寫的是別的候選、哪個環境少了 AUTO／REVIEW 判定，都是 FAIL；`--warn` 不放行。
 - `setup_project_settings` 的 `NOT_IGNORED`（D6）：提示改成 `bootstrap_repo.py`，並印出要寫的 exclude 檔實際位置（linked worktree 也對）。判定本身沒變。`BOOTSTRAP.md` 第 4、7 步改用 `bootstrap_repo.py`。
 - agy adapter（G2，agy P0，`build/agy-base` 另一個 repo）：`templates/workflows/gate_verify_workflow.py` 拿不到結束碼時判 `INVALID`，不再判 `PASS`。舊版只看回覆第一行，沒有「非 0 結束碼」那行就當通過，所以命令還在跑、格式改了、空回覆、結束碼前多一行標頭都會假 PASS；新版要整段回覆裡剛好一個結束碼。agy 自己的 selftest 新增一組，8 種回覆比對：舊版 4 個假 PASS → 新版 0。agy 的 CHANGELOG 要求最上面是版本號，所以記在這裡。
 - `gate_check --final`（D2，取自 dshdw，硬底線）：只有「`evidence/E2E/` 有非空的檔」不夠了，還要真的跑完而且成功。任何一份紀錄有非零結束碼（`EXIT_CODE: 1`、`exit=1`、`Command exited with code 1`），或有一行以 `FAIL`、`FAILED`、`ERROR:`、Python traceback 開頭，就 FAIL；至少一份紀錄要有 `EXIT_CODE: 0`（或 `exit=0`）或 `RESULT: PASS`（RESULT／STATUS／VERDICT 配 PASS／OK／SUCCESS），否則 `E2E_INCOMPLETE`；不是 UTF-8 文字的紀錄也是 FAIL。`--warn` 不再把 `--final` 降成 WARN。`templates/GATE_VERDICT.md` G 節、`docs/02`、`tools/README.md` 跟著改。
@@ -69,6 +72,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 
 ### 遷移
 
+- 最終驗收（C2、C4）：最終裁決前跑 `delivery.py record --candidate <CANDIDATE_HEAD> --order <WO> --env <環境> --file <交付的檔>`（在要交付的 checkout 上），每個驗收條件、每個環境用 `delivery.py judge` 記判定，再跑 `gate_check --final`。E2E 紀錄可以加一行 `CANDIDATE: <commit>`，寫了就要和交付紀錄一致。
 - 換總監（R5）：在 `DIRECTOR/` 補一個 `INDEX.md`（骨架在 `templates/DIRECTOR_FILES.md`），五個檔名都要寫到。沒有 INDEX 時 `handoff.py export` 是 FAIL `NO_INDEX`，其他工具不受影響。
 - 初衷卡（R6）：在 `DIRECTOR/BRIEF.md` 補「使用者確認原話」欄、「## 未決事項」（沒有就寫「- 無」）和「## 現成方案調查」兩節，再跑一次 `spec_gate.py approve --brief DIRECTOR/BRIEF.md`，把印出的 `BRIEF_LOCKED` 行寫進 `DIRECTOR_LOG`。沒做之前 `gate_check --hash` 不印 DISPATCH 行、`dispatch_check --log` 是 FAIL。原話要照使用者當時說的抄，沒有紀錄就回頭問使用者，不要代填。
 - 總監資料夾（R3）：舊專案的 DIRECTOR 放在 repo 外，照樣能用，不必搬。想搬進專案：先停下所有 worker，把整個 `<WS>/DIRECTOR/` 移到 `<REPO>/DIRECTOR/`，跑 `bootstrap_repo.py --repo <REPO>`（要印 `DIRECTOR/: added`），再把 `CLAUDE.md` 總監段落、`director_work.json`、排程和監看裡寫的舊路徑改成新的。`git status` 看不到 `DIRECTOR` 才算搬完。

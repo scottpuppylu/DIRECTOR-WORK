@@ -160,6 +160,9 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              record without an `ENTRY_POINT:` line, a
              DECISION_REGISTER.md table of DD rows without a 驗收案例 column, and each DD row (not SUPERSEDED) whose
              驗收案例 cell is empty: `~ WARN DD_CASE`.
+             3.0.0 (C2 hard line, C4): also tools/delivery.py check of DIR's evidence/DELIVERY.json (no record is
+             NO_DELIVERY): the delivered commit is the verified candidate and the delivered files are unchanged
+             (against --repo, default the checkout holding DIR), every condition is judged in every environment.
 
 2.3.0 (N2, feasibility before a fix set or a frozen gate):
   --feasibility RECORD [RECORD ...]
@@ -2011,6 +2014,22 @@ def final_problems(folder, notes):
     return problems
 
 
+
+def delivery_problems(folder, repo, notes):
+    """3.0.0 (C2 hard line, C4): tools/delivery.py check of the folder's evidence/DELIVERY.json: the delivered commit is
+    the verified candidate, the delivered files are unchanged, every condition is judged in every environment."""
+    import importlib.util
+    base = pathlib.Path(folder)
+    if not (base / "evidence").is_dir() and (base / "DIRECTOR").is_dir():
+        base = base / "DIRECTOR"
+    spec = importlib.util.spec_from_file_location("dw_delivery", pathlib.Path(__file__).with_name("delivery.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    problems, more = module.check_delivery(base, repo)
+    notes += more
+    return problems
+
+
 # 2.3.0: a PASS-type verdict names at least one check its writer ran: the command and its result, as ran_line.py writes
 # them (`- `<command>` exit=<n> at=<HH:MM>`); a placeholder command does not count.
 SELF_CHECK_VERDICTS = ("PASS", "PASS_WITH_WARNINGS", "CONDITIONAL_PASS")
@@ -2433,7 +2452,7 @@ def main():
         if not pathlib.Path(a.final).is_dir():
             ap.error(f"--final: folder not found: {a.final}")
         notes = []
-        problems = final_problems(a.final, notes)
+        problems = final_problems(a.final, notes) + delivery_problems(a.final, a.repo, notes)  # 3.0.0 (C2, C4)
         late_failed += bool(problems)  # 3.0.0 (D2): a hard line, --warn does not soften it
         print(f"{'FAIL' if problems else 'OK  '} final {a.final}")
         if problems and a.warn:

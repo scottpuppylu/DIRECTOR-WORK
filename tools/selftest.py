@@ -136,6 +136,7 @@ GIT_GROUPS = {
     "test_report_vs_audit_225", "test_gate_order_225", "test_after_verdict_225", "test_scope_shared_225",
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
     "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
+    "test_delivery_300", "test_final_225", "test_final_outcome_300",
 }
 
 
@@ -4666,6 +4667,7 @@ def test_final_225(tmp):
     (e2e / "empty.txt").write_text("", encoding="utf-8")
     expect("final 2.2.5: an empty file is no evidence", g, 1, "--final", director, says="  - E2E: no end-to-end")
     run_file = _write_text(e2e / "run.txt", "python -m tool run a.csv\n3 rows\nEXIT_CODE: 0\n")
+    delivery_ok_300(base, director)  # 3.0.0 (C2): a final PASS also needs the delivery record
     expect("final 2.2.5: evidence without ENTRY_POINT is a WARN", g, 0, "--final", director,
            says=["OK   final", "~ WARN E2E: no record in", "`ENTRY_POINT:`"])
     run_file.write_text("ENTRY_POINT: python -m tool run\n3 rows\nEXIT_CODE: 0\n", encoding="utf-8")
@@ -12228,6 +12230,8 @@ def test_final_outcome_300(tmp):
     folders = {}
     for name, records, code, says in cases:
         folders[name] = make(name, records)
+        if code == 0:  # 3.0.0 (C2): a final PASS also needs the delivery record
+            delivery_ok_300(d, folders[name])
         expect(f"final D2: {name}", "gate_check.py", code, "--final", folders[name], says=says,
                lacks="OK   final" if code else None)
     expect("final D2: --warn does not soften it", "gate_check.py", 1, "--final", folders["no outcome"], "--warn",
@@ -12706,6 +12710,220 @@ def test_handoff_300(tmp):
     check("handoff: CHANGELOG Unreleased has handoff.py", "handoff.py" in log)
 
 
+DELIVERY_ORDER_300 = """# WO-001 名單頁
+## E. 驗收條件
+| ID | 類型 | 要求 | 驗證方法 | 預期 |
+|---|---|---|---|---|
+| AC-1 | AUTO | 跑得起來 | python app.py | exit 0 |
+| AC-2 | REVIEW | 畫面排得對 | 看截圖 | 第一列最早 |
+| AC-3 | PO | PO 覺得好用 | PO 試用 | PO 說可以 |
+"""
+
+
+def delivery_ok_300(repo, director):
+    """A valid DELIVERY.json for director, against a one-commit git repo at repo (made here when it has none).
+    For the older --final tests: since 3.0.0 (C2) a final PASS needs the delivery record."""
+    g = lambda *a: subprocess.run(["git", *a], cwd=repo, capture_output=True, encoding="utf-8")  # noqa: E731
+    if not (repo / ".git").exists():
+        g("init", "-q", "-b", "main")
+        (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+        g("add", "app.txt")
+        g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first")
+    head = g("rev-parse", "HEAD").stdout.strip()
+    record = {"schema": "dw-delivery/1", "order": None, "candidate": head, "delivered": head, "recorded": "2026-11-28 03:00",
+              "environments": ["default"], "judgments": [],
+              "files": [{"path": "app.txt", "source": "commit", "bytes": 3, "sha256": hashlib.sha256(b"v1\n").hexdigest()}]}
+    (director / "evidence").mkdir(parents=True, exist_ok=True)
+    (director / "evidence" / "DELIVERY.json").write_text(json.dumps(record), encoding="utf-8")
+    return head
+
+
+def test_delivery_300(tmp):
+    """3.0.0 (C2 hard line, C4): delivery.py record / judge / check and gate_check --final. The delivered commit must be
+    the verified candidate; every delivered file is recorded with its size and SHA-256 and re-checked; judgments are
+    kept per acceptance condition, per environment and per kind (auto / manual / review / po), so a manual run never
+    stands in for an automatic one and one environment never stands in for another."""
+    d = tmp / "delivery_300"
+    repo = d / "proj"
+    repo.mkdir(parents=True)
+    g = lambda *a: subprocess.run(["git", *a], cwd=repo, capture_output=True, encoding="utf-8")  # noqa: E731
+    who = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+    g("init", "-q", "-b", "main")
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    g("add", "app.txt")
+    g(*who, "commit", "-q", "-m", "first")
+    head = g("rev-parse", "HEAD").stdout.strip()
+    (repo / "dist").mkdir()
+    (repo / "dist" / "app.bin").write_bytes(b"\x00built\x01")
+    director = repo / "DIRECTOR"
+    (director / "orders").mkdir(parents=True)
+    (director / ".gitignore").write_text("*\n", encoding="utf-8")
+    (director / "orders" / "WO-001-list.md").write_text(DELIVERY_ORDER_300, encoding="utf-8")
+    e2e = director / "evidence" / "E2E"
+    e2e.mkdir(parents=True)
+    for env in ("win", "linux"):
+        (e2e / f"run-{env}.log").write_text(f"ENTRY_POINT: python app.py\nCANDIDATE: {head}\nENVIRONMENT: {env}\n"
+                                            "3 rows\nEXIT_CODE: 0\n", encoding="utf-8")
+    (director / "evidence" / "manual-win.md").write_text("手動跑一次：打開 app，看到 3 列\n", encoding="utf-8")
+    review = director / "evidence" / "review.md"
+    review.write_text("總監看過截圖：第一列最早\n", encoding="utf-8")
+    (director / "evidence" / "po.md").write_text("PO 回覆：再改一下字\n", encoding="utf-8")
+    record = director / "evidence" / "DELIVERY.json"
+    dl, gc = "delivery.py", "gate_check.py"
+    base = ("--director", director, "--repo", repo)
+
+    expect("delivery C2: candidate is not the delivered HEAD", dl, 1, "record", *base, "--candidate", "0" * 40,
+           "--file", "app.txt", says=["DELIVERY_SHA_MISMATCH", "DELIVERY_RECORD: FAIL"])
+    check("delivery C2: nothing written on a mismatch", not record.exists())
+    expect("delivery: a short candidate is invalid", dl, 2, "record", *base, "--candidate", head[:7],
+           "--file", "app.txt", says="DELIVERY_RECORD: INVALID")
+    expect("delivery: a file outside the repo is invalid", dl, 2, "record", *base, "--candidate", head,
+           "--file", "../x.txt", says="DELIVERY_RECORD: INVALID")
+    expect("delivery: an absolute file path is invalid", dl, 2, "record", *base, "--candidate", head,
+           "--file", str(repo / "app.txt"), says="DELIVERY_RECORD: INVALID")
+    expect("delivery: no --file is invalid", dl, 2, "record", *base, "--candidate", head, says="DELIVERY_RECORD: INVALID")
+    expect("delivery: a missing file fails", dl, 1, "record", *base, "--candidate", head, "--file", "nope.txt",
+           says=["MISSING nope.txt", "DELIVERY_RECORD: FAIL"])
+    (repo / "app.txt").write_text("v1 edited\n", encoding="utf-8")
+    expect("delivery C2: an uncommitted change to a delivered file fails", dl, 1, "record", *base, "--candidate", head,
+           "--file", "app.txt", says=["DIRTY app.txt", "DELIVERY_RECORD: FAIL"])
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    check("delivery: still nothing written", not record.exists())
+    expect("delivery C2: record", dl, 0, "record", *base, "--candidate", head, "--order", "WO-001", "--env", "win",
+           "--env", "linux", "--file", "app.txt", "--file", "dist", says="DELIVERY_RECORD: DONE files=2")
+    data = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
+    files = {f.get("path"): f for f in data.get("files", [])}
+    check("delivery C2: candidate and delivered are the same 40-hex commit",
+          data.get("candidate") == data.get("delivered") == head, str(data)[:300])
+    check("delivery C2: a committed file: size and SHA-256 of the commit's copy",
+          files.get("app.txt") == {"path": "app.txt", "source": "commit", "bytes": 3,
+                                   "sha256": hashlib.sha256(b"v1\n").hexdigest()}, str(files)[:300])
+    check("delivery C2: a build output: size and SHA-256 on disk",
+          files.get("dist/app.bin", {}).get("source") == "build" and files["dist/app.bin"].get("bytes") == 7
+          and files["dist/app.bin"].get("sha256") == hashlib.sha256(b"\x00built\x01").hexdigest(), str(files)[:300])
+    raw = record.read_text(encoding="utf-8") if record.is_file() else ""
+    check("delivery: no absolute path in the record", str(d) not in raw and str(d).replace("\\", "/") not in raw
+          and not re.search(r'"[A-Za-z]:[\\/]', raw), raw[:300])
+    check("delivery C4: environments and order kept", data.get("environments") == ["win", "linux"]
+          and data.get("order") == "WO-001", str(data)[:200])
+
+    expect("delivery C4: nothing judged yet", dl, 1, "check", *base,
+           says=["JUDGMENT_MISSING AC-1@win auto", "JUDGMENT_MISSING AC-2@linux review", "PENDING_PO AC-3@win",
+                 "DELIVERY_CHECK: FAIL"], lacks="JUDGMENT_MISSING AC-3")
+    expect("delivery C4: an environment that was not declared", dl, 2, "judge", "--director", director, "--ac", "AC-1",
+           "--env", "mac", "--kind", "auto", "--outcome", "PASS", "--evidence", "evidence/E2E/run-win.log",
+           says="DELIVERY_JUDGE: INVALID")
+    expect("delivery C4: two environments need --env", dl, 2, "judge", "--director", director, "--ac", "AC-1",
+           "--kind", "auto", "--outcome", "PASS", "--evidence", "evidence/E2E/run-win.log", says="DELIVERY_JUDGE: INVALID")
+    expect("delivery C4: not an AC id", dl, 2, "judge", "--director", director, "--ac", "X-1", "--env", "win",
+           "--kind", "auto", "--outcome", "PASS", "--evidence", "evidence/E2E/run-win.log", says="DELIVERY_JUDGE: INVALID")
+    expect("delivery C4: a judgment needs its evidence", dl, 2, "judge", "--director", director, "--ac", "AC-1",
+           "--env", "win", "--kind", "auto", "--outcome", "PASS", says="DELIVERY_JUDGE: INVALID")
+    expect("delivery C4: evidence outside the director folder", dl, 2, "judge", "--director", director, "--ac", "AC-1",
+           "--env", "win", "--kind", "auto", "--outcome", "PASS", "--evidence", "../app.txt", says="DELIVERY_JUDGE: INVALID")
+
+    def judge(ac, env, kind, outcome, evidence):
+        expect(f"delivery C4: judge {ac}@{env} {kind} {outcome}", dl, 0, "judge", "--director", director, "--ac", ac,
+               "--env", env, "--kind", kind, "--outcome", outcome, "--evidence", evidence, "--by", "總監",
+               says=f"DELIVERY_JUDGE: DONE {ac}@{env} {kind} {outcome}")
+
+    judge("AC-1", "win", "manual", "PASS", "evidence/manual-win.md")
+    expect("delivery C4: a manual run is not the automatic run", dl, 1, "check", *base,
+           says=["JUDGMENT_MISSING AC-1@win auto", "only a manual run"])
+    judge("AC-1", "win", "auto", "PASS", "evidence/E2E/run-win.log")
+    judge("AC-1", "linux", "auto", "FAIL", "evidence/E2E/run-linux.log")
+    judge("AC-2", "win", "review", "PASS", "evidence/review.md")
+    expect("delivery C4: one environment does not stand in for another", dl, 1, "check", *base,
+           says=["JUDGMENT_FAIL AC-1@linux auto", "JUDGMENT_MISSING AC-2@linux review"], lacks="AC-1@win auto")
+    judge("AC-1", "linux", "auto", "PASS", "evidence/E2E/run-linux.log")
+    judge("AC-2", "linux", "review", "PASS", "evidence/review.md")
+    expect("delivery C4: every condition judged in every environment (the latest judgment counts)", dl, 0, "check", *base,
+           says=["PENDING_PO AC-3@win", "PENDING_PO AC-3@linux", "ENV win: auto 1/1", "manual 1", "DELIVERY_CHECK: PASS"],
+           lacks="JUDGMENT_FAIL")
+    expect("delivery C2: gate_check --final passes with the record", gc, 0, "--final", director, says="OK   final")
+    judge("AC-3", "win", "po", "FAIL", "evidence/po.md")
+    expect("delivery C4: a PO judgment that failed", dl, 1, "check", *base, says="JUDGMENT_FAIL AC-3@win po")
+    judge("AC-3", "win", "po", "PASS", "evidence/po.md")
+    expect("delivery C4: the PO's later judgment", dl, 0, "check", *base, says=["PENDING_PO AC-3@linux", "DELIVERY_CHECK: PASS"],
+           lacks="AC-3@win")
+
+    (repo / "dist" / "app.bin").write_bytes(b"\x00rebuilt\x01")
+    expect("delivery C2: a build output changed after the record", dl, 1, "check", *base, says="CHANGED dist/app.bin")
+    expect("delivery C2: gate_check --final fails on it", gc, 1, "--final", director, says=["FAIL final", "CHANGED dist/app.bin"])
+    (repo / "dist" / "app.bin").write_bytes(b"\x00built\x01")
+    review.write_text("改過的審查\n", encoding="utf-8")
+    expect("delivery C4: evidence changed after the judgment", dl, 1, "check", *base, says="EVIDENCE_CHANGED AC-2@win review")
+    review.write_text("總監看過截圖：第一列最早\n", encoding="utf-8")
+    run_win = e2e / "run-win.log"
+    good_run = run_win.read_text(encoding="utf-8")
+    run_win.write_text(good_run.replace(head, "1" * 40), encoding="utf-8")
+    expect("delivery C2: an E2E record of another candidate", gc, 1, "--final", director,
+           says=["E2E_OTHER_CANDIDATE run-win.log"])
+    run_win.write_text(good_run, encoding="utf-8")
+    good = record.read_text(encoding="utf-8") if record.is_file() else "{}"
+    record.write_text(good.replace(f'"delivered": "{head}"', '"delivered": "' + "2" * 40 + '"'), encoding="utf-8")
+    expect("delivery C2: a record whose delivered commit is not the candidate", dl, 1, "check", *base,
+           says="DELIVERY_SHA")
+    record.write_text("{broken", encoding="utf-8")
+    expect("delivery: broken JSON is invalid", dl, 2, "check", *base, says="DELIVERY_CHECK: INVALID")
+    record.write_bytes(b"\xff\xfe{}")
+    expect("delivery: not UTF-8 is invalid", dl, 2, "check", *base, says="DELIVERY_CHECK: INVALID")
+    record.write_text(good, encoding="utf-8")
+    expect("delivery: a clean record again", dl, 0, "check", *base, says="DELIVERY_CHECK: PASS")
+    other = d / "other" / "DIRECTOR"
+    (other / "evidence" / "E2E").mkdir(parents=True)
+    (other / "evidence" / "E2E" / "run.log").write_text("ENTRY_POINT: x\nEXIT_CODE: 0\n", encoding="utf-8")
+    expect("delivery: no record to check is invalid", dl, 2, "check", "--director", other, "--repo", repo,
+           says="DELIVERY_CHECK: INVALID")
+    expect("delivery C2: gate_check --final without a record fails", gc, 1, "--final", other,
+           says=["FAIL final", "NO_DELIVERY"])
+    expect("delivery C2: --warn does not soften it", gc, 1, "--final", other, "--warn", says="NO_DELIVERY")
+    outside = d / "outside" / "DIRECTOR"
+    shutil.copytree(director, outside)
+    expect("delivery C2: no git repo to check the files against fails closed", gc, 1, "--final", outside,
+           says=["FAIL final", "NOT_CHECKED files"])
+
+    (repo / "app.txt").write_text("v2\n", encoding="utf-8")
+    g("add", "app.txt")
+    g(*who, "commit", "-q", "-m", "second")
+    new = g("rev-parse", "HEAD").stdout.strip()
+    expect("delivery C2: the old candidate is no longer HEAD", dl, 1, "record", *base, "--candidate", head,
+           "--file", "app.txt", says="DELIVERY_SHA_MISMATCH")
+    expect("delivery C4: a new candidate drops the old judgments", dl, 0, "record", *base, "--candidate", new,
+           "--order", "WO-001", "--env", "win", "--env", "linux", "--file", "app.txt", says="JUDGMENTS_RESET 8")
+    data = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
+    check("delivery C4: judgments of another product are gone", data.get("judgments") == [] and data.get("candidate") == new,
+          str(data)[:200])
+
+    lone = repo / "DIRECTOR2"
+    (lone / "evidence").mkdir(parents=True)
+    bad = {"schema": "dw-delivery/1", "order": None, "candidate": "3" * 40, "delivered": new, "recorded": "x",
+           "environments": ["default"], "judgments": [],
+           "files": [{"path": "app.txt", "source": "commit", "bytes": 3, "sha256": hashlib.sha256(b"v2\n").hexdigest()}]}
+    (lone / "evidence" / "DELIVERY.json").write_text(json.dumps(bad), encoding="utf-8")
+    real = mutant(TOOLS / "delivery.py", [], "delivery_real") if (TOOLS / "delivery.py").is_file() else None
+    check("delivery: in process, the real check catches the other candidate",
+          real is not None and any("DELIVERY_SHA" in p for p in real.check_delivery(lone, repo)[0]),
+          str(real and real.check_delivery(lone, repo)))
+    bad["candidate"] = new
+    (lone / "evidence" / "DELIVERY.json").write_text(json.dumps(bad), encoding="utf-8")
+    check("delivery: in process, a clean record", real is not None and not real.check_delivery(lone, repo)[0],
+          str(real and real.check_delivery(lone, repo)))
+    bad["candidate"] = "3" * 40
+    (lone / "evidence" / "DELIVERY.json").write_text(json.dumps(bad), encoding="utf-8")
+    module = None if real is None else mutant(TOOLS / "delivery.py", [("    if candidate != delivered:\n", "    if False:\n")], "delivery_sha_ignored")
+    if module is not None:
+        killed("delivery C2 SHA equality ignored", not module.check_delivery(lone, repo)[0])
+
+    for name, needle, path in (
+            ("tools README", "`delivery.py`", "tools/README.md"),
+            ("verdict template", "DELIVERY.json", "templates/GATE_VERDICT.md"),
+            ("docs/02", "delivery.py", "docs/02_work_orders_gates.md")):
+        check(f"delivery docs: {name} has {needle}", needle in (TOOLS.parent / path).read_text(encoding="utf-8"))
+    log = (TOOLS.parent / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## 2.6.0")[0]
+    check("delivery docs: CHANGELOG Unreleased has delivery.py", "delivery.py" in log)
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -12869,6 +13087,7 @@ def main():
         guarded(test_spec_gate_300, tmp)
         guarded(test_director_in_project_300, tmp)
         guarded(test_handoff_300, tmp)
+        guarded(test_delivery_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
