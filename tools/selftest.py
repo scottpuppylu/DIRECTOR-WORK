@@ -1029,6 +1029,10 @@ def test_readme_prompt_first():
     and the two versioned guard sections are one section whose heading has no version."""
     global total
     text = doc_text(TOOLS.parent, "README.md")
+    own = (TOOLS.parent / "README.md").read_text(encoding="utf-8")
+    total += 1  # 3.0.0 (G5): doc_text joins README and docs/14; the start prompt must stay in the must-read half
+    if "```text\n你是這個專案的「總監」" not in own:
+        failures.append("README: the start prompt must be in README.md itself (the must-read part), not only docs/14")
     total += 1
     prompt = text.find("```text\n你是這個專案的「總監」")
     what = text.find("\n## 這是什麼")
@@ -4805,7 +4809,7 @@ def test_scope_shared_225(tmp):
                                            're.split(r"\\s+#", m.group(1))[0]')]),
             ("scope ID not a whole word", [(r'rf"(?<![\w-]){re.escape(i)}(?!\w)"', "re.escape(i)")]),
             ("scope main checkout called isolated",
-             [('kind = "共用 checkout（主 checkout）" if same else "隔離 worktree"', 'kind = "隔離 worktree"')])):
+             [('kind = "隔離 worktree" if repo.linked else "共用 checkout（主 checkout）"', 'kind = "隔離 worktree"')])):
         module = mutant(TOOLS / "scope_check.py", swaps, "scope_225_mutant")
         killed(f"2.2.5 {name}", module is None or scope_wrong(module))
 
@@ -12999,6 +13003,11 @@ def test_worktree_300(tmp):
     source = (TOOLS / t).read_text(encoding="utf-8")
     check("g6: worktree.py reads the git folders through _common (one copy)", "_common.py" in source
           and "find_repo" in source and "same_repo" in source)
+    scope = (TOOLS / "scope_check.py").read_text(encoding="utf-8")
+    check("g6: scope_check's WORKTREE line uses the same _common.find_repo (one copy, not git worktree list)",
+          "_common.find_repo(root)" in scope and "worktree\", \"list\"" not in scope)
+    section = (TOOLS.parent / "templates/CLAUDE_PROJECT_SECTION.md").read_text(encoding="utf-8")
+    check("g5: the resident project section names PURPOSE.md (it left the must-read chain)", "PURPOSE.md" in section)
     module = mutant(TOOLS / t, [("    if repo.linked:", "    if True:")], "wt_status_always_isolated")
     if module is not None:
         killed("d3: status tells the main checkout from a worktree",

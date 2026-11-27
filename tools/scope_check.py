@@ -30,7 +30,7 @@ time, not the sum of the branch), plus, without --candidate, uncommitted files i
 the checkout prints `OTHER path` and is not checked; an out-of-scope file in this order's own commit is still OUTSIDE.
 STATES shows own_commits= own_uncommitted=, the last line ends with ` shared=1 others=n`.
 2.2.5 (B10): `BASE_REF = origin/main @ abc1234（v2.2.4）`: text in brackets, and after ` #`, is a comment. A
-`WORKTREE:` line says, from `git worktree list`, whether the folder is a linked worktree (隔離 worktree) or the main
+`WORKTREE:` line says, from the git folders (the same code as worktree.py status), whether the folder is a linked worktree (隔離 worktree) or the main
 checkout (共用 checkout); copy it into the report instead of writing it by hand.
 2.2.5 (B11): a path too long for git on Windows gives one line naming the path and how far over it is.
 
@@ -42,6 +42,11 @@ import pathlib
 import re
 import subprocess
 import sys
+import importlib.util
+
+_spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+_common = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_common)
 
 
 def parse_list(text, key):
@@ -163,19 +168,14 @@ def commit_files(root, sha):
 
 
 def worktree_line(root):
-    """2.2.5 (B10): `WORKTREE: 隔離 worktree <root>` for a linked worktree, `WORKTREE: 共用 checkout <root>` for the
-    main checkout, from `git worktree list --porcelain` (its first entry is the main checkout); None when git cannot
-    list them."""
-    try:
-        listed = [line[len("worktree "):].strip() for line in git(root, "worktree", "list", "--porcelain").splitlines()
-                  if line.startswith("worktree ")]
-    except RuntimeError:
+    """2.2.5 (B10): `WORKTREE: 隔離 worktree <root>` for a linked worktree, `WORKTREE: 共用 checkout（主 checkout） <root>`
+    for the main checkout. 3.0.0: one copy with worktree.py status, read from the git folders (_common.find_repo), so a
+    path spelled through a link or a junction is never taken for an isolated worktree; None outside a checkout."""
+    repo = _common.find_repo(root)
+    if repo is None:
         return None
-    if not listed:
-        return None
-    same = os.path.normcase(os.path.normpath(listed[0])) == os.path.normcase(os.path.normpath(root))
-    kind = "共用 checkout（主 checkout）" if same else "隔離 worktree"
-    return f"WORKTREE: {kind} {root} (git worktree list: {len(listed)})"
+    kind = "隔離 worktree" if repo.linked else "共用 checkout（主 checkout）"
+    return f"WORKTREE: {kind} {root}"
 
 
 def hidden_changes(root):
