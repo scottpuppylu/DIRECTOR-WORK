@@ -687,8 +687,9 @@ def main():
             problems += 1
             continue
         if git(["check-ignore", "-q", REL.as_posix()], wt).returncode != 0:
-            print(f"NOT_IGNORED {wt} left untouched (add .claude/settings.local.json to .git/info/exclude; "
-                  ".gitignore changes the repo and needs the PO)")
+            print(f"NOT_IGNORED {wt} left untouched (bootstrap_repo.py --repo <this worktree> adds "  # 3.0.0 D6
+                  f".claude/settings.local.json to {load_tool('_common').exclude_file(wt)}, the exclude file every "
+                  "worktree shares; .gitignore changes the repo and needs the PO)")
             problems += 1
             continue
         is_director = bool(director_wt and wt.resolve() == director_wt)

@@ -96,7 +96,7 @@ DIRECTOR/
 ## 4. CLAUDE.md 加上總監段落
 
 1. 把 `templates/CLAUDE_PROJECT_SECTION.md` 填好，加在專案 `CLAUDE.md` 的最上方，原內容一字不刪。
-2. 把所有 `<...>` 換掉：`<RULES>`、總監名稱、`<DIRECTOR>` 位置、待決頁位置、回報語言、成品怎麼看、`<輸出位置>`。還不知道的寫「待 PO 指定（OD-xx）」。`<RULES>` 是本機路徑，不想讓它進版控，就把這段放進 `CLAUDE.local.md`，同一步把 `CLAUDE.local.md` 加進 `<REPO>/.git/info/exclude`。
+2. 把所有 `<...>` 換掉：`<RULES>`、總監名稱、`<DIRECTOR>` 位置、待決頁位置、回報語言、成品怎麼看、`<輸出位置>`。還不知道的寫「待 PO 指定（OD-xx）」。`<RULES>` 是本機路徑，不想讓它進版控，就把這段放進 `CLAUDE.local.md`，同一步跑 `python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO> --add CLAUDE.local.md`，把它加進 git 的 exclude 檔（要印 `BOOTSTRAP_REPO: DONE`）。
 3. 本機 commit 可以，但 repo 沒設 git 身分時不要自己改設定：PO 給過身分就用 `git -c user.name=... -c user.email=...`；沒給就暫用 `Director (Claude Code) <director@example.invalid>`，開待決題請 PO 指定。**push 要 PO 核准**。CLAUDE.md 保持精簡，細節指向 DIRECTOR/ 的檔案。
 
 ## 5. 決策登記與總監的 RESUME_STATE
@@ -132,7 +132,7 @@ DIRECTOR/
 1. 填好 `DIRECTOR/director_work.json`（`window`: 250000，`plugins_off` 先留空，`mode` 填一開始選的 `general` 或 `beginner`）。
 2. 報告模式：`python -I -X utf8 <WS>/DIRECTOR/tools/setup_project_settings.py --repo <REPO> --config <WS>/DIRECTOR/director_work.json`
 3. 確認每個 worktree 都是 `MISSING` 或 `OK`。`NOT_IGNORED` 代表 `.claude/settings.local.json` 會被 commit；沒有 `.gitignore` 的新 repo 一定會這樣。處理：
-   - 先把 `.claude/settings.local.json` 加進 `<REPO>/.git/info/exclude`（只在本機、不進版控，所有 worktree 共用）：`echo .claude/settings.local.json >> <REPO>/.git/info/exclude`。重跑報告模式要變成 `MISSING`。
+   - 先把 `.claude/settings.local.json` 加進 git 的 exclude 檔（只在本機、不進版控，所有 worktree 共用）：`python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO>`，要印 `BOOTSTRAP_REPO: DONE`。不要手打 `echo ... >> <REPO>/.git/info/exclude`：`<REPO>` 是 linked worktree 時 `.git` 是檔案，那個路徑不存在。重跑報告模式要變成 `MISSING`。
    - 在待決頁開一題：要不要改成寫進 `.gitignore`（這會改 repo，要 commit）。PO 回覆前不動 `.gitignore`。
 4. 寫入：同一行加 `--apply`。再跑一次報告模式，要全部 `OK`。
 5. 驗證生效（不花額度）：`python -I -X utf8 <WS>/DIRECTOR/tools/context_probe.py --cwd <REPO> --json-out <WS>/DIRECTOR/research/probe-<日期>.json`（約 20 秒，會啟動一次完整的 claude CLI）。預期 `maxTokens: 250000`、`autoCompactThreshold: 217000`（25 萬減去預留緩衝，CLI 改版可能略有不同）；`autocompactSource` 說明是哪個鍵生效。

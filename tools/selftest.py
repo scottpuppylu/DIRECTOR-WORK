@@ -133,7 +133,7 @@ GIT_GROUPS = {
     "test_release_222", "test_base_ref_222", "test_after_verdict_224",
     "test_report_vs_audit_225", "test_gate_order_225", "test_after_verdict_225", "test_scope_shared_225",
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
-    "test_run_plan_check_260",
+    "test_run_plan_check_260", "test_bootstrap_repo_300",
 }
 
 
@@ -11696,6 +11696,103 @@ def test_gate_fail_closed_300(tmp):
             killed(f"G2 {name}", module.gate_status(module.exit_code_from(text)) == "PASS")
 
 
+def test_bootstrap_repo_300(tmp):
+    """3.0.0 (D6): bootstrap_repo writes local-only entries into the exclude file git reads, also from a linked worktree
+    (where .git is a file and <worktree>/.git/info/exclude does not exist); DONE only after git check-ignore agrees;
+    --check writes nothing; a rerun changes nothing; tracked or re-included files FAIL; bad --add is a usage error."""
+    d = tmp / "bootstrap_repo_300"
+    main_repo, wt = d / "main repo", d / "wt 1"
+    main_repo.mkdir(parents=True)
+    g = lambda *a, cwd=main_repo: subprocess.run(["git", *a], cwd=cwd, capture_output=True, encoding="utf-8")  # noqa: E731
+    g("init", "-q")
+    g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "i")
+    added = g("worktree", "add", "-q", str(wt), "-b", "side")
+    check("bootstrap: fixture worktree add", added.returncode == 0 and (wt / ".git").is_file(), added.stderr)
+    said = g("rev-parse", "--path-format=absolute", "--git-path", "info/exclude", cwd=wt).stdout.strip()
+    shared = pathlib.Path(said).resolve()
+    key = lambda p: os.path.normcase(str(p))  # noqa: E731
+    check("bootstrap: git puts a worktree's exclude in the main .git", key(shared) == key(main_repo / ".git" / "info" / "exclude"), said)
+    before = shared.read_bytes() if shared.is_file() else None
+    ignored = lambda where, entry: g("check-ignore", "-q", "--", entry, cwd=where).returncode == 0  # noqa: E731
+
+    expect("bootstrap: --check in a worktree reports TODO with the shared path", "bootstrap_repo.py", 1, "--repo", wt, "--check",
+           says=["TODO  .claude/settings.local.json", str(shared), "BOOTSTRAP_REPO: TODO"])
+    check("bootstrap: --check writes nothing", (shared.read_bytes() if shared.is_file() else None) == before)
+    expect("bootstrap: run from a linked worktree", "bootstrap_repo.py", 0, "--repo", wt,
+           says=["DONE  .claude/settings.local.json: added; git check-ignore confirms", "BOOTSTRAP_REPO: DONE"])
+    check("bootstrap: nothing written under the worktree's own .git file", (wt / ".git").is_file())
+    check("bootstrap: the worktree and the main checkout both ignore it",
+          ignored(wt, ".claude/settings.local.json") and ignored(main_repo, ".claude/settings.local.json"))
+    text = shared.read_text(encoding="utf-8")
+    check("bootstrap: one entry line and one header, LF", text.count(".claude/settings.local.json\n") == 1
+          and text.count("# DW bootstrap_repo") == 1 and "\r" not in text, text)
+    once = shared.read_bytes()
+    expect("bootstrap: rerun is OK", "bootstrap_repo.py", 0, "--repo", main_repo,
+           says=["OK    .claude/settings.local.json: already ignored", "BOOTSTRAP_REPO: DONE"])
+    check("bootstrap: rerun changes nothing", shared.read_bytes() == once)
+    expect("bootstrap: --check when done", "bootstrap_repo.py", 0, "--repo", wt, "--check", says="BOOTSTRAP_REPO: DONE")
+
+    shared.write_bytes(shared.read_bytes() + b"keep-me")  # a last line without a newline
+    expect("bootstrap: --add CLAUDE.local.md from a subfolder", "bootstrap_repo.py", 0, "--repo", main_repo / ".git" / "..",
+           "--add", "CLAUDE.local.md", says=["DONE  CLAUDE.local.md", "OK    .claude/settings.local.json"])
+    text = shared.read_text(encoding="utf-8")
+    check("bootstrap: an old last line keeps its own line, header not repeated",
+          "\nkeep-me\nCLAUDE.local.md\n" in text and text.count("# DW bootstrap_repo") == 1, text)
+    check("bootstrap: --add entry ignored in the worktree too", ignored(wt, "CLAUDE.local.md"))
+
+    for bad in ("", "!x", "# x", "a\nb"):
+        expect(f"bootstrap: --add {bad!r} is a usage error", "bootstrap_repo.py", 2, "--repo", main_repo, "--add", bad,
+               says="BOOTSTRAP_REPO: FAIL input")
+    outside = d / "outside"
+    outside.mkdir()
+    expect("bootstrap: missing folder", "bootstrap_repo.py", 2, "--repo", d / "nope", says="BOOTSTRAP_REPO: FAIL input")
+    if find_repo_300(outside) is None:
+        expect("bootstrap: not a git checkout", "bootstrap_repo.py", 2, "--repo", outside, says="not in a git checkout")
+
+    other = d / "other"
+    other.mkdir()
+    g("init", "-q", cwd=other)
+    (other / "tracked.local").write_text("x\n", encoding="utf-8")
+    (other / ".gitignore").write_text("!reincluded.local\n", encoding="utf-8")
+    g("add", "tracked.local", ".gitignore", cwd=other)
+    g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "t", cwd=other)
+    expect("bootstrap: a tracked file FAILs and is not written", "bootstrap_repo.py", 1, "--repo", other, "--add", "tracked.local",
+           says=["FAIL  tracked.local: tracked in the repo", "DONE  .claude/settings.local.json", "BOOTSTRAP_REPO: FAIL"])
+    other_exclude = other / ".git" / "info" / "exclude"
+    check("bootstrap: the tracked entry was not written", "tracked.local" not in other_exclude.read_text(encoding="utf-8"))
+    expect("bootstrap: a .gitignore negation wins over exclude: written, but FAIL", "bootstrap_repo.py", 1, "--repo", other,
+           "--add", "reincluded.local", says=["FAIL  reincluded.local: added, but git check-ignore still does not ignore it"])
+
+    for name, swaps in (
+            ("exclude path from .git folder", [("    path = load_common().exclude_file(repo)\n",
+                                                "    path = repo / \".git\" / \"info\" / \"exclude\"\n")]),
+            ("no check-ignore after writing", [("                if ignored(repo, entry):\n", "                if True:\n")]),
+            ("tracked not refused", [("        elif tracked(repo, entry):\n", "        elif False:\n")])):
+        module = mutant(TOOLS / "bootstrap_repo.py", swaps, f"d6_{name.replace(' ', '_')}")
+        if module is None:
+            continue
+        fresh = d / f"m {name}"
+        fresh.mkdir()
+        g("init", "-q", cwd=fresh)
+        (fresh / ".gitignore").write_text("!reincluded.local\n", encoding="utf-8")
+        (fresh / "tracked.local").write_text("x\n", encoding="utf-8")
+        g("add", ".gitignore", "tracked.local", cwd=fresh)
+        g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "i", cwd=fresh)
+        fresh_wt = d / f"m {name} wt"
+        g("worktree", "add", "-q", str(fresh_wt), "-b", "side", cwd=fresh)
+        # right: the worktree run ends DONE and git ignores the file; the re-included entry FAILs; the tracked one FAILs
+        # and is not written
+        wrong = g2_main(module, "--repo", fresh_wt) != 0 or not ignored(fresh_wt, ".claude/settings.local.json")
+        wrong = g2_main(module, "--repo", fresh, "--add", "reincluded.local") == 0 or wrong
+        wrong = g2_main(module, "--repo", fresh, "--add", "tracked.local") == 0 or wrong
+        exclude = fresh / ".git" / "info" / "exclude"
+        killed(f"D6 {name}", wrong or "tracked.local" in (exclude.read_text(encoding="utf-8") if exclude.is_file() else ""))
+
+
+def find_repo_300(path):
+    return load_common_300().find_repo(path)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -11847,6 +11944,7 @@ def main():
         guarded(test_common_git_300, tmp)
         guarded(test_common_tail_300, tmp)
         guarded(test_gate_fail_closed_300, tmp)
+        guarded(test_bootstrap_repo_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

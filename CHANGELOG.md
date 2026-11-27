@@ -14,10 +14,13 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 
 - `tools/_common.py`（G1）：工具共用的原子寫入（`write_bytes_atomic`／`write_text_atomic`／`write_json_atomic`）、log 尾端讀取（`tail_lines`／`tail_jsonl`）和 git 路徑判斷。waiver、gate_check、setup_project_settings、transcript_audit、line_brief、loop_guard 改用它。
 - `_common.exit_code_from`／`gate_status`（G2）：從命令輸出讀結束碼。要剛好讀到一個結束碼才算數；沒有結束行、兩個不同的碼、空字串或不是文字，結果都是 INVALID，不會是 PASS。
+- `tools/bootstrap_repo.py`（D6，取自 dshdw）：把只在本機用的檔（預設 `.claude/settings.local.json`，`--add` 可加 `CLAUDE.local.md` 等）寫進 git 真正讀的 exclude 檔（`git rev-parse --git-path info/exclude`，所有 worktree 共用）。在 linked worktree 裡 `.git` 是檔案，以前文件教的 `echo ... >> <REPO>/.git/info/exclude` 會失敗。寫完用 `git check-ignore` 確認才算 DONE；已被追蹤的檔是 FAIL（要 PO 決定）；`--check` 只回報。不 commit、不改 `.gitignore`。
 - selftest 新增 `test_gate_fail_closed_300`（G2）：每個閘門工具在缺檔、空檔、解析失敗、逾時、子程序非 0、程式找不到時，都必須 exit 1 或 2、沒有 traceback、沒有 PASS／OK／CLEAN 結論行；另有 mutation test，把每個新檢查拿掉後要有案例變錯。
 
 ### 行為改變
 
+- `setup_project_settings` 的 `NOT_IGNORED`（D6）：提示改成 `bootstrap_repo.py`，並印出要寫的 exclude 檔實際位置（linked worktree 也對）。判定本身沒變。`BOOTSTRAP.md` 第 4、7 步改用 `bootstrap_repo.py`。
+- agy adapter（G2，agy P0，`build/agy-base` 另一個 repo）：`templates/workflows/gate_verify_workflow.py` 拿不到結束碼時判 `INVALID`，不再判 `PASS`。舊版只看回覆第一行，沒有「非 0 結束碼」那行就當通過，所以命令還在跑、格式改了、空回覆、結束碼前多一行標頭都會假 PASS；新版要整段回覆裡剛好一個結束碼。agy 自己的 selftest 新增一組，8 種回覆比對：舊版 4 個假 PASS → 新版 0。agy 的 CHANGELOG 要求最上面是版本號，所以記在這裡。
 - `line_brief`（G1）：讀 log 尾端時，被截斷的第一行會丟掉，不再印出半行。
 - `line_brief --log-lines 0`（G1）：什麼都不印。2.6.0 會印出整段。
 - 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
@@ -33,7 +36,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
     - `--list` 不是 UTF-8：exit 2，不再噴 traceback。
 
 對齊初衷：
-1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過。依據：PLAN §6.9 G2、agy `run_checked` P0。
+1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、agy `run_checked` P0。
 2. Desktop：都是本機命令列工具，沒有新的每輪步驟。
 3. 服務的初衷：
    - 初衷 5（成品要真的對）：沒跑到或讀不到，就不算過。
