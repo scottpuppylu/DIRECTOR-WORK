@@ -137,6 +137,7 @@ GIT_GROUPS = {
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
     "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
     "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
+    "test_handoff_names_300",
     "test_delivery_bind_300",
     "test_worktree_gate_300",
 }
@@ -13599,6 +13600,34 @@ def test_delivery_bind_300(tmp):
     order.write_text(good, encoding="utf-8")
 
 
+def test_handoff_names_300(tmp):
+    """3.0.0 review P1-7 (R5, C3): an order file named with a description (orders/WO-001-list.md) that a DISPATCH line
+    names by its ID is dispatched, not an undispatched draft; WO-0010 is not WO-001. Review P2-13: a quiz answer
+    「無法確定」 is not the answer 「無」. Mutation tested."""
+    d = tmp / "handoff_names_300"
+    repo, director = handoff_fixture_300(d)
+    orders = director / "orders"
+    (orders / "WO-001.md").rename(orders / "WO-001-list.md")
+    (orders / "WO-0010.md").write_text("# WO-0010\n", encoding="utf-8")
+    code, out = run("handoff.py", "export", "--director", director)
+    check("handoff P1-7: export exits 0 and counts 2 drafts (WO-0010, WO-002)", code == 0 and "drafts=2" in out, out)
+    real = mutant(TOOLS / "handoff.py", [], "p1_7_real")
+    check("handoff P1-7: in process, the same drafts",
+          real is not None and real.drafts(director, real.dispatches(director)) == ["WO-0010", "WO-002"],
+          str(real and real.drafts(director, real.dispatches(director))))
+    check("handoff P2-13: 「無」 answers NONE", real is not None and real.right("無", "NONE") and real.right("沒有。", "NONE"))
+    check("handoff P2-13: 「無法確定」 does not answer NONE", real is not None and not real.right("無法確定", "NONE")
+          and not real.right("沒有看到檔案，可能在別處", "NONE"))
+    module = mutant(TOOLS / "handoff.py", [("    if lead:\n        names.add(", "    if False:\n        names.add(")],
+                    "p1_7_prefix")
+    if module is not None:
+        killed("P1-7 the leading ID is ignored", "WO-001-list" in module.drafts(director, module.dispatches(director)))
+    module = mutant(TOOLS / "handoff.py", [("        return said in NONE_WORDS or", "        return said.startswith(NONE_WORDS) or")],
+                    "p2_13_none")
+    if module is not None:
+        killed("P2-13 startswith again", module.right("無法確定", "NONE"))
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13775,6 +13804,7 @@ def main():
         guarded(test_spec_content_300, tmp)
         guarded(test_worktree_gate_300, tmp)
         guarded(test_delivery_bind_300, tmp)
+        guarded(test_handoff_names_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

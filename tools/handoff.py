@@ -48,6 +48,7 @@ DISPATCH = re.compile(r"\bDISPATCH[ \t]+([^\s|`]+?)(?:\.md)?[ \t]+rev=(\d+)[ \t]
 PASS_SHARE = 0.6
 PASS_COUNT = 14
 NONE_WORDS = ("none", "無", "沒有", "nothing", "n/a")
+ORDER_PREFIX = re.compile(r"([A-Za-z][A-Za-z0-9]*-\d+)(?!\d)")
 QUESTIONS = (
     ("Q01", "這個專案叫什麼？"),
     ("Q02", "用一句話說，這個東西是什麼、給誰用？"),
@@ -130,10 +131,21 @@ def dispatches(director):
             for m in (DISPATCH.search(line) for line in text.splitlines()) if m]
 
 
+def order_names(stem):
+    """The names a DISPATCH line may call the order file stem: the stem, and its leading ID (`WO-003-login` is also
+    `WO-003`), upper-case (review P1-7)."""
+    names = {stem.upper()}
+    lead = ORDER_PREFIX.match(stem)
+    if lead:
+        names.add(lead.group(1).upper())
+    return names
+
+
 def drafts(director, sent):
+    """Order files no DISPATCH line names, by file stem or by its leading ID."""
     folder = director / "orders"
-    names = {d["order"] for d in sent}
-    return sorted(p.stem for p in folder.glob("*.md") if p.stem not in names) if folder.is_dir() else []
+    names = {d["order"].upper() for d in sent}
+    return sorted(p.stem for p in folder.glob("*.md") if not order_names(p.stem) & names) if folder.is_dir() else []
 
 
 def open_items(director):
@@ -425,7 +437,7 @@ def words(text):
 def right(answer, key):
     said = answer.strip().strip("「」\"'。.").lower()
     if key == "NONE":
-        return said.startswith(NONE_WORDS) or said in ("0", "-")
+        return said in NONE_WORDS or said in ("0", "-")  # review P2-13: 「無法確定」 is not 「無」
     want = words(key)
     return bool(want) and len(want & words(answer)) / len(want) >= PASS_SHARE
 
