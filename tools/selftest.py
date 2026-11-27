@@ -251,6 +251,7 @@ def test_acceptance(tmp):
     order = tmp / "WO-001-parser.md"
     order.write_bytes(typed.encode("utf-8"))
     sha = hashlib.sha256(typed.encode("utf-8")).hexdigest()
+    spec_brief_300(tmp)  # 3.0.0 (R6): --hash prints no DISPATCH line before the spec passes
     crlf = tmp / "WO-001-crlf.md"
     crlf.write_bytes(typed.replace("\n", "\r\n").encode("utf-8"))
     expect("--hash prints the order hash", "gate_check.py", 0, "--hash", order, says=f"{sha}  ")
@@ -478,7 +479,7 @@ def test_dispatch_events(tmp):
     if "# WO-001" not in typed:
         failures.append("test_dispatch_events: TYPED_ORDER has no `# WO-001` title; update the replace()")
     root = tmp / "events"
-    root.mkdir()
+    spec_brief_300(root)  # 3.0.0 (R6)
     sha, other = hashlib.sha256(typed.encode("utf-8")).hexdigest(), "1" * 64
 
     def case(name, code, lines, says=None, lacks=None, text=typed, edit=None):
@@ -2327,6 +2328,7 @@ def test_order_binding(tmp):
     base = tmp / "binding" / "run"
     work = base / "work"
     work.mkdir(parents=True)
+    spec_brief_300(base)  # 3.0.0 (R6)
     crlf = text_of("Strict", 2).replace("\n", "\r\n").encode("utf-8")
     order = base / "WO-001-parser.md"
     order.write_bytes(crlf)
@@ -2358,6 +2360,8 @@ def test_order_binding(tmp):
 BRIEF_V1 = """# 專案初衷卡
 - 狀態：LOCKED
 - 版次：1
+- 使用者確認時間：2026-11-08 10:00 +08:00
+- 使用者確認原話：「對，開始做」
 
 | 編號 | 類別 | 內容（使用者的話） | 怎麼算做到 |
 |---|---|---|---|
@@ -2366,6 +2370,12 @@ BRIEF_V1 = """# 專案初衷卡
 
 ## 不問使用者、由總監決定的事
 - DD-1 用標準函式庫
+
+## 未決事項
+- 無
+
+## 現成方案調查
+- 找了 csvkit → 不用：標準函式庫就夠
 """
 BRIEF_V2 = BRIEF_V1.replace("版次：1", "版次：2").replace("匯出姓名 | CSV 只有 name 欄",
                                                      "匯出姓名與總額 | CSV 必須有 name,total 兩欄")
@@ -2492,9 +2502,12 @@ def test_brief_fingerprint(tmp):
            "--dispatch-log", base / "lock/DIRECTOR/DIRECTOR_LOG3.md", says="BRIEF_UNCONFIRMED: ")
     expect("brief: --order-history needs --match", "gate_check.py", 2, "--order", order, "--order-history", hist)
     expect("brief: --snapshot needs --brief or --hash", "gate_check.py", 2, "--order", order, "--snapshot", hist)
+    expect("brief: --hash with a draft brief prints no DISPATCH line (3.0.0 R6)", "gate_check.py", 1, "--hash", order,
+           says=["FAIL SPEC_GATE", "NOT_LOCKED"], lacks="  DISPATCH WO-001")
+    put("lock/DIRECTOR/BRIEF.md", BRIEF_V1)
     code, out = run("gate_check.py", "--hash", order, "--snapshot", base / "lock" / "orders")
     total += 1
-    if code != 0 or not list((base / "lock" / "orders").glob("WO-001-rev1-*.md")):
+    if code != 0 or "  DISPATCH WO-001 rev=1" not in out or not list((base / "lock" / "orders").glob("WO-001-rev1-*.md")):
         failures.append(f"brief: --hash --snapshot does not keep the order as <ID>-rev<n>-<sha>.md: {out.strip()[-200:]}")
 
 
@@ -10864,7 +10877,7 @@ def test_dispatch_effort_250(tmp):
     """2.5.0 (N1): dispatch_check.py warns on a DISPATCH line without class= / effort=, an unknown class or level, and
     an effort outside the table; warn only (exit 0) unless --strict; 2 on a missing log or a bad table."""
     d = tmp / "dispatch_250"
-    d.mkdir()
+    spec_brief_300(d)  # 3.0.0 (R6): a log with DISPATCH lines needs a passing spec
     sha = "a" * 64
     log = _write_text(d / "DIRECTOR_LOG.md", "\n".join([
         "# LOG",
@@ -12255,6 +12268,140 @@ def test_final_outcome_300(tmp):
         killed("D2 --warn softens it", g2_main(module, "--final", folders["no outcome"], "--warn") == 0)
 
 
+SPEC_OK = """# 專案初衷卡
+- 專案：櫃台名單
+- 狀態：LOCKED
+- 版次：1
+- 使用者確認時間：2026-11-08 10:00 +08:00
+- 使用者確認原話：「對，就是這樣，開始做」
+
+| 編號 | 類別 | 內容（使用者的話） | 怎麼算做到 |
+|---|---|---|---|
+| B-1 | 給誰 | 給櫃台 | 打開就能看到表 |
+
+## 限制
+- 不花錢
+
+## 未決事項
+- 無
+
+## 現成方案調查
+- 找了 csvkit → 不用：只要一欄，標準函式庫就夠
+"""
+
+
+def spec_brief_300(folder, text=SPEC_OK, approve=True):
+    """A brief in folder/BRIEF.md, approved by spec_gate.py (its snapshot in folder/brief-history) unless approve=False."""
+    folder.mkdir(parents=True, exist_ok=True)
+    brief = folder / "BRIEF.md"
+    brief.write_text(text, encoding="utf-8")
+    if approve:
+        run("spec_gate.py", "approve", "--brief", brief)
+    return brief
+
+
+def test_spec_gate_300(tmp):
+    """3.0.0 (R6, R7, C1): tools/spec_gate.py blocks a spec that is not LOCKED, has no user's words or time, has open
+    items neither settled nor put off by the user, or an empty prior-art survey; approve keeps a snapshot, and a brief
+    changed after it goes back through the gate. gate_check --hash prints no DISPATCH line and dispatch_check --log
+    fails until the gate passes (both modes: no hook needed). The templates carry the new fields and the R7 sentence."""
+    d = tmp / "spec_gate_300"
+    good = spec_brief_300(d / "good", approve=False)
+    expect("spec: a complete brief before approve is NOT_APPROVED", "spec_gate.py", 1, "check", "--brief", good,
+           says=["NOT_APPROVED", "SPEC_GATE: FAIL"])
+    code, out = run("spec_gate.py", "approve", "--brief", good)
+    snaps = sorted((d / "good" / "brief-history").glob("*.md"))
+    check("spec: approve writes one <版次>-<sha>.md and prints BRIEF_LOCKED", code == 0 and len(snaps) == 1
+          and snaps[0].name.startswith("1-") and snaps[0].read_bytes() == good.read_bytes()
+          and re.search(r"BRIEF_LOCKED rev=1 sha=[0-9a-f]{64} snapshot=brief-history/1-", out) is not None, out)
+    expect("spec: approve again keeps the file", "spec_gate.py", 0, "approve", "--brief", good, says="already there, kept")
+    expect("spec: an approved brief passes", "spec_gate.py", 0, "check", "--brief", good, says="SPEC_GATE: PASS")
+    lf = good.read_bytes().replace(b"\r\n", b"\n")
+    good.write_bytes(lf.replace(b"\n", b"\r\n") if good.read_bytes() == lf else lf)
+    expect("spec: CRLF and LF hash the same (same approval)", "spec_gate.py", 0, "check", "--brief", good, says="SPEC_GATE: PASS")
+    good.write_text(SPEC_OK.replace("給櫃台", "給櫃台和會計"), encoding="utf-8")
+    expect("spec: a brief changed after approval goes back to the gate", "spec_gate.py", 1, "check", "--brief", good,
+           says=["CHANGED", "回到關卡"])
+    bad = [("a draft", SPEC_OK.replace("LOCKED", "DRAFT"), "NOT_LOCKED"),
+           ("版次 not a number", SPEC_OK.replace("版次：1", "版次：<1>"), "NOT_LOCKED"),
+           ("no confirm time", SPEC_OK.replace("2026-11-08 10:00 +08:00", "NONE"), "NO_CONFIRM_TIME"),
+           ("no confirm line", SPEC_OK.replace("- 使用者確認時間：2026-11-08 10:00 +08:00\n", ""), "NO_CONFIRM_TIME"),
+           ("no user's words", SPEC_OK.replace("「對，就是這樣，開始做」", "<原話>"), "NO_CONFIRM_WORDS"),
+           ("an open item", SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 要不要匯出 Excel"), "OPEN_ITEMS"),
+           ("put off without the user's words", SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- Excel 暫緩"), "OPEN_ITEMS"),
+           ("a placeholder item", SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- <待決>"), "OPEN_ITEMS"),
+           ("no open-items section", SPEC_OK.replace("## 未決事項\n- 無\n", ""), "OPEN_ITEMS"),
+           ("an empty open-items section", SPEC_OK.replace("## 未決事項\n- 無\n", "## 未決事項\n\n"), "OPEN_ITEMS"),
+           ("an empty prior-art survey", SPEC_OK.replace("- 找了 csvkit → 不用：只要一欄，標準函式庫就夠\n", ""), "NO_PRIOR_ART"),
+           ("a placeholder survey", SPEC_OK.replace("- 找了 csvkit → 不用：只要一欄，標準函式庫就夠", "- <找了什麼>"),
+            "NO_PRIOR_ART"),
+           ("no survey section", SPEC_OK.split("## 現成方案調查")[0], "NO_PRIOR_ART")]
+    for number, (name, text, code_word) in enumerate(bad):
+        brief = spec_brief_300(d / f"bad{number}", text, approve=False)
+        expect(f"spec: {name} is blocked by approve", "spec_gate.py", 1, "approve", "--brief", brief,
+               says=[code_word, "SPEC_GATE: FAIL"])
+        check(f"spec: {name}: a failed approve writes no snapshot", not (brief.parent / "brief-history").exists())
+    settled = SPEC_OK.replace("## 未決事項\n- 無", "## 未決事項\n- 已解決：只匯出姓名\n- Excel 暫緩：使用者原話「先不用，之後再說」")
+    expect("spec: items 已解決 or 暫緩 with the user's words pass", "spec_gate.py", 0, "approve", "--brief",
+           spec_brief_300(d / "settled", settled, approve=False), says="SPEC_GATE: PASS")
+    template = spec_brief_300(d / "template", (TEMPLATES / "BRIEF.md").read_text(encoding="utf-8"), approve=False)
+    expect("spec: the blank template is blocked", "spec_gate.py", 1, "approve", "--brief", template,
+           says=["NOT_LOCKED", "NO_CONFIRM_WORDS", "NO_PRIOR_ART"])
+    expect("spec: a missing brief is INVALID (exit 2)", "spec_gate.py", 2, "check", "--brief", d / "none" / "BRIEF.md",
+           says=["NO_BRIEF", "SPEC_GATE: INVALID"])
+    (d / "empty").mkdir()
+    (d / "empty" / "BRIEF.md").write_text(" \n", encoding="utf-8")
+    expect("spec: an empty brief is INVALID", "spec_gate.py", 2, "check", "--brief", d / "empty" / "BRIEF.md", says="INVALID")
+    (d / "empty" / "latin.md").write_bytes(b"\xff\xfe\x00bad")
+    expect("spec: a brief that is not UTF-8 is INVALID", "spec_gate.py", 2, "check", "--brief", d / "empty" / "latin.md",
+           says="INVALID")
+
+    # gate_check --hash: the DISPATCH line only after the gate (general and beginner mode alike: no hook involved)
+    ws = d / "ws" / "DIRECTOR"
+    (ws / "orders").mkdir(parents=True)
+    order = ws / "orders" / "WO-001.md"
+    order.write_text(ORDER.format(base="abc123"), encoding="utf-8")
+    expect("spec: --hash of an order with no brief prints no DISPATCH line", "gate_check.py", 1, "--hash", order,
+           says=["FAIL SPEC_GATE", "NO_BRIEF"], lacks="DISPATCH WO-001")
+    spec_brief_300(ws, approve=False)
+    expect("spec: --hash before approval prints no DISPATCH line", "gate_check.py", 1, "--hash", order,
+           says=["FAIL SPEC_GATE", "NOT_APPROVED"], lacks="DISPATCH WO-001")
+    spec_brief_300(ws)
+    expect("spec: --hash after approval prints the DISPATCH line", "gate_check.py", 0, "--hash", order,
+           says="  DISPATCH WO-001 rev=")
+    expect("spec: --hash --brief names the brief", "gate_check.py", 1, "--hash", order, "--brief", template,
+           says="FAIL SPEC_GATE", lacks="  DISPATCH WO-001")
+    report = d / "report.md"
+    report.write_text(REPORT.format(result="PASS", tests="1 passed", scope="PASS", evidence="e.json"), encoding="utf-8")
+    expect("spec: --hash of a report (not an order) needs no brief", "gate_check.py", 0, "--hash", report, says="  DISPATCH")
+    expect("spec: gate_check --brief --snapshot refuses an incomplete spec", "gate_check.py", 2, "--brief",
+           spec_brief_300(d / "snap", SPEC_OK.replace("- 找了 csvkit → 不用：只要一欄，標準函式庫就夠\n", ""), approve=False),
+           "--snapshot", d / "snap" / "brief-history")
+
+    # dispatch_check --log: DISPATCH lines with no passing spec fail with or without --strict
+    log = ws / "DIRECTOR_LOG.md"
+    log.write_text("# DIRECTOR_LOG\nDISPATCH WO-001 rev=1 sha=" + "a" * 64 + " | class=dev effort=high model=opus\n",
+                   encoding="utf-8")
+    expect("spec: dispatch_check with an approved brief is OK", "dispatch_check.py", 0, "--log", log, says="DISPATCH_CHECK: OK")
+    (ws / "BRIEF.md").write_text(SPEC_OK.replace("給櫃台", "給大家"), encoding="utf-8")
+    expect("spec: dispatch_check after the brief changed fails without --strict", "dispatch_check.py", 1, "--log", log,
+           says=["FAIL SPEC_GATE", "CHANGED", "DISPATCH_CHECK: FAIL"])
+    expect("spec: dispatch_check --brief names the brief", "dispatch_check.py", 0, "--log", log, "--brief",
+           d / "settled" / "BRIEF.md", says="DISPATCH_CHECK: OK")
+    quiet = d / "quiet" / "DIRECTOR_LOG.md"
+    quiet.parent.mkdir()
+    quiet.write_text("# DIRECTOR_LOG\n2026-11-08 | 和使用者談需求\n", encoding="utf-8")
+    expect("spec: a log with no DISPATCH line is not gated (research and talks are not work)", "dispatch_check.py", 0,
+           "--log", quiet, says="DISPATCH_CHECK: OK records=0")
+
+    brief_t = (TEMPLATES / "BRIEF.md").read_text(encoding="utf-8")
+    for needle in ("使用者確認原話", "## 未決事項", "## 現成方案調查", "## 限制", "spec_gate.py approve"):
+        check(f"spec: templates/BRIEF.md has {needle}", needle in brief_t)
+    section = (TEMPLATES / "CLAUDE_PROJECT_SECTION.md").read_text(encoding="utf-8")
+    check("spec: the project section's 品質 line carries R7",
+          "動手做之前先深入找現成的" in section.split("- **品質**", 1)[-1].split("\n")[0])
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -12415,6 +12562,7 @@ def main():
         guarded(test_final_outcome_300, tmp)
         guarded(test_usage_partial_300, tmp)
         guarded(test_safety_gate_300, tmp)
+        guarded(test_spec_gate_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

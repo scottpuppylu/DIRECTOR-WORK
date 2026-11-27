@@ -65,7 +65,9 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              --evidence-dir when an AUTO row is PASS, or when the report's HEAD is not all 40 hex digits.
              The report's `ORDER: <file> REVISION n` line must name the order's REVISION; without a revision Strict
              fails and Standard notes it.
-  --hash FILE  print the SHA-256 that ORDER_SHA256 compares (line endings counted as LF) and the DISPATCH line to log
+  --hash FILE  print the SHA-256 that ORDER_SHA256 compares (line endings counted as LF) and the DISPATCH line to log.
+             3.0.0 (R6, hard line): for a work order the DISPATCH line comes only when tools/spec_gate.py passes for
+             its brief (--brief, else BRIEF.md in the order's folder or the one above); else `FAIL SPEC_GATE`, exit 1
   --preflight REPORT ORDER
              before moving a review made with an older version to this one: list, one `LACKS` line each, what the
              report, order, evidence and dispatch log lack for a Strict review now (a HEAD that is not 40 hex digits, a
@@ -712,6 +714,42 @@ def write_snapshot(data, folder, name):
     common = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(common)
     return common.write_bytes_atomic(target, data), True  # 3.0.0 G1: the shared atomic write
+
+
+def is_order(text):
+    """A work order: it has the fixed block's `GOVERNANCE =` line (a report or a verdict has none)."""
+    return bool(re.search(r"^[ \t]*GOVERNANCE[ \t]*=", text, re.M))
+
+
+def find_brief(order_path, brief=None):
+    """The brief an order serves: --brief, else BRIEF.md in the order's folder, in DIRECTOR/ beside the order, or in the
+    folder above (DIRECTOR/orders/)."""
+    if brief:
+        return pathlib.Path(brief)
+    folder = pathlib.Path(order_path).resolve().parent
+    for place in (folder / "BRIEF.md", folder / "DIRECTOR" / "BRIEF.md", folder.parent / "BRIEF.md"):
+        if place.is_file():
+            return place
+    return folder.parent / "BRIEF.md"
+
+
+def load_spec_gate():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_spec_gate", pathlib.Path(__file__).with_name("spec_gate.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def spec_gate_failed(order_path, brief=None):
+    """3.0.0 (R6, C1): True when the spec gate does not pass for the order's brief; prints why, indented. A hard line:
+    --warn does not soften it, and no brief at all fails."""
+    lines = []
+    code = load_spec_gate().run(find_brief(order_path, brief), out=lines.append)
+    if code:
+        print("  FAIL SPEC_GATE: no DISPATCH line until the spec passes (tools/spec_gate.py)")
+        print("\n".join("  " + line for line in lines))
+    return bool(code)
 
 
 def print_brief(path, folder=None):
@@ -2331,6 +2369,10 @@ def main():
         brief_text = pathlib.Path(a.brief).read_text(encoding="utf-8-sig")
         if not brief_is_locked(brief_text) or brief_revision(brief_text) is None:
             ap.error("--brief with --snapshot: the brief must say 狀態：LOCKED and 版次：<number>; a draft is not snapshotted")
+        unmet = load_spec_gate().content_problems(brief_text)  # 3.0.0 (R6): only a complete, confirmed spec is locked
+        if unmet:
+            ap.error("--brief with --snapshot: the spec gate does not pass: " + "; ".join(code for code, _ in unmet)
+                     + " (tools/spec_gate.py check)")
     if a.order_history and not a.match:
         ap.error("--order-history works with --match")
     if a.order_history and not pathlib.Path(a.order_history).is_dir():
@@ -2343,7 +2385,11 @@ def main():
         data = pathlib.Path(path).read_bytes()
         text, digest = data.decode("utf-8-sig", errors="replace"), order_hash(data)
         ids, identity = order_identity(text, path)
-        print(f"{digest}  {path}\n  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest}")
+        print(f"{digest}  {path}")
+        if is_order(text) and spec_gate_failed(path, a.brief):  # 3.0.0 (R6): no DISPATCH line before the spec passes
+            missing.append(path)
+        else:
+            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest}")
         if identity:
             print(f"  - {identity}")
         if a.snapshot:

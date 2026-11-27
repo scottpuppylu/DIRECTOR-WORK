@@ -29,8 +29,13 @@ of their repositories (token Jaccard: shared words / all words; CJK text counts 
 Prints `~ WARN DUP <score> <source>: <text>` for each line at or above the threshold, best first, and a last line
 `DUP_CHECK: OK|WARN compared=n matches=n threshold=x`. Look before dispatching; it may be a false alarm.
 
-Exit 0 (warnings included) unless --strict, then 1 on a warning; 2 on an input error (missing, empty or non-UTF-8
---log, bad table, no --log and no --dup, a --repo that git cannot read).
+Spec gate (3.0.0, R6 hard line): when --log has a DISPATCH line, tools/spec_gate.py must pass for the brief (--brief,
+default BRIEF.md beside the log): requirements LOCKED with the user's words and time, open items cleared or put off by
+the user, the prior-art survey filled in, the brief unchanged since it was approved. Otherwise `FAIL SPEC_GATE` and
+`DISPATCH_CHECK: FAIL`, exit 1 with or without --strict.
+
+Exit 0 (warnings included) unless --strict, then 1 on a warning; 1 on a spec gate failure; 2 on an input error
+(missing, empty or non-UTF-8 --log, bad table, no --log and no --dup, a --repo that git cannot read).
 """
 import argparse
 import glob
@@ -150,6 +155,21 @@ def dup_warnings(task, candidates, threshold):
     return [f"~ WARN DUP {score:.2f} {source}: {text[:120]}" for score, source, text in scored if score >= threshold]
 
 
+def spec_gate_failed(brief):
+    """3.0.0 (R6, C1): run tools/spec_gate.py on the brief; print its lines and return True when it does not pass."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_spec_gate", pathlib.Path(__file__).with_name("spec_gate.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    lines = []
+    code = module.run(brief, out=lines.append)
+    if code:
+        print("FAIL SPEC_GATE: the log has DISPATCH lines but the spec gate does not pass")
+        for line in lines:
+            print(line)
+    return bool(code)
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -163,6 +183,8 @@ def main(argv=None):
     ap.add_argument("--since", default="14 days ago", help="commit window for --repo (git log --since; default 14 days ago)")
     ap.add_argument("--threshold", type=float, default=0.5, help="Jaccard score that warns (default 0.5)")
     ap.add_argument("--strict", action="store_true", help="exit 1 when there is a warning")
+    ap.add_argument("--brief", metavar="BRIEF.md", help="3.0.0: the brief the spec gate checks (default: BRIEF.md "
+                    "beside --log)")
     a = ap.parse_args(argv)
     if not a.log and a.dup is None:
         print("FAIL input: give --log (effort check) and/or --dup (duplicate check)")
@@ -182,7 +204,11 @@ def main(argv=None):
         warns = effort_warnings(records, table)
         for w in warns:
             print(w)
-        print(f"DISPATCH_CHECK: {'WARN' if warns else 'OK'} records={len(records)} warnings={len(warns)}")
+        spec_failed = bool(records) and spec_gate_failed(a.brief or pathlib.Path(a.log).parent / "BRIEF.md")
+        state = "FAIL" if spec_failed else "WARN" if warns else "OK"
+        print(f"DISPATCH_CHECK: {state} records={len(records)} warnings={len(warns)}")
+        if spec_failed:  # 3.0.0 (R6): a hard line, exit 1 with or without --strict
+            return 1
         warned = bool(warns)
     if a.dup is not None:
         try:

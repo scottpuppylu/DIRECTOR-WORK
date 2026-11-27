@@ -25,6 +25,9 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `templates/WORK_ORDER.md`（D1）：E 節加 `TESTS_LOCKED` 欄位和寫法；`director_work.example.json` 加 `"strength": "standard"`、`"safety": {}` 和說明。
 - selftest 新增 `test_safety_gate_300`（D1）：三種強度、鎖住的測試（帶空白和引號的路徑、2.2.3 一行寫法、候選 commit 裡改過或刪掉）、沒有 PO 回覆就放鬆、PO 回覆後放行、型別不對的值、strict 的 STOP_RULES、計畫核准和規格審查、三個指令、setup_check，加上 9 個 mutation。
 - selftest 新增 `test_gate_fail_closed_300`（G2）：每個閘門工具在缺檔、空檔、解析失敗、逾時、子程序非 0、程式找不到時，都必須 exit 1 或 2、沒有 traceback、沒有 PASS／OK／CLEAN 結論行；另有 mutation test，把每個新檢查拿掉後要有案例變錯。
+- `tools/spec_gate.py`（R6、R7、C1，硬底線）：規格閘門。初衷卡要 `LOCKED`、版次是數字、有「使用者確認時間」和「使用者確認原話」、「未決事項」每項寫「已解決」或「暫緩」加使用者原話（沒有就寫「- 無」）、「現成方案調查」至少一項；`approve` 寫 `<版次>-<sha>.md` 快照（和 `gate_check --brief --snapshot` 同一個檔）並印 `BRIEF_LOCKED` 行，`check` 核對卡在確認後沒再改過（改了是 CHANGED，回到關卡重談、重新確認）。讀不到、空檔、不是 UTF-8 是 INVALID。不靠 hook，所以小白模式（不裝 hook_guard）也擋得住。
+- `templates/BRIEF.md`：加「使用者確認原話」欄、「限制」「未決事項」「現成方案調查」三節；`templates/CLAUDE_PROJECT_SECTION.md` 的「品質」一句併入「動手前先深入找現成的，找到就採用」（R7，併進原句，沒有多一條）。
+- selftest 新增 `test_spec_gate_300`：完整卡、核准前、核准後、CRLF、確認後改卡、13 種不完整的卡、已解決／暫緩、空白範本、缺檔／空檔／非 UTF-8，以及 `gate_check --hash`、`dispatch_check --log` 兩個入口。反向對照：同一組測試對 HEAD 的工具跑，53 項有 36 項失敗。
 
 ### 行為改變
 
@@ -34,6 +37,8 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `gate_check --order`／`--match` 的 Standard／Strict 工單（D1，預設強度 standard）：工單沒有 `TESTS_LOCKED` 就 FAIL（沒有測試檔的工作寫 `- NONE  # 原因`）；鎖住的測試檔變了也 FAIL。`director_work.json` 把強度調成 light 或關掉開關，沒有 PO 在 PO_PENDING 回覆就 FAIL（worker 不能自己關）；`strength`／`safety` 的值型別不對，或 `director_work.json` 讀不了，也 FAIL。Direct 工單不受影響。已知限制：把 `"strength": "strict"` 刪掉會回到 standard，工具看不出來。
 - `line_brief`（G1）：讀 log 尾端時，被截斷的第一行會丟掉，不再印出半行。
 - `line_brief --log-lines 0`（G1）：什麼都不印。2.6.0 會印出整段。
+- `gate_check --hash`（R6）：工單（有 `GOVERNANCE =` 行的檔）的初衷卡沒過 `spec_gate` 就不印 DISPATCH 行，exit 1。初衷卡依序找 `--brief`、工單同資料夾、工單旁的 `DIRECTOR/`、上一層（`DIRECTOR/orders/` 的情形）；都沒有就是 FAIL。報告、裁決不受影響。`gate_check --brief --snapshot` 也要求上面的內容檢查。
+- `dispatch_check --log`（R6）：log 裡有 DISPATCH 行，而 log 旁的 `BRIEF.md`（或 `--brief`）沒過 `spec_gate`，就是 FAIL、exit 1，不必加 `--strict`。沒有 DISPATCH 行的 log（還在談需求、做調查）不受影響。
 - 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
   - `gate_check --po-acceptance`：空檔或不是 JSON 的檔，從 `~ UNBOUND_PO_REPLY` 註記（OK）改成 `INVALID PO_ACCEPTANCE file`（FAIL，exit 1）。檔案可讀但記錄清單是空的，照舊是註記。
   - `round_check`：空檔，或不是 UTF-8 的檔，從 `ROUNDS: PASS` 改成 FAIL（`INVALID empty file`／`INVALID not UTF-8 text`）。內容沒有 FIX_ROUNDS 的檔照舊通過。
@@ -55,10 +60,11 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
    - 初衷 2（省額度）：用量數字讀不懂時標成 partial，不會把壞值算進總數，報表不會看起來比實際省。
    - 初衷 2（省額度）：共用 `_common`，不用每支工具各寫一份。
 4. 核心：每輪必讀沒有變長；只用標準庫；git 只讀。
-5. 舊檔案和舊指令：照常的檔案照樣通過。只有上面列出的「拿不到結果」情況，從通過改成 FAIL、INVALID 或 NOT_RUN；`--final` 的端到端紀錄現在要寫出結束結果。所以是 MAJOR。
+5. 舊檔案和舊指令：照常的檔案照樣通過。只有上面列出的「拿不到結果」情況，從通過改成 FAIL、INVALID 或 NOT_RUN；初衷卡沒過規格閘門（R6）的工單不再印 DISPATCH 行；`--final` 的端到端紀錄現在要寫出結束結果。所以是 MAJOR。
 
 ### 遷移
 
+- 初衷卡（R6）：在 `DIRECTOR/BRIEF.md` 補「使用者確認原話」欄、「## 未決事項」（沒有就寫「- 無」）和「## 現成方案調查」兩節，再跑一次 `spec_gate.py approve --brief DIRECTOR/BRIEF.md`，把印出的 `BRIEF_LOCKED` 行寫進 `DIRECTOR_LOG`。沒做之前 `gate_check --hash` 不印 DISPATCH 行、`dispatch_check --log` 是 FAIL。原話要照使用者當時說的抄，沒有紀錄就回頭問使用者，不要代填。
 - 腳本若把 `delete_guard` 沒給 `--repo`／`--refs` 時的 exit 0 當成「可以刪」，現在會拿到 exit 2：請補上要搜的範圍。
 - Standard／Strict 工單（D1）：每張都加 `TESTS_LOCKED:`。有驗收測試的，先寫好測試，用 `safety_gate.py --lock-tests <測試檔> --repo <repo>` 印出清單貼上；沒有測試檔的寫 `- NONE  # 原因`。2.2.3 的一行寫法 `TESTS_LOCKED: <路徑> sha256=<64 位>` 照樣讀。專案若要維持 2.x 的行為（不查），PO 在 PO_PENDING 回覆後，`director_work.json` 寫 `"strength": "light"`。
 - 若把空的 audit log、空的 DIRECTOR_LOG、空的 RESUME_STATE 當成通過，現在會失敗：先寫入第一筆記錄，或改給正確的檔案。
