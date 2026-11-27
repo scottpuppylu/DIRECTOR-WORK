@@ -1,0 +1,224 @@
+"""Shared helpers for the DIRECTOR-WORK tools (3.0.0, items G1 and G6 of the series plan). Standard library only,
+Python 3.9 or later; nothing here starts a process.
+
+  atomic writes  write_bytes_atomic / write_text_atomic / write_json_atomic: a crash leaves the old file or the new
+                 one, never half of one.
+  git folders    git_dir / git_common_dir / find_repo / same_repo / exclude_file: tell a checkout, a linked worktree
+                 and its main checkout apart by reading .git, gitdir: and commondir only (works where git is missing).
+  log tails      read_tail / tail_lines / tail_jsonl: one read of the end of a log, the cut first line dropped.
+
+The tools run under `python -I`, which leaves the tools folder off sys.path, so a tool loads this file by path:
+
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    common = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(common)
+
+Where each part comes from (the best of the four versions, merged):
+  atomic writes  DW gate_check.write_snapshot and cdxdw cdx_common.atomic_write (temp file in the same folder, fsync,
+                 os.replace, temp removed on any failure) with the text / JSON wrappers of agydw agy_common.
+  git folders    agydw agy_common.find_git_root_and_common and dshdw bootstrap_repo.exclude_path; a .git file with no
+                 commondir (a submodule) is no longer taken for a linked worktree.
+  log tails      DW loop_guard.tail_entries and line_brief.tail; agydw agy_common.scan_tail_for_step is the same idea
+                 for Antigravity's step logs and stays in that adapter.
+"""
+import collections
+import contextlib
+import json
+import os
+import pathlib
+import re
+import stat
+import tempfile
+
+TAIL_BYTES = 64 * 1024
+
+GitRepo = collections.namedtuple("GitRepo", "root git_dir common_dir linked")
+GitRepo.__doc__ = """root: the checkout folder; git_dir: its own git folder; common_dir: the folder all worktrees of the
+repo share (git_dir itself for a main checkout); linked: True for a linked worktree (`git worktree add`)."""
+
+
+# ------------------------------------------------------------------ atomic writes ------------------------------------
+
+def _mode_for(target):
+    try:
+        return stat.S_IMODE(os.stat(target).st_mode)
+    except OSError:
+        mask = os.umask(0)
+        os.umask(mask)
+        return 0o666 & ~mask
+
+def write_bytes_atomic(path, data):
+    """Write data to path through a temp file in the same folder (flush, fsync, os.replace), so a crash or a full disk
+    leaves the old file or the new one, never a cut one. Makes the folder if needed; removes the temp file on any
+    failure and raises. The temp name is short (.dw-XXXXXXXX.tmp) so a path near the Windows limit still fits.
+    Returns the target path."""
+    target = pathlib.Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=".dw-", suffix=".tmp", dir=str(target.parent))
+    try:
+        fh = os.fdopen(fd, "wb")
+    except BaseException:
+        os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(temp)
+        raise
+    try:
+        with fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if os.name != "nt":  # mkstemp makes 0600; keep the old file's mode, or what open() would give a new one
+            os.chmod(temp, _mode_for(target))
+        os.replace(temp, str(target))
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)
+        raise
+    return target
+
+
+def write_text_atomic(path, text, encoding="utf-8", newline="\n"):
+    """write_bytes_atomic for text. newline="\\n" (default) writes LF on every system; newline=None writes the
+    system's line ending as open(path, "w") does; any other string replaces each "\\n"."""
+    if newline is None:
+        newline = os.linesep
+    if newline != "\n":
+        text = text.replace("\n", newline)
+    return write_bytes_atomic(path, text.encode(encoding))
+
+
+def write_json_atomic(path, value, indent=2, newline="\n"):
+    """value as UTF-8 JSON (non-ASCII kept as is) and a closing newline, written atomically."""
+    return write_text_atomic(path, json.dumps(value, ensure_ascii=False, indent=indent) + "\n", newline=newline)
+
+
+# ------------------------------------------------------------------ git folders (files only) -------------------------
+
+def _resolve(base, text):
+    p = pathlib.Path(text.strip())
+    return (p if p.is_absolute() else pathlib.Path(base) / p).resolve()
+
+
+def git_dir(folder):
+    """The git folder of the checkout at `folder` (not its parents): <folder>/.git when that is a folder, the folder a
+    `.git` file names (`gitdir: ...`, a linked worktree or a submodule), else None. Reads files only."""
+    dot = pathlib.Path(folder) / ".git"
+    try:
+        if dot.is_dir():
+            return dot.resolve()
+        if dot.is_file():
+            m = re.match(r"gitdir:\s*(.+)", dot.read_text(encoding="utf-8", errors="replace").strip())
+            if m:
+                return _resolve(dot.parent, m.group(1))
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def git_common_dir(gitdir):
+    """The common git folder for a git folder: the one its `commondir` file names (a linked worktree), else gitdir."""
+    gitdir = pathlib.Path(gitdir)
+    try:
+        text = (gitdir / "commondir").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return gitdir
+    return _resolve(gitdir, text) if text else gitdir
+
+
+def find_repo(start):
+    """GitRepo for the checkout holding `start` (a file or a folder), walking up its parents; None outside a repo or
+    when the first .git found cannot be read. Reads files only, so it also works where git is not installed."""
+    try:
+        cur = pathlib.Path(start).resolve()
+    except (OSError, ValueError, RuntimeError):
+        return None
+    if cur.is_file():
+        cur = cur.parent
+    for folder in (cur, *cur.parents):
+        if not os.path.lexists(folder / ".git"):
+            continue
+        gd = git_dir(folder)
+        if gd is None:
+            return None
+        common = git_common_dir(gd)
+        return GitRepo(folder, gd, common, (gd / "commondir").is_file())
+    return None
+
+
+def _key(path):
+    return os.path.normcase(str(path))
+
+
+def same_repo(a, b):
+    """True when a and b sit in checkouts of the same repository (a worktree and its main checkout count as the same,
+    two clones do not): their common git folders are the same folder. False when either is outside a repo."""
+    ra, rb = find_repo(a), find_repo(b)
+    return bool(ra and rb) and _key(ra.common_dir) == _key(rb.common_dir)
+
+
+def exclude_file(start):
+    """The info/exclude file git reads for the checkout holding `start`: it lives in the common git folder, so every
+    worktree of a repo shares it (what `git rev-parse --git-path info/exclude` prints). None outside a repo."""
+    repo = find_repo(start)
+    return None if repo is None else repo.common_dir / "info" / "exclude"
+
+
+# ------------------------------------------------------------------ log tails ----------------------------------------
+
+def read_tail(path, limit=TAIL_BYTES):
+    """(data, cut): the last `limit` bytes of a file in one read; cut is True when the file is longer, so the first
+    line of data may be the end of a longer line. Raises OSError (FileNotFoundError for a missing file)."""
+    with open(path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        size = fh.tell()
+        fh.seek(max(0, size - limit))
+        return fh.read(), size > limit
+
+
+def _tail_raw_lines(data, cut):
+    lines = data.split(b"\n")
+    if cut:
+        lines = lines[1:]
+    if lines and lines[-1] == b"":
+        lines.pop()
+    return lines
+
+
+def tail_lines(path, count=None, limit=TAIL_BYTES):
+    """The last `count` lines (all of the tail when count is None) of a text file, UTF-8 with bad bytes replaced,
+    line endings removed; a cut first line is dropped. Raises OSError like read_tail."""
+    data, cut = read_tail(path, limit)
+    lines = [line.decode("utf-8", errors="replace").rstrip("\r") for line in _tail_raw_lines(data, cut)]
+    if count is None:
+        return lines
+    return lines[-count:] if count > 0 else []
+
+
+def tail_jsonl(path, limit=TAIL_BYTES):
+    """The JSON objects (dicts) on the lines in the last `limit` bytes of a JSON-lines log, oldest first. A cut first
+    line, blank lines, lines that are not JSON and JSON that is not an object are skipped; [] when the file cannot be
+    read."""
+    try:
+        data, cut = read_tail(path, limit)
+    except OSError:
+        return []
+    out = []
+    for line in _tail_raw_lines(data, cut):
+        try:
+            entry = json.loads(line.decode("utf-8", errors="replace"))
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            out.append(entry)
+    return out
+
+
+def main(argv=None):
+    import argparse
+    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args(argv)
+    print("_common: shared helpers for the tools in this folder; nothing to run (see --help)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

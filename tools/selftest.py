@@ -11302,6 +11302,214 @@ def test_precommit_samples_240(tmp):
     expect("secret_mask: several files without --check is refused", "secret_mask.py", 2, clean, dirty, lacks="Zz9Zz9")
 
 
+def load_common_300():
+    """3.0.0 (G1): tools/_common.py, loaded by path as the tools load it."""
+    spec = importlib.util.spec_from_file_location("dw_common_under_test_300", TOOLS / "_common.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_common_atomic_300(tmp):
+    """3.0.0 (G1): _common atomic writes: new and old file, folder made, LF / system / CRLF line ends, JSON keeps
+    non-ASCII, a failed write or a failed rename leaves the old file and no temp file, a POSIX file keeps its mode."""
+    c = load_common_300()
+    d = tmp / "common_atomic_300"
+    target = d / "sub" / "state.json"
+    check("atomic: returns the target", c.write_bytes_atomic(target, b"one\n") == target)
+    check("atomic: folder made, bytes written", target.read_bytes() == b"one\n", repr(target.read_bytes()))
+    c.write_bytes_atomic(target, b"two\n")
+    check("atomic: overwrite", target.read_bytes() == b"two\n")
+    leftovers = lambda: sorted(p.name for p in target.parent.iterdir() if p.name != target.name)  # noqa: E731
+    check("atomic: no temp file left after success", leftovers() == [], leftovers())
+    try:
+        c.write_bytes_atomic(target, "not bytes")
+        raised = False
+    except TypeError:
+        raised = True
+    check("atomic: a failed write raises", raised)
+    check("atomic: a failed write keeps the old file", target.read_bytes() == b"two\n", repr(target.read_bytes()))
+    check("atomic: a failed write leaves no temp file", leftovers() == [], leftovers())
+    real_replace = c.os.replace
+
+    def broken_replace(src, dst):
+        raise OSError("disk gone")
+    c.os.replace = broken_replace
+    try:
+        c.write_text_atomic(target, "three\n")
+        raised = False
+    except OSError:
+        raised = True
+    finally:
+        c.os.replace = real_replace
+    check("atomic: a failed rename raises", raised)
+    check("atomic: a failed rename keeps the old file", target.read_bytes() == b"two\n", repr(target.read_bytes()))
+    check("atomic: a failed rename leaves no temp file", leftovers() == [], leftovers())
+    text = d / "t.txt"
+    c.write_text_atomic(text, "a\nb\n")
+    check("text: LF by default", text.read_bytes() == b"a\nb\n", repr(text.read_bytes()))
+    c.write_text_atomic(text, "a\nb\n", newline=None)
+    check("text: newline=None is the system's", text.read_bytes() == ("a" + os.linesep + "b" + os.linesep).encode(),
+          repr(text.read_bytes()))
+    c.write_text_atomic(text, "a\nb\n", newline="\r\n")
+    check("text: CRLF on request", text.read_bytes() == b"a\r\nb\r\n", repr(text.read_bytes()))
+    c.write_json_atomic(target, {"名稱": "總監", "n": [1, 2]})
+    raw = target.read_bytes()
+    check("json: UTF-8, non-ASCII kept, closing newline", raw.endswith(b"}\n") and "總監".encode("utf-8") in raw, raw[:80])
+    check("json: reads back", json.loads(raw.decode("utf-8")) == {"名稱": "總監", "n": [1, 2]})
+    c.write_json_atomic(target, {"a": 1}, indent=1)
+    check("json: indent passed on", target.read_bytes() == b'{\n "a": 1\n}\n', repr(target.read_bytes()))
+    if os.name != "nt":
+        os.chmod(target, 0o640)
+        c.write_bytes_atomic(target, b"x")
+        check("atomic: POSIX mode of the old file kept", stat_mode(target) == 0o640, oct(stat_mode(target)))
+        fresh = d / "fresh.txt"
+        c.write_bytes_atomic(fresh, b"x")
+        mask = os.umask(0)
+        os.umask(mask)
+        check("atomic: POSIX new file gets open()'s mode, not mkstemp's 0600", stat_mode(fresh) == 0o666 & ~mask,
+              oct(stat_mode(fresh)))
+
+
+def stat_mode(path):
+    import stat
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+def test_common_git_300(tmp):
+    """3.0.0 (G1, G6): _common reads .git, gitdir: and commondir only: a main checkout, a linked worktree (absolute and
+    relative gitdir:), a submodule (a .git file, not a worktree), a broken .git file, same_repo across a worktree and
+    not across two clones, exclude_file in the common folder; with git on PATH, checked against git's own answer."""
+    c = load_common_300()
+    d = (tmp / "common_git_300").resolve()
+    main, other = d / "main", d / "other"
+    for repo in (main, other):
+        (repo / ".git" / "info").mkdir(parents=True)
+    (main / "src" / "deep").mkdir(parents=True)
+    (main / "src" / "deep" / "f.py").write_text("x", encoding="utf-8")
+    wt_meta = main / ".git" / "worktrees" / "wt"
+    wt_meta.mkdir(parents=True)
+    (wt_meta / "commondir").write_text("../..\n", encoding="utf-8")
+    wt = d / "wt"
+    (wt / "a").mkdir(parents=True)
+    (wt / ".git").write_text(f"gitdir: {wt_meta.as_posix()}\n", encoding="utf-8")
+    rel_meta = main / ".git" / "worktrees" / "rel"
+    rel_meta.mkdir(parents=True)
+    (rel_meta / "commondir").write_text("../..", encoding="utf-8")
+    rel = d / "rel"
+    rel.mkdir()
+    (rel / ".git").write_text("gitdir: ../main/.git/worktrees/rel", encoding="utf-8")
+    sub_meta = main / ".git" / "modules" / "lib"
+    sub_meta.mkdir(parents=True)
+    sub = main / "lib"
+    sub.mkdir()
+    (sub / ".git").write_text("gitdir: ../.git/modules/lib\n", encoding="utf-8")
+    broken = d / "broken"
+    broken.mkdir()
+    (broken / ".git").write_text("not a gitdir line\n", encoding="utf-8")
+    key = lambda p: os.path.normcase(str(p))  # noqa: E731
+
+    r = c.find_repo(main / "src" / "deep" / "f.py")
+    check("git: main checkout found from a file deep inside",
+          r is not None and key(r.root) == key(main) and key(r.git_dir) == key(main / ".git")
+          and key(r.common_dir) == key(main / ".git") and r.linked is False, r)
+    r = c.find_repo(wt / "a")
+    check("git: linked worktree (absolute gitdir:) found, common dir is the main .git",
+          r is not None and key(r.root) == key(wt) and key(r.git_dir) == key(wt_meta)
+          and key(r.common_dir) == key(main / ".git") and r.linked is True, r)
+    r = c.find_repo(rel)
+    check("git: linked worktree with a relative gitdir:",
+          r is not None and key(r.git_dir) == key(rel_meta) and key(r.common_dir) == key(main / ".git") and r.linked, r)
+    r = c.find_repo(sub)
+    check("git: a submodule is its own repo, not a linked worktree",
+          r is not None and key(r.root) == key(sub) and key(r.common_dir) == key(sub_meta) and r.linked is False, r)
+    check("git: a .git file without gitdir: gives None", c.find_repo(broken) is None, c.find_repo(broken))
+    check("git: git_dir looks at the folder only, not its parents", c.git_dir(main / "src") is None)
+    check("git: git_common_dir of a main .git is itself", key(c.git_common_dir(main / ".git")) == key(main / ".git"))
+    check("git: same_repo for a worktree and its main checkout", c.same_repo(wt / "a", main / "src"))
+    check("git: same_repo for two worktrees of one repo", c.same_repo(wt, rel))
+    check("git: not same_repo for two clones", not c.same_repo(main, other))
+    check("git: not same_repo for a repo and a submodule inside it", not c.same_repo(main, sub))
+    check("git: exclude_file of a worktree is the main .git/info/exclude",
+          key(c.exclude_file(wt) or "") == key(main / ".git" / "info" / "exclude"), c.exclude_file(wt))
+    outside = d / "outside"
+    outside.mkdir()
+    found = c.find_repo(outside)
+    check("git: outside every fixture repo", found is None or key(d) not in key(found.root), found)
+    try:
+        c.find_repo("\0bad")
+        crashed = None
+    except Exception as error:  # noqa: BLE001 - any exception is the failure here
+        crashed = error
+    check("git: a path with a NUL byte is not an error", crashed is None, repr(crashed))
+    if GIT is None:
+        return skip("test_common_git_300 real-git half")
+    real = d / "real"
+    git_run = lambda *a, cwd=real: subprocess.run(["git", *a], cwd=cwd, capture_output=True, encoding="utf-8")  # noqa: E731
+    real.mkdir()
+    git_run("init", "-q")
+    git_run("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "i")
+    added = git_run("worktree", "add", "-q", str(d / "real wt"), "-b", "side")
+    check("git: real git worktree add", added.returncode == 0, added.stderr)
+    for where in (real, d / "real wt"):
+        said = git_run("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=where).stdout.strip()
+        r = c.find_repo(where)
+        check(f"git: common dir agrees with git ({where.name})",
+              r is not None and said and key(r.common_dir) == key(pathlib.Path(said).resolve()), (r, said))
+        said = git_run("rev-parse", "--path-format=absolute", "--git-path", "info/exclude", cwd=where).stdout.strip()
+        check(f"git: exclude_file agrees with git --git-path ({where.name})",
+              said and key(c.exclude_file(where) or "") == key(pathlib.Path(said).resolve()), (c.exclude_file(where), said))
+    check("git: real worktree is linked, main is not",
+          c.find_repo(d / "real wt").linked is True and c.find_repo(real).linked is False)
+
+
+def test_common_tail_300(tmp):
+    """3.0.0 (G1): _common reads a log's tail in one read: short file whole, a cut first line dropped, CRLF stripped,
+    count, empty and missing files; tail_jsonl skips cut, blank, non-JSON and non-object lines."""
+    c = load_common_300()
+    d = tmp / "common_tail_300"
+    d.mkdir()
+    log = d / "a.log"
+    log.write_bytes(b"one\r\ntwo\nthree\n")
+    check("tail: short file, all lines, CRLF stripped", c.tail_lines(log) == ["one", "two", "three"], c.tail_lines(log))
+    check("tail: count", c.tail_lines(log, 2) == ["two", "three"], c.tail_lines(log, 2))
+    check("tail: count 0", c.tail_lines(log, 0) == [])
+    data, cut = c.read_tail(log, 8)
+    check("tail: read_tail returns the last bytes", data == b"o\nthree\n", data)
+    check("tail: read_tail cut flag", cut is True and c.read_tail(log)[1] is False)
+    check("tail: a cut first line is dropped", c.tail_lines(log, limit=9) == ["three"], c.tail_lines(log, limit=9))
+    log.write_bytes(b"no newline at end")
+    check("tail: last line without newline kept", c.tail_lines(log) == ["no newline at end"], c.tail_lines(log))
+    empty = d / "empty.log"
+    empty.write_bytes(b"")
+    check("tail: empty file", c.tail_lines(empty) == [] and c.tail_jsonl(empty) == [])
+    try:
+        c.tail_lines(d / "missing.log")
+        raised = False
+    except FileNotFoundError:
+        raised = True
+    check("tail: tail_lines of a missing file raises FileNotFoundError", raised)
+    check("tail: tail_jsonl of a missing file is []", c.tail_jsonl(d / "missing.log") == [])
+    log.write_bytes(b"\xff\xfe bad bytes\n")
+    check("tail: bad UTF-8 replaced, not an error", c.tail_lines(log) == ["�� bad bytes"], c.tail_lines(log))
+    jl = d / "a.jsonl"
+    first = json.dumps({"seq": 1, "pad": "x" * 50})
+    jl.write_text("\n".join([first, "", "not json", "[1, 2]", json.dumps({"seq": 2}), json.dumps({"seq": 3})]) + "\n",
+                  encoding="utf-8")
+    check("jsonl: objects only, oldest first", [e["seq"] for e in c.tail_jsonl(jl)] == [1, 2, 3], c.tail_jsonl(jl))
+    limit = jl.stat().st_size - 10  # cuts inside the first line
+    check("jsonl: a cut first line is skipped", [e["seq"] for e in c.tail_jsonl(jl, limit)] == [2, 3],
+          c.tail_jsonl(jl, limit))
+    big = d / "big.jsonl"
+    with open(big, "w", encoding="utf-8", newline="\n") as fh:
+        for n in range(1, 5001):
+            fh.write(json.dumps({"seq": n, "pad": "y" * 40}) + "\n")
+    got = c.tail_jsonl(big)
+    check("jsonl: a big log gives only whole lines from its tail, newest last",
+          got and got[-1]["seq"] == 5000 and all(b["seq"] == a["seq"] + 1 for a, b in zip(got, got[1:]))
+          and len(got) < 5000, (len(got), got[:1]))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -11449,6 +11657,9 @@ def main():
         guarded(test_pack_unique_260, tmp)
         guarded(test_waiver_bulk_260, tmp)
         guarded(test_lessons_intake_merged_260, tmp)
+        guarded(test_common_atomic_300, tmp)
+        guarded(test_common_git_300, tmp)
+        guarded(test_common_tail_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
