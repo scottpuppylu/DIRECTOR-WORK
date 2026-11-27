@@ -361,27 +361,9 @@ def read_log(path):
 
 
 def tail_entries(path, limit=TAIL_BYTES):
-    """The entries in the last `limit` bytes of an action log (a cut first line is skipped); [] when it is missing."""
-    try:
-        with open(path, "rb") as fh:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            fh.seek(max(0, size - limit))
-            raw = fh.read()
-    except OSError:
-        return []
-    lines = raw.split(b"\n")
-    if size > limit:
-        lines = lines[1:]
-    out = []
-    for line in lines:
-        try:
-            entry = json.loads(line.decode("utf-8", errors="replace"))
-        except ValueError:
-            continue
-        if isinstance(entry, dict):
-            out.append(entry)
-    return out
+    """The entries in the last `limit` bytes of an action log (a cut first line is skipped); [] when it is missing.
+    3.0.0 G1: the shared one-read tail of _common."""
+    return load_sibling("_common").tail_jsonl(path, limit)
 
 
 def transcript_files(paths, subagents=True):
