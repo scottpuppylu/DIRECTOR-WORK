@@ -7,7 +7,7 @@
 ### 恢復程序（任何 session 被打斷後第一件事）
 
 1. 重讀：工單 → 自己的 RESUME_STATE → 專案 CLAUDE.md → 本專案版規則（總監另讀 `DIRECTOR_STATE.md`）。
-2. `git status`、`git log -3`，和 RESUME_STATE 的 HEAD 比對；不一致先查原因，不覆寫。
+2. `git status`、`git log -3`，和 RESUME_STATE 的 HEAD、`LAST_VERIFIED_CHECKPOINT` 比對（`gate_check.py --resume` 只查格式，內容對不對靠這一步）；不一致先查原因，不覆寫。
 3. IN_FLIGHT：只檢查自己的 PID。程序不在了，就看完成判定檔；不完整就列入重做。**中斷的擷取、量測、打包、匯入一律重做，不沿用。**
 4. 被中斷的 GO：通知總管「RESUMED <task>，需要重新排程」，不假設時段還有效。
 5. 自己設的計時器、背景等待、監看程序：全部視為可能失效，逐項確認或重建。
@@ -26,6 +26,13 @@ PO 手動停止後再讓它繼續，也要先完整跑一次這個程序：停�
 4. 巡查時（2.2.2）量一次所有工作線的 RESUME_STATE：`tools/memory_size_check.py --kind resume --workstreams <DIRECTOR>/ACTIVE_WORKSTREAMS.md`（或 `--glob "<根>/**/RESUME_STATE*.md"`），只讀。OVER 的工作線，由總監叫它照下面「RESUME_STATE 瘦身」做；巡查本身不搬檔。
 
 **合併工具呼叫**（題 5）：第 1 步的本機檔案和檢查腳本用同一個本機唯讀呼叫讀完，逐項印出來源和成功 / 失敗，讀不到的那一項照實列出，不當成「沒有新事」。選擇頁照 `docs/12` 另外讀，不用計數、`brief/current` 或本機副本代替；worker 狀態只在恢復或要採取行動時才查。
+
+### PO 訊息的細節（3.0.0 從 `docs/03` 移來）
+
+- 跨 session 訊息的首行用一句話說明是什麼。
+- 處理晚了照實寫：幾點才讀到、晚了多久。總監提出的待決項目已經不需要，主動撤回並寫原因，不讓舊題一直掛著。
+- 有總管時，總管在例行排程時順便查一次：已回覆超過 10 分鐘還沒關閉的，通知總監。
+- 要 PO 到某個 worker 的對話回覆時，ACT 寫明對話名稱和可照抄的句子。
 
 ### 換總監：換平台、換帳號（3.0.0，R5）
 
@@ -100,6 +107,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 
 - 刪除前逐條比對三份清單：擁有者的保留段、總監的保留清單、受保護清單，各寫「無衝突」或「衝突 → 不刪」。有疑問就不刪。
 - 不在版控內的工作資料（例如 worktree 裡的本機資料夾），刪除前先產生盤點清單（路徑、大小、SHA-256）存檔。
+- 每個 worktree 只留一份大型 build；舊的當證據時才留，RESUME_STATE 註明（3.0.0 從 `docs/08` 移來）。
 - 同一路徑不能同時出現在「保留」和「可回收」，改標記要附系統時間並刪掉舊標記。
 - 擁有者同意還不夠：刪 build 或審查匯出前，先 grep 所有工單、PLAN、RESUME_STATE 有沒有提到這個名稱；有提到的等總監確認。可以重建的，也先寫明重建用的 commit（L-026）。
 - **刪除五步**（2.5.0，L-072）：① 先列清單（路徑一行一個）② `tools/delete_guard.py --list <清單> --repo <每個 repo> --refs "<各線>/**/RESUME_STATE*.md"`，exit 1 的項目不刪，等總監確認 ③ 搬進隔離區或備份，記 SHA-256 ④ 過一段保留期才真刪 ⑤ 對帳：刪了哪些、留下哪些、清單和實際一致。先隔離、可復原期過了才刪，是雲端儲存「soft delete」的做法（Google Cloud Storage〈Soft delete〉，https://docs.cloud.google.com/storage/docs/soft-delete ，2026-11-16 查）。

@@ -38,6 +38,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `tools/install.py`（C7）：安裝或升級 `DIRECTOR/tools/`。`manifest` 是有版號的檔案清單（每個檔的大小和 SHA-256）；`install` 預設只列要做的事，`--execute` 才裝：拿鎖（第二個安裝印 BUSY）、在暫存資料夾組好並逐檔驗雜湊、舊資料夾整個改名成 `.bak-<舊版>-<時間>` 並驗過、再換上新的，任何一步失敗就放回舊的；專案自己加的檔保留，裝過後被改的檔列 `~ EDITED`（備份裡有）。`check` 照 `INSTALL_MANIFEST.json` 核對。
 - `templates/VARIANT_README.md`（D8、G8）：變體 README 範本，固定四節：新增、沿用上游（轉接覆寫要列理由）、拿掉（NOT_PORTED：為什麼沒做、少了會怎樣、替代做法）、跟上游的紀錄。
 - selftest 新增 `test_worktree_300`、`test_loop_wait_tools_300`、`test_install_300`、`test_audit_source_300`、`test_variant_readme_300`（上面各項，含 mutation）。
+- `docs/13_bootstrap_details.md`、`docs/14_user_guide.md`（plan 6.9-2、G5）：BOOTSTRAP 第 0～14 步的完整做法、README 的使用說明，原文搬過來，需要時才讀。selftest 新增 `test_chain_size_300`：常駐四份 ≤ 8 KB、`memory_size_check --chain` 量 README＋BOOTSTRAP＋常駐四份 ≤ 24 KB、每份 docs 都在檔案地圖、啟動提示詞只讀這條鏈、R4 和 D9 併進原句。
 - 「隔離要能驗證」（C8，原理）：併進 `docs/07` 盲審稽核那一行，沒有新條目；各平台的檢查程式留在 adapter（cdxdw 已有）。selftest `test_optional_items_300` 檢查它和 C5、C6 的延後紀錄。
 
 ### 行為改變
@@ -54,6 +55,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - 總監資料夾的位置（R3、G4）：預設從 repo 外（`<WS>/DIRECTOR/`）改成專案資料夾裡的 `<REPO>/DIRECTOR/`，但不進 git。`bootstrap_repo.py` 的預設清單多了 `DIRECTOR/`（寫進所有 worktree 共用的 exclude 檔）；git 已經在追蹤 `DIRECTOR/` 是 FAIL，要不要移出版控由 PO 決定。小白快速路徑先寫 `DIRECTOR/.gitignore`（內容 `*`），不必等工具。`BOOTSTRAP`、`README`、`docs/12` 跟著改。
 - `loop_guard`（D5）：`--config` 檔可設 `wait_tools`（等 subagent 結果的工具名稱）。這些呼叫不算重複、輪流或輪詢；參數被拒、subagent 失敗沒人處理照舊報。判斷和門檻只有 `loop_guard.py` 這一份，各平台的 hook 都呼叫它。
 - `transcript_audit`（C9）：重建紀錄的 `sources` 每個檔多一個 `lines`（行數），和 `sha256`、`bytes` 一起記。
+- 必讀瘦身（plan 6.9-2、G5、R4、D9）：總監開工前讀的鏈從 89 KB（README 53.6 KB、BOOTSTRAP 26.1 KB、常駐 docs 9.5 KB）降到約 22 KB：README 只留啟動提示詞、接手那一句和檔案地圖（6.8 KB），BOOTSTRAP 只留第一則回覆的做法和步驟清單（7.0 KB），常駐四份 8.2 KB。啟動提示詞第 1 步改成「README → BOOTSTRAP → 每輪必讀的 01、03、06、08，其他照地圖需要時才讀」，不再要求讀完 docs/01～10；`PURPOSE.md` 改在談需求前讀。常駐規則搬走的細節（範圍、PO 訊息的晚讀與撤回、ACT、IN_FLIGHT 欄位、大型 build、git／下載細節）移到 `docs/06b`、`docs/08`，意思不變。R4（講白話、術語先解釋）併進 `docs/03` 回報那一行，D9（同一呼叫失敗兩次，先寫一行原因和下一步）併進 `docs/01` 換人那一行，都沒有新條目。selftest 的 `MUST_READ_LIMIT` 從 9550 降到 8192；檢查 README／BOOTSTRAP 字句的測試改成兩份一起查（`doc_text`：README＋docs/14、BOOTSTRAP＋docs/13）。`docs/06` 補回 63edfb0 拿掉的「其他理由見 docs/10。」（`test_must_read_reasons` 從那時起是失敗的）。
 - `release.py`（plan 6.9-3）：變體版號改成「上游版號＋`-標籤.N`」整組比較，只要整組比遠端每個 tag 都大就可以。上游版號變大時序號可以從 1 重來（`v2.2.1-x.2` 之後可以發 `2.2.2-x.1`）；比遠端小的照舊停下。2.6.0 要求序號永遠不重來。
 - 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
   - `gate_check --po-acceptance`：空檔或不是 JSON 的檔，從 `~ UNBOUND_PO_REPLY` 註記（OK）改成 `INVALID PO_ACCEPTANCE file`（FAIL，exit 1）。檔案可讀但記錄清單是空的，照舊是註記。
@@ -82,6 +84,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 
 - 最終驗收（C2、C4）：最終裁決前跑 `delivery.py record --candidate <CANDIDATE_HEAD> --order <WO> --env <環境> --file <交付的檔>`（在要交付的 checkout 上），每個驗收條件、每個環境用 `delivery.py judge` 記判定，再跑 `gate_check --final`。E2E 紀錄可以加一行 `CANDIDATE: <commit>`，寫了就要和交付紀錄一致。
 - 安裝（C7）：`DIRECTOR/tools/` 改用 `install.py install --to <WS>/DIRECTOR/tools --execute` 安裝和升級（BOOTSTRAP 第 3 步）。舊的手動複製照樣能用；第一次用 install.py 時，沒有安裝紀錄，原有的檔都算 `~ LOCAL`，會整個備份後保留，確認不要了再自己移走。
+- 讀法（G5）：已在跑的總監不用改檔；下次恢復照 README 新的第 1 步讀那條鏈就好。專案 `CLAUDE.md` 總監段落若寫了「讀 docs/01 到 10」，改成「讀 README 標每輪必讀的檔」。舊的 README／BOOTSTRAP 段落都還在，只是搬到 `docs/14`、`docs/13`，標題不變。
 - 換總監（R5）：在 `DIRECTOR/` 補一個 `INDEX.md`（骨架在 `templates/DIRECTOR_FILES.md`），五個檔名都要寫到。沒有 INDEX 時 `handoff.py export` 是 FAIL `NO_INDEX`，其他工具不受影響。
 - 初衷卡（R6）：在 `DIRECTOR/BRIEF.md` 補「使用者確認原話」欄、「## 未決事項」（沒有就寫「- 無」）和「## 現成方案調查」兩節，再跑一次 `spec_gate.py approve --brief DIRECTOR/BRIEF.md`，把印出的 `BRIEF_LOCKED` 行寫進 `DIRECTOR_LOG`。沒做之前 `gate_check --hash` 不印 DISPATCH 行、`dispatch_check --log` 是 FAIL。原話要照使用者當時說的抄，沒有紀錄就回頭問使用者，不要代填。
 - 總監資料夾（R3）：舊專案的 DIRECTOR 放在 repo 外，照樣能用，不必搬。想搬進專案：先停下所有 worker，把整個 `<WS>/DIRECTOR/` 移到 `<REPO>/DIRECTOR/`，跑 `bootstrap_repo.py --repo <REPO>`（要印 `DIRECTOR/: added`），再把 `CLAUDE.md` 總監段落、`director_work.json`、排程和監看裡寫的舊路徑改成新的。`git status` 看不到 `DIRECTOR` 才算搬完。

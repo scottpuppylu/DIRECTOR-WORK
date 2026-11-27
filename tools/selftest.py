@@ -1013,11 +1013,22 @@ def test_purpose():
             failures.append(f"CHANGELOG {version}: no 對齊初衷 line (PURPOSE.md, 改規則前的檢查)")
 
 
+# 3.0.0 (G5, must-read slimming): README.md and BOOTSTRAP.md keep a short part in the must-read chain and the rest
+# moved word for word to docs/14 and docs/13, so a needle about either file is looked up in both parts.
+DOC_PARTS = {"README.md": ("README.md", "docs/14_user_guide.md"), "BOOTSTRAP.md": ("BOOTSTRAP.md", "docs/13_bootstrap_details.md")}
+
+
+def doc_text(root, name):
+    root = pathlib.Path(root)
+    parts = DOC_PARTS.get(str(name).replace("\\", "/"), (name,))
+    return "\n".join((root / p).read_text(encoding="utf-8") for i, p in enumerate(parts) if i == 0 or (root / p).is_file())
+
+
 def test_readme_prompt_first():
     """2.1.0 (PO, via the Director): README opens with the start prompt; its text block comes before "## 這是什麼",
     and the two versioned guard sections are one section whose heading has no version."""
     global total
-    text = (TOOLS.parent / "README.md").read_text(encoding="utf-8")
+    text = doc_text(TOOLS.parent, "README.md")
     total += 1
     prompt = text.find("```text\n你是這個專案的「總監」")
     what = text.find("\n## 這是什麼")
@@ -1047,7 +1058,7 @@ def test_chat_to_product(tmp):
               ("docs/03_communication.md", "選擇頁"), ("docs/06_resume_lossless.md", "選擇頁")]
     for path, needle in wanted:
         total += 1
-        if needle not in (root / path).read_text(encoding="utf-8"):
+        if needle not in doc_text(root, path):
             failures.append(f"chat to product: {path} lacks {needle!r} (docs/12)")
     for needle in ("schedule/current", "Baseball"):
         total += 1
@@ -1078,7 +1089,7 @@ def test_onboarding_v210(tmp):
     two = "--decisions <WS>/DIRECTOR/BRIEF.md --decisions <WS>/DIRECTOR/DECISION_REGISTER.md"
     consent = "卡片對，請開一位 AI 助手做這一批"
     first_q = "這是給誰用的？第一版讓他做成哪一件事就有用？"
-    docs = {name: (root / name).read_text(encoding="utf-8") for name in (
+    docs = {name: doc_text(root, name) for name in (
         "BOOTSTRAP.md", "README.md", "docs/11_claude_desktop.md", "docs/12_chat_to_product.md", "templates/BRIEF.md",
         "templates/PO_PENDING.md", "tools/README.md")}
     wanted = [("BOOTSTRAP.md", "### 小白快速路徑"), ("BOOTSTRAP.md", first_q), ("BOOTSTRAP.md", two),
@@ -1101,7 +1112,7 @@ def test_onboarding_v210(tmp):
                ("docs/12_chat_to_product.md", "建 `tools/`，跑 `gate_check --order` 和追溯核對"),
                ("BOOTSTRAP.md", "貼卡前只備好首批工單草稿，`gate_check --order` 和追溯核對留到鎖卡後、開第一位 worker 前"),
                ("BOOTSTRAP.md", "表中標「延後」的步驟到那時才做"),
-               ("README.md", "小白模式先讀 01、03、06、08、12，其餘最晚在派第一張工單前讀完；一般模式不變")]
+               ("README.md", "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12；在 Claude Desktop 上另讀 11）")]
     for path, needle in wanted:
         total += 1
         if needle not in docs[path]:
@@ -1173,11 +1184,11 @@ def test_vocabulary():
                for path in ("docs/02_work_orders_gates.md", "templates/TASK_REPORT.md")]
     for path, text in wanted:
         total += 1
-        if text not in (root / path).read_text(encoding="utf-8"):
+        if text not in doc_text(root, path):
             failures.append(f"vocabulary: {path} no longer contains {text!r}; change tools/vocabulary.json and the docs together")
 
 
-MUST_READ_LIMIT = 9550  # bytes of the 每輪必讀 docs on 2026-11-06 (v0.13 moved pure reasons to docs/10; +33 for the IN_FLIGHT fields kept in docs/06, review D01); 2.0.1 +48: PO 2026-11-08 the choice page counts as 待決頁 for no-miss reading (docs/03, docs/06 one clause each); every round re-reads them, so growth costs quota; 2.1.0 (reports 2 and 5) 12433 -> 9532: pure reasons to docs/10, details to docs/05 and docs/06b, one dispatch-plan line added to docs/01; the limit follows the new size so growth needs a reason again; +18 for the reading-side clause naming the choice page in docs/03 (Director W4 N1: the PO said the choice page must not be missed, so the reader must not rely on docs/06 alone); 2.2.2 (9549 -> 9548, limit unchanged): PO 2026-11-14 no new per-round reading; the RESUME_STATE size rule is folded into the gate_check line of docs/06, details in docs/06b
+MUST_READ_LIMIT = 8192  # 3.0.0 (plan 6.9-2, G5): the resident rules target is 8 KB; 9548 -> 8173 by moving details to docs/06b and docs/08 (history: 2.1.0 12433 -> 9532, 2.2.2 9548); every round re-reads them, so growth needs a reason, and test_chain_size_300 holds the whole chain to 24 KB
 
 
 def test_must_read_size():
@@ -7829,6 +7840,8 @@ def po_page_docs():
     root = TOOLS.parent
     docs = {str(p.relative_to(root)).replace("\\", "/"): p.read_text(encoding="utf-8") for p in root.rglob("*.md")
             if not any(part.startswith(".") for part in p.relative_to(root).parts) and p.name != "CHANGELOG.md"}
+    for name, parts in DOC_PARTS.items():
+        docs[name] = doc_text(root, name)
     return docs
 
 
@@ -12473,11 +12486,11 @@ def test_director_in_project_300(tmp):
            says="  DISPATCH WO-001 rev=")
 
     root = TOOLS.parent
-    boot = (root / "BOOTSTRAP.md").read_text(encoding="utf-8")
+    boot = doc_text(root, "BOOTSTRAP.md")
     check("r3: BOOTSTRAP puts DIRECTOR inside the project by default", "預設放在專案資料夾裡的 `<REPO>/DIRECTOR/`" in boot)
     check("r3: BOOTSTRAP's fast path writes the self-ignoring .gitignore first", "DIRECTOR/.gitignore" in boot)
     check("r3: BOOTSTRAP no longer writes state outside the repo", "在 repo 外寫最少狀態" not in boot)
-    readme = (root / "README.md").read_text(encoding="utf-8")
+    readme = doc_text(root, "README.md")
     check("r3: README no longer says DIRECTOR sits beside the project",
           "專案旁邊" not in readme and "預設放 repo 外" not in readme and "放在專案外面" not in readme)
     check("r3: docs/12 no longer writes state outside the repo",
@@ -13204,6 +13217,41 @@ def test_optional_items_300(tmp):
               and "理由" in rows[0], str(rows)[:120])
 
 
+def test_chain_size_300(tmp):
+    """3.0.0 (plan 6.9-2, G5, R4, D9): what a director reads before work is one short chain - README, BOOTSTRAP and
+    the 每輪必讀 docs - of 24 KB at most, measured by memory_size_check --chain (the tool is the hard line, not a
+    sentence); the resident docs stay within 8 KB; every other doc is listed in the README map with when to read it;
+    R4 (plain words) and D9 (two failures of one call: write why first) are merged into existing lines."""
+    root = TOOLS.parent
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
+    check("g5: four resident docs", resident == ["docs/01_roles_authority.md", "docs/03_communication.md",
+                                                 "docs/06_resume_lossless.md", "docs/08_safety_rules.md"], str(resident))
+    size = sum(len((root / f).read_bytes().replace(b"\r\n", b"\n")) for f in resident)
+    check("g5: resident rules within 8 KB", size <= 8192, str(size))
+    chain = [root / "README.md", root / "BOOTSTRAP.md"] + [root / f for f in resident]
+    code, out = run("memory_size_check.py", "--chain", *chain)
+    check("plan 6.9-2: the chain is within 24 KB (memory_size_check --chain)", code == 0 and "CHAIN: PASS" in out,
+          out.strip().splitlines()[-1] if out.strip() else out)
+    listed = set(re.findall(r"`(docs/[^`]+\.md)`", readme))
+    missing = sorted(p.relative_to(root).as_posix() for p in (root / "docs").glob("*.md")
+                     if p.relative_to(root).as_posix() not in listed)
+    check("g5: every doc is in the README map", not missing, str(missing))
+    prompt = readme.split("```text", 1)[-1].split("```", 1)[0]
+    check("g5: the start prompt reads the chain, not every doc", "docs/ 01 到 10" not in prompt
+          and "每輪必讀" in prompt, prompt[:200])
+    one = (root / "docs/01_roles_authority.md").read_text(encoding="utf-8")
+    stuck = [l for l in one.splitlines() if "換人不重置失敗次數" in l]
+    check("d9: merged into the existing stuck line", len(stuck) == 1 and "失敗兩次" in stuck[0]
+          and "原因" in stuck[0], str(stuck))
+    three = (root / "docs/03_communication.md").read_text(encoding="utf-8")
+    plain = [l for l in three.splitlines() if l.startswith("- 用 PO 指定的語言")]
+    check("r4: merged into the existing report line", len(plain) == 1 and "白話" in plain[0] and "術語" in plain[0],
+          str(plain))
+    for path in ("docs/13_bootstrap_details.md", "docs/14_user_guide.md"):
+        check(f"g5: {path} exists (the details moved out of the chain)", (root / path).is_file())
+
+
 def find_repo_300(path):
     return load_common_300().find_repo(path)
 
@@ -13374,6 +13422,7 @@ def main():
         guarded(test_audit_source_300, tmp)
         guarded(test_variant_readme_300, tmp)
         guarded(test_optional_items_300, tmp)
+        guarded(test_chain_size_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
