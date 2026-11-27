@@ -38,6 +38,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `metrics_report.py` | 從總監的檔案數出 `PURPOSE.md` 的成效數字：返工、中斷後重做、PO 介入、導入卡住，以及規格審查的花費；`--run` 另數接手演練的決策、重問、PO 操作和第一個可用預覽的時間 | 不寫 | 不花 |
 | `vocabulary.json` | 判定、下一步、RESULT、治理模式、證據等級等固定用詞的唯一來源；`gate_check.py` 讀它 | — | — |
 | `scope_check.py` | 比對實際改動和工單的 SCOPE / FORBIDDEN | 不寫 | 不花 |
+| `safety_gate.py`（3.0.0） | 安全閘門的規則（強度 light / standard / strict、鎖住的測試、不准自己放鬆），`gate_check --order` / `--match` 用路徑載入它；自己可印 `TESTS_LOCKED` 清單、`PLAN_APPROVED` 行、目前的強度 | 不寫 | 不花 |
 | `evidence_record.py` | 跑驗收指令，留下 exit code、輸出結尾、產物 SHA-256；之後可重新比對 | `run` 寫一份小 JSON，不覆蓋舊的 | 不花 |
 | `hook_guard.py` | PreToolUse hook：預設只提醒（`--mode remind`，呼叫照跑），`--mode ask` 交給使用者，`--mode block` 才擋；對象是 push、`reset --hard`、`git clean`、裸 stash、刪 worktree / 分支 / tag、依名稱結束程序；加 `--protect` 時另擋 Write / Edit 改工單和 `DIRECTOR_LOG.md`；加 `--rules` 時依 `guard_rules.json` 對每個工具呼叫回 deny / ask / 不出聲；加 `--review` 時先把部分 ask 交給第二個模型看；加 `--sessions` 時依 `session_id` 選 director / worker / cleaner | 不寫 | 不花；放行時不輸出。`--review` 每次審查用一次 `claude -p`（不花錢，但吃訂閱額度） |
 | `doctor.py` | 2.3.0 `--licenses` 列出快到期的授權和持有的工具。報告一個 worktree 實際生效的防護：claude 版本（生效的那個和 PATH 上每一個）、各設定層合併後的 hook、動作紀錄、權限規則、`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`、隔離、worktree、各 worktree 最近有沒有 session 從那裡啟動；每項標 ENFORCED / CONFIGURED_NOT_VERIFIED / NOT_ENFORCED / MISSING | 不寫 | 不花：`claude --version` 只在本機印版本 |
@@ -405,6 +406,31 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
   - 沒有 `entry_sha256` 或沒列 `manifest` 路徑的舊紀錄照讀，印 `~ PO_ACCEPTANCE … PO 回覆 accepted，成品待核對（沒核對的項目）`，不算已驗收。要升成已驗收：補 `entry_sha256` 和 `manifest` 兩欄。
 - 證據紀錄有 `log_error`（2.2，F15：`run --log` 寫到一半失敗）：Standard 印提示「its --log was not written in full」，Strict 失敗。重新記一次就好。
 - 已有舊檔案的專案導入時：`--warn` 只警告、exit 0；`--since YYYY-MM-DD` 跳過較早的檔案（工單看 ISSUED_BY、RESUME_STATE 看 UPDATED、報告和裁決看第一個日期）；找不到日期的檔案無從比較，也跳過，印 `UNDATED` 並在最後一行另計，要查它就不加 `--since`。先用 `--warn` 看全貌，新工單再用 `--since` 嚴格檢查。舊檔案不追溯修改。
+
+## safety_gate.py（3.0.0，D1）
+
+```text
+python -I -X utf8 safety_gate.py --lock-tests <測試檔...> [--repo <repo>]   # 印 TESTS_LOCKED 清單，貼進工單
+python -I -X utf8 safety_gate.py --plan-hash <PLAN.md> --order <WO.md>   # 印 PLAN_APPROVED 行，寫進 DIRECTOR_LOG
+python -I -X utf8 safety_gate.py --show [--config director_work.json]    # 印目前的強度和每個開關
+```
+
+合併 dshdw ds.7 和 agydw 的 `safety_gate.py`。只管 Standard / Strict 工單，Direct 不管。規則由 `gate_check --order` 和 `--match` 執行（`--match` 也收 `--repo`、`--config`）：
+
+| 開關 | light | standard（預設） | strict | 作用 |
+|---|---|---|---|---|
+| `tests_first` | 關 | 開 | 開 | 工單要有 `TESTS_LOCKED`（`- <路徑> sha256=<64 位>`，或 `- NONE  # 原因`）；鎖住的測試檔變了就 FAIL。`--match --candidate` 從候選 commit 讀檔（`git cat-file`），所以 commit 進去的改動也抓得到 |
+| `plan_gate` | 關 | 關 | 開 | `--match` 有 DIRECTOR_LOG 時，要有 `PLAN_APPROVED <WO> sha=<64 位>`；`<WORK_DIR>/<WO>/PLAN.md` 只能多打勾，而且每項都要打勾 |
+| `spec_review_for_standard` | 關 | 關 | 開 | `--match` 也要有這張工單的 SPEC_REVIEW（log 行或 reviews/ 檔） |
+| `stop_after_rounds` | 0 | 0 | 1 | STOP_RULES 允許的輪數不能超過這個數（0 = 不查） |
+| `prefer_auto` | 關 | 關 | 開 | 沒有 AUTO 驗收條件時給 `~` 提示（不擋） |
+
+- 設定：`director_work.json` 的 `"strength"`，和選用的 `"safety": {開關: 值}`。沒給 `--config` 時，讀工單資料夾或上一層的 `director_work.json`；都沒有就是 standard。`setup_check` 也會檢查這兩個欄位。
+- 不准自己放鬆（硬底線）：`strength` 設成 light，或某個開關比強度鬆（開改關、`stop_after_rounds` 改 0 或改大），Standard / Strict 工單 FAIL，除非 `PO_PENDING.md` 有一筆寫明這個開關（例如 `strength`、`tests_first`）、狀態 answered 或 closed、有 ANSWER 的紀錄，這時改成 `~` 提示。調嚴不需要 PO。
+- 值的型別不對（`"strength": "lite"`、`"tests_first": "no"`、`stop_after_rounds` 給負數或 true）、不認得的開關、讀不了的設定檔：FAIL，不會往寬鬆的方向猜。
+- 限制：把 `"strength": "strict"` 整行刪掉會回到預設的 standard，這個工具看不出來；要靠 git 歷史或總監審查。
+- 預設強度（standard、沒設開關）不印 `SAFETY` 提示；其他強度印一行 `~ SAFETY strength …`，列出開著的閘門。
+- 沒有移植：dshdw 舊的 `sdd` 區塊、`order_limits`、`protected_tests`。
 
 ## release.py（2.2.2）
 

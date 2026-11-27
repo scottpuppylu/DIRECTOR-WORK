@@ -173,6 +173,19 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              unchanged) or "fail" (the verdict fails). Config: --config, else director_work.json in the verdict's
              folder or the one above it.
 
+3.0.0 (D1, safety gates; tools/safety_gate.py holds the rules, merged from dshdw ds.7 and agydw):
+  --order / --match of a Standard / Strict order (Direct is not gated) also run the safety gates of the strength in
+             director_work.json ("strength": light | standard | strict, default standard; --config, else the file in
+             the order's folder or the one above it). light: none; standard: tests_first; strict: tests_first,
+             plan_gate, spec_review_for_standard, stop_after_rounds 1, prefer_auto. tests_first: the order carries
+             TESTS_LOCKED (`- <path> sha256=<64>`, the path may hold spaces and be quoted, or `- NONE  # why`) and a
+             locked test whose hash changed fails; with --match --candidate the test is read from the candidate commit
+             in --repo (default the current folder). spec_review_for_standard: --match needs the order's SPEC_REVIEW
+             (--dispatch-log, else DIRECTOR_LOG.md of the order's DIRECTOR folder, else a reviews/*SPEC_REVIEW* file).
+             plan_gate: --match with --dispatch-log needs `PLAN_APPROVED <WO> sha=<plan hash>`. A worker may not
+             loosen them: strength light or a switch looser than its strength fails unless a PO_PENDING entry naming
+             it is answered; a value of the wrong type or an unreadable director_work.json fails.
+
 Bringing in a project that already has files in another format:
   --warn          print WARN instead of FAIL and exit 0, so old files do not block work
   --since DATE    SKIP files dated before DATE (YYYY-MM-DD): ISSUED_BY of an order, UPDATED of a RESUME_STATE, the
@@ -1684,6 +1697,64 @@ def read_or_none(path):
         return None
 
 
+def spec_review_problems(order_text, ids, log_text, log_path, folder, notes):
+    """The order's own spec review: a whole `SPEC_REVIEW <WO-ID> tokens=.. issues=.. adopted=..` line in log_text, else a
+    reviews/*SPEC_REVIEW* file under folder whose name holds the ID (ported from the DeepSeek port's ds.4 B4). Returns
+    (problems, reviews, review files). Shared by --sequence and (3.0.0 D1) the --match spec-review gate."""
+    label = "/".join(sorted(ids))
+    reviews = [e for e in timed_events(log_text or "", SPEC_REVIEW_EVENT) if id_prefixes([e[0]]) & ids]
+    review_files = files_naming(pathlib.Path(folder), ids, "SPEC_REVIEW") if folder else []
+    problems = []
+    if reviews:
+        rest = reviews[-1][3].group(2) or ""
+        lacking = [f for f in REVIEW_FIELDS if f not in rest]
+        if lacking:
+            notes.append(f"SPEC_REVIEW {label}: the log line lacks {' '.join(lacking)}")
+    elif review_files:
+        notes.append(f"SPEC_REVIEW {label}: no log line; review file {review_files[-1].name}")
+    else:
+        problems.append(f"SPEC_REVIEW: no `SPEC_REVIEW {label} tokens=... issues=... adopted=...` line in "
+                        f"{log_path or 'any log'} and no reviews/*SPEC_REVIEW* file naming it; every Standard / Strict "
+                        "order needs its own")
+    return problems, reviews, review_files
+
+
+def safety_module():
+    """3.0.0 (D1): tools/safety_gate.py, loaded by path (-I does not import from the tool's folder)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_safety_gate", pathlib.Path(__file__).with_name("safety_gate.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def safety_problems(kind, order_text, order_path, repo, config_path, log_text, log_path, candidate, notes):
+    """3.0.0 (D1): the safety gates of one Standard / Strict order for --order or --match (see safety_gate.py)."""
+    safety = safety_module()
+    if safety.governance(order_text) not in safety.GOVERNED:
+        return []
+    config, problems = safety.load_config(order_path, config_path)
+    gates = [key for key in safety.SWITCHES if safety.on(config, key)]
+    if config["strength"] != safety.DEFAULT_STRENGTH or config["_set"]:  # the default (standard, nothing set) is quiet
+        notes.append(f"SAFETY strength {config['strength']} ({'director_work.json' if config['_path'] else 'default'}): "
+                     f"{', '.join(gates) or 'no gate on'}")
+    problems += safety.order_problems(order_text, repo, config, notes, candidate if kind == "match" else None)
+    if kind != "match":
+        return problems
+    ids = id_prefixes(order_ids(order_text, order_path)) or {pathlib.Path(order_path).stem.upper()}
+    director = pathlib.Path(order_path).resolve().parent.parent
+    if log_text is None and (director / "DIRECTOR_LOG.md").is_file():
+        log_path = (director / "DIRECTOR_LOG.md").as_posix()
+        log_text = read_or_none(director / "DIRECTOR_LOG.md")
+    if safety.on(config, "spec_review_for_standard"):
+        folder = (pathlib.Path(log_path).resolve().parent if log_path else director) / "reviews"
+        problems += spec_review_problems(order_text, ids, log_text, log_path, folder, notes)[0]
+    if safety.on(config, "plan_gate") and log_text is not None:
+        approved = [e[3].group(2) or "" for e in timed_events(log_text, PLAN_APPROVED) if id_prefixes([e[0]]) & ids]
+        problems += safety.plan_problems(order_text, sorted(ids), approved, repo)
+    return problems
+
+
 def sequence_problems(order_text, order_path, log_text, log_path, repo, notes):
     """2.2.5 (B3) for one Standard / Strict order: approval before the first commit, its own spec review, reviews from
     another session. Returns the problems; notes get NOT_CHECKED and WARN lines."""
@@ -1720,21 +1791,11 @@ def sequence_problems(order_text, order_path, log_text, log_path, repo, notes):
                                 "work began")
             else:
                 notes.append(f"gate order: {kind} {name} at {shown}, first commit {sha[:10]} at {at.isoformat()}")
-    # its own spec review (ported from the DeepSeek port's ds.4 B4 spec_review_problems)
-    reviews = mine(timed_events(log_text, SPEC_REVIEW_EVENT))
-    review_files = files_naming(pathlib.Path(log_path).resolve().parent / "reviews", ids, "SPEC_REVIEW")
-    reviewer = None
-    if reviews:
-        rest = reviews[-1][3].group(2) or ""
-        lacking = [f for f in REVIEW_FIELDS if f not in rest]
-        if lacking:
-            notes.append(f"SPEC_REVIEW {label}: the log line lacks {' '.join(lacking)}")
-        reviewer = session_in(reviews[-1][3].group(0))
-    elif review_files:
-        notes.append(f"SPEC_REVIEW {label}: no log line; review file {review_files[-1].name}")
-    else:
-        problems.append(f"SPEC_REVIEW: no `SPEC_REVIEW {label} tokens=... issues=... adopted=...` line in {log_path} "
-                        "and no reviews/*SPEC_REVIEW* file naming it; every Standard / Strict order needs its own")
+    # its own spec review (shared with the 3.0.0 D1 --match gate)
+    found, reviews, review_files = spec_review_problems(order_text, ids, log_text, log_path,
+                                                        pathlib.Path(log_path).resolve().parent / "reviews", notes)
+    problems += found
+    reviewer = session_in(reviews[-1][3].group(0)) if reviews else None
     if reviewer is None and review_files:
         reviewer = session_in(read_or_none(review_files[-1]))
     dispatches = mine(timed_events(log_text, DISPATCH_EVENT))
@@ -2345,12 +2406,12 @@ def main():
     if not jobs and not a.preflight:
         ap.error("give at least one of --resume / --order / --report / --verdict / --test-request / --po-acceptance / "
                  "--match / --preflight / --hash / --brief / --after-verdict / --sequence / --final / --feasibility")
-    if a.repo and not (a.preflight or a.order or a.after_verdict or a.sequence):
-        ap.error("--repo works with --preflight, --order, --after-verdict or --sequence")
+    if a.repo and not (a.preflight or a.order or a.match or a.after_verdict or a.sequence):
+        ap.error("--repo works with --preflight, --order, --match, --after-verdict or --sequence")
     if a.strict and not (a.resume or a.after_verdict):
         ap.error("--strict works with --resume or --after-verdict")
-    if a.config and not (a.resume or a.order or a.verdict):
-        ap.error("--config works with --resume, --order or --verdict")
+    if a.config and not (a.resume or a.order or a.match or a.verdict):
+        ap.error("--config works with --resume, --order, --match or --verdict")
     if a.strict_base and not a.order:
         ap.error("--strict-base works with --order")
     if a.repo and not pathlib.Path(a.repo).is_dir():
@@ -2446,6 +2507,10 @@ def main():
                 base["strict"] = base["strict"] or a.strict_base
                 problems += base_ref_problems(text, pathlib.Path(a.repo) if a.repo else files[0].resolve().parent, base,
                                               notes, fetched)
+        if text is not None and kind in ("order", "match"):  # 3.0.0 (D1): the safety gates (safety_gate.py)
+            problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
+                                        files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
+                                        candidate, notes)
         if brief and text is not None and kind in ("order", "match"):
             brief_notes(text if kind == "order" else files[1].read_text(encoding="utf-8-sig"), files[-1], brief, notes)
         failed += bool(problems)

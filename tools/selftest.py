@@ -52,6 +52,8 @@ SCOPE:
 - .config/app.json  # the one config file
 FORBIDDEN:
 - src/frozen/**
+TESTS_LOCKED:
+- NONE  # the fixture runs no locked test file
 ```
 | ID | req | how | expected | actual | evidence | status |
 |---|---|---|---|---|---|---|
@@ -133,7 +135,7 @@ GIT_GROUPS = {
     "test_release_222", "test_base_ref_222", "test_after_verdict_224",
     "test_report_vs_audit_225", "test_gate_order_225", "test_after_verdict_225", "test_scope_shared_225",
     "test_line_brief_230", "test_setup_opt_in_240", "test_delete_guard_250", "test_dispatch_dup_250",
-    "test_run_plan_check_260", "test_bootstrap_repo_300",
+    "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300",
 }
 
 
@@ -11962,6 +11964,218 @@ def test_usage_partial_300(tmp):
     killed("D7 usage_mix forgets the bad values of a new call", module is not None and "PARTIAL usage: 6 value(s)" not in out)
 
 
+def test_safety_gate_300(tmp):
+    """3.0.0 (D1): tools/safety_gate.py through gate_check --order / --match. The strengths light / standard / strict,
+    locked tests (a quoted path with a space, the 2.2.3 one-line form, a change or a deletion in the candidate commit),
+    no self-loosening without the PO's answer, values of the wrong type, STOP_RULES, plan_gate and the spec review
+    under strict, --lock-tests / --plan-hash / --show, setup_check; mutations of each check."""
+    root = tmp / "safety_gate_300"
+    repo = root / "repo"
+    (repo / "tests").mkdir(parents=True)
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    test_file = repo / "tests" / "test parser.py"
+    original = "def test_empty():\n    assert parse('') == []\n"
+    test_file.write_text(original, encoding="utf-8")
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "tests first")
+    first = git("rev-parse", "HEAD")
+    code, out = run("safety_gate.py", "--lock-tests", "tests/test parser.py", "--repo", repo, cwd=repo)
+    lock = [line for line in out.splitlines() if line.startswith("- ")]
+    check("D1 --lock-tests quotes a path with a space", code == 0 and out.startswith("TESTS_LOCKED:") and len(lock) == 1
+          and lock[0].startswith('- "tests/test parser.py" sha256='), out)
+    if len(lock) != 1:
+        return
+    digest = lock[0].rsplit("sha256=", 1)[1]
+    none_lock = "TESTS_LOCKED:\n- NONE  # the fixture runs no locked test file\n"
+    typed = TYPED_ORDER.format(base="abc123")
+    if none_lock not in typed:
+        check("D1 TYPED_ORDER carries the TESTS_LOCKED NONE block", False, "update test_safety_gate_300")
+        return
+    with_lock = typed.replace(none_lock, "TESTS_LOCKED:\n" + lock[0] + "\n")
+    no_lock = typed.replace(none_lock, "")
+    one_round = with_lock.replace("stop after 2 rounds", "stop after 1 round")
+    folders = []
+
+    def director(order_text, config=None, po=None, log=None):
+        folder = root / f"d{len(folders)}"
+        folders.append(folder)
+        (folder / "orders").mkdir(parents=True)
+        if config is not None:
+            (folder / "director_work.json").write_text(config if isinstance(config, str) else json.dumps(config),
+                                                       encoding="utf-8")
+        if po is not None:
+            (folder / "PO_PENDING.md").write_text(po, encoding="utf-8")
+        if log is not None:
+            (folder / "DIRECTOR_LOG.md").write_text(log, encoding="utf-8")
+        order = folder / "orders" / "WO-001-parser.md"
+        order.write_text(order_text, encoding="utf-8")
+        return order
+
+    def order_case(name, code, order_text, says=None, lacks=None, **kw):
+        expect(f"D1 {name}", "gate_check.py", code, "--order", director(order_text, **kw), "--repo", repo, says=says,
+               lacks=lacks)
+
+    order_case("a locked test that did not change passes, quietly at the default strength", 0, with_lock,
+               lacks=["TESTS_LOCKED", "SAFETY"])
+    test_file.write_text(original + "# loosened\n", encoding="utf-8")
+    order_case("a locked test changed in the folder fails", 1, with_lock,
+               says="TESTS_LOCKED: tests/test parser.py changed since it was locked")
+    test_file.write_bytes(original.replace("\n", "\r\n").encode("utf-8"))
+    order_case("CRLF does not change the lock", 0, with_lock)
+    test_file.write_text(original, encoding="utf-8")
+    order_case("a Standard order without TESTS_LOCKED fails", 1, no_lock, says="TESTS_LOCKED: missing")
+    order_case("a Direct order is not gated", 0, no_lock.replace("GOVERNANCE     = Standard", "GOVERNANCE     = Direct"),
+               lacks="TESTS_LOCKED")
+    order_case("the 2.2.3 one-line form is read", 0,
+               typed.replace(none_lock, f"TESTS_LOCKED: tests/test parser.py sha256={digest}\n"))
+    order_case("a malformed item fails", 1, typed.replace(none_lock, "TESTS_LOCKED:\n- tests/x.py sha256=123\n"),
+               says="is not `<path> sha256=<64 hex>`")
+    order_case("strength light without the PO fails", 1, no_lock, config={"strength": "light"},
+               says=["~ SAFETY strength light (director_work.json): no gate on", "a worker may not turn a safety gate off",
+                     "write a PO_PENDING entry naming strength"])
+    order_case("strength light with an open PO entry still fails", 1, no_lock, config={"strength": "light"},
+               po="ID: OD-7\nSTATUS: open\nQUESTION: strength light for this project?\n", says="still open")
+    order_case("strength light the PO answered passes", 0, no_lock, config={"strength": "light"},
+               po="ID: OD-7\nSTATUS: answered\nQUESTION: strength light for this project?\nANSWER: yes, docs only\n",
+               says="the PO answered it")
+    order_case("a switch turned off without the PO fails", 1, with_lock, config={"safety": {"tests_first": False}},
+               says="safety.tests_first is off (standard has it on)")
+    order_case("tightening needs no PO", 0, with_lock, config={"safety": {"plan_gate": True}},
+               says="~ SAFETY strength standard (director_work.json): tests_first, plan_gate", lacks="may not")
+    for name, config, says in (
+            ("an unknown strength", {"strength": "lite"}, "'lite' is not one of light / standard / strict"),
+            ("a switch that is not true / false", {"safety": {"tests_first": "no"}}, "is not true or false"),
+            ("a round limit that is a bool", {"safety": {"stop_after_rounds": True}}, "is not a whole number"),
+            ("an unknown switch", {"safety": {"test_first": True}}, "safety.test_first: not a switch"),
+            ("a safety block that is not an object", {"safety": ["tests_first"]}, "must be a JSON object"),
+            ("a config that cannot be read", "{", "cannot be read")):
+        order_case(f"{name} fails closed", 1, with_lock, config=config, says=says)
+    strict = {"strength": "strict"}
+    order_case("strict: STOP_RULES allowing 2 rounds fails", 1, with_lock, config=strict,
+               says="STOP_RULES: allows 2 rounds on one root cause; at most 1")
+    order_case("strict: 1 round passes --order", 0, one_round, config=strict,
+               says="~ SAFETY strength strict (director_work.json): tests_first, plan_gate, spec_review_for_standard")
+
+    # the candidate commit (dshdw ds.7): the working tree is clean, the commit changed the test
+    def report_for(order_text, head="d0d0d0d"):
+        file = root / f"report{len(folders)}-{head[:7]}.md"
+        file.write_text(match_report(list(ACCEPTANCE.values()), sha=hashlib.sha256(order_text.encode("utf-8")).hexdigest())
+                        .replace("/ d0d0d0d /", f"/ {head[:7]} /"), encoding="utf-8")
+        return file
+
+    test_file.write_text(original + "# loosened\n", encoding="utf-8")
+    git("commit", "-q", "-am", "loosen the test")
+    second = git("rev-parse", "HEAD")
+    test_file.write_text(original, encoding="utf-8")
+    plain = director(with_lock)
+    expect("D1 --match: the test changed in the candidate commit fails", "gate_check.py", 1, "--match",
+           report_for(with_lock, second), plain, "--repo", repo, "--candidate", second,
+           says=f"TESTS_LOCKED: tests/test parser.py changed in candidate {second[:12]}", lacks="HEAD:")
+    expect("D1 --match: the locked commit passes", "gate_check.py", 0, "--match", report_for(with_lock, first), plain,
+           "--repo", repo, "--candidate", first, says="OK   match")
+    expect("D1 --match without --candidate reads the folder", "gate_check.py", 0, "--match", report_for(with_lock), plain,
+           "--repo", repo)
+    git("rm", "-q", "--cached", "tests/test parser.py")
+    git("commit", "-q", "-m", "drop the test")
+    third = git("rev-parse", "HEAD")
+    expect("D1 --match: the test deleted in the candidate fails", "gate_check.py", 1, "--match",
+           report_for(with_lock, third), plain, "--repo", repo, "--candidate", third, says="not found in candidate",
+           lacks="HEAD:")
+    test_file.write_text(original, encoding="utf-8")
+
+    # strict --match: the spec review and the approved plan, read from the DIRECTOR_LOG next to orders/
+    with_work = one_round.replace("BASE_REF       = main @ abc123\n", "BASE_REF       = main @ abc123\nWORK_DIR       = work\n")
+    plan = repo / "work" / "WO-001" / "PLAN.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# PLAN WO-001\n- [x] write the parser\n- [x] run the tests\n", encoding="utf-8")
+    code, out = run("safety_gate.py", "--plan-hash", plan, "--order", plain)
+    approved = out.strip()
+    check("D1 --plan-hash prints the PLAN_APPROVED line", code == 0 and approved.startswith("PLAN_APPROVED WO-001 sha=")
+          and len(approved.split("sha=")[1]) == 64, out)
+    report = report_for(with_work)
+    review = "2026-01-02 10:00 +08:00 | SPEC_REVIEW WO-001 tokens=10 issues=0 adopted=0 session=R1\n"
+    bare = director(with_work, config=strict, log="# DIRECTOR_LOG\n2026-01-02 09:00 +08:00 | NOTE start\n")
+    expect("D1 strict --match without a spec review or an approved plan fails", "gate_check.py", 1, "--match", report,
+           bare, "--repo", repo, says=["SPEC_REVIEW: no `SPEC_REVIEW", "PLAN_APPROVED: no `PLAN_APPROVED"])
+    reviewed = director(with_work, config=strict, log="# DIRECTOR_LOG\n" + review)
+    expect("D1 strict --match with the review but no plan approval fails", "gate_check.py", 1, "--match", report,
+           reviewed, "--repo", repo, says="PLAN_APPROVED: no", lacks="SPEC_REVIEW: no")
+    good = director(with_work, config=strict, log="# DIRECTOR_LOG\n" + review + f"2026-01-02 10:05 +08:00 | {approved}\n")
+    expect("D1 strict --match with the review and the approved plan passes", "gate_check.py", 0, "--match", report, good,
+           "--repo", repo, says="OK   match")
+    plan.write_text("# PLAN WO-001\n- [x] write the parser\n- [ ] run the tests\n", encoding="utf-8")
+    expect("D1 strict --match: an unticked task fails", "gate_check.py", 1, "--match", report, good, "--repo", repo,
+           says="1 task(s) in PLAN.md not ticked")
+    plan.write_text("# PLAN WO-001\n- [x] write the parser\n- [x] skip the tests\n", encoding="utf-8")
+    expect("D1 strict --match: a changed plan fails", "gate_check.py", 1, "--match", report, good, "--repo", repo,
+           says="differs from the approved plan")
+    plan.write_text("# PLAN WO-001\n- [x] write the parser\n- [x] run the tests\n", encoding="utf-8")
+    expect("D1 standard --match needs neither", "gate_check.py", 0, "--match", report, director(with_work, log="# x\n"),
+           "--repo", repo, lacks=["SPEC_REVIEW", "PLAN_APPROVED"])
+
+    # --show and setup_check
+    config_file = root / "strict.json"
+    config_file.write_text(json.dumps(strict), encoding="utf-8")
+    expect("D1 --show strict", "safety_gate.py", 0, "--show", "--config", config_file,
+           says='SAFETY strength=strict tests_first=true plan_gate=true spec_review_for_standard=true stop_after_rounds=1')
+    config_file.write_text(json.dumps({"strength": "light"}), encoding="utf-8")
+    expect("D1 --show light names the PO answer it needs", "safety_gate.py", 0, "--show", "--config", config_file,
+           says="~ strength is light (below standard): a Standard / Strict order needs a PO_PENDING answer naming strength")
+    config_file.write_text(json.dumps({"strength": "lite"}), encoding="utf-8")
+    expect("D1 --show of a bad value fails", "safety_gate.py", 1, "--show", "--config", config_file, says="'lite'")
+    setup = mutant(TOOLS / "setup_check.py", [], "setup_check_d1")
+    if setup is not None:
+        notes = []
+        bad = setup.check_config('{"strength": "lite", "safety": {"stop_after_rounds": -1}}', notes)
+        check("D1 setup_check flags bad strength / safety values",
+              any("'lite'" in p for p in bad) and any("stop_after_rounds" in p for p in bad), bad)
+        notes = []
+        fine = setup.check_config('{"strength": "strict", "safety": {"stop_after_rounds": 2}}', notes)
+        check("D1 setup_check knows strength and safety", fine == [] and not any("strength" in n for n in notes),
+              (fine, notes))
+
+    # mutations
+    gate_path, safety_path = TOOLS / "gate_check.py", TOOLS / "safety_gate.py"
+
+    def problems_of(module, text, config, candidate=None):
+        return module.order_problems(text, repo, config, [], candidate)
+
+    for name, swaps, wrong in (
+            ("D1 quotes are not stripped", [("        rel = rel[1:-1]\n", "        pass\n")],
+             lambda m: problems_of(m, with_lock, m.load_config()[0]) != []),
+            ("D1 the candidate commit is ignored", [("        if candidate:\n", "        if False:\n")],
+             lambda m: problems_of(m, with_lock, m.load_config()[0], second) == []),
+            ("D1 a worker may loosen", [("    problems = loosening_problems(config, gov, notes)\n", "    problems = []\n")],
+             lambda m: problems_of(m, no_lock, m.from_data({"strength": "light"})[0]) == []),
+            ("D1 a switch of the wrong type is taken", [("            good = isinstance(value, bool)\n",
+                                                         "            good = True\n")],
+             lambda m: m.from_data({"safety": {"tests_first": "no"}})[1] == []),
+            ("D1 standard does not lock tests", [('"standard": {"tests_first": True,', '"standard": {"tests_first": False,')],
+             lambda m: problems_of(m, no_lock, m.load_config()[0]) == []),
+            ("D1 an open PO entry counts as answered",
+             [('if status in ("answered", "closed") and answer and not re.fullmatch(', 'if not re.fullmatch(')],
+             lambda m: m.po_decided(folders[8], "strength") == "answered"),
+            ("D1 strict lets STOP_RULES run long", [("        elif max(rounds) > limit:\n", "        elif False:\n")],
+             lambda m: problems_of(m, with_lock, m.from_data(strict)[0]) == [])):
+        module = mutant(safety_path, swaps, name)
+        killed(name, module is not None and wrong(module))
+    for name, swaps, args in (
+            ("D1 gate_check skips the safety gates",
+             [('        if text is not None and kind in ("order", "match"):  # 3.0.0 (D1)', '        if False:  # 3.0.0 (D1)')],
+             ("--order", director(no_lock), "--repo", repo)),
+            ("D1 gate_check skips the plan gate",
+             [('    if safety.on(config, "plan_gate") and log_text is not None:', '    if False:')],
+             ("--match", report, reviewed, "--repo", repo))):
+        module = mutant(gate_path, swaps, name)
+        code = g2_main(module, *args) if module is not None else None
+        killed(name, module is not None and code == 0)
+
+
 def test_final_outcome_300(tmp):
     """3.0.0 (D2, hard line): gate_check --final needs an end-to-end record that ended, and ended well: a non-zero exit
     code or a failure marker in any record blocks, no record with `EXIT_CODE: 0` / `RESULT: PASS` is E2E_INCOMPLETE, a
@@ -12200,6 +12414,7 @@ def main():
         guarded(test_memory_chain_300, tmp)
         guarded(test_final_outcome_300, tmp)
         guarded(test_usage_partial_300, tmp)
+        guarded(test_safety_gate_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

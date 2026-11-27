@@ -73,6 +73,13 @@ CHECKS:
 - AC-1: ["python", "-I", "-m", "unittest", "tests.test_parser"]
 ```
 
+- `TESTS_LOCKED`（3.0.0，Standard / Strict 必填，除非 `strength` 是 light）：開工前先寫好驗收測試，用 `python -I tools/safety_gate.py --lock-tests <測試檔...> --repo <repo>` 印出清單貼在下面；路徑有空白時工具會加引號。沒有測試檔的工作（例如只改文件）寫 `- NONE  # 原因`。鎖住的測試檔變了，`gate_check --order` 判 FAIL；`--match --candidate <commit>` 從候選 commit 讀檔比對，worker 改了測試再 commit 也會被抓到。測試有問題時回報 BLOCKED，不要自己改：
+
+```text
+TESTS_LOCKED:
+- tests/test_parser.py sha256=<--lock-tests 印的 64 位>
+```
+
 - `REVIEW`：要有人看成品。開工前寫明誰看、從哪個角度看、看多大範圍、看哪些常識閘門項目（docs/07）。worker 最多填 `READY_FOR_REVIEW`。
 - `PO`：PO 保留的判定，例如最終驗收。worker 和總監都只填 `PENDING_PO`。同一個 commit 給 PO 看兩份以上成品時，報告寫 `CANDIDATE_ID: <PO_ACCEPTANCE 的 candidate_id>`（2.2）。
 - 接手演練、要用 `metrics_report --run --compare` 比較的工單：run 資料夾的 `run.json` 要寫 `sampling` 標記（`complete`、`scenario`），否則比較結果是 UNKNOWN（2.2，`tools/README.md`）。

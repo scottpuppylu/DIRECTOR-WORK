@@ -62,7 +62,7 @@ CONFIG_LISTS = ("skip_worktrees", "po_pending_files")
 CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review")
 CONFIG_PATTERNS = ("trace_id_pattern", "po_item_pattern", "po_open_pattern")
 CONFIG_KEYS = (("schema_version", "mode", "window", "plugins_off", "guard_profile", "guard_mode", "resume", "base_ref",
-                "release", "verdict_self_check") + CONFIG_STRINGS
+                "release", "verdict_self_check", "strength", "safety") + CONFIG_STRINGS
                + CONFIG_LISTS + CONFIG_BOOLS + CONFIG_PATTERNS)
 RESUME_KEYS = ("max_bytes", "max_line_bytes", "keep_recent", "protect_headings")
 BASE_REF_KEYS = ("check", "fetch", "strict")  # 2.2.2: gate_check --order BASE_REF freshness
@@ -291,6 +291,9 @@ def check_config(text, notes):
                         say(f"release.gh_repo: owner/name or null, got {value!r}")
                 elif value is not None and not (isinstance(value, str) and value.strip()):
                     say(f"release.{key}: a non-empty string, got {value!r}")
+    if "strength" in data or "safety" in data:  # 3.0.0 (D1): the check gate_check --order / --match runs
+        for message in neighbour("safety_gate").from_data(data)[1]:
+            say(message)
     unknown = sorted(k for k in data if k not in CONFIG_KEYS and not k.startswith("_"))
     if unknown:
         notes.append(f"director_work.json: keys no tool reads: {', '.join(unknown)} (a typo?)")

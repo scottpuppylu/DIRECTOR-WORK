@@ -19,6 +19,11 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `_common.usage_number`／`usage_numbers`／`usage_partial`／`partial_line`（D7，取自 dshdw ds.7）：基板共用的用量格式。token 數必須是非負的有限數；布林值（`True` 不是 1 個 token）、文字（連 `"12"` 也不收）、負數、無限大、清單都算 0，並記下欄位名稱。只要有一個這種值，結果就是 `partial`。哪個檔、哪些欄位存用量，由各平台的轉接自己讀；遇到不是數字的值怎麼處理，統一照這裡。
 - `usage_report`、`usage_mix`（D7）：改用上面的共用規則。輸出多 `partial`、`invalid_count`、`invalid_fields` 三個欄位；有壞值時多印一行 `PARTIAL usage: …`，說明總數是下限，不是實測值。以前布林值 `True` 會被當成 1、負數會照加、`"12"` 會讓 `usage_report` 噴 traceback。exit code 不變。
 - selftest 新增 `test_usage_partial_300`（D7）：單元案例、兩支工具的壞值和乾淨案例、`--since` 範圍外的壞值不算，加上 6 個 mutation。
+- `tools/safety_gate.py`（D1，合併 dshdw ds.7 和 agydw）：安全閘門的規則。`director_work.json` 新增 `"strength"`（light／standard／strict，預設 standard）和選用的 `"safety"` 開關。light 全關；standard 只開 `tests_first`；strict 全開（`tests_first`、`plan_gate`、`spec_review_for_standard`、`stop_after_rounds` 1、`prefer_auto`）。`--lock-tests` 印 `TESTS_LOCKED` 清單（路徑有空白就加引號），`--plan-hash` 印 `PLAN_APPROVED` 行，`--show` 印目前的設定。
+- `gate_check --order`／`--match`（D1）：Standard／Strict 工單跑上面的安全閘門。`--match --candidate` 從候選 commit 讀鎖住的測試檔比對（dshdw ds.7 的做法）；`TESTS_LOCKED` 的路徑可以有空白、可以加引號（agy 的路徑解析）。`--match` 現在也收 `--repo` 和 `--config`。
+- `setup_check`（D1）：認得 `strength`、`safety` 兩個欄位，並用同一套規則檢查值。
+- `templates/WORK_ORDER.md`（D1）：E 節加 `TESTS_LOCKED` 欄位和寫法；`director_work.example.json` 加 `"strength": "standard"`、`"safety": {}` 和說明。
+- selftest 新增 `test_safety_gate_300`（D1）：三種強度、鎖住的測試（帶空白和引號的路徑、2.2.3 一行寫法、候選 commit 裡改過或刪掉）、沒有 PO 回覆就放鬆、PO 回覆後放行、型別不對的值、strict 的 STOP_RULES、計畫核准和規格審查、三個指令、setup_check，加上 9 個 mutation。
 - selftest 新增 `test_gate_fail_closed_300`（G2）：每個閘門工具在缺檔、空檔、解析失敗、逾時、子程序非 0、程式找不到時，都必須 exit 1 或 2、沒有 traceback、沒有 PASS／OK／CLEAN 結論行；另有 mutation test，把每個新檢查拿掉後要有案例變錯。
 
 ### 行為改變
@@ -26,6 +31,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 - `setup_project_settings` 的 `NOT_IGNORED`（D6）：提示改成 `bootstrap_repo.py`，並印出要寫的 exclude 檔實際位置（linked worktree 也對）。判定本身沒變。`BOOTSTRAP.md` 第 4、7 步改用 `bootstrap_repo.py`。
 - agy adapter（G2，agy P0，`build/agy-base` 另一個 repo）：`templates/workflows/gate_verify_workflow.py` 拿不到結束碼時判 `INVALID`，不再判 `PASS`。舊版只看回覆第一行，沒有「非 0 結束碼」那行就當通過，所以命令還在跑、格式改了、空回覆、結束碼前多一行標頭都會假 PASS；新版要整段回覆裡剛好一個結束碼。agy 自己的 selftest 新增一組，8 種回覆比對：舊版 4 個假 PASS → 新版 0。agy 的 CHANGELOG 要求最上面是版本號，所以記在這裡。
 - `gate_check --final`（D2，取自 dshdw，硬底線）：只有「`evidence/E2E/` 有非空的檔」不夠了，還要真的跑完而且成功。任何一份紀錄有非零結束碼（`EXIT_CODE: 1`、`exit=1`、`Command exited with code 1`），或有一行以 `FAIL`、`FAILED`、`ERROR:`、Python traceback 開頭，就 FAIL；至少一份紀錄要有 `EXIT_CODE: 0`（或 `exit=0`）或 `RESULT: PASS`（RESULT／STATUS／VERDICT 配 PASS／OK／SUCCESS），否則 `E2E_INCOMPLETE`；不是 UTF-8 文字的紀錄也是 FAIL。`--warn` 不再把 `--final` 降成 WARN。`templates/GATE_VERDICT.md` G 節、`docs/02`、`tools/README.md` 跟著改。
+- `gate_check --order`／`--match` 的 Standard／Strict 工單（D1，預設強度 standard）：工單沒有 `TESTS_LOCKED` 就 FAIL（沒有測試檔的工作寫 `- NONE  # 原因`）；鎖住的測試檔變了也 FAIL。`director_work.json` 把強度調成 light 或關掉開關，沒有 PO 在 PO_PENDING 回覆就 FAIL（worker 不能自己關）；`strength`／`safety` 的值型別不對，或 `director_work.json` 讀不了，也 FAIL。Direct 工單不受影響。已知限制：把 `"strength": "strict"` 刪掉會回到 standard，工具看不出來。
 - `line_brief`（G1）：讀 log 尾端時，被截斷的第一行會丟掉，不再印出半行。
 - `line_brief --log-lines 0`（G1）：什麼都不印。2.6.0 會印出整段。
 - 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
@@ -41,10 +47,11 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
     - `--list` 不是 UTF-8：exit 2，不再噴 traceback。
 
 對齊初衷：
-1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、D4、D2、D7、agy `run_checked` P0。
+1. 幫到誰：總監和 worker。閘門沒有拿到結果時，不會再顯示成通過；在 worktree 裡設定忽略規則不會再寫錯地方。依據：PLAN §6.9 G2、D6、D4、D2、D7、D1、agy `run_checked` P0。
 2. Desktop：都是本機命令列工具，沒有新的每輪步驟。
 3. 服務的初衷：
    - 初衷 5（成品要真的對）：沒跑到或讀不到，就不算過；端到端沒跑完、跑失敗，不能給最終 PASS。
+   - 初衷 5（成品要真的對）：驗收測試先寫好、鎖住，worker 改測試來過關會被抓到；安全閘門只有 PO 能放鬆。
    - 初衷 2（省額度）：用量數字讀不懂時標成 partial，不會把壞值算進總數，報表不會看起來比實際省。
    - 初衷 2（省額度）：共用 `_common`，不用每支工具各寫一份。
 4. 核心：每輪必讀沒有變長；只用標準庫；git 只讀。
@@ -53,6 +60,7 @@ MAJOR 草稿（PLAN §6.9：一個基板加四個 adapter）。還沒發版：`V
 ### 遷移
 
 - 腳本若把 `delete_guard` 沒給 `--repo`／`--refs` 時的 exit 0 當成「可以刪」，現在會拿到 exit 2：請補上要搜的範圍。
+- Standard／Strict 工單（D1）：每張都加 `TESTS_LOCKED:`。有驗收測試的，先寫好測試，用 `safety_gate.py --lock-tests <測試檔> --repo <repo>` 印出清單貼上；沒有測試檔的寫 `- NONE  # 原因`。2.2.3 的一行寫法 `TESTS_LOCKED: <路徑> sha256=<64 位>` 照樣讀。專案若要維持 2.x 的行為（不查），PO 在 PO_PENDING 回覆後，`director_work.json` 寫 `"strength": "light"`。
 - 若把空的 audit log、空的 DIRECTOR_LOG、空的 RESUME_STATE 當成通過，現在會失敗：先寫入第一筆記錄，或改給正確的檔案。
 - 讀 `memory_size_check` 最後一行的腳本，請注意新的 `INVALID` 狀態和 ` invalid=n` 欄位（加在結尾）。
 - `gate_check --final`：`evidence/E2E/` 每份紀錄結尾加一行 `EXIT_CODE: <結束碼>`（或 `RESULT: PASS`）；截圖等非文字檔移出 `evidence/E2E/`；修好重跑後，把舊的失敗紀錄移到別的資料夾（例如 `evidence/E2E_old/`），不然會一直擋。原本靠 `--warn` 讓 `--final` 過的流程，現在會 exit 1。
