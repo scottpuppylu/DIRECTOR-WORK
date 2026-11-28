@@ -156,6 +156,9 @@ def take(line, order, calls, results, counts):
     """Record the tool_use / tool_result blocks of one assistant / user line (the api-request copies of the same
     blocks are other line types and are skipped); returns the reading order reached."""
     if line.get("type") == "assistant":
+        if any(isinstance(b.get("text"), str) and b["text"].strip() for b in blocks(line, "text")):
+            # 3.0.0 B17: where the agent wrote text (reading order reached), for loop_guard's retry rule
+            counts.setdefault("texts", []).append((order, text_word(line, "sessionId"), text_word(line, "agentId")))
         for use in blocks(line, "tool_use"):
             key = use.get("id")
             if not isinstance(key, str) or not isinstance(use.get("name"), str):

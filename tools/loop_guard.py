@@ -14,9 +14,13 @@ of a transcript with hashes of an action log. Calls are compared within one stre
 
 Categories (defaults in brackets; all counted within the last `window` [20] calls of the stream):
   repeat                 the same tool with the same input hash `repeat` [3] times or more
-  retry_same_error       the same call failing with the same error hash `retry_errors` [2] times or more
+  retry_same_error       the same call failing with the same error hash `retry_errors` [2] times or more; when the
+                         input says where the agent wrote text (a transcript: event text_before), only tries with no
+                         text between them count, the longest such run (3.0.0 B17, from dshdw ds.7)
   poll_no_progress       the same call `poll` [3] times in a row of its occurrences with an unchanged ok result
-  ping_pong              two different calls in turn, A B A B, for `ping_pong` [6] calls or more
+  ping_pong              two different calls in turn, A B A B, for `ping_pong` [6] calls or more, unless the result
+                         of A or of B changes inside the run (a build and a check of what it built: progress; 3.0.0
+                         B17, from dshdw ds.7)
   bad_args               `bad_args` [2] or more calls of one tool rejected for their arguments (InputValidationError
                          and the like); needs the error text, which only a transcript holds: with an action log
                          alone it prints `~ NOT_CHECKED bad_args`
@@ -24,7 +28,9 @@ Categories (defaults in brackets; all counted within the last `window` [20] call
                          nothing after it handled the error; with no subagent result in the input it prints
                          `~ NOT_VERIFIED child_error_unhandled` (Claude Code's subagent failure events are not checked)
 One key gets one category, the most specific: retry_same_error, then poll_no_progress, then repeat; a key that is part
-of a ping_pong finding is not also reported as repeat or poll_no_progress.
+of a ping_pong finding is not also reported as repeat or poll_no_progress. 3.0.0 B17 (the same as dshdw ds.7, so its
+reader can drop its own copy): an A B A B run left out for progress still keeps its keys out of repeat and
+poll_no_progress, and a retry the agent answered in text is not reported as another category either.
 
 --config FILE (JSON, all keys optional): {"schema_version": 1, "window": 20, "repeat": 3, "retry_errors": 2,
 "poll": 3, "ping_pong": 6, "bad_args": 2, "child_tools": ["Agent", "Task"], "wait_tools": [], "allow": [{"tool":
@@ -57,6 +63,7 @@ Concepts borrowed (no code): stuck-loop thresholds and circuit breakers from MIT
 CHANGELOG 2.4.0 Credits).
 """
 import argparse
+import bisect
 import collections
 import datetime
 import hashlib
@@ -200,6 +207,27 @@ def longest_same_result(group):
     return best
 
 
+def results_changed(group, keys):
+    """3.0.0 B17 (from dshdw 2.3.0-ds.6 / ds.7, dsh_audit ping_pong_progressed): True when the result of one of the
+    two calls of an A B A B run changes inside the run (a build and a check of what it built: progress, not a
+    ping_pong). Calls still running (no result) are left out."""
+    return any(len({e["result"] for e in group if (e["tool"], e["args"]) == key and e["result"] is not None}) > 1
+               for key in keys)
+
+
+def unanswered(tries, events):
+    """3.0.0 B17 (from dshdw ds.7, dsh_audit retry_unanswered): the longest run of the same failed call with no text
+    the agent wrote between two tries. An event's text_before (True / False; absent = not known, as in an action
+    log) says the agent wrote text after the stream's previous call and before this one. Text between two tries means
+    the agent saw the error and said so, and the try after it starts a new run."""
+    marks = [e["_pos"] for e in events if e.get("text_before")]
+    best = run = 1 if tries else 0
+    for before, after in zip(tries, tries[1:]):
+        run = 1 if any(before["_pos"] < p <= after["_pos"] for p in marks) else run + 1
+        best = max(best, run)
+    return best
+
+
 def finding(category, stream, group, **extra):
     first, last = group[0], group[-1]
     out = {"category": category, "session": stream[0], "agent": stream[1], "tools": [first["tool"]],
@@ -215,6 +243,7 @@ def detect_stream(stream, events, conf):
         event["_pos"] = pos
     window = conf["window"]
     found, ping_keys = [], set()
+    texts_known = any("text_before" in e for e in events)  # 3.0.0 B17: a transcript says where the agent wrote text
     wait = set(conf.get("wait_tools") or ())
     calls = [e for e in events if e["tool"] not in wait]  # 3.0.0 (D5): waiting on a child is not a loop by itself
     # ping_pong: A B A B ...
@@ -228,8 +257,10 @@ def detect_stream(stream, events, conf):
             group = calls[run_start:i]
             if len(group) >= conf["ping_pong"]:
                 a, b = group[0], group[1]
-                found.append(finding("ping_pong", stream, group, tools=[a["tool"], b["tool"]], args=[a["args"], b["args"]]))
-                ping_keys |= {(a["tool"], a["args"]), (b["tool"], b["args"])}
+                keys = ((a["tool"], a["args"]), (b["tool"], b["args"]))
+                if not results_changed(group, keys):  # 3.0.0 B17: a changing result is progress
+                    found.append(finding("ping_pong", stream, group, tools=[a["tool"], b["tool"]], args=[a["args"], b["args"]]))
+                ping_keys |= set(keys)
             run_start = None
     # repeat / retry_same_error / poll_no_progress, per key
     positions = collections.OrderedDict()
@@ -261,6 +292,11 @@ def detect_stream(stream, events, conf):
                 continue
             if category in ("repeat", "poll_no_progress") and key in ping_keys:
                 continue
+            if category == "retry_same_error" and texts_known:  # 3.0.0 B17
+                n = unanswered(hit[1], events)
+                if n < conf["retry_errors"]:
+                    break  # the agent answered each error in text; like dshdw ds.7, no other category for this key
+                hit = (n,) + tuple(hit[1:])
             found.append(finding(category, stream, hit[1], count=hit[0], result=hit[2]))
             break
     # bad_args: one tool's calls rejected for their arguments
@@ -407,7 +443,7 @@ def events_from_transcripts(files, since=None, until=None):
         raise InputError("--transcript needs tools/transcript_audit.py, an optional tool (Claude Code transcripts) "
                          "that is not installed here; use --audit LOG")
     reader, audit = load_sibling("transcript_audit"), load_sibling("audit_log")
-    calls, results, _, _ = reader.read_calls(files)
+    calls, results, counts, _ = reader.read_calls(files)
     events = []
     for key, call in sorted(calls.items(), key=lambda kv: kv[1]["order"]):
         if not in_window(call.get("ts"), since, until):
@@ -431,6 +467,17 @@ def events_from_transcripts(files, since=None, until=None):
         event = event_of(entry, error_text=error_text, seq=call["order"])
         if event is not None:
             events.append(event)
+    # 3.0.0 B17: text_before = the agent wrote text after the stream's previous call and before this one
+    texts = collections.defaultdict(list)
+    for order, session, agent in counts.get("texts", ()):
+        texts[(session, agent)].append(order)
+    previous = {}
+    for event in events:
+        stream = (event["session"], event["agent"])
+        marks = texts.get(stream, [])
+        at = bisect.bisect_left(marks, previous.get(stream, 0))
+        event["text_before"] = at < len(marks) and marks[at] < event["seq"]
+        previous[stream] = event["seq"]
     return events
 
 

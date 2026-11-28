@@ -10828,6 +10828,82 @@ def test_loop_guard_240(tmp):
                [h["category"] for h in tool.detect(samples["ping_pong"])] != ["ping_pong"])
 
 
+def test_loop_ds7_300(tmp):
+    """3.0.0 B17 (from dshdw ds.7, dsh_audit loops): two finer rules in the base loop_guard core. An A B A B run where
+    the result of A or of B changes is progress, not a ping_pong; a retry of the same error counts only the tries
+    with no text the agent wrote between them (known from a transcript, read with transcript_audit; an action log
+    has no text and counts as before). Origin cases: ping_pong_neg / retry_neg; 2 mutations."""
+    lg = load_tool_240("loop_guard")
+    ev = lambda *a, **k: lg_event(lg, *a, **k)  # noqa: E731
+    cats = lambda evs, conf=None: sorted(h["category"] for h in lg.detect(evs, conf))  # noqa: E731
+    pairs = lambda evs: [(h["category"], h["count"]) for h in lg.detect(evs)]  # noqa: E731
+    steady = [ev("Bash", "build", result="1"), ev("Bash", "check", result="2")] * 3
+    check("B17 a ping-pong with unchanged results is still found", cats(steady) == ["ping_pong"], cats(steady))
+    moving, one = [], []
+    for n in range(3):
+        moving += [ev("Bash", "build", result=f"b{n}"), ev("Bash", "check", result=f"c{n}")]
+        one += [ev("Bash", "build", result="b"), ev("Bash", "check", result=f"c{n}")]
+    check("B17 A B A B whose results change is progress: no finding (not a repeat either)", cats(moving) == [],
+          cats(moving))
+    check("B17 one of the two results changing is progress too", cats(one) == [], cats(one))
+    running = steady[:5] + [dict(steady[5], status=None, result=None)]
+    check("B17 a call still running (no result) is no change", cats(running) == ["ping_pong"], cats(running))
+
+    def fail(text=None):
+        event = ev("Bash", "make", "error", "boom")
+        if text is not None:
+            event["text_before"] = text
+        return event
+
+    check("B17 an action log (no text known) counts every try", pairs([fail() for _ in range(4)]) ==
+          [("retry_same_error", 4)], pairs([fail() for _ in range(4)]))
+    check("B17 no text between the tries: all of them count", pairs([fail(False) for _ in range(4)]) ==
+          [("retry_same_error", 4)], pairs([fail(False) for _ in range(4)]))
+    answered = [fail(False), fail(True)]
+    check("B17 the agent wrote text between the two tries: no finding", cats(answered) == [], cats(answered))
+    split = [fail(False), fail(False), fail(True), fail(False)]
+    check("B17 text between try 2 and 3: the longest unanswered run is 2", pairs(split) == [("retry_same_error", 2)],
+          pairs(split))
+    between = [fail(False), dict(ev("Read", "log"), text_before=True), fail(False)]
+    check("B17 text before another call between the tries counts too", cats(between) == [], cats(between))
+    check("B17 the hook (action log, no text) still reminds on the 2nd same error",
+          lg.hook_check([fail()], dict(fail(), status=None, result=None)) is None
+          and lg.hook_check([fail(), fail()], dict(fail(), status=None, result=None)) is not None)
+
+    d = tmp / "loop_ds7_300"
+    d.mkdir()
+
+    def transcript(name, said):
+        lines = []
+        for n in range(3):
+            content = ([{"type": "text", "text": "the build failed with an error; I fix the flag first"}] if n and said
+                       else []) + [{"type": "tool_use", "id": f"u{n}", "name": "Bash", "input": {"command": "make"}}]
+            stamp = f"2026-11-15T10:00:0{n}Z"
+            lines.append(json.dumps({"type": "assistant", "sessionId": "ds7", "timestamp": stamp,
+                                     "message": {"content": content}}))
+            lines.append(json.dumps({"type": "user", "sessionId": "ds7", "timestamp": stamp, "message": {"content": [
+                {"type": "tool_result", "tool_use_id": f"u{n}", "is_error": True, "content": "make: boom"}]}}))
+        return _write_text(d / name, "\n".join(lines) + "\n")
+
+    expect("B17 scan: a transcript retry with no text between the tries is found", "loop_guard.py", 1, "scan",
+           "--transcript", transcript("quiet.jsonl", False), says="LOOP retry_same_error tool=Bash")
+    expect("B17 scan: a transcript retry the agent answered in text is not", "loop_guard.py", 0, "scan",
+           "--transcript", transcript("said.jsonl", True), says="LOOP_GUARD: NONE", lacks="retry_same_error")
+
+    tool = mutant(TOOLS / "loop_guard.py",
+                  [('    return any(len({e["result"] for e in group if (e["tool"], e["args"]) == key and e["result"] '
+                    'is not None}) > 1\n               for key in keys)\n', "    return False\n")], "b17_no_progress")
+    if tool is not None:
+        killed("loop_guard B17 without the result check a changing A B A B is a ping_pong",
+               [h["category"] for h in tool.detect(moving)] == ["ping_pong"])
+    tool = mutant(TOOLS / "loop_guard.py",
+                  [('        run = 1 if any(before["_pos"] < p <= after["_pos"] for p in marks) else run + 1\n',
+                    "        run = run + 1\n")], "b17_no_text")
+    if tool is not None:
+        killed("loop_guard B17 without the text check an answered retry is reported",
+               [h["category"] for h in tool.detect(answered)] == ["retry_same_error"])
+
+
 def test_setup_opt_in_240(tmp):
     """2.4.0: setup_project_settings writes the loop guard, resume_inject and inject_scan hooks only when asked."""
     repo = tmp / "setup_opt_in_240"
@@ -15599,6 +15675,7 @@ def main():
         guarded(test_release_describe_300, tmp)
         guarded(test_report_skeleton_300, tmp)
         guarded(test_upstream_300, tmp)
+        guarded(test_loop_ds7_300, tmp)
         guarded(test_variant_default_300, tmp)
         guarded(test_optional_tools_300, tmp)
         guarded(test_final_skip_old_300, tmp)
