@@ -692,8 +692,8 @@ def main(argv=None):
     ap.add_argument("--execute", action="store_true", help="change the remote (default: dry run)")
     ap.add_argument("--director", help="the DIRECTOR folder whose evidence/DELIVERY.json binds the release "
                                        "(default: <repo>/DIRECTOR, or \"director\" in the config)")
+    sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help has non-ASCII text (test_help_any_console_230)
     a = ap.parse_args(argv)
-    sys.stdout.reconfigure(encoding="utf-8")
     repo = pathlib.Path(a.repo).resolve()
     try:
         config = load_config(a.config)

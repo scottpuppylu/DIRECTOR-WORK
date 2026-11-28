@@ -327,8 +327,8 @@ def main(argv=None):
                     f"against --max-bytes (default {CHAIN_LIMIT}) and the passages of 3+ lines two of them share")
     ap.add_argument("--rules-file", action="append", default=[], metavar="FILE", help="3.0.0 B19, with --chain: a "
                     "platform rule file (AGENTS.md, CLAUDE.md, .agent/rules/*.md); its DW section counts in the chain")
+    sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help has non-ASCII text (test_help_any_console_230)
     a = ap.parse_args(argv)
-    sys.stdout.reconfigure(encoding="utf-8")
     kind, notes = a.kind or "memory", []
     if a.config and kind != "resume":
         ap.error("--config works with --kind resume")
