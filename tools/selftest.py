@@ -15506,7 +15506,10 @@ def test_readme_check_300(tmp):
     no exit code or no PASS line is a FAIL. The real README, the variant template and the tool agree."""
     import types
     root = TOOLS.parent
-    expect("readme: the base README passes", "readme_check.py", 0, "--repo", root, says="README_CHECK: PASS kind=base")
+    # a variant checkout (BASE_VERSION) has a variant README; found in the clddw merge of batch 2
+    own_kind = "variant" if (root / "BASE_VERSION").is_file() else "base"
+    expect(f"readme: this checkout's README passes as {own_kind}", "readme_check.py", 0, "--repo", root,
+           says=f"README_CHECK: PASS kind={own_kind}")
     rc = load_tool_240("readme_check")
     template = (root / "templates" / "VARIANT_README.md").read_text(encoding="utf-8")
     heads = [l[3:] for l in template.splitlines() if l.startswith("## ")]
