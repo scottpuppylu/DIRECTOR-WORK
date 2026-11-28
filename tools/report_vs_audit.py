@@ -24,8 +24,9 @@ with its startup flags (-I -X utf8 ...) are dropped from both sides, and the cla
 on a run of the log's words: "..." or "<name>" skips any number of words and a file name or path matches a longer path
 that ends with it; this word match needs at least 2 claim words that are not "..." / "<name>". The log does not hold
 exit codes: exit 0 must meet a "result" line with status ok, another exit a "failure" line. When at= is given the
-matching line must lie within --tolerance-min minutes of it. A log rebuilt from a transcript (transcript_audit.py,
-first line kind=rebuild) is read the same way; a note says so.
+matching line must lie within --tolerance-min minutes of it. A log rebuilt from a transcript (first line
+kind=rebuild, written by transcript_audit.py or a variant's rebuilder such as dshdw's dsh_audit.py build, named in its
+source.by) is read the same way; a note says so and names the rebuilder (transcript_audit.py when source.by is missing).
 
 2.2.3: a new line, ;, && and || split a command into statements on both sides (the launcher is dropped in each), so a
 claim of several statements matches a multi-line script (heredoc, multi-line python -c, PowerShell here-string) that
@@ -1217,8 +1218,10 @@ def main(argv=None):
                   file=sys.stderr)
             return 2
     mine = [e for e in entries if session and e.get("session_id") == session]
-    if any(e.get("kind") == "rebuild" for e in entries):
-        print("  ~ note: a log was rebuilt from a transcript after the fact (transcript_audit.py), not written by the hook "
+    rebuilders = sorted({str((e.get("source") if isinstance(e.get("source"), dict) else {}).get("by")
+                              or "transcript_audit.py") for e in entries if e.get("kind") == "rebuild"})
+    if rebuilders:
+        print(f"  ~ note: a log was rebuilt from a transcript after the fact (by {', '.join(rebuilders)}), not written "
               "while the agent worked; it shows what the transcript holds, not that nothing else was done")
     failed, backing, classes = 0, [], collections.Counter()
     for problem in broken:

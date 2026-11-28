@@ -3567,7 +3567,7 @@ def test_report_vs_audit_221(tmp):
     if cut:
         failures.append(f"report_vs_audit 2.2.1: these log lines are not cut, so they test nothing: {cut}")
 
-    def write(path, rows, rebuild=False):
+    def write(path, rows, rebuild=False, by="selftest"):
         prev, out = audit.GENESIS, []
         if rebuild:
             rows = [(None, None, "", "rebuild", "rebuilt")] + rows
@@ -3576,8 +3576,8 @@ def test_report_vs_audit_221(tmp):
                      "tool": tool, "tool_use_id": f"t{seq}" if tool else None,
                      "input": audit.summary(data) if tool else "", "kind": kind, "result": {"status": status},
                      "duration_ms": None, "prev": prev}
-            if kind == "rebuild":
-                entry["source"] = {"by": "selftest"}
+            if kind == "rebuild" and by is not None:
+                entry["source"] = {"by": by}
             entry["hash"] = audit.digest(entry)
             prev = entry["hash"]
             out.append(entry)
@@ -3597,6 +3597,16 @@ def test_report_vs_audit_221(tmp):
     report = _write_text(folder / "rebuilt.md", f"SESSION_ID: S1\nRAN: `{RVA_CLOSED}` exit=0\n")
     expect("report_vs_audit 2.2.1: a rebuilt log is read and noted", "report_vs_audit.py", 0, "--report", report,
            "--log", rebuilt, says=["~ note: a log was rebuilt from a transcript", "REPORT_VS_AUDIT: PASS claims=1 ok=1"])
+    # 3.0.0 small fix: the note names the rebuilder from source.by (a variant's own rebuilder writes kind=rebuild too)
+    by_dsh, by_none = folder / "rebuilt_dsh.jsonl", folder / "rebuilt_none.jsonl"
+    write(by_dsh, rows, rebuild=True, by="dsh_audit.py")
+    write(by_none, rows, rebuild=True, by=None)
+    expect("report_vs_audit: the rebuilt-log note names a variant's rebuilder", "report_vs_audit.py", 0, "--report",
+           report, "--log", by_dsh, says=["~ note: a log was rebuilt from a transcript after the fact (by dsh_audit.py)",
+                                          "not written while the agent worked", "REPORT_VS_AUDIT: PASS claims=1 ok=1"],
+           lacks=["transcript_audit.py", "written by the hook"])
+    expect("report_vs_audit: no source.by names transcript_audit.py", "report_vs_audit.py", 0, "--report", report,
+           "--log", by_none, says="(by transcript_audit.py)")
     real = mutant(TOOLS / "report_vs_audit.py", [], "report_vs_audit_real")
     total += 1
     if real is None or rva_wrong(real, audit):
