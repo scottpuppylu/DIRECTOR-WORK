@@ -21,8 +21,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
   version    VERSION at HEAD equals the first `## ` heading of CHANGELOG.md at HEAD; tag v<version> is not on the
              remote yet, or already points at HEAD (a rerun); <version> sorts above every remote tag of the same shape
              (<major>.<minor>.<patch>[-<label>.<n>]) - 2.2.0-x.2 after 2.2.1-x.1 fails. 3.0.0 (series plan 6.9-3):
-             the upstream version and the -<label>.<n> serial are compared as one pair, so a variant's serial may
-             start again when the upstream version moves on (after v2.2.1-x.2, 2.2.2-x.1 is fine; 2.2.1-x.1 is not)
+             the upstream version and the -<label>.<n> serial are compared as one pair. 3.0.0 B14 (SPEC 1-8): the
+             serial continues the previous version of the same label and never goes back to 1: after v2.2.1-x.2 only
+             -x.3 is accepted (2.2.2-x.3 or 2.2.1-x.3), 2.2.2-x.1 and 2.2.2-x.4 stop. The first tag of a label
+             takes any serial; a rerun (tag already at HEAD) is not checked again
   readme     3.0.0 (PO 11-28): when HEAD tracks tools/readme_check.py (a DIRECTOR-WORK series repo), README.md of
              HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
@@ -399,7 +401,17 @@ class Release:
             raise Stop(f"{tag} does not sort above the remote tag(s) {', '.join(higher)}",
                        f"use a version above {higher[-1]} (for example bump the base version, not only the -label.n)")
         # 3.0.0 (series plan 6.9-3, the DeepSeek port's rule): the whole (upstream version, -label.N) pair must sort
-        # above every remote tag (the check above) and the tag must be new; the serial is not compared on its own
+        # above every remote tag (the check above) and the tag must be new.
+        # 3.0.0 B14 (SPEC 1-8, PO 11-28): and the serial continues the previous tag of the same label, never back to 1
+        if key[4] and not self.tag_done:
+            same = sorted((name for name in remote_tags if name != tag and version_key(name)
+                           and version_key(name)[4] == key[4]), key=version_key)
+            if same and key[5] != version_key(same[-1])[5] + 1:
+                want = version_key(same[-1])[5] + 1
+                raise Stop(f"{tag}: the -{key[4]}.N serial continues the previous version {same[-1]}: the next one is "
+                           f"-{key[4]}.{want}, not -{key[4]}.{key[5]} (SPEC 1-8: the serial never goes back to 1 and "
+                           "skips no number)",
+                           f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}-{key[4]}.{want} and commit")
         others = [name for name in remote_tags if not version_key(name)]
         self.step("version", "OK", f"{version} = CHANGELOG top; {tag} " + ("already at HEAD (rerun)" if self.tag_done
                   else "is new") + f"; above {len(remote_tags) - len(others) - (1 if self.tag_done else 0)} remote tag(s)"

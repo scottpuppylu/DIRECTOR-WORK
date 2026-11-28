@@ -96,7 +96,7 @@ python -I -X utf8 tools/install.py install --to <專案>/DIRECTOR/tools --execut
 變體版號是上游版號加變體序號，例如 `3.0.0-cld.1`。
 
 - 序號接續前一版。上游版號變大，序號也不從 1 重來：例如 cdx 前一版是 .10，這一版就是 `3.0.0-cdx.11`；agy 是 `.7`，dsh 是 `ds.8`。
-- `release.py` 把上游版號和序號整組比較，只擋比遠端小的版號。
+- `release.py` 把上游版號和序號整組比較，比遠端小的版號擋下；序號不是前一版加 1（從 1 重來、跳號）也擋下（3.0.0 B14）。
 
 ## CHANGELOG
 

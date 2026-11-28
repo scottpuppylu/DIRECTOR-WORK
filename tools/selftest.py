@@ -9589,11 +9589,25 @@ def test_release_222(tmp):
     rel_git(other, "tag", "-a", "v1.0.0-x.2", "-m", "v1.0.0-x.2")
     rel_git(other, "push", "-q", "origin", "refs/tags/v1.0.0-x.2")
     # 3.0.0 (plan 6.9-3): the upstream version and the -<label>.N serial are compared as one pair (the DeepSeek
-    # port's rule); the serial may start again at 1 when the upstream version moves on
+    # port's rule); 3.0.0 B14 (SPEC 1-8): the serial continues the previous one, never back to 1, no gap
     restart = rel_clone(origin, base / "restart")
     rel_commit(restart, "1.1.0-x.1")
-    expect("release 3.0.0: a new upstream version may start the -<label>.N serial again", r, 0, "--repo", restart,
-           *cfg, says="STEP version: OK 1.1.0-x.1", lacks="serial never restarts")
+    expect("release B14: a new upstream version does not start the -<label>.N serial again", r, 1, "--repo", restart,
+           *cfg, says=["v1.1.0-x.1: the -x.N serial continues the previous version v1.0.0-x.2: the next one is -x.3",
+                       "NEXT: set VERSION and the CHANGELOG top to 1.1.0-x.3"])
+    gap = rel_clone(origin, base / "gap")
+    rel_commit(gap, "1.1.0-x.4")
+    expect("release B14: a serial that skips a number stops", r, 1, "--repo", gap, *cfg,
+           says="the next one is -x.3, not -x.4")
+    fresh = rel_clone(origin, base / "fresh")
+    rel_commit(fresh, "1.1.0-y.5")
+    expect("release B14: the first tag of a label takes any serial", r, 0, "--repo", fresh, *cfg,
+           says="STEP version: OK 1.1.0-y.5")
+    module = mutant(TOOLS / "release.py", [("        if key[4] and not self.tag_done:\n", "        if False:\n")],
+                    "b14_serial_restart")
+    if module is not None:
+        killed("release B14: without the serial check a restart at 1 passes",
+               g2_main(module, "--repo", restart, *cfg) == 0)
     lower = rel_clone(origin, base / "lower")
     rel_commit(lower, "1.0.0-x.1")
     expect("release 3.0.0: the same upstream version with a lower serial stops", r, 1, "--repo", lower, *cfg,
