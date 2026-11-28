@@ -1,6 +1,6 @@
 # DIRECTOR-WORK
 
-怎麼用：**① 開一個新的 Claude Code（Anthropic 的 AI 寫程式工具）對話 → ② 把下面整段貼上 → ③ 回答它的問題（先選模式）**
+怎麼用：**先到下方「所屬系列」，選你用的 AI 寫程式工具（Claude Code、Codex、Antigravity、DeepSeek）對應的版本，照那個 repo 的 README 開始。**只用基板時：① 開一個新的 AI 寫程式工具對話 → ② 把下面整段貼上 → ③ 回答它的問題（先選模式）
 
 ```text
 你是這個專案的「總監」（Development Director），是我（PO）的代理人。
