@@ -1879,7 +1879,11 @@ E2E_ENTRY = re.compile(r"^[ \t]*ENTRY_POINT[ \t]*[:=][ \t]*\S", re.M)
 # 3.0.0 (D2, from dshdw 2.6.0-ds.7): how an end-to-end record says how its run ended
 E2E_EXIT = re.compile(r"^[ \t]*EXIT_CODE[ \t]*[:=][ \t]*(-?\d+)\b|\bexit[ \t]*=[ \t]*(-?\d+)\b"
                       r"|\bCommand exited with code[ \t]+(-?\d+)\b", re.I | re.M)
-E2E_FAIL_MARKER = re.compile(r"^[ \t]*(?:FAILED\b|FAIL\b|ERROR:|Traceback \(most recent call last\):)", re.M)
+# 3.0.0 B2 (from agy.6 2df3483): a RESULT / STATUS / VERDICT line that says FAIL, FAILED, ERROR, BLOCKED or PARTIAL,
+# and a count of failed tests ("3 failed"), are failure markers too; before, `RESULT: FAIL` beside `EXIT_CODE: 0` passed
+E2E_FAIL_MARKER = re.compile(r"^[ \t]*(?:FAILED\b|FAIL\b|ERROR:|Traceback \(most recent call last\):"
+                             r"|(?i:(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:FAIL|FAILED|ERROR|BLOCKED|PARTIAL)\b))"
+                             r"|(?P<count>\b[1-9]\d*[ \t]+(?i:failed)\b)", re.M)
 E2E_PASS_MARKER = re.compile(r"^[ \t]*(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:PASS|OK|SUCCESS)\b", re.I | re.M)
 
 
@@ -1891,7 +1895,8 @@ def e2e_outcome(text):
     marker = E2E_FAIL_MARKER.search(text)
     if marker:
         line = text.count("\n", 0, marker.start()) + 1
-        problems.append(f"line {line} starts with a failure marker ({marker.group(0).strip()})")
+        what = "has a count of failed tests" if marker.group("count") else "starts with a failure marker"
+        problems.append(f"line {line} {what} ({marker.group(0).strip()})")
     return problems, not problems and (0 in codes or bool(E2E_PASS_MARKER.search(text)))
 
 

@@ -12256,7 +12256,9 @@ def test_safety_gate_300(tmp):
 def test_final_outcome_300(tmp):
     """3.0.0 (D2, hard line): gate_check --final needs an end-to-end record that ended, and ended well: a non-zero exit
     code or a failure marker in any record blocks, no record with `EXIT_CODE: 0` / `RESULT: PASS` is E2E_INCOMPLETE, a
-    record that is not UTF-8 text blocks, an old failed record blocks until moved out, --warn does not soften it."""
+    record that is not UTF-8 text blocks, an old failed record blocks until moved out, --warn does not soften it.
+    3.0.0 B2: agy.6's three cases (`RESULT: FAIL` beside `EXIT_CODE: 0`, `=` fields, a WIP record beside a good one) and
+    the RESULT / STATUS / VERDICT FAIL / ERROR / BLOCKED / PARTIAL lines and the "N failed" count."""
     d = tmp / "final_outcome_300"
 
     def make(name, records):
@@ -12288,7 +12290,21 @@ def test_final_outcome_300(tmp):
         ("the old failed record moved out", {"E2E/new.txt": good, "E2E_old/old.txt": entry + "EXIT_CODE: 1\n"}, 0,
          "OK   final"),
         ("not UTF-8 beside a good one", {"E2E/new.txt": good, "E2E/shot.png": b"\x89PNG\r\n\x1a\n\xff\xfe"}, 1,
-         "E2E: shot.png is not UTF-8 text"))
+         "E2E: shot.png is not UTF-8 text"),
+        # 3.0.0 B2: the three agy.6 cases (selftest_agy, "gate_check --final catches RESULT: FAIL + EXIT_CODE: 0")
+        ("agy.6 RESULT: FAIL beside EXIT_CODE: 0", {"E2E/fake.txt": entry + "RESULT: FAIL\nEXIT_CODE: 0\n"}, 1,
+         "E2E: fake.txt line 3 starts with a failure marker (RESULT: FAIL)"),
+        ("agy.6 = fields", {"E2E/ok.txt": "ENTRY_POINT=app.main\nexit_code=0\n"}, 0, "OK   final"),
+        ("agy.6 a WIP record beside a good one", {"E2E/ok.txt": "ENTRY_POINT=app.main\nexit_code=0\n",
+                                                   "E2E/partial.txt": "WIP only\n"}, 0, "OK   final"),
+        ("STATUS: BLOCKED", {"E2E/run.txt": good + "STATUS: BLOCKED\n"}, 1, "line 4 starts with a failure marker (STATUS: BLOCKED)"),
+        ("verdict=partial, lower case", {"E2E/run.txt": good + "verdict=partial\n"}, 1, "(verdict=partial)"),
+        ("RESULT: ERROR", {"E2E/run.txt": entry + "RESULT: ERROR\nRESULT: PASS\n"}, 1, "(RESULT: ERROR)"),
+        ("RESULT: FAILED", {"E2E/run.txt": good + "  RESULT : FAILED\n"}, 1, "(RESULT : FAILED)"),
+        ("a count of failed tests", {"E2E/run.txt": good + "== 3 failed, 10 passed in 1.2s ==\n"}, 1,
+         "line 4 has a count of failed tests (3 failed)"),
+        ("0 failed is no marker", {"E2E/run.txt": good + "== 0 failed, 10 passed ==\n"}, 0, "OK   final"),
+        ("RESULT: PASS is no failure", {"E2E/run.txt": good + "RESULT: PASS (no FAIL)\n"}, 0, "OK   final"))
     folders = {}
     for name, records, code, says in cases:
         folders[name] = make(name, records)
@@ -12321,6 +12337,9 @@ def test_final_outcome_300(tmp):
             ("non-zero exit ignored", [("    problems = [f\"recorded non-zero exit code ({code})\" for code in dict.fromkeys(c for c in codes if c != 0)]\n",
                                         "    problems = []\n")]),
             ("failure marker ignored", [("    marker = E2E_FAIL_MARKER.search(text)\n", "    marker = None\n")]),
+            ("B2 RESULT/STATUS/VERDICT FAIL branch taken out",
+             [(r"(?:FAIL|FAILED|ERROR|BLOCKED|PARTIAL)\b))", r"(?!x)x))")]),
+            ("B2 failed-count branch taken out", [(r"[1-9]\d*[ \t]+(?i:failed)\b)", r"(?!x)x)")]),
             ("no completed outcome needed", [("        if not completed:\n", "        if False:\n")]),
             ("not UTF-8 let through", [('                problems.append(f"E2E: {name} is not UTF-8 text',
                                         '                notes.append(f"E2E: {name} is not UTF-8 text')])):
