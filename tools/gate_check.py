@@ -168,6 +168,9 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              record without an `ENTRY_POINT:` line, a
              DECISION_REGISTER.md table of DD rows without a 驗收案例 column, and each DD row (not SUPERSEDED) whose
              驗收案例 cell is empty: `~ WARN DD_CASE`.
+             3.0.0 B12 (from agy 2.6.0-agy.5): `--skip-old-e2e` leaves out the E2E records whose `CANDIDATE:`
+             names a commit other than DELIVERY.json's candidate (one `~ E2E_SKIPPED` note each; all of them old: FAIL,
+             no record for the delivered commit). Off by default: without it an old record still counts and blocks.
              3.0.0 (C2 hard line, C4): also tools/delivery.py check of DIR's evidence/DELIVERY.json (no record is
              NO_DELIVERY): the delivered commit is the verified candidate and the delivered files are unchanged
              (against --repo, default the checkout holding DIR), every condition is judged in every environment.
@@ -2027,15 +2030,21 @@ def feasibility_problems(path, notes):
     return problems
 
 
-def final_problems(folder, notes):
-    """2.2.5 (B5): final acceptance of a DIRECTOR folder (or a folder holding DIRECTOR/)."""
+def final_problems(folder, notes, skip=()):
+    """2.2.5 (B5): final acceptance of a DIRECTOR folder (or a folder holding DIRECTOR/). skip (3.0.0 B12): relative
+    names of E2E records left out (--skip-old-e2e: runs of another candidate)."""
     base = pathlib.Path(folder)
     if not (base / "evidence").is_dir() and (base / "DIRECTOR").is_dir():
         base = base / "DIRECTOR"
     problems = []
     e2e = base / "evidence" / "E2E"
     records = sorted(p for p in e2e.rglob("*") if p.is_file() and p.stat().st_size > 0) if e2e.is_dir() else []
-    if not records:
+    if skip:
+        records = [p for p in records if p.relative_to(e2e).as_posix() not in skip]
+        if not records:
+            problems.append(f"E2E: every record in {e2e} ran another candidate (--skip-old-e2e left out "
+                            f"{len(skip)}); run the spec's scenarios on the delivered commit and keep the output there")
+    if not records and not skip:
         problems.append(f"E2E: no end-to-end evidence in {e2e}; before the final verdict the lead runs the spec's "
                         "scenarios once through the product's public entry point and keeps the output there")
     else:
@@ -2084,7 +2093,7 @@ def final_problems(folder, notes):
 
 
 
-def delivery_problems(folder, repo, notes):
+def delivery_problems(folder, repo, notes, skip_old_e2e=False):
     """3.0.0 (C2 hard line, C4): tools/delivery.py check of the folder's evidence/DELIVERY.json: the delivered commit is
     the verified candidate, the delivered files are unchanged, every condition is judged in every environment."""
     import importlib.util
@@ -2094,9 +2103,21 @@ def delivery_problems(folder, repo, notes):
     spec = importlib.util.spec_from_file_location("dw_delivery", pathlib.Path(__file__).with_name("delivery.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    problems, more = module.check_delivery(base, repo)
+    problems, more = module.check_delivery(base, repo, skip_old_e2e=skip_old_e2e)
     notes += more
     return problems
+
+
+def old_e2e_records(folder):
+    """3.0.0 B12: delivery.py's list of E2E records that ran another candidate (for --skip-old-e2e)."""
+    import importlib.util
+    base = pathlib.Path(folder)
+    if not (base / "evidence").is_dir() and (base / "DIRECTOR").is_dir():
+        base = base / "DIRECTOR"
+    spec = importlib.util.spec_from_file_location("dw_delivery", pathlib.Path(__file__).with_name("delivery.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.old_e2e_records(base)
 
 
 # 2.3.0: a PASS-type verdict names at least one check its writer ran: the command and its result, as ran_line.py writes
@@ -2562,6 +2583,8 @@ def main():
                     "approval before the first commit, a spec review per order, reviews from another session")
     ap.add_argument("--final", metavar="DIR", help="2.2.5: final acceptance of a DIRECTOR folder: evidence/E2E/ and the "
                     "DD 驗收案例 column")
+    ap.add_argument("--skip-old-e2e", action="store_true", help="3.0.0 B12: with --final, leave out E2E records whose "
+                    "CANDIDATE: is another commit than DELIVERY.json's (default: they count and block)")
     ap.add_argument("--feasibility", nargs="+", default=[], metavar="RECORD", help="2.3.0: the feasibility record a fix "
                     "set or a frozen gate needs (FEASIBLE_COUNT, SCRIPT, RESULT; each threshold with a real-world source "
                     "or marked reference)")
@@ -2582,6 +2605,8 @@ def main():
     ap.add_argument("--since", metavar="YYYY-MM-DD", help="skip files dated before this day")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
+    if a.skip_old_e2e and not a.final:  # 3.0.0 B12
+        ap.error("--skip-old-e2e works with --final")
     jobs = [(kind, path) for kind in CHECKS for path in getattr(a, kind.replace("-", "_"))] + [("match", pair) for pair in a.match]
     if a.snapshot and not (a.brief or a.hash):
         ap.error("--snapshot works with --brief or --hash")
@@ -2681,7 +2706,9 @@ def main():
         if not pathlib.Path(a.final).is_dir():
             ap.error(f"--final: folder not found: {a.final}")
         notes = []
-        problems = final_problems(a.final, notes) + delivery_problems(a.final, a.repo, notes)  # 3.0.0 (C2, C4)
+        skip = old_e2e_records(a.final) if a.skip_old_e2e else set()  # 3.0.0 B12
+        problems = final_problems(a.final, notes, skip) \
+            + delivery_problems(a.final, a.repo, notes, a.skip_old_e2e)  # 3.0.0 (C2, C4)
         late_failed += bool(problems)  # 3.0.0 (D2): a hard line, --warn does not soften it
         print(f"{'FAIL' if problems else 'OK  '} final {a.final}")
         if problems and a.warn:

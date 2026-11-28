@@ -12931,6 +12931,73 @@ DELIVERY_ORDER_300 = """# WO-001 名單頁
 """
 
 
+def test_final_skip_old_300(tmp):
+    """3.0.0 B12 (from agy 2.6.0-agy.5 _e2e_matches_candidate): --final --skip-old-e2e leaves out E2E records whose
+    CANDIDATE: is another commit; by default they still count and block (the strict 3.0.0 way)."""
+    d = tmp / "final_skip_old_300"
+    entry = "ENTRY_POINT: python -m tool run\n"
+    other = "ab" * 20
+
+    def make(name, old_records, new=True):
+        director = d / name / "DIRECTOR"
+        e2e = director / "evidence" / "E2E"
+        e2e.mkdir(parents=True)
+        if new:
+            (e2e / "new.txt").write_text(entry + "EXIT_CODE: 0\n", encoding="utf-8")
+        delivery_ok_300(d, director)  # adds CANDIDATE: <head> to the records already there
+        for rel, text in old_records.items():
+            (e2e / rel).parent.mkdir(parents=True, exist_ok=True)
+            (e2e / rel).write_text(text, encoding="utf-8")
+        return director
+
+    old_failed = entry + "EXIT_CODE: 1\nCANDIDATE: " + other + "\n"
+    folder = make("old failed", {"old.txt": old_failed, "sub/older.txt": entry + "RESULT: FAIL\nCANDIDATE: abababab\n"})
+    expect("final B12: by default an old record of another candidate still blocks", "gate_check.py", 1, "--final", folder,
+           says=["FAIL final", "E2E: old.txt recorded non-zero exit code (1)", "E2E_OTHER_CANDIDATE old.txt",
+                 "E2E_OTHER_CANDIDATE sub/older.txt"], lacks="E2E_SKIPPED")
+    expect("final B12: --skip-old-e2e leaves the old records out", "gate_check.py", 0, "--final", folder,
+           "--skip-old-e2e", says=["OK   final", "~ E2E_SKIPPED old.txt", "~ E2E_SKIPPED sub/older.txt"],
+           lacks=["E2E_OTHER_CANDIDATE", "non-zero exit code"])
+    expect("delivery B12: check --skip-old-e2e passes with notes", "delivery.py", 0, "check", "--director", folder,
+           "--repo", d, "--skip-old-e2e", says=["E2E_SKIPPED old.txt", "DELIVERY_CHECK: PASS"])
+    expect("delivery B12: check without the switch still fails", "delivery.py", 1, "check", "--director", folder,
+           "--repo", d, says=["E2E_OTHER_CANDIDATE old.txt", "DELIVERY_CHECK: FAIL"])
+    expect("delivery B12: --skip-old-e2e only with check", "delivery.py", 2, "judge", "--director", folder,
+           "--skip-old-e2e", "--ac", "AC-1", "--kind", "auto", "--outcome", "PASS", "--evidence", "evidence/auto-900.md",
+           says="只配 check")
+    folder = make("no candidate line", {"old.txt": entry + "EXIT_CODE: 1\n"})
+    expect("final B12: a record without CANDIDATE: is not skipped", "gate_check.py", 1, "--final", folder,
+           "--skip-old-e2e", says=["non-zero exit code (1)", "E2E_NO_CANDIDATE old.txt"], lacks="E2E_SKIPPED")
+    folder = make("only old", {"old.txt": entry + "EXIT_CODE: 0\nCANDIDATE: " + other + "\n"}, new=False)
+    expect("final B12: only old records is no evidence for the delivered commit", "gate_check.py", 1, "--final", folder,
+           "--skip-old-e2e", says=["E2E: every record in", "ran another candidate (--skip-old-e2e left out 1)"],
+           lacks="OK   final")
+    folder_ok = make("current only", {})
+    expect("final B12: nothing old, the switch changes nothing", "gate_check.py", 0, "--final", folder_ok,
+           "--skip-old-e2e", says="OK   final", lacks="E2E_SKIPPED")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "gate_check.py"), "--hash",
+                           str(folder_ok / "orders" / "WO-900-final.md"), "--skip-old-e2e"], capture_output=True,
+                          encoding="utf-8")  # argparse says it on stderr
+    check("final B12: --skip-old-e2e needs --final",
+          done.returncode == 2 and "--skip-old-e2e works with --final" in done.stderr, done.stderr[-300:])
+    folder = d / "old failed" / "DIRECTOR"
+    module = mutant(TOOLS / "gate_check.py", [("        records = [p for p in records if p.relative_to(e2e).as_posix() "
+                                               "not in skip]\n", "        pass\n")], "b12_final_keeps_old")
+    if module is not None:
+        killed("final B12: without the skip the old failed record still blocks",
+               g2_main(module, "--final", folder, "--skip-old-e2e") != 0)
+    module = mutant(TOOLS / "delivery.py", [("            if skip_old_e2e:  # 3.0.0 B12: an old run, left out on request\n",
+                                             "            if False:\n")], "b12_delivery_keeps_old")
+    if module is not None:
+        killed("delivery B12: without the skip the other candidate still fails",
+               bool(module.check_delivery(folder, d, skip_old_e2e=True)[0]))
+    module = mutant(TOOLS / "delivery.py", [("        if named and candidate and not candidate.startswith(named.group(1).lower()):\n",
+                                             "        if named:\n")], "b12_skips_current")
+    if module is not None:
+        killed("delivery B12: the current candidate's record is never skipped",
+               "new.txt" in module.old_e2e_records(folder))
+
+
 def delivery_ok_300(repo, director):
     """A valid DELIVERY.json for director, against a one-commit git repo at repo (made here when it has none).
     For the older --final tests: since 3.0.0 (C2) a final PASS needs the delivery record."""
@@ -15257,6 +15324,7 @@ def main():
         guarded(test_scope_size_protected_300, tmp)
         guarded(test_release_describe_300, tmp)
         guarded(test_report_skeleton_300, tmp)
+        guarded(test_final_skip_old_300, tmp)
         guarded(test_status_loops_300, tmp)
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)

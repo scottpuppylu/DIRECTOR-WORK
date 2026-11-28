@@ -6,7 +6,7 @@ condition has its own judgment in every environment.
                      [--director DIRECTOR] [--repo REPO]
   delivery.py judge  --ac AC-n [--env NAME] --kind auto|manual|review|po --outcome PASS|FAIL|NOT_RUN
                      --evidence PATH [--by WHO] [--director DIRECTOR]
-  delivery.py check  [--director DIRECTOR] [--repo REPO] [--delivered SHA]
+  delivery.py check  [--director DIRECTOR] [--repo REPO] [--delivered SHA] [--skip-old-e2e]
 
 The record is DIRECTOR/evidence/DELIVERY.json. --director defaults to DIRECTOR/ under the current folder, --repo to the
 git checkout that holds it (R3 layout).
@@ -35,6 +35,9 @@ check   candidate == delivered (`DELIVERY_SHA`); the delivered commit is still t
         judgment and every REVIEW condition a PASS `review` judgment in every environment (`JUDGMENT_MISSING`; a manual
         run never stands in for the automatic one); a FAIL is `JUDGMENT_FAIL`; a PO condition without the PO's judgment
         is `PENDING_PO`, a note: final PO acceptance stays with the PO. `gate_check.py --final` runs this check.
+        --skip-old-e2e (3.0.0 B12, from agy 2.6.0-agy.5; off by default): an E2E record whose `CANDIDATE:` names
+        another commit is an old run, left out with a note `E2E_SKIPPED` instead of `E2E_OTHER_CANDIDATE`; a record
+        without `CANDIDATE:` still fails. Without the switch nothing changes: move old records out by hand.
 
 Last line `DELIVERY_RECORD|DELIVERY_JUDGE|DELIVERY_CHECK: DONE|PASS|FAIL|INVALID`. Exit 0 pass, 1 fail, 2 invalid input
 (no record, broken JSON, not UTF-8, a bad argument): no result is never a pass.
@@ -278,10 +281,28 @@ def order_conditions(text):
     return out, unknown
 
 
-def check_delivery(director, repo=None, shipped=None):
+def old_e2e_records(director):
+    """3.0.0 B12: the evidence/E2E/ records (relative names) whose `CANDIDATE:` names a commit other than the
+    record's candidate: old runs that --skip-old-e2e leaves out. Empty when there is no readable record."""
+    director = pathlib.Path(director)
+    try:
+        candidate = str(load(director).get("candidate", "")).lower()
+    except Invalid:
+        return set()
+    e2e = director / "evidence" / "E2E"
+    old = set()
+    for path in sorted(p for p in e2e.rglob("*") if p.is_file() and p.stat().st_size) if e2e.is_dir() else []:
+        named = CANDIDATE_LINE.search(path.read_bytes().decode("utf-8", errors="replace"))
+        if named and candidate and not candidate.startswith(named.group(1).lower()):
+            old.add(path.relative_to(e2e).as_posix())
+    return old
+
+
+def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False):
     """(problems, notes) of DIRECTOR/evidence/DELIVERY.json. A missing or unreadable record is a problem here
     (gate_check --final); delivery.py check turns it into INVALID. shipped: the commit to be pushed (default the
-    repo's HEAD), which must still be the delivered one."""
+    repo's HEAD), which must still be the delivered one. skip_old_e2e (3.0.0 B12): an E2E record of another
+    candidate is a note, not a problem."""
     director = pathlib.Path(director)
     problems, notes = [], []
     try:
@@ -324,8 +345,12 @@ def check_delivery(director, repo=None, shipped=None):
             problems.append(f"E2E_NO_CANDIDATE {path.relative_to(e2e).as_posix()}: 紀錄沒有 `CANDIDATE: <commit>` 行，"
                             "不知道跑的是哪個版本")
         elif not candidate.startswith(named.group(1).lower()):
-            problems.append(f"E2E_OTHER_CANDIDATE {path.relative_to(e2e).as_posix()}: 跑的是 {named.group(1)[:12]}，"
-                            f"不是交付的 {candidate[:12]}")
+            if skip_old_e2e:  # 3.0.0 B12: an old run, left out on request
+                notes.append(f"E2E_SKIPPED {path.relative_to(e2e).as_posix()}: 跑的是 {named.group(1)[:12]}，"
+                             f"不是交付的 {candidate[:12]}；--skip-old-e2e 不算這份舊紀錄")
+            else:
+                problems.append(f"E2E_OTHER_CANDIDATE {path.relative_to(e2e).as_posix()}: 跑的是 {named.group(1)[:12]}，"
+                                f"不是交付的 {candidate[:12]}")
     envs = data["environments"]
     latest = {}
     for row in data["judgments"]:
@@ -405,12 +430,16 @@ def main(argv=None):
     ap.add_argument("--evidence", metavar="PATH")
     ap.add_argument("--by", metavar="WHO")
     ap.add_argument("--delivered", metavar="SHA", help="check: the commit to be pushed (default HEAD)")
+    ap.add_argument("--skip-old-e2e", action="store_true",
+                    help="check (3.0.0 B12): leave out E2E records of another CANDIDATE instead of failing")
     a = ap.parse_args(argv)
     tag = {"record": "DELIVERY_RECORD", "judge": "DELIVERY_JUDGE", "check": "DELIVERY_CHECK"}[a.action]
     try:
         director = pathlib.Path(a.director)
         if not director.is_dir():
             raise Invalid(f"沒有總監資料夾 {director}")
+        if a.skip_old_e2e and a.action != "check":  # 3.0.0 B12
+            raise Invalid("--skip-old-e2e 只配 check")
         if a.action == "judge":
             if len(a.env) > 1 or not a.kind or not a.outcome:
                 raise Invalid("judge 要 --ac、--kind、--outcome，--env 最多一個")
@@ -422,7 +451,7 @@ def main(argv=None):
                 raise Invalid("找不到 git repo（給 --repo）")
             return cmd_record(a, director, repo)
         load(director)  # no record, broken JSON or not UTF-8: INVALID, not FAIL
-        problems, notes = check_delivery(director, repo, a.delivered)
+        problems, notes = check_delivery(director, repo, a.delivered, a.skip_old_e2e)
         for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
             print(line)
         print(f"{tag}: {'FAIL' if problems else 'PASS'}")
