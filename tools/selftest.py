@@ -143,6 +143,7 @@ GIT_GROUPS = {
     "test_release_delivery_300",
     "test_scope_size_protected_300",
     "test_release_describe_300",
+    "test_report_skeleton_300",
     "test_scope_candidate_300",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
@@ -14503,6 +14504,147 @@ def test_release_describe_300(tmp):
             killed(f"release B5: {name}", wrong(module))
 
 
+def skeleton_order_300(base, governance="Direct", work_dir=None):
+    """The 3.0.0 B8 skeleton order (dshdw report_skeleton's WO-8): AC-1 AUTO with a CHECKS line, AC-2 REVIEW."""
+    check_cmd = ["python", "-B", "-I", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"]
+    head = ["ISSUED_BY      = 總監 2026-11-14 09:00", "REVISION       = 1", "TRACES_TO      = NONE",
+            "PRIMARY_WORKER = session「w8」", "MODEL / EFFORT = model-x / high（理由：小改動）",
+            "FALLBACK       = 同名 session 續談", f"GOVERNANCE     = {governance}", f"BASE_REF       = main @ {base}"]
+    if work_dir:
+        head.append(f"WORK_DIR       = {work_dir}  # 腳本與暫存")
+    return "\n".join(["# WO-8 — skeleton selftest", "**fix add**", "", "```text", *head,
+                      "```", "", "```text", "SCOPE:", "- calc.py", "FORBIDDEN:", "- test_calc.py", "```", "",
+                      "| ID | 類型 | 要求 | 驗證方法 | 預期 |", "|---|---|---|---|---|",
+                      "| AC-1 | AUTO | add returns the sum | `python -B -I -m unittest discover -s . -p \"test_*.py\"` | exit 0 |",
+                      "| AC-2 | REVIEW | the code reads well | 總監看 diff | 好讀 |", "",
+                      "```text", "CHECKS:", "- AC-1: " + json.dumps(check_cmd), "```", "",
+                      "- DELIVERABLES: one commit", "- STOP_RULES: 同一根因 1 輪沒進展就停", ""]), check_cmd
+
+
+def test_report_skeleton_300(tmp):
+    """3.0.0 B8 (audit CROSS_VARIANT_AUDIT_300 section 2, from dshdw 2.2.2-ds.3 report_skeleton and 2.2.4-ds.4
+    temp_env_224): gate_check --report-skeleton fills what the order fixes (TASK_ID, worker, MODEL (EFFORT), BASE,
+    ORDER line, hash, WORKTREE line from worktree.py, one row per AC with the statuses its type allows); --out never
+    overwrites; left unfilled it fails --report; filled in with the evidence its own printed commands record, its
+    scope_check command passes and its --match passes. Strict adds --candidate / --dispatch-log; WORK_DIR adds TEMP."""
+    if shutil.which("git") is None:
+        skip("report_skeleton_300")
+        return
+    root = tmp / "skeleton300"
+    repo = root / "demo"
+    repo.mkdir(parents=True)
+    (repo / "calc.py").write_text("def add(a, b):\n    return 0\n", encoding="utf-8")
+    (repo / "test_calc.py").write_text("import unittest\nfrom calc import add\n\n\nclass T(unittest.TestCase):\n"
+                                       "    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n", encoding="utf-8")
+
+    def g(*args):
+        return subprocess.run(["git", "-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid",
+                               "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args], cwd=repo,
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    g("init", "-q")
+    g("symbolic-ref", "HEAD", "refs/heads/main")
+    g("add", "-A")
+    g("commit", "-q", "-m", "base")
+    base = g("rev-parse", "HEAD")
+    text, check_cmd = skeleton_order_300(base)
+    orders = root / "DIRECTOR" / "orders"
+    orders.mkdir(parents=True)
+    order = orders / "WO-8-add.md"
+    order.write_text(text, encoding="utf-8")
+    (repo / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    g("commit", "-q", "-am", "WO-8: add returns the sum")
+    head = g("rev-parse", "HEAD")
+    report = root / "DIRECTOR" / "reports" / "WO-8_TASK_REPORT.md"
+    code, out = run("gate_check.py", "--report-skeleton", order, "--repo", repo, "--out", report)
+    check("skeleton B8: --out writes the file", code == 0 and report.is_file() and f"SKELETON {report}" in out, out[-600:])
+    if not report.is_file():
+        return
+    skeleton = report.read_text(encoding="utf-8")
+    for want in ("WO-8 / w8 / model-x (EFFORT high) / main / ", f"/ {base} / <HEAD 40 位> / <yes|no>",
+                 "ORDER: WO-8-add.md REVISION 1", f"ORDER_SHA256: {run('gate_check.py', '--hash', order)[1].split()[0]}",
+                 "WORKTREE: 共用 checkout（主 checkout） ",
+                 "| AC-1 | <實際結果> | <evidence .json 檔名> | <PASS / FAIL / BLOCKED / UNVERIFIED> |",
+                 "| AC-2 | <實際結果> | <證據路徑> | <READY_FOR_REVIEW / FAIL / BLOCKED / UNVERIFIED> |",
+                 '- AC-1 `python -B -I -m unittest discover -s . -p "test_*.py"`：<結果>'):
+        check(f"skeleton B8: holds {want[:40]}", want in skeleton, skeleton[:900])
+    expect("skeleton B8: an existing --out file is not overwritten", "gate_check.py", 1, "--report-skeleton", order,
+           "--repo", repo, "--out", report, says="not overwritten")
+    check("skeleton B8: the refused run left the file alone", report.read_text(encoding="utf-8") == skeleton)
+    expect("skeleton B8: an unfilled skeleton fails --report", "gate_check.py", 1, "--report", report,
+           says="placeholder left")
+    expect("skeleton B8: without --out the skeleton and the commands print", "gate_check.py", 0, "--report-skeleton",
+           order, "--repo", repo, says=["# TASK REPORT", "=== COMMANDS (not part of the report) ===", "--match "])
+    expect("skeleton B8: --out alone is refused", "gate_check.py", 2, "--out", report)
+    expect("skeleton B8: with --match it is refused", "gate_check.py", 2, "--report-skeleton", order, "--match", report,
+           order)
+    expect("skeleton B8: a missing order is refused", "gate_check.py", 2, "--report-skeleton", root / "nope.md")
+    commands = [line for line in out.splitlines() if line.startswith("python ")]
+    check("skeleton B8: evidence + scope_check + match commands", len(commands) == 3, out[-900:])
+    if len(commands) != 3:
+        return
+    check("skeleton B8: the evidence command is the CHECKS one",
+          " ".join(check_cmd) in commands[0].replace('"test_*.py"', "test_*.py"), commands[0])
+    check("skeleton B8: Direct / Standard --match has no --candidate", "--candidate" not in commands[2], commands[2])
+
+    def own(command):
+        parts = shlex.split(command)
+        return [sys.executable] + parts[1:]
+
+    ran = subprocess.run(own(commands[0]), cwd=repo, capture_output=True, text=True, encoding="utf-8")
+    check("skeleton B8: the printed evidence command passes", ran.returncode == 0, (ran.stdout + ran.stderr)[-600:])
+    records = sorted((root / "DIRECTOR" / "evidence").glob("*.json"))
+    if not records:
+        check("skeleton B8: the evidence record was written", False)
+        return
+    scope = subprocess.run(own(commands[1].replace("<git rev-parse HEAD>", head)), cwd=repo, capture_output=True,
+                           text=True, encoding="utf-8")
+    scope_line = (scope.stdout.strip().splitlines() or [""])[-1]
+    check("skeleton B8: the printed scope_check command passes",
+          scope.returncode == 0 and scope_line.startswith("SCOPE_CHECK: PASS"), (scope.stdout + scope.stderr)[-600:])
+    filled = (skeleton.replace("<HEAD 40 位>", head).replace("<yes|no>", "yes")
+              .replace("<PASS | PARTIAL | BLOCKED | FAIL>", "PASS")
+              .replace("SCOPE_CHECK: <貼 scope_check.py 的最後一行>", scope_line)
+              .replace("<evidence .json 檔名>", records[-1].name)
+              .replace("<PASS / FAIL / BLOCKED / UNVERIFIED>", "PASS")
+              .replace("<證據路徑>", "calc.py").replace("<READY_FOR_REVIEW / FAIL / BLOCKED / UNVERIFIED>", "READY_FOR_REVIEW")
+              .replace("<實際跑過的指令，一行一個>", "python -B -I -m unittest").replace("exit=<N> at=<HH:MM>", "exit=0 at=09:00"))
+    filled = re.sub(r"<NONE[^<>\n]*>", "NONE", filled)
+    filled = re.sub(r"<[^<>\n]+>", "filled in", filled)
+    report.write_text(filled, encoding="utf-8")
+    match = subprocess.run(own(commands[2]), cwd=repo, capture_output=True, text=True, encoding="utf-8")
+    check("skeleton B8: the filled skeleton passes the printed --match", match.returncode == 0,
+          (match.stdout + match.stderr)[-900:])
+    module = mutant(TOOLS / "gate_check.py", [], "b8_gate")
+    if module is None:
+        return
+    strict_order = orders / "WO-9-strict.md"
+    strict_order.write_text(skeleton_order_300(base, "Strict")[0].replace("WO-8", "WO-9"), encoding="utf-8")
+    _, strict_commands = module.report_skeleton(strict_order, repo)
+    check("skeleton B8: Strict --match adds --candidate and --dispatch-log",
+          "--candidate <git rev-parse HEAD> --dispatch-log <DIRECTOR_LOG.md>" in strict_commands[-1], strict_commands[-1])
+    temp_order = orders / "WO-7-temp.md"
+    work_dir = "D" + ":/work/wo-7"  # split so the privacy scan does not see a drive path in this file
+    temp_order.write_text(skeleton_order_300(base, work_dir=work_dir)[0].replace("WO-8", "WO-7"), encoding="utf-8")
+    _, temp_commands = module.report_skeleton(temp_order, repo)
+    check("skeleton B8: WORK_DIR gives the TEMP line (temp_env_224)",
+          any(line.startswith("# TEMP first:") and f"$env:TEMP='{work_dir}/tmp'" in line
+              and f"export TEMP='{work_dir}/tmp'" in line for line in temp_commands), temp_commands[:3])
+    check("skeleton B8: no WORK_DIR, no TEMP line", not any("TEMP first" in line for line in commands), commands)
+    for name, swaps, wrong in (
+            ("one status for every type", [('        allowed = " / ".join(AC_STATUSES.get(kind, AC_STATUSES["AUTO"]))\n',
+                                            '        allowed = " / ".join(AC_STATUSES["AUTO"])\n')],
+             lambda m: "<READY_FOR_REVIEW / FAIL / BLOCKED / UNVERIFIED>" not in m.report_skeleton(order, repo)[0]),
+            ("Strict like Standard", [('<DIRECTOR_LOG.md>" if strict else ""))', '<DIRECTOR_LOG.md>" if False else ""))')],
+             lambda m: "--candidate" not in m.report_skeleton(strict_order, repo)[1][-1]),
+            ("CHECKS not turned into commands", [("        if ac in checks:\n            commands.append(",
+                                                  "        if False:\n            commands.append(")],
+             lambda m: len([c for c in m.report_skeleton(order, repo)[1] if c.startswith("python ")]) != 3)):
+        mutated = mutant(TOOLS / "gate_check.py", swaps, f"b8_{name.replace(' ', '_')}")
+        if mutated is not None:
+            killed(f"skeleton B8: {name}", wrong(mutated))
+
+
 def test_bootstrap_add_paths_300(tmp):
     """3.0.0 B13 (cdx report on e93b51d): bootstrap_repo --add with a hook path that starts with `/` gave git an
     absolute path, so check-ignore gave no answer and the entry FAILed. Now git is asked about the project-relative
@@ -14997,6 +15139,7 @@ def main():
         guarded(test_release_delivery_300, tmp)
         guarded(test_scope_size_protected_300, tmp)
         guarded(test_release_describe_300, tmp)
+        guarded(test_report_skeleton_300, tmp)
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
     finally:

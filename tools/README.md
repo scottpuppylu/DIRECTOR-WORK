@@ -366,6 +366,7 @@ python -I -X utf8 gate_check.py --match <報告.md> <WO.md> --dispatch-log <DIRE
 python -I -X utf8 gate_check.py --match <報告.md> <WO.md> --evidence-dir <證據資料夾> --dispatch-log <DIRECTOR_LOG.md> --candidate <40 位>   # Strict 的審查要三個都給
 python -I -X utf8 gate_check.py --test-request <申請.md>       # TEST REQUEST 欄位齊、單位 GiB、寫入量涵蓋 build + 擷取 + 快取（1.3.0）
 python -I -X utf8 gate_check.py --hash <WO.md>                # 印工單 SHA-256（CRLF 當 LF 算）和要記進 LOG 的 DISPATCH 行
+python -I -X utf8 gate_check.py --report-skeleton <WO.md> [--repo <checkout>] [--evidence-dir <證據資料夾>] [--out <報告.md>]   # 3.0.0 B8：印 TASK REPORT 骨架和收尾指令
 python -I -X utf8 gate_check.py --preflight <報告.md> <WO.md> --evidence-dir <證據資料夾> --dispatch-log <DIRECTOR_LOG.md> --repo <受信任的 checkout>   # 舊審查升到新 Strict 前缺什麼
 python -I -X utf8 gate_check.py --order <WO.md> --repo <專案 checkout> [--strict-base] [--config director_work.json]   # 2.2.2：BASE_REF 新鮮度
 python -I -X utf8 gate_check.py --after-verdict <裁決.md> [<裁決.md> ...] --repo <專案 checkout> [--orders <工單資料夾>] [--warn]   # 2.2.4，2.2.5 起預設 FAIL
@@ -399,6 +400,7 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
 - `--candidate <40 位>`（配 `--match`）：審查的 commit，總監自己用 `git rev-parse <worker 分支>` 取得，不抄報告。報告的 HEAD 要是它（Strict 以外前綴相同即可），每份證據紀錄的 git HEAD 也要是它（Strict 要完全相同）。不是 40 位十六進位就 exit 2。
 - **Strict 的審查綁在一個 commit 上**：Strict 工單做 `--match` 時，沒給 `--candidate`、沒給 `--dispatch-log`、有 AUTO 列填 PASS 卻沒給 `--evidence-dir`、報告 HEAD 不是完整 40 位，都失敗；舊紀錄和沒有 git HEAD 的紀錄也失敗。v0.12 的 Strict 審查指令要補上這三個參數。
 - `--preflight 報告 工單`（可重複，只讀）：舊版本做的審查要照現在的 Strict 重審前，逐項列出缺什麼，一項一行 `LACKS`：報告 HEAD 不是 40 位（給 `--repo` 時在那個 checkout 解出完整 commit；解不出來就要 worker 重交）、報告 `ORDER:` 行沒寫 REVISION、LOG 沒有這一版的 DISPATCH 行、AUTO 條件沒有 CHECKS（要用核准重跑就要補）、證據紀錄沒有支援的 schema、git.head 不是 40 位或 `git.dirty` 不是 false（要重新收證）。沒給 `--evidence-dir` / `--dispatch-log` 的部分印 `NOT_CHECKED`。有缺就 exit 1。
+- `--report-skeleton <WO.md>`（3.0.0 B8，取自 dshdw 2.2.2-ds.3）：照工單印一份 TASK REPORT 骨架，ORDER、ORDER_SHA256（和 `--hash` 同一個值）、治理模式、HEAD／分支（`--repo`，預設工單所在的 repo；detached 不寫分支）、WORKTREE 行（用 `worktree.py` 算）、E 節每條 AC 一列都先填好，其餘留 `<...>`；後面印收尾要跑的指令：有 CHECKS 的 AUTO 條件印 `evidence_record.py run --order`，再印 `scope_check.py` 和 `gate_check.py --match`（Strict 另加 `--candidate` 和 `--dispatch-log`），路徑有空白會加引號。`--out <檔>` 把骨架寫進檔案、已有的檔案不覆蓋（exit 1）；不加 `--out` 時骨架和指令都印出來，指令段在 `=== COMMANDS (not part of the report) ===` 之後。只能單獨用，不能和其他模式一起。骨架沒填完就交件，`--report` 會因為留著 `<...>` 失敗。
 - `--hash`：派工時記下，交件時比對。**這是事後偵測，不是事前防止**：任何人都還是改得動工單，只是改了會被查出來；沒有派工紀錄就查不出「改完重算」。
 - 固定用詞（判定、下一步、RESULT、治理模式、證據等級）只在 `vocabulary.json` 定義；改用詞時改它，再改 selftest 點名的文件和範本。
 - **初衷卡與 PO 看過的紀錄（2.1，shadow：只加 `~` 提示，exit code 不變；沒有新欄位的舊工單照樣通過）**：
