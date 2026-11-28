@@ -10544,6 +10544,100 @@ def lg_event(lg, tool, inp, status="ok", result="r", error=None, session="s1", a
                         "result": {"status": status, "sha256": hashlib.sha256(result.encode()).hexdigest()}}, error_text=error)
 
 
+def test_status_loops_300(tmp):
+    """3.0.0 B10 (from agy 2.3.0-ds.6): loop_guard scan --out writes the JSON; status.py's LOOPS section reads it (and
+    agy_audit.py's summary), prints one line, MISSING for a missing or broken file; findings keep the exit code."""
+    d = tmp / "status_loops_300"
+    d.mkdir()
+    log = d / "audit.jsonl"
+
+    def post(cmd, out, path=log):
+        call = {"hook_event_name": "PostToolUse", "session_id": "sess-1", "tool_name": "Bash", "tool_use_id": "t",
+                "tool_input": {"command": cmd}, "tool_response": {"stdout": out}}
+        subprocess.run([sys.executable, "-I", str(TOOLS / "audit_log.py"), "append", "--log", str(path)],
+                       input=json.dumps(call), capture_output=True, encoding="utf-8", check=True)
+
+    for answer in "abc":
+        post("git status", answer)
+    loops = d / "loops.json"
+    code, out = run("loop_guard.py", "scan", "--audit", log, "--out", loops)
+    try:
+        data = json.loads(loops.read_text(encoding="utf-8"))
+        ok = code == 1 and f"WROTE {loops}" in out and "LOOP_GUARD: FOUND 1" in out \
+            and data["findings"][0]["category"] == "repeat" and data["events"] == 3 and data["streams"] == 1
+    except (OSError, ValueError, KeyError, IndexError):
+        ok = False
+    check("loop_guard scan --out writes the JSON, prints the lines, keeps exit 1", ok, out[-300:])
+    code, out = run("loop_guard.py", "scan", "--audit", log, "--out", d / "again.json", "--json")
+    try:
+        ok = code == 1 and json.loads(out) == json.loads((d / "again.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ok = False
+    check("loop_guard scan --json --out: stdout is the same JSON only", ok, out[-200:])
+    conf = d / "status.json"
+    conf.write_text(json.dumps({"schema_version": 1, "name": "loops", "loops": {"path": "loops.json"},
+                                "max_lines": 10}), encoding="utf-8")
+    script = d / "status.py"
+    expect("status_gen loops config", "status_gen.py", 0, "--out", script, "--config", conf,
+           says="1 Director sections")
+
+    def status():
+        done = subprocess.run([sys.executable, "-I", str(script)], capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout
+
+    code, out = status()
+    want = (": findings=1 repeat=1 bad_args=NOT_CHECKED child_error_unhandled=NOT_VERIFIED; events=3 streams=1; "
+            "details: loop_guard.py scan")
+    check("status.py LOOPS: counts, unchecked kinds, events; a finding keeps exit 0",
+          code == 0 and "LOOPS loops.json (modified " in out and want in out and "git status" not in out, out[-400:])
+    quiet = d / "quiet.jsonl"
+    post("git status", "a", quiet)
+    post("git log", "b", quiet)
+    run("loop_guard.py", "scan", "--audit", quiet, "--out", loops)
+    code, out = status()
+    check("status.py LOOPS: no finding is findings=0, no details hint",
+          code == 0 and ": findings=0 bad_args=NOT_CHECKED" in out and "events=2 streams=1" in out
+          and "details:" not in out, out[-400:])
+    empty = d / "empty.jsonl"
+    empty.write_text("", encoding="utf-8")
+    code, _ = run("loop_guard.py", "scan", "--audit", empty, "--out", loops)
+    status_code, out = status()
+    check("loop_guard NO_DATA --out: exit 2, status.py says NO_DATA, not a 0",
+          code == 2 and status_code == 0 and ": NO_DATA (" in out and "findings=" not in out, out[-400:])
+    loops.write_text(json.dumps({"findings_total": 2, "counts": {"repeat": 2, "ping_pong": 0},
+                                 "not_verified": ["child_error_unhandled"], "sessions": 1}), encoding="utf-8")
+    code, out = status()
+    check("status.py LOOPS reads agy_audit.py loops --out too",
+          code == 0 and ": findings=2 repeat=2 child_error_unhandled=NOT_VERIFIED; sessions=1" in out
+          and "ping_pong" not in out, out[-400:])
+    for name, text in (("not JSON", "{"), ("no findings key", "{}"), ("findings not a list", '{"findings": 3}')):
+        loops.write_text(text, encoding="utf-8")
+        code, out = status()
+        check(f"status.py LOOPS: {name} is MISSING and exit 1", code == 1 and "LOOPS MISSING " in out, out[-300:])
+    loops.unlink()
+    code, out = status()
+    check("status.py LOOPS: no file is MISSING and exit 1", code == 1 and "LOOPS MISSING " in out, out[-300:])
+    for name, value in (("an unknown key", {"path": "x", "max": 3}), ("no path", {}), ("an empty path", {"path": ""})):
+        conf.write_text(json.dumps({"schema_version": 1, "loops": value}), encoding="utf-8")
+        expect(f"status_gen loops: {name} is refused", "status_gen.py", 2, "--out", d / "bad.py", "--config", conf,
+               says="loops")
+    conf.write_text(json.dumps({"schema_version": 1, "name": "loops", "loops": {"path": "loops.json"}}), encoding="utf-8")
+    run("loop_guard.py", "scan", "--audit", log, "--out", loops)
+    for name, swaps, wrong in (
+            ("findings not counted", [('                    counts[hit["category"]] = counts.get(hit["category"], 0) + 1\n',
+                                       '                    pass\n')], "repeat=1"),
+            ("unchecked kinds dropped", [('                    + ([] if cover.get("child_results") else '
+                                          '["child_error_unhandled=NOT_VERIFIED"])\n', '\n')],
+             "child_error_unhandled=NOT_VERIFIED")):
+        module = mutant(TOOLS / "status_gen.py", swaps, "b10_" + name.replace(" ", "_"))
+        if module is None:
+            continue
+        mutated = d / f"mutant_{len(name)}.py"
+        g2_main(module, "--out", mutated, "--config", conf, "--force")
+        done = subprocess.run([sys.executable, "-I", str(mutated)], capture_output=True, encoding="utf-8")
+        killed(f"status LOOPS B10: {name}", wrong not in done.stdout)
+
+
 def test_loop_guard_240(tmp):
     """2.4.0 (L1): loop_guard finds the six loop kinds, after the fact and as a hook_guard reminder; never blocks."""
     d = tmp / "loop_guard_240"
@@ -15163,6 +15257,7 @@ def main():
         guarded(test_scope_size_protected_300, tmp)
         guarded(test_release_describe_300, tmp)
         guarded(test_report_skeleton_300, tmp)
+        guarded(test_status_loops_300, tmp)
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
     finally:

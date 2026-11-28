@@ -2,7 +2,7 @@
 two calls in turn, a poll whose answer never changes, calls the tool keeps rejecting, a subagent error nobody handled.
 
   python -I -X utf8 loop_guard.py scan --audit LOG [--audit LOG ...] [--transcript FILE.jsonl ...] [--no-subagents]
-                                  [--config FILE] [--session ID] [--json]
+                                  [--config FILE] [--session ID] [--json] [--out FILE]
 
 Reads the action log that audit_log.py append writes (and hook_guard.py --audit adds decision lines to; those are
 skipped), and / or Claude Code transcripts (read with transcript_audit.py's reader, subagent transcripts beside each
@@ -39,6 +39,8 @@ Output shows tool names, hashes, counts and seq numbers only, never argument tex
   LOOP repeat tool=Bash args=1a2b3c4d5e6f count=4 seq=10..18 session=abcd1234
   LOOP_GUARD: FOUND n events=n streams=n (repeat=1 ...)   or   LOOP_GUARD: NONE events=n streams=n
 Exit 0 none found, 1 found, 2 input error (no such file, bad config, nothing to read: NO_DATA, never a measured 0).
+--out FILE (3.0.0 B10) also writes the --json text to FILE (UTF-8, whatever the shell; NO_DATA writes
+{"no_data": true, ...}) for status_gen.py's LOOPS section; the exit code stays the same.
 
 Hook mode: hook_guard.py --loop-guard --audit LOG (setup_project_settings.py --loop-guard) runs hook_check() before
 each tool call on the tail of the same action log and the call about to run. It only reminds (or asks, with
@@ -478,6 +480,12 @@ def summary_line(events, conf=None):
     return f"LOOPS {' '.join(parts)} events={len(events)} (loop_guard.py scan for details)"
 
 
+def write_out(path, payload):
+    """3.0.0 B10: the --json text as a UTF-8 file (a shell redirect may write UTF-16), for status_gen.py LOOPS."""
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(payload, ensure_ascii=False, indent=1) + "\n")
+
+
 def scan(a):
     conf = load_config(a.config)
     events = []
@@ -488,17 +496,24 @@ def scan(a):
     if a.session:
         events = [e for e in events if (e["session"] or "").startswith(a.session)]
     if not events:
+        if a.out:  # 3.0.0 B10: the status page says NO_DATA instead of showing an old file as current
+            write_out(a.out, {"no_data": True, "findings": [], "coverage": coverage([], conf), "events": 0,
+                              "streams": 0})
         print("LOOP_GUARD: NO_DATA events=0 (no tool call read; this is not a measured 0)")
         return 2
     hits = detect(events, conf)
     cover = coverage(events, conf)
     count = collections.Counter(h["category"] for h in hits)
     nstreams = len(streams(events))
+    clean = [{k: v for k, v in h.items() if k != "last_pos"} for h in hits]
+    payload = {"findings": clean, "coverage": cover, "events": len(events), "streams": nstreams}
+    if a.out:
+        write_out(a.out, payload)
     if a.json:
-        clean = [{k: v for k, v in h.items() if k != "last_pos"} for h in hits]
-        print(json.dumps({"findings": clean, "coverage": cover, "events": len(events), "streams": nstreams},
-                         ensure_ascii=False, indent=1))
+        print(json.dumps(payload, ensure_ascii=False, indent=1))
     else:
+        if a.out:
+            print(f"WROTE {a.out}")
         for hit in hits:
             print(describe(hit))
         if not cover["error_text"]:
@@ -522,6 +537,7 @@ def main(argv=None):
     s.add_argument("--config", help="loop_guard config JSON (thresholds, allow list)")
     s.add_argument("--session", help="only streams whose session id starts with this")
     s.add_argument("--json", action="store_true", help="print JSON")
+    s.add_argument("--out", metavar="FILE", help="also write the JSON to FILE (UTF-8) for status_gen.py LOOPS (3.0.0)")
     try:
         a = ap.parse_args(argv)
     except SystemExit as stop:
