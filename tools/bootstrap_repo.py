@@ -16,12 +16,20 @@ Each entry: already ignored by git (any rule) -> OK; tracked in the repo -> FAIL
 file; untracking it changes the repo and needs the PO); otherwise it is added. Every entry is then checked with
 `git check-ignore`: DONE only when git says it is ignored. Never commits, never edits .gitignore.
 
+3.0.0 B13 (cdx report): an --add entry is an exclude pattern relative to the project. A leading `/` (anchored to the
+project root, e.g. `/.claude/hooks/x.py`) stays in the exclude line, but git is asked about the project-relative path
+(`.claude/hooks/x.py`): git takes `/...` as an absolute path and gave no answer. On Windows `\` is read as `/`, and an
+absolute path inside the project is turned into the anchored relative one; an absolute path outside it (Git Bash turns
+a leading `/` into its own install folder unless MSYS_NO_PATHCONV=1) is a usage error.
+
 Prints one line per entry and BOOTSTRAP_REPO: DONE|TODO|FAIL. Exit 0 done, 1 work left (--check) or an entry failed,
 2 usage error (no such folder, not a git checkout, a bad --add).
 """
 import argparse
 import importlib.util
+import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -67,6 +75,27 @@ def bad_entry(entry):
     return None
 
 
+def project_entry(entry, repo):
+    """3.0.0 B13: (exclude line, project-relative path git is asked about) of one entry; ValueError for a path outside
+    the project. A leading `/` anchors the line to the project root and is never given to git."""
+    line = entry.strip()
+    if os.name == "nt":
+        line = line.replace("\\", "/")
+    inside = os.name != "nt" and (line + "/").startswith(str(repo).rstrip("/") + "/")  # POSIX: only the project's own path
+    if re.match(r"[A-Za-z]:/", line) or line.startswith("//") or inside:  # a file-system path, not a pattern
+        folder = line.endswith("/")
+        try:
+            rel = pathlib.Path(line).resolve().relative_to(repo)
+        except ValueError:
+            raise ValueError(f"{entry!r} is outside the project {repo}; give a path relative to the project (in Git Bash "
+                             "a leading / becomes the Git install folder: drop the / or set MSYS_NO_PATHCONV=1)") from None
+        line = "/" + rel.as_posix() + ("/" if folder else "")
+    query = line.lstrip("/")
+    if not query:
+        raise ValueError(f"{entry!r} names the whole project")
+    return line, query
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -91,41 +120,46 @@ def main(argv=None):
     if path is None:
         print(f"BOOTSTRAP_REPO: FAIL input: {repo} is not in a git checkout (no .git)")
         return 2
-    entries = list(dict.fromkeys([*DEFAULT_ENTRIES, *(e.strip() for e in a.add)]))
+    try:
+        added = [project_entry(entry, repo) for entry in a.add]
+    except ValueError as error:
+        print(f"BOOTSTRAP_REPO: FAIL input: --add {error}")
+        return 2
+    entries = list(dict.fromkeys([*((e, e) for e in DEFAULT_ENTRIES), *added]))
     print(f"exclude file: {path} (shared by every worktree of this repo)")
 
     results, missing = [], []
-    for entry in entries:
-        state = ignored(repo, entry)
+    for entry, query in entries:
+        state = ignored(repo, query)
         if state is None:
             results.append(("FAIL", entry, "git check-ignore gave no answer (git missing?); nothing written"))
         elif state:
             results.append(("OK", entry, "already ignored"))
-        elif tracked(repo, entry):
+        elif tracked(repo, query):
             results.append(("FAIL", entry, "tracked in the repo: an exclude line cannot hide it; untracking it "
                                            "changes the repo and needs the PO" + (
                                                " (R3: the director's files stay in the project but out of git; "
                                                "`git rm -r --cached DIRECTOR` once the PO agrees)"
                                                if entry == "DIRECTOR/" else "")))
         else:
-            missing.append(entry)
+            missing.append((entry, query))
     if missing and a.check:
-        results += [("TODO", entry, f"add to {path}") for entry in missing]
+        results += [("TODO", entry, f"add to {path}") for entry, _ in missing]
     elif missing:
         try:
             text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
             have = {line.strip() for line in text.splitlines()}
-            fresh = [entry for entry in missing if entry not in have]  # review P2-10: never the same line twice
+            fresh = [entry for entry, _ in missing if entry not in have]  # review P2-10: never the same line twice
             path.parent.mkdir(parents=True, exist_ok=True)
             if fresh:
                 with path.open("a", encoding="utf-8", newline="\n") as handle:
                     handle.write(("" if not text or text.endswith("\n") else "\n")
                                  + ("" if HEADER in text else HEADER) + "".join(entry + "\n" for entry in fresh))
         except OSError as error:
-            results += [("FAIL", entry, f"{path} not written: {error}") for entry in missing]
+            results += [("FAIL", entry, f"{path} not written: {error}") for entry, _ in missing]
         else:
-            for entry in missing:  # done means git now ignores it, not that a line was written
-                if ignored(repo, entry):
+            for entry, query in missing:  # done means git now ignores it, not that a line was written
+                if ignored(repo, query):
                     results.append(("DONE", entry, "added; git check-ignore confirms"))
                 else:
                     results.append(("FAIL", entry, "added, but git check-ignore still does not ignore it"))

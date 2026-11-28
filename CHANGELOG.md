@@ -100,6 +100,7 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 - B6 `tools/readme_check.py`：DW 系列 README 少了哪一節（規格 §1-9），缺節、空節都 FAIL；`release.py` 在 version 之後、selftest 之前多一步 `readme`，HEAD 有這支工具才跑，拿不到 exit code 或沒有 PASS 行也停。`tools/base_sync_check.py`：cld 的 `adapters/claude/base_sync_check.py` 平台無關，升到基板，每個變體跑同一支；`--variant` 預設目前資料夾，`--registry` 預設變體裡唯一的 `adapters/*/BASE_SYNC.json`（沒有或不只一個就要指定）。selftest 新增 `test_base_sync_check_300`（cld 的全部案例加預設登記檔）。selftest 新增 `test_readme_check_300`（變體、基板、缺節、空節、``` 裡的標題、少一個 repo、少網址、少凍結 SHA、`--rev`，release 的 FAIL／SKIP／逾時／沒結論行，加上 5 個 mutation）。
 - B1 `scope_check.py --candidate`（取自 agy.3）：SCOPE／FORBIDDEN／OUTSIDE 也改用 `merge-base..候選` 的差異，不再讀 checkout；以前審查的人 checkout 乾淨時，候選改了禁區檔也查不到。selftest 新增 `test_scope_candidate_300`（agy 的 worker 分支／乾淨 main 同一個 VIOLATION、orphan HEAD，加上沒 commit 的檔不算、1 個 mutation）。
 - B7 `README.md`：加「所屬系列」（五個 repo 的網址、平台、3.0.0 版號、適合什麼情況用）、「跨變體借用」「版號規則」「CHANGELOG」「致謝（Credits）與授權」；`templates/VARIANT_README.md` 加「所屬系列」「跨變體借用」，各節順序照規格 §1-9。必讀鏈仍在 24 KB 內：檔案地圖的說明縮短（事實不變）。
+- B13 `bootstrap_repo.py --add`（cdx 回報 e93b51d）：開頭是 `/` 的 Hook 路徑以前原樣交給 `git check-ignore`，在 Windows 上查不到、FAIL；現在問 git 時用專案相對路徑，exclude 裡那行保留 `/` 錨定；Windows 的 `\`、專案內絕對路徑轉成專案相對路徑，專案外的路徑 exit 2。selftest 新增 `test_bootstrap_add_paths_300`（開頭 `/`、只在根目錄生效、重跑不重複、專案內／外絕對路徑，Windows 另測 `\`、Git Bash 換過的路徑、大小寫不同的磁碟路徑，加 1 個 mutation）。
 
 ### 遷移
 

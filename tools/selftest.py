@@ -139,6 +139,7 @@ GIT_GROUPS = {
     "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
     "test_privacy_scan_300",
     "test_readme_check_300",
+    "test_bootstrap_add_paths_300",
     "test_scope_candidate_300",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
@@ -11828,8 +11829,8 @@ def test_bootstrap_repo_300(tmp):
     for name, swaps in (
             ("exclude path from .git folder", [("    path = load_common().exclude_file(repo)\n",
                                                 "    path = repo / \".git\" / \"info\" / \"exclude\"\n")]),
-            ("no check-ignore after writing", [("                if ignored(repo, entry):\n", "                if True:\n")]),
-            ("tracked not refused", [("        elif tracked(repo, entry):\n", "        elif False:\n")])):
+            ("no check-ignore after writing", [("                if ignored(repo, query):\n", "                if True:\n")]),
+            ("tracked not refused", [("        elif tracked(repo, query):\n", "        elif False:\n")])):
         module = mutant(TOOLS / "bootstrap_repo.py", swaps, f"d6_{name.replace(' ', '_')}")
         if module is None:
             continue
@@ -13766,8 +13767,8 @@ def test_bootstrap_sub_300(tmp):
 
     for name, swaps, run_twice in (
             ("no toplevel", [("    if code == 0 and top.strip():\n", "    if False:\n")], False),
-            ("no dedupe", [("            fresh = [entry for entry in missing if entry not in have]",
-                            "            fresh = list(missing)")], True)):
+            ("no dedupe", [("            fresh = [entry for entry, _ in missing if entry not in have]",
+                            "            fresh = [entry for entry, _ in missing]")], True)):
         module = mutant(TOOLS / "bootstrap_repo.py", swaps, f"p2_10_{name.replace(' ', '_')}")
         if module is None:
             continue
@@ -14165,6 +14166,54 @@ def test_scope_candidate_300(tmp):
            "SCOPE_CHECK: " in done.stdout and " forbidden=0 " in done.stdout)
 
 
+def test_bootstrap_add_paths_300(tmp):
+    """3.0.0 B13 (cdx report on e93b51d): bootstrap_repo --add with a hook path that starts with `/` gave git an
+    absolute path, so check-ignore gave no answer and the entry FAILed. Now git is asked about the project-relative
+    path and the line keeps its anchor; on Windows `\` and an absolute path inside the project work too, and a path
+    outside the project (what Git Bash makes of a leading `/`) is a usage error."""
+    repo = tmp / "bootstrap_add_300" / "proj one"
+    repo.mkdir(parents=True)
+    g = lambda *a: subprocess.run(["git", *a], cwd=repo, capture_output=True, encoding="utf-8")  # noqa: E731
+    g("init", "-q")
+    ignored = lambda entry: g("check-ignore", "-q", "--", entry).returncode == 0  # noqa: E731
+    exclude = repo / ".git" / "info" / "exclude"
+    expect("bootstrap B13: --add /.claude/hooks/x.py (leading slash) is DONE", "bootstrap_repo.py", 0, "--repo", repo,
+           "--add", "/.claude/hooks/x.py", says=["DONE  /.claude/hooks/x.py: added; git check-ignore confirms",
+                                                 "BOOTSTRAP_REPO: DONE"], lacks="gave no answer")
+    lines = exclude.read_text(encoding="utf-8").splitlines()
+    check("bootstrap B13: the exclude line keeps its anchor", "/.claude/hooks/x.py" in lines, str(lines))
+    check("bootstrap B13: git ignores it at the root, not the same name deeper down",
+          ignored(".claude/hooks/x.py") and not ignored("sub/.claude/hooks/x.py"))
+    expect("bootstrap B13: a rerun is OK and writes nothing twice", "bootstrap_repo.py", 0, "--repo", repo,
+           "--add", "/.claude/hooks/x.py", says="OK    /.claude/hooks/x.py: already ignored")
+    check("bootstrap B13: one line", exclude.read_text(encoding="utf-8").splitlines().count("/.claude/hooks/x.py") == 1)
+    inside = str(repo / ".claude" / "hooks" / "z.py")  # a Windows drive path on Windows, a POSIX path elsewhere
+    expect("bootstrap B13: an absolute path inside the project becomes the anchored relative line", "bootstrap_repo.py",
+           0, "--repo", repo, "--add", inside, says="DONE  /.claude/hooks/z.py: added; git check-ignore confirms")
+    check("bootstrap B13: ... and git ignores it", ignored(".claude/hooks/z.py"))
+    outside = str(tmp / "bootstrap_add_300" / "elsewhere" / "x.py")
+    expect("bootstrap B13: an absolute path outside the project is a usage error", "bootstrap_repo.py", 2, "--repo",
+           repo, "--add", outside, says=["BOOTSTRAP_REPO: FAIL input: --add", "is outside the project"])
+    if os.name == "nt":
+        expect("bootstrap B13 (Windows): backslashes are read as /", "bootstrap_repo.py", 0, "--repo", repo,
+               "--add", ".claude\\hooks\\y.py", says="DONE  .claude/hooks/y.py: added; git check-ignore confirms")
+        expect("bootstrap B13 (Windows): what Git Bash makes of /.claude/... is outside the project, with the hint",
+               "bootstrap_repo.py", 2, "--repo", repo, "--add",
+               (pathlib.Path(repo.anchor) / "Program Files/Git/.claude/hooks/x.py").as_posix(),
+               says=["is outside the project", "MSYS_NO_PATHCONV=1"])
+        expect("bootstrap B13 (Windows): a drive path inside the project written with / and other case",
+               "bootstrap_repo.py", 0, "--repo", repo, "--add", inside.replace("\\", "/").upper().replace(
+                   ".CLAUDE/HOOKS/Z.PY", ".claude/hooks/w.py"), says="DONE  /.claude/hooks/w.py")
+    else:
+        skip("test_bootstrap_add_paths_300 Windows cases", "not Windows")
+    source = (TOOLS / "bootstrap_repo.py").read_text(encoding="utf-8")
+    module = mutant(TOOLS / "bootstrap_repo.py", [('    query = line.lstrip("/")\n', '    query = line\n')], "b13_slash")
+    if module is not None:
+        killed("bootstrap B13: asking git about the project-relative path is what makes /x work",
+               module.project_entry("/.claude/hooks/x.py", repo.resolve())[1].startswith("/"))
+    check("bootstrap B13: the fix is in the tool (one anchor)", source.count('query = line.lstrip("/")') == 1)
+
+
 def test_readme_check_300(tmp):
     """3.0.0 (PO 11-28 "most READMEs are incomplete: no base, no other versions"; SPEC_VARIANTS_300 section 1-9):
     readme_check.py finds a missing or empty section, a series table without a repo, a variant without its base
@@ -14505,6 +14554,7 @@ def main():
         guarded(test_review_docs_300, tmp)
         guarded(test_privacy_scan_300, tmp)
         guarded(test_readme_check_300, tmp)
+        guarded(test_bootstrap_add_paths_300, tmp)
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
     finally:
