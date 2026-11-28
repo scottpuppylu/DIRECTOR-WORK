@@ -140,6 +140,7 @@ GIT_GROUPS = {
     "test_privacy_scan_300",
     "test_readme_check_300",
     "test_bootstrap_add_paths_300",
+    "test_release_delivery_300",
     "test_scope_candidate_300",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
@@ -9568,7 +9569,8 @@ def test_release_222(tmp):
     ahead = rel_clone(origin, base / "ahead")
     rel_commit(ahead, "1.1.0")
     expect("release 2.2.2: AHEAD plans push, tag and release, changes nothing", r, 0, "--repo", ahead, *cfg,
-           says=["STEP worktree: OK", "AHEAD 1", "PLAN git push origin HEAD:refs/heads/main", "PLAN git tag -a v1.1.0",
+           says=["STEP worktree: OK", "AHEAD 1", "PLAN git push origin ", "(the checked commit, HEAD; fast-forward",
+                 "PLAN git tag -a v1.1.0",
                  "RELEASE: DRY_RUN 3 remote step(s)"])
     check("release 2.2.2: the dry run left the remote alone",
           rel_git(origin, "rev-parse", "main") != rel_git(ahead, "rev-parse", "HEAD")
@@ -14233,6 +14235,108 @@ def test_bootstrap_add_paths_300(tmp):
     check("bootstrap B13: the fix is in the tool (one anchor)", source.count('query = line.lstrip("/")') == 1)
 
 
+def test_release_delivery_300(tmp):
+    """3.0.0 B3 (C2 hard line, from cdx_release a0e0baf / fbc1e96): release.py pushes the checked commit, never what
+    HEAD is at push time; with DIRECTOR/evidence/DELIVERY.json that commit must be the delivered one (delivery.py check
+    --delivered); right before the push ls-remote runs again and a remote that moved after verification stops; with
+    --execute the remote branch must still be the checked commit before the tag and before the release."""
+    r = "release.py"
+    origin, base, config = rel_origin(tmp, "release_delivery_300")
+    work = rel_clone(origin, base / "work")
+    (work / ".git" / "info").mkdir(exist_ok=True)
+    (work / ".git" / "info" / "exclude").write_text("DIRECTOR/\n", encoding="utf-8")  # what bootstrap_repo.py writes
+    rel_commit(work, "1.1.0", {"app.txt": "v1\n"})
+    head = rel_git(work, "rev-parse", "HEAD")
+    expect("release B3: no DELIVERY.json is SKIP; the plan pushes the checked commit by its SHA", r, 0, "--repo", work,
+           "--config", config, says=["STEP delivery: SKIP no DIRECTOR/evidence/DELIVERY.json",
+                                     f"PLAN git push origin {head[:12]}:refs/heads/main"])
+    director = work / "DIRECTOR"  # untracked, as in the R3 layout: not part of what is released
+    delivery_ok_300(work, director)
+    expect("release B3: the delivered commit passes the delivery step", r, 0, "--repo", work, "--config", config,
+           says=["STEP delivery: OK DELIVERY_CHECK: PASS", f"{head[:12]} is the delivered commit", "STEP privacy: OK"])
+    rel_commit(work, "1.1.0", {"later.txt": "after the verdict\n"})
+    expect("release B3: a commit made after the delivery record stops before anything is pushed", r, 1, "--repo", work,
+           "--config", config, says=["STEP FAIL: delivery check: exit 1", "HEAD_MOVED", "RELEASE: FAIL"],
+           lacks=["PLAN ", "STEP push"])
+    module = mutant(TOOLS / r, [("        job.delivery()\n", "")], "b3_no_delivery_step")
+    if module is not None:
+        killed("release without the delivery step", g2_main(module, "--repo", work, "--config", config) == 0)
+    record = director / "evidence" / "DELIVERY.json"
+    good = record.read_bytes()
+    record.write_text("{not json", encoding="utf-8")
+    expect("release B3: a record delivery.py cannot read stops (no PASS line is never a pass)", r, 1, "--repo", work,
+           "--config", config, says=["STEP FAIL: delivery check: exit 2", "RELEASE: FAIL"])
+    record.write_bytes(good)
+    elsewhere = base / "elsewhere" / "DIRECTOR"
+    elsewhere.mkdir(parents=True)
+    expect("release B3: --director names the folder that is read (one without a record: SKIP)", r, 0, "--repo", work,
+           "--config", config, "--director", elsewhere, says="STEP delivery: SKIP no DIRECTOR/evidence/DELIVERY.json")
+    delivery_ok_300(work, director)  # verified again for the new HEAD
+    head = rel_git(work, "rev-parse", "HEAD")
+    code, out = run(r, "--repo", work, "--config", config, "--execute")
+    check("release B3: --execute pushes and tags the delivered commit", f"STEP push: OK ls-remote main = {head}" in out
+          and f"STEP tag: OK v1.1.0^{{}} = {head}" in out and rel_git(origin, "rev-parse", "main") == head, out[-400:])
+
+    def racing(name, selftest, commits=2):
+        """A clone AHEAD by `commits`, whose selftest command does something to the repo or the remote meanwhile."""
+        o, b, _ = rel_origin(tmp, f"release_delivery_300_{name}")
+        w = rel_clone(o, b / "work")
+        for n in range(commits):
+            rel_commit(w, "1.1.0", {"x.txt": f"{n}\n"})
+        cfg = b / "race.json"
+        cfg.write_text(json.dumps({"release": {"selftest": selftest}}) + "\n", encoding="utf-8")
+        return o, w, cfg, rel_git(w, "rev-parse", "HEAD")
+
+    # the remote moves to a part of this branch during the selftest: a fast-forward push would still go through
+    push_part = "git push -q origin HEAD~1:refs/heads/main"
+    o, w, cfg, tip = racing("moved", push_part)
+    code, out = run(r, "--repo", w, "--config", cfg, "--execute")
+    check("release B3: the remote moved after verification: stop, nothing pushed", code == 1
+          and "the remote main moved after verification" in out and "STEP push: OK" not in out
+          and rel_git(o, "rev-parse", "main") == rel_git(w, "rev-parse", "HEAD~1"), out[-400:])
+    module = mutant(TOOLS / r, [("        if self.verified_remote and remote_sha not in (self.verified_remote, head):\n",
+                                 "        if False:\n")], "b3_remote_moved")
+    if module is not None:
+        o, w, cfg, tip = racing("moved_mutant", push_part)
+        g2_main(module, "--repo", w, "--config", cfg, "--execute")
+        killed("release B3: without the ls-remote recheck the moved remote is pushed over",
+               rel_git(o, "rev-parse", "main") == tip)
+
+    # HEAD moves during the selftest: the new commit was never checked
+    sneak = "git commit -q --allow-empty -m sneaked-in"
+    o, w, cfg, tip = racing("head", sneak, commits=1)
+    code, out = run(r, "--repo", w, "--config", cfg, "--execute")
+    check("release B3: HEAD moved during the checks: stop, the remote is left alone", code == 1
+          and "HEAD moved during the checks" in out and rel_git(o, "rev-parse", "main") != rel_git(w, "rev-parse", "HEAD")
+          and rel_git(o, "rev-parse", "main") != tip, out[-400:])
+    module = mutant(TOOLS / r, [("        head = self.target or self.head()\n        if self.head() != head:",
+                                 "        head = self.head()\n        if self.head() != head:")], "b3_push_head")
+    if module is not None:
+        o, w, cfg, tip = racing("head_mutant", sneak, commits=1)
+        g2_main(module, "--repo", w, "--config", cfg, "--execute")
+        killed("release B3: pushing HEAD at push time sends the unchecked commit",
+               rel_git(o, "rev-parse", "main") == rel_git(w, "rev-parse", "HEAD"))
+
+    # before the tag and the release (--execute only): the remote branch is still the checked commit
+    module = mutant(TOOLS / r, [], "b3_still_target")
+    if module is not None:
+        def stops(execute, remote):
+            job = module.Release(work, module.load_config(None), execute, False, None)
+            job.target, job.remote_branch_sha = "a" * 40, lambda: remote
+            try:
+                job.still_target("tag")
+            except module.Stop as stop:
+                return str(stop)
+            return ""
+        check("release B3: --execute, the remote changed before the tag: stop",
+              "changed before the tag" in stops(True, "b" * 40), stops(True, "b" * 40))
+        check("release B3: the remote is the checked commit: go on", stops(True, "a" * 40) == "")
+        check("release B3: a dry run does not ask", stops(False, "b" * 40) == "")
+    source = (TOOLS / r).read_text(encoding="utf-8")
+    check("release B3: tag and release are guarded in main",
+          source.count('job.still_target("tag")') == 1 and source.count('job.still_target("release")') == 1)
+
+
 def test_readme_check_300(tmp):
     """3.0.0 (PO 11-28 "most READMEs are incomplete: no base, no other versions"; SPEC_VARIANTS_300 section 1-9):
     readme_check.py finds a missing or empty section, a series table without a repo, a variant without its base
@@ -14574,6 +14678,7 @@ def main():
         guarded(test_privacy_scan_300, tmp)
         guarded(test_readme_check_300, tmp)
         guarded(test_bootstrap_add_paths_300, tmp)
+        guarded(test_release_delivery_300, tmp)
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
     finally:

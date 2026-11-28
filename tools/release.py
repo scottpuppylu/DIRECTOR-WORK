@@ -37,16 +37,26 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              drive-letter paths, user folders, emails, token formats, the owner's other code names and account name,
              words from privacy_banned.local.txt. An allowed hit needs an entry with its reason in
              tools/privacy_allow.txt. Any hit, or an allow file it cannot read, stops before anything is pushed
-  push       git push <remote> HEAD:refs/heads/<branch> (never --force), then ls-remote must equal HEAD
-  tag        git tag -a v<version> on HEAD, git push <remote> refs/tags/v<version> (one tag, never --tags), then
-             ls-remote must show the tag peeled to HEAD
+  delivery   3.0.0 B3 (C2 hard line, from cdx_release): when <director>/evidence/DELIVERY.json exists (default
+             DIRECTOR/ of the repo, --director or "director" in the config), `delivery.py check --delivered <the
+             checked commit>` must exit 0 with `DELIVERY_CHECK: PASS`: the commit about to be pushed is the delivered,
+             verified one (a commit made after the record is HEAD_MOVED). No exit code or no PASS line stops. No
+             record: SKIP (nothing binds this release to a delivery)
+  push       git push <remote> <checked commit>:refs/heads/<branch> (never --force), then ls-remote must equal it.
+             3.0.0 B3: the commit is the one HEAD was when the checks started (after the state step), never what HEAD
+             is at push time (a commit made during the selftest stops: HEAD moved during the checks); right before
+             the push ls-remote runs again and anything other than the remote the checks saw (or the commit itself,
+             a rerun) stops: the remote moved after verification
+  tag        git tag -a v<version> on the checked commit, git push <remote> refs/tags/v<version> (one tag, never
+             --tags), then ls-remote must show the tag peeled to it. 3.0.0 B3: with --execute, before the tag and again
+             before the release, ls-remote <branch> must still be the checked commit
   release    gh release create v<version> --verify-tag --latest, notes = the CHANGELOG section of <version>, title from
              the config; then gh release view must show the release
 A rerun after a failure skips what is already done (branch already at HEAD, tag already at HEAD, release present).
 
 Config: the optional "release" object of director_work.json (--config), keys remote, branch, title ({version} is
-filled in), tag_message, selftest (a command line), gh_repo (owner/name; default from the remote URL). Missing keys
-use the defaults above.
+filled in), tag_message, selftest (a command line), gh_repo (owner/name; default from the remote URL), director (3.0.0
+B3: the DIRECTOR folder, relative to the repo; default DIRECTOR). Missing keys use the defaults above.
 
 Ends with `RELEASE: DRY_RUN|DONE|FAIL ...`. Exit codes: 0 dry run clean or release done, 1 a step failed, 2 cannot run.
 Standard library plus git; gh only for the release step.
@@ -65,8 +75,10 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 README_TIMEOUT = 120  # seconds; readme_check reads two files, a hang is a FAIL, never a pass
+DELIVERY_TIMEOUT = 300  # seconds; delivery.py check hashes the delivered files, a hang is a FAIL, never a pass
 DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {version}",
-            "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None}
+            "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None,
+            "director": "DIRECTOR"}
 VERSION_SHAPE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z]+)\.(\d+))?$")
 PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project state, never public)"),
                  (re.compile(r"(^|/)CLAUDE\.local\.md$"), "CLAUDE.local.md (local instructions)"),
@@ -231,11 +243,18 @@ def scan(repo, base, head):
 
 
 class Release:
-    def __init__(self, repo, config, execute, merge, version):
+    def __init__(self, repo, config, execute, merge, version, director=None):
         self.repo, self.config, self.execute, self.merge, self.version = repo, config, execute, merge, version
         self.remote, self.branch = config["remote"], config["branch"]
         self.upstream = f"{self.remote}/{self.branch}"
         self.planned = []
+        self.director = pathlib.Path(director) if director else repo / config["director"]
+        self.target = self.verified_remote = None  # 3.0.0 B3: set by pin() right after the state step
+
+    def pin(self):
+        """3.0.0 B3: the commit every later check runs on, and the remote branch they were checked against."""
+        self.target = self.head()
+        self.verified_remote = git(self.repo, "rev-parse", self.upstream)
 
     def step(self, name, status, detail=""):
         print(f"STEP {name}: {status}" + (f" {detail}" if detail else ""))
@@ -443,16 +462,48 @@ class Release:
                        "mail domain may get an allow entry with its reason in tools/privacy_allow.txt; commit, run again")
         self.step("privacy", "OK", f"privacy_scan: {files} file(s) of HEAD, nothing private ({binary} binary skipped)")
 
+    def delivery(self):
+        """3.0.0 B3 (C2 hard line, from cdx_release): the commit about to be pushed is the delivered, verified one."""
+        record = self.director / "evidence" / "DELIVERY.json"
+        if not record.is_file():
+            self.step("delivery", "SKIP", f"no {self.director.name}/evidence/DELIVERY.json: no delivery record binds "
+                      "this release")
+            return
+        command = [sys.executable, "-I", "-X", "utf8", str(HERE / "delivery.py"), "check", "--director",
+                   str(self.director), "--repo", str(self.repo), "--delivered", self.target]
+        try:
+            proc = subprocess.run(command, cwd=str(self.repo), capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=DELIVERY_TIMEOUT)
+            code, lines = proc.returncode, [l for l in (proc.stdout or "").splitlines() if l.strip()]
+        except (OSError, subprocess.TimeoutExpired) as error:
+            code, lines = None, [f"{type(error).__name__}: {error}"]
+        verdict = lines[-1] if lines else ""
+        if code != 0 or not verdict.startswith("DELIVERY_CHECK: PASS"):
+            for line in lines[:-1][:40]:
+                print(f"  - {line}")
+            raise Stop(f"delivery check: exit {'none' if code is None else code}, {verdict or 'no DELIVERY_CHECK line'}",
+                       f"push only the delivered, verified commit: release from it, or verify {self.target[:12]} "
+                       "(gate verdict, delivery.py record, judgments) and run again")
+        self.step("delivery", "OK", f"{verdict}; {self.target[:12]} is the delivered commit")
+
     def push(self):
-        head = self.head()
+        head = self.target or self.head()
+        if self.head() != head:  # 3.0.0 B3: what the checks saw is what goes out
+            raise Stop(f"HEAD moved during the checks: it is {self.head()[:10]}, the checks ran on {head[:10]}",
+                       "run release.py again: the new commit has not been checked")
         remote_sha = self.remote_branch_sha()
+        if self.verified_remote and remote_sha not in (self.verified_remote, head):
+            raise Stop(f"the remote {self.branch} moved after verification: ls-remote is "
+                       f"{(remote_sha or 'nothing')[:10]}, the checks saw {self.verified_remote[:10]}",
+                       "run release.py again (it fetches, checks and scans the new range); never --force")
         if remote_sha == head:
             self.step("push", "SKIP", f"{self.remote} {self.branch} is already {head[:10]}")
             return
         if not self.execute:
-            self.planned.append(f"git push {self.remote} HEAD:refs/heads/{self.branch}  (fast-forward, no --force)")
+            self.planned.append(f"git push {self.remote} {head[:12]}:refs/heads/{self.branch}  (the checked commit, "
+                                f"HEAD; fast-forward, no --force)")
             return
-        proc = git(self.repo, "push", self.remote, f"HEAD:refs/heads/{self.branch}", check=False)
+        proc = git(self.repo, "push", self.remote, f"{head}:refs/heads/{self.branch}", check=False)
         if proc.returncode != 0:
             raise Stop(f"push rejected: {(proc.stderr or proc.stdout).strip()[-300:]}",
                        "someone pushed meanwhile: run release.py again (it fetches and compares again); never --force")
@@ -465,8 +516,15 @@ class Release:
         out = git(self.repo, "ls-remote", self.remote, f"refs/heads/{self.branch}")
         return out.split("\t")[0] if out else None
 
+    def still_target(self, before):
+        """3.0.0 B3 (from cdx_release): with --execute, the remote branch is still the checked commit."""
+        if self.execute and self.target and self.remote_branch_sha() != self.target:
+            raise Stop(f"the remote {self.branch} changed before the {before}: ls-remote is "
+                       f"{(self.remote_branch_sha() or 'nothing')[:10]}, not {self.target[:10]}",
+                       f"look at the remote by hand; tag and release only the checked commit")
+
     def tag_step(self, version):
-        head = self.head()
+        head = self.target or self.head()
         if self.tag_done:
             self.step("tag", "SKIP", f"{self.tag} is already on the remote at HEAD")
             return
@@ -476,7 +534,7 @@ class Release:
             return
         local = git(self.repo, "rev-parse", "-q", "--verify", f"refs/tags/{self.tag}^{{commit}}", check=False)
         if local.returncode == 0 and local.stdout.strip() != head:
-            raise Stop(f"a local tag {self.tag} points at {local.stdout.strip()[:10]}, not HEAD",
+            raise Stop(f"a local tag {self.tag} points at {local.stdout.strip()[:10]}, not the checked commit {head[:10]}",
                        f"look at it (git show {self.tag}); delete the local one only if it is a mistake")
         if local.returncode != 0:
             git(self.repo, "tag", "-a", self.tag, "-m", message, head)
@@ -550,6 +608,8 @@ def main(argv=None):
     ap.add_argument("--version", help="the version to release (default: the VERSION file)")
     ap.add_argument("--merge", action="store_true", help="when HEAD and the remote branch diverged, merge into release/<version>")
     ap.add_argument("--execute", action="store_true", help="change the remote (default: dry run)")
+    ap.add_argument("--director", help="the DIRECTOR folder whose evidence/DELIVERY.json binds the release "
+                                       "(default: <repo>/DIRECTOR, or \"director\" in the config)")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     repo = pathlib.Path(a.repo).resolve()
@@ -561,18 +621,20 @@ def main(argv=None):
     if run(["git", "rev-parse", "--git-dir"], repo).returncode != 0:
         print(f"RELEASE: NOT_RUN {repo} is not a git repository")
         return 2
-    job = Release(repo, config, a.execute, a.merge, a.version)
+    job = Release(repo, config, a.execute, a.merge, a.version, a.director)
     mode = "EXECUTE" if a.execute else "DRY_RUN"
     print(f"RELEASE {mode} repo={repo} remote={job.remote} branch={job.branch}")
     try:
         job.fetch()
         job.check_worktree()
         state = job.state()
+        job.pin()
         version = job.check_version()
         job.readme()
         job.selftest()
         job.scan()
         job.privacy()
+        job.delivery()
         if state == "diverged" and not a.execute:
             job.planned.insert(0, f"git switch -c release/{version} {job.upstream}; git merge --no-ff <current branch>")
             job.planned.append(f"git push {job.remote} HEAD:refs/heads/{job.branch}  (the merge, fast-forward)")
@@ -580,7 +642,9 @@ def main(argv=None):
             job.planned.append(f"gh release create {job.tag} --verify-tag --latest")
         else:
             job.push()
+            job.still_target("tag")
             job.tag_step(version)
+            job.still_target("release")
             job.release_step(version)
     except Stop as stop:
         print(f"STEP FAIL: {stop}\nNEXT: {stop.next_step}\nRELEASE: FAIL")
