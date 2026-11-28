@@ -7861,7 +7861,8 @@ STALE_SENTENCES = ("讓你點選嗎？", "選了小白模式不等於同意", "�
 def po_page_docs():
     root = TOOLS.parent
     docs = {str(p.relative_to(root)).replace("\\", "/"): p.read_text(encoding="utf-8") for p in root.rglob("*.md")
-            if not any(part.startswith(".") for part in p.relative_to(root).parts) and p.name != "CHANGELOG.md"}
+            if not any(part.startswith(".") for part in p.relative_to(root).parts)
+            and p.name not in ("CHANGELOG.md", "CHANGELOG-upstream.md")}  # 3.0.0 B16: a variant's upstream copy is history too
     for name, parts in DOC_PARTS.items():
         docs[name] = doc_text(root, name)
     return docs
@@ -12728,7 +12729,7 @@ def test_director_in_project_300(tmp):
           "專案旁邊" not in readme and "預設放 repo 外" not in readme and "放在專案外面" not in readme)
     check("r3: docs/12 no longer writes state outside the repo",
           "repo 外寫最少狀態" not in (root / "docs" / "12_chat_to_product.md").read_text(encoding="utf-8"))
-    log = (root / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## 2.6.0")[0]
+    log = upstream_300(root)[1].split("\n## 2.6.0")[0]
     check("r3: CHANGELOG has the move-in note for an old outside DIRECTOR", "搬進專案" in log)
 
 
@@ -12958,7 +12959,7 @@ def test_handoff_300(tmp):
           all(s in (root / "docs" / "06_resume_lossless.md").read_text(encoding="utf-8") for s in ("INDEX.md", "handoff.py")))
     check("handoff: tools/README has the handoff.py row",
           "`handoff.py`" in (root / "tools" / "README.md").read_text(encoding="utf-8"))
-    log = (root / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## 2.6.0")[0]
+    log = upstream_300(root)[1].split("\n## 2.6.0")[0]
     check("handoff: CHANGELOG Unreleased has handoff.py", "handoff.py" in log)
 
 
@@ -13396,7 +13397,7 @@ def test_delivery_300(tmp):
             ("verdict template", "DELIVERY.json", "templates/GATE_VERDICT.md"),
             ("docs/02", "delivery.py", "docs/02_work_orders_gates.md")):
         check(f"delivery docs: {name} has {needle}", needle in (TOOLS.parent / path).read_text(encoding="utf-8"))
-    log = (TOOLS.parent / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## 2.6.0")[0]
+    log = upstream_300(TOOLS.parent)[1].split("\n## 2.6.0")[0]
     check("delivery docs: CHANGELOG Unreleased has delivery.py", "delivery.py" in log)
 
 
@@ -13670,7 +13671,7 @@ def test_optional_items_300(tmp):
     check("c8: isolation must be verifiable, merged into that line", "隔離要能驗證" in line, line[:80])
     check("c8: a setting alone is not proof", "只寫設定不算" in line, line[:80])
     check("c8: no new bullet for it", sum("隔離要能驗證" in l for l in docs07.splitlines()) == 1)
-    text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    text = upstream_300(root)[1]
     body = re.search(r"^## (?:Unreleased|3\.0\.0)[^\n]*\n(.*?)(?=^## \d)", text, re.M | re.S)
     body = body.group(1) if body else ""
     later =re.search(r"^### 延後\n(.*?)(?=^### |\Z)", body, re.M | re.S)
@@ -13744,9 +13745,8 @@ def test_version_300(tmp):
     date (release.py reads the first heading and stops on a mismatch), no Unreleased draft is left above it, and the
     section keeps its 新增 / 行為改變 / 遷移 / 延後 parts and the 對齊初衷 line."""
     root = TOOLS.parent
-    version = (root / "VERSION").read_text(encoding="utf-8").strip()
+    version, text = upstream_300(root)
     check("3.0.0: VERSION is 3.0.0", version == "3.0.0", version)
-    text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     heads = re.findall(r"^## ([^\n]*)", text, re.M)
     top = heads[0] if heads else ""
     check("3.0.0: the first CHANGELOG heading is 3.0.0 with a date",
@@ -13758,6 +13758,48 @@ def test_version_300(tmp):
         check(f"3.0.0: the section has {part}", f"\n{part}\n" in "\n" + body, part)
     check("3.0.0: the section has 對齊初衷", "對齊初衷" in body)
     check("3.0.0: the section no longer calls itself a draft", "草稿" not in body.split("\n### ")[0], body[:80])
+
+
+def upstream_300(root):
+    """3.0.0 B16 (from the clddw / dshdw selftest override): (VERSION, CHANGELOG text) of the base release this
+    checkout carries. A variant keeps the base's in BASE_VERSION and CHANGELOG-upstream.md (its own VERSION and
+    CHANGELOG.md carry the variant version, X.Y.Z-<label>.N); the base itself has only VERSION and CHANGELOG.md. So a
+    variant runs the base selftest unchanged instead of keeping its own copy of this file."""
+    if (root / "BASE_VERSION").is_file() and (root / "CHANGELOG-upstream.md").is_file():
+        return ((root / "BASE_VERSION").read_text(encoding="utf-8").strip(),
+                (root / "CHANGELOG-upstream.md").read_text(encoding="utf-8"))
+    return (root / "VERSION").read_text(encoding="utf-8").strip(), (root / "CHANGELOG.md").read_text(encoding="utf-8")
+
+
+def test_upstream_300(tmp):
+    """3.0.0 B16: upstream_300 reads BASE_VERSION / CHANGELOG-upstream.md in a variant and VERSION / CHANGELOG.md in the
+    base; a variant with only one of the two files reads its own (both or neither); 1 mutation."""
+    d = tmp / "upstream_300"
+    base, var, half = d / "base", d / "var", d / "half"
+    for folder, version in ((base, "3.0.0"), (var, "3.0.0-x.4"), (half, "3.0.0-x.4")):
+        folder.mkdir(parents=True)
+        (folder / "VERSION").write_text(version + "\n", encoding="utf-8")
+        (folder / "CHANGELOG.md").write_text(f"# CHANGELOG\n\n## {version}\n", encoding="utf-8")
+    (var / "BASE_VERSION").write_text("3.0.0\n", encoding="utf-8")
+    (var / "CHANGELOG-upstream.md").write_text("# CHANGELOG\n\n## 3.0.0 base\n", encoding="utf-8")
+    (half / "BASE_VERSION").write_text("3.0.0\n", encoding="utf-8")
+    check("B16 the base reads VERSION and CHANGELOG.md", upstream_300(base) == ("3.0.0", "# CHANGELOG\n\n## 3.0.0\n"))
+    check("B16 a variant reads BASE_VERSION and CHANGELOG-upstream.md",
+          upstream_300(var) == ("3.0.0", "# CHANGELOG\n\n## 3.0.0 base\n"), upstream_300(var))
+    check("B16 BASE_VERSION without CHANGELOG-upstream.md reads the checkout's own pair",
+          upstream_300(half) == ("3.0.0-x.4", "# CHANGELOG\n\n## 3.0.0-x.4\n"))
+    check("B16 this checkout: the upstream version is a plain X.Y.Z",
+          re.fullmatch(r"\d+\.\d+\.\d+", upstream_300(TOOLS.parent)[0]) is not None, upstream_300(TOOLS.parent)[0])
+    import inspect  # the mutation takes the one function out, not the whole selftest module (its top level runs once)
+    source = inspect.getsource(upstream_300)
+    anchor = '    if (root / "BASE_VERSION").is_file() and (root / "CHANGELOG-upstream.md").is_file():\n'
+    if source.count(anchor) != 1:
+        failures.append(f"mutation b16_no_upstream: anchor found {source.count(anchor)} times, not once: {anchor!r}")
+    else:
+        space = {}
+        exec(compile(source.replace(anchor, "    if False:\n"), "b16_no_upstream", "exec"), space)
+        killed("selftest B16: without the BASE_VERSION branch a variant reads its own version",
+               space["upstream_300"](var)[0] != "3.0.0")
 
 
 def test_spec_reapprove_300(tmp):
@@ -14172,7 +14214,7 @@ def test_review_docs_300(tmp):
     base_sync_check reads its list only while tools/base_sync_check.py really calls install.manifest (B6), the spec gate is not claimed to stop what skips its tools, delivery binds the candidate
     to the verdict, and VARIANT_README is three parts plus the upstream record."""
     root = TOOLS.parent
-    log = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    log = upstream_300(root)[1]
     top = log.split("\n## ", 2)[1]
     install = (root / "tools" / "install.py").read_text(encoding="utf-8")
     sync = root / "tools" / "base_sync_check.py"
@@ -15556,6 +15598,7 @@ def main():
         guarded(test_scope_size_protected_300, tmp)
         guarded(test_release_describe_300, tmp)
         guarded(test_report_skeleton_300, tmp)
+        guarded(test_upstream_300, tmp)
         guarded(test_variant_default_300, tmp)
         guarded(test_optional_tools_300, tmp)
         guarded(test_final_skip_old_300, tmp)
