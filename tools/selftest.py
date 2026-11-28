@@ -526,6 +526,7 @@ def test_dispatch_events(tmp):
     renamed = typed.replace("# WO-001", "# WO-999").replace("GOVERNANCE     = Standard", "GOVERNANCE     = Direct")
     order = case("order_title_renamed_and_direct", 1, ["DISPATCH WO-001 rev=1 sha={sha}"], text=renamed,
                  says=["- order: the title names WO-999, the file name WO-001-parser.md names WO-001", stale])
+    spec_brief_300(order.parent)  # 3.0.0 P2-8: a brief two folders up no longer counts; it sits next to the order
     expect("--hash shows a title / file name mismatch", "gate_check.py", 0, "--hash", order,
            says=["DISPATCH WO-999 rev=1", "- order: the title names WO-999"])
     # G02: the report answers another order
