@@ -11172,6 +11172,26 @@ def test_dispatch_effort_250(tmp):
     bad = _write_text(d / "bad.json", '{"routine": ["turbo"]}')
     expect("dispatch_check bad table is exit 2", "dispatch_check.py", 2, "--log", log, "--table", bad, says="FAIL input")
     expect("dispatch_check missing log is exit 2", "dispatch_check.py", 2, "--log", d / "none.md", says="FAIL input")
+    # 3.0.0 B18: effort off (no thinking) for mechanical work
+    off = _write_text(d / "off.md", "\n".join([
+        f"DISPATCH WO-011 rev=1 sha={sha} | class=mechanical effort=off",
+        f"DISPATCH WO-012 rev=1 sha={sha} | class=mechanical effort=low",
+        f"DISPATCH WO-013 rev=1 sha={sha} | class=dev effort=off",
+        f"DISPATCH WO-014 rev=1 sha={sha} | class=mechanical effort=high", ""]))
+    expect("dispatch_check B18: off is a level, for the mechanical class", "dispatch_check.py", 0, "--log", off,
+           says=["WO-013 line 3: class=dev wants effort high, got off",
+                 "WO-014 line 4: class=mechanical wants effort off/low, got high",
+                 "DISPATCH_CHECK: WARN records=4 warnings=2"], lacks=["WO-011", "WO-012", "unknown effort=off"])
+    offt = _write_text(d / "off_table.json", '{"mechanical": ["off"], "dev": ["high"]}')
+    expect("dispatch_check B18: a --table may use off", "dispatch_check.py", 0, "--log", off, "--table", offt,
+           says="WO-012 line 2: class=mechanical wants effort off, got low", lacks=["FAIL input", "WO-011"])
+    module = mutant(TOOLS / "dispatch_check.py",
+                    [('LEVELS = ("off", "low", "medium", "high", "xhigh", "max")', 'LEVELS = ("low", "medium", "high", "xhigh", "max")')],
+                    "b18_no_off")
+    if module is not None:
+        killed("dispatch_check B18: without the off level a mechanical effort=off warns",
+               any("WO-011" in w for w in module.effort_warnings(module.dispatch_records(off.read_text(encoding="utf-8")),
+                                                                  module.TABLE)))
 
 
 def test_round_diagnosis_250(tmp):
@@ -13208,19 +13228,19 @@ def test_optional_tools_300(tmp):
         shutil.copy2(TOOLS / name, rules / "tools" / name)
     (rules / "adapters" / "x").mkdir(parents=True)
     own = rules / "adapters" / "x" / "EFFORT_TABLE_X.json"
-    own.write_text(json.dumps({"mechanical": ["low"], "dev": ["high"]}), encoding="utf-8")
+    own.write_text(json.dumps({"chores": ["low"], "dev": ["high"]}), encoding="utf-8")  # a class the base lacks
     log = d / "DIRECTOR_LOG.md"
-    log.write_text("DISPATCH WO-012 rev=1 sha=" + "a" * 64 + " | class=mechanical effort=low\n", encoding="utf-8")
+    log.write_text("DISPATCH WO-012 rev=1 sha=" + "a" * 64 + " | class=chores effort=low\n", encoding="utf-8")
     expect("optional B11: dispatch_check takes the adapter's table by default", rules / "tools" / "dispatch_check.py", 1,
            "--log", log, says=["~ TABLE ", "EFFORT_TABLE_X.json", "DISPATCH_CHECK: FAIL records=1 warnings=0"],
            lacks="unknown class")
     if not list(TOOLS.parent.glob("adapters/*/EFFORT_TABLE*.json")):  # a variant with its own table differs here
         expect("optional B11: the base (no adapter table) keeps its own table", "dispatch_check.py", 1, "--log", log,
-               says="unknown class=mechanical", lacks="~ TABLE")
+               says="unknown class=chores", lacks="~ TABLE")
     other = d / "table.json"
     other.write_text(json.dumps({"dev": ["high"]}), encoding="utf-8")
     expect("optional B11: --table wins over the adapter's table", rules / "tools" / "dispatch_check.py", 1, "--log", log,
-           "--table", other, says="unknown class=mechanical", lacks="~ TABLE")
+           "--table", other, says="unknown class=chores", lacks="~ TABLE")
     (rules / "adapters" / "y").mkdir()
     (rules / "adapters" / "y" / "EFFORT_TABLE_Y.json").write_text(json.dumps({"dev": ["high"]}), encoding="utf-8")
     expect("optional B11: two adapter tables are an input error", rules / "tools" / "dispatch_check.py", 2, "--log", log,
@@ -13248,7 +13268,7 @@ def test_optional_tools_300(tmp):
         with contextlib.redirect_stdout(buf):
             module.main(["--log", str(log)])
         killed("optional B11: without the adapter lookup the variant table is not used",
-               "unknown class=mechanical" in buf.getvalue())
+               "unknown class=chores" in buf.getvalue())
 
 
 def delivery_ok_300(repo, director):

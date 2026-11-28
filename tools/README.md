@@ -805,7 +805,7 @@ python -I -X utf8 dispatch_check.py --log DIRECTOR_LOG.md [--table <表.json>] [
 ```
 
 - 每一筆 `DISPATCH <WO-ID> rev=<n> sha=<雜湊>` 行在 `|` 欄寫 `class=<難度類別> effort=<等級>`（可加 `model=`），gate_check 照樣讀得到。
-- 預設表（`docs/05`「派工難度表」）：`routine` medium/high；`dev`、`ui` high；`root_cause`、`fix_after_fail`、`realism`、`core_engine` xhigh；`repeated_failure` xhigh/max。`--table` 用 JSON 換掉整張表。3.0.0 B11：沒給 `--table` 時，規則 checkout 裡唯一的 `adapters/*/EFFORT_TABLE*.json`（例如 dshdw 的 `adapters/deepseek/EFFORT_TABLE_DSH.json`）就是預設表，印一行 `~ TABLE <檔>`；不只一個是輸入錯誤（exit 2，請給 `--table`）；沒有（基板、裝好的 `DIRECTOR/tools/`）用上面的表。
+- 預設表（`docs/05`「派工難度表」）：`mechanical` off/low（3.0.0 B18：`off` 是不思考，給只照清單做的機械工作，平台有才用，例如 DeepSeek；Claude Code 沒有 off，用 low）；`routine` medium/high；`dev`、`ui` high；`root_cause`、`fix_after_fail`、`realism`、`core_engine` xhigh；`repeated_failure` xhigh/max。`--table` 用 JSON 換掉整張表。3.0.0 B11：沒給 `--table` 時，規則 checkout 裡唯一的 `adapters/*/EFFORT_TABLE*.json`（例如 dshdw 的 `adapters/deepseek/EFFORT_TABLE_DSH.json`）就是預設表，印一行 `~ TABLE <檔>`；不只一個是輸入錯誤（exit 2，請給 `--table`）；沒有（基板、裝好的 `DIRECTOR/tools/`）用上面的表。
 - 沒寫、類別或等級不認得、等級不在表裡：印 `~ WARN EFFORT <WO-ID> line <n>: …`；最後一行 `DISPATCH_CHECK: OK|WARN records=n warnings=n`。只提醒，exit 0；`--strict` 有 WARN 就 exit 1；檔案讀不到或表格式錯 exit 2。
 - 重複派工（`--dup "<標題和範圍>" [--resume "<glob>"]... [--repo <repo>]... [--since "14 days ago"] [--threshold 0.5]`）：新任務的字和各線 RESUME_STATE 的 `NEXT_STEP:`、各 repo 最近的 commit 標題比 token Jaccard（共同字 ÷ 全部字；中日文用相鄰兩字）。達門檻的印 `~ WARN DUP <分數> <來源>: <內容>`，最後一行 `DUP_CHECK: OK|WARN compared=n matches=n threshold=x`。可能誤報，看過再決定。
 

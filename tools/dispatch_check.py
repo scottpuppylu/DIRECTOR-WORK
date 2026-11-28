@@ -5,8 +5,10 @@ DIRECTOR_LOG.md names the difficulty class and the effort it set, in its `| basi
 
   DISPATCH WO-012 rev=1 sha=<64 hex> | class=dev effort=high model=opus
 
-The default table (docs/05; levels as in the official Claude Code effort docs: low medium high xhigh max):
+The default table (docs/05; levels as in the official Claude Code effort docs: low medium high xhigh max; 3.0.0 B18
+adds off, no thinking, for mechanical work on a platform that has it, such as DeepSeek; Claude Code has no off, use low):
 
+  mechanical                               off low      (3.0.0 B18: only follows a list, no judgment)
   routine                                  medium high
   dev, ui                                  high
   root_cause, fix_after_fail, realism, core_engine   xhigh
@@ -51,8 +53,9 @@ import shutil
 import subprocess
 import sys
 
-LEVELS = ("low", "medium", "high", "xhigh", "max")
+LEVELS = ("off", "low", "medium", "high", "xhigh", "max")  # 3.0.0 B18: off (no thinking) for mechanical work
 TABLE = {
+    "mechanical": ["off", "low"],
     "routine": ["medium", "high"],
     "dev": ["high"],
     "ui": ["high"],

@@ -28,6 +28,7 @@ effort 等級：`low / medium / high / xhigh / max`。
 
 | 類別 | 例子 | effort |
 |---|---|---|
+| `mechanical`（3.0.0） | 只照清單收發、不用判斷 | off（不思考，平台有才用，例如 DeepSeek；Claude Code 沒有就 low）或 low |
 | `routine` | 照清單做、整理、搬檔 | medium 或 high |
 | `dev`、`ui` | 一般開發、介面 | high |
 | `root_cause`、`fix_after_fail`、`realism`、`core_engine` | 根因研究、修失敗之後的那一輪、真實度關鍵、核心引擎 | xhigh |
