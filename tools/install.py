@@ -1,13 +1,14 @@
 """Install or upgrade the rules' tools/ in a project's DIRECTOR/tools/ (DIRECTOR-WORK 3.0.0, item C7 of the series plan).
 
   python -I -X utf8 tools/install.py manifest [--rules DIR] [--json]
-  python -I -X utf8 tools/install.py install --to DIRECTOR/tools [--rules DIR] [--execute]
+  python -I -X utf8 tools/install.py install --to DIRECTOR/tools [--rules DIR] [--skip-optional] [--execute]
   python -I -X utf8 tools/install.py check --to DIRECTOR/tools
 
 manifest  the versioned file list: VERSION of the rules checkout and every file under its tools/ with its size and
           SHA-256 (caches left out). tools/base_sync_check.py (in the base since 3.0.0 B6): base_sync_check reads
           the same list (install.manifest), so an install and a sync check do not disagree about what the base holds
-          (review 5-1).
+          (review 5-1). 3.0.0 B11: a file only one platform uses carries "optional": "<platform>: <what for>" (the
+          OPTIONAL table below); the text listing marks it `optional`.
 install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED` for an installed file changed
           since the last install, `~ LOCAL` for a file the project added (kept). --execute:
             1. takes the lock folder <to>.install.lock (mkdir; a second install prints BUSY and changes nothing);
@@ -16,6 +17,8 @@ install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED
                unchanged (the old folder is never edited in place);
             4. renames the staging folder to <to> and writes INSTALL_MANIFEST.json there.
           A failure in 3 or 4 puts the old folder back. Nothing to change prints `INSTALL: OK` and makes no backup.
+          --skip-optional (3.0.0 B11): leave the optional files out (a platform that does not use them); the record
+          lists them under "skipped_optional", and one installed before is removed (REMOVE, the backup keeps it).
 check     every file INSTALL_MANIFEST.json lists is there with its size and SHA-256 (MISSING / CHANGED); files the
           project added are notes. NOT_INSTALLED (exit 2) without an install record.
 
@@ -42,6 +45,17 @@ SCHEMA = "dw-install/1"
 RECORD = "INSTALL_MANIFEST.json"
 SKIP_DIRS = {"__pycache__", ".pytest_cache"}
 SKIP_SUFFIXES = (".pyc", ".pyo")
+# 3.0.0 B11 (audit CROSS_VARIANT_AUDIT_300 B11, plan W3): tools/ files only one platform uses. They stay in the base
+# (byte for byte where a variant carries them); a variant that does not use them may leave them out: install
+# --skip-optional, base_sync_check prints OPTIONAL instead of MISSING, selftest skips the groups that need them.
+# Not here on purpose: setup_project_settings.py (setup_check.py reads its CONFIG_VERSION / MODES / PROFILES for every
+# platform) and guard_rules.json (setup_project_settings.py reads it).
+OPTIONAL = {
+    "hook_guard.py": "claude: the Claude Code PreToolUse hook",
+    "transcript_audit.py": "claude: rebuilds an action log from Claude Code transcripts (loop_guard --transcript)",
+    "context_probe.py": "claude: probes a Claude Code session's fixed context cost",
+    "browser_check.py": "claude: headless Chrome checks of templates/choice_page.html (the Claude choice page)",
+}
 
 
 class CannotRun(Exception):
@@ -79,8 +93,12 @@ def manifest(rules):
         raise CannotRun(f"no VERSION in {rules}: --rules must be a rules checkout")
     if not (rules / "tools").is_dir():
         raise CannotRun(f"no tools/ folder in {rules}")
+    files = files_of(rules / "tools")
+    for item in files:  # 3.0.0 B11
+        if item["path"] in OPTIONAL:
+            item["optional"] = OPTIONAL[item["path"]]
     return {"schema": SCHEMA, "version": version_file.read_text(encoding="utf-8-sig").strip(), "source": "tools",
-            "files": files_of(rules / "tools")}
+            "files": files}
 
 
 def read_record(to):
@@ -138,9 +156,12 @@ def same_tree(folder, expected):
     return True
 
 
-def install(rules, to, execute=False):
-    """(exit, lines)."""
+def install(rules, to, execute=False, skip_optional=False):
+    """(exit, lines). skip_optional (3.0.0 B11): leave the OPTIONAL files out."""
     new = manifest(rules)
+    if skip_optional:
+        new["skipped_optional"] = [f["path"] for f in new["files"] if f.get("optional")]
+        new["files"] = [f for f in new["files"] if not f.get("optional")]
     to = pathlib.Path(to).resolve()
     rules = pathlib.Path(rules).resolve()
     rows, counts, notes, local, old = plan(new, to)
@@ -242,6 +263,8 @@ def main(argv=None):
     i.add_argument("--rules", default=default_rules)
     i.add_argument("--to", required=True, help="the project's DIRECTOR/tools folder")
     i.add_argument("--execute", action="store_true")
+    i.add_argument("--skip-optional", action="store_true",
+                   help="3.0.0 B11: leave out the files only one platform uses (manifest marks them optional)")
     c = sub.add_parser("check", help="the installed files match the install record")
     c.add_argument("--to", required=True)
     a = ap.parse_args(argv)
@@ -252,10 +275,11 @@ def main(argv=None):
                 print(json.dumps(data, ensure_ascii=False, indent=1))
             else:
                 for f in data["files"]:
-                    print(f"{f['sha256'][:16]} {f['bytes']:>8} {f['path']}")
-                print(f"MANIFEST: version={data['version']} files={len(data['files'])}")
+                    print(f"{f['sha256'][:16]} {f['bytes']:>8} {f['path']}" + ("  optional" if f.get("optional") else ""))
+                optional = sum(1 for f in data["files"] if f.get("optional"))
+                print(f"MANIFEST: version={data['version']} files={len(data['files'])} optional={optional}")
             return 0
-        code, lines = install(a.rules, a.to, a.execute) if a.cmd == "install" else check(a.to)
+        code, lines = install(a.rules, a.to, a.execute, a.skip_optional) if a.cmd == "install" else check(a.to)
     except CannotRun as error:
         print(f"INSTALL: FAIL {error}")
         return 2

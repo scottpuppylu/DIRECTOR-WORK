@@ -10490,11 +10490,26 @@ def test_rules_docs_230(tmp=None):
 # ---------------------------------------------------------------- end 2.3.0 ------------------------------------------
 
 
+def optional_absent(source, tools_dir):
+    """3.0.0 B11: the optional tools (install.py OPTIONAL) that are not in tools_dir and that the test source names
+    (file name or module name). Empty in the base, where every tool is there."""
+    spec = importlib.util.spec_from_file_location("dw_install_optional", pathlib.Path(tools_dir) / "install.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return sorted(name for name in getattr(module, "OPTIONAL", {})
+                  if not (pathlib.Path(tools_dir) / name).is_file() and (name in source or name[:-3] in source))
+
+
 def guarded(test, *args):
-    """Run one test group. Without git on PATH, a group that dies on a missing git program is a named skip, not a crash."""
+    """Run one test group. Without git on PATH, a group that dies on a missing git program is a named skip, not a crash.
+    3.0.0 B11: a group that names an optional tool this variant left out is a named skip too."""
     global total
     if GIT is None and test.__name__ in GIT_GROUPS:
         return skip(test.__name__)
+    import inspect
+    absent = optional_absent(inspect.getsource(test), TOOLS)
+    if absent:
+        return skip(test.__name__, f"needs {', '.join(absent)} (optional, not installed here: 3.0.0 B11)")
     mark = (total, len(failures))
     try:
         test(*args)
@@ -12998,6 +13013,141 @@ def test_final_skip_old_300(tmp):
                "new.txt" in module.old_e2e_records(folder))
 
 
+def test_optional_tools_300(tmp):
+    """3.0.0 B11 (audit B11, plan W3): the Claude-only tools are optional. install manifest marks them, install
+    --skip-optional leaves them out, base_sync_check prints OPTIONAL (not MISSING), selftest skips a group that needs
+    one that is absent, loop_guard --transcript says what is missing; dispatch_check takes the adapter's table."""
+    d = tmp / "optional_300"
+    base = d / "base"
+    (base / "tools").mkdir(parents=True)
+    for name in ("install.py", "_common.py"):
+        shutil.copy2(TOOLS / name, base / "tools" / name)
+    (base / "tools" / "a.py").write_text("A = 1\n", encoding="utf-8")
+    (base / "tools" / "hook_guard.py").write_text("H = 1\n", encoding="utf-8")
+    (base / "VERSION").write_text("3.0.0\n", encoding="utf-8")
+    (base / "CHANGELOG.md").write_text("# CHANGELOG\n\n## 3.0.0\n", encoding="utf-8")
+    (base / "README.md").write_text("# base\n", encoding="utf-8")
+    code, out = run("install.py", "manifest", "--rules", base, "--json")
+    data = json.loads(out) if code == 0 else {"files": []}
+    marks = {f["path"]: f.get("optional") for f in data["files"]}
+    check("optional B11: the manifest marks hook_guard.py optional and a.py not",
+          str(marks.get("hook_guard.py", "")).startswith("claude:") and marks.get("a.py") is None, out[-400:])
+    expect("optional B11: the text manifest marks it too", "install.py", 0, "manifest", "--rules", base,
+           says=["hook_guard.py  optional", "optional=1"])
+    to = d / "proj" / "DIRECTOR" / "tools"
+    expect("optional B11: install --skip-optional leaves it out", "install.py", 0, "install", "--rules", base, "--to", to,
+           "--skip-optional", "--execute", says="INSTALL: DONE", lacks="hook_guard.py")
+    record = json.loads((to / "INSTALL_MANIFEST.json").read_text(encoding="utf-8"))
+    check("optional B11: not installed, the record lists it under skipped_optional",
+          not (to / "hook_guard.py").exists() and (to / "a.py").is_file()
+          and record.get("skipped_optional") == ["hook_guard.py"], record)
+    expect("optional B11: the install check passes without it", "install.py", 0, "check", "--to", to,
+           says="INSTALL_CHECK: PASS")
+    to_all = d / "proj_all" / "DIRECTOR" / "tools"
+    expect("optional B11: a plain install still carries it", "install.py", 0, "install", "--rules", base, "--to", to_all,
+           "--execute", says="INSTALL: DONE")
+    check("optional B11: plain install has hook_guard.py", (to_all / "hook_guard.py").is_file())
+    expect("optional B11: --skip-optional over a full install removes it (the backup keeps it)", "install.py", 0,
+           "install", "--rules", base, "--to", to_all, "--skip-optional", says="REMOVE hook_guard.py")
+
+    var = d / "var"
+    shutil.copytree(base, var)
+    (var / "tools" / "hook_guard.py").unlink()
+    (var / "adapters" / "x").mkdir(parents=True)
+    shutil.copy2(base / "CHANGELOG.md", var / "CHANGELOG-upstream.md")
+    (var / "BASE_VERSION").write_text("3.0.0\n", encoding="utf-8")
+    (var / "VERSION").write_text("3.0.0-x.1\n", encoding="utf-8")
+    (var / "README.md").write_text("# variant\n\n覆寫：`README.md`、`VERSION`\n", encoding="utf-8")
+
+    def ov(path):
+        return {"why": "variant file", "base_sha256": hashlib.sha256((base / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()}
+
+    registry = var / "adapters" / "x" / "BASE_SYNC.json"
+    registry.write_text(json.dumps({"schema": "dw-base-sync/1", "adapter": "adapters/x/",
+                                    "overrides": {"README.md": ov("README.md"), "VERSION": ov("VERSION")},
+                                    "variant_files": {"BASE_VERSION": "base version", "CHANGELOG-upstream.md": "history"}}),
+                        encoding="utf-8")
+    sync = ["--base", base, "--variant", var, "--registry", registry]
+    expect("optional B11: base_sync_check: an optional tool left out is OPTIONAL, not MISSING", "base_sync_check.py", 0,
+           *sync, says=["OPTIONAL    tools/hook_guard.py (not carried; claude:", "BASE_SYNC: PASS", "optional=1"],
+           lacks="MISSING")
+    (var / "tools" / "a.py").unlink()
+    expect("optional B11: a required tool left out is still MISSING", "base_sync_check.py", 1, *sync,
+           says="MISSING     tools/a.py")
+    shutil.copy2(base / "tools" / "a.py", var / "tools" / "a.py")
+    (var / "tools" / "hook_guard.py").write_text("H = 2\n", encoding="utf-8")
+    expect("optional B11: an optional tool that is carried must be the same", "base_sync_check.py", 1, *sync,
+           says="CHANGED     tools/hook_guard.py", lacks="OPTIONAL")
+    shutil.copy2(base / "tools" / "hook_guard.py", var / "tools" / "hook_guard.py")
+    expect("optional B11: carried unchanged is SAME (no optional count)", "base_sync_check.py", 0, *sync,
+           says="BASE_SYNC: PASS", lacks=["OPTIONAL", "optional="])
+    (var / "tools" / "hook_guard.py").unlink()
+
+    check("optional B11: selftest skips a group that names an absent optional tool",
+          optional_absent('run("hook_guard.py", "--x")', var / "tools") == ["hook_guard.py"]
+          and optional_absent('run("a.py")', var / "tools") == []
+          and optional_absent('run("hook_guard.py")', base / "tools") == [])
+    check("optional B11: in this checkout no group is skipped for an optional tool",
+          optional_absent("hook_guard transcript_audit context_probe browser_check", TOOLS) == [])
+
+    lg = d / "lg" / "tools"
+    lg.mkdir(parents=True)
+    for name in ("loop_guard.py", "audit_log.py", "_common.py"):
+        shutil.copy2(TOOLS / name, lg / name)
+    (d / "lg" / "t.jsonl").write_text("", encoding="utf-8")
+    expect("optional B11: loop_guard --transcript without transcript_audit.py says so", lg / "loop_guard.py", 2,
+           "scan", "--transcript", d / "lg" / "t.jsonl", says=["transcript_audit.py, an optional tool", "use --audit LOG"],
+           lacks="Traceback")
+
+    rules = d / "rules"
+    (rules / "tools").mkdir(parents=True)
+    for name in ("dispatch_check.py", "spec_gate.py", "_common.py"):
+        shutil.copy2(TOOLS / name, rules / "tools" / name)
+    (rules / "adapters" / "x").mkdir(parents=True)
+    own = rules / "adapters" / "x" / "EFFORT_TABLE_X.json"
+    own.write_text(json.dumps({"mechanical": ["low"], "dev": ["high"]}), encoding="utf-8")
+    log = d / "DIRECTOR_LOG.md"
+    log.write_text("DISPATCH WO-012 rev=1 sha=" + "a" * 64 + " | class=mechanical effort=low\n", encoding="utf-8")
+    expect("optional B11: dispatch_check takes the adapter's table by default", rules / "tools" / "dispatch_check.py", 1,
+           "--log", log, says=["~ TABLE ", "EFFORT_TABLE_X.json", "DISPATCH_CHECK: FAIL records=1 warnings=0"],
+           lacks="unknown class")
+    if not list(TOOLS.parent.glob("adapters/*/EFFORT_TABLE*.json")):  # a variant with its own table differs here
+        expect("optional B11: the base (no adapter table) keeps its own table", "dispatch_check.py", 1, "--log", log,
+               says="unknown class=mechanical", lacks="~ TABLE")
+    other = d / "table.json"
+    other.write_text(json.dumps({"dev": ["high"]}), encoding="utf-8")
+    expect("optional B11: --table wins over the adapter's table", rules / "tools" / "dispatch_check.py", 1, "--log", log,
+           "--table", other, says="unknown class=mechanical", lacks="~ TABLE")
+    (rules / "adapters" / "y").mkdir()
+    (rules / "adapters" / "y" / "EFFORT_TABLE_Y.json").write_text(json.dumps({"dev": ["high"]}), encoding="utf-8")
+    expect("optional B11: two adapter tables are an input error", rules / "tools" / "dispatch_check.py", 2, "--log", log,
+           says=["2 adapters/*/EFFORT_TABLE*.json", "give --table"])
+    (rules / "adapters" / "y" / "EFFORT_TABLE_Y.json").unlink()
+
+    module = mutant(TOOLS / "base_sync_check.py", [('        elif path not in v and path[len("tools/"):] in optional and '
+                                                    'path.startswith("tools/"):\n', '        elif False:\n')],
+                    "b11_sync_no_optional")
+    if module is not None:
+        killed("optional B11: without the OPTIONAL branch an optional tool left out is MISSING",
+               bool(module.check(base, var, registry)[1]))
+    module = mutant(TOOLS / "install.py", [('        new["files"] = [f for f in new["files"] if not f.get("optional")]\n',
+                                            '        pass\n')], "b11_install_keeps_optional")
+    if module is not None:
+        code, lines = module.install(base, d / "mut" / "tools", execute=False, skip_optional=True)
+        killed("optional B11: without the filter --skip-optional still adds it", any("hook_guard.py" in x for x in lines))
+    module = mutant(TOOLS / "dispatch_check.py", [("            own = None if a.table else adapter_table()  # 3.0.0 B11\n",
+                                                   "            own = None\n")], "b11_dispatch_no_adapter")
+    if module is not None:
+        import contextlib
+        import io
+        module.__file__ = str(rules / "tools" / "dispatch_check.py")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            module.main(["--log", str(log)])
+        killed("optional B11: without the adapter lookup the variant table is not used",
+               "unknown class=mechanical" in buf.getvalue())
+
+
 def delivery_ok_300(repo, director):
     """A valid DELIVERY.json for director, against a one-commit git repo at repo (made here when it has none).
     For the older --final tests: since 3.0.0 (C2) a final PASS needs the delivery record."""
@@ -15324,6 +15474,7 @@ def main():
         guarded(test_scope_size_protected_300, tmp)
         guarded(test_release_describe_300, tmp)
         guarded(test_report_skeleton_300, tmp)
+        guarded(test_optional_tools_300, tmp)
         guarded(test_final_skip_old_300, tmp)
         guarded(test_status_loops_300, tmp)
         guarded(test_scope_candidate_300, tmp)

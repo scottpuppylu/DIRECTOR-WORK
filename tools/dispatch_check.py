@@ -14,6 +14,10 @@ The default table (docs/05; levels as in the official Claude Code effort docs: l
 
 A record without class= or effort=, an unknown class or level, or an effort outside the table prints
 `~ WARN EFFORT <WO-ID> line <n>: ...`. `--table FILE` replaces the table (JSON {"class": ["level", ...]}).
+3.0.0 B11: without --table, a variant's own table is the default: the one adapters/*/EFFORT_TABLE*.json of the rules
+checkout this tool sits in (for example dshdw adapters/deepseek/EFFORT_TABLE_DSH.json), with a line
+`~ TABLE <file>`; more than one is an input error (give --table). No adapter table (the base, an installed
+DIRECTOR/tools/): the table above.
 
   dispatch_check.py --log DIRECTOR_LOG.md [--table FILE] [--strict]
 
@@ -62,6 +66,16 @@ TABLE = {
 DISPATCH = re.compile(r"^(?:[^|`]*\|[ \t]*)?DISPATCH[ \t]+([^\s|`]+?)(?:\.md)?[ \t]+rev=\d+[ \t]+sha=[0-9a-fA-F]{64}"
                       r"[ \t]*(\|[^`]*)?$")
 FIELD = re.compile(r"\b(class|effort|model)\s*=\s*([^\s|]+)")
+
+
+def adapter_table(rules=None):
+    """3.0.0 B11: the variant's own effort table, the one adapters/*/EFFORT_TABLE*.json of the rules checkout (default
+    the folder above tools/), or None. More than one: ValueError."""
+    rules = pathlib.Path(rules) if rules else pathlib.Path(__file__).resolve().parent.parent
+    found = sorted(rules.glob("adapters/*/EFFORT_TABLE*.json"))
+    if len(found) > 1:
+        raise ValueError(f"{len(found)} adapters/*/EFFORT_TABLE*.json in {rules}: give --table")
+    return found[0] if found else None
 
 
 def load_table(path):
@@ -192,7 +206,8 @@ def main(argv=None):
     warned = False
     if a.log:
         try:
-            table = load_table(a.table)
+            own = None if a.table else adapter_table()  # 3.0.0 B11
+            table = load_table(a.table or own)
             text = pathlib.Path(a.log).read_text(encoding="utf-8-sig")
         except (OSError, ValueError) as error:
             print(f"FAIL input: {type(error).__name__}: {error}")
@@ -200,6 +215,8 @@ def main(argv=None):
         if not text.strip():  # 3.0.0 (G2): an empty log gives no result, never OK records=0
             print(f"FAIL input: {a.log} is empty; there is no record to check")
             return 2
+        if own:
+            print(f"~ TABLE {own.as_posix()} (the variant's own effort table; --table replaces it)")
         records = dispatch_records(text)
         warns = effort_warnings(records, table)
         for w in warns:

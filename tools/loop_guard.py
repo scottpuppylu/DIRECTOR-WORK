@@ -403,6 +403,9 @@ def in_window(ts, since=None, until=None):
 def events_from_transcripts(files, since=None, until=None):
     """Events from transcripts (via transcript_audit's reader), in the order the calls were made; error text kept
     only as a class (validation / other). since / until (aware datetimes) keep only the calls made in [since, until)."""
+    if not pathlib.Path(__file__).with_name("transcript_audit.py").is_file():  # 3.0.0 B11: an optional tool
+        raise InputError("--transcript needs tools/transcript_audit.py, an optional tool (Claude Code transcripts) "
+                         "that is not installed here; use --audit LOG")
     reader, audit = load_sibling("transcript_audit"), load_sibling("audit_log")
     calls, results, _, _ = reader.read_calls(files)
     events = []

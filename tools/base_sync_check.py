@@ -20,10 +20,13 @@ install.py's own manifest) must be in the variant with the same bytes (CRLF read
   variant_rules {name: text}  steps the variant adds around base files it does not change (e.g. the beginner
                fast path running hooks.py before the first question): documentation, a text is required
   adapter      the variant's own folder (adapters/<platform>/); every file there is the variant's
+3.0.0 B11: a base tools/ file install.py marks optional (OPTIONAL: hook_guard.py, transcript_audit.py,
+context_probe.py, browser_check.py - only Claude uses them) may be left out without a not_ported entry: line
+`OPTIONAL <path> (<what for>)`, not MISSING. A variant that carries one carries it unchanged (or as an override).
 Also: BASE_VERSION = the base's VERSION, the variant's VERSION is BASE_VERSION-<label>.<n> (release.py compares the
 whole), and CHANGELOG-upstream.md is the base's CHANGELOG.md (a byte copy).
 
-Lines: SAME (count only) / OVERRIDE / ADDED / NOT_PORTED, problems as MISSING / CHANGED (a base file differs and is not
+Lines: SAME (count only) / OVERRIDE / ADDED / NOT_PORTED / OPTIONAL, problems as MISSING / CHANGED (a base file differs and is not
 an override) / EXTRA (a variant file outside the adapter, not listed) / STALE / OVERRIDE_STALE / REGISTRY / VERSION /
 UPSTREAM / README.
 Last line `BASE_SYNC: PASS|FAIL base=<v> variant=<v> same=N overrides=N added=N problems=N`; exit 0 / 1 / 2 (cannot
@@ -118,7 +121,8 @@ def check(base, variant, registry):
         overrides[path], recorded[path] = entry.get("why"), entry.get("base_sha256")
     b, v = listing(base, install), listing(variant, install)
     lines, bad = [], []
-    counts = {"same": 0, "overrides": 0, "added": 0}
+    counts = {"same": 0, "overrides": 0, "added": 0, "optional": 0}
+    optional = getattr(install, "OPTIONAL", {})  # 3.0.0 B11
     readme = v.get("README.md", b"").decode("utf-8", errors="replace")
     for path, why in sorted({**overrides, **gone, **extra, **rules}.items()):
         if not isinstance(why, str) or not why.strip():
@@ -127,6 +131,9 @@ def check(base, variant, registry):
         if path in gone:
             (bad.append(f"STALE       {path}: listed as not ported but the variant has it") if path in v
              else lines.append(f"NOT_PORTED  {path} ({gone[path]})"))
+        elif path not in v and path[len("tools/"):] in optional and path.startswith("tools/"):
+            counts["optional"] += 1  # 3.0.0 B11
+            lines.append(f"OPTIONAL    {path} (not carried; {optional[path[len('tools/'):]]})")
         elif path not in v:
             bad.append(f"MISSING     {path}: a base file the variant does not have (not in not_ported)")
         elif v[path] == b[path]:
@@ -182,7 +189,8 @@ def main(argv=None):
     for line in lines + bad:
         print(line)
     print(f"BASE_SYNC: {'FAIL' if bad else 'PASS'} base={base_v} variant={var_v} same={counts['same']} "
-          f"overrides={counts['overrides']} added={counts['added']} problems={len(bad)}")
+          f"overrides={counts['overrides']} added={counts['added']} problems={len(bad)}"
+          + (f" optional={counts['optional']}" if counts["optional"] else ""))
     return 1 if bad else 0
 
 
