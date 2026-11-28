@@ -139,6 +139,7 @@ GIT_GROUPS = {
     "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
     "test_privacy_scan_300",
     "test_readme_check_300",
+    "test_scope_candidate_300",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
     "test_delivery_bind_300",
@@ -14091,6 +14092,79 @@ def test_base_sync_check_300(tmp):
           and "HERE" not in shipped, "")
 
 
+def test_scope_candidate_300(tmp):
+    """3.0.0 B1 (audit CROSS_VARIANT_AUDIT_300 section 2, from agy.3): with --candidate, SCOPE / FORBIDDEN / OUTSIDE
+    use merge-base..candidate only. Ported from agy test_scope_candidate_cross_checkout and the orphan-HEAD case: the
+    same VIOLATION on the worker branch and on a clean main checkout, and a run on an orphan HEAD still works."""
+    repo = tmp / "scope_cand_300"
+    repo.mkdir()
+
+    def git(*args, cwd=repo):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                               *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    (repo / "hello.txt").write_text("hello\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    git("switch", "-q", "-c", "worker")
+    (repo / "hello.txt").write_text("updated\n", encoding="utf-8")
+    (repo / "another.txt").write_text("forbidden\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "WO-101 change")
+    cand = git("rev-parse", "HEAD")
+    order = tmp / "scope_cand_300-WO-101.md"
+    order.write_text(f"# WO-101\nBASE_REF = {base}\nSCOPE:\n- hello.txt\nFORBIDDEN:\n- another.txt\nREQUIRED_CHANGES:\n"
+                     "- hello.txt\n", encoding="utf-8")
+    code_w, out_w = run("scope_check.py", "--order", order, "--repo", repo, "--candidate", cand)
+    check("scope B1: worker branch, candidate touched a forbidden file: VIOLATION", code_w == 1
+          and "FORBIDDEN another.txt" in out_w and "STATES: candidate=2" in out_w, out_w)
+    git("switch", "-q", "main")
+    code_m, out_m = run("scope_check.py", "--order", order, "--repo", repo, "--candidate", cand)
+    check("scope B1: clean main checkout + the same candidate: the same VIOLATION", code_m == 1
+          and "FORBIDDEN another.txt" in out_m, out_m)
+    last = [l for l in out_w.splitlines() + out_m.splitlines() if l.startswith("SCOPE_CHECK:")]
+    check("scope B1: the verdict line is the same on both checkouts", len(last) == 2 and last[0] == last[1], str(last))
+    (repo / "stray.txt").write_text("not committed\n", encoding="utf-8")
+    code, out = run("scope_check.py", "--order", order, "--repo", repo, "--candidate", cand)
+    check("scope B1: a file left uncommitted in the checkout is not part of the candidate", code == 1
+          and "stray.txt" not in out and "outside=0" in out, out)
+    code, out = run("scope_check.py", "--order", order, "--repo", repo)
+    check("scope B1: without --candidate the checkout's files still count (stray.txt OUTSIDE)", code == 1
+          and "OUTSIDE   stray.txt" in out, out)
+    (repo / "stray.txt").unlink()
+    git("switch", "-q", "-c", "fixed", base)
+    (repo / "hello.txt").write_text("updated\n", encoding="utf-8")
+    git("commit", "-q", "-am", "WO-101 change in scope")
+    good = git("rev-parse", "HEAD")
+    git("switch", "-q", "worker")
+    code, out = run("scope_check.py", "--order", order, "--repo", repo, "--candidate", good)
+    check("scope B1: a clean candidate PASSes from a checkout whose HEAD has a forbidden file", code == 0
+          and "SCOPE_CHECK: PASS" in out and "missing=0" in out, out)
+    git("checkout", "-q", "--orphan", "orphan_head")
+    git("rm", "-rfq", ".")
+    (repo / "unrelated.txt").write_text("orphan\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "orphan head commit")
+    code, out = run("scope_check.py", "--order", order, "--repo", repo, "--candidate", good)
+    check("scope B1: an orphan HEAD (no merge base with BASE_REF) still checks the candidate", code == 0
+          and "SCOPE_CHECK: PASS" in out, out)
+    # mutation: the candidate-only branch taken out (the 2.2.5 four-state union is used again)
+    git("switch", "-q", "main")
+    source = (TOOLS / "scope_check.py").read_text(encoding="utf-8")
+    anchor = "        if commit and not shared:  # 3.0.0 B1"
+    mut = tmp / "scope_cand_300_mutant"
+    mut.mkdir()
+    shutil.copy2(TOOLS / "_common.py", mut / "_common.py")
+    (mut / "scope_check.py").write_text(source.replace(anchor, "        if False:  # 3.0.0 B1"), encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(mut / "scope_check.py"), "--order", str(order),
+                           "--repo", str(repo), "--candidate", cand], capture_output=True, encoding="utf-8")
+    check("scope B1: mutation anchor found once", source.count(anchor) == 1)
+    killed("scope B1: the candidate-only branch is what makes the clean checkout see the violation",
+           "SCOPE_CHECK: " in done.stdout and " forbidden=0 " in done.stdout)
+
+
 def test_readme_check_300(tmp):
     """3.0.0 (PO 11-28 "most READMEs are incomplete: no base, no other versions"; SPEC_VARIANTS_300 section 1-9):
     readme_check.py finds a missing or empty section, a series table without a repo, a variant without its base
@@ -14431,6 +14505,7 @@ def main():
         guarded(test_review_docs_300, tmp)
         guarded(test_privacy_scan_300, tmp)
         guarded(test_readme_check_300, tmp)
+        guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

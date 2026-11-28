@@ -33,6 +33,10 @@ STATES shows own_commits= own_uncommitted=, the last line ends with ` shared=1 o
 `WORKTREE:` line says, from the git folders (the same code as worktree.py status), whether the folder is a linked worktree (隔離 worktree) or the main
 checkout (共用 checkout); copy it into the report instead of writing it by hand.
 2.2.5 (B11): a path too long for git on Windows gives one line naming the path and how far over it is.
+3.0.0 B1 (from agy.3): with --candidate (and no shared checkout) SCOPE, FORBIDDEN, OUTSIDE and REQUIRED_CHANGES are
+all matched against the candidate's own diff, merge-base(BASE_REF, candidate)..candidate; the four states of the
+checkout are not read (STATES shows candidate=n). So a reviewer on a clean checkout, another branch or an orphan HEAD
+gets the same verdict as the worker; files left uncommitted in the checkout are not part of the candidate.
 
 The last line is the one to paste into the TASK REPORT. Exit 0 pass, 1 violation, 2 could not check.
 """
@@ -214,7 +218,7 @@ def main():
     ap.add_argument("--repo", default=".", help="any folder inside the worktree to check (default: current folder)")
     ap.add_argument("--base", help="base ref (default: BASE_REF of the work order)")
     ap.add_argument("--max-lines", type=int, default=20, help="how many violating paths to print (default 20)")
-    ap.add_argument("--candidate", help="2.2: the commit handed in; REQUIRED_CHANGES is matched against its tree")
+    ap.add_argument("--candidate", help="the commit handed in; 3.0.0 B1: SCOPE, FORBIDDEN and REQUIRED_CHANGES all match its diff")
     ap.add_argument("--shared", action="store_true", help="2.2.5: several workers share this checkout; count only "
                     "this order's commits, one at a time, and its in-scope uncommitted files (on by itself when the "
                     "order's WORKTREE says 共用 / shared)")
@@ -246,16 +250,23 @@ def main():
 
     try:
         root = git(a.repo, "rev-parse", "--show-toplevel").strip()
-        merge_base = git(root, "merge-base", base, "HEAD").strip()
         names = ("diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z")
-        states = {"committed": git(root, *names, merge_base, "HEAD"), "staged": git(root, *names, "--cached", "HEAD"),
-                  "unstaged": git(root, *names),
-                  "untracked": git(root, "ls-files", "--others", "--exclude-standard", "-z")}
-        marked, hidden = hidden_changes(root)
         where = worktree_line(root)
         commit = git(root, "rev-parse", "--verify", a.candidate + "^{commit}").strip() if a.candidate else None
-        since = git(root, "merge-base", base, commit).strip() if commit else merge_base
         final, basis = None, None
+        if commit and not shared:  # 3.0.0 B1 (agy.3): only the candidate's diff; what the checkout holds is not read
+            since = merge_base = git(root, "merge-base", base, commit).strip()
+            states = {"candidate": git(root, *names, since, commit)}
+            marked, hidden = {}, set()
+            if required is not None:
+                final, basis = states["candidate"], f"candidate={commit[:12]}"
+        else:
+            merge_base = git(root, "merge-base", base, "HEAD").strip()
+            states = {"committed": git(root, *names, merge_base, "HEAD"), "staged": git(root, *names, "--cached", "HEAD"),
+                      "unstaged": git(root, *names),
+                      "untracked": git(root, "ls-files", "--others", "--exclude-standard", "-z")}
+            marked, hidden = hidden_changes(root)
+            since = git(root, "merge-base", base, commit).strip() if commit else merge_base
         if shared:  # 2.2.5 (B10, from ds.4 B2): this order's commits, one at a time
             ids = order_ids(text, order)
             mine = own_commits(root, since, commit or "HEAD", ids)
@@ -267,18 +278,15 @@ def main():
                 notes.append(f"SHARED: no commit in {since[:10]}..HEAD names {'/'.join(ids) or 'this order'} yet; "
                              "name the order ID in each commit message")
             per_commit = {sha: commit_files(root, sha) for sha in mine}
-        elif required is not None:  # 2.2 (F14): the final result, not the union of layers
-            if commit:
-                final = git(root, *names, since, commit)
-                basis = f"candidate={commit[:12]}"
-            else:
-                final = git(root, *names, merge_base) + "\0" + states["untracked"]
-                basis = "worktree-final"
+        elif required is not None and not commit:  # 2.2 (F14): the final result, not the union of layers
+            final = git(root, *names, merge_base) + "\0" + states["untracked"]
+            basis = "worktree-final"
     except (RuntimeError, OSError) as error:
         return cannot(str(error))
 
     states = {state: {path for path in out.split("\0") if path} for state, out in states.items()}
-    states["unstaged"] |= hidden
+    if "unstaged" in states:
+        states["unstaged"] |= hidden
     if shared:
         uncommitted = states["staged"] | states["unstaged"] | states["untracked"]
         committed = set().union(*per_commit.values()) if per_commit else set()

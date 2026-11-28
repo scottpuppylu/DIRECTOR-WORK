@@ -603,7 +603,8 @@ python -I -X utf8 scope_check.py --order <WO.md> --base <ref>        # 取代工
 - 看不到被 git 忽略的檔案和 repo 外的檔案。
 - 清單項目裡 ` #` 之後是註解。檔名本身有 ` #` 時，整個項目用反引號包起來：`` - `src/x #draft.txt` ``，反引號裡的字照原樣讀（檔名不能含反引號）。`gate_check.py --order` 看到沒包反引號、` #` 後面緊接著字（像 `a #1.txt`）而被切掉的項目會印提示；`# 說明`（`#` 後面有空格）當一般註解，不提示。
 - 工單有 `REQUIRED_CHANGES:` 清單時，每一條 glob 都要對到至少一個改動的檔案；沒對到的印 `MISSING   <glob>`，結果是 VIOLATION，最後一行多一個 ` missing=n`。沒有這個清單，輸出和以前一樣。`gate_check.py --order` 另外查每一條都在 SCOPE 裡、不在 FORBIDDEN 裡，否則這張工單做不到。
-- REQUIRED_CHANGES 看最後結果（2.2，F14）：比的是 merge base 和最後狀態（工作樹現在的檔案加未追蹤檔）的差，不是三段 diff 的聯集。暫存後又改回、或兩次 commit 改了又改回的檔，現在是 `MISSING`。加 `--candidate <commit>` 時改比 merge base 和那個 commit 的 tree，總監審查用這個。多印一行 `REQUIRED_BASIS: worktree-final|candidate=<12 位> final=<n>`。越界檢查（SCOPE / FORBIDDEN）照舊看聯集。
+- REQUIRED_CHANGES 看最後結果（2.2，F14）：比的是 merge base 和最後狀態（工作樹現在的檔案加未追蹤檔）的差，不是三段 diff 的聯集。暫存後又改回、或兩次 commit 改了又改回的檔，現在是 `MISSING`。加 `--candidate <commit>` 時改比 merge base 和那個 commit 的 tree，總監審查用這個。多印一行 `REQUIRED_BASIS: worktree-final|candidate=<12 位> final=<n>`。沒給 `--candidate` 時，越界檢查（SCOPE / FORBIDDEN）照舊看聯集。
+- 候選差異（3.0.0 B1，取自 agy.3）：給了 `--candidate`（不是共用 checkout）時，SCOPE／FORBIDDEN／OUTSIDE／REQUIRED_CHANGES 全部只看 `merge-base(BASE_REF, 候選)..候選` 的差異，不讀 checkout 的四種狀態（`STATES: candidate=<n>`）。審查的人在乾淨的 checkout、別的分支、甚至 orphan HEAD 上跑，結論都和 worker 一樣；留在 checkout 沒 commit 的檔不算候選的一部分。
 - 最後一行貼進 TASK REPORT。exit 0 通過、1 越界或缺必要改動、2 沒辦法檢查（`NOT_RUN`，包括 SCOPE / FORBIDDEN 下一行不是 `- 項目`）。
 - 2.2.5（WO-DW-225 B10，`--shared` 從 DW-DS ds.4 B2 搬回，沒有搬大小上限和保護測試）：
   - `--shared`（工單 `WORKTREE` 寫「共用」或 shared 時自動開）：共用 checkout 裡別的工作線也在 commit，不再把 BASE_REF 以來所有 commit 加總。只算這張工單自己的 commit（標題以工單編號開頭），一次一個 commit 比 SCOPE / FORBIDDEN；沒 commit 的改動照舊比。別人改的檔印 `OTHER  <檔>`，不算越界。最後一行多 ` shared=1 others=n`，STATES 改成 `own_commits` / `own_uncommitted`。

@@ -98,6 +98,7 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 ### 跨變體補齊（盤點 `CROSS_VARIANT_AUDIT_300` 第 2 節 B1–B12，PO 11-28「所有版本都是最先進最新的」）
 
 - B6 `tools/readme_check.py`：DW 系列 README 少了哪一節（規格 §1-9），缺節、空節都 FAIL；`release.py` 在 version 之後、selftest 之前多一步 `readme`，HEAD 有這支工具才跑，拿不到 exit code 或沒有 PASS 行也停。`tools/base_sync_check.py`：cld 的 `adapters/claude/base_sync_check.py` 平台無關，升到基板，每個變體跑同一支；`--variant` 預設目前資料夾，`--registry` 預設變體裡唯一的 `adapters/*/BASE_SYNC.json`（沒有或不只一個就要指定）。selftest 新增 `test_base_sync_check_300`（cld 的全部案例加預設登記檔）。selftest 新增 `test_readme_check_300`（變體、基板、缺節、空節、``` 裡的標題、少一個 repo、少網址、少凍結 SHA、`--rev`，release 的 FAIL／SKIP／逾時／沒結論行，加上 5 個 mutation）。
+- B1 `scope_check.py --candidate`（取自 agy.3）：SCOPE／FORBIDDEN／OUTSIDE 也改用 `merge-base..候選` 的差異，不再讀 checkout；以前審查的人 checkout 乾淨時，候選改了禁區檔也查不到。selftest 新增 `test_scope_candidate_300`（agy 的 worker 分支／乾淨 main 同一個 VIOLATION、orphan HEAD，加上沒 commit 的檔不算、1 個 mutation）。
 - B7 `README.md`：加「所屬系列」（五個 repo 的網址、平台、3.0.0 版號、適合什麼情況用）、「跨變體借用」「版號規則」「CHANGELOG」「致謝（Credits）與授權」；`templates/VARIANT_README.md` 加「所屬系列」「跨變體借用」，各節順序照規格 §1-9。必讀鏈仍在 24 KB 內：檔案地圖的說明縮短（事實不變）。
 
 ### 遷移
