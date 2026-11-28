@@ -12139,6 +12139,31 @@ def test_memory_chain_300(tmp):
     expect("chain D4: --chain with --file is a usage error", m, 2, "--chain", a, "--file", b)
     expect("chain D4: --max-bytes 0 is a usage error", m, 2, "--chain", a, "--max-bytes", 0)
     expect("chain D4: the 2.2.1 single-file report is unchanged", m, 0, "--file", a, lacks="CHAIN")
+    # 3.0.0 B19: the DW section of a platform rule file (loaded on every turn) counts in the chain
+    section = "## 總監制（Director mode）\n\n- rule one\n- rule two\n\n```\n## not a heading in a fence\n```\n### sub\n- three\n"
+    agents = d / "AGENTS.md"
+    agents.write_bytes(("# Project\n\nproject words that do not count\n\n" + section + "## Build\n\n- npm test\n")
+                       .encode("utf-8"))
+    part = len(section.encode("utf-8"))
+    expect("chain B19: --rules-file counts only the DW section, to the next heading of its level", m, 0, "--chain", a,
+           "--rules-file", agents,
+           says=[f"CHAIN {agents} [DW section lines 5-14]: {part} bytes", f"bytes={len(a.read_bytes()) + part} ",
+                 "files=2", "rules=1"], lacks="whole file")
+    top = d / "director-work.md"
+    top.write_bytes(("---\ntrigger: always_on\n---\n# DIRECTOR-WORK rules\n\n## one\n- x\n## two\n- y\n").encode("utf-8"))
+    expect("chain B19: a # DW heading runs to the end of the file over its ## parts", m, 0, "--chain", a,
+           "--rules-file", top, says=f"CHAIN {top} [DW section lines 4-9]: ")
+    plain = d / "CLAUDE_plain.md"
+    plain.write_bytes(b"# Project\n\n- no director section here\n")
+    expect("chain B19: a rule file with no DW heading counts whole", m, 0, "--chain", a, "--rules-file", plain,
+           says=[f"CHAIN {plain} [whole file: no DW heading]: {len(plain.read_bytes())} bytes", "rules=1"])
+    expect("chain B19: the section can push the chain over", m, 1, "--chain", a, "--rules-file", agents,
+           "--max-bytes", len(a.read_bytes()) + part - 1, says="CHAIN: FAIL")
+    expect("chain B19: a missing rule file is MISSING", m, 1, "--chain", a, "--rules-file", d / "gone_rules.md",
+           says=["NOT_FOUND", "CHAIN: MISSING", "rules=1"])
+    expect("chain B19: --rules-file without --chain is a usage error", m, 2, "--rules-file", agents)
+    expect("chain B19: the rules section shares passages too", m, 0, "--chain", a, "--rules-file", agents,
+           "--rules-file", agents, says="dups=1")
 
     for name, swaps, args, wrong in (
             ("no limit", [("    over = total > max_bytes\n", "    over = False\n")], ("--chain", a, big),
@@ -12154,7 +12179,12 @@ def test_memory_chain_300(tmp):
             ("passage not extended", [("                    k += 1\n", "                    break\n")], ("--chain", a, b),
              lambda code, out: "(5 lines)" not in out),
             ("trivial lines start passages", [("            if TRIVIAL.fullmatch(lines[i][1]):\n", "            if False:\n")],
-             ("--chain", fences, fences), lambda code, out: "dups=0" not in out)):
+             ("--chain", fences, fences), lambda code, out: "dups=0" not in out),
+            ("b19 whole rule file", [("            section = None if problem else dw_section(raw)\n",
+                                      "            section = None\n")], ("--chain", a, "--rules-file", agents),
+             lambda code, out: "[DW section lines 5-14]" not in out),
+            ("b19 fence heading ends the section", [("        if FENCE.match(line):\n", "        if False:\n")],
+             ("--chain", a, "--rules-file", agents), lambda code, out: "[DW section lines 5-14]" not in out)):
         module = mutant(TOOLS / "memory_size_check.py", swaps, f"d4_{name.replace(' ', '_')}")
         if module is not None:
             killed(f"D4 {name}", wrong(*call_main(module, *args)))
@@ -13799,7 +13829,26 @@ def test_chain_size_300(tmp):
     code, out = run("memory_size_check.py", "--chain", *beginner)
     check("review 5-2: the beginner chain (+ docs/12a) is within 24 KB", code == 0 and "CHAIN: PASS" in out,
           out.strip().splitlines()[-1] if out.strip() else out)
-    boot = (root / "BOOTSTRAP.md").read_text(encoding="utf-8")
+    # 3.0.0 B19: the platform rule file's DW section (AGENTS.md / CLAUDE.md / .agent/rules) is read on every turn
+    # too, so the shared chain leaves RULES_RESERVE for it, measured as a CRLF checkout (the worst case)
+    reserve = 2560
+    crlf_dir = tmp / "chain_size_300_crlf"
+    crlf_dir.mkdir(parents=True, exist_ok=True)
+    crlf_copies = []
+    for path in beginner:
+        copy = crlf_dir / path.name
+        copy.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        crlf_copies.append(copy)
+    for label, files in (("general", crlf_copies[:-1]), ("beginner", crlf_copies)):
+        code, out = run("memory_size_check.py", "--chain", *files, "--max-bytes", 24576 - reserve)
+        check(f"b19: the {label} chain in a CRLF checkout leaves {reserve} B for a rule-file section",
+              code == 0 and "CHAIN: PASS" in out, out.strip().splitlines()[-1] if out.strip() else out)
+    section = root / "templates" / "CLAUDE_PROJECT_SECTION.md"
+    code, out = run("memory_size_check.py", "--chain", *crlf_copies, "--rules-file", section)
+    check("b19: the beginner chain plus the template's DW section is within 24 KB",
+          code == 0 and "CHAIN: PASS" in out and "rules=1" in out and "[DW section lines" in out,
+          out.strip().splitlines()[-1] if out.strip() else out)
+    boot = doc_text(root, "BOOTSTRAP.md")
     check("review 5-2: the beginner reads docs/12a, not the whole docs/12, before the talk",
           "| 1 | 讀 README、本檔、`docs/12a`，和每輪必讀的" in boot and "小白模式另讀 12a" in readme
           and "小白模式另讀 12；" not in readme)
@@ -13810,12 +13859,13 @@ def test_chain_size_300(tmp):
     padded = tmp / "chain_size_300"
     padded.mkdir(parents=True, exist_ok=True)
     copies = []
+    grow = (24576 - sum(len(path.read_bytes()) for path in beginner)) // 3 + 1  # 3.0.0 B19: the chain is shorter now
     for path in beginner:
         copy = padded / path.name
-        copy.write_bytes(path.read_bytes() + (b"\n" + "長".encode("utf-8") * 400 if path.name.startswith("12a") else b""))
+        copy.write_bytes(path.read_bytes() + (b"\n" + "長".encode("utf-8") * grow if path.name.startswith("12a") else b""))
         copies.append(copy)
     code, out = run("memory_size_check.py", "--chain", *copies)
-    check("review 5-2: counterexample, docs/12a 1.2 KB longer makes the beginner chain FAIL",
+    check("review 5-2: counterexample, docs/12a grown just past 24 KB makes the beginner chain FAIL",
           code != 0 and "CHAIN: FAIL" in out, out.strip().splitlines()[-1] if out.strip() else out)
     listed = set(re.findall(r"`(docs/[^`]+\.md)`", readme))
     missing = sorted(p.relative_to(root).as_posix() for p in (root / "docs").glob("*.md")

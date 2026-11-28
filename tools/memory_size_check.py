@@ -6,6 +6,7 @@ RESUME_STATE.md files every resume reads in full.
   memory_size_check.py --kind resume --glob "<WS>/**/RESUME_STATE*.md"
   memory_size_check.py --kind resume --workstreams <DIRECTOR>/ACTIVE_WORKSTREAMS.md
   memory_size_check.py --chain CLAUDE.md DIRECTOR/RESUME_STATE.md ...   one must-read chain (3.0.0, 24 KB default)
+  memory_size_check.py --chain README.md BOOTSTRAP.md ... --rules-file AGENTS.md   + the DW section of a rule file
 
 Prints size in bytes, a rough token estimate (bytes / 2, mixed Chinese / English text) and the longest line.
 --kind memory (default): limit 6144 bytes (about 3k tokens), no line limit unless --max-line-bytes is given.
@@ -25,7 +26,13 @@ lines are skipped, a line of punctuation only does not start a passage; nothing 
 `CHAIN: PASS|FAIL|INVALID|MISSING files=n bytes=N (limit M) lf_bytes=N ~tokens=N dups=n [invalid=n] [missing=n]`.
 The limit is 24576 bytes (24 KB, the must-read cap of the 3.0.0 plan) unless --max-bytes is given. FAIL when the sum
 is over it; an empty, non-UTF-8 or unreadable file is INVALID (G2); a duplicate is listed, never a FAIL. Exit 1 unless
-PASS. --chain takes no other option but --max-bytes.
+PASS. --chain takes no other option but --max-bytes and --rules-file.
+--rules-file FILE (3.0.0 B19, with --chain, may be given more than once) adds the DW section of a platform rule file
+the platform loads on every turn (AGENTS.md, CLAUDE.md, .agent/rules/*.md) to the chain: from the first heading that
+names 總監制, Director mode or DIRECTOR-WORK to the line before the next heading of the same or a higher level (or the
+end of the file); a heading inside a ``` / ~~~ fence does not count. Its line is `CHAIN <path> [DW section lines
+a-b]: ...`; a file with no such heading counts whole (`[whole file: no DW heading]`). The summary line then ends with
+rules=n.
 Without --file, --glob or --workstreams it looks at ~/.claude/projects/<current-folder-as-project-dir>/memory/MEMORY.md.
 Only reads; tidy by hand: the memory index per docs/09_memory.md, a RESUME_STATE per docs/06_resume_lossless.md (move
 closed sections to RESUME_HISTORY_<YYYYMMDD>.md beside it, never delete them).
@@ -196,6 +203,9 @@ def legacy(path, max_bytes, top):
     return 0 if ok else 1
 
 
+DW_HEADING = re.compile(r"總監制|Director mode|DIRECTOR-WORK", re.I)  # 3.0.0 B19: the DW section of a rule file
+HEADING = re.compile(rb"^(#{1,6})[ \t]+\S")
+FENCE = re.compile(rb"^[ \t]*(```|~~~)")
 TRIVIAL = re.compile(r"[\s\W_]*")  # punctuation only (``` --- |---|): never the start of a duplicate passage
 
 
@@ -230,10 +240,34 @@ def shared_passages(files, least=3):
     return sorted(found)
 
 
-def chain(paths, max_bytes):
-    """The --chain report (3.0.0, D4): CHAIN lines, DUP lines, the summary; returns the exit code."""
+def dw_section(raw):
+    """3.0.0 B19: (first line, last line, bytes) of the DW section of a platform rule file: from the first heading
+    that names 總監制 / Director mode / DIRECTOR-WORK to the line before the next heading of the same or a higher level,
+    or to the end; headings inside a ``` / ~~~ fence do not count. None when the file has no such heading."""
+    lines = raw.splitlines(keepends=True)
+    start = level = None
+    fenced = False
+    for n, line in enumerate(lines):
+        if FENCE.match(line):
+            fenced = not fenced
+            continue
+        found = None if fenced else HEADING.match(line)
+        if not found:
+            continue
+        depth = len(found.group(1))
+        if start is None:
+            if DW_HEADING.search(line.decode("utf-8", "replace")):
+                start, level = n, depth
+        elif depth <= level:
+            return start + 1, n, b"".join(lines[start:n])
+    return None if start is None else (start + 1, len(lines), b"".join(lines[start:]))
+
+
+def chain(paths, max_bytes, rules=()):
+    """The --chain report (3.0.0, D4): CHAIN lines, DUP lines, the summary; returns the exit code. rules (3.0.0 B19):
+    platform rule files whose DW section is part of the chain."""
     files, missing, invalid, total, lf_total = [], [], [], 0, 0
-    for name in paths:
+    for name, rule in [(p, False) for p in paths] + [(p, True) for p in rules]:
         path = pathlib.Path(name)
         if not path.is_file():
             missing.append(path)
@@ -249,10 +283,20 @@ def chain(paths, max_bytes):
         if problem:
             invalid.append(path)
             print(f"{problem} {path}")
+        label, kept = "", kept_lines(raw)
+        if rule:  # 3.0.0 B19: only the DW section of a platform rule file
+            section = None if problem else dw_section(raw)
+            if section is None:
+                label = " [whole file: no DW heading]"
+            else:
+                first, last, raw = section
+                label = f" [DW section lines {first}-{last}]"
+                kept = [(n, text) for n, text in kept if first <= n <= last]
         lf = len(raw.replace(b"\r\n", b"\n"))
         total, lf_total = total + len(raw), lf_total + lf
-        files.append((path, kept_lines(raw)))
-        print(f"CHAIN {path}: {len(raw)} bytes" + (f" (LF {lf})" if lf != len(raw) else "") + f", ~{len(raw) // 2} tokens")
+        files.append((path, kept))
+        print(f"CHAIN {path}{label}: {len(raw)} bytes" + (f" (LF {lf})" if lf != len(raw) else "")
+              + f", ~{len(raw) // 2} tokens")
     dups = shared_passages(files)
     for a, b, (a1, a2), (b1, b2), lines in dups:
         print(f"DUP {files[a][0]}:{a1}-{a2} = {files[b][0]}:{b1}-{b2} ({lines} lines)")
@@ -260,7 +304,7 @@ def chain(paths, max_bytes):
     status = "FAIL" if over else "INVALID" if invalid else "MISSING" if missing else "PASS"
     print(f"CHAIN: {status} files={len(files)} bytes={total} (limit {max_bytes}) lf_bytes={lf_total} "
           f"~tokens={total // 2} dups={len(dups)}" + (f" invalid={len(invalid)}" if invalid else "")
-          + (f" missing={len(missing)}" if missing else ""))
+          + (f" missing={len(missing)}" if missing else "") + (f" rules={len(rules)}" if rules else ""))
     if over:
         print("  ~ the chain is over the limit: merge or move rules out (one rule in, one rule out), tidy the memory "
               "index per docs/09_memory.md and RESUME_STATE per docs/06_resume_lossless.md")
@@ -281,6 +325,8 @@ def main(argv=None):
     ap.add_argument("--top", type=int, default=5, help="single memory index: how many longest lines to show (default 5)")
     ap.add_argument("--chain", nargs="+", metavar="FILE", help="3.0.0: the files of one must-read chain: their sum "
                     f"against --max-bytes (default {CHAIN_LIMIT}) and the passages of 3+ lines two of them share")
+    ap.add_argument("--rules-file", action="append", default=[], metavar="FILE", help="3.0.0 B19, with --chain: a "
+                    "platform rule file (AGENTS.md, CLAUDE.md, .agent/rules/*.md); its DW section counts in the chain")
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     kind, notes = a.kind or "memory", []
@@ -289,10 +335,12 @@ def main(argv=None):
     for name in ("max_bytes", "max_line_bytes"):
         if getattr(a, name) is not None and getattr(a, name) <= 0:
             ap.error(f"--{name.replace('_', '-')} takes a whole number above 0")
+    if a.rules_file and not a.chain:
+        ap.error("--rules-file works with --chain")
     if a.chain:
         if a.file or a.glob or a.workstreams or a.kind or a.config or a.max_line_bytes is not None:
-            ap.error("--chain takes only --max-bytes")
-        return chain(a.chain, a.max_bytes if a.max_bytes is not None else CHAIN_LIMIT)
+            ap.error("--chain takes only --max-bytes and --rules-file")
+        return chain(a.chain, a.max_bytes if a.max_bytes is not None else CHAIN_LIMIT, a.rules_file)
     settings = resume_settings(read_config(a.config, notes) if a.config else {}, notes)
     max_bytes, max_line_bytes = (settings["max_bytes"], settings["max_line_bytes"]) if kind == "resume" else LIMITS[kind]
     max_bytes = a.max_bytes if a.max_bytes is not None else max_bytes
