@@ -446,7 +446,7 @@ python -I -X utf8 tools/release.py --execute          # push → tag → GitHub 
 python -I -X utf8 tools/release.py --merge [--execute]   # 和遠端主線分岔時：開 release/<版本> 合併（dry run 只用 merge-tree 預測衝突）
 ```
 
-- 從 DW-DS ds.3（`claude/ds3-tools`）移植；DSH／ds 專屬的部分拿掉。3.0.0 起版號整組比較（上游版號＋`-<label>.N` 一起比，計畫 6.9-3）：上游版號變大，序號可以從 1 重來；同一個上游版號，序號只能變大。
+- 從 DW-DS ds.3（`claude/ds3-tools`）移植；DSH／ds 專屬的部分拿掉。3.0.0 起版號整組比較（上游版號＋`-<label>.N` 一起比，計畫 6.9-3）：工具本身在上游版號變大時也收從 1 重來的序號，但 DW 系列規定序號接續前一版（例如 cdx.11、agy.7、dsh 的 ds.8），不從 1 重來；同一個上游版號，序號只能變大。
 - **從 commit 發版，不從工作樹**：VERSION 和 CHANGELOG.md 用 `git show HEAD:VERSION` 讀。有追蹤中的檔案改了沒 commit（含 staged），dry run 也一樣停在 `STEP FAIL: worktree`，印出是哪些檔（VERSION 改了會印工作樹和 HEAD 各是哪一版）和 `NEXT:` 下一步（commit 或還原）。未追蹤的檔不算。
 - 步驟：fetch（只更新 remote-tracking 和 tag）→ worktree → 比對 `<remote>/<branch>`（UP_TO_DATE／AHEAD 可發；BEHIND 停；DIVERGED 停，或 `--merge`）→ version（HEAD 的 VERSION＝CHANGELOG 第一個 `## `；tag 還不在遠端或已指向 HEAD；排序高於遠端所有 tag）→ selftest（預設 `python -I -X utf8 tools/selftest.py`）→ 公開掃描 `<remote>/<branch>..HEAD`：路徑（`DIRECTOR/`、`CLAUDE.local.md`、`.claude/settings.local.json`、Claude session 紀錄）、新增行（`secret_mask.py` 的秘密格式、像真值的 `key = value`、noreply 和 `*.invalid` 以外的 email、`<磁碟>:/Users/<名稱>` 路徑）、commit 訊息、作者／提交者 email；PATH 上有 gitleaks 也一起跑 → privacy（3.0.0：和 `privacy_scan.py --rev HEAD` 同一套規則，讀 HEAD 的每個檔和路徑，不只改動；任何 HIT 或讀不懂的允許清單都停）→ push（不 force）→ annotated tag → `gh release create --verify-tag --latest`，notes 取 CHANGELOG 該段。
 - 重跑時已完成的步驟印 `SKIP`（分支已是 HEAD、tag 已指向 HEAD、Release 已存在）。

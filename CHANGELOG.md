@@ -56,7 +56,7 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 - `loop_guard`（D5）：`--config` 檔可設 `wait_tools`（等 subagent 結果的工具名稱）。這些呼叫不算重複、輪流或輪詢；參數被拒、subagent 失敗沒人處理照舊報。判斷和門檻只有 `loop_guard.py` 這一份，各平台的 hook 都呼叫它。
 - `transcript_audit`（C9）：重建紀錄的 `sources` 每個檔多一個 `lines`（行數），和 `sha256`、`bytes` 一起記。
 - 必讀瘦身（plan 6.9-2、G5、R4、D9）：總監開工前讀的鏈從 89 KB（README 53.6 KB、BOOTSTRAP 26.1 KB、常駐 docs 9.5 KB）降到約 22 KB：README 只留啟動提示詞、接手那一句和檔案地圖（6.8 KB），BOOTSTRAP 只留第一則回覆的做法和步驟清單（7.0 KB），常駐四份 8.2 KB。啟動提示詞第 1 步改成「README → BOOTSTRAP → 每輪必讀的 01、03、06、08，其他照地圖需要時才讀」，不再要求讀完 docs/01～10；`PURPOSE.md` 改在談需求前讀。常駐規則搬走的細節（範圍、PO 訊息的晚讀與撤回、ACT、IN_FLIGHT 欄位、大型 build、git／下載細節）移到 `docs/06b`、`docs/08`，意思不變。R4（講白話、術語先解釋）併進 `docs/03` 回報那一行，D9（同一呼叫失敗兩次，先寫一行原因和下一步）併進 `docs/01` 換人那一行，都沒有新條目。selftest 的 `MUST_READ_LIMIT` 從 9550 降到 8192；檢查 README／BOOTSTRAP 字句的測試改成兩份一起查（`doc_text`：README＋docs/14、BOOTSTRAP＋docs/13）。`docs/06` 補回 63edfb0 拿掉的「其他理由見 docs/10。」（`test_must_read_reasons` 從那時起是失敗的）。
-- `release.py`（plan 6.9-3）：變體版號改成「上游版號＋`-標籤.N`」整組比較，只要整組比遠端每個 tag 都大就可以。上游版號變大時序號可以從 1 重來（`v2.2.1-x.2` 之後可以發 `2.2.2-x.1`）；比遠端小的照舊停下。2.6.0 要求序號永遠不重來。
+- `release.py`（plan 6.9-3）：變體版號改成「上游版號＋`-標籤.N`」整組比較，只要整組比遠端每個 tag 都大就可以。上游版號變大時序號可以從 1 重來（`v2.2.1-x.2` 之後可以發 `2.2.2-x.1`）；比遠端小的照舊停下。2.6.0 要求序號永遠不重來。工具雖然收從 1 重來的序號，DW 系列的規定是序號接續前一版（cdx.11、agy.7、dsh 的 ds.8；總監 11-28），不從 1 重來。
 - 下面是 G2 的硬線「閘門拿不到結果，就是 FAIL 或 INVALID，不能是 PASS」：
   - `gate_check --po-acceptance`：空檔或不是 JSON 的檔，從 `~ UNBOUND_PO_REPLY` 註記（OK）改成 `INVALID PO_ACCEPTANCE file`（FAIL，exit 1）。檔案可讀但記錄清單是空的，照舊是註記。
   - `round_check`：空檔，或不是 UTF-8 的檔，從 `ROUNDS: PASS` 改成 FAIL（`INVALID empty file`／`INVALID not UTF-8 text`）。內容沒有 FIX_ROUNDS 的檔照舊通過。
