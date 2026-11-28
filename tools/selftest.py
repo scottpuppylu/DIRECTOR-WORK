@@ -9673,32 +9673,50 @@ def test_release_222(tmp):
     secret, assigned = "sk-" + "A1b2" * 6, "Zx9q" * 4
     cases = [("api key", {"conf.py": f'KEY = "{secret}"\n'}, None, "openai_key"),
              ("key = value secret", {"conf.ini": "api_key = " + assigned + "\n"}, None, "secret_assignment"),
-             ("private email", {"README.md": "mail alice@" + "example.com\n"}, None, "email alice@" + "example.com"),
-             ("user path", {"notes.md": "see C:" + "/" "Users/alice/notes.txt\n"}, None, "user_path"),
+             ("private email", {"README.md": "mail alice@" + "example.com\n"}, None, "email al***(17)"),
+             ("user path", {"notes.md": "see C:" + "/" "Users/alice/notes.txt\n"}, None, "drive_path"),
+             ("home folder (B9)", {"notes.md": "see /" + "home/alice/notes.txt\n"}, None, "user_folder"),
+             ("mac user folder (B9)", {"notes.md": "see /" + "Users/alice/notes.txt\n"}, None, "user_folder"),
+             ("a noreply address in a file (B9)", {"README.md": "mail 1+me@" + "users.noreply.github.com\n"}, None,
+              "README.md:1: email"),
              ("DIRECTOR file", {"DIRECTOR/RESUME_STATE.md": "x\n"}, None, "a DIRECTOR/ file"),
              ("CLAUDE.local.md", {"CLAUDE.local.md": "x\n"}, None, "CLAUDE.local.md (local instructions)"),
              ("local settings", {".claude/settings.local.json": "{}\n"}, None, ".claude/settings.local.json (local"),
              ("session transcript", {"logs/0a1b2c3d-1111-2222-3333-444455556666.jsonl": "{}\n"}, None,
               "a Claude session transcript"),
-             ("author email", {"b.txt": "x\n"}, "bob@" + "example.com", "author: email bob@" + "example.com")]
+             ("author email", {"b.txt": "x\n"}, "bob@" + "example.com", "author: email bo***(15)")]
     for number, (name, files, email, said) in enumerate(cases):
         rel_git(work, "switch", "-q", "-c", f"case-{number}", "origin/main")
         rel_git(work, "config", "user.email", email or "selftest@example.invalid")
         rel_commit(work, "1.1.0", files)
         expect(f"release 2.2.2: the public scan stops {name}", r, 1, "--repo", work, "--config", config,
-               says=["STEP FAIL:", "must not go public", said], lacks=[secret, assigned])
+               says=["STEP FAIL:", "must not go public", said], lacks=[secret, assigned, "alice@", "bob@"])
     rel_git(work, "switch", "-q", "-c", "clean", "origin/main")
     rel_git(work, "config", "user.email", "selftest@example.invalid")
     rel_commit(work, "1.1.0", {"README.md": "mail me@example.invalid; DIRECTOR/RESUME_STATE.md is named in docs\n",
                                "tools/privacy_allow.txt": (TOOLS / "privacy_allow.txt").read_text(encoding="utf-8")})
     expect("release 2.2.2: a clean change passes the scan", r, 0, "--repo", work, "--config", config,
            says=["STEP scan: OK", "STEP privacy: OK"])
-    # 3.0.0 privacy ruling: a noreply address passes the change scan, but the whole-tree privacy step stops it
+    # 3.0.0 B9: a noreply Co-Authored-By trailer in a commit message is public by design; in a file it is not
     rel_git(work, "switch", "-q", "-c", "noreply", "origin/main")
-    rel_commit(work, "1.1.0", {"README.md": "mail 1+me@" + "users.noreply.github.com\n"})
-    expect("release 3.0.0: the change scan allows noreply, the privacy step stops it", r, 1, "--repo", work,
-           "--config", config, says=["STEP scan: OK", "HIT email README.md:1", "STEP FAIL: privacy_scan: 1 hit(s)"],
-           lacks="users.noreply")
+    rel_write(work / "VERSION", "1.1.0\n")
+    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes for 1.1.0\n\n## 1.0.0\n\n- first\n")
+    rel_git(work, "add", "-A")
+    rel_git(work, "commit", "-q", "-m", "release 1.1.0\n\nCo-Authored-By: Someone <1+me@" + "users.noreply.github.com>")
+    expect("release 3.0.0 B9: a noreply trailer passes the change scan", r, 0, "--repo", work, "--config", config,
+           says=["STEP scan: OK", "STEP privacy: OK"])
+    module = mutant(TOOLS / "release.py", [('        if trailer and rule == "email" and email_allowed(matched):\n',
+                                            '        if False:\n')], "b9_no_trailer")
+    if module is not None:
+        killed("release B9: without the trailer rule a noreply Co-Authored-By stops the release",
+               g2_main(module, "--repo", work, "--config", config) != 0)
+    rel_git(work, "switch", "-q", "-c", "home", "origin/main")
+    rel_commit(work, "1.1.0", {"notes.md": "see /" + "home/alice/x\n"})
+    module = mutant(TOOLS / "release.py", [("    for rule, matched in privacy.line_hits(text, rules, allows):\n",
+                                            "    for rule, matched in []:\n")], "b9_no_privacy_rules")
+    if module is not None:  # the whole-tree privacy step would still stop it: look at the change scan alone
+        killed("release B9: without privacy_scan's rules the change scan misses /home/<name>",
+               not module.scan(work, "origin/main", "HEAD")[0])
 
 
 def _json_file(path, data):
@@ -13955,7 +13973,12 @@ def test_privacy_scan_300(tmp):
     # release.py: the privacy step stops a tree with a drive path that the change scan does not know
     origin, base, config = rel_origin(tmp, "privacy_300_release")
     work = rel_clone(origin, base / "work")
-    rel_commit(work, "1.1.0", {"notes.md": f"build in {drive}/work/app\n"})
+    rel_write(work / "notes.md", f"build in {drive}/work/app\n")  # 3.0.0 B9: an old leak, already in origin/main
+    rel_git(work, "add", "-A")
+    rel_git(work, "commit", "-q", "-m", "old notes")
+    rel_git(work, "push", "-q", "origin", "HEAD:refs/heads/main")
+    rel_git(work, "fetch", "-q", "origin")
+    rel_commit(work, "1.1.0")
     expect("privacy: release stops at the privacy step", "release.py", 1, "--repo", work, "--config", config,
            says=["STEP scan: OK", "HIT drive_path notes.md:1", "STEP FAIL: privacy_scan: 1 hit(s) in the files of HEAD",
                  "RELEASE: FAIL"], lacks="PLAN ")

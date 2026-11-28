@@ -6,7 +6,8 @@
   python -I -X utf8 tools/privacy_scan.py --words FILE ...        # more private words, one per line (a local file)
 
 release.py scans only what changed since the remote branch; this tool reads every file and every path name, so a
-leak that went in long ago is found too. Rules (each hit names its rule; the text itself is never printed whole):
+leak that went in long ago is found too. Both use the rules below and the same allow file: release.py's change scan
+calls rules_and_allows() and line_hits() here (3.0.0 B9), so there is one rule set. Rules (each hit names its rule; the text itself is never printed whole):
   drive_path    a drive-letter path: <letter>:/ or <letter>:\\ (write <WS> for the workspace instead)
   user_folder   a user folder: /Users/<name>, \\Users\\<name>, /home/<name>
   email         an email address
@@ -135,14 +136,10 @@ def files_of(repo, rev):
     return out
 
 
-def scan(repo, rev=None, words_files=()):
-    """(hits [(rule, path, line, masked)], files scanned, binary skipped); Invalid when it cannot run."""
-    repo = pathlib.Path(repo).resolve()
-    if subprocess.run(["git", "-C", str(repo), "rev-parse", "--git-dir"], capture_output=True).returncode:
-        raise Invalid(f"{repo} is not a git checkout")
-    files = files_of(repo, rev)
-    by_name = dict(files)
-    allow_text = by_name.get(ALLOW_PATH, b"").decode("utf-8", "replace")
+def rules_and_allows(repo, allow_text, words_files=()):
+    """([(rule, regex)], [(rule, allow regex)]) for one repo: RULES, the token formats, the private words (--words
+    files and <repo>/privacy_banned.local.txt) and the allow entries of allow_text. Shared with release.py's change
+    scan (3.0.0 B9). Invalid on a bad allow file or words file."""
     allows = parse_allow(allow_text, ALLOW_PATH)
     words = []
     local = repo / LOCAL_WORDS
@@ -154,6 +151,29 @@ def scan(repo, rev=None, words_files=()):
     rules = list(RULES.items()) + [("token", p) for _, p in secret_patterns()]
     if words:
         rules.append(("private_word", re.compile("(?i)" + "|".join(re.escape(w) for w in words))))
+    return rules, allows
+
+
+def allow_text_of(repo, rev=None):
+    """The allow file of the working tree, or of commit REV ("" when there is none)."""
+    if rev:
+        try:
+            return git(repo, "cat-file", "blob", f"{rev}:{ALLOW_PATH}").decode("utf-8", "replace")
+        except Invalid:
+            return ""
+    path = pathlib.Path(repo) / ALLOW_PATH
+    return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+
+
+def scan(repo, rev=None, words_files=()):
+    """(hits [(rule, path, line, masked)], files scanned, binary skipped); Invalid when it cannot run."""
+    repo = pathlib.Path(repo).resolve()
+    if subprocess.run(["git", "-C", str(repo), "rev-parse", "--git-dir"], capture_output=True).returncode:
+        raise Invalid(f"{repo} is not a git checkout")
+    files = files_of(repo, rev)
+    by_name = dict(files)
+    allow_text = by_name.get(ALLOW_PATH, b"").decode("utf-8", "replace")
+    rules, allows = rules_and_allows(repo, allow_text, words_files)
     hits, scanned, binary = [], 0, 0
     for name, data in files:
         if name == LOCAL_WORDS:

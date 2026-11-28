@@ -29,10 +29,12 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              could not start, it timed out), another exit code or no PASS line stops. Other repos: SKIP
   selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
   scan       <remote>/<branch>..HEAD, everything that goes public: paths (DIRECTOR/, CLAUDE.local.md,
-             .claude/settings.local.json, Claude session transcripts), added lines (secret formats from
-             secret_mask.py, key = value secrets with a real-looking value, email addresses other than noreply and
-             *.invalid, <drive>:/Users/<name> paths), commit messages and commit author / committer emails. gitleaks
-             runs too when it is on PATH (not required)
+             .claude/settings.local.json, Claude session transcripts), added lines and commit messages (the rules and
+             the allow file of tools/privacy_scan.py, 3.0.0 B9: drive paths, user folders /Users/<name> \\Users\\<name>
+             /home/<name>, emails, token formats, code names, the owner's account name, private words; plus
+             key = value secrets with a real-looking value) and commit author / committer emails. A noreply or
+             *.invalid address is public by design only in commit messages (Co-Authored-By trailers) and author /
+             committer fields. gitleaks runs too when it is on PATH (not required)
   privacy    3.0.0 (privacy ruling): tools/privacy_scan.py reads every file and path of HEAD, not only the change:
              drive-letter paths, user folders, emails, token formats, the owner's other code names and account name,
              words from privacy_banned.local.txt. An allowed hit needs an entry with its reason in
@@ -90,8 +92,6 @@ PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project stat
                  (re.compile(r"(^|/)\.claude/settings\.local\.json$"), ".claude/settings.local.json (local settings)"),
                  (re.compile(r"(^|/)\.claude/projects/|(^|/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
                              r"\.jsonl$"), "a Claude session transcript")]
-EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
-USER_PATH = re.compile(r"(?i)\b[A-Z]:(?:[\\/]|\\\\)+Users(?:[\\/]|\\\\)+")
 REAL_VALUE = re.compile(r"^[A-Za-z0-9/+_=.-]{12,}$")
 
 
@@ -191,12 +191,19 @@ def email_allowed(address):
         or domain == "invalid"
 
 
-def line_findings(text, secrets):
-    """What in one added line must not go public: [(kind, shown)]; a secret is never shown, only its kind."""
+def line_findings(text, secrets, privacy, rules, allows, trailer=False):
+    """What in one added line (or, trailer=True, one commit message line) must not go public: [(kind, shown)].
+    3.0.0 B9: the rules and allow entries of privacy_scan.py (one rule set; shown masked, a token only by its kind),
+    plus key = value secrets. In a commit message a noreply / *.invalid address is a trailer, public by design."""
     found = []
-    for kind, pattern in secrets.PATTERNS:
-        if pattern.search(text):
+    for rule, matched in privacy.line_hits(text, rules, allows):
+        if trailer and rule == "email" and email_allowed(matched):
+            continue
+        if rule == "token":
+            kind = next((k for k, p in secrets.PATTERNS if p.search(matched)), "token")
             found.append((kind, f"[{kind}]"))
+        else:
+            found.append((rule, privacy.mask(rule, matched)))
     for kind, pattern in secrets.KEEP_PREFIX:
         if kind != "assignment":
             continue
@@ -204,11 +211,6 @@ def line_findings(text, secrets):
             value = m.group(2).strip("\"'\\")
             if REAL_VALUE.match(value) and re.search(r"\d", value) and re.search(r"[A-Za-z]", value):
                 found.append(("secret_assignment", "[secret value]"))
-    for address in EMAIL.findall(text):
-        if not email_allowed(address):
-            found.append(("email", address))
-    for m in USER_PATH.finditer(text):
-        found.append(("user_path", text[m.start():m.end() + 20].strip()))
     return found
 
 
@@ -216,6 +218,12 @@ def scan(repo, base, head):
     """Problems in base..head, each `<where>: <what>`; and notes."""
     problems, notes = [], []
     secrets = secret_module()
+    privacy = privacy_module()
+    try:  # 3.0.0 B9: privacy_scan.py's rules and the allow file of the commit being released
+        rules, allows = privacy.rules_and_allows(repo, privacy.allow_text_of(repo, head))
+    except privacy.Invalid as error:
+        return [f"privacy rules cannot load: {error}"], notes, 0
+    email_rule = [("email", privacy.RULES["email"])]
     names = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=ACMR", f"{base}..{head}").splitlines()
     for name in names:
         for pattern, what in PRIVATE_PATHS:
@@ -232,18 +240,22 @@ def scan(repo, base, head):
             number = int(hunk.group(1))
             continue
         if raw.startswith("+") and not raw.startswith("+++"):
-            for kind, shown in line_findings(raw[1:], secrets):
+            text = raw[1:]
+            if current == privacy.ALLOW_PATH:  # as privacy_scan reads it: an entry's pattern is not a leak, its reason is read
+                text = text.rpartition(" | ")[2]
+            for kind, shown in line_findings(text, secrets, privacy, rules, allows):
                 problems.append(f"{current}:{number}: {kind} {shown}")
             number += 1
     log = git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", f"{base}..{head}")
     for record in filter(None, (r.strip() for r in log.split("\x1e"))):
         sha, author, committer, body = (record.split("\x1f") + ["", "", ""])[:4]
         for who, value in (("author", author), ("committer", committer)):
-            for address in EMAIL.findall(value):
+            for _, address in privacy.line_hits(value, email_rule, allows):
                 if not email_allowed(address):
-                    problems.append(f"commit {sha[:10]} {who}: email {address}")
-        for kind, shown in line_findings(body, secrets):
-            problems.append(f"commit {sha[:10]} message: {kind} {shown}")
+                    problems.append(f"commit {sha[:10]} {who}: email {privacy.mask('email', address)}")
+        for line in body.splitlines():
+            for kind, shown in line_findings(line, secrets, privacy, rules, allows, trailer=True):
+                problems.append(f"commit {sha[:10]} message: {kind} {shown}")
     if shutil.which("gitleaks"):
         proc = run(["gitleaks", "detect", "--source", ".", "--no-banner", "--redact",
                     f"--log-opts={base}..{head}"], repo)
