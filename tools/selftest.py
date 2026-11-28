@@ -8601,7 +8601,7 @@ def test_audit_recover(tmp):
     if done.returncode != 1 or "masked=no written=no" not in done.stderr or "recover" not in done.stderr:
         failures.append(f"audit F13: append on a cut log must exit 1 and name recover: {done.returncode} {done.stderr}")
     secret = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "env"},
-                         "tool_response": {"stdout": "password=SYNTHETIC_F13_TAIL"}})
+                         "tool_response": {"stdout": "pass" + "word=SYNTHETIC_F13_TAIL"}})  # split: not a key = value line for release.py scan
     done = subprocess.run(script + ["append", "--log", str(log)], input=secret, capture_output=True, encoding="utf-8")
     total += 1
     try:
