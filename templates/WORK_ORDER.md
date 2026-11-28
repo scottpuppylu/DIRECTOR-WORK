@@ -17,6 +17,7 @@ WORKTREE       = <路徑>
 WORK_DIR       = <放報告、RESUME_STATE.md、輸出的資料夾>   # 開工時 TEMP、TMP（及 TMPDIR）設成 WORK_DIR/tmp；scratchpad 和系統暫存資料夾算工作區外（docs/02）
 BUDGET         = <US$0 | PO 核准的金額>
 HEAVY_RESOURCE = <無 | 需先 TEST REQUEST：類型、預估分鐘>
+ORDER_LIMITS   = <選用：files=3 lines=200 test_lines=400；不寫＝不查大小（3.0.0 B4，scope_check 執行）>
 WORKER_LIMIT   = <80 輪或 context 60%，先到先停（預設，可改）>   # 到上限就停：寫 HANDOFF.md、回報 lead，lead 開新的 worker 接續（docs/02，2.2.5）
 ```
 

@@ -29,7 +29,17 @@ TESTS_LOCKED lines: `- <path> sha256=<64 hex>`; the path may hold spaces and may
 --lock-tests prints it for a path with spaces. The 2.2.3 one-line form `TESTS_LOCKED: <path> sha256=<64 hex>` (one
 line per file) is read too. The hash reads CRLF as LF.
 
-Not ported from dshdw: the old "sdd" block, "order_limits" and "protected_tests" (scope_check there).
+3.0.0 B4 (Director decision; from agydw and dshdw ds.4 B1 / B5, read by scope_check.py): the size limits and the
+protected tests, checked only when something declares them, at every strength (light, standard, strict alike):
+  - size: the order's `ORDER_LIMITS = files=<n> lines=<n> test_lines=<n>` line (any governance; each word optional),
+    and, for a Standard / Strict order, the top-level "order_limits" block of director_work.json
+    (max_files_per_order, max_lines_per_order, max_test_lines_per_order); a word of the order line wins over the
+    block, a limit nobody sets is off, 0 is off. Nothing declared: no size check (agydw / dshdw had defaults 3 / 200 /
+    400; their director_work.example.json declares the block, so a project made from it keeps the check).
+  - protected: the order's TESTS_LOCKED files and the "protected_tests" globs of director_work.json may only be added
+    or grow at their end. Neither: no check.
+  A limit that is not a whole number 0 or more, an unknown key, or a "protected_tests" that is not a list of strings
+  is a problem (scope_check.py: NOT_RUN), never a guess towards weaker. The old "sdd" block is not ported.
 
 CLI:
   safety_gate.py --lock-tests FILE ... [--repo DIR]   print the `TESTS_LOCKED:` list to paste into the order
@@ -57,6 +67,9 @@ ORDER = ("light", "standard", "strict")
 DEFAULT_STRENGTH = "standard"
 SWITCHES = tuple(STRENGTHS["strict"])
 GOVERNED = ("Standard", "Strict")
+LIMIT_KEYS = ("max_files_per_order", "max_lines_per_order", "max_test_lines_per_order")  # 3.0.0 B4
+LIMIT_WORDS = ("files", "lines", "test_lines")  # the ORDER_LIMITS words, in the same order
+TEST_FILE = re.compile(r"(?:^|/)(?:tests/|test_[^/]*\.py$|[^/]*_test\.py$)")
 
 
 def find_config(order_path=None, config_path=None):
@@ -120,7 +133,57 @@ def from_data(data, config=None):
             continue
         config[key] = value
         config["_set"].append(key)
+    limits = data.get("order_limits")  # 3.0.0 B4 (from agydw / dshdw ds.4 B1)
+    if limits is not None and not isinstance(limits, dict):
+        problems.append(f"SAFETY order_limits: must be a JSON object of limits, got {type(limits).__name__}")
+    elif limits is not None:
+        config["_order_limits"] = {}
+        for key, value in limits.items():
+            if key.startswith("_"):
+                continue
+            if key not in LIMIT_KEYS:
+                problems.append(f"SAFETY order_limits.{key}: not a limit ({', '.join(LIMIT_KEYS)})")
+            elif not (isinstance(value, int) and not isinstance(value, bool) and value >= 0):
+                problems.append(f"SAFETY order_limits.{key}: {value!r} is not a whole number, 0 or more")
+            else:
+                config["_order_limits"][key] = value
+    protected = data.get("protected_tests")  # 3.0.0 B4 (from agydw / dshdw ds.4 B5)
+    if protected is not None and not (isinstance(protected, list) and all(isinstance(g, str) for g in protected)):
+        problems.append(f"SAFETY protected_tests: must be a list of globs (strings), got {protected!r}"[:200])
+    elif protected is not None:
+        config["_protected_tests"] = [g.strip() for g in protected if g.strip()]
     return config, problems
+
+
+def is_test_file(path):
+    """3.0.0 B4 (dshdw ds.4 B1): a test file, whose lines count against the test-line limit: test_*.py, *_test.py, or
+    anything under a tests/ folder."""
+    return bool(TEST_FILE.search(str(path).replace("\\", "/")))
+
+
+def order_limits(text, config):
+    """3.0.0 B4: (files, lines, test lines) one order may change, 0 = off; None when nothing declares a limit. The
+    order's ORDER_LIMITS words win over the director_work.json "order_limits" block, which counts for Standard / Strict
+    orders only (as in agydw). Raises ValueError for an ORDER_LIMITS word that is not `files|lines|test_lines=<n>`."""
+    line = field(text, "ORDER_LIMITS") or ""
+    words = {}
+    if line and not line.startswith("<"):  # `<...>` is the template's placeholder
+        for token in line.replace("，", " ").replace(",", " ").split():
+            key, eq, value = token.partition("=")
+            if not eq or key not in LIMIT_WORDS or not value.isdigit():
+                raise ValueError(f"ORDER_LIMITS: `{token}` is not files=<n>, lines=<n> or test_lines=<n>")
+            words[key] = int(value)
+    block = (config.get("_order_limits") or {}) if governance(text) in GOVERNED else {}
+    if not words and not block:
+        return None
+    values = tuple(words.get(word, block.get(key, 0)) for word, key in zip(LIMIT_WORDS, LIMIT_KEYS))
+    return values if any(values) else None
+
+
+def protected_paths(text, config):
+    """3.0.0 B4: (the order's TESTS_LOCKED paths, the "protected_tests" globs); `- NONE` locks nothing."""
+    locked = [parsed[0].replace("\\", "/") for parsed in map(locked_path, locked_items(text) or []) if parsed]
+    return locked, list(config.get("_protected_tests") or [])
 
 
 def on(config, key):

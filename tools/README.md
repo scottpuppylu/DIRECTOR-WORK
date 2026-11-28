@@ -438,7 +438,7 @@ python -I -X utf8 safety_gate.py --show [--config director_work.json]    # 印�
 - 值的型別不對（`"strength": "lite"`、`"tests_first": "no"`、`stop_after_rounds` 給負數或 true）、不認得的開關、讀不了的設定檔：FAIL，不會往寬鬆的方向猜。
 - 限制：把 `"strength": "strict"` 整行刪掉會回到預設的 standard，這個工具看不出來；要靠 git 歷史或總監審查。
 - 預設強度（standard、沒設開關）不印 `SAFETY` 提示；其他強度印一行 `~ SAFETY strength …`，列出開著的閘門。
-- 沒有移植：dshdw 舊的 `sdd` 區塊、`order_limits`、`protected_tests`。
+- 大小上限和保護測試（3.0.0 B4，總監決定，取自 agydw／dshdw ds.4 B1、B5；`scope_check.py` 執行，見該節）：有宣告才查，三種強度都一樣。`director_work.json` 最上層的 `order_limits`（`max_files_per_order`、`max_lines_per_order`、`max_test_lines_per_order`，只對 Standard / Strict 工單）和 `protected_tests`（glob 清單）；值不是 0 以上的整數、不認得的鍵、`protected_tests` 不是字串清單，`scope_check` 判 NOT_RUN，不往寬鬆猜。沒有移植：dshdw 舊的 `sdd` 區塊。
 
 ## release.py（2.2.2）
 
@@ -605,8 +605,10 @@ python -I -X utf8 scope_check.py --order <WO.md> --base <ref>        # 取代工
 - 工單有 `REQUIRED_CHANGES:` 清單時，每一條 glob 都要對到至少一個改動的檔案；沒對到的印 `MISSING   <glob>`，結果是 VIOLATION，最後一行多一個 ` missing=n`。沒有這個清單，輸出和以前一樣。`gate_check.py --order` 另外查每一條都在 SCOPE 裡、不在 FORBIDDEN 裡，否則這張工單做不到。
 - REQUIRED_CHANGES 看最後結果（2.2，F14）：比的是 merge base 和最後狀態（工作樹現在的檔案加未追蹤檔）的差，不是三段 diff 的聯集。暫存後又改回、或兩次 commit 改了又改回的檔，現在是 `MISSING`。加 `--candidate <commit>` 時改比 merge base 和那個 commit 的 tree，總監審查用這個。多印一行 `REQUIRED_BASIS: worktree-final|candidate=<12 位> final=<n>`。沒給 `--candidate` 時，越界檢查（SCOPE / FORBIDDEN）照舊看聯集。
 - 候選差異（3.0.0 B1，取自 agy.3）：給了 `--candidate`（不是共用 checkout）時，SCOPE／FORBIDDEN／OUTSIDE／REQUIRED_CHANGES 全部只看 `merge-base(BASE_REF, 候選)..候選` 的差異，不讀 checkout 的四種狀態（`STATES: candidate=<n>`）。審查的人在乾淨的 checkout、別的分支、甚至 orphan HEAD 上跑，結論都和 worker 一樣；留在 checkout 沒 commit 的檔不算候選的一部分。
+- 大小上限（3.0.0 B4，總監決定，取自 agydw／dshdw ds.4 B1）：**有宣告才查，三種強度都一樣**。工單寫 `ORDER_LIMITS = files=<n> lines=<n> test_lines=<n>`（任何 GOVERNANCE，每個字可省），或 Standard / Strict 工單的 `director_work.json` 有 `order_limits`（`--config` 指定，預設找工單資料夾和上一層）；同一項工單的字優先，沒人設的、設 0 的不查。算的是最後結果：有 `--candidate` 看候選的差異，沒有就看工作樹加未追蹤檔對 merge base 的差異；共用 checkout 只算這張工單的 commit 和範圍內沒 commit 的檔。行數＝`git diff --numstat` 的增加加刪除（二進位檔算 0），測試檔（`test_*.py`、`*_test.py`、`tests/` 底下）另算 `test_lines`。印 `SIZE: files=n lines=n test_lines=n limit=f/l/t`（`-`＝不查）；超過印 `OVERSIZE ...`，VIOLATION，最後一行多 ` oversize=1`：把工單拆小。agydw／dshdw 沒宣告時用 3 / 200 / 400；基板沒宣告就不查，它們的 `director_work.example.json` 有寫這個區塊，照範例建的專案照樣會查。
+- 保護測試（3.0.0 B4，取自 dshdw ds.4 B5）：工單 `TESTS_LOCKED` 的檔和 `director_work.json` 的 `protected_tests` glob，只能新增或在檔尾加內容（加新測試）；改掉或刪掉 merge base 時已有的內容、刪掉整個檔，印 `PROTECTED <檔> (...)`，VIOLATION，最後一行多 ` protected=n`（已經是 FORBIDDEN 的檔不重複算）。換行符號和檔尾空行不算改動。有保護的檔時印 `PROTECTED_CHANGED: a.py, b.py`（或 NONE），照抄進報告；`gate_check.py --match` 拿它和 git 比：寫「無」但 git 看到保護的檔變了、漏列變了的檔、保護的檔舊內容被改，都 FAIL；報告沒有這一行印提示。工單和設定都沒有保護的檔就不查。`director_work.json` 讀不了也是 NOT_RUN。
 - 最後一行貼進 TASK REPORT。exit 0 通過、1 越界或缺必要改動、2 沒辦法檢查（`NOT_RUN`，包括 SCOPE / FORBIDDEN 下一行不是 `- 項目`）。
-- 2.2.5（WO-DW-225 B10，`--shared` 從 DW-DS ds.4 B2 搬回，沒有搬大小上限和保護測試）：
+- 2.2.5（WO-DW-225 B10，`--shared` 從 DW-DS ds.4 B2 搬回；大小上限和保護測試在 3.0.0 B4 搬回，見上）：
   - `--shared`（工單 `WORKTREE` 寫「共用」或 shared 時自動開）：共用 checkout 裡別的工作線也在 commit，不再把 BASE_REF 以來所有 commit 加總。只算這張工單自己的 commit（標題以工單編號開頭），一次一個 commit 比 SCOPE / FORBIDDEN；沒 commit 的改動照舊比。別人改的檔印 `OTHER  <檔>`，不算越界。最後一行多 ` shared=1 others=n`，STATES 改成 `own_commits` / `own_uncommitted`。
   - 印一行 `WORKTREE: 隔離 worktree <路徑>` 或 `WORKTREE: 共用 checkout（主 checkout） <路徑>`，由 `git worktree list --porcelain` 判斷（第一筆是主 checkout），報告照抄這一行，不由模型手寫。
   - 工單的 `BASE_REF = origin/main @ abc123（v2.2.4）`：全形或半形括號裡的字當註解。

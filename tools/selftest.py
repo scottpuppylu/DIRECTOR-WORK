@@ -141,6 +141,7 @@ GIT_GROUPS = {
     "test_readme_check_300",
     "test_bootstrap_add_paths_300",
     "test_release_delivery_300",
+    "test_scope_size_protected_300",
     "test_scope_candidate_300",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
@@ -14179,12 +14180,250 @@ def test_scope_candidate_300(tmp):
     mut = tmp / "scope_cand_300_mutant"
     mut.mkdir()
     shutil.copy2(TOOLS / "_common.py", mut / "_common.py")
+    shutil.copy2(TOOLS / "safety_gate.py", mut / "safety_gate.py")  # 3.0.0 B4: scope_check loads it
     (mut / "scope_check.py").write_text(source.replace(anchor, "        if False:  # 3.0.0 B1"), encoding="utf-8")
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(mut / "scope_check.py"), "--order", str(order),
                            "--repo", str(repo), "--candidate", cand], capture_output=True, encoding="utf-8")
     check("scope B1: mutation anchor found once", source.count(anchor) == 1)
     killed("scope B1: the candidate-only branch is what makes the clean checkout see the violation",
            "SCOPE_CHECK: " in done.stdout and " forbidden=0 " in done.stdout)
+
+
+def test_scope_size_protected_300(tmp):
+    """3.0.0 B4 (Director decision; ported from dshdw ds-261 order_oversize, order_limits_224, protected_tests_224,
+    protected_report_224, the agydw rules): scope_check checks SIZE and PROTECTED when the order (ORDER_LIMITS,
+    TESTS_LOCKED) or director_work.json (order_limits for Standard / Strict orders, protected_tests) declares them, at
+    every strength; nothing declared, nothing checked. gate_check --match holds PROTECTED_CHANGED against git."""
+    base_dir = tmp / "scope_b4_300"
+    repo = base_dir / "repo"
+    repo.mkdir(parents=True)
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                               *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    def put(path, text):
+        path = pathlib.Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))  # exact bytes: CRLF only where a case asks for it
+        return path
+
+    body = "import unittest\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(1, 1)\n"
+    git("init", "-q", "-b", "main")
+    git("config", "core.autocrlf", "false")
+    put(repo / "calc.py", "x = 1\n")
+    put(repo / "test_money.py", body)
+    put(repo / "test_csv.py", body)
+    put(repo / "secret.txt", "x\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "init")
+    start = git("rev-parse", "HEAD")
+    orders = base_dir / "orders"  # no director_work.json here or one folder up, unless a case writes one
+
+    def order(name, extra="", scope="- src/**\n- tests/**\n- test_*.py\n- calc.py", governance=""):
+        head = f"# {name}\nBASE_REF = main @ {start}\n" + (f"GOVERNANCE = {governance}\n" if governance else "") + extra
+        return put(orders / f"{name}.md", head + f"SCOPE:\n{scope}\nFORBIDDEN:\n- secret.txt\n")
+
+    sc = "scope_check.py"
+    # size, from the order's own line (dshdw order_oversize; agydw / dshdw had 3 / 200 / 400 without a declaration)
+    for n in range(4):
+        put(repo / "src" / f"m{n}.py", "a = 1\n")
+    plain = order("WO-7")
+    expect("scope B4: nothing declared: no size check, 4 files PASS", sc, 0, "--order", plain, "--repo", repo,
+           says="SCOPE_CHECK: PASS", lacks=["SIZE:", "OVERSIZE", "PROTECTED_CHANGED"])
+    three = order("WO-8", "ORDER_LIMITS = files=3\n")
+    expect("scope B4: ORDER_LIMITS files=3 and 4 changed files: OVERSIZE", sc, 1, "--order", three, "--repo", repo,
+           says=["OVERSIZE  files=4/3 lines=4/- test_lines=0/-", "oversize=1", "SIZE: files=4 lines=4 test_lines=0 limit=3/-/-"])
+    (repo / "src" / "m3.py").unlink()
+    expect("scope B4: 3 files under files=3 PASS", sc, 0, "--order", three, "--repo", repo,
+           says=["SIZE: files=3 lines=3 test_lines=0 limit=3/-/-", "SCOPE_CHECK: PASS"], lacks="oversize")
+    for n in range(3):
+        (repo / "src" / f"m{n}.py").unlink()
+    expect("scope B4: an ORDER_LIMITS word that is not files|lines|test_lines=<n> is NOT_RUN", sc, 2, "--order",
+           order("WO-9", "ORDER_LIMITS = files=three\n"), "--repo", repo, says="NOT_RUN ORDER_LIMITS: `files=three`")
+    expect("scope B4: the template's <...> placeholder declares nothing", sc, 0, "--order",
+           order("WO-10", "ORDER_LIMITS = <選用：files=3 lines=200 test_lines=400>\n"), "--repo", repo, lacks="SIZE:")
+
+    # size, from director_work.json order_limits (dshdw order_limits_224): test files counted apart
+    put(repo / "src" / "a.py", "a = 1\n" * 150)
+    put(repo / "tests" / "test_a.py", "b = 1\n" * 300)  # over 200 lines, under the test limit 400
+    put(repo / "test_b.py", "c = 1\n" * 50)
+    cfg = base_dir / "cfg"
+
+    def config(name, data):
+        return put(cfg / f"{name}.json", json.dumps(data))
+
+    full = config("full", {"order_limits": {"max_files_per_order": 3, "max_lines_per_order": 200,
+                                            "max_test_lines_per_order": 400}})
+    std = order("WO-11", governance="Standard")
+    expect("scope B4: order_limits 3/200/400 of a Standard order, test lines apart: PASS", sc, 0, "--order", std,
+           "--repo", repo, "--config", full, says="SIZE: files=3 lines=150 test_lines=350 limit=3/200/400")
+    expect("scope B4: order_limits does not count for a Direct order (agydw)", sc, 0, "--order",
+           order("WO-12", governance="Direct"), "--repo", repo, "--config", full, lacks="SIZE:")
+    lines = config("lines", {"order_limits": {"max_lines_per_order": 100}})
+    expect("scope B4: order_limits.max_lines_per_order is read; the others are off", sc, 1, "--order", std, "--repo",
+           repo, "--config", lines, says=["lines=150/100", "files=3/-", "test_lines=350/-", "oversize=1"])
+    tests_cfg = config("tests", {"order_limits": {"max_test_lines_per_order": 300}})
+    expect("scope B4: the test-line limit FAILs", sc, 1, "--order", std, "--repo", repo, "--config", tests_cfg,
+           says="test_lines=350/300")
+    expect("scope B4: an ORDER_LIMITS word wins over the block, the block fills the rest", sc, 0, "--order",
+           order("WO-13", "ORDER_LIMITS = lines=500\n", governance="Standard"), "--repo", repo, "--config",
+           config("hundred", {"order_limits": {"max_files_per_order": 3, "max_lines_per_order": 100,
+                                               "max_test_lines_per_order": 400}}), says="limit=3/500/400")
+    put(orders / "director_work.json", json.dumps({"order_limits": {"max_lines_per_order": 100}}))
+    expect("scope B4: director_work.json next to the order is found without --config", sc, 1, "--order", std,
+           "--repo", repo, says="lines=150/100")
+    (orders / "director_work.json").unlink()
+    for name, data, why in (("str", {"order_limits": {"max_lines_per_order": "200"}}, "is not a whole number"),
+                            ("neg", {"order_limits": {"max_lines_per_order": -1}}, "is not a whole number"),
+                            ("bool", {"order_limits": {"max_files_per_order": True}}, "is not a whole number"),
+                            ("key", {"order_limits": {"max_size": 3}}, "not a limit"),
+                            ("list", {"order_limits": [3]}, "must be a JSON object"),
+                            ("glob", {"protected_tests": "test_*.py"}, "must be a list of globs")):
+        expect(f"scope B4: a wrong order_limits / protected_tests ({name}) is NOT_RUN, never weaker", sc, 2, "--order",
+               std, "--repo", repo, "--config", config(name, data), says=["SCOPE_CHECK: NOT_RUN", why])
+    expect("scope B4: a director_work.json that cannot be read is NOT_RUN", sc, 2, "--order", std, "--repo", repo,
+           "--config", put(cfg / "broken.json", "{not json"), says=["SCOPE_CHECK: NOT_RUN", "cannot be read"])
+    # the candidate's diff, not the checkout (B1)
+    git("switch", "-q", "-c", "worker")
+    git("add", "-A")
+    git("commit", "-q", "-m", "WO-11 work")
+    cand = git("rev-parse", "HEAD")
+    git("switch", "-q", "main")
+    expect("scope B4: with --candidate the size is the candidate's diff, from a clean checkout", sc, 1, "--order", std,
+           "--repo", repo, "--config", lines, "--candidate", cand, says=["SIZE: files=3 lines=150 test_lines=350", "OVERSIZE"])
+    # shared checkout: only this order's commits count
+    git("switch", "-q", "-c", "shared", start)
+    shared = order("WO-14", "WORKTREE = 共用 checkout\nORDER_LIMITS = files=2\n")
+    put(repo / "src" / "s1.py", "s = 1\n")
+    put(repo / "src" / "s2.py", "s = 2\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "WO-14: two files")
+    put(repo / "src" / "o1.py", "o = 1\n")
+    put(repo / "src" / "o2.py", "o = 2\n")
+    git("add", "-A")
+    git("commit", "-q", "-m", "WO-15: the other worker")
+    expect("scope B4: shared checkout: the other order's commit is not counted", sc, 0, "--order", shared, "--repo",
+           repo, says=["SIZE: files=2 lines=2 test_lines=0 limit=2/-/-", "shared=1"])
+    put(repo / "src" / "s3.py", "s = 3\n")
+    expect("scope B4: shared checkout: this order's in-scope uncommitted file counts", sc, 1, "--order", shared,
+           "--repo", repo, says="files=3/2")
+    (repo / "src" / "s3.py").unlink()
+    git("switch", "-q", "main")
+    safety = mutant(TOOLS / "safety_gate.py", [], "b4_safety")
+    if safety is not None:
+        check("scope B4: is_test_file", safety.is_test_file("tests/x/helper.py") and safety.is_test_file("a/test_x.py")
+              and safety.is_test_file("x_test.py") and safety.is_test_file("a\\tests\\b.py")
+              and not safety.is_test_file("src/testing.py") and not safety.is_test_file("contest_x.py"))
+
+    # protected tests (dshdw protected_tests_224): added or appended PASS; changed or deleted FAIL; CRLF ignored
+    guard = config("guard", {"protected_tests": ["test_money.py", "test_csv.py"]})
+    direct = order("WO-16", governance="Direct")
+    put(repo / "test_money.py", body + "\n    def test_b(self):\n        self.assertEqual(2, 2)\n")
+    put(repo / "test_new.py", body)
+    expect("scope B4: an appended protected test PASSes and is listed", sc, 0, "--order", direct, "--repo", repo,
+           "--config", guard, says=["PROTECTED_CHANGED: test_money.py", "SCOPE_CHECK: PASS"], lacks="protected=")
+    put(repo / "test_csv.py", body.replace("assertEqual(1, 1)", "assertEqual(1, 1 or 2)"))
+    expect("scope B4: an edited protected test FAILs", sc, 1, "--order", direct, "--repo", repo, "--config", guard,
+           says=["PROTECTED test_csv.py", "protected=1", "PROTECTED_CHANGED: test_csv.py, test_money.py"])
+    (repo / "test_csv.py").unlink()
+    expect("scope B4: a deleted protected test FAILs", sc, 1, "--order", direct, "--repo", repo, "--config", guard,
+           says="was deleted")
+    put(repo / "test_csv.py", body.replace("\n", "\r\n"))
+    expect("scope B4: line endings alone are no change", sc, 0, "--order", direct, "--repo", repo, "--config", guard,
+           says="SCOPE_CHECK: PASS")
+    locked = order("WO-17", "TESTS_LOCKED:\n- test_csv.py sha256=" + "0" * 64 + "\n", governance="Direct")
+    put(repo / "test_csv.py", "# rewritten\n")
+    expect("scope B4: a TESTS_LOCKED file is protected without any config", sc, 1, "--order", locked, "--repo", repo,
+           says=["PROTECTED test_csv.py", "existing content changed"])
+    expect("scope B4: an order that protects nothing does not check", sc, 0, "--order", direct, "--repo", repo,
+           says="SCOPE_CHECK: PASS", lacks="PROTECTED")
+    forbidden_cfg = config("forbid", {"protected_tests": ["secret.txt"]})
+    put(repo / "secret.txt", "y\n")
+    expect("scope B4: a forbidden path is counted once (FORBIDDEN, not also PROTECTED)", sc, 1, "--order", direct,
+           "--repo", repo, "--config", forbidden_cfg, says=["FORBIDDEN secret.txt", "forbidden=1"], lacks="protected=")
+    put(repo / "secret.txt", "x\n")
+    for path in ("test_money.py", "test_csv.py"):
+        put(repo / path, body)
+    (repo / "test_new.py").unlink()
+
+    # mutations of scope_check, run from a folder holding its neighbours
+    source = (TOOLS / sc).read_text(encoding="utf-8")
+
+    def scope_mutant(name, old, new, *args):
+        mut = base_dir / f"mutant_{name}"
+        mut.mkdir()
+        for neighbour in ("_common.py", "safety_gate.py"):
+            shutil.copy2(TOOLS / neighbour, mut / neighbour)
+        check(f"scope B4: mutation anchor {name} found once", source.count(old) == 1)
+        (mut / sc).write_text(source.replace(old, new), encoding="utf-8")
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(mut / sc), *map(str, args)], capture_output=True,
+                              encoding="utf-8")
+        return done.returncode, done.stdout
+
+    put(repo / "src" / "a.py", "a = 1\n" * 150)
+    code, out = scope_mutant("oversize", "    if oversize:\n        hits.append(", "    if False:\n        hits.append(",
+                             "--order", std, "--repo", repo, "--config", lines)
+    killed("scope B4: without the OVERSIZE hit 150 lines pass a 100-line limit", code == 0 and "SCOPE_CHECK: PASS" in out)
+    (repo / "src" / "a.py").unlink()
+    put(repo / "test_csv.py", body.replace("assertEqual(1, 1)", "assertEqual(1, 2)"))
+    code, out = scope_mutant("append_only", "        if not (after.startswith(before)", "        if False and (after.startswith(before)",
+                             "--order", direct, "--repo", repo, "--config", guard)
+    killed("scope B4: without the append-only rule an edited protected test passes", code == 0)
+    code, out = scope_mutant("no_config", "    config, problems = safety.load_config(order, a.config)",
+                             "    config, problems = safety.load_config(None, None)",
+                             "--order", direct, "--repo", repo, "--config", guard)
+    killed("scope B4: without reading director_work.json the protected_tests globs are lost", code == 0)
+    put(repo / "test_csv.py", body)
+
+    # the report's PROTECTED_CHANGED against git (dshdw protected_report_224)
+    report_dir = base_dir / "report"
+    put(report_dir / "director_work.json", json.dumps({"protected_tests": ["test_money.py", "test_csv.py"]}))
+    order_path = put(report_dir / "orders" / "WO-18.md", f"# WO-18\nBASE_REF = main @ {start}\nGOVERNANCE = Direct\n"
+                     "SCOPE:\n- calc.py\n- test_*.py\nFORBIDDEN:\n- secret.txt\n")
+    order_text = order_path.read_text(encoding="utf-8")
+    gate = mutant(TOOLS / "gate_check.py", [], "b4_gate")
+    git("switch", "-q", "-c", "report")
+    put(repo / "test_money.py", body + "\n    def test_b(self):\n        pass\n")
+    git("commit", "-q", "-am", "WO-18: add a test")
+    head = git("rev-parse", "HEAD")
+    git("switch", "-q", "main")  # from a clean checkout: the candidate decides
+
+    def held(module, report, candidate):
+        notes = []
+        return module.protected_report_problems(report, order_text, order_path, repo, None, candidate, notes), notes
+
+    if gate is not None:
+        said_none, _ = held(gate, "PROTECTED_CHANGED: 無\n", head)
+        check("gate B4: 無 while a protected test changed FAILs", any(
+            "git shows protected test files changed: test_money.py" in p for p in said_none), str(said_none))
+        check("gate B4: NONE likewise", held(gate, "PROTECTED_CHANGED: NONE\n", head)[0] != [])
+        listed, _ = held(gate, "PROTECTED_CHANGED: `test_money.py`\n", head)
+        check("gate B4: the right list passes", listed == [], str(listed))
+        missing, notes = held(gate, "RESULT: PASS\n", head)
+        check("gate B4: a missing line is a note naming what git shows", missing == []
+              and any("missing in the report" in n and "test_money.py" in n for n in notes), str(notes))
+        git("switch", "-q", "report")
+        put(repo / "test_csv.py", "# rewritten\n")
+        git("commit", "-q", "-am", "WO-18: rewrite the csv test")
+        head = git("rev-parse", "HEAD")
+        git("switch", "-q", "main")
+        partial, _ = held(gate, "PROTECTED_CHANGED: test_money.py\n", head)
+        check("gate B4: a left-out, rewritten protected file FAILs", any("leaves out: test_csv.py" in p for p in partial)
+              and any(p.startswith("PROTECTED: test_csv.py") for p in partial), str(partial))
+        nothing = put(report_dir / "orders" / "WO-19.md", order_text.replace("# WO-18", "# WO-19"))
+        (report_dir / "director_work.json").unlink()
+        quiet = []
+        check("gate B4: an order that protects nothing is not checked", gate.protected_report_problems(
+            "PROTECTED_CHANGED: 無\n", nothing.read_text(encoding="utf-8"), nothing, repo, None, head, quiet) == []
+              and quiet == [], str(quiet))
+        put(report_dir / "director_work.json", json.dumps({"protected_tests": ["test_money.py", "test_csv.py"]}))
+    bent = mutant(TOOLS / "gate_check.py", [("    changed, broken = summary\n", "    changed, broken = [], []\n")], "b4_gate_none")
+    if bent is not None:
+        killed("gate B4: without holding the line against git a report hiding a changed protected test passes",
+               held(bent, "PROTECTED_CHANGED: 無\n", head)[0] == [])
+    source = (TOOLS / "gate_check.py").read_text(encoding="utf-8")
+    check("gate B4: --match calls the PROTECTED_CHANGED check", source.count("problems += protected_report_problems(") == 1)
 
 
 def test_bootstrap_add_paths_300(tmp):
@@ -14679,6 +14918,7 @@ def main():
         guarded(test_readme_check_300, tmp)
         guarded(test_bootstrap_add_paths_300, tmp)
         guarded(test_release_delivery_300, tmp)
+        guarded(test_scope_size_protected_300, tmp)
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
     finally:

@@ -1809,6 +1809,50 @@ def safety_problems(kind, order_text, order_path, repo, config_path, log_text, l
     return problems
 
 
+PROTECTED_FIELD = re.compile(r"^[ \t]*PROTECTED_CHANGED[ \t]*[:：][ \t]*(.*)$", re.M)
+PROTECTED_NONE = ("NONE", "無", "没有", "沒有", "-")
+
+
+def protected_report_problems(report_text, order_text, order_path, repo, config_path, candidate, notes):
+    """3.0.0 B4 (from agydw / dshdw ds.4 B5): the report's `PROTECTED_CHANGED:` line names each protected test file
+    the work changed (TESTS_LOCKED, director_work.json "protected_tests"), or NONE / 無, and --match holds it against
+    git: 無 while a protected file changed FAILs; a changed file the line leaves out FAILs; existing content changed in
+    a protected file FAILs (it may only grow). An order that protects nothing: not checked."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("scope_check", pathlib.Path(__file__).resolve().parent / "scope_check.py")
+    scope = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scope)
+    config, config_problems = scope.safety.load_config(order_path, config_path)
+    try:
+        summary = scope.protected_summary(repo, order_text, order_path, config, candidate=candidate)
+    except (RuntimeError, OSError, ValueError) as error:
+        notes.append(f"PROTECTED_CHANGED: not compared with git ({error}); pass --repo (and --candidate)")
+        return []
+    if summary is None:
+        return []
+    changed, broken = summary
+    problems = [f"PROTECTED: {path}: {why}" for path, why in broken]
+    m = PROTECTED_FIELD.search(report_text)
+    if not m:
+        notes.append("PROTECTED_CHANGED: missing in the report; write each protected test file the work changed "
+                     "(scope_check.py prints the line), or NONE" + (f"; git shows: {', '.join(changed)}" if changed else ""))
+        return problems
+    value = re.split(r"\s+#", m.group(1))[0].strip()
+    listed = [] if value.strip("`").strip() in PROTECTED_NONE or value.upper().startswith("NONE") else \
+        [item.strip().strip("`").replace("\\", "/") for item in re.split(r"[,，、;；\s]+", value) if item.strip().strip("`")]
+    if not listed and changed:
+        problems.append(f"PROTECTED_CHANGED: the report says {value or 'nothing'}, but git shows protected test files "
+                        f"changed: {', '.join(changed)}")
+    else:
+        left_out = [path for path in changed if path not in listed]
+        if left_out:
+            problems.append(f"PROTECTED_CHANGED: changed protected test files the report leaves out: {', '.join(left_out)}")
+        extra = [path for path in listed if path not in changed]
+        if extra:
+            notes.append(f"PROTECTED_CHANGED: the report lists files git shows unchanged: {', '.join(extra)}")
+    return problems
+
+
 def sequence_problems(order_text, order_path, log_text, log_path, repo, notes):
     """2.2.5 (B3) for one Standard / Strict order: approval before the first commit, its own spec review, reviews from
     another session. Returns the problems; notes get NOT_CHECKED and WARN lines."""
@@ -2597,6 +2641,9 @@ def main():
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
                                         candidate, notes)
+        if text is not None and kind == "match":  # 3.0.0 B4: PROTECTED_CHANGED against git
+            problems += protected_report_problems(text, files[1].read_text(encoding="utf-8-sig"), files[-1],
+                                                  pathlib.Path(a.repo or "."), a.config, candidate, notes)
         if brief and text is not None and kind in ("order", "match"):
             brief_notes(text if kind == "order" else files[1].read_text(encoding="utf-8-sig"), files[-1], brief, notes)
         failed += bool(problems)
