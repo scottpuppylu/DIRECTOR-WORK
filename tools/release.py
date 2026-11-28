@@ -23,6 +23,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              (<major>.<minor>.<patch>[-<label>.<n>]) - 2.2.0-x.2 after 2.2.1-x.1 fails. 3.0.0 (series plan 6.9-3):
              the upstream version and the -<label>.<n> serial are compared as one pair, so a variant's serial may
              start again when the upstream version moves on (after v2.2.1-x.2, 2.2.2-x.1 is fine; 2.2.1-x.1 is not)
+  readme     3.0.0 (PO 11-28): when HEAD tracks tools/readme_check.py (a DIRECTOR-WORK series repo), README.md of
+             HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
+             section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
+             could not start, it timed out), another exit code or no PASS line stops. Other repos: SKIP
   selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
   scan       <remote>/<branch>..HEAD, everything that goes public: paths (DIRECTOR/, CLAUDE.local.md,
              .claude/settings.local.json, Claude session transcripts), added lines (secret formats from
@@ -60,6 +64,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
+README_TIMEOUT = 120  # seconds; readme_check reads two files, a hang is a FAIL, never a pass
 DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {version}",
             "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None}
 VERSION_SHAPE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([A-Za-z]+)\.(\d+))?$")
@@ -370,6 +375,28 @@ class Release:
                        "from HEAD, never the working tree")
         self.step("worktree", "OK", "no tracked file modified or staged (untracked files are not released)")
 
+    def readme(self):
+        """3.0.0 (PO 11-28): a series README has every section; no exit code or no PASS line is FAIL."""
+        if git(self.repo, "cat-file", "-e", "HEAD:tools/readme_check.py", check=False).returncode != 0:
+            self.step("readme", "SKIP", "HEAD has no tools/readme_check.py: not a DIRECTOR-WORK series repo")
+            return
+        command = [sys.executable, "-I", "-X", "utf8", str(HERE / "readme_check.py"), "--repo", str(self.repo),
+                   "--rev", "HEAD"]
+        try:
+            proc = subprocess.run(command, cwd=str(self.repo), capture_output=True, text=True, encoding="utf-8",
+                                  errors="replace", timeout=README_TIMEOUT)
+            code, lines = proc.returncode, [l for l in (proc.stdout or "").splitlines() if l.strip()]
+        except (OSError, subprocess.TimeoutExpired) as error:
+            code, lines = None, [f"{type(error).__name__}: {error}"]
+        verdict = lines[-1] if lines else ""
+        if code != 0 or not verdict.startswith("README_CHECK: PASS"):
+            for line in lines[:-1][:40]:
+                print(f"  - {line}")
+            raise Stop(f"readme_check: exit {'none' if code is None else code}, {verdict or 'no README_CHECK line'}",
+                       "add the missing README sections (a section with nothing to say says 無; templates/"
+                       "VARIANT_README.md lists them), commit, run again")
+        self.step("readme", "OK", verdict)
+
     def selftest(self):
         command = shlex.split(self.config["selftest"], posix=os.name != "nt") if self.config["selftest"] else []
         if command and command[0] in ("python", "python3", "py"):
@@ -542,6 +569,7 @@ def main(argv=None):
         job.check_worktree()
         state = job.state()
         version = job.check_version()
+        job.readme()
         job.selftest()
         job.scan()
         job.privacy()

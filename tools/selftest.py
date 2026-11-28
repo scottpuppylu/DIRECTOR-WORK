@@ -138,6 +138,7 @@ GIT_GROUPS = {
     "test_run_plan_check_260", "test_bootstrap_repo_300", "test_safety_gate_300", "test_director_in_project_300", "test_handoff_300",
     "test_delivery_300", "test_final_225", "test_final_outcome_300", "test_worktree_300",
     "test_privacy_scan_300",
+    "test_readme_check_300",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
     "test_delivery_bind_300",
@@ -13154,7 +13155,7 @@ def test_loop_wait_tools_300(tmp):
 
 def test_install_300(tmp):
     """3.0.0 (C7): install.py copies the rules' tools/ into a project's DIRECTOR/tools/ from a versioned file list with
-    content hashes (the list the variant-side base_sync_check is meant to read). The copy is put together in a staging folder and checked
+    content hashes (the list tools/base_sync_check.py reads, 3.0.0 B6). The copy is put together in a staging folder and checked
     first, the old folder is kept as a verified backup before an upgrade, files the project added are kept, and a
     second install waits its turn (a lock folder: BUSY, nothing changed)."""
     d = tmp / "install_300"
@@ -13786,19 +13787,22 @@ def test_bootstrap_sub_300(tmp):
 
 
 def test_review_docs_300(tmp):
-    """3.0.0 review 5-1, 5-3, 5-4, 5-5: the docs say what the tools do after the fixes - base_sync_check is not
-    claimed in the base yet, the spec gate is not claimed to stop what skips its tools, delivery binds the candidate
+    """3.0.0 review 5-1, 5-3, 5-4, 5-5: the docs say what the tools do after the fixes - install.py claims that
+    base_sync_check reads its list only while tools/base_sync_check.py really calls install.manifest (B6), the spec gate is not claimed to stop what skips its tools, delivery binds the candidate
     to the verdict, and VARIANT_README is three parts plus the upstream record."""
     root = TOOLS.parent
     log = (root / "CHANGELOG.md").read_text(encoding="utf-8")
     top = log.split("\n## ", 2)[1]
     install = (root / "tools" / "install.py").read_text(encoding="utf-8")
+    sync = root / "tools" / "base_sync_check.py"
+    sync_text = sync.read_text(encoding="utf-8") if sync.is_file() else ""
     old_5_3 = "不靠 hook，所以小白模式（不裝 hook_guard）也擋得住。"
     old_5_4 = "`record` 只在候選 commit 就是要交付的 HEAD 時寫"
 
-    def problems(top, install):
+    def problems(top, install, sync_text=sync_text):
         return {
-            "5-1 install.py says base_sync_check already reads the list": "base_sync_check reads the same list" in install,
+            "5-1 install.py says base_sync_check reads the list, but it does not": "base_sync_check reads the same list"
+            in install and "install.manifest(" not in sync_text,
             "5-3 the spec gate is claimed to stop everything without hooks": old_5_3 in top or "基板擋不到" not in top,
             "5-4 record is described as binding only to HEAD": old_5_4 in top or "CANDIDATE_HEAD" not in top,
             "5-5 VARIANT_README is called four fixed parts": "固定四節" in top or "三段" not in top,
@@ -13806,7 +13810,7 @@ def test_review_docs_300(tmp):
     for name, bad in problems(top, install).items():
         check(f"review docs: {name}", not bad)
     # counterexamples: each old sentence put back is caught
-    back = problems(top + old_5_3 + old_5_4 + "固定四節", install + "base_sync_check reads the same list")
+    back = problems(top + old_5_3 + old_5_4 + "固定四節", install + "base_sync_check reads the same list", "")
     check("review docs: counterexample, every old sentence put back is caught", all(back.values()), str(back))
 
 
@@ -13932,6 +13936,317 @@ def test_privacy_scan_300(tmp):
     module = mutant(TOOLS / "release.py", [("        job.privacy()\n", "")], "privacy_release_skipped")
     if module is not None:
         killed("release without the privacy step", g2_main(module, "--repo", work, "--config", config) == 0)
+
+
+README_SERIES_300 = """## 所屬系列
+
+| repo | 平台 | 版號 | 適合什麼情況用 |
+|---|---|---|---|
+| 基板 https://github.com/example/DIRECTOR-WORK | 不限 | `3.0.0` | 只讀規則 |
+| https://github.com/example/cld-DIRECTOR-WORKER | Claude Code | `3.0.0-cld.1` | Claude Code |
+| https://github.com/example/dsh-DIRECTOR-WORKER | DeepSeek | `3.0.0-ds.8` | DeepSeek |
+| https://github.com/example/cdx-DIRECTOR-WORKER | Codex | `3.0.0-cdx.11` | Codex |
+| https://github.com/example/agy-DIRECTOR-WORKER | Antigravity | `3.0.0-agy.7` | Antigravity |
+"""
+README_SHARED_300 = ("\n## 跨變體借用\n\n無。\n\n## 換手提示詞\n\n讀 `DIRECTOR/INDEX.md`。\n\n## 版號規則\n\n序號接續。\n\n"
+                     "## CHANGELOG\n\n`CHANGELOG.md`\n\n## 致謝（Credits）\n\n無。\n")
+README_BASE_300 = "# DIRECTOR-WORK\n\n貼上啟動提示詞就開始。\n\n" + README_SERIES_300 + README_SHARED_300
+README_VARIANT_300 = ("# x：DIRECTOR-WORK 的 X 版\n\n給 X 平台用；貼上啟動提示詞就開始。\n\n```text\n## 新增 inside a block\n```\n\n"
+                      + README_SERIES_300 + "\n基板 `3.0.0`，凍結 SHA `e93b51d`。\n\n"
+                      "## 新增（只有這個變體有）\n\n`adapters/x/`\n\n## 沿用上游（和基板逐位元組相同）\n\n其餘原樣。\n\n"
+                      "## 拿掉（NOT_PORTED）\n\n無。\n\n## 跨變體借用\n\n| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |\n"
+                      "|---|---|---|---|\n| 版號整組比較 | ds.3 | 基板 3.0.0 | 改用基板 |\n\n## 安裝\n\n`install.py`\n\n"
+                      "## 換手提示詞\n\n讀 `DIRECTOR/INDEX.md`。\n\n## 版號規則\n\n序號接續。\n\n## CHANGELOG\n\n`CHANGELOG.md`\n\n"
+                      "## 致謝（Credits）\n\n無。\n")
+
+
+def test_base_sync_check_300(tmp):
+    """3.0.0 B6 (audit CROSS_VARIANT_AUDIT_300 section 2): base_sync_check.py moved from adapters/claude/ into tools/,
+    so every variant runs the same check. Cases ported from cld selftest_claude test_base_sync, plus the default
+    registry (the one adapters/*/BASE_SYNC.json of the variant)."""
+    base = tmp / "sync300" / "base"
+    (base / "tools").mkdir(parents=True)
+    (base / "docs").mkdir()
+    shutil.copy2(TOOLS / "install.py", base / "tools" / "install.py")
+    shutil.copy2(TOOLS / "_common.py", base / "tools" / "_common.py")  # install.py loads it
+    (base / "tools" / "a.py").write_text("A = 1\n", encoding="utf-8")
+    (base / "docs" / "x.md").write_text("doc\n", encoding="utf-8")
+    (base / "VERSION").write_text("3.0.0\n", encoding="utf-8")
+    (base / "CHANGELOG.md").write_text("# CHANGELOG\n\n## 3.0.0\n", encoding="utf-8")
+    (base / "README.md").write_text("# base\n", encoding="utf-8")
+    var = tmp / "sync300" / "var"
+    shutil.copytree(base, var)
+    (var / "adapters" / "x").mkdir(parents=True)
+    (var / "adapters" / "x" / "x_hook.py").write_text("pass\n", encoding="utf-8")
+    shutil.copy2(base / "CHANGELOG.md", var / "CHANGELOG-upstream.md")
+    (var / "BASE_VERSION").write_text("3.0.0\n", encoding="utf-8")
+    (var / "VERSION").write_text("3.0.0-x.1\n", encoding="utf-8")
+    (var / "README.md").write_text("# variant\n\n覆寫：`README.md`、`VERSION`\n", encoding="utf-8")
+    registry = var / "adapters" / "x" / "BASE_SYNC.json"
+
+    def ov(why, path):
+        """An override entry: the reason and the sha256 of the base file it was reviewed against (P1-8)."""
+        return {"why": why, "base_sha256": hashlib.sha256((base / path).read_bytes().replace(b"\r\n", b"\n")).hexdigest()}
+
+    def two():
+        return {"README.md": ov("variant README", "README.md"), "VERSION": ov("variant version", "VERSION")}
+
+    reg = {"schema": "dw-base-sync/1", "adapter": "adapters/x/", "overrides": two(), "not_ported": {},
+           "variant_files": {"BASE_VERSION": "base version", "CHANGELOG-upstream.md": "base history"}}
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    sync = ["--base", base, "--variant", var, "--registry", registry]
+
+    def last(out):
+        return out.strip().splitlines()[-1] if out.strip() else ""
+
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: clean variant PASS", code == 0 and last(out).startswith("BASE_SYNC: PASS base=3.0.0 variant=3.0.0-x.1")
+          and "overrides=2" in out, out)
+    code, out = run("base_sync_check.py", "--base", base, cwd=var)
+    check("sync300: no --variant / --registry: the current folder and its one adapters/*/BASE_SYNC.json", code == 0
+          and last(out).startswith("BASE_SYNC: PASS base=3.0.0 variant=3.0.0-x.1"), out)
+    (var / "adapters" / "y").mkdir()
+    (var / "adapters" / "y" / "BASE_SYNC.json").write_text(json.dumps(reg), encoding="utf-8")
+    code, out = run("base_sync_check.py", "--base", base, "--variant", var)
+    check("sync300: two adapters/*/BASE_SYNC.json and no --registry cannot run", code == 2
+          and "2 adapters/*/BASE_SYNC.json" in out and "BASE_SYNC: FAIL (cannot run)" in out, out)
+    (var / "adapters" / "y" / "BASE_SYNC.json").unlink()
+    (var / "adapters" / "y").rmdir()
+    code, out = run("base_sync_check.py", "--base", base, "--variant", base)
+    check("sync300: no adapters/*/BASE_SYNC.json and no --registry cannot run", code == 2
+          and "0 adapters/*/BASE_SYNC.json" in out and "Traceback" not in out, out)
+    (var / "docs" / "x.md").write_bytes(b"doc\r\n")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: CRLF is the same file", code == 0, out)
+    (var / "tools" / "a.py").write_text("A = 2\n", encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: a changed base file that is not an override is CHANGED", code == 1 and "CHANGED     tools/a.py" in out, out)
+    (var / "tools" / "a.py").write_text("A = 1\n", encoding="utf-8")
+    (var / "docs" / "x.md").unlink()
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: a missing base file is MISSING", code == 1 and "MISSING     docs/x.md" in out, out)
+    reg["not_ported"] = {"docs/x.md": "this platform has no such thing"}
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: ... unless it is listed as not ported", code == 0 and "NOT_PORTED  docs/x.md" in out, out)
+    (var / "docs" / "x.md").write_text("doc\n", encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: not_ported but present is STALE", code == 1 and "STALE       docs/x.md" in out, out)
+    reg["not_ported"] = {}
+    (var / "extra.md").write_text("x\n", encoding="utf-8")
+    reg["overrides"]["VERSION"] = ov("", "VERSION")
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: a file outside the adapter is EXTRA; an override needs a reason", code == 1
+          and "EXTRA       extra.md" in out and "REGISTRY    VERSION" in out, out)
+    (var / "extra.md").unlink()
+    reg["overrides"] = dict(two(), **{"docs/x.md": ov("same as base", "docs/x.md")})
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: an override equal to the base is STALE", code == 1 and "STALE       docs/x.md" in out, out)
+    reg["overrides"] = dict(two(), **{"tools/a.py": ov("changed", "tools/a.py")})
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    (var / "tools" / "a.py").write_text("A = 3\n", encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: an override the README does not name", code == 1 and "README      tools/a.py" in out, out)
+    (var / "tools" / "a.py").write_text("A = 1\n", encoding="utf-8")
+    reg["overrides"] = two()
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300 P1-8: overrides with base_sha256 PASS", code == 0, out)
+    kept = (base / "README.md").read_bytes()
+    (base / "README.md").write_text("# base\n\nfixed upstream\n", encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300 P1-8: the base changed an overridden file: OVERRIDE_STALE 覆寫已過期，要重新審", code == 1
+          and "OVERRIDE_STALE README.md: 覆寫已過期，要重新審" in out
+          and hashlib.sha256(b"# base\n\nfixed upstream\n").hexdigest() in out, out)
+    (base / "README.md").write_bytes(kept.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300 P1-8: the same base file with CRLF is not stale", code == 0, out)
+    (base / "README.md").write_bytes(kept)
+    reg["overrides"]["VERSION"] = "variant version"
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300 P1-8: an override without base_sha256 is a REGISTRY problem", code == 1
+          and "REGISTRY    VERSION: an override without base_sha256" in out, out)
+    reg["overrides"] = two()
+    reg["variant_rules"] = {"fast path": ""}
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: a variant rule needs a text", code == 1 and "REGISTRY    fast path" in out, out)
+    reg.pop("variant_rules")
+    registry.write_text(json.dumps(reg), encoding="utf-8")
+    (var / "BASE_VERSION").write_text("2.6.0\n", encoding="utf-8")
+    (var / "VERSION").write_text("3.0.0\n", encoding="utf-8")
+    (var / "CHANGELOG-upstream.md").write_text("# other\n", encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: VERSION / BASE_VERSION / UPSTREAM", code == 1 and out.count("VERSION     ") == 2 and "UPSTREAM" in out, out)
+    registry.write_text("{}", encoding="utf-8")
+    code, out = run("base_sync_check.py", *sync)
+    check("sync300: a registry that is not the schema cannot run", code == 2 and "cannot run" in out, out)
+    code, out = run("base_sync_check.py", "--base", tmp / "nowhere", "--variant", var, "--registry", registry)
+    check("sync300: no base cannot run (no traceback)", code == 2 and "Traceback" not in out, out)
+    shipped = (TOOLS / "base_sync_check.py").read_text(encoding="utf-8")
+    check("sync300: the base tool names no platform (no adapters/claude default)", "adapters/claude" not in shipped
+          and "HERE" not in shipped, "")
+
+
+def test_readme_check_300(tmp):
+    """3.0.0 (PO 11-28 "most READMEs are incomplete: no base, no other versions"; SPEC_VARIANTS_300 section 1-9):
+    readme_check.py finds a missing or empty section, a series table without a repo, a variant without its base
+    version or frozen commit, and reads a commit with --rev; release.py stops on it (readme step), and a check with
+    no exit code or no PASS line is a FAIL. The real README, the variant template and the tool agree."""
+    import types
+    root = TOOLS.parent
+    expect("readme: the base README passes", "readme_check.py", 0, "--repo", root, says="README_CHECK: PASS kind=base")
+    rc = load_tool_240("readme_check")
+    template = (root / "templates" / "VARIANT_README.md").read_text(encoding="utf-8")
+    heads = [l[3:] for l in template.splitlines() if l.startswith("## ")]
+    check("readme: the variant template has every section readme_check wants",
+          all(any(h.startswith(n) for h in heads) for n in (rc.SERIES_SECTION, *rc.VARIANT_SECTIONS)), str(heads))
+    check("readme: the template's series table names every repo of the series",
+          all(r in template for r in rc.SERIES) and rc.BORROW_HEADER in template)
+
+    d = tmp / "readme_300"
+    cases = {}
+
+    def case(name, text, base_version="3.0.0"):
+        folder = d / name
+        folder.mkdir(parents=True)
+        (folder / "README.md").write_text(text, encoding="utf-8")
+        if base_version is not None:
+            (folder / "BASE_VERSION").write_text(base_version + "\n", encoding="utf-8")
+        cases[name] = folder
+        return folder
+
+    good = case("good", README_VARIANT_300)
+    expect("readme: a complete variant README passes", "readme_check.py", 0, "--repo", good,
+           says="README_CHECK: PASS kind=variant")
+    expect("readme: a base README (no BASE_VERSION) needs 所屬系列 and the shared sections", "readme_check.py", 0,
+           "--repo", case("base", README_BASE_300, None), says="README_CHECK: PASS kind=base", lacks="MISSING")
+    expect("readme: --kind variant on a base README wants the variant sections", "readme_check.py", 1, "--repo",
+           cases["base"], "--kind", "variant", says=["MISSING 新增", "MISSING 安裝", "README_CHECK: FAIL kind=variant"],
+           lacks="MISSING 致謝")
+    expect("readme: a base README without 版號規則 / 跨變體借用 fails (audit 300 section 4)", "readme_check.py", 1,
+           "--repo", case("base_short", "# DIRECTOR-WORK\n\n貼上啟動提示詞就開始。\n\n" + README_SERIES_300, None),
+           says=["MISSING 跨變體借用", "MISSING 版號規則", "MISSING 致謝", "README_CHECK: FAIL kind=base"])
+    expect("readme: a base README whose 跨變體借用 is prose fails", "readme_check.py", 1, "--repo",
+           case("base_prose", README_BASE_300.replace("## 跨變體借用\n\n無。", "## 跨變體借用\n\n有一些。"), None),
+           says="BAD 跨變體借用")
+    missing = case("missing", README_VARIANT_300.replace("## 跨變體借用\n\n| 做法", "| 做法"))
+    expect("readme: a missing section fails", "readme_check.py", 1, "--repo", missing,
+           says=["MISSING 跨變體借用", "README_CHECK: FAIL"])
+    empty = case("empty", README_VARIANT_300.replace("## 拿掉（NOT_PORTED）\n\n無。\n", "## 拿掉（NOT_PORTED）\n\n"))
+    expect("readme: a heading with nothing under it fails (write 無)", "readme_check.py", 1, "--repo", empty,
+           says=["EMPTY 拿掉", "README_CHECK: FAIL"])
+    expect("readme: a heading inside a ``` block does not count", "readme_check.py", 1, "--repo",
+           case("fenced", README_VARIANT_300.replace("## 新增（只有這個變體有）\n\n`adapters/x/`\n\n", "")),
+           says="MISSING 新增")
+    expect("readme: a series table without the agy row fails", "readme_check.py", 1, "--repo",
+           case("no_agy", README_VARIANT_300.replace("| https://github.com/example/agy-DIRECTOR-WORKER | Antigravity | "
+                                                     "`3.0.0-agy.7` | Antigravity |\n", "")),
+           says="BAD 所屬系列: no table row for agy-DIRECTOR-WORKER")
+    expect("readme: a series row without its address fails", "readme_check.py", 1, "--repo",
+           case("no_url", README_VARIANT_300.replace("https://github.com/example/cdx-", "cdx-")),
+           says="BAD 所屬系列: the cdx-DIRECTOR-WORKER row needs")
+    expect("readme: a variant without its frozen base commit fails", "readme_check.py", 1, "--repo",
+           case("no_sha", README_VARIANT_300.replace("`e93b51d`", "（待填）")), says="no frozen base commit")
+    expect("readme: a variant must name the base version of BASE_VERSION", "readme_check.py", 1, "--repo",
+           case("old_base", README_VARIANT_300, "3.0.1"), says="the base version `3.0.1` (BASE_VERSION) is not named")
+    expect("readme: 跨變體借用 is its table or 無", "readme_check.py", 1, "--repo",
+           case("borrow_text", README_VARIANT_300.replace("| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |\n|---|---|---|---|\n"
+                                                          "| 版號整組比較 | ds.3 | 基板 3.0.0 | 改用基板 |\n", "待補。\n")),
+           says="BAD 跨變體借用")
+    expect("readme: 跨變體借用 may say 無", "readme_check.py", 0, "--repo",
+           case("borrow_none", README_VARIANT_300.replace("| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |\n|---|---|---|---|\n"
+                                                          "| 版號整組比較 | ds.3 | 基板 3.0.0 | 改用基板 |\n", "無。\n")))
+    nothing = d / "nothing"
+    nothing.mkdir()
+    expect("readme: no README.md is INVALID (exit 2), never a pass", "readme_check.py", 2, "--repo", nothing,
+           says="README_CHECK: INVALID")
+
+    # --rev reads the commit, not the working tree
+    repo = d / "rev"
+    repo.mkdir()
+    for args in (("init", "-q"), ("config", "user.email", "selftest@example.invalid"), ("config", "user.name", "selftest"),
+                 ("config", "commit.gpgsign", "false")):
+        subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+    (repo / "README.md").write_text(README_VARIANT_300, encoding="utf-8")
+    (repo / "BASE_VERSION").write_text("3.0.0\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "readme"], capture_output=True)
+    (repo / "README.md").write_text(README_VARIANT_300.replace("## 安裝\n\n`install.py`\n\n", ""), encoding="utf-8")
+    expect("readme: --rev HEAD checks the commit", "readme_check.py", 0, "--repo", repo, "--rev", "HEAD",
+           says="README_CHECK: PASS kind=variant (rev HEAD)")
+    expect("readme: the working tree is checked without --rev", "readme_check.py", 1, "--repo", repo,
+           says="MISSING 安裝")
+    expect("readme: an unknown --rev is INVALID", "readme_check.py", 2, "--repo", repo, "--rev", "no-such-rev",
+           says="README_CHECK: INVALID")
+
+    # mutations: each check taken out lets a bad README through
+    for name, swaps, folder in (
+            ("empty section", [("        elif not found[heading].strip():\n", "        elif False:\n")], empty),
+            ("series rows", [("                problems.append(f\"BAD {SERIES_SECTION}: no table row for {repo}\")\n",
+                              "                pass\n")], cases["no_agy"]),
+            ("missing section", [("        if heading is None:\n            problems.append(f\"MISSING {name}\")\n",
+                                  "        if heading is None:\n            pass\n")], missing),
+            ("fence", [("            fence = not fence\n", "            pass\n")], cases["fenced"]),
+            ("base shared sections", [("VARIANT_SECTIONS if kind == \"variant\" else SHARED_SECTIONS",
+                                       "VARIANT_SECTIONS if kind == \"variant\" else ()")], cases["base_short"])):
+        module = mutant(TOOLS / "readme_check.py", swaps, f"readme_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"readme {name}", not module.check(folder)[1])
+
+    # release.py: a series repo (HEAD tracks tools/readme_check.py) stops at the readme step
+    origin, base, config = rel_origin(tmp, "readme_300_release")
+    work = rel_clone(origin, base / "work")
+    checker = (TOOLS / "readme_check.py").read_text(encoding="utf-8")
+    rel_commit(work, "1.1.0", {"tools/readme_check.py": checker, "README.md": "# x\n\nno series\n"})
+    expect("readme: release stops at the readme step", "release.py", 1, "--repo", work, "--config", config,
+           says=["STEP version: OK", "MISSING 所屬系列", "STEP FAIL: readme_check: exit 1", "RELEASE: FAIL"],
+           lacks=["STEP selftest", "PLAN "])
+    module = mutant(TOOLS / "release.py", [("        job.readme()\n", "")], "readme_release_skipped")
+    if module is not None:
+        killed("release without the readme step", g2_main(module, "--repo", work, "--config", config) == 0)
+    rel_commit(work, "1.1.0", {"tools/readme_check.py": checker, "README.md": README_BASE_300})
+    expect("readme: release passes the readme step of a complete README", "release.py", 0, "--repo", work, "--config",
+           config, says=["STEP readme: OK README_CHECK: PASS kind=base (rev HEAD)", "STEP privacy: OK"])
+    other = rel_clone(origin, base / "other")
+    rel_commit(other, "1.1.0", {"README.md": "# x\n"})
+    expect("readme: a repo outside the series skips the step", "release.py", 0, "--repo", other, "--config", config,
+           says="STEP readme: SKIP HEAD has no tools/readme_check.py")
+
+    # no exit code (could not start, timed out) or no PASS line: FAIL, never a pass
+    import subprocess as real
+
+    def shim(answer):
+        fake = types.ModuleType("subprocess")
+        fake.__dict__.update(real.__dict__)
+
+        def run_(cmd, *args, **kwargs):
+            if cmd[0] != "git" and any(str(c).endswith("readme_check.py") for c in cmd):
+                return answer(cmd)
+            return real.run(cmd, *args, **kwargs)
+        fake.run = run_
+        return fake
+
+    def timeout(cmd):
+        raise real.TimeoutExpired(cmd, 1)
+
+    def cannot_start(cmd):
+        raise OSError("cannot start")
+
+    for name, answer, want in (
+            ("a PASS line and exit 0 passes (the shim works)",
+             lambda cmd: real.CompletedProcess(cmd, 0, "README_CHECK: PASS kind=base\n", ""), 0),
+            ("a timeout (no exit code) is FAIL", timeout, 1),
+            ("a check that cannot start (no exit code) is FAIL", cannot_start, 1),
+            ("exit 0 without a PASS line is FAIL", lambda cmd: real.CompletedProcess(cmd, 0, "", ""), 1),
+            ("a PASS line with exit 1 is FAIL", lambda cmd: real.CompletedProcess(cmd, 1, "README_CHECK: PASS\n", ""), 1)):
+        module = mutant(TOOLS / "release.py", [], f"readme_release_{len(name)}")
+        if module is not None:
+            module.subprocess = shim(answer)
+            check(f"readme: release: {name}", g2_main(module, "--repo", work, "--config", config) == want)
 
 
 def find_repo_300(path):
@@ -14115,6 +14430,8 @@ def main():
         guarded(test_bootstrap_sub_300, tmp)
         guarded(test_review_docs_300, tmp)
         guarded(test_privacy_scan_300, tmp)
+        guarded(test_readme_check_300, tmp)
+        guarded(test_base_sync_check_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -95,8 +95,15 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 - 5-1、5-3、5-4、5-5 文件：`install.py` 不再說 base_sync_check 已經在讀清單；規格閘門寫清楚只有 `gate_check --hash`、`dispatch_check --log`、`worktree.py open` 會跑，其他路要靠 adapter 的 hook；`record` 要帶 `--order`，候選要等於裁決的 `CANDIDATE_HEAD`；VARIANT_README 是三段加「跟上游的紀錄」。
 - 隱私（裁定）：新增 `tools/privacy_scan.py` 和 `tools/privacy_allow.txt`。掃整棵樹的每個檔和路徑名稱：磁碟代號路徑、使用者資料夾、email、token 格式、擁有者其他專案的代號、帳號名（公開 repo 網址除外）、本機詞表。允許清單每條都要理由，只放公開 repo 網址、測試網域和 DW 系列自己的公開名稱。`release.py` 多一步 `privacy`（掃 HEAD 的檔），任何 HIT 都停在 push 之前。範本和文件裡的 `<碟>:/PROJECT`、`<碟>:/X` 等改成 `<WS>`；`doctor.py` 改讀 `%ProgramFiles%`，原始碼裡不寫磁碟代號；selftest 的測試資料改成執行時才組出來。
 
+### 跨變體補齊（盤點 `CROSS_VARIANT_AUDIT_300` 第 2 節 B1–B12，PO 11-28「所有版本都是最先進最新的」）
+
+- B6 `tools/readme_check.py`：DW 系列 README 少了哪一節（規格 §1-9），缺節、空節都 FAIL；`release.py` 在 version 之後、selftest 之前多一步 `readme`，HEAD 有這支工具才跑，拿不到 exit code 或沒有 PASS 行也停。`tools/base_sync_check.py`：cld 的 `adapters/claude/base_sync_check.py` 平台無關，升到基板，每個變體跑同一支；`--variant` 預設目前資料夾，`--registry` 預設變體裡唯一的 `adapters/*/BASE_SYNC.json`（沒有或不只一個就要指定）。selftest 新增 `test_base_sync_check_300`（cld 的全部案例加預設登記檔）。selftest 新增 `test_readme_check_300`（變體、基板、缺節、空節、``` 裡的標題、少一個 repo、少網址、少凍結 SHA、`--rev`，release 的 FAIL／SKIP／逾時／沒結論行，加上 5 個 mutation）。
+- B7 `README.md`：加「所屬系列」（五個 repo 的網址、平台、3.0.0 版號、適合什麼情況用）、「跨變體借用」「版號規則」「CHANGELOG」「致謝（Credits）與授權」；`templates/VARIANT_README.md` 加「所屬系列」「跨變體借用」，各節順序照規格 §1-9。必讀鏈仍在 24 KB 內：檔案地圖的說明縮短（事實不變）。
+
 ### 遷移
 
+- 變體的 base_sync_check（B6）：改跑基板的 `tools/base_sync_check.py`；`adapters/<平台>/base_sync_check.py` 可留成只轉呼叫基板版的薄殼（CI 和既有測試不用改）。
+- 變體 README（B6）：照 `templates/VARIANT_README.md` 補齊各節，跑 `readme_check.py` 到 PASS；用 `release.py` 發版的變體，缺節會停在 `readme` 步驟。
 - 最終驗收（C2、C4）：最終裁決前跑 `delivery.py record --candidate <CANDIDATE_HEAD> --order <WO> --env <環境> --file <交付的檔>`（在要交付的 checkout 上），每個驗收條件、每個環境用 `delivery.py judge` 記判定，再跑 `gate_check --final`。E2E 紀錄可以加一行 `CANDIDATE: <commit>`，寫了就要和交付紀錄一致。
 - 安裝（C7）：`DIRECTOR/tools/` 改用 `install.py install --to <WS>/DIRECTOR/tools --execute` 安裝和升級（BOOTSTRAP 第 3 步）。舊的手動複製照樣能用；第一次用 install.py 時，沒有安裝紀錄，原有的檔都算 `~ LOCAL`，會整個備份後保留，確認不要了再自己移走。
 - 讀法（G5）：已在跑的總監不用改檔；下次恢復照 README 新的第 1 步讀那條鏈就好。專案 `CLAUDE.md` 總監段落若寫了「讀 docs/01 到 10」，改成「讀 README 標每輪必讀的檔」。舊的 README／BOOTSTRAP 段落都還在，只是搬到 `docs/14`、`docs/13`，標題不變。
@@ -115,7 +122,7 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 ### 延後
 
 - 換手測試的真實跨平台路線（DW→cdx、cdx→DW、DW→dsh、DW→agy，R5／C3）：基板只放工具、範本和自動測試（`test_handoff_300` 用假的答案檔驗計分）。真的換平台要在 Codex、DeepSeek、Antigravity 上開對話，屬於各變體的工作，所以在各變體發版前跑，結果記在那一版的 CHANGELOG。同平台換帳號也一樣。
-- `base_sync_check.py`（C7 的後半）：逐檔比對變體和基板的工具要等第一個變體（clddw）才有東西可比，所以留到第二階段和 clddw 一起做。基板先提供它要讀的同一份清單（`install.py manifest`、`files_of`），範本 `VARIANT_README.md` 已寫好它的規則。
+- `base_sync_check.py`（C7 的後半）：第二階段先在 clddw 的 `adapters/claude/` 做；已在本版 B6 升到基板 `tools/`（見「跨變體補齊」），讀 `install.py manifest` 的同一份清單。
 - CI 收據（C5）：留到 3.0.x。理由：cdxdw 的做法要讀 GitHub 的 CI run、attempt 和 workflow 指紋，綁在它自己的整合狀態機上（`cdx_work.py`），抽成平台無關又預設關閉的選項，要先定好收據格式和沒有 CI 的專案怎麼辦；這次硬做只會多一份沒人用的檢查。現在的替代：`delivery.py` 記交付 SHA，`gate_check --final` 核對。
 - 整合試跑（C6）：留到 3.0.x。理由：兩張以上工單合起來試跑，要先有合併順序和衝突的規則，cdxdw 的版本同樣綁在它的狀態機上；基板目前只有單張工單的候選 commit 和證據，先不加新的必讀步驟。現在的替代：總監把要合的分支開在一個整合 worktree（`worktree.py open`）照常跑 CHECKS。
 
@@ -127,7 +134,7 @@ MAJOR（PLAN §6.9：一個基板加四個 adapter；這是基板，分支 v3-ba
 - P2-11 bootstrap 只寫本機的 info/exclude、`DIRECTOR/` 規則沒有 `/` 前綴：改成同時寫 `DIRECTOR/.gitignore` 和 `/DIRECTOR/`，要先確認各變體的快速路徑都一樣寫，免得兩套規則打架。
 - P2-12 handoff 的 repo_state 在 detached HEAD 時找不到候選分支：要改讀 `init.defaultBranch`／`origin/HEAD`，並加 `NOT_CHECKED candidates`；換手測試的真實路線本來就排在各變體發版前，一起做。
 - P2-14 install.py 第一次裝到已有舊檔的資料夾：舊檔目前一律 `~ LOCAL` 保留並備份，不會刪錯；`--adopt`／`--clean-stale` 是新選項，要先定清掉的規則。
-- P2-15 install manifest 只涵蓋 `tools/`：要擴到 docs、templates，和 base_sync_check 搬進基板（3.0.1）一起做，清單只改一次。
+- P2-15 install manifest 只涵蓋 `tools/`：要擴到 docs、templates；base_sync_check 已在 B6 搬進基板、讀同一份清單，擴的時候兩邊一起變，清單只改一次。
 - P2-16 release.py 整組版號：變體 repo 帶著基板的 `v3.0.0` 標籤時，`3.0.0-cld.1` 會被擋；比對規則本身正確，發變體前先確認變體 repo 沒有基板的 tag 即可。
 - P2-17 memory_size_check --chain：沒有錯誤；同一檔給兩次會重複計算並印 DUP，偏保守，保留。
 

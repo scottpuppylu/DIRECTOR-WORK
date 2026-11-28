@@ -13,8 +13,10 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `memory_size_check.py` | 檢查記憶索引大小，超過門檻 exit 1；2.2.2 起 `--kind resume` 一次量多份 RESUME_STATE（`--file` 多次、`--glob`、`--workstreams`），每檔一行並印可搬 bytes；3.0.0 起 `--chain` 量整條必讀鏈（合計 ≤ 24 KB、列出跨檔重複段落） | 不寫 | 不花 |
 | `resume_archive.py`（2.2.2） | RESUME_STATE 瘦身：把很多輪以前的段落和表頭 `Before:` 舊紀錄原文搬到同資料夾 `RESUME_HISTORY_<YYYYMMDD>.md`；近期、現況、未結不動；預設 dry-run | 只有 `--execute` 才寫：先寫 `.bak`，再改 RESUME_STATE 和歷史檔；驗證不過就還原 | 不花 |
 | `gate_check.py` | 檢查 RESUME_STATE（2.2.2 起含大小，shadow）、工單（2.2.2 起含 BASE_REF 新鮮度，會 `git fetch`）、TASK REPORT、裁決的欄位和用詞；`--match` 逐條對照報告和工單的驗收條件，加 `--evidence-dir` 再核對證據紀錄；`--hash` 印工單雜湊（3.0.0：工單的初衷卡沒過 `spec_gate` 就不印 DISPATCH 行）；2.2.4 `--after-verdict` 列出最後一份裁決之後動到 SCOPE 外程式碼的 commit（shadow） | 不寫 | 不花 |
-| `release.py`（2.2.2） | 發版一次到位：fetch → 工作樹乾淨 → 比對遠端主線（落後停、分岔停或 `--merge`）→ HEAD 的 VERSION 與 CHANGELOG 最上段一致、tag 排序高於遠端所有 tag → selftest → 公開掃描 → 全樹隱私掃描（3.0.0）→ push → annotated tag → `gh release create --latest`，每步用 ls-remote／`gh release view` 驗。預設 dry run | 只有 `--execute` 動遠端；`--merge --execute` 開本機分支 | 不花 |
+| `release.py`（2.2.2） | 發版一次到位：fetch → 工作樹乾淨 → 比對遠端主線（落後停、分岔停或 `--merge`）→ HEAD 的 VERSION 與 CHANGELOG 最上段一致、tag 排序高於遠端所有 tag → README 各節（3.0.0）→ selftest → 公開掃描 → 全樹隱私掃描（3.0.0）→ push → annotated tag → `gh release create --latest`，每步用 ls-remote／`gh release view` 驗。預設 dry run | 只有 `--execute` 動遠端；`--merge --execute` 開本機分支 | 不花 |
 | `privacy_scan.py`（3.0.0） | 整棵樹的隱私掃描：磁碟代號路徑、使用者資料夾、email、token 格式、擁有者其他專案代號和帳號名（公開 repo 網址除外）、`privacy_banned.local.txt` 的詞；允許清單 `tools/privacy_allow.txt` 每條都要理由。`release.py` 發版前跑，有 HIT 就停 | 不寫 | 不花 |
+| `base_sync_check.py`（3.0.0） | 變體是不是「基板原樣＋轉接」：基板的每個檔（`install.py manifest` 同一份清單）在變體裡 bytes 相同（CRLF 當 LF），除非登記檔 `adapters/<平台>/BASE_SYNC.json` 列成覆寫（要理由和審過的基板 sha256）或拿掉；另查 VERSION／BASE_VERSION／CHANGELOG-upstream。原本在 cld 的 `adapters/claude/`，B6 升到基板 | 不寫 | 不花 |
+| `readme_check.py`（3.0.0） | DW 系列 README 的必要節：標題和開頭說明、「所屬系列」（每個 repo 一列，含網址和版號）、跨變體借用／換手提示詞／版號規則／CHANGELOG／致謝；變體另要基板版號、凍結 SHA 和新增／沿用上游／拿掉／安裝。缺節、空節都 FAIL（沒內容寫「無」）。`release.py` 的 readme 步驟用 `--rev HEAD` 跑 | 不寫 | 不花 |
 | `setup_check.py`（2.2.0） | 建置完成的檢查：`DIRECTOR_STATE.md` 的 `PO_PAGE_URL` 和 `PO_PAGE_PINNED` 兩行是不是三種合法寫法之一；2.2.1 起另查旁邊的 `PO_PENDING.md`、`RESUME_STATE.md` 表頭（2.2.2 加大小）、`director_work.json`（shadow，`--strict` 才失敗） | 不寫 | 不花 |
 | `dispatch_check.py`（2.5.0） | 派工紀錄：DISPATCH 行沒寫難度類別和 effort、或 effort 不在 `docs/05` 的表裡，印 WARN；`--dup` 派工前比對各線 NEXT_STEP 和最近 commit，重疊高就 WARN；3.0.0 起 log 有 DISPATCH 行而初衷卡沒過 `spec_gate` 是 FAIL | 不寫 | 不花 |
 | `delete_guard.py`（2.5.0） | 刪除前：候選路徑還有沒有被追蹤檔（`git grep -F`）或 RESUME_STATE／計畫檔（`--refs`）提到；有就 exit 1。從不刪檔 | 不寫 | 不花 |
@@ -448,7 +450,7 @@ python -I -X utf8 tools/release.py --merge [--execute]   # 和遠端主線分岔
 
 - 從 DW-DS ds.3（`claude/ds3-tools`）移植；DSH／ds 專屬的部分拿掉。3.0.0 起版號整組比較（上游版號＋`-<label>.N` 一起比，計畫 6.9-3）：工具本身在上游版號變大時也收從 1 重來的序號，但 DW 系列規定序號接續前一版（例如 cdx.11、agy.7、dsh 的 ds.8），不從 1 重來；同一個上游版號，序號只能變大。
 - **從 commit 發版，不從工作樹**：VERSION 和 CHANGELOG.md 用 `git show HEAD:VERSION` 讀。有追蹤中的檔案改了沒 commit（含 staged），dry run 也一樣停在 `STEP FAIL: worktree`，印出是哪些檔（VERSION 改了會印工作樹和 HEAD 各是哪一版）和 `NEXT:` 下一步（commit 或還原）。未追蹤的檔不算。
-- 步驟：fetch（只更新 remote-tracking 和 tag）→ worktree → 比對 `<remote>/<branch>`（UP_TO_DATE／AHEAD 可發；BEHIND 停；DIVERGED 停，或 `--merge`）→ version（HEAD 的 VERSION＝CHANGELOG 第一個 `## `；tag 還不在遠端或已指向 HEAD；排序高於遠端所有 tag）→ selftest（預設 `python -I -X utf8 tools/selftest.py`）→ 公開掃描 `<remote>/<branch>..HEAD`：路徑（`DIRECTOR/`、`CLAUDE.local.md`、`.claude/settings.local.json`、Claude session 紀錄）、新增行（`secret_mask.py` 的秘密格式、像真值的 `key = value`、noreply 和 `*.invalid` 以外的 email、`<磁碟>:/Users/<名稱>` 路徑）、commit 訊息、作者／提交者 email；PATH 上有 gitleaks 也一起跑 → privacy（3.0.0：和 `privacy_scan.py --rev HEAD` 同一套規則，讀 HEAD 的每個檔和路徑，不只改動；任何 HIT 或讀不懂的允許清單都停）→ push（不 force）→ annotated tag → `gh release create --verify-tag --latest`，notes 取 CHANGELOG 該段。
+- 步驟：fetch（只更新 remote-tracking 和 tag）→ worktree → 比對 `<remote>/<branch>`（UP_TO_DATE／AHEAD 可發；BEHIND 停；DIVERGED 停，或 `--merge`）→ version（HEAD 的 VERSION＝CHANGELOG 第一個 `## `；tag 還不在遠端或已指向 HEAD；排序高於遠端所有 tag）→ readme（3.0.0：HEAD 有 `tools/readme_check.py` 才跑 `readme_check.py --rev HEAD`，沒有 exit 0 加 PASS 行就停；沒有這支工具的 repo 印 SKIP）→ selftest（預設 `python -I -X utf8 tools/selftest.py`）→ 公開掃描 `<remote>/<branch>..HEAD`：路徑（`DIRECTOR/`、`CLAUDE.local.md`、`.claude/settings.local.json`、Claude session 紀錄）、新增行（`secret_mask.py` 的秘密格式、像真值的 `key = value`、noreply 和 `*.invalid` 以外的 email、`<磁碟>:/Users/<名稱>` 路徑）、commit 訊息、作者／提交者 email；PATH 上有 gitleaks 也一起跑 → privacy（3.0.0：和 `privacy_scan.py --rev HEAD` 同一套規則，讀 HEAD 的每個檔和路徑，不只改動；任何 HIT 或讀不懂的允許清單都停）→ push（不 force）→ annotated tag → `gh release create --verify-tag --latest`，notes 取 CHANGELOG 該段。
 - 重跑時已完成的步驟印 `SKIP`（分支已是 HEAD、tag 已指向 HEAD、Release 已存在）。
 - 結尾 `RELEASE: DRY_RUN|DONE|FAIL`；失敗時 `STEP FAIL: ...` 和 `NEXT: ...`。exit 0 乾淨或完成、1 某步失敗、2 不能跑。
 - 設定：`--config director_work.json` 的 `"release"`（`remote`、`branch`、`title`、`tag_message`（`{version}` 會代入）、`selftest`、`gh_repo`）；沒寫用預設，不認得的鍵直接拒絕（exit 2）。
@@ -467,6 +469,31 @@ python -I -X utf8 tools/privacy_scan.py --words <檔>    # 另加私人詞（真
 - 每個 HIT 印 `HIT <規則> <路徑>:<行>` 和遮住的片段，原文不整段印出。結尾 `PRIVACY_SCAN: CLEAN|FAIL|INVALID`；exit 0／1／2。
 - 允許清單 `tools/privacy_allow.txt`：一行 `<規則>: <regex> | <理由>`，沒有理由、規則不認得、regex 壞掉都是 INVALID。允許只蓋住它自己對到的那一段，同一行別的私人資料照樣 HIT。清單只放公開 repo 網址、測試網域（example.invalid、example.com）和 DW 系列自己的公開名稱；其他的改檔案，不加例外。
 - 已知限制：真名只能靠本機詞表，CI 上沒有這個檔就查不到；Git Bash 的 `/<碟>/` 路徑形式不算磁碟路徑。
+
+## base_sync_check.py（3.0.0）
+
+```text
+python -I -X utf8 tools/base_sync_check.py --base <基板 BASE_VERSION 的 checkout> [--variant .] [--registry adapters/<平台>/BASE_SYNC.json]
+```
+
+- 規格 6.1、C7：變體 = 基板原樣＋`adapters/<平台>/`。原本寫在 cld 的 `adapters/claude/`，3.0.0 B6 升到基板，每個變體跑同一支。
+- `--variant` 預設目前資料夾；`--registry` 預設變體裡唯一的 `adapters/*/BASE_SYNC.json`，沒有或不只一個就印 cannot run（exit 2）。
+- 每行一個結果：SAME／OVERRIDE／ADDED／NOT_PORTED，問題是 MISSING／CHANGED／EXTRA／STALE／OVERRIDE_STALE（基板改了覆寫過的檔，要重新審）／REGISTRY／VERSION／UPSTREAM／README（覆寫沒寫進 README）。
+- 結尾 `BASE_SYNC: PASS|FAIL base=… variant=… same=… overrides=… added=… problems=…`；exit 0／1／2。
+
+## readme_check.py（3.0.0）
+
+```text
+python -I -X utf8 tools/readme_check.py                       # 工作樹的 README.md
+python -I -X utf8 tools/readme_check.py --rev HEAD            # 某個 commit 的 README.md（release.py 用這個）
+python -I -X utf8 tools/readme_check.py --kind base|variant   # 預設：有 BASE_VERSION 就當變體
+```
+
+- PO 11-28：「大部分 README 都不完整，沒寫基板和其他版本」。規格 §1-9 的各節，範本在 `templates/VARIANT_README.md`。
+- 兩種都要：`# ` 標題、第一個 `## ` 之前有說明；「所屬系列」的表每個 repo（基板和 cld／dsh／cdx／agy）一列，每列有 `https://github.com/` 網址和反引號裡的版號；跨變體借用（表頭 `| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |` 或「無」）、換手提示詞、版號規則、CHANGELOG、致謝。
+- 變體另要：「所屬系列」寫出 `BASE_VERSION` 的版號和凍結的基板 commit（反引號裡 7～40 位 hex），以及新增／沿用上游／拿掉（NOT_PORTED）／安裝。
+- 標題從頭比對（`## 新增（只有這個變體有）` 算新增）；``` 區塊裡的 `## ` 不算。缺節印 `MISSING`、空節印 `EMPTY`、內容不對印 `BAD`。
+- 結尾 `README_CHECK: PASS|FAIL|INVALID kind=<kind>`；exit 0／1／2（沒有 README、`--rev` 不是 commit）。呼叫的人拿不到 exit code、或沒看到 PASS 行，都算 FAIL（`release.py` 就是這樣判）。
 
 ## setup_check.py（2.2.0）
 
