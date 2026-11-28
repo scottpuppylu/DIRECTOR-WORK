@@ -13272,7 +13272,8 @@ def test_variant_readme_300(tmp):
     check("d8: each upstream item gets a 怎麼處理 row in the CHANGELOG", "| 上游項目 | 怎麼處理（沿用／改寫／不做） | 理由 |" in text)
     check("d8: version = upstream version + variant serial", "BASE_VERSION" in text and "3.0.0-cld.1" in text)
     check("d8: the template names the shared file list", "install.py manifest" in text and "base_sync_check.py" in text)
-    check("d8: no drive paths in the template", not re.search(r"[A-Za-z]:[\/]", text))
+    check("d8: no drive paths in the template (a URL such as https:// is not one)",
+          not re.search(r"(?<![A-Za-z])[A-Za-z]:[\/]", text), str(re.findall(r"(?<![A-Za-z])[A-Za-z]:[\/]", text)))
 
 
 def test_optional_items_300(tmp):
