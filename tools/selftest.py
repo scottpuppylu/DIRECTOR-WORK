@@ -142,6 +142,7 @@ GIT_GROUPS = {
     "test_bootstrap_add_paths_300",
     "test_release_delivery_300",
     "test_scope_size_protected_300",
+    "test_release_describe_300",
     "test_scope_candidate_300",
     "test_bootstrap_sub_300",
     "test_handoff_names_300",
@@ -9571,8 +9572,8 @@ def test_release_222(tmp):
     rel_commit(ahead, "1.1.0")
     expect("release 2.2.2: AHEAD plans push, tag and release, changes nothing", r, 0, "--repo", ahead, *cfg,
            says=["STEP worktree: OK", "AHEAD 1", "PLAN git push origin ", "(the checked commit, HEAD; fast-forward",
-                 "PLAN git tag -a v1.1.0",
-                 "RELEASE: DRY_RUN 3 remote step(s)"])
+                 "PLAN git tag -a v1.1.0", "PLAN gh repo edit ",
+                 "RELEASE: DRY_RUN 4 remote step(s)"])  # 3.0.0 B5: + the repository description
     check("release 2.2.2: the dry run left the remote alone",
           rel_git(origin, "rev-parse", "main") != rel_git(ahead, "rev-parse", "HEAD")
           and "v1.1.0" not in rel_git(origin, "tag"))
@@ -14426,6 +14427,82 @@ def test_scope_size_protected_300(tmp):
     check("gate B4: --match calls the PROTECTED_CHANGED check", source.count("problems += protected_report_problems(") == 1)
 
 
+def describe_run_300(module, description, execute, shown=None, edit_code=0, gh="gh"):
+    """3.0.0 B5 (dshdw describe_run_240): release.py's describe step against a fake gh, no network:
+    ([step lines, STOP, PLAN lines], [gh calls])."""
+    calls, lines = [], []
+
+    def fake_run(args, repo, check=False, input_text=None):
+        calls.append([str(a) for a in args[1:]])
+        if args[1:3] == ["repo", "view"]:
+            text = description if len(calls) == 1 or shown is None else shown
+            return subprocess.CompletedProcess(args, 0, json.dumps({"description": text}), "")
+        return subprocess.CompletedProcess(args, edit_code, "", "edit refused" if edit_code else "")
+
+    module.run = fake_run
+    module.shutil = type(sys)("fake_shutil")
+    module.shutil.which = lambda name: gh
+    job = module.Release(TOOLS.parent, dict(module.DEFAULTS, gh_repo="owner/name"), execute, False, None)
+    job.step = lambda name, status, detail="": lines.append(f"STEP {name}: {status} {detail}")
+    try:
+        job.describe_step("3.0.0-x.2")
+    except module.Stop as stop:
+        lines.append(f"STOP {stop}")
+    return lines + ["PLAN " + line for line in job.planned], calls
+
+
+def test_release_describe_300(tmp):
+    """3.0.0 B5 (audit CROSS_VARIANT_AUDIT_300 section 2, from dshdw 2.4.0-ds.6 release_describe_240): the describe
+    step puts the released version in the GitHub repository description (every <x.y.z[-label.n]>, a leading v kept)
+    with gh repo edit and checks it with gh repo view; no version or already at the version is SKIP; the dry run only
+    plans it; an edit that does not show is a stop; no gh on this machine is SKIP (Director). Fake gh, no network."""
+    release = mutant(TOOLS / "release.py", [], "b5_release")
+    if release is None:
+        return
+    before = "DIRECTOR-WORK: director / worker work orders (v3.0.0-x.1)"
+    after = "DIRECTOR-WORK: director / worker work orders (v3.0.0-x.2)"
+    check("release B5 described: the version is replaced, v kept", release.described(before, "3.0.0-x.2") == after)
+    check("release B5 described: a bare version too", release.described("tools 2.6.0", "3.0.0") == "tools 3.0.0")
+    check("release B5 described: no version gives None", release.described("總監／worker 工單流程", "3.0.0") is None)
+    check("release B5 described: a dotted name is not a version", release.described("python3.11.2 tool", "9.9.9") is None)
+    lines, calls = describe_run_300(release, before, True, shown=after)
+    check("release B5 execute: view, edit, view", calls == [["repo", "view", "owner/name", "--json", "description"],
+                                                           ["repo", "edit", "owner/name", "--description", after],
+                                                           ["repo", "view", "owner/name", "--json", "description"]], calls)
+    check("release B5 execute: OK line", lines == [f"STEP describe: OK {after!r}"], lines)
+    lines, calls = describe_run_300(release, before, False)
+    check("release B5 dry run: planned, not edited", len(calls) == 1 and lines and lines[0].startswith(
+        f"PLAN gh repo edit owner/name --description {after!r}"), lines)
+    lines, _ = describe_run_300(release, after, True)
+    check("release B5 already at the version: SKIP", lines == ["STEP describe: SKIP the description already says 3.0.0-x.2"],
+          lines)
+    lines, _ = describe_run_300(release, "總監／worker 工單流程", True)
+    check("release B5 no version: SKIP", lines and lines[0].startswith("STEP describe: SKIP the description names no version"),
+          lines)
+    lines, _ = describe_run_300(release, before, True, shown=before)
+    check("release B5 edit not shown: stop", lines and lines[0].startswith("STOP after gh repo edit the description is"), lines)
+    lines, _ = describe_run_300(release, before, True, edit_code=1)
+    check("release B5 edit refused: stop", lines and lines[0].startswith("STOP gh repo edit failed"), lines)
+    lines, calls = describe_run_300(release, before, True, gh=None)
+    check("release B5 no gh with --execute: SKIP, nothing called", calls == [] and lines and lines[0].startswith(
+        "STEP describe: SKIP gh is not on PATH"), lines)
+    lines, calls = describe_run_300(release, before, False, gh=None)
+    check("release B5 no gh, dry run: planned as SKIP", calls == [] and lines and "gh is not on PATH: SKIP" in lines[0], lines)
+    source = (TOOLS / "release.py").read_text(encoding="utf-8").replace("\r\n", "\n")
+    check("release B5 main runs the step after the release",
+          "job.release_step(version)\n            job.describe_step(version)" in source)
+    for name, swaps, wrong in (
+            ("no check after the edit", [("        if shown != wanted:\n", "        if False:\n")],
+             lambda m: not describe_run_300(m, before, True, shown=before)[0][0].startswith("STOP")),
+            ("v not kept", [("lambda m: m.group(1) + version", "lambda m: version")],
+             lambda m: m.described(before, "3.0.0-x.2") != after),
+            ("no gh stops", [("        if not gh:  # the Director", "        if False:  # the Director")],
+             lambda m: not describe_run_300(m, before, True, gh=None)[0][0].startswith("STEP describe: SKIP"))):
+        module = mutant(TOOLS / "release.py", swaps, f"b5_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"release B5: {name}", wrong(module))
+
+
 def test_bootstrap_add_paths_300(tmp):
     """3.0.0 B13 (cdx report on e93b51d): bootstrap_repo --add with a hook path that starts with `/` gave git an
     absolute path, so check-ignore gave no answer and the entry FAILed. Now git is asked about the project-relative
@@ -14919,6 +14996,7 @@ def main():
         guarded(test_bootstrap_add_paths_300, tmp)
         guarded(test_release_delivery_300, tmp)
         guarded(test_scope_size_protected_300, tmp)
+        guarded(test_release_describe_300, tmp)
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
     finally:

@@ -52,6 +52,11 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              before the release, ls-remote <branch> must still be the checked commit
   release    gh release create v<version> --verify-tag --latest, notes = the CHANGELOG section of <version>, title from
              the config; then gh release view must show the release
+  describe   3.0.0 B5 (from dshdw 2.4.0-ds.6): the GitHub repository description names the new version: every
+             version in it (<major>.<minor>.<patch>[-<label>.<n>], with or without a leading v) becomes <version>,
+             through gh repo edit --description, then gh repo view must show it. A description with no version is left
+             alone (SKIP: add one by hand); one that already says <version> is SKIP; no gh on this machine is SKIP
+             (put the version in the description by hand)
 A rerun after a failure skips what is already done (branch already at HEAD, tag already at HEAD, release present).
 
 Config: the optional "release" object of director_work.json (--config), keys remote, branch, title ({version} is
@@ -148,6 +153,17 @@ def load_config(path):
             raise ValueError(f"\"release\" has keys this tool does not read: {', '.join(unknown)}")
         config.update({k: v for k, v in block.items() if k in DEFAULTS and v is not None})
     return config
+
+
+DESCRIBED_VERSION = re.compile(r"(?<![\w.])(v?)\d+\.\d+\.\d+(?:-[A-Za-z]+\.\d+)?(?![\w.])")
+
+
+def described(description, version):
+    """The repository description with every version in it replaced by `version` (a leading v is kept), or None when
+    it holds no version (3.0.0 B5, from dshdw 2.4.0-ds.6)."""
+    if not DESCRIBED_VERSION.search(description or ""):
+        return None
+    return DESCRIBED_VERSION.sub(lambda m: m.group(1) + version, description)
 
 
 def gh_repo_from_url(url):
@@ -585,6 +601,48 @@ class Release:
         data = json.loads(view.stdout)
         self.step("release", "OK", f"{data.get('url')} (draft={data.get('isDraft')})")
 
+    def describe_step(self, version):
+        """3.0.0 B5 (from dshdw 2.4.0-ds.6): the repository description shows the released version."""
+        repo_name = self.config["gh_repo"] or gh_repo_from_url(git(self.repo, "remote", "get-url", self.remote))
+        gh = shutil.which("gh")
+        if not gh:  # the Director's decision: no gh here is SKIP, never a stop after the release
+            if self.execute:
+                self.step("describe", "SKIP", f"gh is not on PATH; put {version} in the repository description by hand")
+            else:
+                self.planned.append(f"gh repo edit {repo_name or '<owner/name>'} --description <version -> {version}>"
+                                    "  (gh is not on PATH: SKIP, by hand)")
+            return
+        if not repo_name:
+            if not self.execute:
+                self.planned.append(f"gh repo edit <owner/name> --description <version -> {version}>")
+                return
+            raise Stop("cannot update the repository description: cannot tell the GitHub repository from the remote URL",
+                       f"set \"release\": {{\"gh_repo\": ...}}, or put {version} in the description by hand")
+        view = run([gh, "repo", "view", repo_name, "--json", "description"], self.repo)
+        if view.returncode != 0:
+            raise Stop(f"gh repo view failed: {(view.stderr or view.stdout).strip()[-300:]}",
+                       f"check gh auth status, or put {version} in the description by hand")
+        current = json.loads(view.stdout).get("description") or ""
+        wanted = described(current, version)
+        if wanted is None:
+            self.step("describe", "SKIP", f"the description names no version; add {version} by hand if it should")
+            return
+        if wanted == current:
+            self.step("describe", "SKIP", f"the description already says {version}")
+            return
+        if not self.execute:
+            self.planned.append(f"gh repo edit {repo_name} --description {wanted!r}  (was {current!r})")
+            return
+        proc = run([gh, "repo", "edit", repo_name, "--description", wanted], self.repo)
+        if proc.returncode != 0:
+            raise Stop(f"gh repo edit failed: {(proc.stderr or proc.stdout).strip()[-300:]}",
+                       f"put {version} in the description by hand; branch, tag and release are kept")
+        after = run([gh, "repo", "view", repo_name, "--json", "description"], self.repo)
+        shown = json.loads(after.stdout).get("description") if after.returncode == 0 else None
+        if shown != wanted:
+            raise Stop(f"after gh repo edit the description is {shown!r}, not {wanted!r}", "look at the repository page")
+        self.step("describe", "OK", repr(wanted))
+
 
 def use_work_temp():
     """2.2.5 (B9): with WORK_DIR set, temp files go to WORK_DIR/tmp (tempfile.tempdir and TMPDIR / TEMP / TMP for child
@@ -640,12 +698,14 @@ def main(argv=None):
             job.planned.append(f"git push {job.remote} HEAD:refs/heads/{job.branch}  (the merge, fast-forward)")
             job.planned.append(f"git tag -a {job.tag} on the merge; git push {job.remote} refs/tags/{job.tag}")
             job.planned.append(f"gh release create {job.tag} --verify-tag --latest")
+            job.planned.append(f"gh repo edit --description <version -> {version}>")
         else:
             job.push()
             job.still_target("tag")
             job.tag_step(version)
             job.still_target("release")
             job.release_step(version)
+            job.describe_step(version)
     except Stop as stop:
         print(f"STEP FAIL: {stop}\nNEXT: {stop.next_step}\nRELEASE: FAIL")
         return 1
