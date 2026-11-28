@@ -6,7 +6,7 @@ UPDATED: <YYYY-MM-DD HH:MM ±TZ，讀 date>
 
 ## 未關閉
 
-ID: OD-01（要 PO 決定）或 ACT-01（要 PO 動手）
+ID: OD-01（要 PO 決定）或 ACT-01（要 PO 動手）；網頁選擇題直接用網頁題號（例如 CH-00），不另編 OD
 CREATED: <YYYY-MM-DD HH:MM，讀 date>
 STATUS: open | answered | closed
 QUESTION: <一句話>

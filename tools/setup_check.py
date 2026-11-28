@@ -19,7 +19,8 @@ A missing or repeated line, a placeholder (`<...>`), an empty or missing reason,
 2.2.1 checks the three files beside DIRECTOR_STATE.md (in the folder given, or beside a file named
 DIRECTOR_STATE.md); a file that is not there yet is only noted (PO_PENDING.md and RESUME_STATE.md come at BOOTSTRAP
 step 6, director_work.json at step 7):
-  PO_PENDING.md       every entry `ID: OD-xx` / `ID: ACT-xx` has ID, STATUS, QUESTION, OPTIONS, RECOMMENDED, SOURCE
+  PO_PENDING.md       every entry `ID: OD-xx` / `ID: ACT-xx` / `ID: CH-xx` (3.0.0: a web choice question keeps its
+                      web id) has ID, STATUS, QUESTION, OPTIONS, RECOMMENDED, SOURCE
                       and ANSWER once each (CREATED missing is a note); STATUS is open, answered or closed; QUESTION,
                       OPTIONS and RECOMMENDED are filled in; SOURCE is filled in or NONE; answered / closed needs a real
                       ANSWER; an ID is used once
@@ -53,7 +54,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 PO_FIELDS = ("ID", "STATUS", "QUESTION", "OPTIONS", "RECOMMENDED", "SOURCE", "ANSWER")
 PO_STATUSES = ("open", "answered", "closed")
 PO_ID = re.compile(r"^[ \t]*ID[ \t]*:[ \t]*(.*)$")
-PO_ITEM = re.compile(r"(?:OD|ACT)-\w+")  # metrics_report.py counts `ID: OD-..` / `ID: ACT-..` the same way
+PO_ITEM = re.compile(r"(?:OD|ACT|CH)-\w+")  # metrics_report.py counts `ID: OD-..` / `ACT-..` / `CH-..` the same way
 PO_LINE = re.compile(r"^[ \t]*([A-Z][A-Z_]*)[ \t]*:[ \t]?(.*)$")
 HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+(.*)$")
 CONFIG_MODES = ("general", "beginner")
@@ -141,7 +142,7 @@ def check_po_pending(text, notes):
             item = PO_ITEM.match(start.group(1).strip())
             current = None
             if not item:
-                notes.append(f"PO_PENDING line {number}: `ID: {start.group(1).strip()[:40]}` is not OD-xx / ACT-xx; "
+                notes.append(f"PO_PENDING line {number}: `ID: {start.group(1).strip()[:40]}` is not OD-xx / ACT-xx / CH-xx; "
                              "the tools do not count it")
                 continue
             current = {"id": item.group(0), "line": number, "section": section, "fields": {"ID": [item.group(0)]}}

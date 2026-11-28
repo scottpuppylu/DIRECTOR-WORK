@@ -8090,6 +8090,44 @@ def setup_221_wrong(module):
     return [name for check, cases in sets for name, text, bad in cases if wrong(check, text, bad)]
 
 
+def test_po_item_ch_300(tmp):
+    """3.0.0 small fix (dsh report): one number per question. A web choice question is entered in PO_PENDING.md under
+    its web id CH-xx, not a second OD number; setup_check, metrics_report and handoff count CH-xx like OD-xx / ACT-xx;
+    the template, docs/13 step 6 point 2 and docs/14 say so."""
+    global total
+    folder = tmp / "po_item_ch_300"
+    folder.mkdir(parents=True, exist_ok=True)
+    ch = PO_ENTRY.replace("OD-01", "CH-00").replace("SOURCE: NONE", "SOURCE: 待決頁網頁")
+    setup = mutant(TOOLS / "setup_check.py", [], "setup_check_ch_300")
+    if setup is not None:
+        notes = []
+        problems = setup.check_po_pending("## 未關閉\n" + ch, notes)
+        check("ch: setup_check reads a CH-00 entry as an entry", not problems and not any("do not count" in n for n in notes),
+              f"{problems} {notes}")
+        notes = []
+        check("ch: a CH entry is checked like any other (OPTIONS missing)",
+              bool(setup.check_po_pending("## 未關閉\n" + ch.replace("OPTIONS: A 藍 / B 綠\n", ""), notes)))
+    (folder / "PO_PENDING.md").write_text("## 未關閉\n\n" + ch + "\nID: OD-01\nCREATED: 2026-11-14 03:00 +08:00\nSTATUS: closed\n",
+                                          encoding="utf-8")
+    expect("ch: metrics_report counts CH entries as their own kind", "metrics_report.py", 0, "--director", folder,
+           says="| PO 介入次數 | 2（CH 1、OD 1），還在等 PO 1 |")
+    handoff = mutant(TOOLS / "handoff.py", [], "handoff_ch_300")
+    if handoff is not None:
+        check("ch: handoff lists an open CH entry", handoff.open_items(folder) == ["CH-00"], str(handoff.open_items(folder)))
+    module = mutant(TOOLS / "setup_check.py", [('PO_ITEM = re.compile(r"(?:OD|ACT|CH)-\\w+")',
+                                                'PO_ITEM = re.compile(r"(?:OD|ACT)-\\w+")')], "setup_check_ch_mut")
+    if module is not None:
+        notes = []
+        module.check_po_pending("## 未關閉\n" + ch, notes)
+        killed("ch: without CH in PO_ITEM the CH entry is not counted", any("do not count" in n for n in notes))
+    root = TOOLS.parent
+    template = (root / "templates" / "PO_PENDING.md").read_text(encoding="utf-8")
+    check("ch: the template says a web question keeps its CH id", "網頁選擇題直接用網頁題號（例如 CH-00），不另編 OD" in template)
+    check("ch: docs/13 step 6 point 2 says one number per question",
+          "`ID` 就用網頁題號（例如 `CH-00`），不另編 `OD` 號，一題只有一個號碼" in doc_text(root, "BOOTSTRAP.md"))
+    check("ch: docs/14 explains it", "用同一個 `CH` 號碼，一題只有一個號碼" in doc_text(root, "README.md"))
+
+
 def test_setup_check_221(tmp):
     """2.2.1: setup_check.py also checks PO_PENDING.md entries, the RESUME_STATE.md header (gate_check's rule) and
     director_work.json beside DIRECTOR_STATE.md; shadow notes by default, failures with --strict, a file not there yet
@@ -15762,6 +15800,7 @@ def main():
         guarded(test_status_loops_300, tmp)
         guarded(test_scope_candidate_300, tmp)
         guarded(test_base_sync_check_300, tmp)
+        guarded(test_po_item_ch_300, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -109,7 +109,7 @@ DIRECTOR/
 待決頁有兩份：**網頁**（使用者自己的 Claude 私人頁面，看題、看成品截圖、點選、留言）和 `DIRECTOR/PO_PENDING.md`（總監的本機帳；網頁用不了時就是唯一的待決頁）。兩種模式一樣，第一則回覆之前就建好（「先問模式」）。
 
 1. **發布並置頂**：複製 `<RULES>/templates/choice_page.html`，用 Artifact 工具發布，`capabilities` 給 `{"db": {}, "user": {}, "assets": {}, "comments": {}}`，`icon` 用 `checklist`，`pin: true`。私人頁面，只有使用者看得到。啟動提示詞的同意句就是授權，不另外問；登記成 PO 指示（來源、日期、頁面網址）。
-2. **開題**：照 `docs/12` 第四節寫 `choiceRevisions` 和 `decisions`（status `open`），同一題記進 `PO_PENDING.md`（`SOURCE` 寫網頁題號），同時在聊天問。要使用者看圖選的事，選擇題和成品截圖放在同一頁。第一輪的模式題 `CH-00` 在初衷卡之前，`brief` 寫 `[]`。
+2. **開題**：照 `docs/12` 第四節寫 `choiceRevisions` 和 `decisions`（status `open`），同一題記進 `PO_PENDING.md`，`ID` 就用網頁題號（例如 `CH-00`），不另編 `OD` 號，一題只有一個號碼；同時在聊天問。要使用者看圖選的事，選擇題和成品截圖放在同一頁。第一輪的模式題 `CH-00` 在初衷卡之前，`brief` 寫 `[]`。
 3. **記下網址**：在 `<WS>/DIRECTOR/DIRECTOR_STATE.md` 寫兩行（小白快速路徑也一樣），`<網址>` 用發布結果給的 claude.ai 網址：
 
    ```text

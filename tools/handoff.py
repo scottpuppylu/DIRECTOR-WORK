@@ -153,7 +153,7 @@ def open_items(director):
     part = text.split("## 未關閉", 1)[1].split("\n## ", 1)[0] if "## 未關閉" in text else ""
     found, current = [], None
     for line in part.splitlines():
-        m = re.match(r"^\s*ID\s*[:：]\s*((?:OD|ACT)-\d+)\b", line)
+        m = re.match(r"^\s*ID\s*[:：]\s*((?:OD|ACT|CH)-\d+)\b", line)  # 3.0.0: CH-xx, a web choice question
         if m:
             current = m.group(1)
             continue
