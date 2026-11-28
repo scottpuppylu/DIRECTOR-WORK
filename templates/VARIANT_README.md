@@ -21,10 +21,10 @@
 | repo | 平台 | 3.0.0 版號 | 適合什麼情況用 |
 |---|---|---|---|
 | 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限 | `3.0.0` | 替新平台做變體，或只讀規則和工具 |
-| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `3.0.0-cld.1` | 用 Claude Code；R6 有 hook 在動手前擋 |
-| dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `3.0.0-ds.8` | 用 DeepSeek 模型 |
-| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | Codex | `3.0.0-cdx.11` | 用 OpenAI Codex（AGENTS.md） |
-| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `3.0.0-agy.7` | 用 Google Antigravity（`.agent/rules/`） |
+| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `3.0.0-cld.1` | 用 Claude Code（R6 有 hook 擋） |
+| dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `3.0.0-ds.8` | 用 DeepSeek |
+| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | Codex | `3.0.0-cdx.11` | 用 OpenAI Codex |
+| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `3.0.0-agy.7` | 用 Google Antigravity |
 
 ## 新增（只有這個變體有）
 

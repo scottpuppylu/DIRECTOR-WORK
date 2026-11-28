@@ -13856,6 +13856,29 @@ def test_optional_items_300(tmp):
               and "理由" in rows[0], str(rows)[:120])
 
 
+def chain_rules_section(root):
+    """3.0.0 B19 follow-up: the rule-file section a checkout's director reads on every turn - a variant names its own
+    in adapters/<name>/VARIANT.json "rules_section" (a path in the checkout, e.g. dshdw's AGENTS.md section);
+    otherwise the Claude template templates/CLAUDE_PROJECT_SECTION.md. (path, problem or None)."""
+    root = pathlib.Path(root)
+    named = []
+    for path in sorted(root.glob("adapters/*/VARIANT.json")):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            return None, f"{path.relative_to(root).as_posix()} cannot be read: {error}"
+        if isinstance(data, dict) and data.get("rules_section"):
+            named.append((path, str(data["rules_section"])))
+    if len(named) > 1:
+        return None, "two VARIANT.json name a rules_section"
+    if named:
+        section = root / named[0][1]
+        if not section.is_file():
+            return None, f"{named[0][0].relative_to(root).as_posix()} rules_section {named[0][1]} is not a file"
+        return section, None
+    return root / "templates" / "CLAUDE_PROJECT_SECTION.md", None
+
+
 def test_chain_size_300(tmp):
     """3.0.0 (plan 6.9-2, G5, R4, D9): what a director reads before work is one short chain - README, BOOTSTRAP and
     the 每輪必讀 docs - of 24 KB at most, measured by memory_size_check --chain (the tool is the hard line, not a
@@ -13887,15 +13910,44 @@ def test_chain_size_300(tmp):
         copy = crlf_dir / path.name
         copy.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
         crlf_copies.append(copy)
+    # B19 follow-up: the reserve is the base's promise to its variants; a variant's README carries its own sections
+    # (新增 / 沿用上游 / 拿掉 / 安裝), so there the test is its own chain plus its own rule-file section
+    if not (root / "BASE_VERSION").is_file():
+        for label, files in (("general", crlf_copies[:-1]), ("beginner", crlf_copies)):
+            code, out = run("memory_size_check.py", "--chain", *files, "--max-bytes", 24576 - reserve)
+            check(f"b19: the {label} chain in a CRLF checkout leaves {reserve} B for a rule-file section",
+                  code == 0 and "CHAIN: PASS" in out, out.strip().splitlines()[-1] if out.strip() else out)
+    section, problem = chain_rules_section(root)
+    check("b19: the rule-file section to measure is known", problem is None, str(problem))
     for label, files in (("general", crlf_copies[:-1]), ("beginner", crlf_copies)):
-        code, out = run("memory_size_check.py", "--chain", *files, "--max-bytes", 24576 - reserve)
-        check(f"b19: the {label} chain in a CRLF checkout leaves {reserve} B for a rule-file section",
-              code == 0 and "CHAIN: PASS" in out, out.strip().splitlines()[-1] if out.strip() else out)
-    section = root / "templates" / "CLAUDE_PROJECT_SECTION.md"
-    code, out = run("memory_size_check.py", "--chain", *crlf_copies, "--rules-file", section)
-    check("b19: the beginner chain plus the template's DW section is within 24 KB",
-          code == 0 and "CHAIN: PASS" in out and "rules=1" in out and "[DW section lines" in out,
-          out.strip().splitlines()[-1] if out.strip() else out)
+        if section is None:
+            break
+        code, out = run("memory_size_check.py", "--chain", *files, "--rules-file", section)
+        check(f"b19: the {label} chain (CRLF) plus the DW section of {section.name} is within 24 KB",
+              code == 0 and "CHAIN: PASS" in out and "rules=1" in out and "[DW section lines" in out,
+              out.strip().splitlines()[-1] if out.strip() else out)
+    hook = tmp / "chain_size_300_hook"
+    for name, files in (("plain", {}),
+                        ("named", {"adapters/x/VARIANT.json": '{"rules_section": "adapters/x/AGENTS_SECTION.md"}',
+                                   "adapters/x/AGENTS_SECTION.md": "## 總監制\n"}),
+                        ("other_key", {"adapters/x/VARIANT.json": '{"default_strength": "light"}'}),
+                        ("gone", {"adapters/x/VARIANT.json": '{"rules_section": "adapters/x/NONE.md"}'}),
+                        ("broken", {"adapters/x/VARIANT.json": "{rules"})):
+        for rel, text in files.items():
+            (hook / name / rel).parent.mkdir(parents=True, exist_ok=True)
+            (hook / name / rel).write_text(text, encoding="utf-8")
+        (hook / name).mkdir(parents=True, exist_ok=True)
+    got = {name: chain_rules_section(hook / name) for name in ("plain", "named", "other_key", "gone", "broken")}
+    check("b19 hook: no VARIANT.json measures the Claude template",
+          got["plain"] == (hook / "plain" / "templates" / "CLAUDE_PROJECT_SECTION.md", None), str(got["plain"]))
+    check("b19 hook: VARIANT.json rules_section names the variant's own section",
+          got["named"] == (hook / "named" / "adapters/x/AGENTS_SECTION.md", None), str(got["named"]))
+    check("b19 hook: a VARIANT.json without rules_section keeps the template",
+          got["other_key"][0] == hook / "other_key" / "templates" / "CLAUDE_PROJECT_SECTION.md", str(got["other_key"]))
+    check("b19 hook: a rules_section that is not a file is a problem",
+          got["gone"][0] is None and "is not a file" in str(got["gone"][1]), str(got["gone"]))
+    check("b19 hook: a VARIANT.json that is not JSON is a problem",
+          got["broken"][0] is None and "cannot be read" in str(got["broken"][1]), str(got["broken"]))
     boot = doc_text(root, "BOOTSTRAP.md")
     check("review 5-2: the beginner reads docs/12a, not the whole docs/12, before the talk",
           "| 1 | 讀 README、本檔、`docs/12a`，和每輪必讀的" in boot and "小白模式另讀 12a" in readme
