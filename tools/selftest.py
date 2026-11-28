@@ -12172,7 +12172,19 @@ def test_safety_gate_300(tmp):
     """3.0.0 (D1): tools/safety_gate.py through gate_check --order / --match. The strengths light / standard / strict,
     locked tests (a quoted path with a space, the 2.2.3 one-line form, a change or a deletion in the candidate commit),
     no self-loosening without the PO's answer, values of the wrong type, STOP_RULES, plan_gate and the spec review
-    under strict, --lock-tests / --plan-hash / --show, setup_check; mutations of each check."""
+    under strict, --lock-tests / --plan-hash / --show, setup_check; mutations of each check.
+    3.0.0 B15: written for the base default "standard"; in a variant whose adapters/*/VARIANT.json sets another
+    default (dshdw: light) it runs unchanged on a copy of tools/ with no adapters/ beside it (test_variant_default_300
+    tests the variant default)."""
+    global TOOLS
+    if list(TOOLS.parent.glob("adapters/*/VARIANT.json")):
+        copy = tmp / "safety_gate_300_base_default" / "tools"
+        shutil.copytree(TOOLS, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        saved, TOOLS = TOOLS, copy
+        try:
+            return test_safety_gate_300(tmp)
+        finally:
+            TOOLS = saved
     root = tmp / "safety_gate_300"
     repo = root / "repo"
     (repo / "tests").mkdir(parents=True)
@@ -14869,6 +14881,62 @@ def skeleton_order_300(base, governance="Direct", work_dir=None):
                       "- DELIVERABLES: one commit", "- STOP_RULES: 同一根因 1 輪沒進展就停", ""]), check_cmd
 
 
+def test_variant_default_300(tmp):
+    """3.0.0 B15 (dsh report): a variant sets its default strength in adapters/<name>/VARIANT.json beside tools/, so it
+    needs no copy of safety_gate.py: light from the file, no PO answer needed for it, an explicit strength still wins,
+    a bad value, a file that is not JSON or not an object and two files that disagree fail and keep standard, two that
+    agree are one default, no file or no key is standard; 1 mutation."""
+    root = tmp / "variant_default_300"
+
+    def variant(name, files):
+        tools = root / name / "tools"
+        shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__"))
+        for rel, text in files.items():
+            (root / name / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / name / rel).write_text(text, encoding="utf-8")
+        return tools
+
+    light = variant("light", {"adapters/x/VARIANT.json": '{"default_strength": "light", "_why": "SPEC"}\n'})
+    expect("B15 a variant default light from adapters/x/VARIANT.json", light / "safety_gate.py", 0, "--show",
+           says=["SAFETY strength=light ", "tests_first=false",
+                 "~ default strength light from adapters/x/VARIANT.json (the variant's default; the base default is "
+                 "standard)"], lacks="needs a PO_PENDING answer")
+    conf = root / "light" / "director_work.json"
+    conf.write_text('{"strength": "strict"}\n', encoding="utf-8")
+    expect("B15 an explicit strength still wins over the variant default", light / "safety_gate.py", 0, "--show",
+           "--config", conf, says="SAFETY strength=strict ")
+    conf.write_text('{"strength": "light"}\n', encoding="utf-8")
+    expect("B15 light at a light variant default needs no PO answer", light / "safety_gate.py", 0, "--show", "--config",
+           conf, says="SAFETY strength=light ", lacks="needs a PO_PENDING answer")
+    plain = variant("plain", {"adapters/x/README.md": "no VARIANT.json\n"})
+    expect("B15 no VARIANT.json: the base default", plain / "safety_gate.py", 0, "--show", says="SAFETY strength=standard ",
+           lacks="~ default strength")
+    expect("B15 a light config without a variant default still names the PO answer", plain / "safety_gate.py", 0,
+           "--show", "--config", conf, says="needs a PO_PENDING answer naming strength")
+    nokey = variant("nokey", {"adapters/x/VARIANT.json": '{"other": 1}\n'})
+    expect("B15 a VARIANT.json without default_strength: the base default", nokey / "safety_gate.py", 0, "--show",
+           says="SAFETY strength=standard ")
+    for name, files, said in (
+            ("bad value", {"adapters/x/VARIANT.json": '{"default_strength": "lite"}\n'},
+             "adapters/x/VARIANT.json default_strength 'lite' is not one of light / standard / strict"),
+            ("not JSON", {"adapters/x/VARIANT.json": "{light\n"}, "adapters/x/VARIANT.json cannot be read"),
+            ("not an object", {"adapters/x/VARIANT.json": '["light"]\n'}, "adapters/x/VARIANT.json is not a JSON object"),
+            ("two disagree", {"adapters/x/VARIANT.json": '{"default_strength": "light"}\n',
+                              "adapters/y/VARIANT.json": '{"default_strength": "strict"}\n'}, "they disagree")):
+        tools = variant(name.replace(" ", "_"), files)
+        expect(f"B15 {name}: fails and keeps standard", tools / "safety_gate.py", 1, "--show",
+               says=["SAFETY strength=standard ", said, "the default stays standard"])
+    same = variant("same", {"adapters/x/VARIANT.json": '{"default_strength": "light"}\n',
+                            "adapters/y/VARIANT.json": '{"default_strength": "light"}\n'})
+    expect("B15 two files that agree are one default", same / "safety_gate.py", 0, "--show", says="SAFETY strength=light ")
+    module = mutant(light / "safety_gate.py", [("DEFAULT_STRENGTH, DEFAULT_SOURCE, DEFAULT_PROBLEMS = variant_default()\n",
+                                                'DEFAULT_STRENGTH, DEFAULT_SOURCE, DEFAULT_PROBLEMS = "standard", None, []\n')],
+                    "b15_no_variant_default")
+    if module is not None:
+        killed("safety_gate B15: without the hook the variant default is not read",
+               module.load_config(None, None)[0]["strength"] != "light")
+
+
 def test_report_skeleton_300(tmp):
     """3.0.0 B8 (audit CROSS_VARIANT_AUDIT_300 section 2, from dshdw 2.2.2-ds.3 report_skeleton and 2.2.4-ds.4
     temp_env_224): gate_check --report-skeleton fills what the order fixes (TASK_ID, worker, MODEL (EFFORT), BASE,
@@ -15488,6 +15556,7 @@ def main():
         guarded(test_scope_size_protected_300, tmp)
         guarded(test_release_describe_300, tmp)
         guarded(test_report_skeleton_300, tmp)
+        guarded(test_variant_default_300, tmp)
         guarded(test_optional_tools_300, tmp)
         guarded(test_final_skip_old_300, tmp)
         guarded(test_status_loops_300, tmp)

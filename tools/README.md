@@ -435,10 +435,11 @@ python -I -X utf8 safety_gate.py --show [--config director_work.json]    # 印�
 | `stop_after_rounds` | 0 | 0 | 1 | STOP_RULES 允許的輪數不能超過這個數（0 = 不查） |
 | `prefer_auto` | 關 | 關 | 開 | 沒有 AUTO 驗收條件時給 `~` 提示（不擋） |
 
-- 設定：`director_work.json` 的 `"strength"`，和選用的 `"safety": {開關: 值}`。沒給 `--config` 時，讀工單資料夾或上一層的 `director_work.json`；都沒有就是 standard。`setup_check` 也會檢查這兩個欄位。
+- 設定：`director_work.json` 的 `"strength"`，和選用的 `"safety": {開關: 值}`。沒給 `--config` 時，讀工單資料夾或上一層的 `director_work.json`；都沒有就是預設強度。`setup_check` 也會檢查這兩個欄位。
 - 不准自己放鬆（硬底線）：`strength` 設成 light，或某個開關比強度鬆（開改關、`stop_after_rounds` 改 0 或改大），Standard / Strict 工單 FAIL，除非 `PO_PENDING.md` 有一筆寫明這個開關（例如 `strength`、`tests_first`）、狀態 answered 或 closed、有 ANSWER 的紀錄，這時改成 `~` 提示。調嚴不需要 PO。
 - 值的型別不對（`"strength": "lite"`、`"tests_first": "no"`、`stop_after_rounds` 給負數或 true）、不認得的開關、讀不了的設定檔：FAIL，不會往寬鬆的方向猜。
-- 限制：把 `"strength": "strict"` 整行刪掉會回到預設的 standard，這個工具看不出來；要靠 git 歷史或總監審查。
+- 變體預設強度（3.0.0 B15，dsh 回報）：預設是 standard；變體在 tools/ 旁邊的 `adapters/<名稱>/VARIANT.json` 寫 `{"default_strength": "light"}`（dshdw 照規格預設 light），就不必覆寫 `safety_gate.py`。規則 repo 和裝好的 `DIRECTOR/` 都是 `tools/` 和 `adapters/<名稱>/` 並排，兩邊都讀得到。這個預設和 standard 一樣算預設（設成它不用 PO 回覆）；`--show` 多印一行 `~ default strength <強度> from <檔>`。檔案讀不了、值不是三種強度之一、兩個檔不一致：FAIL，預設維持 standard；沒有這個鍵就是 standard。
+- 限制：把 `"strength": "strict"` 整行刪掉會回到預設強度，這個工具看不出來；要靠 git 歷史或總監審查。
 - 預設強度（standard、沒設開關）不印 `SAFETY` 提示；其他強度印一行 `~ SAFETY strength …`，列出開著的閘門。
 - 大小上限和保護測試（3.0.0 B4，總監決定，取自 agydw／dshdw ds.4 B1、B5；`scope_check.py` 執行，見該節）：有宣告才查，三種強度都一樣。`director_work.json` 最上層的 `order_limits`（`max_files_per_order`、`max_lines_per_order`、`max_test_lines_per_order`，只對 Standard / Strict 工單）和 `protected_tests`（glob 清單）；值不是 0 以上的整數、不認得的鍵、`protected_tests` 不是字串清單，`scope_check` 判 NOT_RUN，不往寬鬆猜。沒有移植：dshdw 舊的 `sdd` 區塊。
 

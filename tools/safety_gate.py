@@ -5,6 +5,11 @@ gate_check.py --order and --match load this file by path. Only Standard and Stri
 
 Strength: "strength" in director_work.json ("light" | "standard" | "strict", default "standard") sets which gates are
 on. The "safety" block may turn single switches on or tighten them on top of that:
+(3.0.0 B15) A variant sets its own default in adapters/<name>/VARIANT.json beside the tools folder, as
+{"default_strength": "light"} (dshdw: SPEC_VARIANTS_300 default light); the rules checkout and an installed DIRECTOR/
+have the same layout (tools/ and adapters/<name>/ side by side). The default then counts as "standard" does below
+(no PO answer needed for it). A VARIANT.json that cannot be read, a value that is not a strength, or two files that
+disagree is a problem (the gates fail) and the default stays "standard"; no VARIANT.json key: "standard".
 
   switch                     light  standard  strict  what it does
   tests_first                off    on        on      the order carries TESTS_LOCKED (`- NONE  # why` for docs-only
@@ -20,7 +25,7 @@ on. The "safety" block may turn single switches on or tighten them on top of tha
 
 No self-loosening (hard line): a worker may not turn these off. For a Standard / Strict order, each of these fails
 unless a PO_PENDING.md entry naming it is answered or closed with an ANSWER (the PO decided):
-  - "strength" below "standard" (that is, "light");
+  - "strength" below the default strength ("standard"; that is, "light");
   - a switch in "safety" looser than its strength's value (on -> off, stop_after_rounds 0 or raised above it).
 A strength or switch value of the wrong type ("strength": "lite", "tests_first": "no", stop_after_rounds -1 or true),
 or a director_work.json that cannot be read, also fails: the gate never guesses towards weaker.
@@ -64,7 +69,41 @@ STRENGTHS = {
                "prefer_auto": True},
 }
 ORDER = ("light", "standard", "strict")
-DEFAULT_STRENGTH = "standard"
+BASE_DEFAULT = "standard"
+VARIANT_FILE = "VARIANT.json"  # 3.0.0 B15: adapters/<name>/VARIANT.json {"default_strength": ...}
+
+
+def variant_default(tools_dir=None):
+    """3.0.0 B15 (dsh report): (strength, source, problems) of the default strength. adapters/*/VARIANT.json next to
+    the tools folder may set "default_strength"; none sets it: ("standard", None, []). A file that cannot be read, a
+    value that is not one of light / standard / strict, or two files that disagree: ("standard", None, [problem])."""
+    folder = pathlib.Path(tools_dir) if tools_dir else pathlib.Path(__file__).resolve().parent
+    found, problems = {}, []
+    for path in sorted(folder.parent.glob("adapters/*/" + VARIANT_FILE)):
+        name = path.relative_to(folder.parent).as_posix()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, ValueError) as error:
+            problems.append(f"SAFETY variant default: {name} cannot be read ({type(error).__name__}); the default "
+                            f"stays {BASE_DEFAULT}")
+            continue
+        if not isinstance(data, dict):
+            problems.append(f"SAFETY variant default: {name} is not a JSON object; the default stays {BASE_DEFAULT}")
+        elif "default_strength" in data and data["default_strength"] not in STRENGTHS:
+            problems.append(f"SAFETY variant default: {name} default_strength {data['default_strength']!r} is not one "
+                            f"of {' / '.join(ORDER)}; the default stays {BASE_DEFAULT}")
+        elif "default_strength" in data:
+            found[name] = data["default_strength"]
+    if len(set(found.values())) > 1:
+        problems.append("SAFETY variant default: " + ", ".join(f"{n} says {v}" for n, v in found.items())
+                        + f": they disagree; the default stays {BASE_DEFAULT}")
+    if problems or not found:
+        return BASE_DEFAULT, None, problems
+    name = next(iter(found))
+    return found[name], name, []
+
+
+DEFAULT_STRENGTH, DEFAULT_SOURCE, DEFAULT_PROBLEMS = variant_default()
 SWITCHES = tuple(STRENGTHS["strict"])
 GOVERNED = ("Standard", "Strict")
 LIMIT_KEYS = ("max_files_per_order", "max_lines_per_order", "max_test_lines_per_order")  # 3.0.0 B4
@@ -91,15 +130,15 @@ def load_config(order_path=None, config_path=None):
     path = find_config(order_path, config_path)
     config = {"strength": DEFAULT_STRENGTH, **STRENGTHS[DEFAULT_STRENGTH], "_set": [], "_dir": None, "_path": None}
     if path is None:
-        return config, []
+        return config, list(DEFAULT_PROBLEMS)  # 3.0.0 B15: a broken VARIANT.json fails even without a config
     config["_dir"], config["_path"] = str(path.resolve().parent), path.as_posix()
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeError, ValueError) as error:
-        return config, [f"SAFETY config: {path.as_posix()} cannot be read ({type(error).__name__}); the gates stay at "
-                        f"strength {DEFAULT_STRENGTH}"]
+        return config, [*DEFAULT_PROBLEMS, f"SAFETY config: {path.as_posix()} cannot be read ({type(error).__name__}); "
+                                           f"the gates stay at strength {DEFAULT_STRENGTH}"]
     if not isinstance(data, dict):
-        return config, [f"SAFETY config: {path.as_posix()} is not a JSON object"]
+        return config, [*DEFAULT_PROBLEMS, f"SAFETY config: {path.as_posix()} is not a JSON object"]
     return from_data(data, config)
 
 
@@ -107,7 +146,7 @@ def from_data(data, config=None):
     """(config, problems) of a parsed director_work.json laid over the default strength."""
     config = config or {"strength": DEFAULT_STRENGTH, **STRENGTHS[DEFAULT_STRENGTH], "_set": [], "_dir": None,
                         "_path": None}
-    problems = []
+    problems = list(DEFAULT_PROBLEMS)  # 3.0.0 B15
     strength = data.get("strength", DEFAULT_STRENGTH)
     if strength not in STRENGTHS:
         problems.append(f"SAFETY strength: {strength!r} is not one of {' / '.join(ORDER)}; the gates stay at "
@@ -465,6 +504,9 @@ def main(argv=None):
             return 1
         config, problems = load_config(None, a.config)
         print(f"SAFETY strength={config['strength']} " + " ".join(f"{key}={json.dumps(config[key])}" for key in SWITCHES))
+        if DEFAULT_SOURCE:  # 3.0.0 B15
+            print(f"  ~ default strength {DEFAULT_STRENGTH} from {DEFAULT_SOURCE} (the variant's default; the base "
+                  f"default is {BASE_DEFAULT})")
         for problem in problems:
             print(f"  - {problem}")
         for word, what in loosening(config):
