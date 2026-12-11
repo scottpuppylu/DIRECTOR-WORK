@@ -928,6 +928,120 @@
       "added": "5.0.0",
       "expect": "rule_copies.py lists every copy and fails until the old register row says SUPERSEDED_BY the new ID",
       "layer": "base"
+    },
+    {
+      "name": "test_ki_045_todo_unknown_blocks_once",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "stop_gate's closing check as written in docs/06b and docs/14 (an unreadable todo list is not all done; legal stops: BLOCKED_ON_PO, usage stop line, all done); fixtures are hand-written RESUME_STATE files"
+    },
+    {
+      "name": "test_ki_045_template_has_todo",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "templates/RESUME_STATE.md `## TODO` section and stop_gate.todo_items"
+    },
+    {
+      "name": "test_ki_045_setup_check_flags_missing_todo",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "setup_check / doctor notes described in tools/README.md; hand-written state folders"
+    },
+    {
+      "name": "test_ki_045_wait_for_user_not_valid_stop",
+      "ki": "KI-045",
+      "added": "5.0.0",
+      "expect": "stop_gate's closing check as written in docs/06b and docs/14 (an unreadable todo list is not all done; legal stops: BLOCKED_ON_PO, usage stop line, all done); fixtures are hand-written RESUME_STATE files"
+    },
+    {
+      "name": "test_ki_046_no_5h_window_not_blocked",
+      "ki": "KI-046",
+      "added": "5.0.0",
+      "expect": "the platform usage record shape (rate_limits.five_hour / seven_day, statusline docs); hand-written usage files"
+    },
+    {
+      "name": "test_ki_047_cron_session_note",
+      "ki": "KI-047",
+      "added": "5.0.0",
+      "expect": "docs/06b wake section text (platform session timers live only while the session lives)"
+    },
+    {
+      "name": "test_ki_050_lesson_id_unique",
+      "ki": "KI-050",
+      "added": "5.0.0",
+      "expect": "docs/10 G numbering section (owned `（G-NN）` tags, `空號：` and `收件對照：` lines); hand-written mini lists and intake records"
+    },
+    {
+      "name": "test_ki_050_inbox_id_matches_docs10",
+      "ki": "KI-050",
+      "added": "5.0.0",
+      "expect": "the intake mapping in docs/10 (lessons 18 / 20 are G-19 / G-21, 21..25 are G-22..G-26); hand-written intake records"
+    },
+    {
+      "name": "test_ki_051_gap_ids_declared",
+      "ki": "KI-051",
+      "added": "5.0.0",
+      "expect": "docs/10 G numbering section (owned `（G-NN）` tags, `空號：` and `收件對照：` lines); hand-written mini lists and intake records"
+    },
+    {
+      "name": "test_ki_048_g22_present",
+      "ki": "KI-048",
+      "added": "5.0.0",
+      "expect": "the G-22 rule text (three legal stops) as in docs/06b's closing check"
+    },
+    {
+      "name": "test_ki_049_g23_present",
+      "ki": "KI-049",
+      "added": "5.0.0",
+      "expect": "the G-23 / G-24 rule text and the tool names it cites (stop_gate TODO_UNKNOWN, setup_check TODO_MISSING, delete_guard --trash)"
+    },
+    {
+      "name": "test_ki_044_partial_install_loud",
+      "ki": "KI-044",
+      "added": "5.0.0",
+      "expect": "doctor names a hook script that does not exist (NOT_ENFORCED hook script) and an installed file that is missing (NOT_ENFORCED install); a full install prints neither"
+    },
+    {
+      "name": "test_ki_093_handoff_status_base_sync_p2_8",
+      "ki": "KI-093",
+      "added": "5.0.0",
+      "expect": "handoff drafts keep two files of one ID apart; 沒有任何 / 目前沒有 answer NONE but 無法確定 does not; base_sync_check on an unreadable file is cannot run; status_gen refuses a <WS> disk and takes ."
+    },
+    {
+      "name": "test_ki_094_worktree_default_root",
+      "ki": "KI-094",
+      "added": "5.0.0",
+      "expect": "worktrees default to <parent>/<repo>-wt; two projects in one folder both open WO-001; a relative --root is read from the project; an old <parent>/wt holding this repo's worktree stays the default"
+    },
+    {
+      "name": "test_ki_095_bootstrap_anchored_self_ignore",
+      "ki": "KI-095",
+      "added": "5.0.0",
+      "expect": "bootstrap writes /DIRECTOR/ (a deeper DIRECTOR/ stays visible) and DIRECTOR/.gitignore with *; --check lists it; an existing DIRECTOR/.gitignore is left alone"
+    },
+    {
+      "name": "test_ki_096_handoff_detached_trunk",
+      "ki": "KI-096",
+      "added": "5.0.0",
+      "expect": "a detached main checkout counts candidates from the trunk; with no trunk it says NOT_CHECKED candidates"
+    },
+    {
+      "name": "test_ki_097_install_first_preexisting",
+      "ki": "KI-097",
+      "added": "5.0.0",
+      "expect": "a first install over files no record lists names them PREEXISTING and --execute needs --adopt or --clean-stale; base_sync_check compares docs/ and templates/ too"
+    },
+    {
+      "name": "test_ki_098_base_sync_pinned_commit",
+      "ki": "KI-098",
+      "added": "5.0.0",
+      "expect": "--base-commit (or the registry's base_commit) reads the base from that commit; a stray base file is not compared; BASE_WORKTREE_DIFFERS / BASE_UNPINNED_DIRTY are WARN lines; a bad rev cannot run"
+    },
+    {
+      "name": "test_ki_099_one_worktree_line",
+      "ki": "KI-099",
+      "added": "5.0.0",
+      "expect": "scope_check and worktree.py print the same WORKTREE line from the one _common.worktree_line"
     }
   ]
 }

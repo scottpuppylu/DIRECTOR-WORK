@@ -8,6 +8,11 @@ Each line is one item:
   NOT_ENFORCED             not in force (a setting turns it off, the claude version is too old, ...)
   MISSING                  not set
   WARN / INFO / VERSION    for the reader; not counted as a failure
+5.0.0 (KI-044): a partial install must not switch a protection off in silence. Every hook command of every settings
+layer that runs a `.py` file whose path can be read (absolute, relative to the project, or through
+$CLAUDE_PROJECT_DIR) is looked up: a script that is not there is NOT_ENFORCED `hook script` (counted). The project's
+DIRECTOR/tools install record (install.py) is checked too: a listed file that is missing is NOT_ENFORCED `install`, one
+that changed is a WARN. All there: no line.
 Last line: DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w; exit 1 when not_enforced or missing.
 
 4.0.0 B7 (N11) were the rules really loaded:
@@ -29,7 +34,10 @@ project already has another hook_guard entry or sets runtime.danger / runtime.ro
 4.0.0 (merge B8, B8c item 9): with a director_work.json, each runtime setting only a platform can fill
 (_runtime.settings_report: restart.typing_file, usage.file, usage.accounts, usage.exempt_pct, locks.registry,
 stop_gate.timer_registry) that is not set is a WARN `runtime <name>: NOT_SET: ...`; a runtime block that cannot be
-read is one WARN. Without a director_work.json one INFO line says it was not checked.
+read is one WARN. 5.0.0: `stop_gate todo` (KI-045) is a WARN when the closing check cannot read the todo list (it would
+block the stop once, TODO_UNKNOWN), else INFO with the counts; `stop_gate wake windows` (KI-046) is INFO with the
+windows N17 asks a WAKE_AT for (wake_windows "auto": the ones the usage record reports), a WARN when the usage
+record reports none (any one future WAKE_AT then counts). Without a director_work.json one INFO line says it was not checked.
 
 Settings layers: user (~/.claude/settings.json), project (.claude/settings.json), local (.claude/settings.local.json)
 and managed (Windows %ProgramFiles%\\ClaudeCode\\managed-settings.json, else /etc/claude-code/managed-settings.json).
@@ -99,6 +107,53 @@ ON_FAILURE, GIT_BASH_FIX, MONITOR = (2, 1, 295), (2, 1, 310), (2, 1, 314)
 SCRUB = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"
 CREDENTIAL_NAME = re.compile(r"(?i)(token|secret|passw(or)?d|passphrase|credential|api_?key|access_?key|private_?key|session_?key)")
 PROXY_NAME = re.compile(r"(?i)^(https?|all|ftp|no)_proxy$")
+
+
+HOOK_SCRIPT = re.compile(r'"([^"]+?[.]py)"|\'([^\']+?[.]py)\'|(?<![^\s=])([^\s"\']+?[.]py)(?=\s|$)')
+PROJECT_DIR = ("${CLAUDE_PROJECT_DIR}", "$CLAUDE_PROJECT_DIR", "%CLAUDE_PROJECT_DIR%")
+
+
+def missing_hook_scripts(layers, repo):
+    """5.0.0 (KI-044): [(layer, event, script, path)] for each hook command's .py file that does not exist. A path
+    with another variable, a placeholder or ~ cannot be read here and is left alone."""
+    out, seen = [], set()
+    for layer, data in layers:
+        for event, entries in ((data.get("hooks") or {}) if isinstance(data, dict) else {}).items():
+            for entry in entries if isinstance(entries, list) else []:
+                for hook in (entry.get("hooks") or []) if isinstance(entry, dict) else []:
+                    command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
+                    for m in HOOK_SCRIPT.finditer(command):
+                        text = next(g for g in m.groups() if g)
+                        for var in PROJECT_DIR:
+                            text = text.replace(var, str(repo))
+                        if any(c in text for c in "$%<>~"):
+                            continue
+                        path = pathlib.Path(text)
+                        path = path if path.is_absolute() else repo / path
+                        key = (layer, event, str(path))
+                        if key not in seen and not path.exists():
+                            seen.add(key)
+                            out.append((layer, event, pathlib.Path(text).name, path))
+    return out
+
+
+def install_gaps(repo):
+    """5.0.0 (KI-044): [(status, detail)] from the DIRECTOR/tools install record, when there is one."""
+    folder = repo / "DIRECTOR" / "tools"
+    if not (folder / "INSTALL_MANIFEST.json").is_file():
+        return []
+    try:
+        _, lines = load("install").check(folder)
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        return [("WARN", f"{folder.as_posix()}: the install record cannot be checked ({error})")]
+    out = []
+    for word, status, what in (("MISSING", "NOT_ENFORCED", "missing: the protections they give are off"),
+                               ("CHANGED", "WARN", "changed since the install")):
+        names = [line.split(" ", 1)[1] for line in lines if line.startswith(word + " ")]
+        if names:
+            out.append((status, f"{len(names)} file(s) of {folder.as_posix()} {what} ({', '.join(names[:5])}"
+                                f"{' ...' if len(names) > 5 else ''}); install.py install --execute, then doctor again"))
+    return out
 
 
 def load(name):
@@ -553,6 +608,11 @@ def main():
     pre_tool = [e for e in found if is_pre_tool(e)]  # 4.0.0 (cld ruling 4): the B7 hook is its own item
     guards = [e for e in found if not is_pre_tool(e)]
     command = setup.hook_command(guards[0]) if guards else None
+    for layer, event, name, path in missing_hook_scripts(data, repo):  # 5.0.0 KI-044: never silent
+        item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that "
+             "protection is off (a partial install?)")
+    for status, detail in install_gaps(repo):
+        item(status, "install", detail)
     if disabled:
         item("NOT_ENFORCED", "hook_guard", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif not guards or not command:
@@ -789,13 +849,28 @@ def main():
     if project_config:
         try:
             rt_mod = load("_runtime")
-            rt_settings, _ = rt_mod.load_runtime(str(project_config))
+            rt_settings, rt_base = rt_mod.load_runtime(str(project_config))
             for status, name, detail in rt_mod.settings_report(rt_settings):
                 if status == "NOT_SET":
                     item("WARN", f"runtime {name}", f"NOT_SET: {detail}")
             usage = rt_settings.get("usage") or {}
             item("OK", "runtime usage lines", f"warn_pct={usage.get('warn_pct')} stop_pct={usage.get('stop_pct')} "
                  "(this week's wrap-up and stop lines, from runtime.usage; the PO may change them each week, 5.0.0 KI-163)")
+            gate_mod = load("stop_gate")  # 5.0.0 (KI-045, KI-046): what the closing check will read
+            todo, why = gate_mod.todo_items(rt_settings, rt_base)
+            if todo is None:
+                item("WARN", "stop_gate todo", f"TODO_UNKNOWN {why}: the stop is blocked once until the list can be "
+                     f"read (add a `## {rt_settings['stop_gate'].get('todo_heading') or 'TODO'}` section, "
+                     "templates/RESUME_STATE.md)")
+            else:
+                print(f"INFO                     stop_gate todo: {len(todo)} item(s), "
+                      f"{sum(state == 'open' for _, state in todo)} open")
+            need, note = gate_mod.needed_windows(rt_settings, rt_base)
+            if need is None:
+                item("WARN", "stop_gate wake windows", note.replace("~ WARN ", ""))
+            else:
+                print(f"INFO                     stop_gate wake windows: {', '.join(need) or 'none'} "
+                      f"({'the usage record reports them' if rt_settings['stop_gate'].get('wake_windows', 'auto') == 'auto' else 'runtime.stop_gate.wake_windows'})")
         except ValueError as error:
             item("WARN", "runtime settings", f"cannot read: {error}")
         except Exception as error:  # noqa: BLE001 - never stops doctor

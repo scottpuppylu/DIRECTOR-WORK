@@ -4934,7 +4934,8 @@ def test_scope_shared_225(tmp):
                                            're.split(r"\\s+#", m.group(1))[0]')]),
             ("scope ID not a whole word", [(r'rf"(?<![\w-]){re.escape(i)}(?!\w)"', "re.escape(i)")]),
             ("scope main checkout called isolated",
-             [('kind = "隔離 worktree" if repo.linked else "共用 checkout（主 checkout）"', 'kind = "隔離 worktree"')])):
+             [("worktree_line = _common.worktree_line",  # 5.0.0 KI-099: the one copy lives in _common
+               "worktree_line = lambda root: _common.find_repo(root) and f\"WORKTREE: 隔離 worktree {root}\"")])):
         module = mutant(TOOLS / "scope_check.py", swaps, "scope_225_mutant")
         killed(f"2.2.5 {name}", module is None or scope_wrong(module))
 
@@ -13855,7 +13856,7 @@ def test_worktree_300(tmp):
         check("d3: tools/worktree.py exists", False, "missing")
         return
     spec_brief_300(repo / "DIRECTOR")  # review P1-3: open runs the spec gate first
-    target = d / "wt" / "WO-001"
+    target = d / "proj-wt" / "WO-001"  # 5.0.0 KI-094: <REPO>/../<repo name>-wt (was <REPO>/../wt)
     expect("d3: open makes one worktree per worker beside the project", t, 0, "open", repo, "--order", "WO-001",
            says=[f"WORKER_WORKTREE: {target.resolve()} branch=wt/wo-001 base=HEAD", "WORKTREE: 隔離 worktree"])
     check("d3: the worktree is a linked checkout on its own branch",
@@ -13897,10 +13898,13 @@ def test_worktree_300(tmp):
           and "find_repo" in source and "same_repo" in source)
     scope = (TOOLS / "scope_check.py").read_text(encoding="utf-8")
     check("g6: scope_check's WORKTREE line uses the same _common.find_repo (one copy, not git worktree list)",
-          "_common.find_repo(root)" in scope and "worktree\", \"list\"" not in scope)
+          "worktree_line = _common.worktree_line" in scope and "worktree\", \"list\"" not in scope
+          and "worktree_line = common.worktree_line" in source)  # 5.0.0 KI-099: one function in _common
     section = resident_rules()
     check("g5: the resident project section names PURPOSE.md (it left the must-read chain)", "PURPOSE.md" in section)
-    module = mutant(TOOLS / t, [("    if repo.linked:", "    if True:")], "wt_status_always_isolated")
+    module = mutant(TOOLS / t, [("worktree_line = common.worktree_line",  # 5.0.0 KI-099
+                                 "worktree_line = lambda p: common.find_repo(p) and f\"WORKTREE: 隔離 worktree {p}\"")],
+                    "wt_status_always_isolated")
     if module is not None:
         killed("d3: status tells the main checkout from a worktree",
                "隔離" in (module.worktree_line(repo) or ""))
@@ -15071,8 +15075,8 @@ def test_bootstrap_sub_300(tmp):
 
     for name, swaps, run_twice in (
             ("no toplevel", [("    if code == 0 and top.strip():\n", "    if False:\n")], False),
-            ("no dedupe", [("            fresh = [entry for entry, _ in missing if entry not in have]",
-                            "            fresh = [entry for entry, _ in missing]")], True)):
+            ("no dedupe", [("            fresh = [LINES.get(entry, entry) for entry, _ in missing if LINES.get(entry, entry) not in have]",
+                            "            fresh = [LINES.get(entry, entry) for entry, _ in missing]")], True)):
         module = mutant(TOOLS / "bootstrap_repo.py", swaps, f"p2_10_{name.replace(' ', '_')}")
         if module is None:
             continue
@@ -18521,7 +18525,7 @@ def test_runtime_guards_400(tmp):
     code, out, err = gate(todo, {"session_id": "s1", "last_assistant_message": "done for now"})
     check("n16: open doable work and no legal stop blocks, naming the next item; n17 asks for the wake time",
           code == 2 and "STOP_GATE: BLOCK" in err and "next doable item: item two" in err and "N17" in err
-          and "waiting for background work is not one" in err, err)
+          and "waiting for background work, or for the user to open a session or act, is not one" in err, err)  # 5.0.0 KI-045
     code, out, err = gate(todo, {"session_id": "s1", "last_assistant_message": "done for now"})
     check("n16: the second trigger for the same message only reminds", code == 0 and "STOP_GATE: REMIND" in out,
           out + err)
@@ -18552,7 +18556,8 @@ def test_runtime_guards_400(tmp):
           code == 0 and "STOP_GATE: REMIND" in out and "N2: a request or dispatch" in out and "OVERDUE WO-1" in out,
           out + err)
     code, out, err = gate("no heading here\n", {"session_id": "s9", "last_assistant_message": "x"})
-    check("n16: an unreadable todo list warns and passes", code == 0 and "~ WARN TODO_UNKNOWN" in out, out + err)
+    check("n16: an unreadable todo list blocks once (5.0.0 KI-045; was: warns and passes)",
+          code == 2 and "~ WARN TODO_UNKNOWN" in out and "TODO_UNKNOWN: the todo list cannot be read" in err, out + err)
     tasks = d / "tasks.json"
     tasks.write_text(json.dumps({"todos": [{"content": "json task", "status": "in_progress"}]}), encoding="utf-8")
     config(usage={"file": "usage.json"}, stop_gate={"todo_json": "tasks.json", "wake_file": "RS.md", "state_dir": "state"})
@@ -18576,9 +18581,9 @@ def test_runtime_guards_400(tmp):
           text.count("window=5h") == 2 and "WAKE_AT: 2026-12-04T17:03:00Z window=5h" in text, text)
     usage.write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": 50, "resets_at": 1796400000}}}),
                      encoding="utf-8")
-    expect("n17 wake --from-usage: the 5h reset is read, the missing week reset is UNKNOWN", "stop_gate.py", 0, "wake",
-           "--from-usage", "--config", cfg, "--now", "2026-12-04T12:00:00Z",
-           says=["WAKE_AT: 2026-12-04T16:02:00Z window=5h", "RESET_AT: UNKNOWN window=week"])
+    expect("n17 wake --from-usage: the 5h reset is read, the week the record does not report is left out (5.0.0 KI-046)",
+           "stop_gate.py", 0, "wake", "--from-usage", "--config", cfg, "--now", "2026-12-04T12:00:00Z",
+           says=["WAKE_AT: 2026-12-04T16:02:00Z window=5h", "WINDOW_ABSENT window=week"], lacks="RESET_AT: UNKNOWN")
     try:
         rt.suggest_wake(None)
         never_infers = False
@@ -18603,7 +18608,8 @@ def test_runtime_guards_400(tmp):
             ("n16_no_block", [("    if open_items and legal is None:", "    if False:")], "x", todo + wake, "PASS"),
             ("n16_no_marker", [("    if marker in (message or \"\") or marker in todo_text:", "    if False:")],
              "BLOCKED_ON_PO", todo + wake, "BLOCK"),
-            ("n17_no_wake", [("    missing = [w for w in gate[\"wake_windows\"] if w not in wakes]", "    missing = []")],
+            ("n17_no_wake", [("    missing = [w for w in need if w not in wakes] if need is not None else [] if wakes else "
+                              "[\"any one (5h or week)\"]", "    missing = []")],
              "BLOCKED_ON_PO", todo, "PASS"),
             ("n16_all_done_ignored", [("    if not open_items and not blocked:", "    if False:")], "x",
              "## TODO\n- [x] a\n", "BLOCK")):
@@ -26110,6 +26116,734 @@ def test_ki_175_relaxed_rule_lists_copies(tmp):
     code, out = ki68_run("rule_copies.py", "RULE-07", "--root", root, "--register", root / "DECISION_REGISTER.md",
                          "--new", "RULE-12")
     check("KI-175: the closed row passes", code == 0 and "RULE_COPIES: OK rule=RULE-07" in out, out[-300:])
+def ki045_gate(tmp, name, usage=None, **gate):
+    """5.0.0 (KI-045, KI-046): a folder with director_work.json (runtime.usage.file usage.json when usage is given,
+    runtime.stop_gate RS.md / state) -> (folder, config, hook(text, payload), evaluate(text, message))."""
+    d = tmp / name
+    d.mkdir(parents=True, exist_ok=True)
+    cfg = d / "director_work.json"
+    stop = {"todo_file": "RS.md", "wake_file": "RS.md", "state_dir": "state", "done_needs_output": False, **gate}
+    block = {"stop_gate": stop}
+    if usage is not None:
+        _write_text(d / "usage.json", json.dumps(usage))
+        block["usage"] = {"file": "usage.json"}
+    _write_text(cfg, json.dumps({"schema_version": 1, "runtime": block}))
+    at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+
+    def hook(text, payload):
+        if text is not None:
+            _write_text(d / "RS.md", text)
+        return rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg, "--now", "2026-12-04T12:00:00Z"],
+                           payload)
+
+    def evaluate(module, text, message):
+        if text is not None:
+            _write_text(d / "RS.md", text)
+        settings, base = load_tool_240("_runtime").load_runtime(str(cfg))
+        return module.evaluate(message, settings, base, at)
+
+    return d, cfg, hook, evaluate
+
+
+KI045_WAKE = "WAKE_AT: 2026-12-04T16:02:00Z window=5h\nWAKE_AT: 2026-12-08T09:02:00Z window=week\n"
+KI045_USAGE = {"rate_limits": {"five_hour": {"used_percentage": 40, "resets_at": 1796400000},
+                               "seven_day": {"used_percentage": 20, "resets_at": 1796745600}}}
+
+
+def test_ki_045_todo_unknown_blocks_once(tmp):
+    """5.0.0 (KI-045, WO-410-20): a todo list stop_gate cannot read (no TODO heading, no file, a broken task list) is
+    not "all done": the stop hook BLOCKs once with TODO_UNKNOWN and says to add the `## TODO` section; the same
+    message again or stop_hook_active only reminds. Counter-examples that must not block: a readable list that is all
+    done, an unreadable list with BLOCKED_ON_PO, an unreadable list with usage at the stop line, a readable platform
+    task list. Mutation tested."""
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki045_unknown", KI045_USAGE)
+    no_heading = "# STATE\nnothing listed here\n" + KI045_WAKE
+    code, out, err = hook(no_heading, {"session_id": "a1", "last_assistant_message": "stopping here"})
+    check("ki 045: no TODO heading blocks, says why and what to add",
+          code == 2 and "STOP_GATE: BLOCK" in err and "TODO_UNKNOWN: the todo list cannot be read" in err
+          and "no `TODO` heading" in err and "add a `## TODO` section" in err and "~ WARN TODO_UNKNOWN" in out,
+          out + err)
+    code, out, err = hook(None, {"session_id": "a1", "last_assistant_message": "stopping here"})
+    check("ki 045: the same message again only reminds (blocked once)",
+          code == 0 and "STOP_GATE: REMIND (already blocked once)" in out, out + err)
+    code, out, err = hook(None, {"session_id": "a2", "last_assistant_message": "x", "stop_hook_active": True})
+    check("ki 045: stop_hook_active only reminds", code == 0 and "already blocked once" in out, out + err)
+    (d / "RS.md").unlink()
+    code, out, err = hook(None, {"session_id": "a3", "last_assistant_message": "x"})
+    check("ki 045: a todo file that is not there blocks too", code == 2 and "TODO_UNKNOWN" in err
+          and "FileNotFoundError" in err, out + err)
+    # counter-examples: must not block
+    code, out, err = hook("## TODO\n- [x] a\n- [x] b\n", {"session_id": "a4", "last_assistant_message": "x"})
+    check("ki 045 counter: a readable list that is all done passes", code == 0 and "STOP_GATE: PASS legal stop: all done"
+          in out and "TODO_UNKNOWN" not in out + err, out + err)
+    code, out, err = hook(no_heading, {"session_id": "a5", "last_assistant_message": "BLOCKED_ON_PO: need a choice"})
+    check("ki 045 counter: an unreadable list with BLOCKED_ON_PO passes with the warning",
+          code == 0 and "STOP_GATE: PASS legal stop: BLOCKED_ON_PO | todo unknown" in out and "~ WARN TODO_UNKNOWN" in out,
+          out + err)
+    stop_usage = json.loads(json.dumps(KI045_USAGE))
+    stop_usage["rate_limits"]["five_hour"]["used_percentage"] = 90
+    _write_text(d / "usage.json", json.dumps(stop_usage))
+    code, out, err = hook(no_heading, {"session_id": "a6", "last_assistant_message": "x"})
+    check("ki 045 counter: an unreadable list with usage at the stop line passes", code == 0
+          and "legal stop: usage 90% at or over the stop line | todo unknown" in out, out + err)
+    _write_text(d / "usage.json", json.dumps(KI045_USAGE))
+    _write_text(d / "tasks.json", json.dumps({"todos": [{"content": "t", "status": "completed"}]}))
+    jd, jcfg, jhook, _ = ki045_gate(tmp, "ki045_json", KI045_USAGE, todo_json="tasks.json")
+    _write_text(jd / "tasks.json", json.dumps({"todos": [{"content": "t", "status": "completed"}]}))
+    code, out, err = jhook("no heading needed here\n", {"session_id": "a7", "last_assistant_message": "x"})
+    check("ki 045 counter: a readable platform task list (todo_json) passes with no heading in the file",
+          code == 0 and "STOP_GATE: PASS" in out and "TODO_UNKNOWN" not in out + err, out + err)
+    _write_text(jd / "tasks.json", "{broken")
+    code, out, err = jhook(None, {"session_id": "a8", "last_assistant_message": "x"})
+    check("ki 045: a task list that is not JSON blocks", code == 2 and "TODO_UNKNOWN" in err and "todo_json" in err,
+          out + err)
+    path = TOOLS / "stop_gate.py"
+    for label, swaps, text, message, want_wrong in (
+            ("the TODO_UNKNOWN block taken out (the old 'warn and pass')",
+             [('        return {"state": "BLOCK", "notes": notes, "why"', '        return {"state": "PASS", "notes": notes, "why"')],
+             no_heading, "x", "PASS"),
+            ("legal stops ignored when the list cannot be read",
+             [("        legal = legal_stop(message, settings, base, now, marker, todo_text)\n        if legal is not None:",
+               "        legal = None\n        if legal is not None:")],
+             no_heading, "BLOCKED_ON_PO: need a choice", "BLOCK")):
+        module = mutant(path, swaps, "stop_gate_ki045")
+        killed(f"ki 045: {label}", module is None or evaluate(module, text, message)["state"] == want_wrong)
+    real = mutant(path, [], "stop_gate_ki045_real")
+    check("ki 045: in process the real module blocks the unreadable list",
+          real is not None and evaluate(real, no_heading, "x")["state"] == "BLOCK")
+
+
+def test_ki_045_template_has_todo(tmp):
+    """5.0.0 (KI-045): templates/RESUME_STATE.md has the `## TODO` section stop_gate reads, each line with the owning
+    order and a due date; a copy of the template is readable by stop_gate (its placeholder line is one open item, all
+    [x] passes); docs/14 no longer says an unreadable todo list only warns."""
+    text = (TEMPLATES / "RESUME_STATE.md").read_text(encoding="utf-8")
+    check("ki 045 template: a `## TODO` section with owner= and due= on the item line",
+          "\n## TODO\n" in text.replace("\r\n", "\n")
+          and re.search(r"^- \[ \] .*owner=<[^>]+> due=<YYYY-MM-DD>$", text, re.M) is not None, text[-600:])
+    check("ki 045 template: the TODO section says what happens without it", "TODO_UNKNOWN" in text, text[-600:])
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki045_template", KI045_USAGE)
+    sg = load_tool_240("stop_gate")
+    got = evaluate(sg, text + KI045_WAKE, "x")
+    check("ki 045 template: stop_gate reads the template's TODO section (the placeholder is one open item)",
+          got["state"] == "BLOCK" and "next doable item: <待辦>" in got["why"] and "TODO_UNKNOWN" not in got["why"],
+          str(got))
+    done = re.sub(r"^- \[ \] ", "- [x] ", text, flags=re.M)
+    got = evaluate(sg, done, "x")
+    check("ki 045 template: all lines marked [x] is all done", got["state"] == "PASS" and "all done" in got["why"],
+          str(got))
+    guide = (TOOLS.parent / "docs" / "14_user_guide.md").read_text(encoding="utf-8")
+    check("ki 045 docs/14: no 'an unreadable todo list only warns'; it blocks once",
+          "讀不到用量或待辦清單時只警告" not in guide and "讀不到待辦清單（沒有 `## TODO` 段）不算做完，收尾**擋一次**" in guide)
+    procedures = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    check("ki 045 docs/06b: an unreadable todo list is not all done", "讀不到待辦清單（RESUME_STATE 沒有 `## TODO` 段）不算全部做完"
+          in procedures)
+
+
+def test_ki_045_setup_check_flags_missing_todo(tmp):
+    """5.0.0 (KI-045): setup_check notes `TODO_MISSING` when the RESUME_STATE.md beside DIRECTOR_STATE.md has no
+    `## TODO` section (a note, never a failure, also with --strict: stop_gate blocks the stop itself); no note with the
+    section or with a todo_json task list. doctor (with a director_work.json) shows `stop_gate todo` as a WARN when the
+    list cannot be read and INFO with the counts when it can. Mutation tested."""
+    folder = tmp / "ki045_setup" / "DIRECTOR"
+    folder.mkdir(parents=True)
+    _write_text(folder / "DIRECTOR_STATE.md", SETUP_CASES[0][1])
+    _write_text(folder / "PO_PENDING.md", "## 未關閉\n" + PO_ENTRY)
+    _write_text(folder / "RESUME_STATE.md", RESUME_OK)
+    _write_text(folder / "director_work.json", '{"schema_version": 1, "window": 250000}')
+    for strict in ([], ["--strict"]):
+        expect(f"ki 045 setup{' --strict' if strict else ''}: no TODO section is a TODO_MISSING note, exit 0",
+               "setup_check.py", 0, *strict, folder, says=["OK   setup", "  ~ TODO_MISSING", "add a `## TODO` section"])
+    _write_text(folder / "RESUME_STATE.md", RESUME_OK + "\n## TODO\n- [ ] next owner=WO-1 due=2026-12-20\n")
+    expect("ki 045 setup counter: with the TODO section no note", "setup_check.py", 0, "--strict", folder,
+           lacks="TODO_MISSING")
+    _write_text(folder / "RESUME_STATE.md", RESUME_OK)
+    _write_text(folder / "tasks.json", json.dumps({"todos": []}))
+    _write_text(folder / "director_work.json", json.dumps({"schema_version": 1, "runtime": {"stop_gate": {
+        "todo_json": "tasks.json"}}}))
+    expect("ki 045 setup counter: a todo_json task list needs no TODO section", "setup_check.py", 0, folder,
+           lacks="TODO_MISSING")
+    (folder / "RESUME_STATE.md").unlink()
+    _write_text(folder / "director_work.json", '{"schema_version": 1}')
+    expect("ki 045 setup counter: no RESUME_STATE.md yet is the 'not there yet' note only", "setup_check.py", 0, folder,
+           says="not there yet: RESUME_STATE.md", lacks="TODO_MISSING")
+    _write_text(folder / "RESUME_STATE.md", RESUME_OK)
+    module = mutant(TOOLS / "setup_check.py", [("    check_resume_todo(folder, notes)  # 5.0.0 (KI-045)", "    pass  #")],
+                    "setup_check_ki045")
+    if module is not None:
+        notes = []
+        module.check_neighbours(folder, notes)
+        killed("ki 045 setup: the TODO check taken out", not any("TODO_MISSING" in n for n in notes))
+
+    # doctor: the closing check's todo list, as stop_gate will read it
+    root = tmp / "ki045_doctor"
+    repo, home = root / "repo", root / "home"
+    for path in (repo / ".claude", home / ".claude"):
+        path.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    fake = _write_text(root / "claude_fake.py",
+                       "import sys\nprint('2.1.317 (Claude Code)' if sys.argv[1:] == ['--version'] else 'no')\n")
+    _write_text(repo / "director_work.json", json.dumps({"runtime": {"usage": {"file": "usage.json"}}}))
+    _write_text(repo / "usage.json", json.dumps(KI045_USAGE))
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "DW_GIT_MODE")}
+    env["CLAUDE_CODE_EXECPATH"] = str(fake)
+
+    def doc():
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "doctor.py"), "--repo", str(repo),
+                               "--home", str(home), "--managed", str(root / "managed.json"), "--fs-root", str(root),
+                               "--path-claude", str(fake)], capture_output=True, encoding="utf-8", errors="replace",
+                              env=env)
+        return done.stdout + done.stderr
+
+    _write_text(repo / "RESUME_STATE.md", RESUME_OK)
+    out = doc()
+    check("ki 045 doctor: no TODO section is a WARN stop_gate todo line",
+          re.search(r"^WARN +stop_gate todo: TODO_UNKNOWN .*no `TODO` heading", out, re.M) is not None, out[-1500:])
+    _write_text(repo / "RESUME_STATE.md", RESUME_OK + "\n## TODO\n- [ ] a owner=WO-1 due=2026-12-20\n- [x] b\n")
+    out = doc()
+    check("ki 045 doctor counter: a readable list is INFO with the counts",
+          "INFO                     stop_gate todo: 2 item(s), 1 open" in out and "WARN                     stop_gate todo"
+          not in out, out[-1500:])
+
+
+def test_ki_045_wait_for_user_not_valid_stop(tmp):
+    """5.0.0 (KI-045, P-09): waiting for the user to open a session or act is not a legal stop. With doable work left,
+    a closing message that says it waits for the user (English or Chinese) is BLOCKed (N16) and the reason names it;
+    the docs list it too. Counter-examples: the same wait with BLOCKED_ON_PO, or with everything done, passes.
+    Mutation: a 'waiting for the user' exception would let it through."""
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki045_wait", KI045_USAGE)
+    todo = "## TODO\n- [ ] run the next test owner=WO-1 due=2026-12-20\n" + KI045_WAKE
+    for n, message in enumerate(("Waiting for the user to open the session before going on.",
+                                 "等使用者開 session 再繼續。", "等使用者操作完再說。")):
+        code, out, err = hook(todo, {"session_id": f"w{n}", "last_assistant_message": message})
+        check(f"ki 045 wait: {message!r} with doable work blocks and says it is not a legal stop",
+              code == 2 and "N16: open work left and no legal stop; next doable item: run the next test" in err
+              and "or for the user to open a session or act, is not one" in err, out + err)
+    code, out, err = hook(todo, {"session_id": "w8", "last_assistant_message": "BLOCKED_ON_PO: 等使用者選方案"})
+    check("ki 045 wait counter: BLOCKED_ON_PO is still a legal stop", code == 0 and "STOP_GATE: PASS" in out, out + err)
+    code, out, err = hook("## TODO\n- [x] all of it\n", {"session_id": "w9", "last_assistant_message": "等使用者開 session"})
+    check("ki 045 wait counter: all done passes whatever the message says", code == 0 and "all done" in out, out + err)
+    source = (TOOLS / "stop_gate.py").read_text(encoding="utf-8")
+    procedures = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    check("ki 045 wait: stop_gate's docstring and docs/06b list it as not a reason",
+          "or for the user to open a session or\nact, is not one" in source.replace("\r\n", "\n")
+          and "等使用者開 session 或操作都不算理由" in procedures)
+    module = mutant(TOOLS / "stop_gate.py", [("    if open_items and legal is None:",
+                                              "    if open_items and legal is None and not re.search(r\"(?i)waiting for "
+                                              "the user|等使用者\", message or \"\"):")], "stop_gate_ki045_wait")
+    killed("ki 045 wait: a 'waiting for the user' exception would pass",
+           module is None or evaluate(module, todo, "等使用者開 session 再繼續。")["state"] == "PASS")
+
+
+def test_ki_046_no_5h_window_not_blocked(tmp):
+    """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
+    reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
+    missing 5h wake still blocks; an unreadable usage record makes any one future WAKE_AT enough (WAKE_WINDOWS_UNKNOWN)
+    and none blocks; an explicit list is used as written; wake --from-usage writes only the reported windows; doctor
+    lists the windows. Mutation tested."""
+    week_only = {"rate_limits": {"seven_day": {"used_percentage": 20, "resets_at": 1796745600}}}
+    week_wake = "WAKE_AT: 2026-12-08T09:02:00Z window=week\n"
+    todo = "## TODO\n- [ ] next owner=WO-1 due=2026-12-20\n"
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki046_week", week_only)
+    rt = load_tool_240("_runtime")
+    check("ki 046: the default wake_windows is auto", rt.DEFAULTS["stop_gate"]["wake_windows"] == "auto",
+          str(rt.DEFAULTS["stop_gate"]["wake_windows"]))
+    code, out, err = hook(todo + week_wake, {"session_id": "k1", "last_assistant_message": "BLOCKED_ON_PO: a choice"})
+    check("ki 046: a week-only plan with a week wake is not blocked for 5h", code == 0 and "STOP_GATE: PASS" in out
+          and "N17" not in out + err, out + err)
+    code, out, err = hook(todo, {"session_id": "k2", "last_assistant_message": "BLOCKED_ON_PO: a choice"})
+    check("ki 046: a week-only plan with no wake still blocks, naming week only", code == 2
+          and "no future WAKE_AT for window(s) week;" in err, out + err)
+    _write_text(d / "usage.json", json.dumps(KI045_USAGE))
+    code, out, err = hook(todo + week_wake, {"session_id": "k3", "last_assistant_message": "BLOCKED_ON_PO: a choice"})
+    check("ki 046 counter: both windows reported, the 5h wake missing still blocks", code == 2
+          and "no future WAKE_AT for window(s) 5h;" in err, out + err)
+    (d / "usage.json").unlink()
+    code, out, err = hook(todo + week_wake, {"session_id": "k4", "last_assistant_message": "BLOCKED_ON_PO: a choice"})
+    check("ki 046: an unreadable usage record: one future WAKE_AT is enough, with a WARN", code == 0
+          and "~ WARN WAKE_WINDOWS_UNKNOWN" in out and "STOP_GATE: PASS" in out, out + err)
+    code, out, err = hook(todo, {"session_id": "k5", "last_assistant_message": "BLOCKED_ON_PO: a choice"})
+    check("ki 046: an unreadable usage record and no WAKE_AT blocks", code == 2
+          and "window(s) any one (5h or week)" in err, out + err)
+    ld, lcfg, lhook, _ = ki045_gate(tmp, "ki046_list", week_only, wake_windows=["5h", "week"])
+    code, out, err = lhook(todo + week_wake, {"session_id": "k6", "last_assistant_message": "BLOCKED_ON_PO: a choice"})
+    check("ki 046: an explicit list is used as written (5h asked even on a week-only plan)", code == 2
+          and "window(s) 5h;" in err, out + err)
+    _write_text(d / "usage.json", json.dumps(week_only))
+    code, out = run("stop_gate.py", "wake", "--from-usage", "--write", "--config", cfg, "--now", "2026-12-04T12:00:00Z")
+    text = (d / "RS.md").read_text(encoding="utf-8")
+    check("ki 046 wake --from-usage: only the reported week window is written; 5h is WINDOW_ABSENT, no 30-min poll",
+          code == 0 and "WINDOW_ABSENT window=5h" in out and "WAKE_AT: 2026-12-08T16:02:00Z window=week" in out
+          and "window=5h" not in text and "poll=30m" not in out, out + text)
+    rtime = load_tool_240("reset_time")
+    fields = rt.DEFAULTS["usage"]["fields"]
+    for label, data, want in (("empty", {}, ([], ["5h", "week"])), ("week only", week_only, (["week"], ["5h"])),
+                              ("both", KI045_USAGE, (["5h", "week"], [])),
+                              ("5h percentage only", {"rate_limits": {"five_hour": {"used_percentage": 3}}},
+                               (["5h"], ["week"]))):
+        check(f"ki 046 reported_windows: {label}", rtime.reported_windows(data, fields) == want,
+              str(rtime.reported_windows(data, fields)))
+    _write_text(d / "RS.md", todo + week_wake)
+    for label, path, swaps in (
+            ("auto ignored (always 5h and week)", TOOLS / "stop_gate.py",
+             [("    if reported:\n        return reported, None", "    if reported:\n        return [\"5h\", \"week\"], None")]),
+            ("every window counted as reported", TOOLS / "reset_time.py",
+             [("        found = any(", "        found = True or any(")])):
+        module = mutant(path, swaps, "ki046_mutant")
+        if module is None:
+            killed(f"ki 046: {label}", True)
+            continue
+        if path.name == "reset_time.py":
+            killed(f"ki 046: {label}", module.reported_windows(week_only, fields) != (["week"], ["5h"]))
+        else:
+            killed(f"ki 046: {label}", evaluate(module, None, "BLOCKED_ON_PO: a choice")["state"] == "BLOCK")
+    schema = json.loads((TOOLS / "schemas" / "director_work.schema.json").read_text(encoding="utf-8"))
+    fc = load_tool_240("format_check")
+    sub = schema["properties"]["runtime"]["properties"]["stop_gate"]["properties"]["wake_windows"]
+    check("ki 046 schema: \"auto\" and a list of names are valid, another word is not",
+          fc.validate("auto", sub) == [] and fc.validate(["5h"], sub) == [] and fc.validate("soon", sub) != [],
+          str(fc.validate("soon", sub)))
+
+    # doctor lists the windows N17 will ask for
+    root = tmp / "ki046_doctor"
+    repo, home = root / "repo", root / "home"
+    for path in (repo / ".claude", home / ".claude"):
+        path.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+    fake = _write_text(root / "claude_fake.py",
+                       "import sys\nprint('2.1.317 (Claude Code)' if sys.argv[1:] == ['--version'] else 'no')\n")
+    _write_text(repo / "director_work.json", json.dumps({"runtime": {"usage": {"file": "usage.json"}}}))
+    _write_text(repo / "RESUME_STATE.md", RESUME_OK + "\n## TODO\n- [x] a\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "DW_GIT_MODE")}
+    env["CLAUDE_CODE_EXECPATH"] = str(fake)
+
+    def doc():
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "doctor.py"), "--repo", str(repo),
+                               "--home", str(home), "--managed", str(root / "managed.json"), "--fs-root", str(root),
+                               "--path-claude", str(fake)], capture_output=True, encoding="utf-8", errors="replace",
+                              env=env)
+        return done.stdout + done.stderr
+
+    _write_text(repo / "usage.json", json.dumps(week_only))
+    out = doc()
+    check("ki 046 doctor: a week-only record lists week only (INFO)",
+          "INFO                     stop_gate wake windows: week (the usage record reports them)" in out, out[-1500:])
+    (repo / "usage.json").unlink()
+    out = doc()
+    check("ki 046 doctor: an unreadable usage record is a WARN",
+          re.search(r"^WARN +stop_gate wake windows: WAKE_WINDOWS_UNKNOWN", out, re.M) is not None, out[-1500:])
+
+
+def d7_git_repo(path, branch="main"):
+    """5.0.0 D7: a git repo with one commit on `branch`."""
+    path.mkdir(parents=True, exist_ok=True)
+    git225(path, "init", "-q", "-b", branch)
+    git225(path, "commit", "-q", "--allow-empty", "-m", "c1")
+    return path
+
+
+def test_ki_044_partial_install_loud(tmp):
+    """5.0.0 KI-044: a hook script or an installed file that is missing makes doctor say NOT_ENFORCED (counted), not
+    nothing; all there: no line. Counter-examples: a path behind another variable, an inline -c command."""
+    d = tmp / "ki044"
+    repo = d7_git_repo(d / "proj")
+    home = d / "home"
+    (home / ".claude").mkdir(parents=True)
+    (repo / ".claude").mkdir()
+    stop = 'python -I "$CLAUDE_PROJECT_DIR/DIRECTOR/tools/stop_gate.py" --hook stop'
+    settings = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": stop}]}],
+                          "PostToolUse": [{"matcher": "*", "hooks": [
+                              {"type": "command", "command": "python $HOME/elsewhere/x.py"},
+                              {"type": "command", "command": 'python -c "print(1)"'}]}]}}
+    (repo / ".claude" / "settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    args = ("--repo", repo, "--home", home, "--managed", d / "managed.json")
+    code, out = run("doctor.py", *args)
+    check("ki044: a missing hook script is NOT_ENFORCED hook script", any(
+        line.startswith("NOT_ENFORCED ") and "hook script: project Stop runs stop_gate.py" in line
+        for line in out.splitlines()), out[-600:])
+    check("ki044: a path behind another variable is not judged", "x.py" not in out, out[-400:])
+    check("ki044: doctor exits 1 (counted)", code == 1, str(code))
+    tools_dir = repo / "DIRECTOR" / "tools"
+    tools_dir.mkdir(parents=True)
+    (tools_dir / "stop_gate.py").write_bytes(b"print('ok')\n")  # bytes: the record holds their sha256
+    record = {"schema": "dw-install/1", "version": "5.0.0", "files": [
+        {"path": "stop_gate.py", "bytes": 12, "sha256": hashlib.sha256(b"print('ok')\n").hexdigest()},
+        {"path": "hook_guard.py", "bytes": 1, "sha256": "0" * 64}]}
+    (tools_dir / "INSTALL_MANIFEST.json").write_text(json.dumps(record), encoding="utf-8")
+    code, out = run("doctor.py", *args)
+    check("ki044: the script there: no hook script line", "hook script" not in out, out[-600:])
+    check("ki044: an installed file missing is NOT_ENFORCED install", any(
+        line.startswith("NOT_ENFORCED ") and "install: 1 file(s)" in line and "hook_guard.py" in line
+        for line in out.splitlines()), out[-600:])
+    record["files"] = record["files"][:1]
+    (tools_dir / "INSTALL_MANIFEST.json").write_text(json.dumps(record), encoding="utf-8")
+    code, out = run("doctor.py", *args)
+    check("ki044: a full install: no install line", not any(line.split()[1:2] in (["install:"], ["hook"])
+                                                               for line in out.splitlines()), out[-600:])
+
+
+def test_ki_093_handoff_status_base_sync_p2_8(tmp):
+    """5.0.0 KI-093 (review 300 P2-8): handoff drafts with two files of one ID, the 「無」 answers, base_sync_check on a
+    file it cannot read, status_gen's disk placeholder."""
+    d = tmp / "ki093"
+    handoff = load_tool_240("handoff")
+    director = d / "DIRECTOR"
+    (director / "orders").mkdir(parents=True)
+    for stem in ("WO-003-login", "WO-003-v2", "WO-004-list"):
+        (director / "orders" / f"{stem}.md").write_text(f"# {stem}\n", encoding="utf-8")
+    got = handoff.drafts(director, [{"order": "WO-003"}, {"order": "WO-004"}])
+    check("ki093: an ID-only DISPATCH does not hide two files of that ID", got == ["WO-003-login", "WO-003-v2"], str(got))
+    got = handoff.drafts(director, [{"order": "WO-003-login"}, {"order": "WO-004"}])
+    check("ki093: a DISPATCH naming the stem sends that one file only", got == ["WO-003-v2"], str(got))
+    yes = ("沒有任何", "無。目前沒有", "都沒有", "無", "none")
+    no = ("無法確定", "不知道", "沒有看到檔案，可能在別處")
+    check("ki093: 「沒有任何」「無。目前沒有」 answer NONE", all(handoff.right(x, "NONE") for x in yes),
+          str([x for x in yes if not handoff.right(x, "NONE")]))
+    check("ki093: 「無法確定」 and the like still do not", not any(handoff.right(x, "NONE") for x in no))
+    bsc = load_tool_240("base_sync_check")
+    install = bsc.load_install(TOOLS.parent)
+    base = d / "base"
+    base.mkdir()
+    (base / "locked.txt").write_text("x\n", encoding="utf-8")
+    real_read = pathlib.Path.read_bytes
+
+    def refuse(self):
+        if self.name == "locked.txt":
+            raise PermissionError(13, "Permission denied", str(self))
+        return real_read(self)
+    pathlib.Path.read_bytes = refuse
+    try:
+        bsc.listing(base, install)
+        said = "no error"
+    except bsc.CannotRun as error:
+        said = f"CannotRun {error}"
+    except OSError as error:
+        said = f"OSError {error}"
+    finally:
+        pathlib.Path.read_bytes = real_read
+    check("ki093: a base file that cannot be read is cannot run, not a traceback",
+          said.startswith("CannotRun cannot read") and "locked.txt" in said, said)
+    cfg = d / "status.json"
+    cfg.write_text(json.dumps({"schema_version": 1, "disk": "<WS>"}), encoding="utf-8")
+    expect("ki093: status_gen refuses the <WS> placeholder as the disk", "status_gen.py", 2, "--config", cfg, "--out",
+           d / "status.py", says=["FAIL config: disk:", "placeholder"])
+    cfg.write_text(json.dumps({"schema_version": 1, "disk": "."}), encoding="utf-8")
+    expect("ki093: status_gen takes . as the config's drive", "status_gen.py", 0, "--config", cfg, "--out",
+           d / "status.py", says="WROTE")
+    template = (TOOLS.parent / "templates" / "status_director.json").read_text(encoding="utf-8")
+    source = (TOOLS / "status_gen.py").read_text(encoding="utf-8")
+    check("ki093: no example writes disk <WS> any more", '"disk": "<WS>"' not in template + source)
+
+
+def test_ki_094_worktree_default_root(tmp):
+    """5.0.0 KI-094 (review phase 1 P2-9): worktrees default to <REPO>/../<repo name>-wt, so two projects in one folder
+    can both open WO-001; a relative --root is read from the project; an old <REPO>/../wt with this repo's worktree stays."""
+    d = tmp / "ki094"
+    a, b, c = (d7_git_repo(d / name) for name in ("a", "b", "c"))
+    for repo in (a, b, c):
+        spec_brief_300(repo / "DIRECTOR")
+    expect("ki094: project a opens WO-001", "worktree.py", 0, "open", a, "--order", "WO-001",
+           says=f"WORKER_WORKTREE: {(d / 'a-wt' / 'WO-001').resolve()}")
+    expect("ki094: project b beside it opens its own WO-001", "worktree.py", 0, "open", b, "--order", "WO-001",
+           says=f"WORKER_WORKTREE: {(d / 'b-wt' / 'WO-001').resolve()}")
+    elsewhere = d / "elsewhere" / "deep"
+    elsewhere.mkdir(parents=True)
+    expect("ki094: a relative --root is read from the project folder", "worktree.py", 0, "open", b, "--order", "WO-002",
+           "--root", "../shared", cwd=elsewhere, says=f"WORKER_WORKTREE: {(d / 'shared' / 'WO-002').resolve()}")
+    git225(c, "worktree", "add", "-q", "-b", "old", str(d / "wt" / "OLD"))
+    expect("ki094: an old <REPO>/../wt holding this repo's worktree stays the default", "worktree.py", 0, "open", c,
+           "--order", "WO-009", says=f"WORKER_WORKTREE: {(d / 'wt' / 'WO-009').resolve()}")
+    expect("ki094: another project does not take that old folder", "worktree.py", 0, "open", a, "--order", "WO-009",
+           says=f"WORKER_WORKTREE: {(d / 'a-wt' / 'WO-009').resolve()}")
+
+
+def test_ki_095_bootstrap_anchored_self_ignore(tmp):
+    """5.0.0 KI-095 (review phase 1 P2-11): the exclude line is /DIRECTOR/ (a deeper DIRECTOR/ stays visible) and a
+    DIRECTOR/ folder gets DIRECTOR/.gitignore with * (it ignores itself after a fresh clone too)."""
+    d = tmp / "ki095"
+    repo = d7_git_repo(d / "proj")
+    (repo / "DIRECTOR").mkdir()
+    expect("ki095: --check lists the self-ignore file", "bootstrap_repo.py", 1, "--repo", repo, "--check",
+           says="TODO  DIRECTOR/.gitignore")
+    expect("ki095: bootstrap writes it", "bootstrap_repo.py", 0, "--repo", repo,
+           says=["DONE  DIRECTOR/.gitignore", "BOOTSTRAP_REPO: DONE"])
+    own = repo / "DIRECTOR" / ".gitignore"
+    check("ki095: DIRECTOR/.gitignore is *", own.is_file() and own.read_text(encoding="utf-8") == "*\n")
+    exclude = pathlib.Path(git225(repo, "rev-parse", "--git-path", "info/exclude"))
+    exclude = exclude if exclude.is_absolute() else repo / exclude
+    lines = exclude.read_text(encoding="utf-8").splitlines()
+    check("ki095: the exclude line is anchored", "/DIRECTOR/" in lines and "DIRECTOR/" not in lines, str(lines))
+    (repo / "sub" / "DIRECTOR").mkdir(parents=True)
+    (repo / "sub" / "DIRECTOR" / "x.txt").write_text("x\n", encoding="utf-8")
+    deep = subprocess.run(["git", "check-ignore", "-q", "sub/DIRECTOR/x.txt"], cwd=repo).returncode
+    check("ki095: a deeper DIRECTOR/ is not hidden", deep == 1, str(deep))
+    expect("ki095: a rerun is DONE and writes nothing new", "bootstrap_repo.py", 0, "--repo", repo,
+           says="BOOTSTRAP_REPO: DONE", lacks="DIRECTOR/.gitignore")
+    other = d7_git_repo(d / "other")
+    (other / "DIRECTOR").mkdir()
+    (other / "DIRECTOR" / ".gitignore").write_text("notes.md\n", encoding="utf-8")
+    expect("ki095: a DIRECTOR/.gitignore already there is left alone", "bootstrap_repo.py", 0, "--repo", other,
+           lacks="DIRECTOR/.gitignore")
+    check("ki095: its text is unchanged", (other / "DIRECTOR" / ".gitignore").read_text(encoding="utf-8") == "notes.md\n")
+    bare = d7_git_repo(d / "nodir")
+    expect("ki095: no DIRECTOR/ folder: nothing made", "bootstrap_repo.py", 0, "--repo", bare,
+           lacks="DIRECTOR/.gitignore")
+    check("ki095: no DIRECTOR/ folder was created", not (bare / "DIRECTOR").exists())
+
+
+def test_ki_096_handoff_detached_trunk(tmp):
+    """5.0.0 KI-096 (review phase 1 P2-12): a main checkout on a detached HEAD counts candidates from the trunk
+    (origin/HEAD, init.defaultBranch, main, master), and says NOT_CHECKED candidates when there is none."""
+    d = tmp / "ki096"
+    handoff = load_tool_240("handoff")
+    repo = d7_git_repo(d / "proj")
+    first = git225(repo, "rev-parse", "HEAD")
+    git225(repo, "commit", "-q", "--allow-empty", "-m", "c2")
+    git225(repo, "checkout", "-q", "-b", "feat")
+    git225(repo, "commit", "-q", "--allow-empty", "-m", "c3")
+    git225(repo, "checkout", "-q", "--detach", first)
+    state = handoff.repo_state(repo, d)
+    got = [(c["branch"], c["ahead"]) for c in state["candidates"]]
+    check("ki096: detached HEAD: candidates are counted from main", got == [("feat", 1)] and state.get("trunk") == "main",
+          f"{got} trunk={state.get('trunk')}")
+    lone = d7_git_repo(d / "lone", branch="dev")
+    git225(lone, "checkout", "-q", "-b", "side")
+    git225(lone, "commit", "-q", "--allow-empty", "-m", "s")
+    git225(lone, "config", "init.defaultBranch", "trunkless")
+    git225(lone, "checkout", "-q", "--detach", "dev")
+    state = handoff.repo_state(lone, d)
+    check("ki096: no trunk: no candidates are made up", state["candidates"] == [] and "detached HEAD" in
+          state.get("candidates_not_checked", ""), str(state))
+    page = handoff.render({"dispatches": [], "drafts": [], "open_items": [], "repos": [state], "external": [],
+                           "files": {}}, "now")
+    check("ki096: the handoff list says NOT_CHECKED candidates", "NOT_CHECKED candidates" in page)
+    attached = handoff.repo_state(d7_git_repo(d / "plain"), d)
+    check("ki096: a checkout on a branch is as before (no trunk / not-checked keys)",
+          "trunk" not in attached and "candidates_not_checked" not in attached, str(attached))
+
+
+def test_ki_097_install_first_preexisting(tmp):
+    """5.0.0 KI-097 (review phase 1 P2-14, P2-15): a first install into a folder with files no record lists names them
+    PREEXISTING and --execute needs --adopt or --clean-stale; the install list is tools/ only and base_sync_check
+    compares docs/ and templates/ too."""
+    d = tmp / "ki097"
+    to = d / "proj" / "DIRECTOR" / "tools"
+    to.mkdir(parents=True)
+    (to / "old_tool.py").write_text("print('old')\n", encoding="utf-8")
+    expect("ki097: the dry run names the files already there", "install.py", 0, "install", "--to", to,
+           says=["~ PREEXISTING old_tool.py", "~ FIRST_INSTALL 1 file(s)", "INSTALL: DRY_RUN"], lacks="~ LOCAL old_tool.py")
+    expect("ki097: --execute alone changes nothing", "install.py", 1, "install", "--to", to, "--execute",
+           says="give one of --adopt or --clean-stale; nothing changed")
+    check("ki097: nothing was installed", not (to / "INSTALL_MANIFEST.json").exists() and (to / "old_tool.py").is_file())
+    expect("ki097: --adopt installs and keeps them", "install.py", 0, "install", "--to", to, "--execute", "--adopt",
+           says="INSTALL: DONE")
+    check("ki097: --adopt kept old_tool.py", (to / "old_tool.py").is_file() and (to / "INSTALL_MANIFEST.json").is_file())
+    expect("ki097: after the first install a project file is LOCAL, not PREEXISTING", "install.py", 0, "install", "--to",
+           to, says="INSTALL: OK", lacks="PREEXISTING")
+    to2 = d / "proj2" / "DIRECTOR" / "tools"
+    to2.mkdir(parents=True)
+    (to2 / "old_tool.py").write_text("print('old')\n", encoding="utf-8")
+    expect("ki097: --clean-stale installs without them", "install.py", 0, "install", "--to", to2, "--execute",
+           "--clean-stale", says="INSTALL: DONE")
+    backups = [p for p in to2.parent.iterdir() if p.name.startswith("tools.bak-")]
+    check("ki097: --clean-stale left old_tool.py out, the backup keeps it", not (to2 / "old_tool.py").exists()
+          and len(backups) == 1 and (backups[0] / "old_tool.py").is_file(), str(backups))
+    empty = d / "proj3" / "DIRECTOR" / "tools"
+    expect("ki097: a first install into an empty place needs no choice", "install.py", 0, "install", "--to", empty,
+           "--execute", says="INSTALL: DONE", lacks="PREEXISTING")
+    bsc = load_tool_240("base_sync_check")
+    files = bsc.listing(TOOLS.parent, bsc.load_install(TOOLS.parent))
+    check("ki097 P2-15: base_sync_check compares docs/ and templates/ as well as tools/",
+          any(p.startswith("docs/") for p in files) and any(p.startswith("templates/") for p in files)
+          and any(p.startswith("tools/") for p in files))
+
+
+def test_ki_098_base_sync_pinned_commit(tmp):
+    """5.0.0 KI-098 (review phase 2 P2-13): --base-commit reads the base from that commit, so a stray or uncommitted
+    file in the base folder changes nothing; without a pin, changes git has not committed are named."""
+    d = tmp / "ki098"
+    base = d / "base"
+    shutil.copytree(TOOLS.parent, base, ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+    git225(base, "init", "-q", "-b", "main")
+    git225(base, "add", "-A")
+    git225(base, "commit", "-q", "-m", "base")
+    (base / "notes.txt").write_text("scratch\n", encoding="utf-8")
+    reg = d / "BASE_SYNC.json"
+    reg.write_text(json.dumps({"schema": "dw-base-sync/1", "adapter": "adapters/none/"}), encoding="utf-8")
+    common = ("--base", base, "--variant", TOOLS.parent, "--registry", reg)
+    code, out = run("base_sync_check.py", *common)
+    check("ki098: unpinned, a change not committed in the base is named", "~ WARN BASE_UNPINNED_DIRTY" in out
+          and "notes.txt" in out, out[-500:])
+    code, out = run("base_sync_check.py", *common, "--base-commit", "HEAD")
+    check("ki098: pinned, the stray file is not compared", "notes.txt" not in out, out[-500:])
+    check("ki098: pinned, the folder that differs is one WARN", "~ WARN BASE_WORKTREE_DIFFERS" in out, out[-500:])
+    reg.write_text(json.dumps({"schema": "dw-base-sync/1", "adapter": "adapters/none/", "base_commit": "HEAD"}),
+                   encoding="utf-8")
+    code, out = run("base_sync_check.py", *common)
+    check("ki098: the registry's base_commit pins it too", "~ WARN BASE_WORKTREE_DIFFERS" in out
+          and "MISSING     notes.txt" not in out, out[-500:])
+    expect("ki098: a commit git cannot resolve cannot run", "base_sync_check.py", 2, *common, "--base-commit",
+           "no-such-rev", says="BASE_SYNC: FAIL (cannot run)")
+    (base / "notes.txt").unlink()
+    reg.write_text(json.dumps({"schema": "dw-base-sync/1", "adapter": "adapters/none/"}), encoding="utf-8")
+    code, out = run("base_sync_check.py", *common)
+    check("ki098: a clean base folder unpinned: no WARN line", "~ WARN BASE_" not in out, out[-500:])
+
+
+def test_ki_099_one_worktree_line(tmp):
+    """5.0.0 KI-099: scope_check's WORKTREE line and worktree.py's are one function (_common.worktree_line)."""
+    d = tmp / "ki099"
+    repo = d7_git_repo(d / "proj")
+    git225(repo, "worktree", "add", "-q", "-b", "w", str(d / "linked"))
+    scope, wt = load_tool_240("scope_check"), load_tool_240("worktree")
+    for where in (repo, d / "linked"):
+        check(f"ki099: same line for {where.name}", scope.worktree_line(where) == wt.worktree_line(where)
+              and scope.worktree_line(where) is not None, f"{scope.worktree_line(where)} / {wt.worktree_line(where)}")
+    defs = [p.name for p in TOOLS.glob("*.py") if p.name != "selftest.py"
+            and "def worktree_line(" in p.read_text(encoding="utf-8")]
+    check("ki099: worktree_line is defined once, in _common.py", defs == ["_common.py"], str(defs))
+    code, out = run("scope_check.py", "--help")
+    check("ki099: scope_check still loads", code == 0, out[-300:])
+
+
+def test_ki_047_cron_session_note(tmp):
+    """5.0.0 (KI-047, WO-410-21): docs/06b says a timer set inside a session (a cron-style wake tool) lives only while
+    that session lives, and that a backup path that does not depend on the session is needed. The cld README note is
+    batch 2 (variant sync)."""
+    text = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    section = text.split("### 額度重置後的喚醒", 1)[-1].split("\n### ", 1)[0]
+    check("ki 047: the wake section says a session timer dies with the session and a session-free backup is needed",
+          "只在那個 session 還活著時有效" in section and "不依賴 session 的路" in section
+          and "（5.0.0，KI-047）" in section, section[-800:])
+
+
+LESSONS_DOC = TOOLS.parent / "docs" / "10_lessons_learned.md"
+LESSONS_MINI = ("1. **a (G-01 is not owned here).** → x\n2. **b（G-02）。** → y\n3. **c（G-04）。** → z\n\n"
+                "空號：G-01、G-03\n\n收件對照：教訓 7 → G-02、教訓 9 → G-04\n")
+
+
+def lessons_entry(text, tag):
+    """The docs/10 numbered line that owns `（tag）`, or ''."""
+    hits = [x for x in re.split(r"\r\n|\r|\n", text) if re.match(r"^\d+\. \*\*", x) and f"（{tag}）" in x]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def test_ki_050_lesson_id_unique(tmp):
+    """5.0.0 (KI-050, KI-052): docs/10 is the one place G numbers are given out; lesson_ids_check passes on it, says
+    the next number, and fails a G number owned by two lessons. docs/10 names itself the single source. Mutation
+    tested."""
+    code, out = run("lesson_ids_check.py", "--next")
+    check("ki 050: docs/10 passes lesson_ids_check, next is G-27",
+          code == 0 and "NEXT: G-27" in out and "LESSON_IDS: PASS" in out and "max=G-26" in out, out)
+    text = LESSONS_DOC.read_text(encoding="utf-8")
+    check("ki 052: docs/10 has the single-source section", "## G 編號（單一來源）" in text and "**只在這份文件發號**" in text
+          and "lesson_ids_check.py --next" in text)
+    d = tmp / "ki050_unique"
+    d.mkdir(parents=True, exist_ok=True)
+    good = _write_text(d / "good.md", LESSONS_MINI)
+    expect("ki 050 counter: a small list with declared gaps passes", "lesson_ids_check.py", 0, "--docs", good,
+           says="LESSON_IDS: PASS owned=2 gaps=2 max=G-04 next=G-05")
+    dup = _write_text(d / "dup.md", LESSONS_MINI.replace("3. **c（G-04）", "3. **c（G-02）"))
+    expect("ki 050: one G number owned by two lessons fails", "lesson_ids_check.py", 1, "--docs", dup,
+           says="FAIL LESSON_ID_DUP G-02 is owned by lessons 2, 3")
+    expect("ki 050: a docs file that is not there is exit 2", "lesson_ids_check.py", 2, "--docs", d / "none.md",
+           says="cannot read")
+    module = mutant(TOOLS / "lesson_ids_check.py", [("        if len(entries) > 1:", "        if len(entries) > 9:")],
+                    "lesson_ids_ki050_dup")
+    if module is not None:
+        killed("ki 050: the duplicate check taken out", not any("LESSON_ID_DUP" in p for p in module.check_docs(
+            module.parse(dup.read_text(encoding="utf-8")))))
+
+
+def test_ki_050_inbox_id_matches_docs10(tmp):
+    """5.0.0 (KI-050): an intake record that names a lesson and a G number must agree with docs/10's `收件對照：`
+    line (the old records wrote lesson 18 / 20 as G-18 / G-20; docs/10 has G-19 / G-21). A gap number and a number
+    docs/10 does not have fail too; lines with no G number, or a G number with no lesson, are left alone (counter-
+    examples). Mutation tested."""
+    text = LESSONS_DOC.read_text(encoding="utf-8")
+    check("ki 050: docs/10 maps lessons 18 and 20 to G-19 and G-21 and lessons 21..25 to G-22..G-26",
+          "收件對照：教訓 18 → G-19、教訓 20 → G-21、教訓 21 → G-22、教訓 22 → G-23、教訓 23 → G-24、教訓 24 → G-25、"
+          "教訓 25 → G-26" in text)
+    d = tmp / "ki050_inbox"
+    d.mkdir(parents=True, exist_ok=True)
+    wrong = _write_text(d / "wrong.md", "- 教訓 18（換計畫逐項對照）→ G-18\n- 教訓 20 已收成 G-20\n")
+    expect("ki 050 inbox: lesson 18 written as G-18 and 20 as G-20 fail", "lesson_ids_check.py", 1, "--inbox", wrong,
+           says=["FAIL INBOX_ID_MISMATCH wrong.md:1 教訓 18 is G-19 in docs/10, the record says G-18",
+                 "FAIL INBOX_ID_MISMATCH wrong.md:2 教訓 20 is G-21 in docs/10, the record says G-20"])
+    gap = _write_text(d / "gap.md", "- 見 G-03\n- 新收 G-31\n")
+    expect("ki 050 inbox: a gap number and an unknown number fail", "lesson_ids_check.py", 1, "--inbox", gap,
+           says=["FAIL INBOX_GAP_ID gap.md:1", "FAIL INBOX_UNKNOWN_ID gap.md:2 names G-31"])
+    right = _write_text(d / "right.md", "- 教訓 18 → G-19\n- 教訓 22 → G-23（防呆讀不到就擋）\n- 教訓 19 待收\n"
+                                        "- 參考 G-06 與 G-17\n- 收件匣 L-087\n")
+    expect("ki 050 inbox counter: matching numbers, a lesson with no G, two G with no lesson pass",
+           "lesson_ids_check.py", 0, "--inbox", right, says="LESSON_IDS: PASS", lacks="FAIL")
+    module = mutant(TOOLS / "lesson_ids_check.py", [("            if want is not None and want != numbers[0]:",
+                                                     "            if False:")], "lesson_ids_ki050_inbox")
+    if module is not None:
+        ids = module.parse(text)
+        killed("ki 050 inbox: the mismatch check taken out",
+               not any("INBOX_ID_MISMATCH" in p for p in module.check_inbox("w", wrong.read_text(encoding="utf-8"),
+                                                                             ids)))
+
+
+def test_ki_051_gap_ids_declared(tmp):
+    """5.0.0 (KI-051): docs/10 says G-01..G-05, G-12 and G-14 are gaps (not lost lessons) and why; an unused number
+    below the highest that is not declared fails, a declared gap a lesson owns fails, no gap line fails, a mapping to
+    a number nobody owns fails. Mutation tested."""
+    text = LESSONS_DOC.read_text(encoding="utf-8")
+    check("ki 051: docs/10 declares the seven gaps and says they are not lost",
+          "空號：G-01、G-02、G-03、G-04、G-05、G-12、G-14" in text and "這七個號碼不是漏收" in text)
+    d = tmp / "ki051_gaps"
+    d.mkdir(parents=True, exist_ok=True)
+    for name, swap, says in (
+            ("an undeclared unused number", ("空號：G-01、G-03", "空號：G-01"), "FAIL LESSON_ID_GAP_UNDECLARED G-03"),
+            ("a declared gap a lesson owns", ("空號：G-01、G-03", "空號：G-01、G-03、G-04"),
+             "FAIL LESSON_ID_GAP_USED G-04 is on the `空號：` line but lesson 3 owns it"),
+            ("no gap line", ("空號：G-01、G-03\n", ""), "FAIL LESSON_ID_NO_GAP_LINE"),
+            ("a mapping to an unowned number", ("教訓 9 → G-04", "教訓 9 → G-05"),
+             "FAIL LESSON_ID_MAP_UNOWNED 教訓 9 → G-05")):
+        path = _write_text(d / f"{len(name)}.md", LESSONS_MINI.replace(*swap))
+        expect(f"ki 051: {name} fails", "lesson_ids_check.py", 1, "--docs", path, says=says)
+    ranged = _write_text(d / "range.md", LESSONS_MINI.replace("空號：G-01、G-03", "空號：G-01～G-01、G-03"))
+    expect("ki 051 counter: a range on the gap line counts", "lesson_ids_check.py", 0, "--docs", ranged,
+           says="gaps=2")
+    module = mutant(TOOLS / "lesson_ids_check.py", [("        if number not in owned and number not in gaps:",
+                                                     "        if False:")], "lesson_ids_ki051")
+    if module is not None:
+        killed("ki 051: the undeclared-gap check taken out",
+               module.check_docs(module.parse(LESSONS_MINI.replace("空號：G-01、G-03", "空號：G-01"))) == [])
+
+
+def test_ki_048_g22_present(tmp):
+    """5.0.0 (KI-048): docs/10 has G-22 (lesson 21: when another path is open, do not stop and wait) as its own
+    numbered lesson with a `→` rule naming the three legal stops and that waiting for the user is not one."""
+    line = lessons_entry(LESSONS_DOC.read_text(encoding="utf-8"), "G-22")
+    check("ki 048: G-22 is one numbered lesson with a rule", line.startswith("156. **") and "→" in line, line[:120])
+    check("ki 048: G-22 names the legal stops and the not-a-reason waits",
+          all(w in line for w in ("BLOCKED_ON_PO", "用量到停止線", "計畫全部做完", "等使用者開 session 或操作都不算理由",
+                                  "隔離工作樹的背景子代理")), line)
+
+
+def test_ki_049_g23_present(tmp):
+    """5.0.0 (KI-049, with KI-153 / KI-154 in G-24): docs/10 has G-23 (lesson 22: a guard that cannot read its input
+    blocks, never passes) with the tool names behind it; G-24 carries the Windows-path backslash note and the
+    'give the delete alternative' note; G-25 and G-26 are there."""
+    text = LESSONS_DOC.read_text(encoding="utf-8")
+    g23 = lessons_entry(text, "G-23")
+    check("ki 049: G-23 is one numbered lesson naming TODO_UNKNOWN, TODO_MISSING and the block-once rule",
+          g23.startswith("157. **") and "→" in g23 and all(w in g23 for w in ("TODO_UNKNOWN", "TODO_MISSING",
+                                                                             "至少擋一次")), g23)
+    g24 = lessons_entry(text, "G-24")
+    check("ki 153/154: G-24 has the backslash note and the delete_guard --trash alternative",
+          g24.startswith("158. **") and "反斜線會被轉成控制字元（`" + chr(92) + "t`、`" + chr(92) + "r`）" in g24
+          and "delete_guard.py <路徑> --trash" in g24, g24)
+    raw = LESSONS_DOC.read_bytes()
+    check("ki 153: docs/10 has no raw control characters (the backslash note itself written safely)",
+          not re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", raw))
+    check("ki 049: G-25 and G-26 are numbered lessons 159 and 160",
+          lessons_entry(text, "G-25").startswith("159. **") and lessons_entry(text, "G-26").startswith("160. **"))
+    check("ki 049: docs/10 stays CRLF byte for byte (the -text attribute)",
+          raw.count(b"\n") == raw.count(b"\r\n") and raw.count(b"\r") == raw.count(b"\r\n"))
 
 
 def main():
@@ -26448,6 +27182,25 @@ def main():
         guarded(test_ki_173_po_acceptance_passes, tmp)
         guarded(test_ki_174_missing_downstream_sync_warns, tmp)
         guarded(test_ki_175_relaxed_rule_lists_copies, tmp)
+        guarded(test_ki_045_todo_unknown_blocks_once, tmp)  # 5.0.0 C1B (KI-045, WO-410-20)
+        guarded(test_ki_045_template_has_todo, tmp)
+        guarded(test_ki_045_setup_check_flags_missing_todo, tmp)
+        guarded(test_ki_045_wait_for_user_not_valid_stop, tmp)
+        guarded(test_ki_046_no_5h_window_not_blocked, tmp)  # 5.0.0 C1B (KI-046, KI-047, WO-410-21)
+        guarded(test_ki_047_cron_session_note, tmp)
+        guarded(test_ki_050_lesson_id_unique, tmp)  # 5.0.0 C1B (KI-048..052, KI-153, KI-154, WO-410-22)
+        guarded(test_ki_050_inbox_id_matches_docs10, tmp)
+        guarded(test_ki_051_gap_ids_declared, tmp)
+        guarded(test_ki_048_g22_present, tmp)
+        guarded(test_ki_049_g23_present, tmp)
+        guarded(test_ki_044_partial_install_loud, tmp)
+        guarded(test_ki_093_handoff_status_base_sync_p2_8, tmp)
+        guarded(test_ki_094_worktree_default_root, tmp)
+        guarded(test_ki_095_bootstrap_anchored_self_ignore, tmp)
+        guarded(test_ki_096_handoff_detached_trunk, tmp)
+        guarded(test_ki_097_install_first_preexisting, tmp)
+        guarded(test_ki_098_base_sync_pinned_commit, tmp)
+        guarded(test_ki_099_one_worktree_line, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

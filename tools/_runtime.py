@@ -55,7 +55,10 @@ DEFAULTS = {
               # project's name in it (None = the config folder's name)
               "registry": None, "project": None},
     "stop_gate": {"todo_file": "RESUME_STATE.md", "todo_heading": "TODO", "todo_json": None,
-                  "wake_file": "RESUME_STATE.md", "wake_windows": ["5h", "week"], "state_dir": ".dw_state",
+                  "wake_file": "RESUME_STATE.md", "state_dir": ".dw_state",
+                  # 5.0.0 (KI-046): "auto" = the windows the usage record reports (stop_gate.needed_windows); a list
+                  # such as ["5h", "week"] is used as written
+                  "wake_windows": "auto",
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
                   # 4.0.0 B7 (N13): a done claim with no real output blocks once (None = stop_gate.DONE_CLAIM)
                   "done_needs_output": True, "done_claim": None,
