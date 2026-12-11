@@ -63,6 +63,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
 | `known_issues_check.py`（4.1.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段 | 不寫 | 不花 |
 | `plan_check.py`（4.1.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
+| `regress_all.py`（4.1.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑） | 只寫暫存資料夾，結束刪除 | 不花 |
 
 ## setup_project_settings.py
 
@@ -1323,4 +1324,22 @@ python -I -X utf8 tools/plan_check.py PLAN.md [--ledger KNOWN_ISSUES.md] [--inde
 - 最後一行 `PLAN: PASS|FAIL items= ar= open_ki= carried= disposed= research=`；exit 0／1，計畫讀不到或沒有工單表 exit 2。只讀。
 - `gate_check.py --final`：總監資料夾有 `DIRECTOR/PLAN.md` 就跑（有 `DIRECTOR/KNOWN_ISSUES.md`、`DIRECTOR/ANTI_REPEAT_INDEX.md` 一起帶），問題印成 `PLAN ...` 算 FAIL；沒有工單表的舊格式計畫只印附註。
 - 測試：`test_ki_002_missing_ar_fails`、`test_ki_002_supersede_needs_reason`、`test_ki_002_open_ki_dropped_fails`、`test_ki_002_research_coverage_missing_fails`（每項都有突變測試）。
+
+## 4.1.0 回歸測試登記和一次跑完（KI-003、KI-004）
+
+```text
+python -I -X utf8 tools/regress_all.py [--repo DIR] [--registry REGRESSIONS.json] [--layer LAYER ...] [--only 名稱 ...]
+       [--check] [--ledger KNOWN_ISSUES.md]
+python -I -X utf8 tools/regress_all.py --new [--count 3] [--timeout 秒]
+```
+
+- 登記表 `tools/REGRESSIONS.json`（`"schema": "dw-regressions/1"`）：`tests` 每項寫 `name`（selftest 的測試組名）、`ki`（守的已知問題，`KI-<n>`，可多個）、`added`（測試所在的版本；還沒發的版本就是新測試）、`expect`（預期值從哪裡來：規則、規格、量到的結果；不能是被測的程式自己算的），可加 `layer`（預設 base；變體寫 cld、agy…）和 `suite`（預設 `tools/selftest.py`）。
+- 修好一個已知問題，就把它的測試登記進去；之後刪掉、改名、不再被 main() 跑到、被跳過，`regress_all` 都判 FAIL：`REG_MISSING`、`REG_NOT_IN_SUITE`、`REG_SKIPPED`（selftest 的具名 SKIP 在這裡算失敗）、`REG_FAILED`、`REG_CRASH`、`REG_NO_CHECKS`（跑了但沒有任何檢查）。登記表本身：`REG_SCHEMA`（exit 2）、`REG_FIELD`、`REG_DUPLICATE`；`--only` 寫了沒登記的名字 `REG_UNKNOWN_ONLY`。
+- 每個測試在同一個程序裡、用 selftest 自己的 `guarded` 跑，共用一個新的暫存資料夾。`--check` 只做不用跑的檢查（在不在、main() 有沒有跑、欄位）。
+- 變體層：這份 checkout 有的層用 `--layer` 指定（預設 base）。別層的測試、它的 suite 也不在，印 `~ WARN REG_OTHER_LAYER` 不跑；有指定的層 suite 不在 `REG_SUITE_MISSING`。
+- `--new`：`added` 比 `VERSION` 新的測試，經 `repeat_groups.py` 連跑 `--count` 次（預設 3，每次是新的程序）；最後一行 `REGRESS: PASS|FLAKY|FAIL new= runs=`，FLAKY 照 `docs/07` 的不穩測試規則處理。沒有新測試印 `REGRESS: PASS new=0`。發版後 VERSION 變新，這些測試就不再算新。
+- `--ledger`：已知問題總表每個這一層、狀態完成的列，都要有登記的測試，否則 `REG_DONE_KI_NO_TEST`；登記了總表沒有的 KI 印 `~ WARN REG_KI_UNKNOWN`。
+- 最後一行 `REGRESS: PASS|FAIL tests= run= failed= skipped= other_layer=`（`--check` 是 `mode=check`）；exit 0／1，登記表讀不到或 suite 載入失敗 exit 2。
+- CI（`.github/workflows/selftest.yml`）的 Windows 和 Linux job 都跑 `--check` 和 `--new --count 3`；發版前跑一次不帶選項的全部回歸。
+- 測試：`test_ki_003_registered_test_removed_fails`、`test_ki_003_skip_counts_as_fail`、`test_ki_004_new_test_repeat3`、`test_ki_009_short_path_tmpdir`、`test_ki_011_pid_create_time`（前三項有突變測試；後兩項綁 4.0.1 的 runner 修正和 4.0.0 的 PID 建立時間修正，也各有突變測試）。
 

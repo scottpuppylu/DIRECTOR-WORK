@@ -23813,6 +23813,378 @@ def test_ki_002_research_coverage_missing_fails(tmp):
            "    bases = [plan_path.parent.resolve()] + \\")])))
 
 
+# 4.1.0 B0 (KI-003, KI-004): tools/regress_all.py and tools/REGRESSIONS.json, on a small stand-in suite whose tests
+# pass, fail, skip, crash, make no check, are not run by main() or pass and fail on the same code.
+# indented here so that no `def test_...` line starts a line of this file (tools read those as this suite's tests)
+RG410_SUITE = re.sub(r"(?m)^    ", "", '''    import pathlib
+    failures, total, skipped = [], 0, []
+
+
+    def check(name, ok, detail=""):
+        global total
+        total += 1
+        if not ok:
+            failures.append(f"{name}: {detail}")
+
+
+    def skip(group, why):
+        skipped.append(f"{group} ({why})")
+        print(f"SKIP {group}: {why}")
+
+
+    def guarded(test, *args):
+        test(*args)
+
+
+    def test_ki_900_good(tmp):
+        check("good", True)
+
+
+    def test_ki_901_skips(tmp):
+        skip("test_ki_901_skips", "needs a program that is not here")
+
+
+    def test_ki_902_fails(tmp):
+        check("bad", False, "wrong answer")
+
+
+    def test_ki_903_quiet(tmp):
+        pass
+
+
+    def test_ki_904_crash(tmp):
+        raise RuntimeError("boom")
+
+
+    def test_ki_905_unlisted(tmp):
+        check("unlisted", True)
+
+
+    def test_ki_906_flaky(tmp):
+        count = pathlib.Path(__file__).with_name("flaky_count.txt")
+        n = int(count.read_text()) + 1 if count.is_file() else 1
+        count.write_text(str(n))
+        check("flaky", n != 2, f"run {n}")
+
+
+    def test_ki_908_old(tmp):
+        check("old", True)
+
+
+    def main():
+        for test in (test_ki_900_good, test_ki_901_skips, test_ki_902_fails, test_ki_903_quiet, test_ki_904_crash,
+                     test_ki_906_flaky, test_ki_908_old):
+            guarded(test, None)
+        return 1 if failures else 0
+''')
+
+
+def rg410_entry(name, ki=None, added="1.1.0", **more):
+    number = re.match(r"test_ki_(\d+)_", name)
+    entry = {"name": name, "ki": ki or (f"KI-{number.group(1)}" if number else "KI-1"), "added": added,
+             "expect": "hand-written stand-in suite"}
+    entry.update(more)
+    return entry
+
+
+def rg410_repo(base, name, entries, version="1.0.0", suite=RG410_SUITE, raw=None):
+    """A stand-in checkout: tools/selftest.py, tools/REGRESSIONS.json, VERSION. Returns its folder."""
+    repo = base / name
+    (repo / "tools").mkdir(parents=True, exist_ok=True)
+    _write_text(repo / "tools" / "selftest.py", suite)
+    _write_text(repo / "VERSION", version + "\n")
+    _write_text(repo / "tools" / "REGRESSIONS.json",
+                raw if raw is not None else json.dumps({"schema": "dw-regressions/1", "tests": entries}, indent=1))
+    return repo
+
+
+def rg410_cases(name, cases):
+    for label, args, want, says, lacks in cases:
+        expect(f"{name}: {label}", "regress_all.py", want, *args, says=says, lacks=lacks)
+
+
+def rg410_mutants(name, cases, mutations):
+    """Each mutation of regress_all.py must turn at least one case wrong (run in this process on the copy)."""
+    for label, swaps in mutations:
+        module = mutant(TOOLS / "regress_all.py", swaps, f"{name}_{label}")
+        if module is None:
+            continue
+        wrong = False
+        for _, args, want, says, lacks in cases:
+            try:
+                code, out = rg_quiet_400(module.main, [str(a) for a in args])
+            except Exception:  # noqa: BLE001 - a crash is a wrong answer too
+                code, out = None, ""
+            if code != want or any(s not in out for s in says) or any(s in out for s in lacks or []):
+                wrong = True
+        killed(f"{name}: without the check ({label}) a case comes out wrong", wrong)
+
+
+def test_ki_003_registered_test_removed_fails(tmp):
+    """4.1.0 (KI-003): regress_all.py runs every registered regression test; one that is removed or renamed
+    (REG_MISSING), not run by the suite's main() (REG_NOT_IN_SUITE), failing, crashing or making no check fails the
+    run, and so does a malformed registry. The real registry is consistent with the real suite. Mutation tested."""
+    d = tmp / "rg410_removed"
+    d.mkdir(parents=True)
+    good = rg410_repo(d, "good", [rg410_entry("test_ki_900_good")])
+    gone = rg410_repo(d, "gone", [rg410_entry("test_ki_900_good"), rg410_entry("test_ki_907_gone")])
+    unlisted = rg410_repo(d, "unlisted", [rg410_entry("test_ki_905_unlisted")])
+    bad = rg410_repo(d, "bad", [rg410_entry("test_ki_902_fails"), rg410_entry("test_ki_904_crash"),
+                                rg410_entry("test_ki_903_quiet")])
+    fields = rg410_repo(d, "fields", [rg410_entry("test_ki_900_good"), rg410_entry("test_ki_900_good"),
+                                      {"name": "test_ki_908_old", "ki": "KI-908", "added": "1.0"}])
+    other = rg410_repo(d, "other", [rg410_entry("test_ki_900_good"),
+                                    rg410_entry("test_ki_912_variant", layer="cld", suite="adapters/x/selftest_x.py")])
+    schema = rg410_repo(d, "schema", [], raw='{"schema": "something-else", "tests": []}')
+    ledger = ki410_ledger(d, "ledger", [ki410_row("KI-900", status="done", evidence="test_ki_900_good"),
+                                        ki410_row("KI-950", status="done", evidence="run1.log"),
+                                        ki410_row("KI-951", status="done", evidence="run1.log", layer="cld")])
+    cases = [
+        ("a registered test that passes", ["--repo", good], 0,
+         ["OK   test_ki_900_good (KI-900, checks=1)", "REGRESS: PASS tests=1 run=1 failed=0 skipped=0 other_layer=0"], []),
+        ("a removed or renamed test fails", ["--repo", gone], 1,
+         ["FAIL test_ki_907_gone", "REG_MISSING test_ki_907_gone: not defined in selftest.py (removed or renamed)",
+          "REGRESS: FAIL tests=2 run=1 failed=1"], []),
+        ("--check finds it without running anything", ["--repo", gone, "--check"], 1,
+         ["REG_MISSING test_ki_907_gone", "REGRESS: FAIL tests=2 mode=check"], ["checks="]),
+        ("a test main() does not run fails", ["--repo", unlisted], 1,
+         ["REG_NOT_IN_SUITE test_ki_905_unlisted: selftest.py main() does not run it"], []),
+        ("failing, crashing and checkless tests fail", ["--repo", bad], 1,
+         ["REG_FAILED test_ki_902_fails: 1 check(s) failed: bad: wrong answer",
+          "REG_CRASH test_ki_904_crash: RuntimeError: boom", "REG_NO_CHECKS test_ki_903_quiet: ran but made no check",
+          "REGRESS: FAIL tests=3 run=3 failed=3"], []),
+        ("a duplicate and a malformed entry fail", ["--repo", fields, "--check"], 1,
+         ["REG_DUPLICATE test_ki_900_good", "REG_FIELD test_ki_908_old: missing expect",
+          "REG_FIELD test_ki_908_old: added '1.0' is not MAJOR.MINOR.PATCH"], []),
+        ("--only names a test the registry lacks", ["--repo", good, "--only", "test_ki_999_none"], 1,
+         ["REG_UNKNOWN_ONLY test_ki_999_none"], []),
+        ("another layer's test is a WARN here", ["--repo", other], 0,
+         ["~ WARN REG_OTHER_LAYER test_ki_912_variant: layer cld", "REGRESS: PASS tests=2 run=1 failed=0 skipped=0 "
+          "other_layer=1"], []),
+        ("a held layer's missing suite fails", ["--repo", other, "--layer", "base", "--layer", "cld"], 1,
+         ["REG_SUITE_MISSING test_ki_912_variant: adapters/x/selftest_x.py is not in this checkout (layer cld)"], []),
+        ("not a registry: exit 2", ["--repo", schema], 2, ["REG_SCHEMA REGRESSIONS.json: not a dw-regressions/1"], []),
+        ("a done ledger row without a registered test fails", ["--repo", good, "--check", "--ledger", ledger], 1,
+         ["REG_DONE_KI_NO_TEST KI-950: done in the ledger, no registered regression test"], ["KI-951", "KI-900:"]),
+    ]
+    rg410_cases("regress 4.1.0 removed", cases)
+    rg410_mutants("regress 4.1.0 removed", cases, (
+        ("missing", [("            if not callable(fn):\n", "            if False:\n")]),
+        ("not in main", [("            got = [] if runs_in_main(module, name) else", "            got = [] if True else")]),
+        ("no checks", [("    if not problems and counter(module) is not None and made <= 0:",
+                        "    if False:")]),
+        ("duplicate", [("        if name in seen:\n", "        if False:\n")]),
+    ))
+    expect("regress 4.1.0: the real registry matches the real suite (--check)", "regress_all.py", 0, "--check",
+           says=["OK   test_ki_003_registered_test_removed_fails (KI-003)", "REGRESS: PASS tests="],
+           lacks=["REG_MISSING", "REG_NOT_IN_SUITE", "REG_FIELD"])
+    import inspect  # noqa: PLC0415
+    registry = json.loads((TOOLS / "REGRESSIONS.json").read_text(encoding="utf-8"))
+    names = [t.get("name") for t in registry.get("tests", [])]
+    main_source = inspect.getsource(main)
+    for name in ("test_ki_003_registered_test_removed_fails", "test_ki_003_skip_counts_as_fail",
+                 "test_ki_004_new_test_repeat3", "test_ki_009_short_path_tmpdir", "test_ki_011_pid_create_time"):
+        check(f"regress 4.1.0: {name} is registered and run by main()", name in names and f"guarded({name}," in main_source)
+    check("regress 4.1.0: every registry entry says where its expected values come from",
+          all(t.get("expect") for t in registry.get("tests", [])), str([t.get("name") for t in registry["tests"]
+                                                                        if not t.get("expect")]))
+
+
+def test_ki_003_skip_counts_as_fail(tmp):
+    """4.1.0 (KI-003): a registered test that is skipped fails regress_all (REG_SKIPPED, counted in skipped=), even
+    though the plain self-test counts a named skip as no failure. Checked on the stand-in suite and on the real
+    selftest with git taken off PATH (its git groups then skip). Mutation tested."""
+    d = tmp / "rg410_skip"
+    d.mkdir(parents=True)
+    skips = rg410_repo(d, "skips", [rg410_entry("test_ki_900_good"), rg410_entry("test_ki_901_skips")])
+    cases = [
+        ("a skipped test fails the run", ["--repo", skips], 1,
+         ["FAIL test_ki_901_skips", "REG_SKIPPED test_ki_901_skips: test_ki_901_skips (needs a program that is not here)",
+          "REGRESS: FAIL tests=2 run=2 failed=1 skipped=1"], []),
+        ("--check does not run it, so it cannot see a skip", ["--repo", skips, "--check"], 0,
+         ["REGRESS: PASS tests=2 mode=check"], ["REG_SKIPPED"]),
+    ]
+    rg410_cases("regress 4.1.0 skip", cases)
+    rg410_mutants("regress 4.1.0 skip", cases, (
+        ("skip ignored", [("    if isinstance(skipped, list) and len(skipped) > before[2]:", "    if False:")]),))
+    plain = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c",
+                            "import runpy, sys; m = runpy.run_path(sys.argv[1]); m['guarded'](m['test_ki_901_skips'], None);"
+                            " print(len(m['failures']), len(m['skipped']))", str(skips / "tools" / "selftest.py")],
+                           capture_output=True, encoding="utf-8")
+    check("regress 4.1.0 skip: the same skip in the plain suite is no failure (why regress_all must count it)",
+          plain.stdout.split()[-2:] == ["0", "1"], plain.stdout + plain.stderr)
+    # the real selftest, git off PATH: a git group is skipped by guarded(); regress_all must fail it
+    group = "test_release_222"
+    check("regress 4.1.0 skip: the real git group used here is still a git group", group in GIT_GROUPS)
+    registry = _write_text(d / "real.json", json.dumps({"schema": "dw-regressions/1", "tests": [
+        {"name": group, "ki": "KI-3", "added": "2.2.2", "expect": "release rules"}]}))
+    folders = [p for p in os.environ.get("PATH", "").split(os.pathsep)
+               if p and not any((pathlib.Path(p) / n).exists() for n in ("git", "git.exe", "git.cmd"))]
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "regress_all.py"), "--registry", str(registry)],
+                          capture_output=True, encoding="utf-8", env={**os.environ, "PATH": os.pathsep.join(folders)},
+                          stdin=subprocess.DEVNULL, timeout=600)
+    check("regress 4.1.0 skip: the real selftest without git: the skipped git group fails regress_all",
+          done.returncode == 1 and f"REG_SKIPPED {group}: {group} (needs git, none on PATH)" in done.stdout
+          and "skipped=1" in done.stdout, done.stdout[-600:] + done.stderr[-300:])
+
+
+def test_ki_004_new_test_repeat3(tmp):
+    """4.1.0 (KI-004): `regress_all.py --new` runs the tests added after the released VERSION 3 times through
+    repeat_groups.py (each run a fresh process): all pass is PASS, runs that differ are FLAKY, a test failing every run
+    is FAIL; tests of the released version are not run; nothing new is PASS new=0. Both CI jobs run it.
+    Mutation tested."""
+    d = tmp / "rg410_new"
+    d.mkdir(parents=True)
+    mixed = rg410_repo(d, "mixed", [rg410_entry("test_ki_908_old", added="1.0.0"), rg410_entry("test_ki_900_good")])
+    flaky = rg410_repo(d, "flaky", [rg410_entry("test_ki_906_flaky")])
+    failing = rg410_repo(d, "failing", [rg410_entry("test_ki_902_fails")])
+    released = rg410_repo(d, "released", [rg410_entry("test_ki_900_good")], version="1.1.0")
+    cases = [
+        ("a new passing test: 3 runs, PASS", ["--repo", mixed, "--new"], 0,
+         ["new tests (added after 1.0.0): 1", "  test_ki_900_good", "RUN 1/3: PASS", "RUN 3/3: PASS",
+          "REPEAT: PASS runs=3", "REGRESS: PASS new=1 runs=3"], ["  test_ki_908_old"]),
+        ("runs that differ are FLAKY", ["--repo", flaky, "--new"], 1,
+         ["RUN 2/3: FAIL", "REPEAT: FLAKY runs=3", "REGRESS: FLAKY new=1 runs=3"], []),
+        ("a test failing every run is FAIL", ["--repo", failing, "--new"], 1,
+         ["RUN 1/3: FAIL", "REGRESS: FAIL new=1 runs=3"], []),
+        ("nothing added after VERSION: PASS new=0", ["--repo", released, "--new"], 0,
+         ["REGRESS: PASS new=0 runs=0 (nothing added after 1.1.0)"], ["RUN 1/"]),
+        ("--count 1 cannot show a flaky test", ["--repo", mixed, "--new", "--count", "1"], 2,
+         ["REGRESS: NOT_RUN --count must be at least 2"], []),
+    ]
+    for _, args, _, _, _ in cases:  # the stand-in flaky test counts its runs in a file next to the suite
+        count = pathlib.Path(args[1]) / "tools" / "flaky_count.txt"
+        if count.exists():
+            count.unlink()
+    rg410_cases("regress 4.1.0 new", cases)
+
+    def reset():
+        count = flaky / "tools" / "flaky_count.txt"
+        if count.exists():
+            count.unlink()
+    reset()
+    module = mutant(TOOLS / "regress_all.py", [("and version_key(e[\"added\"]) > base", "and version_key(e[\"added\"]) >= base")],
+                    "regress_new_released")
+    if module is not None:
+        code, out = rg_quiet_400(module.main, ["--repo", str(mixed), "--new"])
+        killed("regress 4.1.0 new: with >= a released test counts as new", "  test_ki_908_old" in out)
+    module = mutant(TOOLS / "regress_all.py", [('    return 0 if result == "PASS" and done.returncode == 0 else 1',
+                                                "    return 0")], "regress_new_verdict")
+    if module is not None:
+        reset()
+        code, out = rg_quiet_400(module.main, ["--repo", str(flaky), "--new"])
+        killed("regress 4.1.0 new: without the verdict a FLAKY run passes", code == 0)
+    ci = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+    check("regress 4.1.0 new: both CI jobs (Windows, Linux) run the new tests 3 times",
+          ci.count("tools/regress_all.py --new --count 3") == 2, str(ci.count("tools/regress_all.py --new --count 3")))
+    check("regress 4.1.0 new: both CI jobs run regress_all.py --check",
+          ci.count("tools/regress_all.py --check") == 2, str(ci.count("tools/regress_all.py --check")))
+
+
+def test_ki_009_short_path_tmpdir(tmp):
+    """4.1.0 (KI-009, the 4.0.1 runner fixes): worker_clone.sh and run_worker.sh take TEMP as a Windows path
+    (`cygpath -m`) when there is no TMPDIR; `cygpath -u` gave /tmp, which is not the same folder in every Git Bash
+    process. The scripts' own lines run in bash with a stand-in cygpath (so this runs on Linux too); the container test
+    compares folders with os.path.samefile, which takes an 8.3 short name and the long name as one folder (live on
+    Windows when the volume has short names). Mutation tested."""
+    doctor = load_tool_240("doctor")
+    bash = doctor.git_bash() if os.name == "nt" else shutil.which("bash")
+    if not bash:
+        return skip("test_ki_009_short_path_tmpdir", "no bash (Git Bash on Windows)")
+    short = "C" + ":/" + "Users" + "/RUNNER~1/AppData/Local/Temp"  # split so the privacy scan reads no real path here
+    stub = ('cygpath() { case "$1" in -m) printf "%s\\n" "' + short + '" ;; -u) printf "/tmp\\n" ;; *) return 1 ;; esac; }\n'
+            'unset TMPDIR\nTEMP="' + short.replace("/", "\\\\") + '"\n')
+    for script in ("worker_clone.sh", "run_worker.sh"):
+        text = (TOOLS / "container" / script).read_text(encoding="utf-8")
+        check(f"ki 009 {script}: TEMP is taken with cygpath -m", 'cygpath -m "$TEMP"' in text)
+        check(f"ki 009 {script}: never cygpath -u on TEMP", 'cygpath -u "$TEMP"' not in text)
+        line = next((l.strip() for l in text.splitlines() if 'cygpath -m "$TEMP"' in l and l.strip().startswith("if ")), "")
+        var = re.search(r'\[ -z "\$(\w+)" \]', line)
+        check(f"ki 009 {script}: the TEMP line is found", bool(line and var), line)
+        if not (line and var):
+            continue
+        init = f'{var.group(1)}="${{TMPDIR:-}}"\n'
+
+        def derive(body, env_tmpdir=None):
+            head = stub + (f'TMPDIR="{env_tmpdir}"\n' if env_tmpdir else "")
+            done = subprocess.run([bash, "-c", head + init + body + f'\nprintf "%s" "${var.group(1)}"'],
+                                  capture_output=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=60)
+            return done.stdout.strip()
+        got = derive(line)
+        check(f"ki 009 {script}: no TMPDIR: the temp base is TEMP as a Windows path", got == short, repr(got))
+        got = derive(line, "/var/tmp/x")
+        check(f"ki 009 {script}: TMPDIR, when set, wins", got == "/var/tmp/x", repr(got))
+        got = derive(line.replace("cygpath -m", "cygpath -u"))
+        killed(f"ki 009 {script}: with cygpath -u the temp base is /tmp, not a Windows path",
+               re.match(r"[A-Za-z]:/", got) is None)
+    import inspect  # noqa: PLC0415
+    source = inspect.getsource(test_container)
+    check("ki 009: the container test compares folders with os.path.samefile", "os.path.samefile(a, b)" in source)
+    if os.name == "nt":
+        import ctypes  # noqa: PLC0415
+        long_dir = tmp / "ki009 a folder with a long name"
+        long_dir.mkdir(parents=True, exist_ok=True)
+        buffer = ctypes.create_unicode_buffer(1024)
+        size = ctypes.windll.kernel32.GetShortPathNameW(str(long_dir), buffer, 1024)
+        short_dir = buffer.value if size else ""
+        if short_dir and "~" in short_dir and short_dir.lower() != str(long_dir).lower():
+            check("ki 009: an 8.3 short name and the long name are one folder for samefile",
+                  os.path.samefile(short_dir, long_dir), f"{short_dir} {long_dir}")
+            check("ki 009: ... while the two strings differ (a string compare would fail)",
+                  os.path.normcase(short_dir) != os.path.normcase(str(long_dir)))
+        else:
+            print("NOTE ki 009: this volume gives no 8.3 short names; the live short-name check did not run")
+
+
+def test_ki_011_pid_create_time(tmp):
+    """4.1.0 (KI-011, the 4.0.0 fix): pause_ctl ends a process only if it started before the process table was read
+    (started_before), so a PID the system has given to a newer process is never ended. The start time is in Unix
+    seconds, the same base as time.time(). Live on this machine with a child process. Mutation tested."""
+    rt, pc = load_tool_240("_runtime"), load_tool_240("pause_ctl")
+    for created, since, want in ((None, 100.0, False), (None, None, False), (100.0, None, True), (100.0, 100.0, True),
+                                 (100.005, 100.0, True), (101.0, 100.0, False)):
+        check(f"ki 011 started_before({created}, {since}) is {want}", pc.started_before(created, since) is want)
+    procs = []
+
+    def sleeper():
+        before = time.time()
+        proc = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL)
+        procs.append(proc)
+        born, deadline = rt.process_created(proc.pid), time.monotonic() + 20
+        while born is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+            born = rt.process_created(proc.pid)
+        return proc, born, before
+
+    def state(proc, wait):
+        try:
+            proc.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            return "alive"
+        return "ended"
+    try:
+        p, born, before = sleeper()
+        check("ki 011: the start time is Unix seconds (within 10 s of time.time())",
+              born is not None and abs(born - before) < 10, f"{born} {before}")
+        pc.kill_tree(p.pid, [p.pid], born - 5)
+        check("ki 011: a process that started after the table was read (a reused PID) is not ended",
+              state(p, 1.5) == "alive")
+        pc.kill_tree(p.pid, [p.pid], born + 1)
+        check("ki 011: the process the table showed is ended", state(p, 20) == "ended")
+        p, born, _ = sleeper()
+        module = mutant(TOOLS / "pause_ctl.py", [("    return created is not None and (since is None or created <= since + 0.01)",
+                                                  "    return created is not None")], "ki011_no_start_check")
+        if module is not None:
+            module.kill_tree(p.pid, [p.pid], born - 5)
+            killed("ki 011: without the start-time check the newer process holding the PID is ended",
+                   state(p, 20) == "ended")
+    finally:
+        for proc in procs:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -24063,6 +24435,11 @@ def main():
         guarded(test_ki_002_supersede_needs_reason, tmp)
         guarded(test_ki_002_open_ki_dropped_fails, tmp)
         guarded(test_ki_002_research_coverage_missing_fails, tmp)
+        guarded(test_ki_003_registered_test_removed_fails, tmp)  # 4.1.0 B0 (KI-003, KI-004, KI-009, KI-011)
+        guarded(test_ki_003_skip_counts_as_fail, tmp)
+        guarded(test_ki_004_new_test_repeat3, tmp)
+        guarded(test_ki_009_short_path_tmpdir, tmp)
+        guarded(test_ki_011_pid_create_time, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

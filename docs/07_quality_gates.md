@@ -122,6 +122,13 @@
 - 換計畫時，舊計畫每一項都要在新計畫有對應的工單，或寫搬到哪、或附決定編號。
 - 檢查：`tools/plan_check.py`；`gate_check.py --final` 在總監資料夾有 `DIRECTOR/PLAN.md` 時也跑。
 
+### 5e. 回歸測試登記（4.1.0，KI-003、KI-004）
+
+- 修好一個已知問題，就寫一個回歸測試（名稱 `test_ki_<編號>_<短名>`），登記進 `tools/REGRESSIONS.json`，寫清楚預期值從哪裡來。預期值要來自規則、規格或量到的結果，不能是被測的程式自己算的。
+- `tools/regress_all.py` 一次跑完所有登記的測試。登記過的測試被刪、改名、不再被跑到或被跳過，都算失敗；跳過不算通過，因為跳過的測試什麼都沒守住。
+- 新測試（版本比 `VERSION` 新）在 CI 連跑 3 次（`regress_all.py --new --count 3`），有一次不同就是不穩，照下面的不穩測試規則處理。
+- 發版前跑一次全部回歸；標完成的已知問題沒有登記測試，`regress_all.py --ledger` 會擋。
+
 ### 6. 最終驗收屬於 PO
 
 - 總監和 worker **絕不自稱最終通過**（例如 ART_PASS、OWNER_PASS、RELEASE_READY）。總監最高只寫「建議 PO 驗收」。

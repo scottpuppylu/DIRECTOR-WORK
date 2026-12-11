@@ -1,0 +1,386 @@
+{
+  "schema": "dw-regressions/1",
+  "about": "Registered regression tests. tools/regress_all.py runs them all; a removed, renamed, unrun or skipped one fails. Fields: tools/README.md.",
+  "tests": [
+    {
+      "name": "test_ki_001_unowned_fails",
+      "ki": "KI-001",
+      "added": "4.1.0",
+      "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
+    },
+    {
+      "name": "test_ki_001_done_without_evidence_resets",
+      "ki": "KI-001",
+      "added": "4.1.0",
+      "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
+    },
+    {
+      "name": "test_ki_001_evidence_off_target",
+      "ki": "KI-001",
+      "added": "4.1.0",
+      "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
+    },
+    {
+      "name": "test_ki_001_wontfix_needs_decision",
+      "ki": "KI-001",
+      "added": "4.1.0",
+      "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
+    },
+    {
+      "name": "test_ki_006_changelog_deferred_from_ledger",
+      "ki": "KI-006",
+      "added": "4.1.0",
+      "expect": "the CHANGELOG rule in docs/07: the deferred part lists every open ledger row, never 'none' while one is open"
+    },
+    {
+      "name": "test_ki_006_deferred_none_with_open_ki_fails",
+      "ki": "KI-006",
+      "added": "4.1.0",
+      "expect": "the CHANGELOG rule in docs/07: the deferred part lists every open ledger row, never 'none' while one is open"
+    },
+    {
+      "name": "test_ki_002_missing_ar_fails",
+      "ki": "KI-002",
+      "added": "4.1.0",
+      "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
+    },
+    {
+      "name": "test_ki_002_supersede_needs_reason",
+      "ki": "KI-002",
+      "added": "4.1.0",
+      "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
+    },
+    {
+      "name": "test_ki_002_open_ki_dropped_fails",
+      "ki": "KI-002",
+      "added": "4.1.0",
+      "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
+    },
+    {
+      "name": "test_ki_002_research_coverage_missing_fails",
+      "ki": "KI-002",
+      "added": "4.1.0",
+      "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
+    },
+    {
+      "name": "test_ki_003_registered_test_removed_fails",
+      "ki": "KI-003",
+      "added": "4.1.0",
+      "expect": "the regression rule in docs/07: a registered test that is removed, renamed, not run or skipped fails the run"
+    },
+    {
+      "name": "test_ki_003_skip_counts_as_fail",
+      "ki": "KI-003",
+      "added": "4.1.0",
+      "expect": "the regression rule in docs/07: a registered test that is removed, renamed, not run or skipped fails the run"
+    },
+    {
+      "name": "test_ki_004_new_test_repeat3",
+      "ki": "KI-004",
+      "added": "4.1.0",
+      "expect": "the flaky-test rule in docs/07: a new test counts only after 3 passing runs in a row; repeat_groups.py verdicts"
+    },
+    {
+      "name": "test_ki_009_short_path_tmpdir",
+      "ki": "KI-009",
+      "added": "4.1.0",
+      "expect": "the 4.0.1 runner fix: Git Bash without TMPDIR uses TEMP as a Windows path (cygpath -m); 8.3 short and long names of one folder are the same folder"
+    },
+    {
+      "name": "test_ki_011_pid_create_time",
+      "ki": "KI-011",
+      "added": "4.1.0",
+      "expect": "the 4.0.0 fix of a process ended by a reused PID: a process that started after the process table was read is never ended"
+    },
+    {
+      "name": "test_ki_012_cld_guard_check_no_manual",
+      "ki": "KI-012",
+      "added": "4.1.0",
+      "expect": "the cld fix: guard_check passes the test options to hooks.py check, so it needs no local claude CLI and no manual step",
+      "layer": "cld",
+      "suite": "adapters/claude/selftest_claude.py"
+    },
+    {
+      "name": "test_prior_art_gate_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 40, 87, 91, 120 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_lang_check_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 41, 83, 89 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_handoff_lang_config_400b9b",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 41, 109 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_plain_check_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 42, 88, 96 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_domain_review_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 43, 87 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_trace_gaps_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 43, 55, 92 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_order_fields_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 44, 87, 120 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_frozen_list_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 45 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_round_carry_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 46, 86 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_known_traps_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 47 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_measure_guard_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 48 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_release_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 49, 88 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_docs_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 49, 50, 51, 52, 53, 55, 79, 91, 92, 119 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_repeat_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 50 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_version_lag_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 51 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_reset_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 53 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_runtime_guards_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 53, 56, 57, 58, 59, 60, 61 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_govern_register_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 54, 79 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_runtime_known_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 56, 72, 73, 74, 75, 76, 77, 78 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_safety_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 62, 63, 64, 65, 83, 84, 85, 90, 106 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_round_guard_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 66 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_doctor_pre_tool_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 67, 78, 95 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_variant_mark_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 69, 121 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_version_mark_docs_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 69 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_variant_sync_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 70 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_ci_receipt_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 71 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_guard_fixes_400b9a",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 84, 85, 90, 100, 101, 102, 103, 104, 112 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_must_read_slim_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 91, 94 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_coordinator_review_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 92, 120 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_plain_compound_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 93 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_chain_size_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 94 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_plan_carry_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 97 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_carry_lost_400b9b",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 97, 107 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_status_proc_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 98 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_zombie_stop_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 98 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_start_time_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 98 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_dwlock_race_400b9b",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 105 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_git_fail_400b9e",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 106, 114, 115 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_bootstrap_posix_400b8g",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 108 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_bootstrap_add_paths_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 108, 112 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_privacy_lesson_code_400b9b",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 110 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_variant_readme_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 111 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_readme_check_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 111 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_worker_clone",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 113 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_container",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 113 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_version_400",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 119, 122 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_upstream_300",
+      "ki": "KI-008",
+      "added": "4.0.0",
+      "expect": "CHANGELOG.md 4.0.0 items on lines 122 (the behaviour each item describes)"
+    }
+  ]
+}
