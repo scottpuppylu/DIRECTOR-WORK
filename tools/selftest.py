@@ -28101,6 +28101,31 @@ def test_c1a_19_21_delete_guard_binding(tmp):
     check("c1a19: an id a plan still names is REFERENCED, no record", code == 1 and "REFERENCED" in out, out[-300:])
 
 
+def test_c1a_29_rule_copies_content_differ_warns(tmp):
+    """5.0.0 C2A (C1A ruling 29, KI-175 follow-up): rule_copies.py also compares the copies' content (normalised
+    hash): a copy that says something else gives WARN COPIES_DIFFER and a VERSION line per copy; the same sentence in
+    other markup (bullet, bold, full-width colon, case) is one version; a line that only names the rule is not
+    compared; the warning never changes the exit code."""
+    root = tmp / "c1a29"
+    _wt260(root / "docs" / "a.md", "RULE-07: images are saved as PNG only, never JPEG.\n")
+    _wt260(root / "docs" / "b.md", "- **RULE-07**：Images are saved as png only, never jpeg\n")
+    _wt260(root / "tools" / "x.py", "# RULE-07\n")
+    _wt260(root / "mem" / "m.md", "RULE-07: images may be PNG or WebP now\n")
+    code, out = ki68_run("rule_copies.py", "RULE-07", "--root", root)
+    check("c1a29: differing copies warn with a VERSION line each", code == 0 and "WARN COPIES_DIFFER versions=2" in out
+          and out.count("  VERSION ") == 3 and "mem/m.md:1" in out.split("WARN COPIES_DIFFER")[-1], out[-600:])
+    _wt260(root / "mem" / "m.md", "* RULE-07 — Images are saved as PNG only; never JPEG\n")
+    code, out = ki68_run("rule_copies.py", "RULE-07", "--root", root)
+    check("c1a29: the same text in other markup does not warn", code == 0 and "COPIES_DIFFER" not in out
+          and out.count("COPY ") == 4, out[-400:])
+    _wt260(root / "mem" / "m.md", "記得 RULE-07：圖片只存 PNG，不存 JPEG\n")
+    _wt260(root / "DECISION_REGISTER.md", "| ID | 規則 | 狀態 |\n|---|---|---|\n| RULE-07 | images PNG only | SUPERSEDED_BY RULE-12 |\n")
+    code, out = ki68_run("rule_copies.py", "RULE-07", "--root", root, "--register", root / "DECISION_REGISTER.md",
+                         "--new", "RULE-12")
+    check("c1a29: a warning keeps the closed register's exit 0", code == 0 and "COPIES_DIFFER" in out
+          and "RULE_COPIES: OK rule=RULE-07" in out, out[-500:])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28492,6 +28517,7 @@ def main():
         guarded(test_ki_173_po_acceptance_field_strict, tmp)  # 5.0.0 C2A
         guarded(test_c1a_6_indirect_names_resolved, tmp)  # 5.0.0 C2A
         guarded(test_c1a_19_21_delete_guard_binding, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_29_rule_copies_content_differ_warns, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -31,7 +31,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `line_brief.py`（2.3.0） | 一條工作線的摘要一次印完：看板行、git 狀態和最後 commit、最新結果檔開頭、log 尾段 | 不寫 | 不花 |
 | `pre_tr.py`（2.3.0） | 送 TR 前依改到的檔判斷缺陷類別，跑每個類別的 CPU 檢查；有一個失敗或類別沒有檢查就擋 | 不寫（跑的檢查自己寫的除外） | 不花 |
 | `pack_check.py`（2.3.0） | 審查包送出前：抽格（漏掉短階段、和週期同步）、主體在畫面內、近景真的拍到部位、檔名洩漏版本或結論、渲染設定會做出假缺陷、README 和實際檔案一致；5.0.0 起盲審包文字不准有分數、PASS、結論字樣，單檔 50 MB 以內（`--max-file-mb`）；`readme` 從實際檔案產生 README | 只有 `readme` 寫 README.md | 不花 |
-| `rule_copies.py`（5.0.0） | PO 放寬規則時：列出規則 ID／字句在程式、文件、記憶裡的所有副本（`COPY 檔:行`）；`--register` 的舊列沒標 `SUPERSEDED_BY <新 ID>` 就 exit 1 | 不寫 | 不花 |
+| `rule_copies.py`（5.0.0） | PO 放寬規則時：列出規則 ID／字句在程式、文件、記憶裡的所有副本（`COPY 檔:行`）；`--register` 的舊列沒標 `SUPERSEDED_BY <新 ID>` 就 exit 1；副本說法不一致（去掉格式後比雜湊）時加印 `WARN COPIES_DIFFER` 和每份的 `VERSION`，只提醒、不改 exit code（C1A 裁定 29） | 不寫 | 不花 |
 | `ruler_check.py`（2.6.0） | 量尺自己看得到嗎：對到 0 筆、少於預期、對不上實際輸出的一行、trace 被截斷都是 INVALID，不是 FAIL；列出找過的副檔名 | 不寫 | 不花 |
 | `run_plan_check.py`（2.6.0） | 測試計畫的開關和輸出項都有程式位置、在要跑的 commit 裡；跑完比對 log 的啟動參數 | 不寫 | 不花 |
 | `handoff.py`（3.0.0） | 換總監（換平台、換帳號）：`export` 先查 `DIRECTOR/INDEX.md` 有沒有指到規格、決策、進度、待決、日誌五個檔，再把派工紀錄、還沒派出的草稿、沒 commit 的工作、候選分支、stash 和外部狀態（待決頁網址、GUARDS、工作線）寫成 `DIRECTOR/HANDOFF_MANIFEST.md`（路徑都是相對的）；`verify` 重新收集比對，export 之後有變動是 STALE；`quiz` 從紀錄抽 15 題、答案寫到總監資料夾外的 key；`score` 計分，15 題對 14 題才過。缺檔、壞 JSON、不是 UTF-8 是 INVALID（exit 2） | `export` 寫清單，`quiz` 寫 key | 不花 |

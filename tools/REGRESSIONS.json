@@ -1258,6 +1258,12 @@
       "ki": "KI-165",
       "added": "5.0.0",
       "expect": "G11 (MCP delete) needs a delete_guard record like G10; deny messages write out the delete_guard line with the paths filled in; wildcard / variable / xargs deletes say 'expand into an explicit list' (listing the matches); scratch / Temp / cache still pass; xargs options are not the command name"
+    },
+    {
+      "name": "test_c1a_29_rule_copies_content_differ_warns",
+      "ki": "KI-175",
+      "added": "5.0.0",
+      "expect": "rule_copies compares the copies by a normalised hash: copies that say different things -> WARN COPIES_DIFFER with one VERSION line per copy; same text in other markup -> no warning; exit code unchanged"
     }
   ]
 }
