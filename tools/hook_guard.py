@@ -1399,14 +1399,40 @@ def path_word_hit(globs, excepts, word, cwd, home):
     if not re.search(r"[^*?\[\]]{2}", parts[-1]):
         return False  # a bare * or *.* names nothing by itself; only what it expands to counts
     for g in globs:
-        sample = re.sub(r"\*\*/", "", g.replace("\\", "/")).replace("**", "x").replace("*", "x").replace("?", "x")
-        sample = sample[2:] if sample.startswith("~/") else sample
+        written = re.sub(r"\*\*/", "", g.replace("\\", "/"))
+        written = written[2:] if written.startswith("~/") else written
+        sample = written.replace("**", "x").replace("*", "x").replace("?", "x")
         names = [s for s in sample.split("/") if s]
         if not names or len(parts) < len(names):
             continue
         tail = parts[-len(names):]
         same = all(fnmatch.fnmatchcase(s.lower(), t.lower()) for s, t in zip(names, tail))
-        if same and any(WILDCARD.search(t) for t in tail) and globs_match(globs, excepts, "/".join(parts[:-len(names)] + names), home):
+        if same and any(WILDCARD.search(t) for t in tail) and names_secret(written, tail) and \
+                globs_match(globs, excepts, "/".join(parts[:-len(names)] + names), home):
+            return True
+    return False
+
+
+def names_secret(written, tail):
+    """5.0.0 C2A (KI-082b): a wildcard word that fits a secret glob's sample only counts when its written part names
+    that secret, not just its file type. `*.json` fits credentials.json, but so does every JSON file: `cat *.json`
+    in a folder without credentials.json is ordinary work (what it really expands to is checked before this).
+    Counts: the secret's own name is a wildcard apart from its type (*.pem, id_rsa*, .ssh/**: the type is the
+    secret); a folder of the word is written out and fits the glob's folder (.claude/*.json, .aws/cred*); or a
+    written piece of the word's last name, without the secret's file type, is 2+ characters of the secret's name
+    (cred*.json, .en*, secr*)."""
+    last = [s for s in written.split("/") if s][-1]
+    body = last[1:] if last.startswith(".") else last
+    stem, dot, ext = body.rpartition(".")
+    stem, ext = (stem, "." + ext) if dot else (body, "")
+    if last == "**" or WILDCARD.search(stem):
+        return True
+    if any(not WILDCARD.search(t) for t in tail[:-1]):
+        return True
+    for piece in re.split(r"\*|\?|\[[^\]]*\]", tail[-1].lower()):
+        if ext and not WILDCARD.search(ext) and piece.endswith(ext.lower()):
+            piece = piece[:-len(ext)]
+        if len(piece) >= 2 and piece in last.lower():
             return True
     return False
 

@@ -1228,6 +1228,12 @@
       "ki": "KI-062",
       "added": "5.0.0",
       "expect": "selftest points GIT_CONFIG_GLOBAL at the empty os.devnull: an alias in the user's ~/.gitconfig or XDG git/config never reaches selftest's gits"
+    },
+    {
+      "name": "test_ki_082b_wildcard_json_not_secret",
+      "ki": "KI-082",
+      "added": "5.0.0",
+      "expect": "G50: `cat *.json`, `cp *.json out/`, `grep -n x *.json` pass where no credentials file is (empty folder too); cred*.json, .en*, *.pem, ~/.claude/*.json and *.json next to a real credentials.json are still stopped"
     }
   ]
 }

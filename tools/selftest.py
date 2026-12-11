@@ -27874,6 +27874,53 @@ def test_ki_062_user_gitconfig_sealed(tmp):
           out[-600:])
 
 
+def ki082b_shell(command, cwd, tool="Bash"):
+    """deny / ask / silent for one shell call under the worker profile, run as if from cwd."""
+    code, out, err = fb410_hook({"tool_name": tool, "cwd": str(cwd), "tool_input": {"command": command}})
+    if code == 0 and out == err == "":
+        return "silent"
+    if code == 2 and "BLOCKED" in err:
+        return "deny"
+    return "ask" if code == 0 and '"ask"' in out else f"other({code} {err[:160]!r})"
+
+
+def test_ki_082b_wildcard_json_not_secret(tmp):
+    """5.0.0 C2A (KI-082b, found by line B in all 4 variants): the KI-082 wildcard check stopped `cat *.json`,
+    `cp *.json out/` and `grep -n x *.json` with [G50], even in an empty folder: the suffix .json fitted the G50
+    sample **/credentials.json. Now a wildcard word counts when what it expands to in the folder is a secret file, or
+    when its written part names the secret (cred*.json, .en*, secr*), or the secret's name is only a file type
+    (*.pem), or a folder of it is written out (~/.claude/*.json). The plain file-type wildcard passes."""
+    empty = tmp / "ki082b_empty"
+    empty.mkdir()
+    plain = tmp / "ki082b_plain"
+    plain.mkdir()
+    (plain / "a.json").write_text("{}", encoding="utf-8")
+    cred = tmp / "ki082b_cred"
+    cred.mkdir()
+    (cred / "credentials.json").write_text("{}", encoding="utf-8")
+    (cred / "a.json").write_text("{}", encoding="utf-8")
+    for folder in (empty, plain):
+        for command, tool in (("cat *.json", "Bash"), ("cp *.json out/", "Bash"), ("grep -n x *.json", "Bash"),
+                              ("cat */*.json", "Bash"), ("Get-Content *.json", "PowerShell"), ("cat *.txt", "Bash")):
+            got = ki082b_shell(command, folder, tool)
+            check(f"ki082b: {command!r} in {folder.name} passes", got == "silent", got)
+    for command in ("cat cred*.json", "cat *ials.json", "cat .en*", "cat secr*", "cat *.pem", "cat ~/.claude/*.json",
+                    "cat ~/.ssh/id*"):
+        got = ki082b_shell(command, empty)
+        check(f"ki082b: {command!r} is still stopped (names the secret)", got == "deny", got)
+    got = ki082b_shell("cat *.json", cred)
+    check("ki082b: `cat *.json` next to a real credentials.json is still stopped (what it expands to)", got == "deny", got)
+    names = getattr(fb410_hg(), "names_secret", None)
+    check("ki082b: names_secret, a file type alone is not a secret name",
+          names is not None and not names("credentials.json", ["*.json"]) and names("credentials.json", ["cred*.json"])
+          and names("*.pem", ["*.pem"]) and not names("credentials.json", ["*s.json"]), "hook_guard.names_secret")
+    code, out = run("rules_purpose_check.py", "replay", "--calls", TOOLS / "samples" / "normal_work_calls.jsonl")
+    check("ki082b: the replay record (with the *.json calls) has no false block", code == 0 and out == "", out[-400:])
+    calls = (TOOLS / "samples" / "normal_work_calls.jsonl").read_text(encoding="utf-8")
+    check("ki082b: the replay record holds at least 3 *.json counter-examples",
+          sum('*.json' in line and '"expect"' not in line for line in calls.splitlines()) >= 3, "")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28260,6 +28307,7 @@ def main():
         guarded(test_ki_065_project_timeout_into_workflow, tmp)  # 5.0.0 C2A
         guarded(test_ki_065_default_timeout_when_unset, tmp)  # 5.0.0 C2A
         guarded(test_ki_062_user_gitconfig_sealed, tmp)  # 5.0.0 C2A
+        guarded(test_ki_082b_wildcard_json_not_secret, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

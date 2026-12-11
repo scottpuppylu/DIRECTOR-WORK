@@ -24,6 +24,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「從 4.x 升級」�
 
 - 新的詢問：本機 `git tag -d／-f`（G53）、印出環境變數值（G57；PATH、TEMP、USERPROFILE 等一般設定照樣放行）。
 - 刪除 session 對話紀錄一律拒絕（G54），訊息會指向「改用封存」。
+- G50 的萬用字元判斷收窄（KI-082b）：`cat *.json`、`cp *.json out/`、`grep -n x *.json` 這類只寫副檔名的指令，在沒有機密檔的資料夾不再被擋；`cred*.json`、`.en*`、`*.pem`、`~/.claude/*.json`，以及實際展開到 `credentials.json` 的 `*.json` 照樣擋。
 - director 沒有紀錄時，原本的詢問改成拒絕；訊息附合法做法（`delete_guard --record` 或明確列出檔案）。
 - stop_gate 讀不到待辦時擋一次（TODO_UNKNOWN），合法收尾只警告；「等使用者開 session 或操作」不算合法收尾。
 - wake_windows 預設改為 `"auto"`，照用量紀錄的窗口；讀不到時任一個 WAKE_AT 就算數並警告。
