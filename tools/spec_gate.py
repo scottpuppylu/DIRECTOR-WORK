@@ -39,6 +39,20 @@ The approval is still the user's: the tool checks the evidence before it writes 
                      (tool_result), host <system-reminder> blocks, meta lines and side chains (a subagent's prompt is
                      the agent talking) do not. Words only in the agent's own messages: SELF_APPROVAL; nowhere:
                      NO_USER_WORDS; both FAIL with nothing written.
+                     KI-209: the user's last mention of the words decides, and it must say them, not refuse or ask:
+                     NEGATED_WORDS when the clause before them ends in a no (不 / 別 / 沒 / 未 / 勿 / 莫 / 甭, then only
+                     words like 要 / 用 / 准 / 能 / 先 / 再 / 有: 「不要核准」「先別核准」「還沒有要核准」「要不要核准」;
+                     don't / not / never), or they are asked (…嗎 / 呢, or a ？ right after them). A clause starts after
+                     a line break or a 。，、；：！？ mark, so 「好，核准」「沒問題，核准」「不用改了，核准」 are a yes.
+                     KI-210: only words said after the agent last wrote the spec part of the card count: the
+                     transcript's Write / Edit / MultiEdit calls on this brief are replayed (from the first Write, and
+                     back from the file for edits), and a call that changes 專案 / 模式 / 一句話 / 第一階段 / the B
+                     table / 限制 (or writes a card without these words) is a spec change. Filling in LOCKED / 版次 /
+                     time / words, 未決事項 settled by the user's answer, and the other sections are not. The words
+                     must also be newer than the latest approval record of another card (recorded_at), when the
+                     message has a time. Words only before that: STALE_WORDS, nothing written. Not seen: a card
+                     written by a shell command, and a card first written already LOCKED with these words (the yes
+                     to a card shown in the chat), which is taken as the record of that yes.
   without it         the honest record: the words written on the card count, marked source=brief verified=false
                      status=UNVERIFIED (C1A ruling 11; the variant hooks give the transcript; base has none):
                      approve and check print a `~ UNVERIFIED` warning line, gate_check a WARN line; never a FAIL.
@@ -55,6 +69,7 @@ import datetime
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import sys
@@ -225,9 +240,131 @@ def message_texts(entry):
     return role, text, entry.get("timestamp")
 
 
-def chat_evidence(words, transcript):
+# 5.0.0 KI-209: a no right before the words (the no, then only words like 要 / 先 / 再 / 有 up to them), in Chinese or
+# English (the text is squashed, so English words run together: "don'tapprove")
+NEGATION = re.compile(r"(?:[不別别沒没未勿莫甭][要用准能可以必需想先再急著着會会太去來来幫帮給给就直接馬上马現在现立刻有]{0,6}"
+                      r"|n't|n’t|not|never|dont)$", re.I)
+STOPS = set("。．.!！?？;；,，、:：…~～")
+QUOTES = "「『“\"'"
+
+
+def asked(rest):
+    """5.0.0 KI-209: True when the text right after the words asks (…嗎 / …呢, or a ？ is the next mark)."""
+    if re.match(r"[」』”\"'了啦吧呀]*(?:嗎|吗|么|麼|呢)", rest):
+        return True
+    return next((char for char in rest if char in STOPS), "") in ("?", "？")
+
+
+def flat(text):
+    """5.0.0 KI-209: (the text squashed like squash() but with inner quotes kept, line-break positions in it)."""
+    out, breaks = [], set()
+    for char in text or "":
+        if char in "\r\n":
+            breaks.add(len(out))
+        elif not char.isspace():
+            out.append(char)
+    return "".join(out), breaks
+
+
+def load_runtime():
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    runtime = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runtime)
+    return runtime
+
+
+def older(stamp, since):
+    """5.0.0 KI-210: True when the message has a time and it is before since (an aware datetime, or None)."""
+    when = load_runtime().parse_iso(stamp) if since is not None and isinstance(stamp, str) else None
+    return when is not None and when < since
+
+
+def spec_core(text):
+    """5.0.0 KI-210: the part of the card the user confirms: 專案, 模式, 一句話, 第一階段, the B table and 限制."""
+    text = strip_comments(text)
+    heads = re.findall(r"^[ \t]*[-*]?[ \t]*((?:專案|模式|一句話|第一階段)[^:：\n]*[:：].*)$", text, re.M)
+    return ([re.sub(r"\s+", " ", head).strip() for head in heads], brief_rows(text),
+            items(section(text, "限制") or []))
+
+
+LOCK_LINE = re.compile(r"^[ \t]*[-*]?[ \t]*(?:狀態|版次|使用者確認時間|使用者確認原話)[ \t]*[:：].*$", re.M)
+
+
+def same_file(path, brief):
+    try:
+        return path and os.path.normcase(str(pathlib.Path(path).resolve())) == os.path.normcase(
+            str(pathlib.Path(brief).resolve()))
+    except (OSError, ValueError):
+        return False
+
+
+def brief_steps(entries, brief):
+    """5.0.0 KI-210: [(line index, Write content or None, [(old, new, replace_all)])] of the agent's Write / Edit /
+    MultiEdit calls on this brief in the transcript, in order."""
+    steps = []
+    for index, entry in enumerate(entries):
+        message = entry.get("message") if isinstance(entry.get("message"), dict) else entry
+        content = message.get("content")
+        for part in content if isinstance(content, list) else []:
+            if not isinstance(part, dict) or part.get("type") != "tool_use" or part.get("name") not in (
+                    "Write", "Edit", "MultiEdit"):
+                continue
+            args = part.get("input") if isinstance(part.get("input"), dict) else {}
+            if not same_file(args.get("file_path"), brief):
+                continue
+            if part["name"] == "Write":
+                steps.append((index, str(args.get("content") or ""), []))
+                continue
+            edits = [args] if part["name"] == "Edit" else args.get("edits") if isinstance(args.get("edits"), list) else []
+            steps.append((index, None, [(str(edit.get("old_string") or ""), str(edit.get("new_string") or ""),
+                                         bool(edit.get("replace_all"))) for edit in edits if isinstance(edit, dict)]))
+    return steps
+
+
+def redo(text, edits, back=False):
+    """The text with the edits made (back: taken back, last first), or None when one does not fit."""
+    for old, new, every in reversed(edits) if back else edits:
+        old, new = (new, old) if back else (old, new)
+        if text is None or not old or old not in text:
+            return None
+        text = text.replace(old, new) if every else text.replace(old, new, 1)
+    return text
+
+
+def spec_written_at(entries, brief, want):
+    """5.0.0 KI-210: the transcript line index of the agent's last write of the spec part of this card, or -1."""
+    steps = brief_steps(entries, brief)
+    try:
+        card = pathlib.Path(brief).read_bytes().decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        card = None
+    known = []  # (before, after) of each step, from the file back (a Write breaks the chain)
+    for _, content, edits in reversed(steps):
+        before = None if content is not None else redo(card, edits, back=True)
+        known.insert(0, (before, card))
+        card = before
+    state, cut = None, -1
+    for (index, content, edits), (back_before, back_after) in zip(steps, known):
+        before = state if state is not None else back_before
+        after = content if content is not None else redo(before, edits) if before is not None else None
+        after = back_after if after is None and content is None else after
+        if before is not None and after is not None:
+            changed = spec_core(before) != spec_core(after)
+        elif after is not None:  # a card written over one this record never showed: holds the yes, or is the spec
+            changed = squash(field(strip_comments(after), "使用者確認原話")) != want
+        else:  # an edit with no known card around it: judged by its own text, lock lines left out
+            changed = any(squash(LOCK_LINE.sub("", old)) != squash(LOCK_LINE.sub("", new)) for old, new, _ in edits)
+        if changed:
+            cut = index
+        state = after
+    return cut
+
+
+def chat_evidence(words, transcript, brief=None, since=None):
     """5.0.0 KI-031: (evidence dict, None) when the user's own words are in a user message of the host transcript,
-    else (None, problem line). The agent's own messages and tool output never count."""
+    else (None, problem line). The agent's own messages and tool output never count. KI-209: the user's last mention
+    decides and must not be a no or a question. KI-210: with brief, only words after the agent last wrote the spec
+    part of that card count; with since, only words said after that time (when the message has a time)."""
     want = squash(words)
     path = pathlib.Path(transcript)
     try:
@@ -235,22 +372,63 @@ def chat_evidence(words, transcript):
         lines = data.decode("utf-8-sig").splitlines()
     except (OSError, UnicodeDecodeError) as error:
         return None, f"NO_TRANSCRIPT: 讀不到對話紀錄 {path}（{type(error).__name__}）"
-    said_by = set()
+    entries = []
     for raw in lines:
         try:
-            found = message_texts(json.loads(raw))
+            entry = json.loads(raw)
         except ValueError:
             continue
-        if found and want and want in squash(found[1]):
-            if found[0] == "user":
-                return {"source": "transcript", "verified": True, "transcript": path.as_posix(),
-                        "transcript_sha256": hashlib.sha256(data).hexdigest(), "message_time": found[2]}, None
+        if isinstance(entry, dict):
+            entries.append(entry)
+    cut = spec_written_at(entries, brief, want) if brief is not None else -1
+    said_by, stance, stale = set(), None, False
+    for index, entry in enumerate(entries):
+        found = message_texts(entry)
+        said, breaks = flat(found[1]) if found else ("", set())
+        start = said.rfind(want) if want else -1
+        if start < 0:
+            continue
+        if found[0] != "user":
             said_by.add(found[0])
+            continue
+        if index < cut or older(found[2], since):
+            stale = True
+            continue
+        end = start + len(want)
+        begin = max([0] + [at + 1 for at in range(start) if said[at] in STOPS] + [at for at in breaks if at <= start])
+        clause = said[begin:start].rstrip(QUOTES)
+        stance = (bool(NEGATION.search(clause) or asked(said[end:])), found)
+    if stance and not stance[0]:
+        return {"source": "transcript", "verified": True, "transcript": path.as_posix(),
+                "transcript_sha256": hashlib.sha256(data).hexdigest(), "message_time": stance[1][2]}, None
+    if stance:
+        quoted = re.sub(r"\s+", " ", stance[1][1]).strip()
+        return None, (f"NEGATED_WORDS: 使用者最後一次提到確認原話是「{quoted[:80]}」，這是否定或問句，不是確認；"
+                      "要使用者在對話裡直接說出確認原話")
+    if stale:
+        return None, ("STALE_WORDS: 使用者說這句確認原話是在代理最後一次寫規格（初衷卡的一句話、B 表、限制）"
+                      "之前，或在上一次核准之前；規格寫好給使用者看過之後，要使用者再確認一次")
     if said_by:
         return None, ("SELF_APPROVAL: 使用者確認原話只出現在代理自己的訊息裡，不是使用者說的；代理不能自己核准，"
                       "要使用者在對話裡親口確認")
     return None, ("NO_USER_WORDS: 對話紀錄裡找不到使用者說過的這句確認原話（工具輸出、子代理的提示都不算）；"
                   "原話要照使用者說的寫進初衷卡")
+
+
+def approved_since(folder, rev, sha):
+    """5.0.0 KI-210: when the latest approval record of another card (an earlier 版次) was written, or None."""
+    times = []
+    for record in sorted(pathlib.Path(folder).glob("*.approval.json")) if pathlib.Path(folder).is_dir() else []:
+        if record.name == f"{rev}-{sha}.approval.json":
+            continue
+        try:
+            data = json.loads(record.read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
+            continue
+        stamp = load_runtime().parse_iso(data.get("recorded_at")) if isinstance(data, dict) else None
+        if stamp is not None:
+            times.append(stamp)
+    return max(times, default=None)
 
 
 def approval_record(text, sha, rev, evidence):
@@ -312,7 +490,8 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
         evidence = None
         if from_chat:  # 5.0.0 KI-031: check the user's words before anything is written
             if transcript:
-                evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript)
+                evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief,
+                                              approved_since(folder, rev, sha))
                 if why:
                     return "FAIL", [f"  - {why}"]
             else:  # C1A ruling 11: no transcript to check the words against: recorded as UNVERIFIED, a warning

@@ -1372,6 +1372,18 @@
       "ki": "KI-208",
       "added": "5.0.0",
       "expect": "REPORT_C2B (2): a suite without total/checks gave PASS checks=0; agy counts in CHECKS/FAILURES (uppercase)"
+    },
+    {
+      "name": "test_ki_209_negated_words_not_approval",
+      "ki": "KI-209",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B (6): the user's words were matched by containment only, so 「不要核准規格」 approved a card whose words are 「核准規格」"
+    },
+    {
+      "name": "test_ki_210_words_after_the_spec",
+      "ki": "KI-210",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B (7): user words said before the spec was written (or before the last change / approval) approved it"
     }
   ]
 }

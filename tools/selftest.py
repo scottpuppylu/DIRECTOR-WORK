@@ -28989,6 +28989,191 @@ def test_ki_208_regress_needs_counter(tmp):
     ])
 
 
+# 5.0.0 C2A2 (KI-209 / KI-210): a card whose confirm words are short enough to sit inside other sentences
+def ki209_card(tmp, name, words="核准規格", text=None):
+    folder = tmp / name
+    return folder, spec_brief_300(folder, text or SPEC_OK.replace("「對，就是這樣，開始做」", f"「{words}」"), approve=False)
+
+
+def ki209_approve(folder, brief, entries):
+    """(exit code, output, files written to brief-history) of approve --from-chat with this transcript."""
+    transcript = ki031_transcript(folder / "t.jsonl", entries)
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
+    history = folder / "brief-history"
+    return code, out, sorted(history.iterdir()) if history.is_dir() else []
+
+
+KI209_NO = [  # (label, card words, what the user said, in order): none of these confirms the card
+    ("不要", "核准規格", ["不要核准規格"]),
+    ("先別", "核准規格", ["先別核准規格，我再想想"]),
+    ("a question", "核准規格", ["要核准規格嗎？"]),
+    ("還沒有要", "核准規格", ["我還沒有要核准規格"]),
+    ("要不要 (asks)", "核准規格", ["你是在問我要不要核准規格"]),
+    ("taken back later", "核准規格", ["好，核准規格", "等等，先別核准規格"]),
+    ("English don't", "approve the spec", ["Please don't approve the spec yet"]),
+]
+KI209_YES = [  # (label, card words, what the user said): a plain yes, also next to other negative words
+    ("plain yes", "核准規格", ["好，核准規格"]),
+    ("沒問題", "核准規格", ["沒問題，核准規格"]),
+    ("不反對", "核准規格", ["我不反對，核准規格"]),
+    ("不用改了", "核准規格", ["不用改了，核准規格吧"]),
+    ("yes after a no", "核准規格", ["先不要核准規格", "想好了，核准規格"]),
+    ("the words hold a 不 themselves", "不要再改了，就這樣", ["不要再改了，就這樣"]),
+    ("English yes", "approve the spec", ["ok, approve the spec"]),
+]
+
+
+def test_ki_209_negated_words_not_approval(tmp):
+    """5.0.0 KI-209 (REPORT_C2B (6)): approve --from-chat matched the card's words by containment only, so the user's
+    「不要核准規格」 approved a card whose words are 「核准規格」. A clause that negates the words (不要 / 先別 / 還沒有要
+    / 要不要 / don't) or asks (…嗎？) is not a confirmation, and the user's last mention counts (a later 「先別…」 takes
+    an earlier yes back). A plain yes still passes, also beside other negative words, and words that hold a 不
+    themselves. Mutations: without the negation or the question check, or with the first mention instead of the last,
+    a refusal passes."""
+    agent = ki031_agent("整張卡在上面，這樣對嗎？")
+    for i, (label, words, said) in enumerate(KI209_NO):
+        folder, brief = ki209_card(tmp, f"ki209_no{i}", words)
+        code, out, written = ki209_approve(folder, brief, [agent] + [ki031_user(s) for s in said])
+        check(f"ki209 {label}: 「{said[-1]}」 is not a confirmation, nothing written",
+              code == 1 and "NEGATED_WORDS" in out and not written, out)
+    for i, (label, words, said) in enumerate(KI209_YES):
+        folder, brief = ki209_card(tmp, f"ki209_yes{i}", words)
+        code, out, written = ki209_approve(folder, brief, [agent] + [ki031_user(s) for s in said])
+        check(f"ki209 {label}: 「{said[-1]}」 confirms the card", code == 0 and "verified=true" in out
+              and len(written) == 2, out)
+    source = TOOLS / "spec_gate.py"
+    cases = []
+    for i, (label, words, said) in enumerate(KI209_NO):
+        folder = tmp / f"ki209_mut{i}"
+        folder.mkdir(parents=True, exist_ok=True)
+        cases.append((label, words, ki031_transcript(folder / "t.jsonl", [agent] + [ki031_user(s) for s in said])))
+    for name, swaps in (
+            ("negation", [("NEGATION.search(clause)", "False")]),
+            ("question", [("or asked(said[end:])", "or False")]),
+            ("last mention", [("        stance = ", "        stance = stance or ")])):
+        module = mutant(source, swaps, f"ki209_{name}")
+        if module is not None:
+            killed(f"ki209 {name} check taken out",
+                   any(module.chat_evidence(words, transcript)[0] is not None for _, words, transcript in cases))
+
+
+# 5.0.0 C2A2 (KI-210): the card as the agent writes it in the chat, step by step (Claude Code JSONL tool calls)
+KI210_CARD = SPEC_OK.replace("「對，就是這樣，開始做」", "「核准規格」")
+KI210_ROW = ("| B-2 | 一定要有 | 依到場時間排序 | 第一列是最早到的人 |", "| B-2 | 一定要有 | 依姓名排序 | 第一列是姓名最前面的人 |")
+KI210_LOCK = [("- 狀態：DRAFT", "- 狀態：LOCKED"), ("- 使用者確認時間：NONE", "- 使用者確認時間：2026-11-08 10:00 +08:00"),
+              ("- 使用者確認原話：NONE", "- 使用者確認原話：「核准規格」")]
+
+
+def ki210_draft(card):
+    for draft, locked in KI210_LOCK:
+        card = card.replace(locked, draft)
+    return card
+
+
+def ki210_tool(name, **args):
+    return {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": f"toolu_{name}", "name": name, "input": args}]}}
+
+
+def ki210_lock(brief):  # the agent fills in LOCKED, the time and the words after the user said yes
+    return ki210_tool("MultiEdit", file_path=str(brief),
+                      edits=[{"old_string": old, "new_string": new} for old, new in KI210_LOCK])
+
+
+def ki210_case(tmp, name, label):
+    """(brief, transcript, approve should pass) of one KI-210 story; the brief on disk is the card at its end."""
+    folder = tmp / name
+    ask, yes = ki031_agent("整張卡在上面，這樣對嗎？"), ki031_user("核准規格")
+    changed = KI210_CARD.replace(*KI210_ROW)
+    settled = KI210_CARD.replace("## 未決事項\n- 無", "## 未決事項\n- 已解決：顏色用藍色（使用者說的）")
+    card, ok = KI210_CARD, True
+    brief = spec_brief_300(folder, card, approve=False)
+    if label == "words before the draft":
+        entries, ok = [yes, ki210_tool("Write", file_path=str(brief), content=ki210_draft(card)), ask,
+                       ki031_user("嗯"), ki210_lock(brief)], False
+    elif label == "spec changed after the words":
+        card = changed
+        entries, ok = [ki210_tool("Write", file_path=str(brief), content=ki210_draft(KI210_CARD)), ask, yes,
+                       ki210_tool("Edit", file_path=str(brief), old_string=KI210_ROW[0], new_string=KI210_ROW[1]),
+                       ki210_lock(brief)], False
+    elif label == "card on disk, row changed after the words":
+        card = changed
+        entries, ok = [ask, yes, ki210_tool("Edit", file_path=str(brief), old_string=KI210_ROW[0],
+                                            new_string=KI210_ROW[1])], False
+    elif label == "draft, yes, lock":
+        entries = [ki210_tool("Write", file_path=str(brief), content=ki210_draft(card)), ask, yes, ki210_lock(brief)]
+    elif label == "draft, yes, whole card written again":
+        entries = [ki210_tool("Write", file_path=str(brief), content=ki210_draft(card)), ask, yes,
+                   ki210_tool("Write", file_path=str(brief), content=card)]
+    elif label == "card shown in the chat, yes, written LOCKED at once":
+        entries = [ki031_agent("卡：給櫃台看今天名單的小網頁……這樣對嗎？"), yes,
+                   ki210_tool("Write", file_path=str(brief), content=card)]
+    elif label == "card on disk, yes, lock":
+        entries = [ask, yes, ki210_lock(brief)]
+    elif label == "open item settled after the words":
+        card = settled
+        entries = [ki210_tool("Write", file_path=str(brief),
+                              content=ki210_draft(card).replace("- 已解決：顏色用藍色（使用者說的）", "- 顏色還沒定")),
+                   ask, ki031_user("顏色用藍色，核准規格"),
+                   ki210_tool("Edit", file_path=str(brief), old_string="- 顏色還沒定",
+                              new_string="- 已解決：顏色用藍色（使用者說的）"), ki210_lock(brief)]
+    elif label.startswith("second version"):
+        first = ki031_transcript(folder / "t1.jsonl", [ask, ki031_user("核准規格", timestamp="2026-11-08T01:00:00Z")])
+        run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", first)
+        for record in (folder / "brief-history").glob("*.approval.json"):  # approved at 10:00 +08:00
+            data = json.loads(record.read_text(encoding="utf-8"))
+            record.write_text(json.dumps(dict(data, recorded_at="2026-11-08T10:00:00+08:00")), encoding="utf-8")
+        card = changed.replace("- 版次：1", "- 版次：2").replace("10:00 +08:00", "10:40 +08:00").replace(
+            "「核准規格」", "「第二版也核准」")
+        said = "2026-11-08T01:30:00Z" if label.endswith("before the first approval") else "2026-11-08T02:30:00Z"
+        entries, ok = [ask, ki031_user("第二版也核准", timestamp=said)], not label.endswith("before the first approval")
+    else:
+        raise ValueError(label)
+    brief.write_text(card, encoding="utf-8")
+    return brief, ki031_transcript(folder / "t.jsonl", entries), ok
+
+
+KI210_LABELS = ["words before the draft", "spec changed after the words", "card on disk, row changed after the words",
+                "second version: words before the first approval", "draft, yes, lock",
+                "draft, yes, whole card written again", "card shown in the chat, yes, written LOCKED at once",
+                "card on disk, yes, lock", "open item settled after the words",
+                "second version: words after the first approval"]
+
+
+def test_ki_210_words_after_the_spec(tmp):
+    """5.0.0 KI-210 (REPORT_C2B (7)): approve --from-chat took the card's words from any user message, also one said
+    before the spec was written. Only words the user said after the agent last wrote the spec part of the card (the
+    first draft, or a later change of 一句話 / the B table / 限制) count, and after the last approval of an earlier
+    版次: else STALE_WORDS and nothing written. Filling in LOCKED / the time / the words, writing the same card again,
+    a card first written LOCKED right after the yes, and settling an open item after the yes still pass.
+    Mutations: without the order check or the time check an old yes passes; counting every edit as a change refuses
+    a plain lock."""
+    for i, label in enumerate(KI210_LABELS):
+        brief, transcript, ok = ki210_case(tmp, f"ki210_{i}", label)
+        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
+        history = sorted(p.name for p in (brief.parent / "brief-history").glob(f"{2 if 'second' in label else 1}-*"))
+        if ok:
+            check(f"ki210 {label}: approved", code == 0 and "verified=true" in out and len(history) == 2, out)
+        else:
+            check(f"ki210 {label}: STALE_WORDS, nothing written", code == 1 and "STALE_WORDS" in out
+                  and not history, out)
+    source = TOOLS / "spec_gate.py"
+    for name, swaps in (
+            ("order", [("        if changed:", "        if False:")]),
+            ("time", [("or older(found[2], since)", "or False")]),
+            ("every edit", [("changed = spec_core(before) != spec_core(after)", "changed = True")])):
+        module = mutant(source, swaps, f"ki210_{name}")
+        if module is None:
+            continue
+        wrong = []
+        for i, label in enumerate(KI210_LABELS):
+            brief, transcript, ok = ki210_case(tmp, f"ki210_{name.replace(' ', '_')}_{i}", label)
+            status, _ = module.check(brief, brief.parent / "brief-history", True, True, transcript)
+            if (status == "PASS") != ok:
+                wrong.append(label)
+        killed(f"ki210 {name} check taken out", wrong)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29399,6 +29584,8 @@ def main():
         guarded(test_ki_197_variant_changelog_layout, tmp)  # 5.0.0 C2A
         guarded(test_ki_206_hook_args_any_quoting, tmp)  # 5.0.0 C2A
         guarded(test_ki_208_regress_needs_counter, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_209_negated_words_not_approval, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_210_words_after_the_spec, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
