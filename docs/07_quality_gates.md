@@ -188,7 +188,7 @@
 
 ## 發布前看 CI（1.3.2，L-046）
 
-- 合併、打 tag、建 Release 之前先看遠端 CI（`gh pr checks <PR>`）：全綠才發布。本機三版 selftest 通過不能取代 CI：runner 的 Python 小版本和本機不同。
+- 合併、打 tag、建 Release 之前先看遠端 CI（`gh pr checks <PR>`）：全綠才發布。發版順序（5.0.0 C1C 裁定 2）：先推分支 → 等 CI 綠 → `delivery.py ci` 取收據 → 打 tag；不先關 `ci_receipt` 再發。本機三版 selftest 通過不能取代 CI：runner 的 Python 小版本和本機不同。
 - tag 打錯不移動、不刪；修好後發下一個 PATCH。
 - CI 收據（4.0.0，C5，預設關閉）：要把「交付的這個 commit 在 CI 上的結果」留成紀錄，就在交付紀錄寫好之後跑 `python -I -X utf8 tools/delivery.py ci --director DIRECTOR`。它讀 `gh run list --commit <交付的 commit> --json ...` 和 `gh workflow list --json ...`，把每個 workflow 最新一次的 run id、attempt、結論，和 workflow 檔在那個 commit 的 sha256 寫進 `DELIVERY.json` 的 `ci` 區。印 `DELIVERY_CI: PASS`（全過）／`FAIL`（有沒過的）／`PENDING`（還在跑）／`NO_RUN`（有 workflow 但這個 commit 沒跑）／`NOT_AVAILABLE`（專案沒有 CI，不算失敗）；`gh` 不能用、沒登入、輸出讀不懂，印 `INVALID`、什麼都不寫。要強制每次交付都有收據，在 `director_work.json` 寫 `"delivery": {"ci_receipt": true}`；有收據或開了這個選項，`delivery.py check` 和 `gate_check.py --final` 才核對：收據不是交付的 commit（`CI_OTHER_COMMIT`）、workflow 檔後來改了（`CI_WORKFLOW_CHANGED`）、結論不是全過（`CI_NOT_PASSED`）、開了選項卻沒收據（`CI_RECEIPT_MISSING`）都判 FAIL。測試或離線時用 `--runs-json`、`--workflows-json` 讀存好的 gh 輸出檔；`DW_GH` 指定別的 gh 程式，`DW_GH=off` 當成 gh 不能用。
 - CI 時間預算（4.0.0，R-08）：整個 CI job 跑完不超過它 `timeout-minutes` 的 80%；單一測試不超過總時間的 10%。超過就先拆或加速，不先調高逾時。pytest 專案用 `--durations=20` 找最慢的測試；pytest-timeout 給單一測試上限（Windows 用 `timeout_method=thread`）；workflow 每個 job 都寫 `timeout-minutes`。

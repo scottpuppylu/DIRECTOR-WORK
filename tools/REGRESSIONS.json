@@ -1294,6 +1294,60 @@
       "ki": "KI-067",
       "added": "5.0.0",
       "expect": "the DW section of templates/AGENTS.md stays within 2,400 B as a CRLF checkout and keeps every rule phrase"
+    },
+    {
+      "name": "test_c1a_9_lang_hook_user_prints_command",
+      "ki": "KI-035",
+      "added": "5.0.0",
+      "expect": "without --apply --lang-hook-user prints a ready-to-run line with --apply; running that line merges"
+    },
+    {
+      "name": "test_c1a_10_longpaths_repo_only",
+      "ki": "KI-034",
+      "added": "5.0.0",
+      "expect": "setup --apply sets core.longpaths in the repository only; the global git config file is untouched"
+    },
+    {
+      "name": "test_c1a_11_from_chat_unverified",
+      "ki": "KI-031",
+      "added": "5.0.0",
+      "expect": "approve --from-chat without a transcript records UNVERIFIED; approve, check and gate_check warn, never fail"
+    },
+    {
+      "name": "test_c1a_12_nod_only_in_chat",
+      "ki": "KI-040",
+      "added": "5.0.0",
+      "expect": "manual_step_scan: a nod is a decision only when the line says it is given in the chat; GUARD_OFF always checked"
+    },
+    {
+      "name": "test_c1a_13_ask_names_allowed_way",
+      "ki": "KI-043",
+      "added": "5.0.0",
+      "expect": "hook_guard: an ask (rule ask and --mode ask) ends with Allowed: like a deny"
+    },
+    {
+      "name": "test_c1a_15_guard_rules_all_prose",
+      "ki": "KI-043",
+      "added": "5.0.0",
+      "expect": "manual_step_scan reads reason, allowed, purpose and why_not_remind of guard_rules.json"
+    },
+    {
+      "name": "test_c1b_1_worktree_move_line",
+      "ki": "KI-094",
+      "added": "5.0.0",
+      "expect": "an old <REPO>/../wt default prints ready git worktree move lines; run, the new <repo>-wt is the default"
+    },
+    {
+      "name": "test_c1b_8_lesson_19_presumed",
+      "ki": "KI-109",
+      "added": "5.0.0",
+      "expect": "docs/10 says lesson 19 -> G-20 is presumed and keeps it out of the intake map"
+    },
+    {
+      "name": "test_c1c_2_release_order_docs",
+      "ki": "KI-073",
+      "added": "5.0.0",
+      "expect": "docs/02 and docs/07 give the release order: push branch, CI green, delivery.py ci receipt, then tag"
     }
   ]
 }

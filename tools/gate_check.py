@@ -871,6 +871,9 @@ def spec_gate_failed(order_path, brief=None):
     if code:
         print("  FAIL SPEC_GATE: no DISPATCH line until the spec passes (tools/spec_gate.py)")
         print("\n".join("  " + line for line in lines))
+    for line in lines:  # 5.0.0 C1A ruling 11: an approval without a transcript is a warning, not a failure
+        if not code and line.strip().startswith("~ UNVERIFIED"):
+            print(f"  WARN SPEC_GATE {line.strip()[2:]}")
     return bool(code)
 
 

@@ -5734,7 +5734,7 @@ def test_guard_modes(tmp):
     pause, log = folder / "PAUSE2", folder / "audit" / "wt.jsonl"
     expect("setup --runtime-guard in remind mode", "setup_project_settings.py", 0, "--repo", wt, "--only-this",
            "--runtime-guard", "--pause-flag", pause, "--audit-log", (folder / "audit" / "{worktree}.jsonl").as_posix(), "--apply",
-           "--no-inject-scan", says=["SET", "block-rule=remind"])  # the template has no inject_scan entry
+           says=["SET", "block-rule=remind"])  # 5.0.0 C1A ruling 25: the template has the inject_scan entry (on by default)
     written = json.loads((wt / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
     template = (TEMPLATES / "settings.runtime-guard.json").read_text(encoding="utf-8")
     template = template.replace("<PYTHON>", pathlib.Path(sys.executable).as_posix()).replace("<DW>/tools", TOOLS.as_posix())
@@ -28388,6 +28388,257 @@ def test_ki_067_agents_md_size(tmp):
           ki_067_dw_section("## 總監制\na\n## 別的\nb\n") == "## 總監制\na")
 
 
+def c2a_mutant_tools(tmp, name, rel, swaps):
+    """5.0.0 C2A: a copy of the tools folder's own files (*.py but selftest.py, *.json) with swaps applied to rel, for
+    a mutation test of a tool that runs as a script. Returns the folder, or None after recording a moved anchor."""
+    folder = tmp / name / "tools"
+    folder.mkdir(parents=True, exist_ok=True)
+    for path in list(TOOLS.glob("*.py")) + list(TOOLS.glob("*.json")):
+        if path.name != "selftest.py":
+            shutil.copy2(path, folder / path.name)
+    source = (folder / rel).read_text(encoding="utf-8")
+    for old, new in swaps:
+        if source.count(old) != 1:
+            failures.append(f"mutation {name}: anchor found {source.count(old)} times, not once: {old!r}")
+            return None
+        source = source.replace(old, new)
+    (folder / rel).write_text(source, encoding="utf-8")
+    return folder
+
+
+def c1a_9_report(tools, tmp, name):
+    """(report output, user settings file, env, before bytes) of one --lang-hook-user run without --apply."""
+    home = tmp / f"{name}_home"
+    (home / ".claude").mkdir(parents=True)
+    user = home / ".claude" / "settings.json"
+    user.write_text(json.dumps({"model": "keep-me"}), encoding="utf-8")
+    repo = git_fixture(tmp / f"{name}_repo")
+    config = tmp / f"{name}_repo" / "director_work.json"
+    shutil.copy(TOOLS.parent / "director_work.example.json", config)
+    env = dict(os.environ, USERPROFILE=str(home), HOME=str(home))
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "setup_project_settings.py"), "--repo", str(repo),
+                           "--config", str(config), "--lang-hook-user"], env=env, capture_output=True, encoding="utf-8")
+    return done.stdout + done.stderr, user, env, user.read_bytes()
+
+
+def c1a_9_line(out):
+    return next((line.strip() for line in out.splitlines() if "--lang-hook-user --apply" in line), None)
+
+
+def test_c1a_9_lang_hook_user_prints_command(tmp):
+    """5.0.0 C1A ruling 9: --lang-hook-user without --apply writes nothing and prints one line the user runs; that line
+    (with --apply) is complete: run as it stands it merges the entries. The agent prints it; the user runs --apply."""
+    import shlex
+    out, user, env, before = c1a_9_report(TOOLS, tmp, "c1a9")
+    line = c1a_9_line(out)
+    check("c1a9 without --apply: nothing written, a REPORT and one ready line with --apply",
+          user.read_bytes() == before and "REPORT" in out and line is not None and "--repo" in line
+          and "--config" in line, out)
+    if line:
+        done = subprocess.run(shlex.split(line), env=env, capture_output=True, encoding="utf-8")
+        merged = json.loads(user.read_text(encoding="utf-8"))
+        check("c1a9 the printed line runs as it stands and merges", done.returncode == 0 and "MERGED" in done.stdout
+              and merged.get("model") == "keep-me" and "lang_check.py" in json.dumps(merged.get("hooks", {})),
+              done.stdout + done.stderr)
+    tools = c2a_mutant_tools(tmp, "c1a9_mut", "setup_project_settings.py",
+                             [('        print(f"  {user_lang_hook_command(repo, cfg_path)}")\n', "")])
+    if tools is not None:
+        killed("c1a9 no command line", c1a_9_line(c1a_9_report(tools, tmp, "c1a9m")[0]) is None)
+
+
+def c1a_10_run(tools, tmp, name):
+    """(local value, global file bytes, output) after setup --apply with an empty global config file."""
+    wt = ki033_repo(tmp, name)
+    glob = tmp / f"{name}_global.gitconfig"
+    glob.write_bytes(b"")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}
+    env.update(GIT_CONFIG_GLOBAL=str(glob), GIT_CONFIG_NOSYSTEM="1")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "setup_project_settings.py"), "--repo", str(wt),
+                           "--only-this", "--apply"], env=env, capture_output=True, encoding="utf-8")
+    local = subprocess.run(["git", "config", "--local", "--get", "core.longpaths"], cwd=wt, env=env,
+                           capture_output=True, encoding="utf-8").stdout.strip()
+    return local, glob.read_bytes(), done.stdout + done.stderr
+
+
+def test_c1a_10_longpaths_repo_only(tmp):
+    """5.0.0 C1A ruling 10: core.longpaths goes into the repository's own git config only; the global config file
+    (GIT_CONFIG_GLOBAL, an empty file here) is not written. The docs never tell anyone to set it globally."""
+    local, glob, out = c1a_10_run(TOOLS, tmp, "c1a10")
+    check("c1a10 --apply: repository has core.longpaths=true, the global file is still empty",
+          local == "true" and glob == b"" and "LONGPATHS" in out, out)
+    texts = [(TOOLS.parent / p).read_text(encoding="utf-8") for p in ("README.md", "tools/README.md", "docs/14_user_guide.md")]
+    check("c1a10 no doc says git config --global core.longpaths", not any(
+        re.search(r"git config --global core\.longpaths", t) for t in texts), "")
+    tools = c2a_mutant_tools(tmp, "c1a10_mut", "setup_project_settings.py",
+                             [('git(["config", "--local", "core.longpaths", "true"], wt)',
+                               'git(["config", "--global", "core.longpaths", "true"], wt)')])
+    if tools is not None:
+        killed("c1a10 written globally", c1a_10_run(tools, tmp, "c1a10m")[1] != b"")
+
+
+def test_c1a_11_from_chat_unverified(tmp):
+    """5.0.0 C1A ruling 11: approve --from-chat with a transcript must find the user's words (KI-031); without one the
+    record is status UNVERIFIED and approve, check and gate_check say so as a warning, never as a failure. A verified
+    record gives no warning."""
+    folder, brief = ki031_brief(tmp, "c1a11_none")
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+    record = next(iter((folder / "brief-history").glob("*.approval.json")), None)
+    data = json.loads(record.read_text(encoding="utf-8")) if record else {}
+    check("c1a11 without a transcript: PASS, the record says UNVERIFIED, a ~ UNVERIFIED line",
+          code == 0 and data.get("status") == "UNVERIFIED" and data.get("verified") is False
+          and "verified=false UNVERIFIED" in out and "~ UNVERIFIED" in out, out)
+    code, out = run("spec_gate.py", "check", "--brief", brief)
+    check("c1a11 check warns and passes", code == 0 and "~ UNVERIFIED" in out and "SPEC_GATE: PASS" in out, out)
+    gate = load_tool_240("gate_check")
+    import contextlib
+    buf = _Out()
+    with contextlib.redirect_stdout(buf):
+        failed = gate.spec_gate_failed(brief, brief)
+    said = "".join(buf.parts)
+    check("c1a11 gate_check: not a failure, a WARN SPEC_GATE UNVERIFIED line", failed is False
+          and "WARN SPEC_GATE UNVERIFIED" in said, said)
+    folder2, brief2 = ki031_brief(tmp, "c1a11_chat")
+    transcript = ki031_transcript(folder2 / "t.jsonl", [ki031_user(KI031_WORDS)])
+    code, out = run("spec_gate.py", "approve", "--brief", brief2, "--from-chat", "--transcript", transcript)
+    code2, out2 = run("spec_gate.py", "check", "--brief", brief2)
+    check("c1a11 with the user's words in the transcript: verified, no warning", code == 0 and code2 == 0
+          and "UNVERIFIED" not in out + out2, out + out2)
+    module = mutant(TOOLS / "spec_gate.py", [("            elif approval_unverified(sha, rev, folder):",
+                                             "            elif False:")], "c1a11_no_warning")
+    if module is not None:
+        lines = []
+        module.run(str(brief), out=lines.append)
+        killed("c1a11 check without the warning", not any("UNVERIFIED" in line for line in lines))
+
+
+C1A_12_HITS = ("- 有什麼要你點頭的就列出來。", "- 請使用者點頭後按核准鈕。", "- 請確認後停用 hook 再跑。")
+C1A_12_FINE = ("- 有什麼要你在對話裡點頭的就列出來。", "- PO 在聊天裡點頭（回一句「好」）就算核准。",
+               "- 要你決定：請選 A 或 B。", "- 使用者在對話裡點頭，代理就跑 approve。")
+
+
+def test_c1a_12_nod_only_in_chat(tmp):
+    """5.0.0 C1A ruling 12: the nod list stays, but a nod is the user's own message in the chat; a line with 點頭 and no
+    word for the chat is read like any other line. A decision word never lets turn-the-guard-off advice through.
+    Counter examples (a nod in the chat, a decision) pass; the shipped pack passes."""
+    scan = load_tool_240("manual_step_scan")
+    for line in C1A_12_HITS:
+        check(f"c1a12 {line!r} is a hit", bool(scan.hits(line)), line)
+    for line in C1A_12_FINE:
+        check(f"c1a12 {line!r} is not a hit", not scan.hits(line), str(scan.hits(line)))
+    code, out = run("manual_step_scan.py")
+    check("c1a12 the shipped pack passes", code == 0 and out == "", out[:400])
+    for name, swaps, line in (
+            ("nod anywhere", [("(NOD.search(prose) and CHAT.search(prose))", "NOD.search(prose)")], C1A_12_HITS[0]),
+            ("decision hides guard off", [("        kind = kind or next((\"GUARD_OFF\"",
+                                           "        kind = kind or None if decision else kind or next((\"GUARD_OFF\"")],
+             C1A_12_HITS[2])):
+        module = mutant(TOOLS / "manual_step_scan.py", swaps, f"c1a12_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"c1a12 {name}", not module.hits(line))
+
+
+def c1a_13_hook(folder, call, mode="block", profile="director"):
+    folder.mkdir(parents=True, exist_ok=True)
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", mode, "--rules",
+                           str(TOOLS / "guard_rules.json"), "--profile", profile],
+                          input=json.dumps(dict(call, cwd=str(folder), session_id="c1a13")),
+                          capture_output=True, encoding="utf-8", cwd=folder)
+    if done.returncode == 2:
+        return "deny", done.stderr
+    out = json.loads(done.stdout)["hookSpecificOutput"] if done.stdout.strip() else {}
+    return out.get("permissionDecision", "allow"), out.get("permissionDecisionReason", "") or done.stderr
+
+
+def test_c1a_13_ask_names_allowed_way(tmp):
+    """5.0.0 C1A ruling 13: an ask carries the rule's Allowed: way like a deny does: a rule ask (G53 in block mode)
+    and any rule under --mode ask. A deny keeps it; a plain allowed command gets no message."""
+    folder = tmp / "c1a13"
+    for profile in ("director", "worker"):
+        decision, why = c1a_13_hook(folder, ki67_sh("git tag -d v1.0"), profile=profile)
+        check(f"c1a13 {profile}: G53 ask names its Allowed: way", decision == "ask" and "[G53]" in why
+              and "Allowed:" in why, (decision, why[:200]))
+    decision, why = c1a_13_hook(folder, ki67_sh("git push --force origin main"), mode="ask")
+    check("c1a13 --mode ask: the asked rule names its Allowed: way", decision == "ask" and "Allowed:" in why,
+          (decision, why[:200]))
+    decision, why = c1a_13_hook(folder, ki67_sh("git push --force origin main"))
+    check("c1a13 a deny still names it", decision == "deny" and "Allowed:" in why, (decision, why[:200]))
+    decision, why = c1a_13_hook(folder, ki67_sh("git status"))
+    check("c1a13 git status is allowed, no message", decision == "allow" and "Allowed:" not in why, (decision, why[:200]))
+
+
+def test_c1a_15_guard_rules_all_prose(tmp):
+    """5.0.0 C1A ruling 15: GUARD_OFF reads guard_rules.json: reason, allowed, purpose and why_not_remind (each is
+    prose an agent may read); the shipped rules table is in the default paths and passes; ids, matches and examples
+    (commands, not advice) are not read."""
+    scan = load_tool_240("manual_step_scan")
+    for key in ("reason", "allowed", "purpose", "why_not_remind"):
+        rules = tmp / f"c1a15_{key}.json"
+        rules.write_text(json.dumps({"rules": [dict({"id": "G98", "reason": "x is blocked", "allowed": "ask the Director",
+                                                     "purpose": "keep x", "why_not_remind": "x is fast"},
+                                                    **{key: "disable the hook first"})]}), encoding="utf-8")
+        code, out = run("manual_step_scan.py", rules)
+        check(f"c1a15 turn-it-off advice in {key} fails", code == 1 and ":G98 GUARD_OFF" in out, out)
+    example = tmp / "c1a15_example.json"
+    example.write_text(json.dumps({"rules": [{"id": "G97", "reason": "x", "example_block": ["disable the hook first"]}]}),
+                       encoding="utf-8")
+    code, out = run("manual_step_scan.py", example)
+    check("c1a15 an example command is not read as advice", code == 0 and out == "", out)
+    check("c1a15 guard_rules.json is in the default paths", TOOLS / "guard_rules.json" in scan.default_paths(),
+          str(scan.default_paths()))
+    code, out = run("manual_step_scan.py", TOOLS / "guard_rules.json")
+    check("c1a15 the shipped rules table passes", code == 0 and out == "", out)
+    module = mutant(TOOLS / "manual_step_scan.py", [('JSON_PROSE = ("reason", "allowed", "purpose", "why_not_remind")',
+                                                     'JSON_PROSE = ("reason", "allowed")')], "c1a15_two_keys")
+    if module is not None:
+        said = json.dumps({"rules": [{"id": "G96", "purpose": "disable the hook first"}]})
+        killed("c1a15 only reason and allowed", not module.json_texts(said))
+
+
+def test_c1b_1_worktree_move_line(tmp):
+    """5.0.0 C1B 1: the CHANGELOG says the old <REPO>/../wt keeps working and a ready move line is printed. open with
+    the old default prints one `git worktree move` line per worktree of this repo there; the lines run as they stand;
+    afterwards <repo name>-wt is the default and no line is printed. A new project prints none."""
+    import shlex
+    d = tmp / "c1b1"
+    a, c = (d7_git_repo(d / name) for name in ("a", "c"))
+    for repo in (a, c):
+        spec_brief_300(repo / "DIRECTOR")
+    git225(c, "worktree", "add", "-q", "-b", "old", str(d / "wt" / "OLD"))
+    code, out = run("worktree.py", "open", c, "--order", "WO-001")
+    moves = [line[len("MOVE: "):] for line in out.splitlines() if line.startswith("MOVE: ")]
+    check("c1b1 old default: a WORKTREE_ROOT line and one move line per worktree there", code == 0
+          and "WORKTREE_ROOT: old" in out and len(moves) == 2 and all("worktree move" in m for m in moves), out)
+    done = [subprocess.run(shlex.split(m), capture_output=True, encoding="utf-8") for m in moves]
+    check("c1b1 the printed lines run as they stand", all(r.returncode == 0 for r in done)
+          and (d / "c-wt" / "OLD").is_dir() and (d / "c-wt" / "WO-001").is_dir(),
+          [r.stderr for r in done])
+    code, out = run("worktree.py", "open", c, "--order", "WO-002")
+    check("c1b1 after the move: <repo>-wt is the default, no move line", code == 0
+          and f"WORKER_WORKTREE: {(d / 'c-wt' / 'WO-002').resolve()}" in out and "MOVE:" not in out, out)
+    code, out = run("worktree.py", "open", a, "--order", "WO-001")
+    check("c1b1 a project without an old folder prints no move line", code == 0 and "MOVE:" not in out, out)
+
+
+def test_c1b_8_lesson_19_presumed(tmp):
+    """5.0.0 C1B ruling 8: old reports keep their G numbers; docs/10 says lesson 19 -> G-20 is a presumption, and the
+    intake map line (which lesson_ids_check --inbox enforces) does not list it as a fact."""
+    text = (TOOLS.parent / "docs" / "10_lessons_learned.md").read_text(encoding="utf-8")
+    mapping = next((line for line in text.splitlines() if line.startswith("收件對照：")), "")
+    check("c1b8 docs/10 says lesson 19 -> G-20 is presumed", bool(re.search(r"教訓 19 對 G-20 是\*\*推定\*\*", text)), "")
+    check("c1b8 the intake map does not list lesson 19", "教訓 19" not in mapping, mapping)
+    code, out = run("lesson_ids_check.py")
+    check("c1b8 lesson ids still pass", code == 0 and "LESSON_IDS: PASS" in out, out)
+
+
+def test_c1c_2_release_order_docs(tmp):
+    """5.0.0 C1C ruling 2: with a CI receipt the release order is push the branch, wait for green CI, delivery.py ci,
+    then tag; turning ci_receipt off to release first is a bypass. docs/02 and docs/07 both say so."""
+    order = re.compile(r"先推分支 → 等 CI 綠 → `delivery\.py ci`[^→]*→ 打 tag")
+    for name in ("docs/02_work_orders_gates.md", "docs/07_quality_gates.md"):
+        text = (TOOLS.parent / name).read_text(encoding="utf-8")
+        check(f"c1c2 {name} gives the release order", bool(order.search(text)), name)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28785,6 +29036,15 @@ def main():
         guarded(test_c2a_quoted_name_word_split, tmp)  # 5.0.0 C2A
         guarded(test_ki_066_must_read_margin_crlf_2k, tmp)  # 5.0.0 C2A
         guarded(test_ki_067_agents_md_size, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_9_lang_hook_user_prints_command, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_10_longpaths_repo_only, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_11_from_chat_unverified, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_12_nod_only_in_chat, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_13_ask_names_allowed_way, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_15_guard_rules_all_prose, tmp)  # 5.0.0 C2A
+        guarded(test_c1b_1_worktree_move_line, tmp)  # 5.0.0 C2A
+        guarded(test_c1b_8_lesson_19_presumed, tmp)  # 5.0.0 C2A
+        guarded(test_c1c_2_release_order_docs, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

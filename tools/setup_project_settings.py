@@ -91,7 +91,8 @@ project settings of each worktree, both running lang_check.py --config <that dir
 Missing ones show MISSING (hooks.Stop lang_check.py / hooks.UserPromptSubmit lang_check.py); both are test-run on a
 sample input and must exit 0. --lang-hook-user (5.0.0 KI-035) merges the two entries into the user settings file
 (~/.claude/settings.json) with --apply: the hooks already there are kept, an older lang_check entry is replaced, a copy
-of the old file is kept beside it (settings.json.bak-dw-<time>); without --apply it prints what it would merge.
+of the old file is kept beside it (settings.json.bak-dw-<time>); without --apply it prints what it would merge and
+the one line to run (C1A ruling 9: the agent prints it, the user runs --apply).
 --no-guard-review (5.0.0 KI-033) takes an installed --review off (config guard_review: false); without either flag
 an installed one is kept. --apply also sets core.longpaths=true in each repository's own git config when it is not
 set yet (5.0.0 KI-034: paths over 260 characters on Windows), one LONGPATHS line; the global git config is not touched.
@@ -313,9 +314,17 @@ def install_permissions(data, perms, ours=None):
         have[name] = current + [p for p in items if p not in current]
 
 
-def merge_user_lang_hook(cfg_path, apply):
+def user_lang_hook_command(repo, cfg_path):
+    """5.0.0 C1A ruling 9: the one line the user runs to merge it (the agent prints it, the user runs --apply)."""
+    q = lambda p: '"' + str(p).replace("\\", "/") + '"'
+    return (f"{q(sys.executable)} -I -X utf8 {q(pathlib.Path(__file__).resolve())} --repo {q(repo)} "
+            f"--config {q(pathlib.Path(cfg_path).resolve())} --lang-hook-user --apply")
+
+
+def merge_user_lang_hook(cfg_path, apply, repo="."):
     """5.0.0 KI-035: merge the two lang_check entries into the user settings file. Hooks already there stay; an
-    older lang_check.py entry of the same event is replaced. Exit 0 merged / already there / report, 1 bad file."""
+    older lang_check.py entry of the same event is replaced. Exit 0 merged / already there / report, 1 bad file.
+    C1A ruling 9: without --apply it prints the ready-to-run command; the user runs --apply."""
     user_file = pathlib.Path.home() / ".claude" / "settings.json"
     try:
         raw = user_file.read_bytes() if user_file.exists() else None
@@ -339,8 +348,9 @@ def merge_user_lang_hook(cfg_path, apply):
         print(f"LANG_HOOK_USER: OK {user_file.as_posix()} (already there)")
         return 0
     if not apply:
-        print(f"LANG_HOOK_USER: REPORT would merge {', '.join(changed)} into {user_file.as_posix()}; --apply writes "
-              "it (the hooks already there are kept, the old file is copied beside it)")
+        print(f"LANG_HOOK_USER: REPORT would merge {', '.join(changed)} into {user_file.as_posix()}; the user runs this "
+              "line to write it (the hooks already there are kept, the old file is copied beside it):")
+        print(f"  {user_lang_hook_command(repo, cfg_path)}")
         return 0
     common = load_tool("_common")
     if raw is not None:
@@ -782,7 +792,7 @@ def main():
             sys.exit(f"{cfg_path}: " + ("; ".join(lang_problems) or "no language block; add one "
                                         "(director_work.example.json shows it)"))
     if a.lang_hook_user:  # 5.0.0 KI-035: the tool merges, nobody pastes by hand
-        return merge_user_lang_hook(cfg_path, a.apply)
+        return merge_user_lang_hook(cfg_path, a.apply, repo)
     hooks =a.hooks or cfg.get("hooks") is True or protect is not None or profile is not None or bool(audit) or loop
 
     if a.backup_dir or cfg.get("backup_dir"):

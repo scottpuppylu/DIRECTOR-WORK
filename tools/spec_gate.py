@@ -40,7 +40,8 @@ The approval is still the user's: the tool checks the evidence before it writes 
                      the agent talking) do not. Words only in the agent's own messages: SELF_APPROVAL; nowhere:
                      NO_USER_WORDS; both FAIL with nothing written.
   without it         the honest record: the words written on the card count, marked source=brief verified=false
-                     (the variant hooks give the transcript; base has none).
+                     status=UNVERIFIED (C1A ruling 11; the variant hooks give the transcript; base has none):
+                     approve and check print a `~ UNVERIFIED` warning line, gate_check a WARN line; never a FAIL.
 It writes <DIR>/<版次>-<sha256>.approval.json (schema dw-approval/1: brief sha256, sha256 of the words, confirm time,
 source, verified, transcript path and sha256, message time, recorded_at from the clock) and prints an APPROVAL line.
 check then also reads that record: APPROVAL_MISMATCH when its words hash is not the card's, APPROVAL_BROKEN when it
@@ -275,6 +276,21 @@ def approval_problem(text, sha, rev, folder):
     return None
 
 
+def unverified_line(name):
+    return (f"UNVERIFIED: 核准紀錄 {name} 沒有對過對話紀錄（source=brief），只記下卡上寫的原話；"
+            "有對話紀錄時跑 `spec_gate.py approve --from-chat --transcript <對話紀錄>` 補驗")
+
+
+def approval_unverified(sha, rev, folder):
+    """5.0.0 C1A ruling 11: True when this brief's approval record was written without a transcript (verified is
+    not true): the gate warns, it does not fail."""
+    target = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
+    try:
+        return target.is_file() and json.loads(target.read_text(encoding="utf-8")).get("verified") is not True
+    except (OSError, ValueError, AttributeError):
+        return False  # approval_problem reports a record that cannot be read
+
+
 def check(brief, folder, approve=False, from_chat=False, transcript=None):
     """(status, lines). status PASS / FAIL / INVALID."""
     brief = pathlib.Path(brief)
@@ -299,15 +315,18 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
                 evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript)
                 if why:
                     return "FAIL", [f"  - {why}"]
-            else:
-                evidence = {"source": "brief", "verified": False}
+            else:  # C1A ruling 11: no transcript to check the words against: recorded as UNVERIFIED, a warning
+                evidence = {"source": "brief", "verified": False, "status": "UNVERIFIED"}
         target, written = write_snapshot(data, folder, f"{rev}-{sha}.md")
         lines.append(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
         if evidence is not None:
             record = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
             body = json.dumps(approval_record(text, sha, rev, evidence), ensure_ascii=False, indent=2) + "\n"
             load_common().write_bytes_atomic(record, body.encode("utf-8"))
-            lines.append(f"  APPROVAL {record} source={evidence['source']} verified={str(evidence['verified']).lower()}")
+            lines.append(f"  APPROVAL {record} source={evidence['source']} verified={str(evidence['verified']).lower()}"
+                         + ("" if evidence["verified"] else " UNVERIFIED"))
+            if not evidence["verified"]:
+                lines.append(f"  ~ {unverified_line(record.name)}")
         lines.append(f"  BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}")
         return "PASS", lines
     if not lines:
@@ -325,6 +344,8 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
             broken = approval_problem(text, sha, rev, folder)
             if broken:
                 lines.append(f"  - {broken}")
+            elif approval_unverified(sha, rev, folder):  # C1A ruling 11: a warning, never a failure
+                return "PASS", [f"  ~ {unverified_line(f'{rev}-{sha}.approval.json')}"]
     return ("FAIL" if lines else "PASS"), lines
 
 

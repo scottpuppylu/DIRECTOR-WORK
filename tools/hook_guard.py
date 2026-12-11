@@ -75,8 +75,9 @@ With --audit FILE every deny, ask, remind and pause is also added to the action 
 line with the rule ID (G.., builtin for the checks above, PAUSE), so a blocked call is on the chain too. A log that
 cannot be written (lock busy for 5 s, broken last line) never changes the decision.
 5.0.0 (KI-042): the decision line also keeps the message the agent was shown (masked), its sha256 and length, and
-input_sha256 of the whole masked input; a deny message ends with "Allowed: ..." (the rule's `allowed` text, or for a
-built-in reason that names no other way: report to the Director, run after the PO's yes). KI-043: no message says to
+input_sha256 of the whole masked input; a deny or ask message (C1A ruling 13) ends with "Allowed: ..." (the rule's
+`allowed` text, or for a built-in reason that names no other way: report to the Director, run after the PO's yes).
+KI-043: no message says to
 turn the hook off or edit the rules (manual_step_scan.py GUARD_OFF reads guard_rules.json too).
 With --loop-guard (2.4.0; needs --audit; setup_project_settings.py --loop-guard; off unless given) a call that no check
 above flags is compared with the tail of that action log by loop_guard.py: the same call again, the same error again,
@@ -2389,6 +2390,7 @@ def main():
     if a.mode != "block" and (deny or why or ask):
         rule, text = (deny[1], deny[2]) if deny else (label, why) if why else (ask[1], ask[2])
         if a.mode == "ask":
+            text = with_allowed(data, rule, text)  # 5.0.0 C1A ruling 13: an ask names its allowed way too
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
                                                      "permissionDecisionReason": f"[{rule}] {text}"}}))
         else:
@@ -2418,12 +2420,13 @@ def main():
         return 2
     if ask:
         note = memory_backup(original) if ask[1] == "G56" else ""
+        asked = with_allowed(data, ask[1], ask[2])  # 5.0.0 C1A ruling 13: deny and ask both name the allowed way
         note += "" if not reviewed else (f" (second-model review: no objection: {reviewed[1]})" if reviewed[0] == "no_objection"
                                         else f" (second-model review unavailable: {reviewed[1]})")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                 "permissionDecisionReason": f"[{ask[1]}] {ask[2]}{note}"}}))
+                                                 "permissionDecisionReason": f"[{ask[1]}] {asked}{note}"}}))
         record(a, data, original, "ask", ask[1] + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""),
-               f"[{ask[1]}] {ask[2]}{note}")
+               f"[{ask[1]}] {asked}{note}")
         return 0
     if loop is not None:
         found = loop.hook_reminder(original, a.audit, loop_conf)
