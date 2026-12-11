@@ -1348,6 +1348,12 @@
       "ki": "KI-073",
       "added": "5.0.0",
       "expect": "docs/02 and docs/07 give the release order: push branch, CI green, delivery.py ci receipt, then tag"
+    },
+    {
+      "name": "test_ki_196_lang_hook_user_apply_asks",
+      "ki": "KI-196",
+      "added": "5.0.0",
+      "expect": "an agent running setup_project_settings --lang-hook-user --apply gets ask (G44) with Allowed:; counter examples pass"
     }
   ]
 }

@@ -28639,6 +28639,81 @@ def test_c1c_2_release_order_docs(tmp):
         check(f"c1c2 {name} gives the release order", bool(order.search(text)), name)
 
 
+KI196_ASK = (
+    "python -I -X utf8 tools/setup_project_settings.py --repo . --lang-hook-user --apply",
+    '"/opt/py/python.exe" -I -X utf8 "/w/tools/setup_project_settings.py" --repo "/w" --config "/w/director_work.json" '
+    "--lang-hook-user --apply",
+    "py -3 tools/setup_project_settings.py --lang-hook-u --ap",
+    "./tools/setup_project_settings.py --apply --lang-hook-user",
+    'bash -c "python tools/setup_project_settings.py --lang-hook-user --apply"')
+KI196_PASS = (
+    "python -I -X utf8 tools/setup_project_settings.py --repo . --lang-hook-user",
+    "python tools/setup_project_settings.py --help",
+    "python tools/setup_project_settings.py --lang-hook-user --apply --help",
+    "python tools/setup_project_settings.py --repo . --apply",
+    "python tools/setup_project_settings.py --lang-hook --apply",
+    "echo python tools/setup_project_settings.py --lang-hook-user --apply",
+    'grep -rn -- "--lang-hook-user --apply" docs tools/README.md',
+    "python -c \"print('--lang-hook-user --apply')\"")
+
+
+def ki196_hook(folder, command, profile, rules=None):
+    folder.mkdir(parents=True, exist_ok=True)
+    call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(folder), "session_id": "ki196"}
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules",
+                           str(rules or TOOLS / "guard_rules.json"), "--profile", profile], input=json.dumps(call),
+                          capture_output=True, encoding="utf-8", cwd=folder)
+    if done.returncode == 2:
+        return "deny", done.stderr
+    out = json.loads(done.stdout)["hookSpecificOutput"] if done.stdout.strip() else {}
+    return out.get("permissionDecision", "allow"), out.get("permissionDecisionReason", "")
+
+
+def ki196_rules(tmp, name, change):
+    data = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+    rule = next((r for r in data["rules"] if r["id"] == "G44"), None)
+    if rule is None:
+        return None
+    change(data, rule)
+    path = tmp / f"ki196_{name}.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def test_ki_196_lang_hook_user_apply_asks(tmp):
+    """5.0.0 KI-196 (C1A ruling 9 follow-up, G44): setup_project_settings.py --lang-hook-user --apply writes the user's
+    own ~/.claude/settings.json; an agent that runs it gets ask (both profiles), never deny, and the message ends with
+    Allowed: (the user allows it in the permission prompt or runs it in a terminal). Counter examples pass: without
+    --apply, --help, plain --apply (project settings only), and the line inside echo / grep / python -c text.
+    G44 is a new number in the config series: AG43 is not used, agy already has its own G43."""
+    folder = tmp / "ki196"
+    for profile in ("worker", "director"):
+        for command in KI196_ASK:
+            decision, why = ki196_hook(folder, command, profile)
+            check(f"ki196 {profile} asks: {command[:70]}", decision == "ask" and "[G44]" in why and "Allowed:" in why,
+                  (decision, why[:200]))
+        for command in KI196_PASS:
+            decision, why = ki196_hook(folder, command, profile)
+            check(f"ki196 {profile} passes: {command[:70]}", decision == "allow", (decision, why[:200]))
+    code, out = run("rules_purpose_check.py", "check")
+    check("ki196 rules_purpose_check check passes with G44", code == 0 and out.strip() == "", out[:400])
+    ids = [r["id"] for r in json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))["rules"]]
+    check("ki196 G44 is there once", ids.count("G44") == 1, ids)
+    readme = (TOOLS / "README.md").read_text(encoding="utf-8")
+    check("ki196 tools/README lists G44", bool(re.search(r"^\| G44 \| 改設定 \| ask \| ask \|", readme, re.M)), "")
+    for name, change, command in (
+            ("no rule", lambda d, r: d["rules"].remove(r), KI196_ASK[0]),
+            ("no lang-hook-user test", lambda d, r: r["match"].pop("arg_search"), KI196_PASS[3]),
+            ("no help exit", lambda d, r: r["match"].pop("not_flags"), KI196_PASS[2])):
+        rules = ki196_rules(tmp, name.replace(" ", "_"), change)
+        if rules is None:
+            failures.append(f"mutation ki196 {name}: G44 not found")
+            continue
+        wrong = ki196_hook(folder, command, "worker", rules)[0]
+        right = "allow" if name == "no rule" else "ask"
+        killed(f"ki196 {name}", wrong == right)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29045,6 +29120,7 @@ def main():
         guarded(test_c1b_1_worktree_move_line, tmp)  # 5.0.0 C2A
         guarded(test_c1b_8_lesson_19_presumed, tmp)  # 5.0.0 C2A
         guarded(test_c1c_2_release_order_docs, tmp)  # 5.0.0 C2A
+        guarded(test_ki_196_lang_hook_user_apply_asks, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
