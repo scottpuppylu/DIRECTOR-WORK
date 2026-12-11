@@ -369,13 +369,14 @@ python -I -X utf8 memory_size_check.py --kind resume --glob "<WS>/**/RESUME_STAT
 python -I -X utf8 memory_size_check.py --kind resume --file A.md --file B.md
 python -I -X utf8 memory_size_check.py --chain CLAUDE.md DIRECTOR/RESUME_STATE.md ...   # 3.0.0：一條必讀鏈
 python -I -X utf8 memory_size_check.py --chain README.md BOOTSTRAP.md ... --rules-file AGENTS.md   # 3.0.0 B19：加平台規則檔的 DW 段落
+python -I -X utf8 memory_size_check.py --chain ... --rules-file AGENTS.md --min-margin 2048   # 5.0.0 KI-066：餘裕不到 2 KB 就 FAIL
 ```
 
 - 只給一個 `--file`、不加 `--kind` / `--glob` / `--workstreams`：和 2.2.1 一樣的單檔報告。
 - 2.2.2 多檔模式：每檔一行 `OK  ` / `OVER <路徑>: <bytes> (limit), ~<token>, longest line <行號>: <bytes>`，`--kind resume` 另印 `movable <bytes>`（`resume_archive.py` 會搬走的量）；最後一行 `SIZE: PASS|OVER|MISSING files=n over=n [missing=n]`。超過或找不到 exit 1。只讀。
 - `--kind resume` 上限 20480 bytes、單行 4096 bytes（`--config` 讀 `resume.max_bytes`、`resume.max_line_bytes`；`--max-bytes`、`--max-line-bytes` 優先）。`--kind memory` 上限 6144、不查單行。token 是 bytes / 2 的估計。
 - `--workstreams` 讀 ACTIVE_WORKSTREAMS.md 表格裡表頭含 RESUME 的那一欄（沒有就找文字裡的 `...RESUME_STATE*.md`）；相對路徑從那份檔案的資料夾算；NONE、`-`、`<...>` 略過。glob 找不到檔、登記的路徑不存在都算 missing。
-- `--chain FILE...`（3.0.0，D4，取自 dshdw）：開工前一起讀的那幾個檔算一條鏈。每檔一行 `CHAIN <路徑>: <bytes> bytes (LF n), ~<token> tokens`（CRLF 檔才印 LF），再列兩個檔共有、連續 3 行以上的段落 `DUP a:行-行 = b:行-行 (n lines)`（空行略過，只有標點的行不當開頭），最後一行 `CHAIN: PASS|FAIL|INVALID|MISSING files=n bytes=N (limit M) lf_bytes=N ~tokens=N dups=n [invalid=n] [missing=n]`。上限預設 24576（24 KB 必讀上限），`--max-bytes` 可改；超過是 FAIL，空檔或不是 UTF-8 是 INVALID，找不到是 MISSING，都 exit 1。重複段落只列出，不算失敗：照「加一條就併掉一條」自己決定留哪份。只能和 `--max-bytes`、`--rules-file` 一起用。只讀。
+- `--chain FILE...`（3.0.0，D4，取自 dshdw）：開工前一起讀的那幾個檔算一條鏈。每檔一行 `CHAIN <路徑>: <bytes> bytes (LF n), ~<token> tokens`（CRLF 檔才印 LF），再列兩個檔共有、連續 3 行以上的段落 `DUP a:行-行 = b:行-行 (n lines)`（空行略過，只有標點的行不當開頭），最後一行 `CHAIN: PASS|FAIL|INVALID|MISSING files=n bytes=N (limit M) lf_bytes=N crlf_bytes=N margin=N ~tokens=N dups=n [invalid=n] [missing=n]`。上限預設 24576（24 KB 必讀上限），`--max-bytes` 可改；超過是 FAIL，空檔或不是 UTF-8 是 INVALID，找不到是 MISSING，都 exit 1。重複段落只列出，不算失敗：照「加一條就併掉一條」自己決定留哪份。只能和 `--max-bytes`、`--rules-file`、`--min-margin` 一起用。只讀。5.0.0 KI-066（AR-010、AR-056）：`crlf_bytes` 是用 CRLF 取出時的大小（LF bytes 加每個換行一個 byte），`margin` 是上限減它；餘裕不到 2,048 就多印一行 `  ~ margin ...` 提醒，加 `--min-margin BYTES` 則餘裕不到 BYTES 算 FAIL。基板兩條鏈（一般、小白）都要留 2,048 以上（selftest `test_ki_066_must_read_margin_crlf_2k`）。
 - `--rules-file FILE`（3.0.0 B19，配 `--chain`，可給多次）：平台每輪都載入的規則檔（`AGENTS.md`、`CLAUDE.md`、`.agent/rules/*.md`）裡的 DW 段落也算進鏈：從第一個寫著「總監制」「Director mode」或「DIRECTOR-WORK」的標題，到下一個同級或更高級標題的前一行（沒有就到檔尾），``` / ~~~ 圍起來的標題不算。那一行印 `CHAIN <路徑> [DW section lines a-b]: ...`；找不到這種標題就整檔算（`[whole file: no DW heading]`）。最後一行多 `rules=n`。4.0.0 B7（N10）：規則檔裡的 `@路徑` 匯入（Claude Code 的寫法，例如 `CLAUDE.md` 的 `@AGENTS.md`）跟著算：匯入的檔一樣只量 DW 段落（沒有就整檔），印 `CHAIN <路徑> [imported by <檔名>] ...`，最多跟 4 層，同一個檔只算一次；``` 區塊和行內 code 裡的不算，路徑要有副檔名，找不到的檔算 MISSING；最後一行多 `imports=n`。基板的共用必讀檔（`BOOTSTRAP.md` 和每輪必讀的 docs）以 CRLF 量，要留至少 2,560 bytes 給這一段（selftest `test_chain_size_300`；目前約 2,893）。變體裡這組改量「變體自己的鏈＋它的規則檔段落 ≤ 24 KB」：段落在 `adapters/<名>/VARIANT.json` 用 `"rules_section": "<checkout 內的路徑>"` 指定，沒寫就量 `templates/CLAUDE_PROJECT_SECTION.md`。
 
 ## resume_archive.py（2.2.2）
@@ -563,6 +564,7 @@ python -I -X utf8 setup_check.py <WS>/DIRECTOR [更多資料夾或檔案]   # �
   - `director_work.json`：JSON 物件；`schema_version` 是 1（或不寫）；window 在 100000–1000000；mode 是 general / beginner；`plugins_off` 是 `名稱@marketplace`；guard_profile / guard_mode 是已知的值；`*_pattern` 是合法正規式；其他已知鍵型別要對（不認得的鍵只提示）；2.2.2 的 `resume` 是物件：max_bytes / max_line_bytes / keep_recent 是大於 0 的整數、protect_headings 是非空字串清單（不認得的子鍵只提示）。
   - 問題印成 `  ~ shadow: ...`，exit code 只看待決頁兩行；加 `--strict` 改成 `  - ...` 並 exit 1。從範本複製、還沒填的資料夾會看到 shadow 提示（範本的範例條目和佔位）。
 - 5.0.0（KI-045）：另讀 `stop_gate.py` 收尾時讀的待辦清單（`RESUME_STATE.md` 的 `## TODO` 段，或 `runtime.stop_gate` 的 todo_file／todo_json）；讀不到印 `  ~ TODO_MISSING ...`，只提示、`--strict` 也不失敗（收尾時 `stop_gate` 自己會擋一次）。
+- 5.0.0（KI-066）：專案根目錄（DIRECTOR 的上一層）有 `CLAUDE.md` 或 `AGENTS.md` 時，量總監每輪讀的鏈：規則包的 README、BOOTSTRAP、每輪必讀 docs（`mode` 是 beginner 再加 `docs/12a`），加上專案規則檔的 DW 段落和它匯入的檔，用 CRLF 量（`memory_size_check.py --chain` 同一套）。餘裕不到 2,048 印 `  ~ CHAIN_MARGIN margin=N ...`，只提示、`--strict` 也不失敗。
 
 ## trace_report.py
 

@@ -20,6 +20,8 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「從 4.x 升級」�
 - inject_scan 預設安裝（`--no-inject-scan` 可關），發現可疑內容時寫進 audit 紀錄。
 - `ci_timeout.py`：CI 每個 job 的時限由專案自己設（`director_work.json` 的 `ci.timeout_minutes`，可分 windows／linux／個別 job），`setup_project_settings.py` 會一起寫進 workflow；沒設時只替沒有時限的 job 補 90 分鐘，`setup_check` 印一行「可依實測調整」，不擋。DW 自己的 Windows job 改為 45 分鐘。
 - `.github/workflows/repeat.yml`：在 CI 上把指定的 selftest 分組連跑 N 次（只能手動開，預設是 KI-064 的兩組、20 次），收集偶發失敗的證據。
+- `memory_size_check.py --chain` 摘要多 `crlf_bytes`（用 CRLF 取出時的大小）和 `margin`（上限減它）；餘裕不到 2,048 多印一行提醒，`--min-margin BYTES` 讓餘裕不足算 FAIL（KI-066）。
+- `setup_check.py`：專案有 `CLAUDE.md`／`AGENTS.md` 時，用 CRLF 量總監每輪讀的鏈（規則包必讀檔＋專案規則檔的 DW 段落），餘裕不到 2,048 印 `CHAIN_MARGIN` 提示，不算失敗（KI-066）。
 
 ### 行為改變
 
@@ -39,6 +41,8 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「從 4.x 升級」�
 - 刪除檢查（C1A 裁定 19～21）：沒有 delete_guard 紀錄時，拒絕訊息直接寫出要跑的那一行（路徑已填好）；萬用字元、變數、`xargs rm` 拒絕時寫「展開成明確清單」，能展開就列出檔名；暫存、scratchpad、快取照樣放行。G11（MCP 刪除）也要先有紀錄，director 沒紀錄時從詢問改成拒絕，目標名稱寫成 `<工具名>:<id>`。`xargs` 的選項（`-0`、`-I {}` 等）不再被當成指令名稱，後面的指令照常檢查。
 - rule_copies 比對副本內容（C1A 裁定 29）：去掉格式後 8 字以上的副本行算雜湊，說法不只一種時印 `WARN COPIES_DIFFER versions=n` 和每份一行 `VERSION 雜湊 檔:行`；只是警告，exit code 不變。
 - 真實對話紀錄當重播語料（C1A 裁定 4）：`rules_purpose_check.py corpus` 可吃整個資料夾，指令裡的 here-doc 內文、密鑰、email 也遮掉；`--out` 在 git 工作樹裡就拒絕，紀錄只放本機。
+- 必讀鏈瘦身（KI-066、KI-067）：README、BOOTSTRAP、docs/01、03、06、12a 和 `templates/AGENTS.md` 改得更短，規則不變；小白鏈用 CRLF 量的餘裕從 1,053 B 增到 2,000 B 以上，一般鏈約 3,600 B；`AGENTS.md` 的 DW 段落從 2,643 B 減到 2,400 B 以下。
+- docs/12a 第 4 點補回「代理可以記錄 PO 的核准（要有原話出處），但不能自己核准」（C1A 裁定 16）。
 
 ### 從 4.x 升級
 

@@ -12491,15 +12491,16 @@ def test_memory_chain_300(tmp):
            "--rules-file", agents, says="dups=1")
 
     for name, swaps, args, wrong in (
-            ("no limit", [("    over = total > max_bytes\n", "    over = False\n")], ("--chain", a, big),
+            ("no limit", [("    over, margin = total > max_bytes, max_bytes - crlf_total\n",
+                           "    over, margin = False, max_bytes - crlf_total\n")], ("--chain", a, big),
              lambda code, out: code != 1),
             ("24 KB default", [("CHAIN_LIMIT = 24576  #", "CHAIN_LIMIT = 10 ** 9  #")], ("--chain", a, big),
              lambda code, out: code != 1),
             ("empty file read", [("            invalid.append(path)\n            print(f\"{problem} {path}\")\n",
                                   "            print(f\"{problem} {path}\")\n")], ("--chain", a, empty),
              lambda code, out: code != 1),
-            ("missing ignored", [('"FAIL" if over else "INVALID" if invalid else "MISSING" if missing else "PASS"',
-                                  '"FAIL" if over else "INVALID" if invalid else "PASS"')], ("--chain", a, d / "gone.md"),
+            ("missing ignored", [('"FAIL" if over or short else "INVALID" if invalid else "MISSING" if missing else "PASS"',
+                                  '"FAIL" if over or short else "INVALID" if invalid else "PASS"')], ("--chain", a, d / "gone.md"),
              lambda code, out: code != 1),
             ("passage not extended", [("                    k += 1\n", "                    break\n")], ("--chain", a, b),
              lambda code, out: "(5 lines)" not in out),
@@ -28245,6 +28246,148 @@ def test_c2a_quoted_name_word_split(tmp):
         check(f"c2a-split: {command!r} -> {want}", got == want, (got, out[:300]))
 
 
+def ki_066_margin(out):
+    """The margin= value of a memory_size_check --chain summary line (5.0.0 KI-066); None when there is none."""
+    m = re.search(r"^CHAIN: \w+ files=\d+ .*? margin=(-?\d+) ", out, re.M)
+    return int(m.group(1)) if m else None
+
+
+def test_ki_066_must_read_margin_crlf_2k(tmp):
+    """5.0.0 KI-066 (AR-010, AR-056): the base must-read chains - README, BOOTSTRAP, the 每輪必讀 docs and the DW
+    section of the platform rule file, plus docs/12a in beginner mode - keep 2,048 B free, measured as a CRLF
+    checkout (the variants cld / cdx read these same files, so this is where their margin comes from).
+    memory_size_check --chain prints crlf_bytes (LF bytes + one per line end) and margin (limit - crlf_bytes), a
+    warning line under 2,048, and --min-margin BYTES makes a margin under BYTES FAIL. Every rule with a mutation."""
+    root = TOOLS.parent
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
+    normal = ["README.md", "BOOTSTRAP.md", *resident]
+    for label, files in (("normal", normal), ("beginner", normal + ["docs/12a_before_brief.md"])):
+        code, out = run("memory_size_check.py", "--chain", *files, "--rules-file", "templates/CLAUDE_PROJECT_SECTION.md",
+                        "--min-margin", 2048, cwd=root)
+        margin = ki_066_margin(out)
+        check(f"ki-066: the {label} chain keeps 2,048 B free as a CRLF checkout",
+              code == 0 and margin is not None and margin >= 2048, out.strip()[-300:])
+
+    d = tmp / "ki_066"
+    d.mkdir(parents=True, exist_ok=True)
+    lf, crlf = d / "lf.md", d / "crlf.md"
+    lf.write_bytes(b"a\nbb\nccc\n")  # 9 bytes, 3 line ends: 12 as a CRLF checkout
+    crlf.write_bytes(b"x\r\ny\r\n")  # 6 bytes, already CRLF
+    m = "memory_size_check.py"
+    expect("ki-066: crlf_bytes adds one byte per LF line end; margin is the limit minus it", m, 0, "--chain", lf, crlf,
+           "--max-bytes", 3000, says="bytes=15 (limit 3000) lf_bytes=13 crlf_bytes=18 margin=2982 ", lacks="~ margin")
+    expect("ki-066: a margin under 2,048 prints the warning line and still passes", m, 0, "--chain", lf, crlf,
+           "--max-bytes", 2000, says=["CHAIN: PASS", " margin=1982 ", "  ~ margin 1982 bytes as a CRLF checkout, under 2048"],
+           lacks="FAIL (--min-margin)")
+    expect("ki-066: --min-margin above the margin is FAIL", m, 1, "--chain", lf, crlf, "--max-bytes", 3000,
+           "--min-margin", 2983, says=["CHAIN: FAIL", "under 2983", "FAIL (--min-margin)"])
+    expect("ki-066: --min-margin equal to the margin passes", m, 0, "--chain", lf, crlf, "--max-bytes", 3000,
+           "--min-margin", 2982, says="CHAIN: PASS")
+    expect("ki-066: the CRLF size decides the margin, not the LF size", m, 1, "--chain", lf, "--max-bytes", 100,
+           "--min-margin", 89, says=["CHAIN: FAIL", " margin=88 "])
+    expect("ki-066: --min-margin without --chain is a usage error", m, 2, "--file", lf, "--min-margin", 10)
+    expect("ki-066: a negative --min-margin is a usage error", m, 2, "--chain", lf, "--min-margin", -1)
+    # setup_check (PLAN WO-410-34): a project whose rule file leaves under 2,048 B free gets one CHAIN_MARGIN note
+    ws = d / "ws"
+    (ws / "DIRECTOR").mkdir(parents=True, exist_ok=True)
+    (ws / "DIRECTOR" / "DIRECTOR_STATE.md").write_text("PO_PAGE_URL: NONE reason=test\n", encoding="utf-8")
+    (ws / "DIRECTOR" / "director_work.json").write_text('{"mode": "beginner"}', encoding="utf-8")
+    agents = (TOOLS.parent / "templates/AGENTS.md").read_bytes()
+    (ws / "AGENTS.md").write_bytes(agents)
+    expect("ki-066: setup_check is quiet when the project's chain keeps 2 KB free", "setup_check.py", 0, ws / "DIRECTOR",
+           lacks="CHAIN_MARGIN")
+    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 1200 + b"\n")
+    expect("ki-066: setup_check notes a project chain under 2 KB free, without failing", "setup_check.py", 0,
+           ws / "DIRECTOR", says=["OK   setup", "  ~ CHAIN_MARGIN margin=", "as a CRLF checkout, under 2048"])
+    (ws / "AGENTS.md").unlink()
+    expect("ki-066: setup_check measures nothing without a project rule file", "setup_check.py", 0, ws / "DIRECTOR",
+           lacks="CHAIN_MARGIN")
+    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 1200 + b"\n")
+    module = mutant(TOOLS / "setup_check.py", [("    check_chain_margin(folder, notes)  # 5.0.0 (KI-066): a note, never a failure\n", "")],
+                    "ki066_setup_check_not_called")
+    if module is not None:
+        killed("ki-066 setup_check margin not checked", "CHAIN_MARGIN" not in call_main(module, ws / "DIRECTOR")[1])
+
+    # ---- mutations ----
+    for name, swaps, args, wrong in (
+            ("crlf not counted", [('crlf_total + lf + lf_raw.count(b"\\n")', "crlf_total + lf")],
+             ("--chain", lf, "--max-bytes", 100, "--min-margin", 89), lambda code, out: code != 1),
+            ("min margin ignored", [("    short = min_margin is not None and margin < min_margin\n", "    short = False\n")],
+             ("--chain", lf, crlf, "--max-bytes", 3000, "--min-margin", 2983), lambda code, out: code != 1),
+            ("no warning line", [("    if margin < (CHAIN_MARGIN if", "    if False and margin < (CHAIN_MARGIN if")],
+             ("--chain", lf, crlf, "--max-bytes", 2000), lambda code, out: "  ~ margin" not in out),
+            ("2 KB default", [("CHAIN_MARGIN = 2048  #", "CHAIN_MARGIN = 0  #")],
+             ("--chain", lf, crlf, "--max-bytes", 2000), lambda code, out: "  ~ margin" not in out)):
+        module = mutant(TOOLS / "memory_size_check.py", swaps, f"ki066_{name.replace(' ', '_')}")
+        if module is not None:
+            killed(f"ki-066 {name}", wrong(*call_main(module, *args)))
+    killed("ki-066 check: a chain with 2,047 B free is caught",
+           ki_066_margin("CHAIN: PASS files=1 bytes=1 (limit 9) lf_bytes=1 crlf_bytes=1 margin=2047 ~tokens=0 dups=0") < 2048)
+    killed("ki-066 check: output without a margin is not read as free",
+           ki_066_margin("CHAIN: PASS files=1 bytes=1 (limit 9) lf_bytes=1 ~tokens=0 dups=0") is None)
+
+
+KI_067_AGENTS_MAX = 2400  # 5.0.0 KI-067: DW section of templates/AGENTS.md, CRLF bytes (4.0.0 had 2,643)
+KI_067_KEEP = ("PURPOSE.md", "只有 PO 能改", "TASK_REPORT.md", "總監說可以才直接找 PO", "RESUME_STATE.md",
+               "PROGRESS / DOING / NEXT_STEP / COMMS", "06b_on_demand_procedures.md", "要對方立刻改行動時發；不回覆；",
+               "PO_REPLY_NEEDED", "交給子代理", "動手做之前先深入找現成的", "常識閘門", "3 輪假設驅動",
+               "不破壞已通過的基準", "最終驗收屬 PO", "PO 核准", "force push", "reset --hard", "git clean",
+               "git stash", "批次刪證據", "自己的 PID", "<language.label>", "回報", "TASK REPORT", "RESUME_STATE",
+               "commit 訊息維持原文", "LANG: <language.user>", "系統時鐘", "外包派工也帶")
+
+
+def ki_067_dw_section(text):
+    """The DW section of a rule file as LF text: from the 總監制 / Director mode heading to the next heading of level
+    1 or 2 (the same rule memory_size_check uses for this file); None when there is no such heading."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    start = next((i for i, line in enumerate(lines)
+                  if re.match(r"#{1,2} ", line) and ("總監制" in line or "Director mode" in line)), None)
+    if start is None:
+        return None
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"#{1,2} ", lines[i])), len(lines))
+    return "\n".join(lines[start:end])
+
+
+def ki_067_problems(text):
+    """Why a templates/AGENTS.md text fails KI-067: too big as a CRLF checkout, or a rule phrase gone."""
+    section = ki_067_dw_section(text)
+    if section is None:
+        return ["no DW heading"]
+    size = len(section.encode("utf-8")) + section.count("\n")
+    problems = [f"DW section {size} B as CRLF, over {KI_067_AGENTS_MAX}"] if size > KI_067_AGENTS_MAX else []
+    return problems + [f"missing {p!r}" for p in KI_067_KEEP if p not in section]
+
+
+def test_ki_067_agents_md_size(tmp):
+    """5.0.0 KI-067 (AR-009, AR-010): templates/AGENTS.md is read on every turn of every platform, so its DW section
+    is slimmed and stays within KI_067_AGENTS_MAX bytes as a CRLF checkout, and every rule it carries is still there
+    (the phrases in KI_067_KEEP). The section rule matches memory_size_check's. Every rule with a mutation."""
+    root = TOOLS.parent
+    text = (root / "templates/AGENTS.md").read_text(encoding="utf-8")
+    problems = ki_067_problems(text)
+    check("ki-067: the AGENTS.md DW section is slim and keeps every rule", not problems, "; ".join(problems))
+    code, out = run("memory_size_check.py", "--chain", root / "docs/12a_before_brief.md", "--rules-file",
+                    root / "templates/AGENTS.md")
+    m = re.search(r"AGENTS\.md \[DW section lines \d+-\d+\]: (\d+) bytes(?: \(LF (\d+)\))?", out)
+    section = ki_067_dw_section(text) or ""
+    check("ki-067: the section here is the one memory_size_check measures",
+          m is not None and int(m.group(2) or m.group(1)) == len(section.encode("utf-8")), out[-300:])
+
+    # ---- mutations ----
+    killed("ki-067 size: a section padded over the limit is caught",
+           any("over" in p for p in ki_067_problems(text.replace("## 總監制（Director mode）\n",
+                                                                 "## 總監制（Director mode）\n" + "x" * 300 + "\n"))))
+    killed("ki-067 keep: a rule phrase removed is caught",
+           any("PO_REPLY_NEEDED" in p for p in ki_067_problems(text.replace("PO_REPLY_NEEDED", "PO 回覆"))))
+    killed("ki-067 keep: the language rule removed is caught",
+           any("LANG:" in p for p in ki_067_problems(text.replace("LANG: <language.user>", "語言"))))
+    killed("ki-067 section: a file without the DW heading is caught",
+           ki_067_problems("# 其他\n- 只有別的規則\n") == ["no DW heading"])
+    check("ki-067 section: stops at the next level-2 heading",
+          ki_067_dw_section("## 總監制\na\n## 別的\nb\n") == "## 總監制\na")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28640,6 +28783,8 @@ def main():
         guarded(test_c1a_4_transcript_corpus, tmp)  # 5.0.0 C2A
         guarded(test_c2a_11_install_first_auto, tmp)  # 5.0.0 C2A
         guarded(test_c2a_quoted_name_word_split, tmp)  # 5.0.0 C2A
+        guarded(test_ki_066_must_read_margin_crlf_2k, tmp)  # 5.0.0 C2A
+        guarded(test_ki_067_agents_md_size, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

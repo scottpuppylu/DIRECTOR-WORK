@@ -1282,6 +1282,18 @@
       "ki": "KI-054",
       "added": "5.0.0",
       "expect": "G=\"rm -rf x\"; $G is rm to every rule (bash word splitting), \"$G\" stays one word; a name set on the line from other names set on it (G=\"python $D/x.py\") is put in, an unknown one is asked"
+    },
+    {
+      "name": "test_ki_066_must_read_margin_crlf_2k",
+      "ki": "KI-066",
+      "added": "5.0.0",
+      "expect": "both base must-read chains (normal, beginner) keep 2,048 B free as a CRLF checkout; memory_size_check --chain prints crlf_bytes / margin, warns under 2,048 and --min-margin makes a short margin FAIL"
+    },
+    {
+      "name": "test_ki_067_agents_md_size",
+      "ki": "KI-067",
+      "added": "5.0.0",
+      "expect": "the DW section of templates/AGENTS.md stays within 2,400 B as a CRLF checkout and keeps every rule phrase"
     }
   ]
 }
