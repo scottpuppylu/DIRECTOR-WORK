@@ -32,6 +32,9 @@ TEMPLATES = TOOLS.parent / "templates"
 # group 210; a host key could also change what the test repos do.
 # 5.0.0 (KI-062): also GIT_CONFIG_GLOBAL / GIT_CONFIG_SYSTEM / GIT_CONFIG_NOSYSTEM, a host that points git at another
 # global or system config file (or turns the system one off) no longer reaches selftest's gits.
+# 5.0.0 C2A (C1C ruling 1): the user's own ~/.gitconfig (and XDG git/config) is sealed off too: GIT_CONFIG_GLOBAL points
+# at the empty os.devnull, so an alias, hook path, autocrlf or init setting of the machine changes no test repo
+# (a CI runner has none of them either). Repository-level config is untouched.
 GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)", re.I)
 
 
@@ -39,7 +42,8 @@ def seal_git_env(env):
     """Drop the host's git command-line config from env (a dict or os.environ) and put selftest's own list in."""
     for key in [k for k in env if GIT_SEAL_RE.fullmatch(k)]:
         del env[key]
-    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true"})
+    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+                "GIT_CONFIG_GLOBAL": os.devnull})
     return env
 
 
@@ -21581,12 +21585,13 @@ def test_git_env_seal_400b8g(tmp):
             "GIT_CONFIG_KEY_1": "x.y", "GIT_CONFIG_VALUE_1": "z", "GIT_CONFIG_PARAMETERS": "'a.b'='c'",
             "GIT_CONFIG_GLOBAL": "g.cfg", "OTHER_B8G": ""}
     want = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
-            "OTHER_B8G": ""}  # 5.0.0 (KI-062): GIT_CONFIG_GLOBAL is sealed too
+            "GIT_CONFIG_GLOBAL": os.devnull, "OTHER_B8G": ""}  # 5.0.0 (KI-062, C2A): the host's GLOBAL -> the empty one
     check("seal B8g: the host's git list and GIT_CONFIG_PARAMETERS go, selftest's list comes in, the rest stays",
           seal_git_env(dict(host)) == want, repr(seal_git_env(dict(host))))
     mine = {k: os.environ.get(k) for k in os.environ if GIT_SEAL_RE.fullmatch(k)}
     check("seal B8g: this run's own environment is sealed",
-          mine == {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true"},
+          mine == {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+                   "GIT_CONFIG_GLOBAL": os.devnull},
           repr(mine))
 
     class Recorder(dict):
@@ -21642,7 +21647,7 @@ def test_git_env_seal_400b8g(tmp):
     if seal_source == b8g_top_source("seal_git_env"):
         failures.append("mutation b8g_seal_keeps_host: anchor not found in seal_git_env")
     else:
-        ns = {"GIT_SEAL_RE": GIT_SEAL_RE}
+        ns = {"GIT_SEAL_RE": GIT_SEAL_RE, "os": os}  # 5.0.0 C2A: the seal reads os.devnull
         exec(compile(seal_source, "seal_b8g", "exec"), ns)
         killed("seal B8g: without the seal the host's list stays", ns["seal_git_env"](dict(host)) != want)
     if GIT is None:
@@ -21669,7 +21674,8 @@ def test_git_env_seal_400b8g(tmp):
                            str(d / "repo")], capture_output=True, encoding="utf-8", env=env)
     out = done.stdout + done.stderr
     check("seal B8g: a host list with an empty value is replaced by selftest's own",
-          "KEYS ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'] core.longpaths" in out, out[-600:])
+          "KEYS ['GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'] core.longpaths" in out,
+          out[-600:])
     check("seal B8g: git works after env_patch", "GIT 0 " in out + " " and (d / "repo" / ".git").is_dir(), out[-600:])
     check("seal B8g: an empty variable outlives env_patch for the next child", "EMPTY True" in out, out[-600:])
 
@@ -27425,8 +27431,9 @@ def test_ki_062_git_config_sealed(tmp):
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(TOOLS / "selftest.py"), str(folder)],
                           capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=300)
     out = done.stdout + done.stderr
-    check("KI-062: the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM are gone once selftest has started",
-          "KEYS ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']" in out, out[-600:])
+    check("KI-062: the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM are gone once selftest has started (C2A: GLOBAL "
+          "is selftest's own empty one)",
+          "KEYS ['GIT_CONFIG_COUNT', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']" in out, out[-600:])
     check("KI-062: so selftest's gits never read the config file the host named", "ALIAS ''" in out, out[-600:])
     names = ("GIT_CONFIG_GLOBAL", "git_config_system", "GIT_CONFIG_NOSYSTEM")
     check("KI-062: the seal matches the three names in any case (Windows) and nothing longer or else",
@@ -27833,6 +27840,40 @@ def test_ki_065_default_timeout_when_unset(tmp):
     check("KI-065 C2A: setup_check reports a wrong ci.timeout_minutes", "ci.timeout_minutes" in out, out)
 
 
+def test_ki_062_user_gitconfig_sealed(tmp):
+    """5.0.0 C2A (KI-062, C1C ruling 1): the user's own ~/.gitconfig (and $XDG_CONFIG_HOME/git/config) is sealed off
+    as well: selftest points GIT_CONFIG_GLOBAL at the empty os.devnull. Checked in a child that imports selftest
+    with HOME / USERPROFILE / XDG_CONFIG_HOME at a folder whose .gitconfig and git/config hold an alias."""
+    if shutil.which("git") is None:
+        skip("KI-062 C2A: user gitconfig sealed", "git not found")
+        return
+    home = tmp / "ki062_home"
+    (home / "xdg" / "git").mkdir(parents=True)
+    (home / ".gitconfig").write_text("[alias]\n\tki062h = status\n", encoding="utf-8")
+    (home / "xdg" / "git" / "config").write_text("[alias]\n\tki062x = status\n", encoding="utf-8")
+    script = home / "child.py"
+    script.write_text(
+        "import importlib.util, os, subprocess, sys\n"
+        "def alias(name):\n"
+        "    g = subprocess.run(['git', 'config', '--get', 'alias.' + name], capture_output=True, text=True, cwd=sys.argv[2])\n"
+        "    return g.stdout.strip()\n"
+        "print('BEFORE', alias('ki062h'), alias('ki062x'))\n"
+        "spec = importlib.util.spec_from_file_location('st_ki062h', sys.argv[1])\n"
+        "m = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(m)\n"
+        "print('GLOBAL', os.environ.get('GIT_CONFIG_GLOBAL') == os.devnull)\n"
+        "print('AFTER', repr(alias('ki062h')), repr(alias('ki062x')))\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not GIT_SEAL_RE.fullmatch(k)}
+    env.update({"HOME": str(home), "USERPROFILE": str(home), "XDG_CONFIG_HOME": str(home / "xdg")})
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(TOOLS / "selftest.py"), str(home)],
+                          capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=300)
+    out = done.stdout + done.stderr
+    check("KI-062 C2A: the fixture works (git reads that home's config before selftest is loaded)",
+          "BEFORE status status" in out, out[-600:])
+    check("KI-062 C2A: selftest's GIT_CONFIG_GLOBAL is the empty os.devnull", "GLOBAL True" in out, out[-600:])
+    check("KI-062 C2A: after that the user's ~/.gitconfig and XDG git/config reach no git", "AFTER '' ''" in out,
+          out[-600:])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28218,6 +28259,7 @@ def main():
         guarded(test_ki_072_approved_tools_tested_locally, tmp)  # 5.0.0 C2A
         guarded(test_ki_065_project_timeout_into_workflow, tmp)  # 5.0.0 C2A
         guarded(test_ki_065_default_timeout_when_unset, tmp)  # 5.0.0 C2A
+        guarded(test_ki_062_user_gitconfig_sealed, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -30,6 +30,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「從 4.x 升級」�
 - worktree 預設位置改為 `<上層>/<repo 名>-wt`；舊的 `wt` 照常可用，並印一行可直接執行的搬移指令（`git worktree move`），舊位置永久相容。
 - bootstrap 改寫 `/DIRECTOR/`；DIRECTOR/ 沒有自己的 .gitignore 時寫一個內容為 `*` 的。
 - base_sync_check 讀不到檔時報 cannot run，不再丟出 traceback。
+- selftest 也隔開使用者自己的 `~/.gitconfig`（和 XDG 的 git/config）：測試裡的 git 一律用空的全域設定（`GIT_CONFIG_GLOBAL` 指向 `os.devnull`），本機的 alias、hook 路徑、autocrlf 不再影響測試結果，和 CI 一致（KI-062，C1C 裁定 1）。
 
 ### 從 4.x 升級
 

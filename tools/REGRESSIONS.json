@@ -1222,6 +1222,12 @@
       "ki": "KI-065",
       "added": "5.0.0",
       "expect": "no ci.timeout_minutes: a job without a timeout gets 90, a job with one keeps it, a NOTE says it can be tuned; setup_check prints the hint and never fails on it"
+    },
+    {
+      "name": "test_ki_062_user_gitconfig_sealed",
+      "ki": "KI-062",
+      "added": "5.0.0",
+      "expect": "selftest points GIT_CONFIG_GLOBAL at the empty os.devnull: an alias in the user's ~/.gitconfig or XDG git/config never reaches selftest's gits"
     }
   ]
 }
