@@ -639,6 +639,7 @@ worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔�
 | `templates/DOMAIN_REVIEW.md`、`FROZEN_LIST.md`、`KNOWN_TRAPS.md`（4.0.0） | 發版前的領域審查紀錄；凍結清單（每項寫有沒有驗證過）；已知陷阱（每條附能跑的檢查） | 發版前、凍結或接手時、踩到坑之後 |
 | `tools/frozen_check.py`、`trap_export.py`、`measure_guard.py`（4.0.0） | 查凍結清單格式；把已知陷阱匯出成 pre-commit 規則或直接掃檔；量測時確認檔案沒被改、跑多次報範圍、估要跑幾次 | 凍結、交件前、量測和比快慢時 |
 | `templates/KNOWN_ISSUES.md`、`tools/known_issues_check.py`（4.1.0） | 已知問題總表：每個問題有負責工單，標完成要有證據，不做要有決定編號；CHANGELOG 延後段由總表產生 | 規畫、發版前 |
+| `templates/PLAN.md`、`templates/ANTI_REPEAT_INDEX.md`、`tools/plan_check.py`（4.1.0） | 計畫檢查：每項對照防重犯索引寫一致或取代（取代要寫因為），總表沒結的問題不能漏，研究覆蓋段列的檔要在 | 開新計畫、換計畫時 |
 
 4.0.0 B6 在 `tools/` 加：整樹停止和安全重啟（`pause_ctl.py stop` / `restart` / `hook`）、ACK 期限（`dispatch_check.py --overdue`）、額度線（`usage_line.py`）、有主人的鎖和 PERF / FUNC 兩類測試（`dwlock.py`）、打轉時擋下（`loop_guard.py hook`）、收尾檢查和喚醒紀錄（`stop_gate.py`）、共用設定（`_runtime.py`）；說明見 `tools/README.md`〈4.0.0 執行期防護〉。
 

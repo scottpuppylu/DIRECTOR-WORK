@@ -62,6 +62,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <時間> wake_at=<重置 + 3 分鐘>`；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
 | `known_issues_check.py`（4.1.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段 | 不寫 | 不花 |
+| `plan_check.py`（4.1.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
 
 ## setup_project_settings.py
 
@@ -1306,4 +1307,20 @@ python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --check-changelog 
 - `release.py` 的 `ledger` 步驟（在 `readme` 前）：有總表（`--ledger`、設定 `ledger`，或 `DIRECTOR/KNOWN_ISSUES.md`）就跑上面兩項檢查，有問題停下；沒有總表印 SKIP。總表不 commit 進公開 repo（`DIRECTOR/` 會被隱私檢查擋）。
 - `gate_check.py --final`：總監資料夾有 `DIRECTOR/KNOWN_ISSUES.md` 就跑同一套檢查（`--repo` 當基板；有 `DIRECTOR/PLAN.md` 時負責工單的檔案欄算相關檔），問題算進 FAIL，WARN 印成附註。
 - 測試：`test_ki_001_unowned_fails`、`test_ki_001_done_without_evidence_resets`、`test_ki_001_evidence_off_target`、`test_ki_001_wontfix_needs_decision`、`test_ki_006_changelog_deferred_from_ledger`、`test_ki_006_deferred_none_with_open_ki_fails`（每項都有突變測試）。
+
+## 4.1.0 計畫檢查（KI-002）
+
+```text
+python -I -X utf8 tools/plan_check.py PLAN.md [--ledger KNOWN_ISSUES.md] [--index ANTI_REPEAT_INDEX.md]
+       [--old-plan 舊計畫.md] [--root DIR ...] [--item-pattern RE] [--decision-pattern RE] [--max-ki N]
+```
+
+- 工單是表格裡第一格為工單編號（預設 `WO-<數字>`）的列，表頭第一欄是 WO／工單／ID／項目。欄位依表頭名稱找：AR、KI、可能動到的檔。格式見 `templates/PLAN.md`。
+- ① AR：每項至少一個 `AR-<n>`，寫「一致」或「取代」；沒有 AR 欄、空白、沒寫編號 `PLAN_NO_AR`，沒寫立場 `PLAN_AR_NO_STANCE`。取代的那一句（以 ；;。 分句）要有「因為」，或寫「同 WO-10 取代 AR-<n>」指向已寫理由的那項（WO-10 只對到一張結尾是 -10 的工單時才算），否則 `PLAN_SUPERSEDE_NO_REASON`。有 `--index` 時，索引沒有的編號 `PLAN_AR_UNKNOWN`。「違反：是」後面要接新裁定（→、決定編號或檔案；「同上」沿用上面最近一個），否則 `PLAN_VIOLATION_NO_RULING`；裁定還沒有決定編號印 `~ WARN PLAN_VIOLATION_RULING_PENDING`，沒寫違反欄印 `~ WARN PLAN_NO_VIOLATION_FIELD`。
+- ② KI（`--ledger`）：總表每個 open／reset-to-open 的列，要在某一項的 KI 欄（`KI-032～KI-040`、`KI-143～148` 算區間），或在「處置」段同一行寫理由和決定編號；都沒有 `PLAN_DROPS_OPEN_KI`，有列但缺決定或理由 `PLAN_DISPOSITION_NO_DECISION`。附註：負責工單和帶它的工單不同 `PLAN_KI_OWNER_MISMATCH`、總表沒有的 KI `PLAN_KI_UNKNOWN`、一項超過 `--max-ki`（預設 12）個 `PLAN_ITEM_TOO_MANY_KI`。
+- ③ 研究覆蓋：要有「研究覆蓋」段，表格有研究檔欄和讀完狀態欄（`READ`／`PARTIAL`／`MISSING`）；沒有 `PLAN_NO_RESEARCH_COVERAGE`，狀態不是三者之一 `PLAN_RESEARCH_BAD_STATUS`。反引號裡的檔要找得到（計畫資料夾、它上面每一層、`--root`；`docs/10` 對得到 `docs/10_*.md`；同一格裡前面有路徑的裸檔名算同一個資料夾），找不到 `PLAN_RESEARCH_FILE_MISSING`（MISSING 列不找）。PARTIAL／MISSING 要寫怎麼處理（狀態後括號，或列裡有「處理」／→），否則 `PLAN_RESEARCH_NO_HANDLING`。有 `--index` 時，索引「研究檔」段列的每份都要在計畫表裡，否則 `PLAN_RESEARCH_NOT_COVERED`。
+- ④ 舊計畫（`--old-plan`）：舊計畫每項要是新計畫的工單，或在「舊承諾對照」段同一行寫新工單或決定編號，否則 `PLAN_DROPS_OLD_ITEM`。
+- 最後一行 `PLAN: PASS|FAIL items= ar= open_ki= carried= disposed= research=`；exit 0／1，計畫讀不到或沒有工單表 exit 2。只讀。
+- `gate_check.py --final`：總監資料夾有 `DIRECTOR/PLAN.md` 就跑（有 `DIRECTOR/KNOWN_ISSUES.md`、`DIRECTOR/ANTI_REPEAT_INDEX.md` 一起帶），問題印成 `PLAN ...` 算 FAIL；沒有工單表的舊格式計畫只印附註。
+- 測試：`test_ki_002_missing_ar_fails`、`test_ki_002_supersede_needs_reason`、`test_ki_002_open_ki_dropped_fails`、`test_ki_002_research_coverage_missing_fails`（每項都有突變測試）。
 

@@ -23539,6 +23539,280 @@ def test_ki_006_deferred_none_with_open_ki_fails(tmp):
 
 
 
+# ---- 4.1.0 B0: the plan check (KI-002): AR stance per item, no open known issue dropped, research coverage ----
+PL410_HEAD = "| WO | 目標 | KI | 可能動到的檔 | AR |\n|---|---|---|---|---|\n"
+PL410_RESEARCH = "## 研究覆蓋\n\n| 研究檔 | 讀完狀態 | 用在哪 |\n|---|---|---|\n| `notes/research.md` | READ | WO-1 |\n"
+PL410_INDEX = "# 防重犯索引\n\n| 編號 | 結論 |\n|---|---|\n| AR-001 | 甲 |\n| AR-002 | 乙 |\n| AR-003 | 丙 |\n"
+
+
+def pl410_item(ident, ar="一致 AR-001；違反：否", ki="—"):
+    return f"| {ident} | 做一件事 | {ki} | `tools/a.py` | {ar} |\n"
+
+
+def pl410_plan(folder, name, items, research=PL410_RESEARCH, extra="", head=PL410_HEAD):
+    """A plan in folder/<name>.md (the research file notes/research.md is made next to it)."""
+    (folder / "notes").mkdir(parents=True, exist_ok=True)
+    if not (folder / "notes" / "research.md").exists():
+        _write_text(folder / "notes" / "research.md", "# 研究\n")
+    return _write_text(folder / f"{name}.md", "# 計畫\n\n" + research + "\n## 工單\n\n" + head + "".join(items)
+                       + ("\n" + extra if extra else ""))
+
+
+def pl410_cut(swaps):
+    """Mutation swaps that turn a `problems.append(f"CODE ...` line into a no-op."""
+    return [(f"problems.append(f\"{code}", f"str(f\"{code}") for code in swaps]
+
+
+def test_ki_002_missing_ar_fails(tmp):
+    """4.1.0 (KI-002, WO-410-02): plan_check.py fails a plan item with no AR column, an empty AR cell or one that
+    cites no AR-<n>, no stance (一致 / 取代), an AR entry the index does not have, 違反：是 without the new ruling (同上
+    takes the last ruling above it); a pending ruling and a missing violation field are WARNs; a repeated item fails;
+    a file with no item table is exit 2. gate_check --final runs it on DIRECTOR/PLAN.md. Mutation tested."""
+    d = tmp / "pl410_ar"
+    d.mkdir(parents=True)
+    f = "plan_check.py"
+    index = _write_text(d / "index.md", PL410_INDEX)
+    good = pl410_plan(d, "good", [pl410_item("WO-1"), pl410_item("WO-2", "一致 AR-001、AR-002；違反：否")])
+    cases = [("two items with a stance pass", [good, "--index", index], 0, ["OK   good.md", "PLAN: PASS items=2 ar=2"])]
+    no_col = pl410_plan(d, "no_col", ["| WO-1 | 做一件事 | — |\n"], head="| WO | 目標 | KI |\n|---|---|---|\n")
+    cases.append(("no AR column fails", [no_col], 1, ["PLAN_NO_AR WO-1 (line", "the table has no AR column"]))
+    for label, ar, mark in (("an empty AR cell", "", "PLAN_NO_AR WO-2 (line"),
+                            ("an AR cell with no AR entry", "全部一致；違反：否", "PLAN_NO_AR WO-2 (line"),
+                            ("no stance", "AR-001；違反：否", "PLAN_AR_NO_STANCE WO-2"),
+                            ("violates without a ruling", "一致 AR-001；違反：是", "PLAN_VIOLATION_NO_RULING WO-2"),
+                            ("同上 with no ruling above", "一致 AR-001；違反：是 → 同上", "PLAN_VIOLATION_NO_RULING WO-2")):
+        path = pl410_plan(d, "c" + str(len(cases)), [pl410_item("WO-1"), pl410_item("WO-2", ar)])
+        cases.append((f"{label} fails", [path], 1, [mark, "PLAN: FAIL"]))
+    unknown = pl410_plan(d, "unknown", [pl410_item("WO-1", "一致 AR-009；違反：否")])
+    cases.append(("an AR entry not in the index fails", [unknown, "--index", index], 1,
+                  ["PLAN_AR_UNKNOWN WO-1 (line", "AR-009 is not in the anti-repeat index"]))
+    cases.append(("without --index it is not looked up", [unknown], 0, ["PLAN: PASS"]))
+    decided = pl410_plan(d, "decided", [pl410_item("WO-1", "取代 AR-001，因為新量測推翻舊結論；違反：是 → DD-5")])
+    cases.append(("violates with a decision passes", [decided], 0, ["PLAN: PASS"]))
+    pending = pl410_plan(d, "pending", [pl410_item("WO-1", "取代 AR-001，因為新量測；違反：是 → 新裁定待確認"),
+                                        pl410_item("WO-2", "同 WO-1 取代 AR-001；違反：是 → 同上")])
+    cases.append(("a pending ruling and 同上 are WARNs", [pending], 0,
+                  ["WARN PLAN_VIOLATION_RULING_PENDING WO-1", "WARN PLAN_VIOLATION_RULING_PENDING WO-2", "PLAN: PASS"]))
+    bare = pl410_plan(d, "bare", [pl410_item("WO-1", "一致 AR-001")])
+    cases.append(("no violation field is a WARN", [bare], 0, ["WARN PLAN_NO_VIOLATION_FIELD WO-1", "PLAN: PASS"]))
+    twice = pl410_plan(d, "twice", [pl410_item("WO-1"), pl410_item("WO-1")])
+    cases.append(("a repeated item fails", [twice], 1, ["PLAN_DUPLICATE_ITEM WO-1"]))
+    task = pl410_plan(d, "task", [pl410_item("TASK-1"), pl410_item("TASK-2", "")])
+    cases.append(("--item-pattern names another ID form", [task, "--item-pattern", r"TASK-\d+"], 1,
+                  ["PLAN_NO_AR TASK-2", "items=2"]))
+    cases.append(("no item table is exit 2", [_write_text(d / "prose.md", "# 計畫\n\n只有文字\n")], 2,
+                  ["no plan item table", "PLAN: FAIL items=0"]))
+    ki410_cases("plan 4.1.0 ar", f, cases)
+    for name, words in (("PLAN.md", ("| WO |", "| AR |", "## 研究覆蓋", "## 處置", "## 舊承諾對照", "取代 AR-<n>，因為",
+                                     "違反：是 →", "plan_check.py")),
+                        ("ANTI_REPEAT_INDEX.md", ("| AR-001 |", "## 研究檔", "plan_check.py --index"))):
+        text = (TEMPLATES / name).read_text(encoding="utf-8")
+        check(f"plan 4.1.0 ar: templates/{name} has its parts", all(w in text for w in words), f"templates/{name}")
+    ki410_mutants("plan 4.1.0 ar", TOOLS / f, cases, (
+        ("no AR column accepted", pl410_cut(["PLAN_NO_AR {where}: the table"])),
+        ("an empty AR cell accepted", pl410_cut(["PLAN_NO_AR {where}: the AR cell"])),
+        ("no stance accepted", pl410_cut(["PLAN_AR_NO_STANCE"])),
+        ("an unknown AR accepted", pl410_cut(["PLAN_AR_UNKNOWN"])),
+        ("violates without a ruling accepted", pl410_cut(["PLAN_VIOLATION_NO_RULING"])),
+        ("a repeated item accepted", pl410_cut(["PLAN_DUPLICATE_ITEM"]))))
+
+    # gate_check --final runs plan_check on DIRECTOR/PLAN.md
+    base = tmp / "pl410_final"
+    director = base / "DIRECTOR"
+    (director / "evidence" / "E2E").mkdir(parents=True)
+    _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
+    _write_text(director / "DECISION_REGISTER.md", "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-01 | 用 CSV | tests/a.py |\n")
+    delivery_ok_300(base, director)
+    expect("plan 4.1.0 final: without a plan --final says nothing about it", "gate_check.py", 0, "--final", director,
+           lacks="PLAN_")
+    pl410_plan(director, "PLAN", [pl410_item("WO-1")])
+    expect("plan 4.1.0 final: a plan with stances passes", "gate_check.py", 0, "--final", director, lacks="PLAN PLAN_")
+    pl410_plan(director, "PLAN", [pl410_item("WO-1", "")])
+    expect("plan 4.1.0 final: an item without AR fails --final", "gate_check.py", 1, "--final", director,
+           says="PLAN PLAN_NO_AR WO-1")
+    _write_text(director / "PLAN.md", "# 計畫\n\n- [ ] 先做 A\n")
+    expect("plan 4.1.0 final: an older plan with no item table is a note", "gate_check.py", 0, "--final", director,
+           says="PLAN PLAN.md not checked")
+    pl410_plan(director, "PLAN", [pl410_item("WO-1", "")])
+    module = mutant(TOOLS / "gate_check.py", [("        problems += plan_problems(a.final, notes)  # 4.1.0 (KI-002)\n",
+                                               "")], "gate_check_pl410_mutant")
+    killed("plan 4.1.0 final: --final hook taken out",
+           module is None or "PLAN PLAN_NO_AR" not in "".join(fz400_final(module, director)))
+
+
+def test_ki_002_supersede_needs_reason(tmp):
+    """4.1.0 (KI-002): an AR clause (split on ； ; 。) that supersedes needs its reason in the same clause (因為,
+    because), or points at another item that gave one for the same AR entries (`同 WO-10` finds WO-410-10 when only
+    one item ends in -10). A reason in another clause, a pointer to an item without a reason or for other entries, an
+    ambiguous pointer: PLAN_SUPERSEDE_NO_REASON. Mutation tested."""
+    d = tmp / "pl410_reason"
+    f = "plan_check.py"
+    why = "取代 AR-001，因為新量測推翻舊結論；違反：是 → DD-3"
+    cases = []
+
+    def case(label, items, want, marks):
+        cases.append((label, [pl410_plan(d, "r" + str(len(cases)), items)], want, marks))
+    case("a supersede with 因為 passes", [pl410_item("WO-1", why)], 0, ["PLAN: PASS"])
+    case("a supersede with because passes",
+         [pl410_item("WO-1", "supersedes AR-001 because the data changed; violates: yes → DD-3")], 0, ["PLAN: PASS"])
+    case("a supersede without a reason fails", [pl410_item("WO-1", "取代 AR-001；違反：是 → DD-3")], 1,
+         ["PLAN_SUPERSEDE_NO_REASON WO-1", "no reason (因為 / because) in the same clause"])
+    case("supersedes without because fails", [pl410_item("WO-1", "supersedes AR-001; violates: yes → DD-3")], 1,
+         ["PLAN_SUPERSEDE_NO_REASON WO-1"])
+    case("a reason in another clause fails", [pl410_item("WO-1", "取代 AR-001；因為新量測；違反：是 → DD-3")], 1,
+         ["PLAN_SUPERSEDE_NO_REASON WO-1"])
+    case("a partial supersede next to 一致 still needs its reason",
+         [pl410_item("WO-1", "一致 AR-002；取代 AR-001（部分）；違反：是 → DD-3")], 1, ["PLAN_SUPERSEDE_NO_REASON WO-1"])
+    case("同 WO-10 reuses WO-410-10's reason", [pl410_item("WO-410-10", why),
+                                                pl410_item("WO-410-12", "同 WO-10 取代 AR-001；違反：是 → 同上")],
+         0, ["PLAN: PASS items=2"])
+    case("a pointer to an item without a reason fails",
+         [pl410_item("WO-410-10"), pl410_item("WO-410-12", "同 WO-10 取代 AR-001；違反：是 → DD-3")], 1,
+         ["PLAN_SUPERSEDE_NO_REASON WO-410-12", "it points at WO-10, which gives no reason for AR-001"])
+    case("a pointer for other entries fails",
+         [pl410_item("WO-410-10", why), pl410_item("WO-410-12", "同 WO-10 取代 AR-002；違反：是 → DD-3")], 1,
+         ["PLAN_SUPERSEDE_NO_REASON WO-410-12", "no reason for AR-002"])
+    case("an ambiguous pointer fails", [pl410_item("WO-1-10", why), pl410_item("WO-2-10", why),
+                                        pl410_item("WO-3", "同 WO-10 取代 AR-001；違反：是 → DD-3")], 1,
+         ["PLAN_SUPERSEDE_NO_REASON WO-3"])
+    ki410_cases("plan 4.1.0 reason", f, cases)
+    ki410_mutants("plan 4.1.0 reason", TOOLS / f, cases, (
+        ("a supersede without a reason accepted",
+         [("            if not has(clause, SUPERSEDE) or has(clause, REASON):", "            if True:")]),
+        ("any pointer accepted",
+         [("            if target and target != item[\"id\"] and wanted and wanted <= reasoned_supersedes(by_id[target][\"ar\"]):",
+           "            if pointer:")]),
+        ("the reason looked for in the whole cell",
+         [("    return [c.strip() for c in re.split(r\"[；;。\\n]\", cell) if c.strip()]", "    return [cell]")]),
+        ("a short pointer not resolved", [("    return hits[0] if len(hits) == 1 else None", "    return None")])))
+
+
+def test_ki_002_open_ki_dropped_fails(tmp):
+    """4.1.0 (KI-002): with --ledger, every open or reset-to-open known issue is carried by a plan item (its KI
+    column, `KI-005～KI-007` and `KI-005～007` are ranges) or listed in the 處置 section with a reason and a decision
+    ID; else PLAN_DROPS_OPEN_KI (no decision: PLAN_DISPOSITION_NO_DECISION). Done and closed rows need nothing.
+    WARNs: owner mismatch, a KI the ledger lacks, more than --max-ki on one item. With --old-plan, an old item that is
+    neither an item nor mapped in 舊承諾對照: PLAN_DROPS_OLD_ITEM. Mutation tested."""
+    d = tmp / "pl410_ki"
+    d.mkdir(parents=True)
+    f = "plan_check.py"
+    ledger = ki410_ledger(d, "ledger", [ki410_row("KI-001", owner="WO-1"),
+                                        ki410_row("KI-002", status="done", evidence="test_ki_002_x"),
+                                        ki410_row("KI-003", owner="WO-2", status="reset-to-open"),
+                                        ki410_row("KI-004", status="不做", evidence="DD-1")]
+                          + [ki410_row(f"KI-00{n}", owner="WO-3") for n in (5, 6, 7)])
+    lg = ["--ledger", ledger]
+
+    def plan(name, wo3="KI-005～KI-007", wo1="KI-001", wo2="KI-003", extra=""):
+        return pl410_plan(d, name, [pl410_item("WO-1", ki=wo1), pl410_item("WO-2", ki=wo2),
+                                    pl410_item("WO-3", ki=wo3)], extra=extra)
+    dispose = "## 處置\n\n| KI | 理由 | 決定 |\n|---|---|---|\n| KI-005～KI-007 | {} | {} |\n"
+    cases = [
+        ("every open row carried passes", [plan("all"), *lg], 0,
+         ["PLAN: PASS items=3 ar=1 open_ki=5 carried=5 disposed=0"]),
+        ("a dropped range fails", [plan("drop", "—"), *lg], 1,
+         ["PLAN_DROPS_OPEN_KI KI-005 (open, owner WO-3)", "PLAN_DROPS_OPEN_KI KI-007", "carried=2"]),
+        ("a dropped reset row fails", [plan("reset", wo2="—"), *lg], 1, ["PLAN_DROPS_OPEN_KI KI-003 (reset-to-open"]),
+        ("a short range counts", [plan("short", "KI-005～007"), *lg], 0, ["carried=5"]),
+        ("disposed with a reason and a decision passes",
+         [plan("disposed", "—", extra=dispose.format("等下一版的量測資料", "DD-9")), *lg], 0,
+         ["PLAN: PASS", "carried=2 disposed=3"]),
+        ("disposed without a decision fails", [plan("nodd", "—", extra=dispose.format("等下一版的量測資料", "—")), *lg],
+         1, ["PLAN_DISPOSITION_NO_DECISION KI-005", "PLAN_DISPOSITION_NO_DECISION KI-007"]),
+        ("disposed without a reason fails", [plan("noreason", "—", extra=dispose.format("—", "DD-9")), *lg], 1,
+         ["PLAN_DISPOSITION_NO_DECISION KI-006"]),
+        ("another item carrying it is a WARN", [plan("owner", wo1="KI-001、KI-003", wo2="—"), *lg], 0,
+         ["WARN PLAN_KI_OWNER_MISMATCH KI-003: the ledger owner is WO-2, the plan carries it in WO-1"]),
+        ("a KI the ledger lacks is a WARN", [plan("unknown", wo1="KI-001、KI-099"), *lg], 0,
+         ["WARN PLAN_KI_UNKNOWN KI-099 (WO-1)"]),
+        ("too many on one item is a WARN", [plan("many"), *lg, "--max-ki", "2"], 0,
+         ["WARN PLAN_ITEM_TOO_MANY_KI WO-3: 3 known issues"]),
+        ("a ledger with no table is exit 2", [plan("all"), "--ledger", _write_text(d / "empty.md", "# 表\n")], 2,
+         ["has no ledger table"]),
+    ]
+    old = pl410_plan(d, "old", [pl410_item("WO-1"), pl410_item("WO-8"), pl410_item("WO-9")])
+    mapped = "## 舊承諾對照\n\n| 舊 | 搬到 | 決定 |\n|---|---|---|\n| WO-8 | WO-2 | — |\n"
+    cases += [
+        ("an old item dropped fails", [plan("oldfail", extra=mapped), *lg, "--old-plan", old], 1,
+         ["PLAN_DROPS_OLD_ITEM WO-9"]),
+        ("old items carried or mapped pass", [plan("oldok", extra=mapped + "| WO-9 | — | DD-4 |\n"), *lg, "--old-plan",
+                                               old], 0, ["PLAN: PASS"]),
+    ]
+    ki410_cases("plan 4.1.0 ki", f, cases)
+    ki410_mutants("plan 4.1.0 ki", TOOLS / f, cases, (
+        ("a dropped KI accepted", pl410_cut(["PLAN_DROPS_OPEN_KI"])),
+        ("ranges not expanded", [("        if lo <= hi <= lo + 500:", "        if False:")]),
+        ("a disposition without a decision accepted",
+         [("                if re.search(decision, text) and reason:", "                if True:")]),
+        ("reset rows not counted", [("    open_rows = [r for r in ledger_rows if r[\"kind\"] in (\"open\", \"reset\")]",
+                                     "    open_rows = [r for r in ledger_rows if r[\"kind\"] in (\"open\",)]")]),
+        ("an old item dropped accepted", pl410_cut(["PLAN_DROPS_OLD_ITEM"]))))
+
+
+def test_ki_002_research_coverage_missing_fails(tmp):
+    """4.1.0 (KI-002): the plan needs a research coverage section (研究覆蓋 / research coverage) with a table of files
+    and READ / PARTIAL / MISSING; a file that is not there (plan folder, the folders above it, --root; `docs/10`
+    matches docs/10_*.md; a bare name after a path is in that path's folder), a PARTIAL or MISSING row without its
+    handling, and an index research file the plan does not list FAIL. Mutation tested."""
+    d = tmp / "pl410_research"
+    f = "plan_check.py"
+    for folder in (d / "docs", d / "notes", tmp / "pl410_lib" / "lib"):
+        folder.mkdir(parents=True)
+    _write_text(d / "docs" / "10_rules.md", "# 規則\n")
+    _write_text(d / "extra.md", "# 另一份\n")
+    _write_text(d / "notes" / "other.md", "# 另一份\n")
+    _write_text(tmp / "pl410_lib" / "lib" / "x.md", "# 外部\n")
+    item = [pl410_item("WO-1")]
+
+    def table(*rows, head="## 研究覆蓋\n\n| 研究檔 | 讀完狀態 | 用在哪 |\n|---|---|---|\n"):
+        return head + "".join(f"| {a} | {b} | WO-1 |\n" for a, b in rows)
+    cases = []
+
+    def case(label, research, want, marks, *more, folder=None):
+        path = pl410_plan(folder or d, "s" + str(len(cases)), item, research=research)
+        cases.append((label, [path, *more], want, marks))
+    case("a listed file passes", PL410_RESEARCH, 0, ["PLAN: PASS items=1 ar=1 open_ki=0 carried=0 disposed=0 research=1"])
+    case("no section fails", "", 1, ["PLAN_NO_RESEARCH_COVERAGE"])
+    case("a section with no table fails", "## 研究覆蓋\n\n都讀了。\n", 1, ["PLAN_NO_RESEARCH_COVERAGE"])
+    case("an English section passes", table(("`notes/research.md`", "READ"),
+                                            head="## Research coverage\n\n| File | Status | Use |\n|---|---|---|\n"),
+         0, ["PLAN: PASS"])
+    case("a row without a status word fails", table(("`notes/research.md`", "讀了一些")), 1,
+         ["PLAN_RESEARCH_BAD_STATUS line"])
+    case("a file that is not there fails", table(("`notes/gone.md`", "READ")), 1,
+         ["PLAN_RESEARCH_FILE_MISSING line", "notes/gone.md is not in the plan's folder"])
+    case("a MISSING row is not looked up", table(("`notes/gone.md` 處理：改讀它的摘要", "MISSING")),
+         0, ["PLAN: PASS"])
+    case("MISSING without handling fails", table(("`notes/gone.md`", "MISSING")), 1,
+         ["PLAN_RESEARCH_NO_HANDLING line", "a MISSING row says how it is handled"])
+    case("PARTIAL with a note passes", table(("`notes/research.md`", "PARTIAL（只讀第 1 節）")), 0, ["PLAN: PASS"])
+    case("PARTIAL without a note fails", table(("`notes/research.md`", "PARTIAL")), 1, ["PLAN_RESEARCH_NO_HANDLING"])
+    case("docs/10 matches docs/10_rules.md", table(("`docs/10`", "READ")), 0, ["PLAN: PASS"])
+    case("a bare name takes the folder before it", table(("`notes/research.md`、`other.md`", "READ")), 0, ["PLAN: PASS"])
+    case("a bare name is not looked up elsewhere", table(("`notes/research.md`、`extra.md`", "READ")), 1,
+         ["PLAN_RESEARCH_FILE_MISSING", "notes/extra.md"])
+    case("a file in a folder above the plan passes", table(("`docs/10_rules.md`", "READ")), 0, ["PLAN: PASS"],
+         folder=d / "sub")
+    case("a file outside needs --root", table(("`lib/x.md`", "READ")), 1, ["PLAN_RESEARCH_FILE_MISSING", "lib/x.md"])
+    cases.append(("--root finds it", [cases[-1][1][0], "--root", tmp / "pl410_lib"], 0, ["PLAN: PASS"]))
+    case("a row with no file is a WARN", table(("`notes/research.md`", "READ"), ("基板全部", "READ")), 0,
+         ["WARN PLAN_RESEARCH_ROW_NO_FILE line"])
+    index = _write_text(d / "index.md", PL410_INDEX + "\n## 研究檔\n\n- `notes/research.md`\n- `notes/second.md`\n")
+    case("an index research file not listed fails", PL410_RESEARCH, 1,
+         ["PLAN_RESEARCH_NOT_COVERED notes/second.md"], "--index", index)
+    ki410_cases("plan 4.1.0 research", f, cases)
+    ki410_mutants("plan 4.1.0 research", TOOLS / f, cases, (
+        ("no section accepted", [("problems.append(\"PLAN_NO_RESEARCH_COVERAGE", "str(\"PLAN_NO_RESEARCH_COVERAGE")]),
+        ("any status accepted", [("        if not word:\n", "        if False:\n")]),
+        ("a missing file accepted", [("                if find_file(token, bases) is None:", "                if False:")]),
+        ("no handling accepted", [("            if not note and not has(\" | \".join(got), HANDLING):", "            if False:")]),
+        ("index research not compared", pl410_cut(["PLAN_RESEARCH_NOT_COVERED"])),
+        ("a bare name looked up alone", [("            out.append(folder + token)", "            out.append(token)")]),
+        ("folders above the plan ignored",
+         [("    bases = [plan_path.parent.resolve()] + list(plan_path.parent.resolve().parents) + \\",
+           "    bases = [plan_path.parent.resolve()] + \\")])))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -23785,6 +24059,10 @@ def main():
         guarded(test_ki_001_wontfix_needs_decision, tmp)
         guarded(test_ki_006_changelog_deferred_from_ledger, tmp)  # 4.1.0 B0 (KI-006)
         guarded(test_ki_006_deferred_none_with_open_ki_fails, tmp)
+        guarded(test_ki_002_missing_ar_fails, tmp)  # 4.1.0 B0 (KI-002)
+        guarded(test_ki_002_supersede_needs_reason, tmp)
+        guarded(test_ki_002_open_ki_dropped_fails, tmp)
+        guarded(test_ki_002_research_coverage_missing_fails, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -46,6 +46,7 @@
 
 - 每條限制性規則（不做、擋掉、只准）都寫明理由、適用範圍、誰決定的、什麼時候回頭看，記在 `DECISION_REGISTER.md` E 節（`KIND`、`REASON`、`SCOPE`、`DECIDED_BY`、`REVIEW_AT`）。
 - 換架構或換計畫前，從程式和線上設定列 `DECISION_REGISTER.md` F 節「換架構功能清單」；不搬的用白話整批告訴 PO，PO 知道了才算定案（4.0.0，G-20）。
+- 開新計畫、換計畫用 `templates/PLAN.md`：每項工單對照防重犯索引（`templates/ANTI_REPEAT_INDEX.md`）寫一致或取代，總表沒結的問題都有工單帶或附決定編號，列研究覆蓋，舊計畫每項寫在「舊承諾對照」；交出前跑 `python -I tools/plan_check.py PLAN.md --ledger KNOWN_ISSUES.md --index ANTI_REPEAT_INDEX.md --old-plan 舊計畫.md`（4.1.0，KI-002）。
 - 限制分兩類，分開記：
   - `SAFETY_FLOOR` 安全底線（資料外洩、權限、花費上限、不可逆操作）：只有 PO 能改。
   - `TASTE_OR_PHASE` 品味或階段目標（風格、先後順序、比較範圍）：每個大階段結束時重新檢查一次，`REVIEW_AT` 寫日期或哪個階段結束。沒寫，`gate_check.py --final` 印 `~ WARN RESTRICTION_NO_REVIEW`。

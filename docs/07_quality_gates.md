@@ -114,6 +114,14 @@
 - CHANGELOG 的「延後」段由總表產生（`known_issues_check.py --changelog-deferred`），有沒結的問題就不能寫「沒有」；`release.py` 發版前比對，不一致就停。
 - 檢查：`tools/known_issues_check.py`；`gate_check.py --final` 在總監資料夾有總表時也跑。
 
+### 5d. 計畫對照總表和防重犯索引（4.1.0，KI-002）
+
+- 計畫（`templates/PLAN.md`）每一項是一張工單，問題來源只有已知問題總表；總表每個沒結的問題，都要有一張工單帶它，或在「處置」段寫理由和決定編號。沒寫就是漏掉。
+- 每一項對照防重犯索引（`templates/ANTI_REPEAT_INDEX.md`），寫「一致 AR-<n>」或「取代 AR-<n>，因為…」；推翻舊裁定要附新裁定，不能只寫「取代」。
+- 計畫要列「研究覆蓋」：讀過哪些研究、讀到哪裡（READ／PARTIAL／MISSING），沒讀完的寫怎麼處理。
+- 換計畫時，舊計畫每一項都要在新計畫有對應的工單，或寫搬到哪、或附決定編號。
+- 檢查：`tools/plan_check.py`；`gate_check.py --final` 在總監資料夾有 `DIRECTOR/PLAN.md` 時也跑。
+
 ### 6. 最終驗收屬於 PO
 
 - 總監和 worker **絕不自稱最終通過**（例如 ART_PASS、OWNER_PASS、RELEASE_READY）。總監最高只寫「建議 PO 驗收」。

@@ -206,7 +206,8 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              `KNOWN_ISSUES ...` problem (no owner, done without evidence, won't do without a decision, an evidence
              commit off target). DIRECTOR/PLAN.md present: plan_check.py runs on it (with the ledger and
              DIRECTOR/ANTI_REPEAT_INDEX.md when present) and each FAIL is a `PLAN ...` problem (an item without an
-             AR stance, a supersede without a reason, an open problem dropped, research coverage missing).
+             AR stance, a supersede without a reason, an open problem dropped, research coverage missing); a
+             DIRECTOR/PLAN.md with no item table (an older plan) is a note, not a problem.
 
 2.3.0 (N2, feasibility before a fix set or a frozen gate):
   --feasibility RECORD [RECORD ...]
@@ -3280,7 +3281,6 @@ def frozen_notes(folder, notes):
     notes.extend(f"WARN FROZEN_LIST {problem} (frozen_check.py fails on it)" for problem in problems)
 
 
-
 def sibling_tool(name):
     """A tool next to this one (tools/<name>.py), loaded as a module."""
     import importlib.util
@@ -3309,6 +3309,29 @@ def known_issues_problems(folder, repo, notes):
                 "run known_issues_check.py"]
     notes.extend(warnings)
     return [f"KNOWN_ISSUES {p}" for p in problems]
+
+
+def plan_problems(folder, notes):
+    """4.1.0 (KI-002): with DIRECTOR/PLAN.md present, --final runs plan_check.py on it (the ledger and
+    DIRECTOR/ANTI_REPEAT_INDEX.md when present; research files relative to the project): an item without an AR
+    stance, a supersede without a reason, an open known issue dropped, research coverage missing or naming files
+    that are not there FAIL the final check. A plan with no item table (an older plan) is a note."""
+    base = director_base(folder)
+    path = base / "PLAN.md"
+    if not path.is_file():
+        return []
+    ledger, index = base / "KNOWN_ISSUES.md", base / "ANTI_REPEAT_INDEX.md"
+    try:
+        tool = sibling_tool("plan_check")
+        problems, warnings, _ = tool.check_plan(path, ledger if ledger.is_file() else None,
+                                                index if index.is_file() else None, roots=[base.parent])
+    except ValueError as error:
+        notes.append(f"WARN PLAN {path.name} not checked: {error}")
+        return []
+    except (OSError, UnicodeDecodeError, ImportError) as error:
+        return [f"PLAN: {path.name} cannot be checked ({type(error).__name__}); run plan_check.py"]
+    notes.extend(warnings)
+    return [f"PLAN {p}" for p in problems]
 
 
 def main():
@@ -3475,6 +3498,7 @@ def main():
         problems += domain_review_problems(a.final, notes)  # 4.0.0 (R-01, DW2)
         problems += coordinator_review_problems(a.final, notes, a.config)  # 4.0.0 B8b (L-400-04)
         problems += known_issues_problems(a.final, a.repo, notes)  # 4.1.0 (KI-001)
+        problems += plan_problems(a.final, notes)  # 4.1.0 (KI-002)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
         principle_notes_400(director_base(a.final) / "PO_PENDING.md", "po_page", notes,
