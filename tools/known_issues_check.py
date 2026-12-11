@@ -244,7 +244,7 @@ def test_names(registry, repos):
     names, given = set(), False
     if registry:
         given = True
-        data = json.loads(pathlib.Path(registry).read_text(encoding="utf-8"))
+        data = json.loads(pathlib.Path(registry).read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
         names |= {t.get("name", "") for t in data.get("tests", []) if isinstance(t, dict)}
     for repo in repos:
         files = [pathlib.Path(repo) / "tools" / "selftest.py"] + sorted(pathlib.Path(repo).glob("adapters/*/selftest*.py"))

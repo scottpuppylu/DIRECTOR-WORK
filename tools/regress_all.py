@@ -81,7 +81,7 @@ def version_key(text):
 
 def load_registry(path):
     """(entries, problems). Raises ValueError when the file is not a registry at all."""
-    data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
     if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("tests"), list):
         raise ValueError(f"REG_SCHEMA {pathlib.Path(path).name}: not a {SCHEMA} registry with a tests list")
     problems, seen, entries = [], set(), []

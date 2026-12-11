@@ -839,6 +839,22 @@ def find_brief(order_path, brief=None):
     return folder.parent / "BRIEF.md" if above else folder / "BRIEF.md"
 
 
+def director_of(order_path):
+    """(DIRECTOR folder, found) of an order, by find_brief's rules (5.0.0 KI-089): DIRECTOR/orders/<WO>.md -> DIRECTOR;
+    an order in a folder named DIRECTOR or holding DIRECTOR_LOG.md -> that folder; a folder with DIRECTOR/ beside the
+    order -> that DIRECTOR. Before, the folder two levels up was taken whatever it was, so an order kept in DIRECTOR/
+    itself read the log, the reviews and the evidence folder of the folder above. Not found: the order's own folder
+    and found False, which the caller says out loud."""
+    folder = pathlib.Path(order_path).resolve().parent
+    if folder.name.lower() == "orders":
+        return folder.parent, True
+    if folder.name.upper() == "DIRECTOR" or (folder / "DIRECTOR_LOG.md").is_file():
+        return folder, True
+    if (folder / "DIRECTOR").is_dir():
+        return folder / "DIRECTOR", True
+    return folder, False
+
+
 def load_spec_gate():
     import importlib.util
     spec = importlib.util.spec_from_file_location("dw_spec_gate", pathlib.Path(__file__).with_name("spec_gate.py"))
@@ -1380,14 +1396,21 @@ def unread_pages(text):
 
 def real_output(text, folder=None):
     """4.0.0 B7 (N13): the real output a report names: [(kind, what)] with kind output_block, screenshot or file. A
-    file counts when it exists from the report's folder, the current folder or as an absolute path."""
+    file counts when it exists from the report's folder, the current folder or as an absolute path. 5.0.0 (KI-112):
+    the current folder counts only inside the report's workspace (stop_gate.output_roots of its DIRECTOR folder, else
+    of the report's folder): a file of the same name in an unrelated checkout is not this report's output."""
     found = []
     for block in OUTPUT_FENCE.finditer(text):
         body = block.group(1)
         if body.strip() and not re.search(r"^[ \t]*RESULT[ \t]*:", body, re.M):
             found.append(("output_block", body.strip().splitlines()[0][:60]))
-    bases = [pathlib.Path(folder)] if folder else []
-    bases.append(pathlib.Path.cwd())
+    bases = [pathlib.Path(folder)] if folder else [pathlib.Path.cwd()]
+    if folder:  # 5.0.0 (KI-112, B9c ruling 2): the current folder only inside the workspace, by stop_gate's own rule
+        home, known = director_of(pathlib.Path(folder) / "report.md")
+        up = pathlib.Path(folder).resolve().parent
+        if not known and up.name.upper() == "DIRECTOR":  # DIRECTOR/reports/<report>.md
+            home = up
+        bases += [b for b in sibling_tool("stop_gate").output_roots(home) if b not in bases]
     for word in sorted(set(FILE_WORD.findall(text))):
         path = pathlib.Path(word.strip(".").replace("\\", "/"))
         try:
@@ -2072,7 +2095,7 @@ def safety_problems(kind, order_text, order_path, repo, config_path, log_text, l
     if kind != "match":
         return problems
     ids = id_prefixes(order_ids(order_text, order_path)) or {pathlib.Path(order_path).stem.upper()}
-    director = pathlib.Path(order_path).resolve().parent.parent
+    director = director_of(order_path)[0]
     if log_text is None and (director / "DIRECTOR_LOG.md").is_file():
         log_path = (director / "DIRECTOR_LOG.md").as_posix()
         log_text = read_or_none(director / "DIRECTOR_LOG.md")
@@ -2201,9 +2224,13 @@ E2E_EXIT = re.compile(r"^[ \t]*EXIT_CODE[ \t]*[:=][ \t]*(-?\d+)\b|\bexit[ \t]*=[
                       r"|\bCommand exited with code[ \t]+(-?\d+)\b", re.I | re.M)
 # 3.0.0 B2 (from agy.6 2df3483): a RESULT / STATUS / VERDICT line that says FAIL, FAILED, ERROR, BLOCKED or PARTIAL,
 # and a count of failed tests ("3 failed"), are failure markers too; before, `RESULT: FAIL` beside `EXIT_CODE: 0` passed
+# 5.0.0 (KI-088): the count only on a test runner's summary line, anchored at the line start: pytest
+# "=== 1 failed, 2 passed ===", "2 passed, 1 failed in 0.3s", jest / vitest "Tests: 1 failed, 3 passed". Anywhere in a
+# line it also caught "passed=3 failed=0" (the 3) and prose such as "上一輪 2 failed，這輪已修".
 E2E_FAIL_MARKER = re.compile(r"^[ \t]*(?:FAILED\b|FAIL\b|ERROR:|Traceback \(most recent call last\):"
-                             r"|(?i:(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:FAIL|FAILED|ERROR|BLOCKED|PARTIAL)\b))"
-                             r"|(?P<count>\b[1-9]\d*[ \t]+(?i:failed)\b)", re.M)
+                             r"|(?i:(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:FAIL|FAILED|ERROR|BLOCKED|PARTIAL)\b)"
+                             r"|(?:=+[ \t]*)?(?:(?i:Tests|Test Suites|Test Files|Specs)[ \t]*:?[ \t]*)?"
+                             r"(?:\d+[ \t]+[A-Za-z]+[ \t]*,[ \t]*)*(?P<count>[1-9]\d*[ \t]+(?i:failed)\b))", re.M)
 E2E_PASS_MARKER = re.compile(r"^[ \t]*(?:RESULT|STATUS|VERDICT)[ \t]*[:=][ \t]*(?:PASS|OK|SUCCESS)\b", re.I | re.M)
 
 
@@ -2216,7 +2243,7 @@ def e2e_outcome(text):
     if marker:
         line = text.count("\n", 0, marker.start()) + 1
         what = "has a count of failed tests" if marker.group("count") else "starts with a failure marker"
-        problems.append(f"line {line} {what} ({marker.group(0).strip()})")
+        problems.append(f"line {line} {what} ({(marker.group('count') or marker.group(0)).strip()})")
     return problems, not problems and (0 in codes or bool(E2E_PASS_MARKER.search(text)))
 
 
@@ -2946,7 +2973,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "```",
         "",
     ]
-    director = path.resolve().parent.parent
+    director, found = director_of(path)
     evidence = pathlib.Path(evidence_dir).resolve() if evidence_dir else director / "evidence"
     tools = pathlib.Path(__file__).resolve().parent
     py = f"{python_word()} -I -X utf8"
@@ -2955,6 +2982,10 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
     out_dir = shell_quote(evidence.as_posix())
     commands = [f"# {wo}: run these after the last commit (tick every task before that commit, so the evidence "
                 "is recorded at the HEAD the report names)"]
+    if not found and not evidence_dir:
+        commands.append(f"# NOTE: no DIRECTOR folder found for this order (not in orders/ or DIRECTOR/, no DIRECTOR_LOG.md "
+                        f"beside it); the paths below use the order's own folder {director.as_posix()}: pass "
+                        "--evidence-dir to use another")
     work_dir = re.split(r"\s+#", order_value(text, "WORK_DIR") or "")[0].strip()
     if work_dir and not PLACEHOLDER.search(work_dir) and work_dir.upper() != "NONE":
         tmp = (pathlib.Path(work_dir) / "tmp").as_posix()  # docs/02: temp files stay in WORK_DIR/tmp (worktree.py temp)

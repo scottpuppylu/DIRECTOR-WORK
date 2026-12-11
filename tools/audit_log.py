@@ -60,8 +60,10 @@ import time
 
 GENESIS = "0" * 64
 INPUT_LIMIT = 500
-LOCK_WAIT_S = 5.0
 STALE_LOCK_S = 30.0
+# 5.0.0 (KI-063): a waiter outlives a stale lock. With 5 s a slow CI machine (a holder that takes > 5 s, or a lock
+# left by a killed writer, which is only broken after 30 s) failed the append; 4.0.1 passed only on a rerun.
+LOCK_WAIT_S = STALE_LOCK_S + 5.0
 KINDS = {"PostToolUse": "result", "PostToolUseFailure": "failure"}
 HEAD_LINE = re.compile(r"AUDIT_HEAD file=(.+?) seq=(\d+) sha=([0-9a-f]{64})[ \t]*$", re.M)
 RANGE_LINE = re.compile(r"AUDIT_RANGE file=(.+?) seq=(\d+)\.\.(\d+) first=([0-9a-f]{64}) last=([0-9a-f]{64})\s*$")

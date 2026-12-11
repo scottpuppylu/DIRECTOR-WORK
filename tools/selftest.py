@@ -30,7 +30,9 @@ TEMPLATES = TOOLS.parent / "templates"
 # brought core.hooksPath with an empty value: Windows drops a variable whose value is empty whenever os.environ is
 # written back, git then stopped every test repo ("missing config value GIT_CONFIG_VALUE_0") and the full run ended at
 # group 210; a host key could also change what the test repos do.
-GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)", re.I)
+# 5.0.0 (KI-062): also GIT_CONFIG_GLOBAL / GIT_CONFIG_SYSTEM / GIT_CONFIG_NOSYSTEM, a host that points git at another
+# global or system config file (or turns the system one off) no longer reaches selftest's gits.
+GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)", re.I)
 
 
 def seal_git_env(env):
@@ -3211,7 +3213,8 @@ def test_pause(tmp):
             failures.append(f"pause_ctl procs with a live tree: exit {code}: {out.strip()[-400:]}")
         busy.kill()
         busy.wait()
-        os.kill(child, signal.SIGTERM)
+        if born is not None:  # 5.0.0 (KI-104, AR-050): never a bare PID; only the process that started at `born`
+            load_tool_240("pause_ctl").kill_tree(child, [child], born + 1)
         ended = True
         # 4.0.0 B8g (item 9): the child is not ours to wait() for, and a kill returns before the process has left the
         # table; under load procs ran first and saw it (b8e full run). procs reports the moment by design, so the test
@@ -9897,18 +9900,18 @@ def test_release_222(tmp):
     # 3.0.0 (plan 6.9-3): the upstream version and the -<label>.N serial are compared as one pair (the DeepSeek
     # port's rule); 3.0.0 B14 (SPEC 1-8): the serial continues the previous one, never back to 1, no gap
     restart = rel_clone(origin, base / "restart")
-    rel_commit(restart, "1.1.0-x.1")
+    rel_commit(restart, "1.1.0+x.1")  # 5.0.0 (KI-092): new versions use the + mark; the serial runs on across marks
     expect("release B14: a new upstream version does not start the -<label>.N serial again", r, 1, "--repo", restart,
-           *cfg, says=["v1.1.0-x.1: the -x.N serial continues the previous version v1.0.0-x.2: the next one is -x.3",
-                       "NEXT: set VERSION and the CHANGELOG top to 1.1.0-x.3"])
+           *cfg, says=["v1.1.0+x.1: the +x.N serial continues the previous version v1.0.0-x.2: the next one is +x.3",
+                       "NEXT: set VERSION and the CHANGELOG top to 1.1.0+x.3"])
     gap = rel_clone(origin, base / "gap")
-    rel_commit(gap, "1.1.0-x.4")
+    rel_commit(gap, "1.1.0+x.4")
     expect("release B14: a serial that skips a number stops", r, 1, "--repo", gap, *cfg,
-           says="the next one is -x.3, not -x.4")
+           says="the next one is +x.3, not +x.4")
     fresh = rel_clone(origin, base / "fresh")
-    rel_commit(fresh, "1.1.0-y.5")
+    rel_commit(fresh, "1.1.0+y.5")
     expect("release B14: the first tag of a label takes any serial", r, 0, "--repo", fresh, *cfg,
-           says="STEP version: OK 1.1.0-y.5")
+           says="STEP version: OK 1.1.0+y.5")
     module = mutant(TOOLS / "release.py", [("        if key[4] and not self.tag_done:\n", "        if False:\n")],
                     "b14_serial_restart")
     if module is not None:
@@ -9919,9 +9922,9 @@ def test_release_222(tmp):
     expect("release 3.0.0: the same upstream version with a lower serial stops", r, 1, "--repo", lower, *cfg,
            says="does not sort above the remote tag(s)")
     serial = rel_clone(origin, base / "serial")
-    rel_commit(serial, "1.1.0-x.3")
-    expect("release 2.2.2: a -<label>.N above every remote one passes", r, 0, "--repo", serial, *cfg,
-           says="STEP version: OK 1.1.0-x.3")
+    rel_commit(serial, "1.1.0+x.3")
+    expect("release 2.2.2: a <label>.N above every remote one passes", r, 0, "--repo", serial, *cfg,
+           says="STEP version: OK 1.1.0+x.3")
 
     # 2.2.2 fix: a release is made from HEAD, never from the working tree
     work = rel_clone(origin, base / "head")
@@ -11447,7 +11450,19 @@ def test_quoting_either_250(tmp):
 
 def test_dispatch_effort_250(tmp):
     """2.5.0 (N1): dispatch_check.py warns on a DISPATCH line without class= / effort=, an unknown class or level, and
-    an effort outside the table; warn only (exit 0) unless --strict; 2 on a missing log or a bad table."""
+    an effort outside the table; warn only (exit 0) unless --strict; 2 on a missing log or a bad table.
+    5.0.0 (KI-108): written for the base table; in a variant with its own adapters/*/EFFORT_TABLE*.json (dispatch_check
+    takes that one by default, 3.0.0 B11) it runs unchanged on a copy of tools/ with no adapters/ beside it, as
+    test_safety_gate_300 does (dsh had to rename its table to get past this)."""
+    global TOOLS
+    if list(TOOLS.parent.glob("adapters/*/EFFORT_TABLE*.json")):
+        copy = tmp / "dispatch_250_base_table" / "tools"
+        shutil.copytree(TOOLS, copy, ignore=shutil.ignore_patterns("__pycache__"))
+        saved, TOOLS = TOOLS, copy
+        try:
+            return test_dispatch_effort_250(tmp)
+        finally:
+            TOOLS = saved
     d = tmp / "dispatch_250"
     spec_brief_300(d)  # 3.0.0 (R6): a log with DISPATCH lines needs a passing spec
     sha = "a" * 64
@@ -12927,7 +12942,7 @@ def test_final_outcome_300(tmp):
                                         "    problems = []\n")]),
             ("failure marker ignored", [("    marker = E2E_FAIL_MARKER.search(text)\n", "    marker = None\n")]),
             ("B2 RESULT/STATUS/VERDICT FAIL branch taken out",
-             [(r"(?:FAIL|FAILED|ERROR|BLOCKED|PARTIAL)\b))", r"(?!x)x))")]),
+             [(r'(?:FAIL|FAILED|ERROR|BLOCKED|PARTIAL)\b)"', r'(?!x)x)"')]),  # 5.0.0 (KI-088): one ) less
             ("B2 failed-count branch taken out", [(r"[1-9]\d*[ \t]+(?i:failed)\b)", r"(?!x)x)")]),
             ("no completed outcome needed", [("        if not completed:\n", "        if False:\n")]),
             ("not UTF-8 let through", [('                problems.append(f"E2E: {name} is not UTF-8 text',
@@ -14872,7 +14887,8 @@ def test_delivery_bind_300(tmp):
            says=["NO_VERDICT WO-003", "DELIVERY_RECORD: FAIL"])
     verdict = director / "reports" / "GATE_VERDICT_WO-003.md"
     verdict.parent.mkdir()
-    verdict.write_text(f"VERDICT: PASS\nCANDIDATE_HEAD: {x}\n", encoding="utf-8")
+    # 5.0.0 (KI-087): a round, so the _r2 verdict written below is the newer one by round, not by file time
+    verdict.write_text(f"VERDICT: PASS\nVERDICT_ROUND: 1\nCANDIDATE_HEAD: {x}\n", encoding="utf-8")
     expect("bind P1-4: record of the judged candidate", dl, 0, *rec, "--candidate", x, "--order", "WO-003",
            says="DELIVERY_RECORD: DONE")
     data = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
@@ -15188,6 +15204,7 @@ def test_privacy_scan_300(tmp):
           and all(s not in out for s in (token, "alice@" + "mail.co", words, words.lower(), owner)), out[-600:])
     check("privacy: the mixed line hits only the private address", sum(" mixed.txt:" in h for h in hits) == 1, out)
 
+    (repo / ".gitignore").write_text("*.local.txt\n", encoding="utf-8")  # 5.0.0 (KI-090): the word list is never committed
     g("add", "-A")
     g("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "all")
     for name in [*samples, "word"]:
@@ -17246,9 +17263,13 @@ def test_ci_receipt_400(tmp):
     finally:
         for key, value in old.items():
             os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
-    # off by default; on via director_work.json
-    expect("ci400: no receipt and no option: check passes", d, 0, "check", "--director", director, "--repo", base,
-           says="DELIVERY_CHECK: PASS", lacks="CI_")
+    # 5.0.0 (KI-070): not set = on, because the delivered commit has a workflow; false turns it off; true on
+    expect("ci400: no receipt and no option, the commit has a workflow: CI_RECEIPT_MISSING", d, 1, "check",
+           "--director", director, "--repo", base, says="CI_RECEIPT_MISSING")
+    config = _write_text(base / "director_work.json", json.dumps({"delivery": {"ci_receipt": False}}))
+    expect("ci400: delivery.ci_receipt false: check passes without a receipt", d, 0, "check", "--director", director,
+           "--repo", base, says="DELIVERY_CHECK: PASS", lacks="CI_")
+    config.unlink()
     config = _write_text(base / "director_work.json", json.dumps({"delivery": {"ci_receipt": True}}))
     expect("ci400: delivery.ci_receipt on and no receipt", d, 1, "check", "--director", director, "--repo", base,
            says="CI_RECEIPT_MISSING")
@@ -17369,10 +17390,8 @@ def test_ci_receipt_400(tmp):
             ("a failed receipt accepted", [('    elif status != "PASS":', "    elif False:")]),
             ("the workflow hash not compared", [('        if body is None or digest(body)["sha256"] != recorded:',
                                                  "        if False:")]),
-            ("the option ignored", [('"下一步：CI 跑完後跑 delivery.py ci"] if required else []',
-                                     '"下一步：CI 跑完後跑 delivery.py ci"] if False else []')]),
-            ("always required", [('"下一步：CI 跑完後跑 delivery.py ci"] if required else []',
-                                  '"下一步：CI 跑完後跑 delivery.py ci"] if True else []')]),
+            ("the option ignored", [("            if required else []", "            if False else []")]),
+            ("always required", [("            if required else []", "            if True else []")]),
             ("gh off not refused", [('    if chosen.lower() == "off":\n        return None', '    if chosen.lower() == "off":\n        return [sys.executable, "-c", "print(\'[]\')"]')]),
             ("a failing gh trusted", [("        if done.returncode:", "        if False:")])):
         module = mutant(module_path, swaps, "delivery_ci400_mutant")
@@ -17381,7 +17400,7 @@ def test_ci_receipt_400(tmp):
     # the option file, in process
     cfg = _write_text(base / "director_work.json", json.dumps({"delivery": {"ci_receipt": True}}))
     check("ci400: in process, the option is read", bool(real) and real.ci_required(director, None, []) is True)
-    module = mutant(module_path, [('        value = (data.get("delivery") or {}).get("ci_receipt", False)',
+    module = mutant(module_path, [('        value = (data.get("delivery") or {}).get("ci_receipt")',
                                    "        value = False")], "delivery_ci400_cfg")
     killed("ci400: the option file not read", module is None or module.ci_required(director, None, []) is not True)
     _write_text(cfg, json.dumps({"delivery": {"ci_receipt": "yes"}}))
@@ -20183,14 +20202,13 @@ def test_variant_mark_400(tmp):
            says="STEP version: OK 1.1.0+x.1", lacks="VERSION_MARK")
     old = rel_clone(origin, base / "old")
     rel_commit(old, "1.1.0-x.1")
-    expect("B8a release: the old -<label>.<n> still releases, with ~ WARN VERSION_MARK", r, 0, "--repo", old, *cfg,
-           says=["~ WARN VERSION_MARK 1.1.0-x.1 uses the old -<label>.<n> mark", "the next release is 1.1.0+x.<n>",
-                 "STEP version: OK 1.1.0-x.1"])
-    module = mutant(TOOLS / r, [('        if sep == "-":  # 4.0.0 B8a: still released, with a reminder\n',
-                                 "        if False:\n")], "b8a_release_no_warn")
+    expect("5.0.0 (KI-092) release: the old -<label>.<n> mark stops, with the + version to use", r, 1, "--repo", old,
+           *cfg, says=["1.1.0-x.1 uses the old -<label>.<n> mark (not PEP 440",
+                       "NEXT: set VERSION and the CHANGELOG top to 1.1.0+x.1"])
+    module = mutant(TOOLS / r, [('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_no_warn")
     if module is not None:
-        killed("B8a release: without the reminder the old mark passes silently",
-               "VERSION_MARK" not in b8a_main(module, "--repo", old, *cfg)[1])
+        killed("KI-092 release: without the stop the old mark goes out",
+               b8a_main(module, "--repo", old, *cfg)[0] == 0)
     same_base = rel_clone(origin, base / "same_base")
     rel_commit(same_base, "1.0.0+x.1")
     expect("B8a release: 1.0.0+x.1 sorts above the base tag v1.0.0 (docs/14 P2-16 gone for +)", r, 0, "--repo",
@@ -20214,7 +20232,13 @@ def test_variant_mark_400(tmp):
     expect("B8a release: after a + tag of the label, the old mark stops (no going back)", r, 1, "--repo", back, *cfg,
            says=["the label x already uses the +<label>.<n> mark on the remote (v1.1.0+x.3)",
                  "NEXT: set VERSION and the CHANGELOG top to 1.2.0+x.4"])
-    module = mutant(TOOLS / r, [('            if sep == "-" and moved:\n', "            if False:\n")], "b8a_release_back")
+    module = mutant(TOOLS / r, [('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_back_only")
+    if module is not None:  # 5.0.0 (KI-092 stops every new - mark): the no-going-back check still works on its own
+        code, out = b8a_main(module, "--repo", back, *cfg)
+        check("B8a release: without the KI-092 stop, the no-going-back check alone still stops the old mark",
+              code == 1 and "already uses the +<label>.<n> mark" in out, out[-300:])
+    module = mutant(TOOLS / r, [('            if sep == "-" and moved:\n', "            if False:\n"),
+                                ('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_back")
     if module is not None:
         killed("B8a release: without the no-going-back check the old mark passes after a + tag",
                b8a_main(module, "--repo", back, *cfg)[0] == 0)
@@ -21420,6 +21444,34 @@ def test_bootstrap_posix_400b8g(tmp):
         killed("bootstrap B9b: without the note /tmp/... passes silently", note("/tmp/x/a", module) is None)
 
 
+# Windows' CreateProcess also looks in the starting program's own folder, and the GitHub runner's Python has a
+# python3.exe next to python.exe, so there a bare "python3" starts even with an empty PATH. The mutation runs
+# therefore start programs the POSIX way (a bare name is looked up in PATH only), as on Ubuntu.
+def posix_lookup(name, path):
+    exts = [""] + (os.environ.get("PATHEXT", ".EXE").split(os.pathsep) if os.name == "nt" else [])
+    for folder in filter(None, path.split(os.pathsep)):
+        for ext in exts:
+            candidate = os.path.join(folder, name + ext)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
+
+def posix_popen(args, *rest, **kwargs):
+    if isinstance(args, (list, tuple)) and args and not re.search(r"[\\/]", str(args[0])):
+        found = posix_lookup(str(args[0]), (kwargs.get("env") or os.environ).get("PATH", ""))
+        if found is None:
+            raise FileNotFoundError(2, "not found in PATH", str(args[0]))
+        args = [found, *args[1:]]
+    return subprocess.Popen(args, *rest, **kwargs)
+
+def posix_start(module):  # 5.0.0 (KI-014): module level, also used by test_ki_014
+    shim = type(sys)("subprocess_posix_lookup")
+    shim.__dict__.update(subprocess.__dict__)
+    shim.Popen = posix_popen
+    module.subprocess = shim
+    return module
+
+
 def test_python_word_400b8g(tmp):
     """4.0.0 B8g item 3 (WSL 3.12: skeleton B8 exit=127): the commands gate_check --report-skeleton prints said
     `python`, and evidence_record started the order's `python ...` check through PATH only; Ubuntu has `python3` and
@@ -21451,33 +21503,6 @@ def test_python_word_400b8g(tmp):
     done, data = record("nosuchprog_b8g", "--x")
     check("python B8g: any other missing program still fails to start (127)", data.get("exit_code") == 127,
           (done.stdout + done.stderr)[-400:])
-
-    # Windows' CreateProcess also looks in the starting program's own folder, and the GitHub runner's Python has a
-    # python3.exe next to python.exe, so there a bare "python3" starts even with an empty PATH. The mutation runs
-    # therefore start programs the POSIX way (a bare name is looked up in PATH only), as on Ubuntu.
-    def posix_lookup(name, path):
-        exts = [""] + (os.environ.get("PATHEXT", ".EXE").split(os.pathsep) if os.name == "nt" else [])
-        for folder in filter(None, path.split(os.pathsep)):
-            for ext in exts:
-                candidate = os.path.join(folder, name + ext)
-                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-                    return candidate
-        return None
-
-    def posix_popen(args, *rest, **kwargs):
-        if isinstance(args, (list, tuple)) and args and not re.search(r"[\\/]", str(args[0])):
-            found = posix_lookup(str(args[0]), (kwargs.get("env") or os.environ).get("PATH", ""))
-            if found is None:
-                raise FileNotFoundError(2, "not found in PATH", str(args[0]))
-            args = [found, *args[1:]]
-        return subprocess.Popen(args, *rest, **kwargs)
-
-    def posix_start(module):
-        shim = type(sys)("subprocess_posix_lookup")
-        shim.__dict__.update(subprocess.__dict__)
-        shim.Popen = posix_popen
-        module.subprocess = shim
-        return module
 
     module = mutant(TOOLS / "evidence_record.py", [], "b8g_posix_lookup_real")
     if module is not None:
@@ -21518,7 +21543,7 @@ def test_zombie_stop_400b8g(tmp):
     check("pause B8g: stop collects its own children (POSIX), a no-op on Windows", pc.reap([]) is None)
     if os.name != "nt":  # POSIX only: a real zombie of this process, collected by reap
         child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
-        os.kill(child.pid, signal.SIGKILL)
+        os.kill(child.pid, signal.SIGKILL)  # pid-safe: our own Popen child, not yet waited (its PID stays taken)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline and child.pid in pc.snapshot():
             time.sleep(0.1)
@@ -21556,7 +21581,7 @@ def test_git_env_seal_400b8g(tmp):
             "GIT_CONFIG_KEY_1": "x.y", "GIT_CONFIG_VALUE_1": "z", "GIT_CONFIG_PARAMETERS": "'a.b'='c'",
             "GIT_CONFIG_GLOBAL": "g.cfg", "OTHER_B8G": ""}
     want = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
-            "GIT_CONFIG_GLOBAL": "g.cfg", "OTHER_B8G": ""}
+            "OTHER_B8G": ""}  # 5.0.0 (KI-062): GIT_CONFIG_GLOBAL is sealed too
     check("seal B8g: the host's git list and GIT_CONFIG_PARAMETERS go, selftest's list comes in, the rest stays",
           seal_git_env(dict(host)) == want, repr(seal_git_env(dict(host))))
     mine = {k: os.environ.get(k) for k in os.environ if GIT_SEAL_RE.fullmatch(k)}
@@ -22636,23 +22661,7 @@ def test_guard_fixes_400b9a(tmp):
     if module is not None:
         got = rg_quiet_400(module.cmd_hook, pc_args, stdin=json.dumps({"tool_name": "WebFetch", "tool_input": {"url": "x"}}))[0]
         killed("cld P2-3: WebFetch would be blocked while paused", got == 2)
-    rules_path = TOOLS / "guard_rules.json"
-    for command, want in (("python tools/pause_ctl.py status", 0), ("python tools/pause_ctl.py status; rm -rf build", 2),
-                          ("python tools/pause_ctl.py status && echo hi > x.txt", 2),
-                          ("python tools/pause_ctl.py status # ok\nrm x.txt", 2),
-                          ('bash -c "python tools/pause_ctl.py status; rm x.txt"', 2)):
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules",
-                               str(rules_path), "--profile", "worker", "--pause-flag", str(flag)], capture_output=True,
-                              encoding="utf-8", input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
-        check(f"cld P1-3: the classic hook_guard pause gives exit {want} for {command!r}", done.returncode == want,
-              f"{done.returncode} {done.stderr.strip()[:200]}")
-    module = mutant(TOOLS / "hook_guard.py", [("    return bool(commands) and all(any(re.fullmatch(r, \" \".join([n] + [quote_blank(a) for a in rest]), re.I | re.S) for r in allowed)",
-                                               "    return bool(commands) and any(any(re.fullmatch(r, \" \".join([n] + [quote_blank(a) for a in rest]), re.I | re.S) for r in allowed)")],
-                    "b9a_classic_pause_any")
-    if module is not None:
-        data = json.loads(rules_path.read_text(encoding="utf-8"))
-        killed("cld P1-3: the classic pause would let a compound line through with one allowed part",
-               module.pause_allows(data, "worker", bash("python tools/pause_ctl.py status; rm -rf build")))
+    # the classic hook_guard pause (cld P1-3, guard_rules.json): test_ki_110_classic_pause_compound (5.0.0 KI-110)
 
 
 WIN_NO_START = 3221225794  # 0xC0000142 STATUS_DLL_INIT_FAILED, as Python reports a Windows status exit code
@@ -26844,6 +26853,869 @@ def test_ki_049_g23_present(tmp):
           lessons_entry(text, "G-25").startswith("159. **") and lessons_entry(text, "G-26").startswith("160. **"))
     check("ki 049: docs/10 stays CRLF byte for byte (the -text attribute)",
           raw.count(b"\n") == raw.count(b"\r\n") and raw.count(b"\r") == raw.count(b"\r\n"))
+def ki_git_repo(folder):
+    """A git repository with a test identity and no signing, for the 5.0.0 KI tests (line C)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    rel_git(folder, "init", "-q")
+    rel_git(folder, "symbolic-ref", "HEAD", "refs/heads/main")
+    for key, value in (("user.email", "selftest@example.invalid"), ("user.name", "selftest"), ("commit.gpgsign", "false"),
+                       ("core.autocrlf", "false")):
+        rel_git(folder, "config", key, value)
+    return folder
+
+
+def ki_commit(repo, name, text, message):
+    """Write one LF file, commit everything, return the full commit."""
+    (repo / name).parent.mkdir(parents=True, exist_ok=True)
+    rel_write(repo / name, text)
+    rel_git(repo, "add", "-A")
+    rel_git(repo, "commit", "-q", "-m", message)
+    return rel_git(repo, "rev-parse", "HEAD")
+
+
+def test_ki_087_verdict_highest_round(tmp):
+    """5.0.0 (KI-087): delivery reads the verdict of the highest round, never the newest file time (a copy, a checkout or
+    an edit gave an old verdict the newest time, and delivery took its old candidate). Two or more verdicts with no
+    round, or the highest round shared, is AMBIGUOUS_VERDICT; folders named archive / old / backup are not read."""
+    dv = load_tool_240("delivery")
+    root = tmp / "ki087"
+    repo = ki_git_repo(root / "repo")
+    c1 = ki_commit(repo, "a.txt", "1\n", "one")
+    c2 = ki_commit(repo, "a.txt", "2\n", "two")
+
+    def folder(case, files, newest=None):
+        where = root / case
+        for name, head in files.items():
+            (where / name).parent.mkdir(parents=True, exist_ok=True)
+            (where / name).write_text(head if "\n" in head else f"VERDICT: PASS\nCANDIDATE_HEAD: {head}\n", encoding="utf-8")
+        if newest:
+            os.utime(where / newest, (time.time() + 600, time.time() + 600))
+        return where
+
+    newer_old = folder("time", {"WO-001_VERDICT_r1.md": c1, "WO-001_VERDICT_r2.md": c2}, newest="WO-001_VERDICT_r1.md")
+    got = dv.verdict_candidate(newer_old, repo, "WO-001")
+    check("KI-087: round 2 wins over a round-1 verdict with a newer file time", got == ("WO-001_VERDICT_r2.md", c2, None), got)
+    line = folder("line", {"WO-001_VERDICT_r5.md": f"VERDICT_ROUND: 1\nCANDIDATE_HEAD: {c1}\n", "WO-001_VERDICT_r2.md": c2})
+    got = dv.verdict_candidate(line, repo, "WO-001")
+    check("KI-087: a VERDICT_ROUND line wins over the _rN of the name", got[1] == c2 and got[2] is None, got)
+    for case, files in (("none", {"WO-001_VERDICT.md": c1, "WO-001_VERDICT_copy.md": c2}),
+                        ("shared", {"WO-001_VERDICT_r3.md": c1, "WO-001-VERDICT-round3.md": c2}),
+                        ("one_missing", {"WO-001_VERDICT_r3.md": c2, "WO-001_VERDICT.md": c1})):
+        got = dv.verdict_candidate(folder(case, files), repo, "WO-001")
+        check(f"KI-087: {case}: no single highest round is AMBIGUOUS_VERDICT, never a guess",
+              got[1] is None and str(got[2]).startswith("AMBIGUOUS_VERDICT WO-001"), got)
+    for case, files, want in (("single", {"WO-001_VERDICT.md": c1}, c1),
+                              ("archive", {"archive/WO-001_VERDICT_r9.md": c1, "WO-001_VERDICT.md": c2}, c2),
+                              ("old_dir", {"old/WO-001_VERDICT_r9.md": c1, "reviews/WO-001_VERDICT_r1.md": c2}, c2)):
+        got = dv.verdict_candidate(folder(case, files), repo, "WO-001")
+        check(f"KI-087: {case}: the verdict read is the right one", got[1] == want and got[2] is None, got)
+    module = mutant(TOOLS / "delivery.py", [
+        ("        if top is None or len(tops) > 1 or any(r is None for r in rounds.values()):", "        if False:"),
+        ("        latest = tops[0]", "        latest = max(found, key=lambda p: (p.stat().st_mtime, p.name))")],
+        "ki087_by_time")
+    if module is not None:
+        killed("KI-087: by file time the copied round-1 verdict is delivered",
+               module.verdict_candidate(newer_old, repo, "WO-001")[1] != c2)
+    module = mutant(TOOLS / "delivery.py", [("and not any(part.lower() in VERDICT_SET_ASIDE",
+                                             "and not any(False and part.lower() in VERDICT_SET_ASIDE")], "ki087_archive")
+    if module is not None:
+        killed("KI-087: an archived verdict would be read", module.verdict_candidate(root / "archive", repo, "WO-001")[1] != c2)
+
+
+def test_ki_088_e2e_failed_count_only_on_summary(tmp):
+    """5.0.0 (KI-088): an end-to-end record has a failed count only on a test runner's summary line (pytest, jest /
+    vitest), anchored at the line start; `passed=3 failed=0` or prose like "上一輪 2 failed，這輪已修" is not a failure."""
+    gc = load_tool_240("gate_check")
+    for text in ("=== 1 failed, 2 passed in 0.31s ===", "2 passed, 1 failed in 0.3s", "Tests:       1 failed, 3 passed, 4 total",
+                 "Test Files  2 failed | 5 passed", "FAILED tests/test_a.py::test_x - assert 1 == 2"):
+        check(f"KI-088: {text!r} is a failure", bool(gc.e2e_outcome(text + "\n")[0]), gc.e2e_outcome(text + "\n"))
+    for text in ("passed=3 failed=0", "上一輪 2 failed，這輪已修", "summary: 0 failed, 12 passed", "the 3 failed runs were fixed"):
+        problems = gc.e2e_outcome("PASS\n" + text + "\n")[0]
+        check(f"KI-088: {text!r} is not a failure count", not problems, problems)
+    module = mutant(TOOLS / "gate_check.py", [(r'(?P<count>[1-9]\d*[ \t]+(?i:failed)\b))", re.M)',
+                                               r'(?P<count>[1-9]\d*[ \t]+(?i:failed)\b))|(?P<loose>\b[1-9]\d*[ \t]+(?i:failed)\b)", re.M)')],
+                    "ki088_count_anywhere")
+    if module is not None:
+        killed("KI-088: a count anywhere in a line would fail prose", bool(module.e2e_outcome("上一輪 2 failed，這輪已修\n")[0]))
+
+
+def test_ki_089_director_of_order(tmp):
+    """5.0.0 (KI-089): gate_check finds an order's DIRECTOR folder by find_brief's rules, not two folders up: an order in
+    DIRECTOR/ itself read the log, reviews and evidence of the folder above."""
+    gc = load_tool_240("gate_check")
+    root = tmp / "ki089"
+    cases = []
+    for name, order, extra, want, found in (
+            ("orders", "ws1/DIRECTOR/orders/WO-1.md", None, "ws1/DIRECTOR", True),
+            ("in DIRECTOR", "ws2/DIRECTOR/WO-1.md", None, "ws2/DIRECTOR", True),
+            ("beside a DIRECTOR_LOG.md", "ws3/wo/WO-1.md", "ws3/wo/DIRECTOR_LOG.md", "ws3/wo", True),
+            ("DIRECTOR/ beside the order", "ws4/WO-1.md", "ws4/DIRECTOR/DIRECTOR_LOG.md", "ws4/DIRECTOR", True),
+            ("no DIRECTOR", "ws5/plain/WO-1.md", None, "ws5/plain", False)):
+        for path in (order, extra):
+            if path:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text("# x\n", encoding="utf-8")
+        cases.append((name, root / order, ((root / want).resolve(), found)))
+    for name, order, want in cases:
+        got = gc.director_of(order)
+        check(f"KI-089: {name}: the order's DIRECTOR folder", got == want, f"{got} != {want}")
+    module = mutant(TOOLS / "gate_check.py", [('    if folder.name.upper() == "DIRECTOR" or (folder / "DIRECTOR_LOG.md").is_file():',
+                                               "    if False:")], "ki089_director_itself")
+    if module is not None:
+        killed("KI-089: an order kept in DIRECTOR/ would not find its folder", module.director_of(cases[1][1]) != cases[1][2])
+
+
+def test_ki_090_local_word_list_never_released(tmp):
+    """5.0.0 (KI-090): privacy_banned.local.txt (the private word list) in a commit or tracked by git is a HIT
+    (local_file) of privacy_scan and a private path of release.py; an untracked copy git does not ignore is a WARN."""
+    repo = ki_git_repo(tmp / "ki090")
+    ki_commit(repo, "a.txt", "hello\n", "first")
+    rel_write(repo / "privacy_banned.local.txt", "zqxprivateword\n")
+    expect("KI-090 privacy_scan: an unignored local word list is a WARN", "privacy_scan.py", 0, "--repo", repo,
+           says="~ WARN LOCAL_WORDS privacy_banned.local.txt")
+    rel_write(repo / ".gitignore", "privacy_banned.local.txt\n")
+    expect("KI-090 privacy_scan: an ignored local word list is quiet", "privacy_scan.py", 0, "--repo", repo, lacks="LOCAL_WORDS")
+    rel_git(repo, "add", "-f", "privacy_banned.local.txt")
+    rel_git(repo, "commit", "-q", "-m", "oops")
+    expect("KI-090 privacy_scan --rev: a committed local word list is a HIT", "privacy_scan.py", 1, "--repo", repo, "--rev", "HEAD",
+           says="local_file")
+    expect("KI-090 privacy_scan: a tracked local word list is a HIT", "privacy_scan.py", 1, "--repo", repo, says="local_file")
+    release = load_tool_240("release")
+    check("KI-090 release: the local word list is a private path at any depth",
+          all(any(rx.search(name) for rx, _ in release.PRIVATE_PATHS)
+              for name in ("privacy_banned.local.txt", "docs/privacy_banned.local.txt")))
+    module = mutant(TOOLS / "privacy_scan.py", [
+        ("            if name in tracked:  # 5.0.0 (KI-090)", "            if False:  # 5.0.0 (KI-090)")], "ki090_skip_by_name")
+    if module is not None:
+        killed("KI-090: skipped by its name, a committed list would pass --rev",
+               b8a_main(module, "--repo", repo, "--rev", "HEAD")[0] == 0)
+
+
+def test_ki_091_first_release(tmp):
+    """5.0.0 (KI-091): release.py --first-release for a remote with no such branch yet: every file and commit of HEAD is
+    scanned (against the empty tree); without the option an empty remote stops and names it; with it on a remote that
+    has the branch it stops."""
+    r = "release.py"
+    base = tmp / "ki091"
+    base.mkdir(parents=True)
+    rel_git(base, "init", "-q", "--bare", "origin.git")
+    origin = base / "origin.git"
+    config = base / "director_work.json"
+    config.write_text(json.dumps({"release": {"selftest": "python -I -c pass"}}) + "\n", encoding="utf-8")
+
+    def work(name, files=None):
+        folder = rel_clone(origin, base / name)
+        rel_git(folder, "symbolic-ref", "HEAD", "refs/heads/main")
+        rel_commit(folder, "1.0.0", files={"a.txt": "base\n", **(files or {})})
+        return folder
+
+    good = work("good")
+    expect("KI-091 release: an empty remote stops and names --first-release", r, 1, "--repo", good, "--config", config,
+           says="--first-release")
+    expect("KI-091 release --first-release: the dry run scans HEAD against the empty tree", r, 0, "--repo", good,
+           "--config", config, "--first-release", says=["FIRST_RELEASE", "STEP version: OK 1.0.0"])
+    bad = work("bad", {"DIRECTOR/state.md": "x\n"})
+    expect("KI-091 release --first-release: a DIRECTOR/ file of the first commit stops", r, 1, "--repo", bad, "--config",
+           config, "--first-release", says="DIRECTOR/")
+    origin2, base2, config2 = rel_origin(tmp, "ki091_has_main")
+    again = rel_clone(origin2, base2 / "w")
+    rel_commit(again, "1.1.0")
+    expect("KI-091 release --first-release on a remote that has main stops", r, 1, "--repo", again, "--config", config2,
+           "--first-release", says="this is not a first release")
+    module = mutant(TOOLS / r, [("        base = None if self.first_release else self.upstream", "        base = self.upstream")],
+                    "ki091_no_empty_tree")
+    if module is not None:
+        try:
+            wrong = b8a_main(module, "--repo", good, "--config", config, "--first-release")[0] != 0
+        except Exception:  # noqa: BLE001 - a crash is a wrong answer too
+            wrong = True
+        killed("KI-091: without the empty tree a first release cannot be scanned", wrong)
+
+
+def test_ki_092_old_version_mark_stops(tmp):
+    """5.0.0 (KI-092): a new version with the old -<label>.<n> mark stops (4.0.0 only warned), NEXT names the + version."""
+    origin, base, config = rel_origin(tmp, "ki092")
+    old = rel_clone(origin, base / "old")
+    rel_commit(old, "1.1.0-x.1")
+    expect("KI-092 release: the old mark stops", "release.py", 1, "--repo", old, "--config", config,
+           says=["STEP FAIL: 1.1.0-x.1 uses the old -<label>.<n> mark", "RELEASE: FAIL", "NEXT: set VERSION and the CHANGELOG top to 1.1.0+x.1"])
+    new = rel_clone(origin, base / "new")
+    rel_commit(new, "1.1.0+x.1")
+    expect("KI-092 release: the + mark goes", "release.py", 0, "--repo", new, "--config", config,
+           says="STEP version: OK 1.1.0+x.1")
+
+
+def test_ki_100_parse_iso_any_fraction(tmp):
+    """5.0.0 (KI-100): _runtime.parse_iso reads 1-9 fraction digits, a space or T, a dot or comma, on every supported
+    Python (before 3.11 fromisoformat took only 3 or 6 digits, so a JS / .NET / Go time read as no time)."""
+    rt = load_tool_240("_runtime")
+    want = datetime.datetime(2026, 12, 11, 8, 0, 0, 123456, tzinfo=datetime.timezone.utc)
+    for text in ("2026-12-11T08:00:00.1234567Z", "2026-12-11T08:00:00.123456789+00:00", "2026-12-11 08:00:00.1234567Z",
+                 "2026-12-11T08:00:00,123456Z", "2026-12-11T16:00:00.1234560+08:00"):
+        check(f"KI-100: parse_iso({text!r})", rt.parse_iso(text) == want, rt.parse_iso(text))
+    check("KI-100: one fraction digit is tenths", rt.parse_iso("2026-12-11T08:00:00.1Z") == want.replace(microsecond=100000))
+    check("KI-100: not a time is still None", rt.parse_iso("x") is None and rt.parse_iso("2026-13-01T08:00:00.1234567Z") is None)
+    if sys.version_info >= (3, 11):
+        skip("KI-100 mutation", "Python 3.11+ fromisoformat reads any fraction itself; the mutation runs on 3.9 / 3.10")
+        return
+    module = mutant(TOOLS / "_runtime.py", [("    value = re.sub(", "    value = value if True else re.sub(")], "ki100_no_pad")
+    if module is not None:
+        killed("KI-100: without the padding 7 digits read as no time", module.parse_iso("2026-12-11T08:00:00.1234567Z") is None)
+
+
+def test_ki_101_tools_compile_without_warnings(tmp):
+    """5.0.0 (KI-101): every tools/*.py compiles with warnings as errors: an invalid escape such as "\\d" in a plain
+    string is a SyntaxWarning on Python 3.12+ (stderr noise in every hook) and an error later."""
+    import warnings  # noqa: PLC0415
+
+    def problems(source, name):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            try:
+                compile(source, name, "exec")
+            except (SyntaxError, Warning) as err:
+                return f"{name}: {getattr(err, 'msg', err)} (line {getattr(err, 'lineno', '?')})"
+        return None
+
+    bad = [p for p in (problems(path.read_text(encoding="utf-8-sig"), path.name)
+                       for path in sorted(TOOLS.rglob("*.py")) if "__pycache__" not in path.parts) if p]
+    check("KI-101: every tools/*.py compiles with warnings as errors", not bad, "; ".join(bad[:5]))
+    check("KI-101: the check itself finds an invalid escape", problems('x = "\\d+"\n', "sample.py") is not None)
+
+
+def test_ki_102_103_run_worker_leftovers(tmp):
+    """5.0.0 (KI-102 / KI-103): run_worker.sh gives docker --cidfile and removes the container on exit; a run ended by
+    SIGKILL (no trap runs) leaves its temp folder, and the next run removes it with its container: only a folder with
+    an owner line of this system and host whose process is gone. A folder with no owner line, another host's, or a
+    live process's stays. A stand-in docker on PATH; no Docker needed."""
+    bash = load_tool_240("doctor").git_bash() if os.name == "nt" else shutil.which("bash")
+    if not bash:
+        return skip("KI-102/103 run_worker leftovers", "no bash (Git Bash on Windows)")
+    root = tmp / "ki102"
+    clone, director, fake_bin = root / "clone", root / "DIR", root / "fakebin"
+    (clone / ".git" / "hooks").mkdir(parents=True)
+    (clone / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+    for path in (director, fake_bin):
+        path.mkdir(parents=True)
+    (fake_bin / "docker").write_bytes(
+        b'#!/bin/bash\n'
+        b'if [ "$1" = rm ]; then echo "$*" >> "$FAKE_LOG"; exit 0; fi\n'
+        b'cid=""; prev=""\n'
+        b'for a in "$@"; do [ "$prev" = --cidfile ] && cid="$a"; prev="$a"; done\n'
+        b'[ -z "$cid" ] || printf "%s" "$FAKE_ID" > "$cid"\n'
+        b'echo "run $FAKE_ID" >> "$FAKE_LOG"\n'
+        b'if [ "$FAKE_MODE" = kill9 ] && tr "\\0" " " < "/proc/$PPID/cmdline" 2>/dev/null | grep -q run_worker.sh; then\n'
+        b'  kill -KILL "$PPID"; fi\n'  # never anything but the run_worker.sh that started this
+        b'exit 0\n')
+    (fake_bin / "docker").chmod(0o755)
+    # bytes: a host name can be in the local code page, and run_worker writes it as bash has it
+    who = subprocess.run([bash, "-c", 'echo "$(uname -s 2>/dev/null) $(uname -n 2>/dev/null)"'], capture_output=True).stdout.strip()
+    dead = subprocess.run([bash, "-c", "echo $$"], capture_output=True).stdout.strip()
+    live = subprocess.Popen([bash, "-c", "echo $$; read x"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+    live_pid = live.stdout.readline().strip()
+
+    def plant(run_tmp):
+        for name, owner, cid in (("run_worker.leftover", dead + b" " + who, "cid-old"), ("run_worker.noowner", None, "cid-no"),
+                                 ("run_worker.otherhost", dead + b" " + who.split()[0] + b" another-host", "cid-host"),
+                                 ("run_worker.live", live_pid.encode() + b" " + who, "cid-live")):
+            (run_tmp / name).mkdir(parents=True)
+            (run_tmp / name / "cid").write_text(cid, encoding="utf-8")
+            if owner:
+                (run_tmp / name / "owner").write_bytes(owner + b"\n")
+
+    def run(script, run_tmp, mode, cid):
+        log = run_tmp.parent / (run_tmp.name + ".log")
+        env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        env.update({"DW_DNS_UPSTREAM": "192.0.2.53", "FAKE_LOG": log.as_posix(), "FAKE_MODE": mode, "FAKE_ID": cid,
+                    "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", ""), "TMPDIR": run_tmp.as_posix()})
+        done = subprocess.run([bash, script.as_posix(), "--clone", clone.as_posix(), "--name", "w1", "--director",
+                               director.as_posix(), "--offline"], capture_output=True, encoding="utf-8", errors="replace", env=env,
+                              stdin=subprocess.DEVNULL, timeout=60)
+        said = log.read_text(encoding="utf-8") if log.is_file() else ""
+        return done, said, sorted(p.name for p in run_tmp.iterdir())
+
+    script = TOOLS / "container" / "run_worker.sh"
+    try:
+        run_tmp = root / "tmp_real"
+        run_tmp.mkdir()
+        done, said, left = run(script, run_tmp, "kill9", "cid-kill")
+        killed_dir = [n for n in left if n.startswith("run_worker.")]
+        check("KI-102: a run ended by SIGKILL leaves its temp folder, with the container id and an owner line",
+              len(killed_dir) == 1 and (run_tmp / killed_dir[0] / "cid").is_file()
+              and (run_tmp / killed_dir[0] / "owner").is_file(), f"rc={done.returncode} {left} {done.stderr[-300:]}")
+        plant(run_tmp)
+        done, said, left = run(script, run_tmp, "ok", "cid-ok")
+        detail = f"rc={done.returncode} left={left} log={said!r} err={done.stderr[-400:]}"
+        check("KI-102: the next run removes the leftovers of gone runs and their containers, one stderr line each",
+              done.returncode == 0 and "rm -f cid-kill" in said and "rm -f cid-old" in said
+              and done.stderr.count("run_worker: removed the leftover") == 2, detail)
+        check("KI-102: no owner line, another host, or a live process: the folder and its container stay",
+              left == ["run_worker.live", "run_worker.noowner", "run_worker.otherhost"]
+              and not any(f"rm -f {c}" in said for c in ("cid-no", "cid-host", "cid-live")), detail)
+        check("KI-103: docker gets --cidfile, and the container is removed when the run ends", "rm -f cid-ok" in said, detail)
+        source = script.read_bytes().decode("utf-8")
+        for name, old, new, wrong in (
+                ("no sweep", '[ ! -d "$tbase" ] || sweep "$tbase"', "true", lambda s, l: "rm -f cid-old" not in s),
+                ("live process", '! kill -0 "$pid" 2>/dev/null || continue', "true", lambda s, l: "run_worker.live" not in l),
+                ("any host", ' && [ "$sys $host" = "${OWNER#* }" ] ||', " ||", lambda s, l: "run_worker.otherhost" not in l),
+                ("no container removal",
+                 '  if [ -n "$GEN" ] && [ -s "$GEN/cid" ]; then docker rm -f "$(cat "$GEN/cid")" >/dev/null 2>&1 || true; fi',
+                 "  :", lambda s, l: "rm -f cid-ok" not in s)):
+            if source.count(old) != 1:
+                failures.append(f"mutation ki102 {name}: anchor found {source.count(old)} times, not once: {old!r}")
+                continue
+            box = root / ("box_" + name.replace(" ", "_"))
+            shutil.copytree(TOOLS / "container", box)
+            (box / "run_worker.sh").write_bytes(source.replace(old, new).encode("utf-8"))
+            run_tmp = root / ("tmp_" + name.replace(" ", "_"))
+            run_tmp.mkdir()
+            plant(run_tmp)
+            _, said, left = run(box / "run_worker.sh", run_tmp, "ok", "cid-ok")
+            killed(f"KI-102/103 run_worker: {name}", wrong(said, left))
+    finally:
+        live.stdin.close()
+        live.wait(timeout=30)
+
+
+def test_ki_104_no_kill_by_bare_pid(tmp):
+    """5.0.0 (KI-104, AR-050): no tool ends a process by a bare PID that may have been reused. Every os.kill (signal not
+    0), os.killpg, TerminateProcess and taskkill /PID in tools/*.py sits in pause_ctl.kill_tree (it checks the start
+    time first, 4.0.0 B9e), in selftest's rg_cleanup_400, or carries a `# pid-safe: <why>` marker on its line."""
+    import ast  # noqa: PLC0415
+    allowed = {("pause_ctl.py", "kill_tree"), ("selftest.py", "rg_cleanup_400")}
+
+    def kills(source, name):
+        tree, lines = ast.parse(source), source.splitlines()
+        funcs = [(n.name, n.lineno, n.end_lineno) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        found = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            f, args = node.func, node.args
+            hit = (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
+                   and (f.attr == "killpg" or f.attr == "kill" and not (len(args) > 1 and isinstance(args[1], ast.Constant)
+                                                                         and args[1].value == 0)))
+            hit = hit or isinstance(f, ast.Attribute) and f.attr == "TerminateProcess"
+            words = [a.value for a in (args[0].elts if args and isinstance(args[0], (ast.List, ast.Tuple)) else [])
+                     if isinstance(a, ast.Constant)]
+            hit = hit or "taskkill" in words and "/PID" in words
+            if not hit or "# pid-safe:" in lines[node.lineno - 1]:
+                continue
+            if any((name, fn) in allowed and start <= node.lineno <= end for fn, start, end in funcs):
+                continue
+            found.append(f"{name}:{node.lineno}")
+        return found
+
+    bad = [hit for path in sorted(TOOLS.glob("*.py")) for hit in kills(path.read_text(encoding="utf-8-sig"), path.name)]
+    check("KI-104: every kill by PID is in kill_tree / rg_cleanup_400 or marked # pid-safe", not bad, ", ".join(bad[:8]))
+    sample = "import os, subprocess\ndef stop(pid):\n    os.kill(pid, 9)\n    subprocess.run(['taskkill', '/PID', str(pid)])\n"
+    check("KI-104: the scan itself finds os.kill and taskkill /PID by a bare PID", kills(sample, "x.py") == ["x.py:3", "x.py:4"],
+          kills(sample, "x.py"))
+    check("KI-104: the scan leaves a liveness probe os.kill(pid, 0) alone", not bool(kills("import os\nos.kill(1, 0)\n", "x.py")))
+
+
+def test_ki_105_other_python_and_bom(tmp):
+    """5.0.0 (KI-105): setup_project_settings --check by another Python (py -3.9, a venv) no longer reads every hook as
+    MISSING: only the leading Python may differ, it must still be a python file, the script and arguments must match.
+    The JSON readers named in the ledger take a UTF-8 BOM (Windows PowerShell 5.1 Set-Content / Notepad write one)."""
+    sps = load_tool_240("setup_project_settings")
+    d = tmp / "ki105"
+    d.mkdir()
+    other = d / "python.exe"
+    other.write_bytes(b"")
+    evil = d / "evil.exe"
+    evil.write_bytes(b"")
+    tail = ' -I -X utf8 "dw/tools/hook_guard.py" --mode block'
+    want = f'"{pathlib.Path(sys.executable).as_posix()}"{tail}'
+    for name, command, same in (("itself", want, True), ("another Python that exists", f'"{other.as_posix()}"{tail}', True),
+                                ("a Python that is gone", f'"{(d / "gone" / "python.exe").as_posix()}"{tail}', False),
+                                ("not a Python", f'"{evil.as_posix()}"{tail}', False),
+                                ("another script", f'"{other.as_posix()}" -I -X utf8 "dw/tools/other.py" --mode block', False),
+                                ("other arguments", f'"{other.as_posix()}"{tail} --loose', False)):
+        check(f"KI-105: same_command: {name}", sps.same_command(command, want) is same, command)
+    entry = lambda m, c: {"matcher": m, "hooks": [{"type": "command", "command": c}]}  # noqa: E731
+    check("KI-105: same_entry: the same entry run by another Python",
+          sps.same_entry(entry("Bash", f'"{other.as_posix()}"{tail}'), entry("Bash", want))
+          and not sps.same_entry(entry("Write", f'"{other.as_posix()}"{tail}'), entry("Bash", want)))
+    module = mutant(TOOLS / "setup_project_settings.py", [("    if not (have and want and have.group(2) == want.group(2)):",
+                                                           "    if not (have and want):")], "ki105_any_tail")
+    if module is not None:
+        killed("KI-105: another script would count as the installed hook",
+               module.same_command(f'"{other.as_posix()}" -I -X utf8 "dw/tools/other.py"', want))
+    bom = d / "REGRESSIONS.json"
+    bom.write_bytes(b"\xef\xbb\xbf" + (TOOLS / "REGRESSIONS.json").read_bytes())
+    try:
+        load_tool_240("regress_all").load_registry(bom)
+        ok, err = True, ""
+    except ValueError as error:
+        ok, err = False, str(error)
+    check("KI-105: regress_all reads a registry with a BOM", ok, err)
+    for name, count in (("install.py", 1), ("regress_all.py", 1), ("known_issues_check.py", 1), ("base_sync_check.py", 1),
+                        ("choice_reconcile.py", 1), ("format_check.py", 2)):
+        got = (TOOLS / name).read_text(encoding="utf-8").count('read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok')
+        check(f"KI-105: {name} reads its JSON with a BOM allowed", got == count, f"{got} of {count}")
+
+
+def test_ki_108_effort_test_in_a_variant(tmp):
+    """5.0.0 (KI-108): test_dispatch_effort_250 passes in a variant that has its own adapters/*/EFFORT_TABLE*.json
+    (dispatch_check takes that table by default): it runs on a copy of tools/ with no adapters/ beside it."""
+    global TOOLS
+    var = tmp / "ki108_variant"
+    shutil.copytree(TOOLS, var / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    (var / "adapters" / "x").mkdir(parents=True)
+    (var / "adapters" / "x" / "EFFORT_TABLE_X.json").write_text('{"routine": ["low"], "dev": ["low"]}\n', encoding="utf-8")
+    run_tmp = tmp / "ki108_run"
+    run_tmp.mkdir()
+    before, saved = len(failures), TOOLS
+    TOOLS = var / "tools"
+    try:
+        test_dispatch_effort_250(run_tmp)
+    finally:
+        TOOLS = saved
+    new = failures[before:]
+    del failures[before:]  # counted once, below (before the check, or the check's own failure is deleted too)
+    check("KI-108: test_dispatch_effort_250 passes in a variant with its own effort table", not new, "; ".join(new[:3]))
+
+
+def test_ki_110_classic_pause_compound(tmp):
+    """5.0.0 (KI-110): the classic hook_guard pause (guard_rules.json, --pause-flag) lets a pause_ctl line through only
+    when every part of it is allowed: a compound line, a comment newline or bash -c with one allowed part is blocked
+    (cld P1-3; before 5.0.0 these cases sat unnamed at the end of test_guard_fixes_400b9a)."""
+    d = tmp / "ki110"
+    d.mkdir()
+    flag = d / "PAUSE"
+    flag.write_text("PAUSE by Director at 2026-12-04T20:00:00+08:00: test\n", encoding="utf-8")
+    bash = lambda command, sid="w-1": {"session_id": sid, "tool_name": "Bash",  # noqa: E731
+                                       "tool_input": {"command": command}}
+    rules_path = TOOLS / "guard_rules.json"
+    for command, want in (("python tools/pause_ctl.py status", 0), ("python tools/pause_ctl.py status; rm -rf build", 2),
+                          ("python tools/pause_ctl.py status && echo hi > x.txt", 2),
+                          ("python tools/pause_ctl.py status # ok\nrm x.txt", 2),
+                          ('bash -c "python tools/pause_ctl.py status; rm x.txt"', 2)):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules",
+                               str(rules_path), "--profile", "worker", "--pause-flag", str(flag)], capture_output=True,
+                              encoding="utf-8", input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+        check(f"cld P1-3: the classic hook_guard pause gives exit {want} for {command!r}", done.returncode == want,
+              f"{done.returncode} {done.stderr.strip()[:200]}")
+    module = mutant(TOOLS / "hook_guard.py", [("    return bool(commands) and all(any(re.fullmatch(r, \" \".join([n] + [quote_blank(a) for a in rest]), re.I | re.S) for r in allowed)",
+                                               "    return bool(commands) and any(any(re.fullmatch(r, \" \".join([n] + [quote_blank(a) for a in rest]), re.I | re.S) for r in allowed)")],
+                    "b9a_classic_pause_any")
+    if module is not None:
+        data = json.loads(rules_path.read_text(encoding="utf-8"))
+        killed("cld P1-3: the classic pause would let a compound line through with one allowed part",
+               module.pause_allows(data, "worker", bash("python tools/pause_ctl.py status; rm -rf build")))
+
+
+def test_ki_111_b9e_in_base(tmp):
+    """5.0.0 (KI-111): B9e (4.0.0 P1: never end a process by a reused PID; a failed git call is never read as an
+    answer) is in this base (merged as 0385b21 through the frozen base 80942a9, the tree of the public v4.0.0). Its
+    marks: kill_tree checks the table time, git failures are said in git's own words, the B9e tests are here."""
+    import inspect  # noqa: PLC0415
+    check("KI-111: pause_ctl.kill_tree takes the table time (since)", "since" in inspect.signature(load_tool_240("pause_ctl").kill_tree).parameters)
+    check("KI-111: setup_project_settings says a failed git call in git's words (git_said)",
+          callable(getattr(load_tool_240("setup_project_settings"), "git_said", None)))
+    check("KI-111: the B9e tests are part of this selftest", callable(globals().get("test_git_fail_400b9e")))
+
+
+def test_ki_112_report_real_output_roots(tmp):
+    """5.0.0 (KI-112, B9c ruling 2): gate_check --report counts a file in the current folder only inside the report's
+    workspace (stop_gate.output_roots, one rule for both): a file of the same name in an unrelated checkout is not
+    this report's output."""
+    gc = load_tool_240("gate_check")
+    ws, elsewhere = tmp / "ki112" / "ws", tmp / "ki112" / "elsewhere"
+    reports = ws / "DIRECTOR" / "reports"
+    reports.mkdir(parents=True)
+    elsewhere.mkdir(parents=True)
+    for folder in (ws, elsewhere):
+        (folder / "run_output.log").write_text("ok\n", encoding="utf-8")
+    text = "RESULT: PASS\nsee run_output.log\n"
+    here = os.getcwd()
+    try:
+        os.chdir(ws)
+        inside = gc.real_output(text, reports)
+        os.chdir(elsewhere)
+        outside = gc.real_output(text, reports)
+        module = mutant(TOOLS / "gate_check.py", [
+            ('        bases += [b for b in sibling_tool("stop_gate").output_roots(home) if b not in bases]',
+             "        bases.append(pathlib.Path.cwd())")], "ki112_any_cwd")
+        wrong = module is not None and bool(module.real_output(text, reports))
+    finally:
+        os.chdir(here)
+    check("KI-112: a file in the current folder inside the workspace counts", inside == [("file", "run_output.log")], inside)
+    check("KI-112: the same name in an unrelated current folder does not count", outside == [], outside)
+    if module is not None:
+        killed("KI-112: any current folder would count", wrong)
+
+
+def test_ki_113_release_commit_note(tmp):
+    """5.0.0 (KI-113): the CHANGELOG says why the public v4.0.0 commit a046408 and the frozen base 80942a9 differ (one
+    release commit, same tree); where both commits are in this repository their trees are equal."""
+    text = (TOOLS.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+    section = text.split("\n## 4.0.0 ", 1)[1].split("\n## ", 1)[0] if "\n## 4.0.0 " in text else ""
+    check("KI-113: CHANGELOG 4.0.0 names a046408, 80942a9 and the shared tree",
+          all(word in section for word in ("a046408", "80942a9", "0f9a0ae", "KI-113")), section[:200])
+    trees = [subprocess.run(["git", "-C", str(TOOLS.parent), "rev-parse", "-q", "--verify", f"{c}^{{tree}}"],
+                            capture_output=True, encoding="utf-8").stdout.strip() for c in ("a046408", "80942a9")]
+    if not all(trees):
+        return skip("KI-113 tree check", "this clone does not hold both commits (development history is private)")
+    check("KI-113: a046408 and 80942a9 have the same tree", trees[0] == trees[1] and trees[0].startswith("0f9a0ae"), trees)
+
+
+def ki_tool_module(name, label):
+    """A fresh copy of tools/<name>.py for the 5.0.0 C1C D8 tests (in process, no state shared with other tests)."""
+    spec = importlib.util.spec_from_file_location(label, TOOLS / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def ki_clone_kit(folder):
+    """5.0.0 C1C (KI-014, KI-064): bash (Git Bash on Windows), worker_clone.sh, and make(name) -> (repo, bundle of
+    branch wb from a clone, the bundled tip)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    doctor = ki_tool_module("doctor", "doctor_for_ki_clone")
+    bash = doctor.git_bash() if os.name == "nt" else shutil.which("bash")
+
+    def make(name):
+        repo = ki_git_repo(folder / f"{name}_repo")
+        rel_git(repo, "config", "core.longpaths", "true")
+        ki_commit(repo, "a.txt", "one\n", "one")
+        clone = folder / f"{name}_clone"
+        rel_git(folder, "clone", "-q", "--no-local", repo, clone)
+        for key, value in (("user.email", "selftest@example.invalid"), ("user.name", "selftest"),
+                           ("commit.gpgsign", "false"), ("core.longpaths", "true"), ("core.autocrlf", "false")):
+            rel_git(clone, "config", key, value)
+        rel_git(clone, "checkout", "-q", "-b", "wb")
+        tip = ki_commit(clone, "b.txt", f"{name}\n", f"work {name}")
+        bundle = folder / f"{name}.bundle"
+        rel_git(clone, "bundle", "create", "-q", bundle, "refs/heads/wb")
+        return repo, bundle, tip
+    return bash, TOOLS / "container" / "worker_clone.sh", make
+
+
+def ki_import(bash, script, repo, bundle, env, wait=True):
+    """worker_clone.sh import of branch wb as worker n1 (a Popen when wait is False)."""
+    args = [bash, script.as_posix(), "import", "--repo", repo.as_posix(), "--branch", "wb", "--bundle",
+            bundle.as_posix(), "--name", "n1"]
+    if not wait:
+        return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, stdin=subprocess.DEVNULL)
+    return subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace", env=env,
+                          stdin=subprocess.DEVNULL, timeout=180)
+
+
+def test_ki_062_git_config_sealed(tmp):
+    """5.0.0 C1C (KI-062, AR-045): the host's GIT_CONFIG_GLOBAL / GIT_CONFIG_SYSTEM / GIT_CONFIG_NOSYSTEM are dropped
+    when selftest starts, like the GIT_CONFIG_COUNT list (B8g only dropped the list), so a host that points git at
+    another config file no longer changes what the test repositories do. Checked in a child that imports selftest
+    with such a host environment and asks git for an alias that only the host's file has."""
+    folder = tmp / "ki062"
+    folder.mkdir()
+    leak = folder / "host.cfg"
+    leak.write_text("[alias]\n\tki062 = status\n", encoding="utf-8")
+    script = folder / "child.py"
+    script.write_text(
+        "import importlib.util, os, subprocess, sys\n"
+        "spec = importlib.util.spec_from_file_location('st_ki062', sys.argv[1])\n"
+        "m = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(m)\n"
+        "print('KEYS', sorted(k.upper() for k in os.environ if k.upper().startswith('GIT_CONFIG_')))\n"
+        "g = subprocess.run(['git', 'config', '--get', 'alias.ki062'], capture_output=True, text=True, cwd=sys.argv[2])\n"
+        "print('ALIAS', repr(g.stdout.strip()))\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_CONFIG_")}
+    env.update({"GIT_CONFIG_GLOBAL": str(leak), "GIT_CONFIG_SYSTEM": str(leak), "GIT_CONFIG_NOSYSTEM": "1"})
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(TOOLS / "selftest.py"), str(folder)],
+                          capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=300)
+    out = done.stdout + done.stderr
+    check("KI-062: the host's GIT_CONFIG_GLOBAL / SYSTEM / NOSYSTEM are gone once selftest has started",
+          "KEYS ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']" in out, out[-600:])
+    check("KI-062: so selftest's gits never read the config file the host named", "ALIAS ''" in out, out[-600:])
+    names = ("GIT_CONFIG_GLOBAL", "git_config_system", "GIT_CONFIG_NOSYSTEM")
+    check("KI-062: the seal matches the three names in any case (Windows) and nothing longer or else",
+          all(GIT_SEAL_RE.fullmatch(n) for n in names)
+          and not any(GIT_SEAL_RE.fullmatch(n) for n in ("GIT_CONFIG_GLOBALX", "GIT_DIR", "XGIT_CONFIG_SYSTEM")),
+          repr([n for n in names if not GIT_SEAL_RE.fullmatch(n)]))
+
+
+def test_ki_063_audit_lock_slow_machine(tmp):
+    """5.0.0 C1C (KI-063, AR-058): audit_log waits longer for the lock than a stale lock lives (35 s > 30 s). A lock
+    held 7 s by another writer (a slow CI machine; 4.0.1's agy release passed only on a rerun) is waited out and the
+    entry is appended; a lock older than STALE_LOCK_S is still broken at once."""
+    audit = ki_tool_module("audit_log", "audit_log_ki063")
+    check("KI-063: a waiter waits longer than a stale lock lives", audit.LOCK_WAIT_S > audit.STALE_LOCK_S,
+          f"wait={audit.LOCK_WAIT_S} stale={audit.STALE_LOCK_S}")
+    folder = tmp / "ki063"
+    folder.mkdir()
+    call = {"hook_event_name": "PostToolUseFailure", "tool_name": "Read", "tool_use_id": "k63",
+            "tool_input": {"file_path": "missing.txt"}, "error": "File does not exist."}
+
+    def append(log):
+        start = time.monotonic()
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
+                              input=json.dumps(call), capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+        count = len(log.read_text(encoding="utf-8").splitlines()) if log.is_file() else 0
+        return done, count, time.monotonic() - start
+
+    log = folder / "held.jsonl"
+    lock = pathlib.Path(f"{log}.lock")
+    holder = subprocess.Popen([sys.executable, "-I", "-c",
+                               "import os, sys, time\nopen(sys.argv[1], 'x').close()\nprint('held', flush=True)\n"
+                               "time.sleep(7)\nos.remove(sys.argv[1])\n", str(lock)],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
+    try:
+        ready = holder.stdout.readline().strip()
+        done, count, took = append(log)
+    finally:
+        holder.wait(timeout=60)
+    check("KI-063: a lock held 7 s by another writer is waited out and the entry is appended",
+          ready == "held" and done.returncode == 0 and count == 1 and took >= 5,
+          f"ready={ready!r} rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
+    stale = folder / "stale.jsonl"
+    stale_lock = pathlib.Path(f"{stale}.lock")
+    stale_lock.write_text("", encoding="utf-8")
+    old = time.time() - audit.STALE_LOCK_S - 30
+    os.utime(stale_lock, (old, old))
+    done, count, took = append(stale)
+    check("KI-063: a stale lock (a killed writer) is broken at once", done.returncode == 0 and count == 1 and took < 20,
+          f"rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
+
+
+def test_ki_064_worker_clone_import_isolated(tmp):
+    """5.0.0 C1C (KI-064): the occasional worker_clone import failure was never reproduced (B9d's /tmp theory was
+    corrected in 4.0.1). Guard: two imports at the same time, into two repositories, sharing one TMPDIR, three
+    rounds - every import keeps its own commit and nothing is left in TMPDIR; B9d's two protections (no automatic gc
+    during the import, the quarantine under the caller's temp folder) are still in the script."""
+    folder = tmp / "ki064"
+    bash, script, make = ki_clone_kit(folder)
+    text = script.read_text(encoding="utf-8")
+    check("KI-064: B9d's protections are still in worker_clone.sh",
+          text.count("--no-auto-maintenance") >= 2 and 'mktemp -d "${base%/}/worker_clone.XXXXXXXX"' in text, "")
+    if not bash:
+        return skip("KI-064 worker_clone imports", "no bash (Git Bash on Windows)")
+    shared = folder / "shared_temp"
+    shared.mkdir()
+    env = {k: v for k, v in os.environ.items() if k.upper() != "TMPDIR"}
+    env["TMPDIR"] = shared.as_posix()
+    for rnd in range(3):
+        kits = [make(f"r{rnd}w{i}") for i in range(2)]
+        procs = [ki_import(bash, script, repo, bundle, env, wait=False) for repo, bundle, _ in kits]
+        outs = [p.communicate(timeout=180) for p in procs]
+        for (repo, _, tip), proc, (out, err) in zip(kits, procs, outs):
+            out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+            got = subprocess.run(["git", "-C", str(repo), "rev-parse", "-q", "--verify", "refs/dw-workers/n1/wb"],
+                                 capture_output=True, encoding="utf-8").stdout.strip()
+            check(f"KI-064 round {rnd + 1}: two imports at once with one shared TMPDIR each keep their commit",
+                  proc.returncode == 0 and out.startswith(f"COLLECTED refs/dw-workers/n1/wb {tip}") and got == tip,
+                  f"rc={proc.returncode} {out} {err}")
+    left = sorted(p.name for p in shared.iterdir())
+    check("KI-064: nothing is left in the shared TMPDIR", left == [], str(left))
+
+
+def test_ki_065_ci_timeout_present(tmp):
+    """5.0.0 C1C (KI-065): every job of every workflow has timeout-minutes; the Windows selftest job had none, so a
+    hung step held the runner for GitHub's 6-hour default."""
+    flows = sorted((TOOLS.parent / ".github" / "workflows").glob("*.y*ml"))
+    check("KI-065: the workflows are there", bool(flows), str(TOOLS.parent / ".github" / "workflows"))
+    for flow in flows:
+        text = flow.read_text(encoding="utf-8")
+        jobs = text.split("\njobs:\n", 1)[1] if "\njobs:\n" in text else ""
+        names = re.findall(r"^  ([A-Za-z0-9_-]+):[ \t]*$", jobs, re.M)
+        blocks = re.split(r"^  [A-Za-z0-9_-]+:[ \t]*$", jobs, flags=re.M)[1:]
+        missing = [n for n, b in zip(names, blocks) if not re.search(r"^    timeout-minutes: *[1-9]\d*[ \t]*$", b, re.M)]
+        check(f"KI-065: every job of {flow.name} has timeout-minutes", bool(names) and not missing, str(missing))
+        windows = [n for n, b in zip(names, blocks) if re.search(r"^    runs-on: *windows", b, re.M)]
+        if flow.name == "selftest.yml":
+            check("KI-065: selftest.yml has its Windows job (and it is covered above)", windows == ["selftest"], str(windows))
+
+
+def test_ki_014_b8g_mutation_detected(tmp):
+    """5.0.0 C1C (KI-014, AR-055): the B8g mutation (evidence_record without its python fallback) is caught on the
+    GitHub runner too. On Windows CreateProcess also looks in the starting program's own folder; the runner's
+    Python has python3.exe there, so a plain start found python3 with an empty PATH and the mutation lived. The
+    same mechanism is rebuilt here with python.exe (which sits next to this Python): a plain start finds it, the
+    POSIX-way start (posix_start, used by the B8g test) does not, so the mutation is caught."""
+    folder = tmp / "ki014m"
+    empty, work = folder / "empty", folder / "work"
+    for path in (empty, work):
+        path.mkdir(parents=True)
+    swap = [("    return sys.executable if name.lower() in PYTHON_NAMES and sys.executable else name\n",
+             "    return name\n")]
+    module = mutant(TOOLS / "evidence_record.py", [], "ki014_real")
+    if module is not None:
+        with env_patch({"PATH": str(empty)}):
+            code = posix_start(module).execute(["python3", "-c", "print(1)"], str(work), 5, 60, None)[0]
+        check("KI-014: started the POSIX way, the real tool still runs python3 (exit 0)", code == 0, f"exit={code}")
+    module = mutant(TOOLS / "evidence_record.py", swap, "ki014_no_fallback")
+    if module is not None:
+        with env_patch({"PATH": str(empty)}):
+            code = posix_start(module).execute(["python3", "-c", "print(1)"], str(work), 5, 60, None)[0]
+        killed("KI-014: without the fallback python3 is not found (the B8g mutation is caught)", code != 0)
+    if os.name != "nt":
+        return skip("KI-014 runner case", "Windows only: CreateProcess also looks in the starting program's folder")
+    own = pathlib.Path(sys.executable).parent / "python.exe"
+    base = getattr(sys, "_base_executable", sys.executable) or sys.executable
+    if not own.is_file() or os.path.normcase(base) != os.path.normcase(sys.executable):
+        return skip("KI-014 runner case", "this Python is a launcher or a venv (the started program is another one)")
+    check("KI-014: posix_lookup looks in PATH only, never in this Python's own folder",
+          posix_lookup("python", str(empty)) is None, str(posix_lookup("python", str(empty))))
+    module = mutant(TOOLS / "evidence_record.py", swap, "ki014_runner_plain")
+    if module is not None:
+        with env_patch({"PATH": str(empty)}):
+            plain = module.execute(["python", "-c", "print(1)"], str(work), 5, 60, None)[0]
+            posix = posix_start(module).execute(["python", "-c", "print(1)"], str(work), 5, 60, None)[0]
+        check("KI-014 runner case rebuilt: a plain start finds python next to this Python with an empty PATH (why the "
+              "mutation lived on the runner)", plain == 0, f"exit={plain}")
+        killed("KI-014 runner case: started the POSIX way the same mutation is caught", posix != 0)
+
+
+def test_ki_014_short_path_local_repro(tmp):
+    """5.0.0 C1C (KI-014, AR-022): the runner's TEMP is an 8.3 short path (RUNNER~1 in place of the long name). Rebuilt here:
+    TEMP and TMP are the short name of a long folder and TMPDIR is unset (Git Bash), and worker_clone import must
+    still put its quarantine there, keep the commit and leave nothing behind. The short and the long name are the
+    same folder but not the same text, which is why path checks compare folders (os.path.samefile), not strings."""
+    if os.name != "nt":
+        return skip("KI-014 8.3 case", "not Windows")
+    import ctypes
+    folder = tmp / "ki014s"
+    longdir = folder / "Long Temp Folder KI014"
+    longdir.mkdir(parents=True)
+    buf = ctypes.create_unicode_buffer(32768)
+    n = ctypes.windll.kernel32.GetShortPathNameW(str(longdir), buf, len(buf))
+    short = buf.value if n else str(longdir)
+    if os.path.normcase(short) == os.path.normcase(str(longdir)):
+        return skip("KI-014 8.3 case", "no short name on this volume (8.3 names are off)")
+    check("KI-014: the short and the long name are one folder but not the same text",
+          os.path.samefile(short, longdir) and "~" in short, f"{short} vs {longdir}")
+    bash, script, make = ki_clone_kit(folder / "kit")
+    if not bash:
+        return skip("KI-014 8.3 import", "no Git Bash")
+    repo, bundle, tip = make("s")
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ("TMPDIR", "TEMP", "TMP")}
+    env.update({"TEMP": short, "TMP": short})
+    done = ki_import(bash, script, repo, bundle, env)
+    check("KI-014: worker_clone import with TEMP as an 8.3 short path and no TMPDIR keeps the commit",
+          done.returncode == 0 and done.stdout.startswith(f"COLLECTED refs/dw-workers/n1/wb {tip}"),
+          f"rc={done.returncode} {done.stdout} {done.stderr}")
+    left = sorted(os.listdir(longdir))
+    check("KI-014: and leaves nothing in that TEMP", left == [], str(left))
+
+
+def test_ki_070_ci_receipt_required_for_release(tmp):
+    """5.0.0 C1C (KI-070, AR-005): the C5 CI receipt is on by default when the delivered commit has a CI workflow
+    (.github/workflows/*.yml|yaml), so delivery.py check, gate_check --final and release.py's delivery step (it runs
+    delivery.py check) ask for it; a commit without a workflow is not asked; delivery.ci_receipt false / true still
+    decide. Mutation tested."""
+    d = ki_tool_module("delivery", "delivery_ki070")
+    folder = tmp / "ki070"
+    with_ci = ki_git_repo(folder / "with_ci")
+    with_sha = ki_commit(with_ci, ".github/workflows/ci.yml", "on: push\n", "ci")
+    without = ki_git_repo(folder / "without")
+    without_sha = ki_commit(without, "a.txt", "a\n", "a")
+    director = folder / "with_ci" / "DIRECTOR"
+    director.mkdir()
+    notes = []
+    check("KI-070: not set + the commit has a workflow = the receipt is required",
+          d.ci_required(director, None, notes, with_ci, with_sha) is True, repr(notes))
+    check("KI-070: not set + no workflow = not required",
+          d.ci_required(folder / "without" / "DIRECTOR", None, [], without, without_sha) is False, "")
+    off = folder / "off.json"
+    off.write_text(json.dumps({"delivery": {"ci_receipt": False}}), encoding="utf-8")
+    on = folder / "on.json"
+    on.write_text(json.dumps({"delivery": {"ci_receipt": True}}), encoding="utf-8")
+    other = folder / "other.json"
+    other.write_text(json.dumps({"delivery": {"other": 1}}), encoding="utf-8")
+    check("KI-070: delivery.ci_receipt false turns it off", d.ci_required(director, off, [], with_ci, with_sha) is False, "")
+    check("KI-070: true asks even without a workflow", d.ci_required(director, on, [], without, without_sha) is True, "")
+    check("KI-070: a config without the key follows the workflow",
+          d.ci_required(director, other, [], with_ci, with_sha) is True
+          and d.ci_required(director, other, [], without, without_sha) is False, "")
+    notes = []
+    check("KI-070: a commit that cannot be read counts as having CI (fail closed) and says so",
+          d.ci_required(director, None, notes, with_ci, "0" * 40) is True and any(".github/workflows" in x for x in notes),
+          repr(notes))
+    missing = d.ci_problems({"delivered": with_sha}, with_ci, True, [])
+    check("KI-070: required and no receipt is CI_RECEIPT_MISSING with the way out",
+          len(missing) == 1 and missing[0].startswith("CI_RECEIPT_MISSING") and "false" in missing[0], repr(missing))
+    import inspect
+    source = inspect.getsource(ki_tool_module("release", "release_ki070").Release.delivery)
+    check("KI-070: release.py's delivery step runs delivery.py check (so the default reaches the release)",
+          '"delivery.py"' in source and '"check"' in source, "")
+    module = mutant(TOOLS / "delivery.py", [("    if path is None:\n        return has_workflow(repo, delivered, notes)\n",
+                                             "    if path is None:\n        return False\n")], "ki070_default_off")
+    if module is not None:
+        killed("KI-070: with the old default (off) a commit with a workflow is not asked",
+               module.ci_required(director, None, [], with_ci, with_sha) is False)
+
+
+def test_ki_068_report_ci_green_has_run_ids(tmp):
+    """5.0.0 C1C (KI-068, KI-069, KI-071): a CI green claim carries its run ids. A receipt run without a run id
+    (missing, 0, a bool, a string) is CI_RECEIPT_INVALID; a passing receipt's note lists every run id with its
+    attempt. Mutation tested."""
+    d = ki_tool_module("delivery", "delivery_ki068")
+    sha = "a" * 40
+
+    def receipt(*ids):
+        runs = [{"workflow": f"W{i}", "path": "", "workflow_sha256": None, "status": "completed",
+                 "conclusion": "success", "attempt": 2, **({} if run_id is ... else {"id": run_id})}
+                for i, run_id in enumerate(ids)]
+        return {"delivered": sha, "ci": {"commit": sha, "status": "PASS", "runs": runs}}
+
+    for label, ids in (("no id", (501, ...)), ("id 0", (0,)), ("id true", (True,)), ("id text", ("501",))):
+        problems = d.ci_problems(receipt(*ids), None, True, [])
+        check(f"KI-068: a run with {label} is CI_RECEIPT_INVALID (no run id)",
+              len(problems) == 1 and problems[0].startswith("CI_RECEIPT_INVALID") and "run id" in problems[0],
+              repr(problems))
+    notes = []
+    problems = d.ci_problems(receipt(501, 502), None, True, notes)
+    check("KI-068: a passing receipt names every run id and attempt",
+          problems == [] and any("run 501/a2, 502/a2" in x for x in notes), repr(problems) + repr(notes))
+    module = mutant(TOOLS / "delivery.py", [("    if no_id:  # 5.0.0", "    if False and no_id:  # 5.0.0")],
+                    "ki068_no_id_check")
+    if module is not None:
+        killed("KI-068: without the run id check a receipt with no run id passes",
+               module.ci_problems(receipt(...), None, True, []) == [])
+
+
+def test_ki_072_install_cmds_marked_verified(tmp):
+    """5.0.0 C1C (KI-072, AR-015): the recommended tools table of docs/06b has no 待驗證 left; every install cell
+    says how it was checked: [本機實測 date] (installed here, name and license read back) or [官方核對 date] (the
+    command from the official README / docs, not installed here)."""
+    text = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    part = text.split("### 推薦工具清單", 1)[-1].split("**ruler 和 rulesync**", 1)[0]
+    rows = [r for r in part.splitlines() if r.startswith("| ") and not r.startswith("| 工具")]
+    check("KI-072: the table is there", len(rows) >= 9, str(len(rows)))
+    check("KI-072: no 待驗證 left in the table", "待驗證" not in part, "")
+    bad = [r.split("|")[1].strip() for r in rows
+           if len(r.split("|")) < 7 or not re.search(r"\[(本機實測|官方核對) 20\d\d-\d\d-\d\d", r.split("|")[5])]
+    check("KI-072: every install cell is marked [本機實測 date] or [官方核對 date]", not bad, str(bad))
+
+
+def test_ki_073_gitleaks_in_ci(tmp):
+    """5.0.0 C1C (KI-073, AR-034): CI runs gitleaks: a job that uses gitleaks/gitleaks-action pinned to a commit SHA
+    (comment names the release), checks out the full history (fetch-depth 0), passes GITHUB_TOKEN, has a timeout
+    and runs on push."""
+    text = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+    job = text.split("\n  gitleaks:\n", 1)[1] if "\n  gitleaks:\n" in text else ""
+    job = re.split(r"^  [A-Za-z0-9_-]+:[ \t]*$", job, maxsplit=1, flags=re.M)[0]
+    check("KI-073: a gitleaks job in selftest.yml", bool(job), "")
+    check("KI-073: gitleaks-action pinned to a 40-hex SHA with its release in a comment",
+          re.search(r"uses: gitleaks/gitleaks-action@[0-9a-f]{40}  # v\d+\.\d+\.\d+", job) is not None, job[:400])
+    check("KI-073: full history and the token", "fetch-depth: 0" in job
+          and "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}" in job, job[:400])
+    check("KI-073: a timeout, and the workflow runs on push",
+          re.search(r"^    timeout-minutes: *\d+", job, re.M) is not None and re.search(r"^  push:", text, re.M) is not None, "")
+
+
+def test_ki_074_copier_tracking_line_present(tmp):
+    """5.0.0 C1C (KI-074, AR-012, AR-023): the copier re-evaluation is written down (docs/15: conclusion and reasons)
+    and its tracking line is back and may not be dropped silently again; docs/06b's copier row points to it."""
+    d15 = (TOOLS.parent / "docs" / "15_upgrading.md").read_text(encoding="utf-8")
+    section = d15.split("### copier 評估", 1)[-1].split("\n### ", 1)[0] if "### copier 評估" in d15 else ""
+    check("KI-074: docs/15 has the copier evaluation with its conclusion", "結論" in section and "不採用" in section,
+          section[:200])
+    check("KI-074: the tracking line names when copier is evaluated again",
+          re.search(r"^- 追蹤：copier 再評估的時機 = .+不能刪", section, re.M) is not None, section[-300:])
+    d06 = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    row = next((r for r in d06.splitlines() if r.startswith("| copier |")), "")
+    check("KI-074: docs/06b's copier row points to the evaluation", "copier 評估" in row, row)
 
 
 def main():
@@ -27201,6 +28073,33 @@ def main():
         guarded(test_ki_097_install_first_preexisting, tmp)
         guarded(test_ki_098_base_sync_pinned_commit, tmp)
         guarded(test_ki_099_one_worktree_line, tmp)
+        guarded(test_ki_087_verdict_highest_round, tmp)  # 5.0.0 C1C
+        guarded(test_ki_088_e2e_failed_count_only_on_summary, tmp)  # 5.0.0 C1C
+        guarded(test_ki_089_director_of_order, tmp)  # 5.0.0 C1C
+        guarded(test_ki_090_local_word_list_never_released, tmp)  # 5.0.0 C1C
+        guarded(test_ki_091_first_release, tmp)  # 5.0.0 C1C
+        guarded(test_ki_092_old_version_mark_stops, tmp)  # 5.0.0 C1C
+        guarded(test_ki_100_parse_iso_any_fraction, tmp)  # 5.0.0 C1C
+        guarded(test_ki_101_tools_compile_without_warnings, tmp)  # 5.0.0 C1C
+        guarded(test_ki_102_103_run_worker_leftovers, tmp)  # 5.0.0 C1C
+        guarded(test_ki_104_no_kill_by_bare_pid, tmp)  # 5.0.0 C1C
+        guarded(test_ki_105_other_python_and_bom, tmp)  # 5.0.0 C1C
+        guarded(test_ki_108_effort_test_in_a_variant, tmp)  # 5.0.0 C1C
+        guarded(test_ki_110_classic_pause_compound, tmp)  # 5.0.0 C1C
+        guarded(test_ki_111_b9e_in_base, tmp)  # 5.0.0 C1C
+        guarded(test_ki_112_report_real_output_roots, tmp)  # 5.0.0 C1C
+        guarded(test_ki_113_release_commit_note, tmp)  # 5.0.0 C1C
+        guarded(test_ki_062_git_config_sealed, tmp)  # 5.0.0 C1C
+        guarded(test_ki_063_audit_lock_slow_machine, tmp)  # 5.0.0 C1C
+        guarded(test_ki_064_worker_clone_import_isolated, tmp)  # 5.0.0 C1C
+        guarded(test_ki_065_ci_timeout_present, tmp)  # 5.0.0 C1C
+        guarded(test_ki_014_b8g_mutation_detected, tmp)  # 5.0.0 C1C
+        guarded(test_ki_014_short_path_local_repro, tmp)  # 5.0.0 C1C
+        guarded(test_ki_070_ci_receipt_required_for_release, tmp)  # 5.0.0 C1C
+        guarded(test_ki_068_report_ci_green_has_run_ids, tmp)  # 5.0.0 C1C
+        guarded(test_ki_072_install_cmds_marked_verified, tmp)  # 5.0.0 C1C
+        guarded(test_ki_073_gitleaks_in_ci, tmp)  # 5.0.0 C1C
+        guarded(test_ki_074_copier_tracking_line_present, tmp)  # 5.0.0 C1C
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

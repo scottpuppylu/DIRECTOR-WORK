@@ -1042,6 +1042,168 @@
       "ki": "KI-099",
       "added": "5.0.0",
       "expect": "scope_check and worktree.py print the same WORKTREE line from the one _common.worktree_line"
+    },
+    {
+      "name": "test_ki_087_verdict_highest_round",
+      "ki": "KI-087",
+      "added": "5.0.0",
+      "expect": "two verdicts: the highest round wins, never the file time; no single top round is AMBIGUOUS_VERDICT"
+    },
+    {
+      "name": "test_ki_088_e2e_failed_count_only_on_summary",
+      "ki": "KI-088",
+      "added": "5.0.0",
+      "expect": "a failed count only on a test runner summary line, not in prose or key=value"
+    },
+    {
+      "name": "test_ki_089_director_of_order",
+      "ki": "KI-089",
+      "added": "5.0.0",
+      "expect": "an order's DIRECTOR folder by find_brief's rules, not two folders up"
+    },
+    {
+      "name": "test_ki_090_local_word_list_never_released",
+      "ki": "KI-090",
+      "added": "5.0.0",
+      "expect": "privacy_banned.local.txt committed or tracked is a HIT; unignored is a WARN; a private path for release"
+    },
+    {
+      "name": "test_ki_091_first_release",
+      "ki": "KI-091",
+      "added": "5.0.0",
+      "expect": "release --first-release scans HEAD against the empty tree; an empty remote names the option"
+    },
+    {
+      "name": "test_ki_092_old_version_mark_stops",
+      "ki": "KI-092",
+      "added": "5.0.0",
+      "expect": "a new -<label>.<n> version stops with the + version to use"
+    },
+    {
+      "name": "test_ki_100_parse_iso_any_fraction",
+      "ki": "KI-100",
+      "added": "5.0.0",
+      "expect": "parse_iso reads 1-9 fraction digits on Python 3.9"
+    },
+    {
+      "name": "test_ki_101_tools_compile_without_warnings",
+      "ki": "KI-101",
+      "added": "5.0.0",
+      "expect": "every tools/*.py compiles with warnings as errors"
+    },
+    {
+      "name": "test_ki_102_103_run_worker_leftovers",
+      "ki": "KI-102",
+      "added": "5.0.0",
+      "expect": "run_worker removes its container on exit and sweeps leftovers of gone runs only"
+    },
+    {
+      "name": "test_ki_104_no_kill_by_bare_pid",
+      "ki": "KI-104",
+      "added": "5.0.0",
+      "expect": "no kill by a bare PID outside kill_tree / rg_cleanup_400 / # pid-safe"
+    },
+    {
+      "name": "test_ki_105_other_python_and_bom",
+      "ki": "KI-105",
+      "added": "5.0.0",
+      "expect": "another existing Python is not MISSING; JSON readers take a BOM"
+    },
+    {
+      "name": "test_ki_108_effort_test_in_a_variant",
+      "ki": "KI-108",
+      "added": "5.0.0",
+      "expect": "test_dispatch_effort_250 passes in a variant with its own effort table"
+    },
+    {
+      "name": "test_ki_110_classic_pause_compound",
+      "ki": "KI-110",
+      "added": "5.0.0",
+      "expect": "the classic hook_guard pause blocks a compound line with one allowed part"
+    },
+    {
+      "name": "test_ki_111_b9e_in_base",
+      "ki": "KI-111",
+      "added": "5.0.0",
+      "expect": "B9e's fixes are in this base"
+    },
+    {
+      "name": "test_ki_112_report_real_output_roots",
+      "ki": "KI-112",
+      "added": "5.0.0",
+      "expect": "gate_check --report counts the current folder only inside the workspace"
+    },
+    {
+      "name": "test_ki_113_release_commit_note",
+      "ki": "KI-113",
+      "added": "5.0.0",
+      "expect": "CHANGELOG 4.0.0 explains a046408 vs 80942a9 (same tree)"
+    },
+    {
+      "name": "test_ki_062_git_config_sealed",
+      "ki": "KI-062",
+      "added": "5.0.0",
+      "expect": "host GIT_CONFIG_GLOBAL/SYSTEM/NOSYSTEM dropped at selftest start; git never reads the host's file"
+    },
+    {
+      "name": "test_ki_063_audit_lock_slow_machine",
+      "ki": "KI-063",
+      "added": "5.0.0",
+      "expect": "audit append waits out a 7 s lock (LOCK_WAIT_S > STALE_LOCK_S); stale lock broken"
+    },
+    {
+      "name": "test_ki_064_worker_clone_import_isolated",
+      "ki": "KI-064",
+      "added": "5.0.0",
+      "expect": "two parallel worker_clone imports sharing TMPDIR keep their commits, 3 rounds"
+    },
+    {
+      "name": "test_ki_065_ci_timeout_present",
+      "ki": "KI-065",
+      "added": "5.0.0",
+      "expect": "every workflow job, Windows selftest included, has timeout-minutes"
+    },
+    {
+      "name": "test_ki_014_b8g_mutation_detected",
+      "ki": "KI-014",
+      "added": "5.0.0",
+      "expect": "B8g no-fallback mutation is caught; runner case rebuilt (plain start finds python next to Python)"
+    },
+    {
+      "name": "test_ki_014_short_path_local_repro",
+      "ki": "KI-014",
+      "added": "5.0.0",
+      "expect": "worker_clone import with TEMP as an 8.3 short path works and leaves nothing"
+    },
+    {
+      "name": "test_ki_070_ci_receipt_required_for_release",
+      "ki": "KI-070",
+      "added": "5.0.0",
+      "expect": "CI receipt required by default when the delivered commit has a workflow"
+    },
+    {
+      "name": "test_ki_068_report_ci_green_has_run_ids",
+      "ki": "KI-068",
+      "added": "5.0.0",
+      "expect": "receipt run without a run id is CI_RECEIPT_INVALID; PASS note lists run ids"
+    },
+    {
+      "name": "test_ki_072_install_cmds_marked_verified",
+      "ki": "KI-072",
+      "added": "5.0.0",
+      "expect": "docs/06b install cells marked [本機實測]/[官方核對], no 待驗證"
+    },
+    {
+      "name": "test_ki_073_gitleaks_in_ci",
+      "ki": "KI-073",
+      "added": "5.0.0",
+      "expect": "selftest.yml gitleaks job: SHA-pinned action, fetch-depth 0, token, timeout"
+    },
+    {
+      "name": "test_ki_074_copier_tracking_line_present",
+      "ki": "KI-074",
+      "added": "5.0.0",
+      "expect": "docs/15 copier evaluation + tracking line; docs/06b row points to it"
     }
   ]
 }

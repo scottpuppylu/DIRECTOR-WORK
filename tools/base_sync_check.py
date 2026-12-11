@@ -177,7 +177,7 @@ def version(root):
 
 def read_registry(path):
     try:
-        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
     except (OSError, ValueError) as error:
         raise CannotRun(f"registry {path}: {error}")
     if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("adapter"), str):

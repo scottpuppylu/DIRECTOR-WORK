@@ -69,19 +69,21 @@ PO 自己停下工作線、之後再讓它繼續時，也要先完整跑一次�
 
 ### 推薦工具清單（4.0.0 B7）
 
-DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，偵測到有裝才用，裝不裝由使用者決定。安裝指令只寫從官方 README 核對過的（2026-12-04）；沒核對到的寫「待驗證」，裝之前先看官方 README。會改使用者層級設定的，DW 一律不代裝。
+DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，偵測到有裝才用，裝不裝由使用者決定。會改使用者層級設定的，DW 一律不代裝。
+
+安裝欄的標記（5.0.0，KI-072）：**[本機實測]** = 在 Windows 上裝過並用 `pip show` 讀到套件名和授權；**[官方核對]** = 指令和授權從官方 README 或文件逐字核對過（日期寫在後面），本機還沒裝過。沒有標記、核對不到的指令不寫進表。
 
 | 工具 | 授權 | 做什麼 | DW 怎麼用 | 安裝 |
 |---|---|---|---|---|
-| send2trash | BSD-3 | 刪除改成丟進系統資源回收筒 | `delete_guard.py --trash` 偵測到就用，沒有就搬到 `.dw_trash/` | `python -m pip install -U send2trash` |
-| gitleaks | MIT | 提交前掃密碼、金鑰 | `templates/pre-commit-gitleaks.yaml`；官方 README 說它功能已完整、之後只修安全問題，維護者轉往 Betterleaks | pre-commit 片段見範本；`brew install gitleaks`、docker；Windows 套件待驗證 |
-| pre-commit | MIT | 每次提交前自動跑一串檢查 | 放 gitleaks 和專案自己的檢查 | 待驗證 |
-| check-jsonschema | 待驗證 | 用 JSON Schema 驗設定檔和報告 | `format_check.py` 偵測到就用，沒有用內建的小驗證器 | `pipx install check-jsonschema` |
-| psutil | BSD-3（待驗證） | 列程序、停整棵程序樹 | `pause_ctl.py stop`、`_runtime.py` 偵測到就用 | 待驗證 |
-| ruler（預設） | MIT | 從一份 `AGENTS.md` 產生各平台的規則檔 | 見下面〈ruler 和 rulesync〉 | `npm install -g @intellectronica/ruler`（要 Node 20.19 以上） |
-| rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` |
-| copier | MIT | 從範本建專案，之後跟著範本升級 | 選用；版號排序照 PEP 440，DW 變體 4.0.0 起用 `+cld.N`（合 PEP 440；舊的 `-cld.N` 不合） | `pipx install copier` 或 `uv tool install copier` |
-| ccusage | MIT（待驗證） | 讀本機對話紀錄算用量 | 額度提醒的備援來源（標「推算」） | 待驗證 |
+| send2trash | BSD-3 | 刪除改成丟進系統資源回收筒 | `delete_guard.py --trash` 偵測到就用，沒有就搬到 `.dw_trash/` | `python -m pip install -U send2trash` [本機實測 2026-12-11：Send2Trash 1.8.3，BSD License] |
+| gitleaks | MIT | 提交前掃密碼、金鑰 | `templates/pre-commit-gitleaks.yaml`；官方 README 說它功能已完整、之後只修安全問題，維護者轉往 Betterleaks | pre-commit 片段見範本；`brew install gitleaks`、docker（`zricethezav/gitleaks`）；Windows 用官方 GitHub Releases 的執行檔 [官方核對 2026-12-11；README 沒有寫 Windows 套件管理器的指令，所以不寫] ；CI 用 gitleaks-action（見 `.github/workflows/selftest.yml`） |
+| pre-commit | MIT | 每次提交前自動跑一串檢查 | 放 gitleaks 和專案自己的檢查 | `pip install pre-commit` [官方核對 2026-12-11，pre-commit.com] |
+| check-jsonschema | Apache-2.0 | 用 JSON Schema 驗設定檔和報告 | `format_check.py` 偵測到就用，沒有用內建的小驗證器 | `pipx install check-jsonschema` [官方核對 2026-12-11] |
+| psutil | BSD-3-Clause | 列程序、停整棵程序樹 | `pause_ctl.py stop`、`_runtime.py` 偵測到就用 | `python -m pip install -U psutil` [本機實測 2026-12-11：psutil 5.9.8，BSD-3-Clause] |
+| ruler（預設） | MIT | 從一份 `AGENTS.md` 產生各平台的規則檔 | 見下面〈ruler 和 rulesync〉 | `npm install -g @intellectronica/ruler`（要 Node 20.19 以上）[官方核對 2026-12-04] |
+| rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` [官方核對 2026-12-04] |
+| copier | MIT | 從範本建專案，之後跟著範本升級 | 選用；版號排序照 PEP 440，DW 變體 4.0.0 起用 `+cld.N`（合 PEP 440；舊的 `-cld.N` 不合）；評估結論見 `docs/15_upgrading.md`〈copier 評估〉 | `pipx install copier` 或 `uv tool install copier` [官方核對 2026-12-04] |
+| ccusage | MIT | 讀本機對話紀錄算用量 | 額度提醒的備援來源（標「推算」） | `npx ccusage@latest`（不必全域安裝）[官方核對 2026-12-11] |
 
 **ruler 和 rulesync**（只讀了官方 README，本機沒有安裝，`--help` 沒有跑：以下都是 NOT_VERIFIED）
 

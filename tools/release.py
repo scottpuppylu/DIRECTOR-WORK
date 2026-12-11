@@ -114,6 +114,8 @@ DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {versi
 PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project state, never public)"),
                  (re.compile(r"(^|/)CLAUDE\.local\.md$"), "CLAUDE.local.md (local instructions)"),
                  (re.compile(r"(^|/)\.claude/settings\.local\.json$"), ".claude/settings.local.json (local settings)"),
+                 (re.compile(r"(^|/)privacy_banned\.local\.txt$"), "privacy_banned.local.txt (the private word list; "
+                                                                   "5.0.0 KI-090)"),
                  (re.compile(r"(^|/)\.claude/projects/|(^|/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
                              r"\.jsonl$"), "a Claude session transcript")]
 REAL_VALUE = re.compile(r"^[A-Za-z0-9/+_=.-]{12,}$")
@@ -276,7 +278,10 @@ def line_findings(text, secrets, privacy, rules, allows, trailer=False):
 
 
 def scan(repo, base, head):
-    """Problems in base..head, each `<where>: <what>`; and notes."""
+    """Problems in base..head, each `<where>: <what>`; and notes. base None (5.0.0 KI-091, a first release): every
+    file of head against the empty tree and every commit reachable from head."""
+    span = f"{base}..{head}" if base else head
+    diff_base = base or empty_tree(repo)
     problems, notes = [], []
     secrets = secret_module()
     privacy = privacy_module()
@@ -285,13 +290,13 @@ def scan(repo, base, head):
     except privacy.Invalid as error:
         return [f"privacy rules cannot load: {error}"], notes, 0
     email_rule = [("email", privacy.RULES["email"])]
-    names = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=ACMR", f"{base}..{head}").splitlines()
+    names = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=ACMR", diff_base, head).splitlines()
     for name in names:
         for pattern, what in PRIVATE_PATHS:
             if pattern.search(name):
                 problems.append(f"{name}: {what}")
     # 4.0.0 B9e: check=True; a diff git could not make had no added line, so the privacy scan of the change found nothing
-    diff = run(["git", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "-U0", f"{base}..{head}"], repo,
+    diff = run(["git", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "-U0", diff_base, head], repo,
                check=True)
     current, number = "?", 0
     for raw in diff.stdout.splitlines():
@@ -309,7 +314,7 @@ def scan(repo, base, head):
             for kind, shown in line_findings(text, secrets, privacy, rules, allows):
                 problems.append(f"{current}:{number}: {kind} {shown}")
             number += 1
-    log = git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", f"{base}..{head}")
+    log = git(repo, "log", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e", span)
     for record in filter(None, (r.strip() for r in log.split("\x1e"))):
         sha, author, committer, body = (record.split("\x1f") + ["", "", ""])[:4]
         for who, value in (("author", author), ("committer", committer)):
@@ -321,7 +326,7 @@ def scan(repo, base, head):
                 problems.append(f"commit {sha[:10]} message: {kind} {shown}")
     if shutil.which("gitleaks"):
         proc = run(["gitleaks", "detect", "--source", ".", "--no-banner", "--redact",
-                    f"--log-opts={base}..{head}"], repo)
+                    f"--log-opts={span}"], repo)
         if proc.returncode == 1:
             problems.append("gitleaks found a leak (run it again without --redact locally to see where)")
         elif proc.returncode != 0:
@@ -333,9 +338,16 @@ def scan(repo, base, head):
     return problems, notes, len(names)
 
 
+def empty_tree(repo):
+    """The empty tree of this repository's hash (git hash-object -t tree on no input)."""
+    return run(["git", "hash-object", "-t", "tree", "--stdin"], repo, check=True, input_text="").stdout.strip()
+
+
 class Release:
-    def __init__(self, repo, config, execute, merge, version, director=None):
+    def __init__(self, repo, config, execute, merge, version, director=None, first=False):
         self.repo, self.config, self.execute, self.merge, self.version = repo, config, execute, merge, version
+        self.first = first  # 5.0.0 (KI-091): --first-release, the remote has no such branch yet
+        self.first_release = False  # set by state() when the remote branch really is missing
         self.remote, self.branch = config["remote"], config["branch"]
         self.upstream = f"{self.remote}/{self.branch}"
         self.planned = []
@@ -345,7 +357,7 @@ class Release:
     def pin(self):
         """3.0.0 B3: the commit every later check runs on, and the remote branch they were checked against."""
         self.target = self.head()
-        self.verified_remote = git(self.repo, "rev-parse", self.upstream)
+        self.verified_remote = None if self.first_release else git(self.repo, "rev-parse", self.upstream)
 
     def step(self, name, status, detail=""):
         print(f"STEP {name}: {status}" + (f" {detail}" if detail else ""))
@@ -362,7 +374,21 @@ class Release:
 
     def state(self):
         if git(self.repo, "rev-parse", "--verify", "-q", self.upstream, check=False).returncode != 0:
-            raise Stop(f"{self.upstream} does not exist after the fetch", f"check --config remote / branch")
+            if not self.first:
+                raise Stop(f"{self.upstream} does not exist after the fetch",
+                           f"check --config remote / branch; for the first release into a remote that has no "
+                           f"{self.branch} yet, run again with --first-release")
+            remote_sha = self.remote_branch_sha()
+            if remote_sha:
+                raise Stop(f"--first-release, but ls-remote shows {self.remote} {self.branch} at {remote_sha[:10]}",
+                           f"fetch again and release without --first-release")
+            self.first_release = True
+            self.step("state", "OK", f"FIRST_RELEASE {self.remote} has no {self.branch}: the push creates it with "
+                      f"HEAD ({self.head()[:10]}); every file and commit of HEAD is scanned")
+            return "first"
+        if self.first:
+            raise Stop(f"--first-release, but {self.upstream} exists: this is not a first release",
+                       "run again without --first-release")
         counts = git(self.repo, "rev-list", "--left-right", "--count", f"{self.upstream}...HEAD").split()
         behind, ahead = int(counts[0]), int(counts[1])
         current = git(self.repo, "rev-parse", "--abbrev-ref", "HEAD")
@@ -488,9 +514,11 @@ class Release:
                 raise Stop(f"{tag}: the label {key[4]} already uses the +<label>.<n> mark on the remote ({moved[-1]}); "
                            "the old -<label>.<n> mark is not used again",
                            f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}+{key[4]}.{key[5]} and commit")
-        if sep == "-":  # 4.0.0 B8a: still released, with a reminder
-            print(f"~ WARN VERSION_MARK {version} uses the old -<label>.<n> mark (not PEP 440); the next release is "
-                  f"{key[0]}.{key[1]}.{key[2]}+{key[4]}.<n> (docs/15_upgrading.md)")
+        if sep == "-" and not self.tag_done:  # 5.0.0 (KI-092): stops; 4.0.0 B8a only warned, and old marks kept going out
+            raise Stop(f"{version} uses the old -<label>.<n> mark (not PEP 440: pip and packaging read 4.0.0-cld.3 as a "
+                       "post-release of 4.0.0, so it sorts wrong against 4.0.0+cld.3)",
+                       f"set VERSION and the CHANGELOG top to {key[0]}.{key[1]}.{key[2]}+{key[4]}.{key[5]} and commit "
+                       "(docs/15_upgrading.md); a tag already on the remote at HEAD is only re-checked, not stopped")
         others = [name for name in remote_tags if not version_key(name)]
         self.step("version", "OK", f"{version} = CHANGELOG top; {tag} " + ("already at HEAD (rerun)" if self.tag_done
                   else "is new") + f"; above {len(remote_tags) - len(others) - (1 if self.tag_done else 0)} remote tag(s)"
@@ -588,7 +616,9 @@ class Release:
         self.step("selftest", "OK", last[-1] if last else f"exit 0 ({' '.join(command)})")
 
     def scan(self):
-        problems, notes, files = scan(self.repo, self.upstream, "HEAD")
+        base = None if self.first_release else self.upstream
+        span = "every commit of HEAD (first release)" if base is None else f"{self.upstream}..HEAD"
+        problems, notes, files = scan(self.repo, base, "HEAD")
         for note in notes:
             print(f"  ~ {note}")
         if problems:
@@ -596,10 +626,10 @@ class Release:
                 print(f"  - {problem}")
             if len(problems) > 40:
                 print(f"  - ... and {len(problems) - 40} more")
-            raise Stop(f"{len(problems)} item(s) must not go public ({self.upstream}..HEAD)",
+            raise Stop(f"{len(problems)} item(s) must not go public ({span})",
                        "remove them from the commits (amend or a new commit that deletes them is not enough for "
                        "history: rewrite the unpushed commits), then run again")
-        self.step("scan", "OK", f"{self.upstream}..HEAD: {files} changed file(s), commits, authors: nothing private")
+        self.step("scan", "OK", f"{span}: {files} changed file(s), commits, authors: nothing private")
 
     def privacy(self):
         """3.0.0 privacy ruling: the whole tree of HEAD (privacy_scan.py), not only base..HEAD; any hit stops."""
@@ -695,6 +725,9 @@ class Release:
             raise Stop(f"HEAD moved during the checks: it is {self.head()[:10]}, the checks ran on {head[:10]}",
                        "run release.py again: the new commit has not been checked")
         remote_sha = self.remote_branch_sha()
+        if self.first_release and remote_sha not in (None, head):  # 5.0.0 (KI-091): created by someone meanwhile
+            raise Stop(f"the remote {self.branch} appeared after verification at {remote_sha[:10]}; the checks saw none",
+                       "run release.py again without --first-release; never --force")
         if self.verified_remote and remote_sha not in (self.verified_remote, head):
             raise Stop(f"the remote {self.branch} moved after verification: ls-remote is "
                        f"{(remote_sha or 'nothing')[:10]}, the checks saw {self.verified_remote[:10]}",
@@ -853,6 +886,9 @@ def main(argv=None):
     ap.add_argument("--version", help="the version to release (default: the VERSION file)")
     ap.add_argument("--merge", action="store_true", help="when HEAD and the remote branch diverged, merge into release/<version>")
     ap.add_argument("--execute", action="store_true", help="change the remote (default: dry run)")
+    ap.add_argument("--first-release", action="store_true",
+                    help="5.0.0: the remote has no such branch yet; the push creates it and every commit of HEAD is "
+                         "scanned (without it a missing remote branch stops)")
     ap.add_argument("--director", help="the DIRECTOR folder whose evidence/DELIVERY.json binds the release "
                                        "(default: <repo>/DIRECTOR, or \"director\" in the config)")
     ap.add_argument("--ledger", help="5.0.0: the known-issues ledger (default: \"ledger\" in the config, else "
@@ -871,7 +907,7 @@ def main(argv=None):
     if run(["git", "rev-parse", "--git-dir"], repo).returncode != 0:
         print(f"RELEASE: NOT_RUN {repo} is not a git repository")
         return 2
-    job = Release(repo, config, a.execute, a.merge, a.version, a.director)
+    job = Release(repo, config, a.execute, a.merge, a.version, a.director, a.first_release)
     mode = "EXECUTE" if a.execute else "DRY_RUN"
     print(f"RELEASE {mode} repo={repo} remote={job.remote} branch={job.branch}")
     try:

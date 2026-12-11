@@ -23,6 +23,7 @@ import datetime
 import json
 import os
 import pathlib
+import re
 import sys
 
 DEFAULTS = {
@@ -236,6 +237,10 @@ def parse_iso(text):
     value = text.strip()
     if value.endswith("Z"):
         value = value[:-1] + "+00:00"
+    # 5.0.0 (KI-100): Python before 3.11 reads only 3 or 6 fraction digits; logs write 1-9 (JS, .NET 7, Go 9):
+    # pad or cut to 6 (microseconds) so every supported Python reads the same time
+    value = re.sub(r"([T ]\d{2}:\d{2}:\d{2})[.,](\d+)", lambda m: f"{m.group(1)}.{(m.group(2) + '000000')[:6]}", value,
+                   count=1)
     try:
         stamp = datetime.datetime.fromisoformat(value)
     except ValueError:

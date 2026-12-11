@@ -26,7 +26,8 @@ installed --mode is kept, and an entry without one counts as remind.
 --protect-director DIR makes that hook also cover Write / Edit with --protect DIR (no edits to DIR/orders/** and
 DIR/DIRECTOR_LOG.md); the worktree named by --director-worktree keeps the plain hook. An installed hook_guard entry
 with another matcher or --protect shows MISSING (hooks.PreToolUse matcher); one whose command is not exactly the one
-this copy would write (another Python, a hook_guard.py that moved) shows MISSING (hooks.PreToolUse command). --apply
+this copy would write (a Python that is gone, a hook_guard.py that moved) shows MISSING (hooks.PreToolUse command);
+5.0.0 (KI-105): another Python that still exists, with the same script and arguments, counts as in place. --apply
 replaces it in place. Without --protect-director the installed entry's --protect is kept. A hook that is in place is
 then run twice, on a command it must allow and on one it must flag (also a Write into DIR/orders/ when protected);
 the allowed one must exit 0 with nothing on stdout, the flagged one must give its mode's answer (block: exit 2; ask:
@@ -445,6 +446,34 @@ def hook_command(entry):
     return guard[0] if len(guard) == 1 else None
 
 
+PY_HEAD = re.compile(r'^"([^"]+)"( -I -X utf8 "[^"]+".*)$', re.S)
+
+
+def same_command(installed, wanted):
+    """5.0.0 (KI-105): the same hook command, except the Python that runs it. A check run by another Python (py -3.9,
+    a venv) read every installed hook as MISSING; the rest (script path, arguments) must still match word for word,
+    and the installed Python must still be a python file (a Python that is gone stays MISSING)."""
+    if installed == wanted:
+        return True
+    have, want = PY_HEAD.match(str(installed or "")), PY_HEAD.match(str(wanted or ""))
+    if not (have and want and have.group(2) == want.group(2)):
+        return False
+    path = pathlib.Path(have.group(1))
+    return path.is_file() and re.match(r"(?i)^py(thon)?[\d.]*w?(\.exe)?$", path.name) is not None
+
+
+def same_entry(installed, wanted):
+    """Two hook entries alike but for the Python of their commands (same_command)."""
+    if not (isinstance(installed, dict) and isinstance(wanted, dict)):
+        return installed == wanted
+    hooks, wants = installed.get("hooks") or [], wanted.get("hooks") or []
+    rest = lambda e: {k: v for k, v in e.items() if k != "hooks"}  # noqa: E731
+    return (rest(installed) == rest(wanted) and len(hooks) == len(wants)
+            and all(isinstance(h, dict) and {k: v for k, v in h.items() if k != "command"}
+                    == {k: v for k, v in w.items() if k != "command"} and same_command(h.get("command"), w.get("command"))
+                    for h, w in zip(hooks, wants)))
+
+
 def hook_entry_matches(entry, want, exact=True):
     """Same matcher, --protect, --profile, --pause-flag and onFailure as want; with exact, also the same command, word
     for word (H04)."""
@@ -457,7 +486,7 @@ def hook_entry_matches(entry, want, exact=True):
             and review_arg(command) == review_arg(wanted) and sessions_arg(command) == sessions_arg(wanted)
             and mode_arg(command) == mode_arg(wanted)
             and loop_arg(command) == loop_arg(wanted) and loop_config_arg(command) == loop_config_arg(wanted)
-            and hook.get("onFailure") == want["hooks"][0].get("onFailure") and (not exact or command == wanted))
+            and hook.get("onFailure") == want["hooks"][0].get("onFailure") and (not exact or same_command(command, wanted)))
 
 
 def answer(done):
@@ -588,7 +617,8 @@ def tested(wt, label, want, extra=()):
 def wanted_missing(data, window, plugins_off, hooks=False, want=None, perms=None, audit=None, scrub=False, ours=None,
                    extra=()):
     """What is not in place; extra: (event, entry, script) of the 2.4.0 opt-in hooks (resume_inject, inject_scan)."""
-    miss = [f"hooks.{event} {script}" for event, entry, script in extra if entry not in script_entries(data, event, script)]
+    miss = [f"hooks.{event} {script}" for event, entry, script in extra
+            if not any(same_entry(e, entry) for e in script_entries(data, event, script))]
     if data.get("autoCompactWindow") != window:
         miss.append("autoCompactWindow")
     if (data.get("env") or {}).get(ENV_KEY) != str(window):
@@ -604,7 +634,8 @@ def wanted_missing(data, window, plugins_off, hooks=False, want=None, perms=None
     elif hooks and want is not None and not any(hook_entry_matches(e, want) for e in guard_entries(data)):
         miss.append("hooks.PreToolUse command")
     if audit:
-        miss += [f"hooks.{event}" for event in POST_EVENTS if post_entry(audit) not in audit_entries(data, event)]
+        miss += [f"hooks.{event}" for event in POST_EVENTS
+                 if not any(same_entry(e, post_entry(audit)) for e in audit_entries(data, event))]
     if perms:
         miss += permission_problems(data, perms, ours)
     return miss

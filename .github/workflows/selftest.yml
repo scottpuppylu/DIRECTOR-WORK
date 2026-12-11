@@ -12,6 +12,9 @@ permissions:
 jobs:
   selftest:
     runs-on: windows-latest
+    # 5.0.0 (KI-065): a hung step used to hold the runner for GitHub's 6-hour default. 4.0.1 took 17-21 minutes per
+    # Python version; 90 leaves room for the regression steps added in 5.0.0 and a slow runner.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -132,3 +135,19 @@ jobs:
         env:
           DW_REQUIRE_BROWSER: "1"
         run: python -I -X utf8 tools/browser_check.py --chrome "$(command -v google-chrome)"
+
+  # 5.0.0 (KI-073): secrets in the pushed history fail CI (gitleaks, MIT; no license key for a personal account's repo).
+  # fetch-depth 0: the action scans the commits of the push / pull request, which needs the history. PR comments are
+  # off so the token needs no write permission. A false positive goes into .gitleaksignore with its reason.
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"

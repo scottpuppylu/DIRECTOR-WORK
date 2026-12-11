@@ -113,7 +113,7 @@ def manifest(rules):
 def read_record(to):
     path = pathlib.Path(to) / RECORD
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))  # 5.0.0 KI-105: BOM ok
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) and data.get("schema") == SCHEMA else None
