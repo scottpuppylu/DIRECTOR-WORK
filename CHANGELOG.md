@@ -35,12 +35,14 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「從 4.x 升級」�
 - selftest 也隔開使用者自己的 `~/.gitconfig`（和 XDG 的 git/config）：測試裡的 git 一律用空的全域設定（`GIT_CONFIG_GLOBAL` 指向 `os.devnull`），本機的 alias、hook 路徑、autocrlf 不再影響測試結果，和 CI 一致（KI-062，C1C 裁定 1）。
 - PO 簽核欄位（C1A 裁定 5、28）：報告或裁決寫 ART_PASS／已驗收時，`PO_ACCEPTANCE:` 要寫日期和 PO 原話出處（例如 `PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`），或 PO_ACCEPTANCE.json 的路徑；只寫日期或 PENDING_PO 不算。一般模式仍是 WARN SELF_ACCEPTANCE；`gate_check.py --report／--verdict --strict` 時 SELF_ACCEPTANCE 和 DOWNSTREAM_SYNC（KI-174）改成失敗，訊息附合法寫法。
 - 指令名稱是變數時（C1A 裁定 6）：`$NAME` 在同一行有設定或是已知直譯器變數（`$PYTHON`、`$env:GIT`）就代換後照常檢查，不再擋 `& $py`；同一行沒設定的改成詢問，不是拒絕。`eval "$cmd"`、`curl ... | bash`、`cat s.sh | sh`、`powershell -EncodedCommand` 改成拒絕（原本完全沒檢查），訊息附合法做法：寫成腳本檔再執行。
+- 用真實對話紀錄重播時找到的漏洞：`G="rm -rf build"; $G`、`G='git push origin main'; $G` 原本整行放行，因為代換後被當成一個叫 `rm -rf build` 的指令。現在照 bash 的規則把值拆成字，刪除和 push 規則照常擋；`"$G"` 加引號時 bash 只當一個字，維持原樣。值裡用到同一行前面設定的名稱（`D=tools; G="python $D/x.py"; $G`）也會代換後檢查，用到沒設定的名稱就詢問。
 - 刪除檢查（C1A 裁定 19～21）：沒有 delete_guard 紀錄時，拒絕訊息直接寫出要跑的那一行（路徑已填好）；萬用字元、變數、`xargs rm` 拒絕時寫「展開成明確清單」，能展開就列出檔名；暫存、scratchpad、快取照樣放行。G11（MCP 刪除）也要先有紀錄，director 沒紀錄時從詢問改成拒絕，目標名稱寫成 `<工具名>:<id>`。`xargs` 的選項（`-0`、`-I {}` 等）不再被當成指令名稱，後面的指令照常檢查。
 - rule_copies 比對副本內容（C1A 裁定 29）：去掉格式後 8 字以上的副本行算雜湊，說法不只一種時印 `WARN COPIES_DIFFER versions=n` 和每份一行 `VERSION 雜湊 檔:行`；只是警告，exit code 不變。
+- 真實對話紀錄當重播語料（C1A 裁定 4）：`rules_purpose_check.py corpus` 可吃整個資料夾，指令裡的 here-doc 內文、密鑰、email 也遮掉；`--out` 在 git 工作樹裡就拒絕，紀錄只放本機。
 
 ### 從 4.x 升級
 
-- **install 第一次裝到已有檔案的資料夾**：症狀是 FAIL，並列出 PREEXISTING 檔案。修法：加 `--adopt`（收編既有檔）或 `--clean-stale`（舊檔不放進新資料夾，備份保留，不刪）。
+- **install 第一次裝到已有檔案的資料夾**：第 2 批起不用加旗標。資料夾是空的或只有 DW 自己的檔，就直接裝；有專案自己的檔時，`--execute` 先把整個資料夾備份，再把那些檔收編成專案自己的（之後 `install check` 顯示 `~ LOCAL`），最後一行印出備份資料夾的位置。不想收編就加 `--clean-stale`：舊檔不放進新資料夾，備份照樣保留，不會刪。`--adopt` 和 `--clean-stale` 同時給才會 FAIL，而且什麼都不改。
 - **director 沒有紀錄的刪除**：症狀是由詢問變成拒絕。修法：先 `delete_guard --record`，或改成明確列出要刪的檔案。
 - **docs/10 第 156～160 條的教訓編號**：改為 G-22～G-26。舊報告裡的編號保留原樣，新引用請用新編號。
 

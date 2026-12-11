@@ -5029,7 +5029,8 @@ def test_after_verdict_224(tmp):
            says=None)
     expect("after-verdict: a missing verdict file fails", "gate_check.py", 1, "--after-verdict", folder / "nope.md",
            "--repo", repo, says="file not found")
-    expect("after-verdict: --strict alone is still refused", "gate_check.py", 2, "--verdict", verdict, "--strict")
+    # 5.0.0 C2A (C1A rulings 5, 28): --verdict --strict is accepted now; the refusal is checked on --test-request
+    expect("after-verdict: --strict alone is still refused", "gate_check.py", 2, "--test-request", verdict, "--strict")
     expect("after-verdict: --orders needs --after-verdict", "gate_check.py", 2, "--verdict", verdict, "--orders", orders)
     total += 1
     for name, path in (("is_document DIRECTOR", "DIRECTOR/a.json"), ("is_document md", "x/y.MD"),
@@ -26639,17 +26640,15 @@ def test_ki_096_handoff_detached_trunk(tmp):
 
 def test_ki_097_install_first_preexisting(tmp):
     """5.0.0 KI-097 (review phase 1 P2-14, P2-15): a first install into a folder with files no record lists names them
-    PREEXISTING and --execute needs --adopt or --clean-stale; the install list is tools/ only and base_sync_check
-    compares docs/ and templates/ too."""
+    PREEXISTING; --adopt keeps them, --clean-stale leaves them out (since batch 2 plain --execute keeps them too, see
+    test_c2a_11_install_first_auto); the install list is tools/ only and base_sync_check compares docs/ and templates/
+    too."""
     d = tmp / "ki097"
     to = d / "proj" / "DIRECTOR" / "tools"
     to.mkdir(parents=True)
     (to / "old_tool.py").write_text("print('old')\n", encoding="utf-8")
     expect("ki097: the dry run names the files already there", "install.py", 0, "install", "--to", to,
            says=["~ PREEXISTING old_tool.py", "~ FIRST_INSTALL 1 file(s)", "INSTALL: DRY_RUN"], lacks="~ LOCAL old_tool.py")
-    expect("ki097: --execute alone changes nothing", "install.py", 1, "install", "--to", to, "--execute",
-           says="give one of --adopt or --clean-stale; nothing changed")
-    check("ki097: nothing was installed", not (to / "INSTALL_MANIFEST.json").exists() and (to / "old_tool.py").is_file())
     expect("ki097: --adopt installs and keeps them", "install.py", 0, "install", "--to", to, "--execute", "--adopt",
            says="INSTALL: DONE")
     check("ki097: --adopt kept old_tool.py", (to / "old_tool.py").is_file() and (to / "INSTALL_MANIFEST.json").is_file())
@@ -28126,6 +28125,126 @@ def test_c1a_29_rule_copies_content_differ_warns(tmp):
           and "RULE_COPIES: OK rule=RULE-07" in out, out[-500:])
 
 
+def test_c1a_4_transcript_corpus(tmp):
+    """5.0.0 C2A (C1A ruling 4): real transcripts become a replay corpus that stays on this machine. corpus keeps only
+    the tool name and its command / path / pattern / url; chat text, tool results, file contents, edit strings and
+    descriptions are dropped; inside what is kept a here-document body becomes <content not kept>, a token is masked,
+    an e-mail address is <email> and the home folder is ~. A folder argument reads every *.jsonl under it; a cut-off
+    transcript is counted as unreadable. An --out inside a git work tree is refused, and nothing is written there."""
+    root = tmp / "c1a4"
+    home = pathlib.Path.home().as_posix()
+    calls = [
+        {"type": "text", "text": "CHAT-TEXT-KEPT-NOWHERE"},
+        {"type": "tool_use", "id": "t1", "name": "Bash", "input": {
+            "command": f"cat > {home}/x.txt <<'EOF'\nBODY-LINE-ONE\nBODY-LINE-TWO\nEOF\ngit status", "description": "DESC-TEXT"}},
+        {"type": "tool_use", "id": "t2", "name": "Write", "input": {"file_path": "notes/a.md", "content": "FILE-CONTENT"}},
+        {"type": "tool_use", "id": "t3", "name": "Edit", "input": {"file_path": "a.py", "old_string": "OLD-STR",
+                                                                  "new_string": "NEW-STR"}},
+        {"type": "tool_use", "id": "t4", "name": "Bash", "input": {
+            "command": "curl -H 'Authorization: Bearer abcdefghijklmnop1234' https://x.test/api && git log --author=pat@example.com"}},
+        {"type": "tool_use", "id": "t5", "name": "Bash", "input": {"command": "rm -rf build"}},
+    ]
+    entries = [{"type": "user", "message": {"role": "user", "content": "PROMPT-TEXT"}},
+               {"type": "assistant", "message": {"role": "assistant", "content": calls}},
+               {"type": "user", "message": {"role": "user", "content": [
+                   {"type": "tool_result", "tool_use_id": "t1", "content": "RESULT-TEXT"}]}}]
+    _wt260(root / "logs" / "s1.jsonl", "\n".join(json.dumps(e) for e in entries) + "\n")
+    _wt260(root / "logs" / "sub" / "agent-1.jsonl", json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "g1", "name": "Glob", "input": {"pattern": "**/*.md"}}]}}) + "\n")
+    _wt260(root / "logs" / "sub" / "cut.jsonl", '{"type": "assistant", "message": {"con\n')
+    out = root / "corpus.jsonl"
+    code, said = ki68_run("rules_purpose_check.py", "corpus", "--transcript", root / "logs", "--out", out)
+    text = out.read_text(encoding="utf-8") if out.exists() else ""
+    rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    check("c1a4: a folder of transcripts gives one row per tool call, the cut-off one counted",
+          code == 0 and "CORPUS: transcripts=3 unreadable=1 calls=6" in said and len(rows) == 6, said[-300:])
+    gone = ("CHAT-TEXT", "PROMPT-TEXT", "RESULT-TEXT", "DESC-TEXT", "FILE-CONTENT", "OLD-STR", "NEW-STR", "BODY-LINE",
+            "abcdefghijklmnop1234", "pat@example.com", home)
+    check("c1a4: no content is kept (chat, results, file text, edit strings, here-document body, token, e-mail, home)",
+          text and not [g for g in gone if g in text], [g for g in gone if g in text])
+    check("c1a4: what the hooks judge is kept",
+          rows and rows[0]["tool_input"] == {"command": "cat > ~/x.txt <<'EOF'\n<content not kept>\nEOF\ngit status"}
+          and rows[1] == {"tool_name": "Write", "tool_input": {"file_path": "notes/a.md"}}
+          and "[MASKED:" in rows[3]["tool_input"]["command"] and "<email>" in rows[3]["tool_input"]["command"]
+          and rows[4]["tool_input"] == {"command": "rm -rf build"}
+          and rows[5] == {"tool_name": "Glob", "tool_input": {"pattern": "**/*.md"}}, rows)
+    code, said = ki68_run("rules_purpose_check.py", "replay", "--calls", out, "--summary")
+    check("c1a4: the corpus feeds replay (the unmarked rm is reported, nothing else)",
+          code == 1 and said.count("FALSE_BLOCK") == 1 and re.search(r"FALSE_BLOCK line 5 [^ ]*G10[^ ]* Bash", said), said[-400:])
+    (root / "repo" / ".git").mkdir(parents=True)
+    inside = root / "repo" / "data" / "corpus.jsonl"
+    code, said = ki68_run("rules_purpose_check.py", "corpus", "--transcript", root / "logs" / "s1.jsonl", "--out", inside)
+    check("c1a4: an --out inside a git work tree is refused and nothing is written",
+          code == 2 and "FAIL corpus: --out is inside the git work tree" in said and not inside.exists(), said[-300:])
+
+
+def test_c2a_11_install_first_auto(tmp):
+    """5.0.0 batch 2 (C1B follow-up, KI-097): a first install decides by itself. An empty folder or one holding only
+    files of DW's list (old copies included) installs with plain --execute and no FIRST_INSTALL note; a folder with
+    other files is backed up whole, the other files stay as the project's own, and the output names the backup
+    folder, which holds them. --clean-stale still leaves them out; --adopt with --clean-stale changes nothing."""
+    d = tmp / "c2a11"
+    dw_only = d / "a" / "DIRECTOR" / "tools"
+    dw_only.mkdir(parents=True)
+    shutil.copy2(TOOLS / "_common.py", dw_only / "_common.py")
+    (dw_only / "install.py").write_text("# an old copy of a DW tool\n", encoding="utf-8")
+    code, out = ki68_run("install.py", "install", "--to", dw_only, "--execute")
+    check("c2a11: only DW files: plain --execute installs, no first-install note",
+          code == 0 and "INSTALL: DONE" in out and "FIRST_INSTALL" not in out and "PREEXISTING" not in out
+          and (dw_only / "install.py").read_bytes() == (TOOLS / "install.py").read_bytes(), out[-400:])
+    other = d / "b" / "DIRECTOR" / "tools"
+    other.mkdir(parents=True)
+    (other / "my_tool.py").write_text("print('mine')\n", encoding="utf-8")
+    (other / "_common.py").write_text("# old\n", encoding="utf-8")
+    code, out = ki68_run("install.py", "install", "--to", other)
+    check("c2a11: the dry run says what --execute will do, no flag asked for",
+          code == 0 and "~ PREEXISTING my_tool.py" in out and "backs the whole folder up first and keeps them" in out
+          and "needs" not in out, out[-400:])
+    code, out = ki68_run("install.py", "install", "--to", other, "--execute")
+    found = re.search(r"~ FIRST_INSTALL 1 file\(s\) that were already there kept as the project's own .*backed up whole "
+                      r"at (.+)$", out, re.M)
+    backup = pathlib.Path(found.group(1).strip()) if found else None
+    check("c2a11: other files: backed up, kept, and the backup folder is printed",
+          code == 0 and "INSTALL: DONE" in out and found is not None and (other / "my_tool.py").is_file()
+          and backup.is_dir() and (backup / "my_tool.py").is_file() and (backup / "_common.py").read_text() == "# old\n",
+          out[-500:])
+    code, out = ki68_run("install.py", "check", "--to", other)
+    check("c2a11: afterwards the project's file is LOCAL and the install checks clean",
+          code == 0 and "~ LOCAL my_tool.py" in out and "INSTALL_CHECK: PASS" in out, out[-300:])
+    both = d / "c" / "DIRECTOR" / "tools"
+    both.mkdir(parents=True)
+    (both / "my_tool.py").write_text("print('mine')\n", encoding="utf-8")
+    code, out = ki68_run("install.py", "install", "--to", both, "--execute", "--adopt", "--clean-stale")
+    check("c2a11: --adopt with --clean-stale changes nothing",
+          code == 1 and "both given" in out and not (both / "INSTALL_MANIFEST.json").exists(), out[-300:])
+
+
+C2A_SPLIT = (
+    ("Bash", 'G="rm -rf build"; $G', "deny"),
+    ("Bash", "G='git push origin main'; $G", "deny"),
+    ("Bash", 'export G="git push origin main" && ${G}', "deny"),
+    ("Bash", 'D=tools; G="git -C $D push origin main"; $G', "deny"),
+    ("Bash", 'G="git push origin main"; "$G"', "silent"),
+    ("Bash", 'D=tools; G="python -I $D/x.py"; $G --order a', "silent"),
+    ("Bash", 'P=python; K="$P -I k.py"; $K', "silent"),
+    ("Bash", 'G="echo a;b"; $G', "silent"),
+    ("Bash", 'G="python $UNSET/x.py"; $G', "ask"),
+    ("PowerShell", "$g = 'git push origin main'; & $g", "silent"),
+)
+
+
+def test_c2a_quoted_name_word_split(tmp):
+    """5.0.0 C2A (real-transcript replay, C1A ruling 4 -> ruling 6): bash splits an unquoted $NAME at blanks, so
+    G="rm -rf build"; $G runs rm and every rule must see rm (before: one word named "rm -rf build", nothing
+    matched, the line passed). "$G" stays one word, as bash runs it; PowerShell's & never splits. A double-quoted
+    value built from names the line set (G="python $D/x.py") is put in; one using an unknown name is asked."""
+    for tool, command, want in C2A_SPLIT:
+        code, out, err = fb410_hook({"tool_name": tool, "tool_input": {"command": command}})
+        out += err
+        got = "deny" if code == 2 else "ask" if '"ask"' in out else "silent" if not out.strip() else "other"
+        check(f"c2a-split: {command!r} -> {want}", got == want, (got, out[:300]))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28518,6 +28637,9 @@ def main():
         guarded(test_c1a_6_indirect_names_resolved, tmp)  # 5.0.0 C2A
         guarded(test_c1a_19_21_delete_guard_binding, tmp)  # 5.0.0 C2A
         guarded(test_c1a_29_rule_copies_content_differ_warns, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_4_transcript_corpus, tmp)  # 5.0.0 C2A
+        guarded(test_c2a_11_install_first_auto, tmp)  # 5.0.0 C2A
+        guarded(test_c2a_quoted_name_word_split, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

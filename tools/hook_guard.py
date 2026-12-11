@@ -520,11 +520,13 @@ KNOWN_INTERPRETERS = (
                 r"unity)(?:_?(?:exe|bin|cmd|path))?"), None),
 )
 BASH_ASSIGN = re.compile(r"\s*(?:(?:export|readonly|local)\s+|declare\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)="
-                         r"('[^']*'|\"[^\"$`]*\"|[^\s'\"$`;&|()]*)\s*", re.S)
+                         r"('[^']*'|\"[^\"`]*\"|[^\s'\"$`;&|()]*)\s*", re.S)  # "...$X..." is bash_value's
 PS_ASSIGN = re.compile(r"\s*\$(?:env:)?([A-Za-z_]\w*)\s*=\s*('[^']*'|\"[^\"$`]*\")\s*", re.I | re.S)  # quoted only:
 # PowerShell runs a bare word ($x = Get-Thing), so its value is not a name
 ANY_ASSIGN = {"bash": re.compile(r"\s*(?:(?:export|readonly|local|declare)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)="),
               "powershell": re.compile(r"\s*\$(?:env:)?([A-Za-z_]\w*)\s*=(?!=)", re.I)}
+BASH_INNER_VAR = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
+SAFE_WORD = re.compile(r"[\w@%+=:,./~\\-]+")
 BASH_VAR_HEAD = re.compile(r"(\s*(?:[A-Za-z_]\w*=\S*\s+)*)(\"?\$\{?([A-Za-z_]\w*)\}?\"?)(?=\s|$)", re.S)
 PS_VAR_HEAD = re.compile(r"(\s*[&.]\s*)(\"?\$(?:env:)?\{?([A-Za-z_]\w*)\}?\"?)(?=\s|$)", re.I | re.S)
 
@@ -572,6 +574,33 @@ def known_interpreter(name):
     return None
 
 
+def bash_value(raw, values):
+    """The text a bash assignment value stands for, or None when it is only known at run time. 'x' and plain words
+    as written; "..." with $NAME / ${NAME} put in from names set earlier on the line (5.0.0 C2A: G="python $D/x.py"),
+    None when it uses any other expansion."""
+    if raw[:1] == "'":
+        return raw[1:-1]
+    if raw[:1] != '"':
+        return raw
+    inner = raw[1:-1]
+    unknown = []
+
+    def put(m):
+        value = values.get(m.group(1) or m.group(2))
+        unknown.extend([] if value is not None else [m.group(0)])
+        return value or ""
+    inner = BASH_INNER_VAR.sub(put, inner)
+    return None if unknown or "$" in inner else inner
+
+
+def bash_words(value, quoted_head):
+    """value as bash runs it at the head of a command: one word when the head is "$NAME", else split at blanks
+    (word splitting; G="rm -rf x"; $G runs rm). Each word is quoted unless plain, so no character in it becomes
+    shell syntax for the rules."""
+    words = [value] if quoted_head else value.split()
+    return " ".join(w if SAFE_WORD.fullmatch(w) else "'" + w.replace("'", "'\\''") + "'" for w in words) or "''"
+
+
 def resolve_names(command, shell="bash"):
     """(the line with each $NAME command name put in, the first name it could not put in or None). A name counts
     when the same line set it before (NAME=value / export NAME=value; PowerShell $name = 'value' / $env:NAME = ...)
@@ -590,9 +619,11 @@ def resolve_names(command, shell="bash"):
             if value is None:
                 missing = missing or name
             else:
+                if shell == "bash":  # 5.0.0 C2A: G="rm -rf x"; $G is rm, not one word named "rm -rf x"
+                    value = bash_words(value, h.group(2)[:1] == '"')
                 text = text[:h.start(2)] + value + text[h.end(2):]
         elif m:
-            values[fold(m.group(1))] = m.group(2)
+            values[fold(m.group(1))] = bash_value(m.group(2), values) if shell == "bash" else m.group(2)
         elif any_set:
             values[fold(any_set.group(1))] = None  # set at run time ($(...), a command): unknown, even $PY
         pieces.append(before + text)

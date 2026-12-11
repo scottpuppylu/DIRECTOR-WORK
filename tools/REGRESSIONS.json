@@ -1264,6 +1264,24 @@
       "ki": "KI-175",
       "added": "5.0.0",
       "expect": "rule_copies compares the copies by a normalised hash: copies that say different things -> WARN COPIES_DIFFER with one VERSION line per copy; same text in other markup -> no warning; exit code unchanged"
+    },
+    {
+      "name": "test_c1a_4_transcript_corpus",
+      "ki": "KI-188",
+      "added": "5.0.0",
+      "expect": "corpus turns transcripts (files or a folder) into hook inputs with no content: no chat text, tool results, file contents, edit strings or descriptions; here-document bodies, secrets, e-mail and the home folder masked; an --out inside a git work tree is refused (exit 2); the corpus feeds replay"
+    },
+    {
+      "name": "test_c2a_11_install_first_auto",
+      "ki": "KI-097",
+      "added": "5.0.0",
+      "expect": "a first install needs no flag: only DW files -> installs as is; other files -> backup, keep them as the project's own, print the backup folder; --adopt and --clean-stale stay, both together change nothing"
+    },
+    {
+      "name": "test_c2a_quoted_name_word_split",
+      "ki": "KI-054",
+      "added": "5.0.0",
+      "expect": "G=\"rm -rf x\"; $G is rm to every rule (bash word splitting), \"$G\" stays one word; a name set on the line from other names set on it (G=\"python $D/x.py\") is put in, an unknown one is asked"
     }
   ]
 }
