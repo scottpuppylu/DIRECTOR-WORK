@@ -29,6 +29,11 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              `~ WARN VERSION_MARK` line, ordered x.y.z-<label>.n < x.y.z < x.y.z+<label>.n, and one serial runs on
              across both marks (after v4.0.0-x.2 comes 4.0.0+x.3). Once a label has a + tag on the remote, its old
              mark stops (no going back)
+  ledger     4.1.0 (KI-001, KI-006): when a known-issues ledger exists (--ledger, "ledger" in the config relative to
+             the repo, else <director>/KNOWN_ISSUES.md), known_issues_check.py must pass on it (commits looked up in
+             the repo) and the 延後 part of the version's CHANGELOG section at HEAD must list exactly the open rows
+             (`known_issues_check.py --changelog-deferred` prints it): "none" while rows are open, an open row left
+             out or a closed row listed stops. No ledger: SKIP
   readme     3.0.0 (PO 11-28): when HEAD tracks tools/readme_check.py (a DIRECTOR-WORK series repo), README.md of
              HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
@@ -74,7 +79,8 @@ A rerun after a failure skips what is already done (branch already at HEAD, tag 
 
 Config: the optional "release" object of director_work.json (--config), keys remote, branch, title ({version} is
 filled in), tag_message, selftest (a command line), gh_repo (owner/name; default from the remote URL), director (3.0.0
-B3: the DIRECTOR folder, relative to the repo; default DIRECTOR). Missing keys use the defaults above.
+B3: the DIRECTOR folder, relative to the repo; default DIRECTOR), ledger (4.1.0: the known-issues ledger, relative to
+the repo; default <director>/KNOWN_ISSUES.md). Missing keys use the defaults above.
 
 Ends with `RELEASE: DRY_RUN|DONE|FAIL ...`. Exit codes: 0 dry run clean or release done, 1 a step failed, 2 cannot run.
 Standard library plus git; gh only for the release step.
@@ -99,7 +105,7 @@ README_TIMEOUT = 120  # seconds; readme_check reads two files, a hang is a FAIL,
 DELIVERY_TIMEOUT = 300  # seconds; delivery.py check hashes the delivered files, a hang is a FAIL, never a pass
 DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {version}",
             "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None,
-            "director": "DIRECTOR"}
+            "director": "DIRECTOR", "ledger": None}
 PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project state, never public)"),
                  (re.compile(r"(^|/)CLAUDE\.local\.md$"), "CLAUDE.local.md (local instructions)"),
                  (re.compile(r"(^|/)\.claude/settings\.local\.json$"), ".claude/settings.local.json (local settings)"),
@@ -443,6 +449,40 @@ class Release:
                   + (f"; {len(others)} tag(s) of another shape not compared" if others else ""))
         return version
 
+    def ledger(self, version, path=None):
+        """4.1.0 (KI-001, KI-006): the known-issues ledger passes known_issues_check.py, and the CHANGELOG 延後 part of
+        this version lists exactly its open rows (generated from the ledger, never written by hand)."""
+        if path:
+            path = pathlib.Path(path)
+        elif self.config.get("ledger"):
+            path = self.repo / self.config["ledger"]
+        else:
+            path = self.director / "KNOWN_ISSUES.md"
+        if not path.is_file():
+            self.step("ledger", "SKIP", f"no known-issues ledger ({path.name}): nothing to compare the 延後 part with")
+            return
+        spec = importlib.util.spec_from_file_location("dw_known_issues_check", HERE / "known_issues_check.py")
+        tool = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(tool)
+            problems, _, counts, rows = tool.check_ledger(path, {"base": str(self.repo)}, [path.parent.parent])
+        except (OSError, UnicodeDecodeError, ValueError) as error:
+            raise Stop(f"the known-issues ledger {path.name} cannot be checked: {error}",
+                       f"run python -I tools/known_issues_check.py {path} and fix it")
+        for line in problems[:40]:
+            print(f"  - {line}")
+        if problems:
+            raise Stop(f"known_issues_check: {len(problems)} problem(s) in {path.name}",
+                       f"fix every line above (python -I tools/known_issues_check.py {path}), then run again")
+        bad, _, left, listed = tool.check_changelog(rows, self.at_head("CHANGELOG.md") or "", version)
+        for line in bad[:40]:
+            print(f"  - {line}")
+        if bad:
+            raise Stop(f"the 延後 part of the {version} CHANGELOG section does not match the ledger ({len(bad)} problem(s))",
+                       f"replace it with the output of python -I tools/known_issues_check.py {path} "
+                       "--changelog-deferred, commit, and run again")
+        self.step("ledger", "OK", f"KNOWN_ISSUES: PASS rows={counts['rows']}; 延後 lists the {left} open row(s)")
+
     def check_worktree(self):
         dirty = run(["git", "-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=no"], self.repo)
         if dirty.returncode != 0:
@@ -763,6 +803,8 @@ def main(argv=None):
     ap.add_argument("--execute", action="store_true", help="change the remote (default: dry run)")
     ap.add_argument("--director", help="the DIRECTOR folder whose evidence/DELIVERY.json binds the release "
                                        "(default: <repo>/DIRECTOR, or \"director\" in the config)")
+    ap.add_argument("--ledger", help="4.1.0: the known-issues ledger (default: \"ledger\" in the config, else "
+                                     "<director>/KNOWN_ISSUES.md); no ledger: the ledger step is SKIP")
     ap.add_argument("--reason", help="4.0.0 R-07: why this release cannot wait for the milestone; needed once "
                                      "release_cadence.per_day_warn (default 2) version tags were made today")
     ap.add_argument("--today", help=argparse.SUPPRESS)  # tests: the day whose tags are counted (YYYY-MM-DD)
@@ -786,6 +828,7 @@ def main(argv=None):
         state = job.state()
         job.pin()
         version = job.check_version()
+        job.ledger(version, a.ledger)  # 4.1.0 (KI-001, KI-006)
         cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
         job.selftest()

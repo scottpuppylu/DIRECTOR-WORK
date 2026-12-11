@@ -105,6 +105,15 @@
 - `gate_check.py --final` 查這件事：總監自己簽、沒寫審查者、沒寫 MANAGED_BY、或審查者歸總監管，印 `✗ COORDINATOR_SELF_REVIEW`／`COORDINATOR_REVIEWER_UNKNOWN`／`COORDINATOR_REVIEW_NO_MANAGER`／`COORDINATOR_REVIEW_NOT_INDEPENDENT`（沒有裁決是 `COORDINATOR_NOT_REVIEWED`），後面接「next step」告訴你找誰審、寫哪兩行。工單寫 `DW_RULES = 4.0.0` 以後的專案判 FAIL，更舊的只印 WARN。名字對照表要放別處時，`--final` 可以加 `--config director_work.json`。交付紀錄 `DELIVERY.json` 的 `by` 欄只記錄誰跑了工具，不拿來判斷獨立；審查是否獨立，只看裁決的 `REVIEWER`／`MANAGED_BY`（`templates/GATE_VERDICT.md` 有這兩行）。
 - 規格審查（工單本身）不在這項：工單不是成品，總監寫工單、別人照做是正常分工。
 
+### 5c. 已知問題總表（4.1.0，KI-001、KI-006）
+
+- 一個版本所有已知問題記在一份總表（`templates/KNOWN_ISSUES.md`），一列一個問題：負責工單、狀態、證據。總表放私有的總監資料夾，不放公開 repo。
+- 每個沒結的問題都要有負責工單（工單編號，不是人名，不是「之後再說」）。沒有工單的問題沒人會修。
+- 標「完成」要附找得到的證據：改到相關檔的 commit、回歸測試名或證據檔。沒有證據的完成改回 `reset-to-open`，還是那張工單要做完。修好的問題要綁回歸測試。
+- 「不做」「等資料」「延後」都不是結案，要附決定編號（`DD-<數字>`），由總監或 PO 決定。
+- CHANGELOG 的「延後」段由總表產生（`known_issues_check.py --changelog-deferred`），有沒結的問題就不能寫「沒有」；`release.py` 發版前比對，不一致就停。
+- 檢查：`tools/known_issues_check.py`；`gate_check.py --final` 在總監資料夾有總表時也跑。
+
 ### 6. 最終驗收屬於 PO
 
 - 總監和 worker **絕不自稱最終通過**（例如 ART_PASS、OWNER_PASS、RELEASE_READY）。總監最高只寫「建議 PO 驗收」。

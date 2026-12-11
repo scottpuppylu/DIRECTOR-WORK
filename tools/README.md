@@ -61,6 +61,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `selftest.py` | 用正反案例測 gate_check、trace_report、metrics_report、scope_check、evidence_record、hook_guard（含 `--review`，用假的 claude）、pause_ctl、audit_log、doctor（假的 claude 版本、暫存的設定層）和 `--hooks`、`--runtime-guard` 安裝；查用詞、必讀文件大小、`PURPOSE.md` 結構和 CHANGELOG 的「對齊初衷」 | 只寫暫存資料夾，結束刪除 | 不花 |
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <時間> wake_at=<重置 + 3 分鐘>`；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
+| `known_issues_check.py`（4.1.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段 | 不寫 | 不花 |
 
 ## setup_project_settings.py
 
@@ -1285,3 +1286,24 @@ python -I -X utf8 tools/format_check.py samples [--dir tools/samples] [--only <i
 - `samples`：跑 `tools/samples/MANIFEST.json` 的每個案例，每案一個好樣本、一個壞樣本；好樣本要 exit `good_exit`（預設 0），壞樣本要 exit `bad_exit`（預設 1），有寫 `good_says` / `bad_says` 時輸出裡要有那段字。每次都把樣本和 `files`、`good_files` / `bad_files` 複製到新的暫存資料夾，在那裡用同一個 Python（`-I -X utf8`）跑；參數裡的 `{sample}` 換成複製後的樣本、`{dir}` 換成暫存資料夾、`{text}` 換成樣本內容；`"stdin": true` 把樣本從 stdin 餵進去。repo 不能用真名存的檔（例如會被殘留掃描當成半截下載的 `.partial`）寫成 `["存的名字", "暫存資料夾裡的名字"]`。每案一行 `SAMPLE OK|FAIL <id> good|bad exit=<n>`，最後 `SAMPLES: PASS n/n`（exit 0）或 `SAMPLES: FAIL k of n`（exit 1）。
 - 新增一個檢查（任何讀檔或讀 hook 輸入的 4.0.0 檢查）就在 MANIFEST 加一個案例和一對樣本；要 git repo 或要連續呼叫好幾次的檢查（資源回收筒還原、worktree 合併清單、迴圈偵測、發版節奏）留在 selftest。
 - 為什麼是新檔：既有工具沒有一個依格式定義檢查，也沒有一個跑固定樣本；`gate_check.py` 已經超過 3,000 行，不再往裡塞。測試：`test_safety_400`（每個樣本案例好壞各一次，加上突變測試）。
+
+## 4.1.0 已知問題總表（KI-001、KI-006）
+
+```text
+python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md [--repo DIR] [--repo 層=DIR ...] [--plan PLAN.md]
+       [--registry tools/REGRESSIONS.json] [--root DIR ...] [--strict]
+python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --changelog-deferred
+python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --check-changelog CHANGELOG.md [--version X.Y.Z]
+```
+
+- 一份總表放一個版本所有已知問題，一列一個問題（格式見 `templates/KNOWN_ISSUES.md`）。欄位依表頭名稱找（中文或英文），沒有 ID、負責工單、狀態三欄的表格不讀。
+- 負責工單每一項都要是工單編號（預設 `WO-<數字>`，`--owner-pattern` 改）；寫人名、「之後」、空白：`KI_UNOWNED`／`KI_OWNER_NOT_WO`。
+- 狀態：`open`、`done`（或 `done-with-evidence`）、`reset-to-open`（標過完成但沒證據，仍算未結）。不做、等資料、延後本身不算結案，證據欄要有決定編號（預設 `DD-<數字>`），沒有 `KI_CLOSED_NO_DECISION`。
+- 完成列的證據至少一項找得到：commit 要在該層的 repo 裡（`--repo DIR` 是基板，`--repo 層=DIR` 是變體；沒給 repo 印 WARN）、測試名要在 `--registry` 或 repo 的 selftest 裡、檔案要存在（相對總表資料夾或 `--root`）。寫了找不到 `KI_EVIDENCE_NOT_FOUND`；一項都沒有 `KI_DONE_NO_EVIDENCE`，這列要改回 `reset-to-open`。完成列沒有測試名印 `~ WARN KI_DONE_NO_TEST`（`--strict` 判 FAIL）。
+- 證據 commit 要改到這列相關的檔：列裡寫到的路徑，或（有 `--plan`）負責工單「可能動到的檔」欄。沒交集 `KI_EVIDENCE_OFF_TARGET`。
+- 最後一行 `KNOWN_ISSUES: PASS|FAIL rows= open= done= reset= closed=`；exit 0／1，總表讀不到 exit 2。只讀。
+- CHANGELOG「延後」段由總表產生，不能手寫「沒有」：`--changelog-deferred` 印出 `### 延後` 段（每個未結列一行）；`--check-changelog` 比對版本段的延後段和總表（`CHANGELOG_DEFERRED_MISSING`、`_NONE_WITH_OPEN_KI`、`_MISSING_KI`、`_STALE`）。
+- `release.py` 的 `ledger` 步驟（在 `readme` 前）：有總表（`--ledger`、設定 `ledger`，或 `DIRECTOR/KNOWN_ISSUES.md`）就跑上面兩項檢查，有問題停下；沒有總表印 SKIP。總表不 commit 進公開 repo（`DIRECTOR/` 會被隱私檢查擋）。
+- `gate_check.py --final`：總監資料夾有 `DIRECTOR/KNOWN_ISSUES.md` 就跑同一套檢查（`--repo` 當基板；有 `DIRECTOR/PLAN.md` 時負責工單的檔案欄算相關檔），問題算進 FAIL，WARN 印成附註。
+- 測試：`test_ki_001_unowned_fails`、`test_ki_001_done_without_evidence_resets`、`test_ki_001_evidence_off_target`、`test_ki_001_wontfix_needs_decision`、`test_ki_006_changelog_deferred_from_ledger`、`test_ki_006_deferred_none_with_open_ki_fails`（每項都有突變測試）。
+

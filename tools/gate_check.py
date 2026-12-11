@@ -201,6 +201,12 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              3.0.0 (C2 hard line, C4): also tools/delivery.py check of DIR's evidence/DELIVERY.json (no record is
              NO_DELIVERY): the delivered commit is the verified candidate and the delivered files are unchanged
              (against --repo, default the checkout holding DIR), every condition is judged in every environment.
+             4.1.0 (KI-001, KI-002): DIRECTOR/KNOWN_ISSUES.md present: known_issues_check.py runs on it (commits
+             looked up in --repo; the owner order's files from DIRECTOR/PLAN.md) and each of its FAIL lines is a
+             `KNOWN_ISSUES ...` problem (no owner, done without evidence, won't do without a decision, an evidence
+             commit off target). DIRECTOR/PLAN.md present: plan_check.py runs on it (with the ledger and
+             DIRECTOR/ANTI_REPEAT_INDEX.md when present) and each FAIL is a `PLAN ...` problem (an item without an
+             AR stance, a supersede without a reason, an open problem dropped, research coverage missing).
 
 2.3.0 (N2, feasibility before a fix set or a frozen gate):
   --feasibility RECORD [RECORD ...]
@@ -3274,6 +3280,37 @@ def frozen_notes(folder, notes):
     notes.extend(f"WARN FROZEN_LIST {problem} (frozen_check.py fails on it)" for problem in problems)
 
 
+
+def sibling_tool(name):
+    """A tool next to this one (tools/<name>.py), loaded as a module."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"dw_{name}", pathlib.Path(__file__).with_name(f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def known_issues_problems(folder, repo, notes):
+    """4.1.0 (KI-001): with DIRECTOR/KNOWN_ISSUES.md present, --final runs known_issues_check.py on it (the commits in
+    --repo, the owner order's files from DIRECTOR/PLAN.md when present) and its FAIL lines FAIL the final check:
+    no owner, done without evidence, a won't-do without a decision, an evidence commit off target. Its WARN lines
+    are notes."""
+    base = director_base(folder)
+    path = base / "KNOWN_ISSUES.md"
+    if not path.is_file():
+        return []
+    plan = base / "PLAN.md"
+    try:
+        tool = sibling_tool("known_issues_check")
+        problems, warnings, _, _ = tool.check_ledger(path, {"base": repo} if repo else {}, [base.parent],
+                                                      plan if plan.is_file() else None)
+    except (OSError, UnicodeDecodeError, ValueError, ImportError, json.JSONDecodeError) as error:
+        return [f"KNOWN_ISSUES: {path.name} cannot be checked ({error if type(error) is ValueError else type(error).__name__}); "
+                "run known_issues_check.py"]
+    notes.extend(warnings)
+    return [f"KNOWN_ISSUES {p}" for p in problems]
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -3437,6 +3474,7 @@ def main():
             + delivery_problems(a.final, a.repo, notes, a.skip_old_e2e, a.config)  # 3.0.0 (C2, C4); B8b C5
         problems += domain_review_problems(a.final, notes)  # 4.0.0 (R-01, DW2)
         problems += coordinator_review_problems(a.final, notes, a.config)  # 4.0.0 B8b (L-400-04)
+        problems += known_issues_problems(a.final, a.repo, notes)  # 4.1.0 (KI-001)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
         principle_notes_400(director_base(a.final) / "PO_PENDING.md", "po_page", notes,
