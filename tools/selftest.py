@@ -29319,6 +29319,151 @@ def test_ki_216_skeleton_has_the_500_fields(tmp):
                ki216_line(module.report_skeleton(orders / "WO-8-routine.md", root)[0], "RESEARCH") != "RESEARCH: N/A（ROUTINE）")
 
 
+# 5.0.0 C2A2 (KI-214): a stand-in for a platform whose agent may not run approve
+KI214_WAY = "VARIANT-WAY 請使用者在對話裡確認，平台的 hook 自己核准"
+KI214_VERIFY = "VARIANT-VERIFY 下一輪 hook 會再對一次對話紀錄"
+KI214_HOOK = "HOOK-WAY 變體程式自己給的核准方法"
+
+
+def ki214_tools(root, name, variant=None):
+    """A copy of tools/ in root/name, with adapters/<x>/VARIANT.json files beside it ({rel: text})."""
+    tools = root / name / "tools"
+    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__"))
+    for rel, text in (variant or {}).items():
+        (root / name / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / name / rel).write_text(text, encoding="utf-8")
+    return tools
+
+
+def ki214_by_process(tools):
+    def call(action, brief, from_chat=False):
+        return run(tools / "spec_gate.py", action, "--brief", brief, *(["--from-chat"] if from_chat else []))[1]
+    return call
+
+
+def ki214_by_module(module):
+    def call(action, brief, from_chat=False):
+        lines = []
+        module.run(str(brief), None, action == "approve", out=lines.append, from_chat=from_chat)
+        return "\n".join(lines)
+    return call
+
+
+def ki214_messages(call, folder):
+    """{state: output} of every spec_gate message that tells the agent how to approve or re-check."""
+    brief = spec_brief_300(folder, approve=False)
+    out = {"NOT_APPROVED": call("check", brief)}
+    call("approve", brief, from_chat=True)  # no transcript: the honest record, verified=false
+    out["UNVERIFIED"] = call("check", brief)
+    record = next(iter((folder / "brief-history").glob("*.approval.json")), None)
+    if record is not None:
+        good = record.read_text(encoding="utf-8")
+        record.write_text("{not json", encoding="utf-8")
+        out["APPROVAL_BROKEN"] = call("check", brief)
+        record.write_text(json.dumps(dict(json.loads(good), words_sha256="0" * 64)), encoding="utf-8")
+        out["APPROVAL_MISMATCH"] = call("check", brief)
+    brief.write_text(SPEC_OK.replace("給櫃台", "給櫃台和會計"), encoding="utf-8")
+    out["CHANGED"] = call("check", brief)
+    out["REAPPROVE_WITHOUT_CONFIRM"] = call("approve", brief)
+    return out
+
+
+def ki214_wrong(out, way, verify, other):
+    """[state] whose message does not name this platform's way (UNVERIFIED: its re-check), or names the other's."""
+    wrong = [state for state in ("NOT_APPROVED", "UNVERIFIED", "APPROVAL_BROKEN", "APPROVAL_MISMATCH", "CHANGED",
+                                 "REAPPROVE_WITHOUT_CONFIRM") if state not in out.get(state, "")]
+    for state, text in out.items():
+        want = verify if state == "UNVERIFIED" else way
+        if want not in text or any(o in text for o in other):
+            wrong.append(state)
+    return wrong
+
+
+def test_ki_214_approval_way_per_platform(tmp):
+    """5.0.0 KI-214 (REPORT_C2B): every spec_gate message that says how to approve (NOT_APPROVED, CHANGED,
+    REAPPROVE_WITHOUT_CONFIRM, APPROVAL_BROKEN, APPROVAL_MISMATCH) or how to re-check an UNVERIFIED approval names
+    the way of this install: the base way (the agent runs approve --from-chat) when no variant says another, the
+    variant's own way from adapters/<name>/VARIANT.json beside tools/ ("approval_how", "approval_verify"; only
+    approval_how: it is the re-check too), and APPROVAL_HOW set by variant code that loads spec_gate wins. gate_check /
+    dispatch_check load spec_gate in their own process and print the same way. A value that is not a non-empty
+    string, or two VARIANT.json files that disagree, leave the base way; a reinstall backup folder is not read. CHANGED
+    still says 回到關卡. 4 mutations."""
+    import contextlib
+    import io
+    root = tmp / "ki214"
+    base_way, base_verify = "approve --from-chat", "--transcript"
+    plain = ki214_tools(root, "plain")
+    out = ki214_messages(ki214_by_process(plain), root / "plain_brief")
+    check("ki214 no VARIANT.json: every message names the base way (approve --from-chat; re-check with a transcript)",
+          not ki214_wrong(out, base_way, base_verify, [KI214_WAY, "Claude"]), out)
+    check("ki214 CHANGED still sends the spec back to the gate", "回到關卡" in out.get("CHANGED", ""), out.get("CHANGED"))
+    both = json.dumps({"default_strength": "standard", "approval_how": KI214_WAY, "approval_verify": KI214_VERIFY},
+                      ensure_ascii=False)
+    agy = ki214_tools(root, "agy", {"adapters/x/VARIANT.json": both})
+    out = ki214_messages(ki214_by_process(agy), root / "agy_brief")
+    check("ki214 a variant's VARIANT.json way is in every message, and no message tells its agent to run approve",
+          not ki214_wrong(out, KI214_WAY, KI214_VERIFY, ["approve --from-chat", "跑 approve", "跑 `spec_gate.py approve"]),
+          out)
+    only = ki214_tools(root, "only", {"adapters/x/VARIANT.json": json.dumps({"approval_how": KI214_WAY},
+                                                                           ensure_ascii=False)})
+    out = ki214_messages(ki214_by_process(only), root / "only_brief")
+    check("ki214 only approval_how: the re-check of an UNVERIFIED approval names it too",
+          not ki214_wrong(out, KI214_WAY, KI214_WAY, ["approve --from-chat"]), out)
+    for name, files in (("bad", {"adapters/x/VARIANT.json": '{"approval_how": 5, "approval_verify": "  "}'}),
+                        ("broken", {"adapters/x/VARIANT.json": "{not json"}),
+                        ("disagree", {"adapters/x/VARIANT.json": json.dumps({"approval_how": KI214_WAY}),
+                                      "adapters/y/VARIANT.json": json.dumps({"approval_how": "OTHER-WAY"})}),
+                        ("backup", {"adapters/x.bak-20261212/VARIANT.json": json.dumps({"approval_how": KI214_WAY})})):
+        tools = ki214_tools(root, name, files)
+        code, text = run(tools / "spec_gate.py", "check", "--brief", spec_brief_300(root / f"{name}_brief", approve=False))
+        check(f"ki214 {name} VARIANT.json: the base way stays", code == 1 and base_way in text
+              and KI214_WAY not in text and "OTHER-WAY" not in text, text)
+    brief = spec_brief_300(root / "loaders_brief", approve=False)
+    for tool in ("dispatch_check", "gate_check"):
+        spec = importlib.util.spec_from_file_location(f"ki214_{tool}", agy / f"{tool}.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            failed = (module.spec_gate_failed(brief) if tool == "dispatch_check"
+                      else module.spec_gate_failed(brief, brief))
+        check(f"ki214 {tool} prints the variant's way when the spec gate fails", failed
+              and KI214_WAY in buffer.getvalue() and "approve --from-chat" not in buffer.getvalue(), buffer.getvalue())
+    for name, tools in (("plain", plain), ("agy", agy)):
+        spec = importlib.util.spec_from_file_location(f"ki214_sg_{name}", tools / "spec_gate.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.APPROVAL_HOW = {"approve": KI214_HOOK}
+        out = ki214_messages(ki214_by_module(module), root / f"hook_{name}_brief")
+        check(f"ki214 APPROVAL_HOW set by variant code wins ({name})",
+              not ki214_wrong(out, KI214_HOOK, KI214_HOOK, [KI214_WAY, "approve --from-chat"]), out)
+    help_text = run(plain / "spec_gate.py", "--help")[1]
+    readme = (TOOLS / "README.md").read_text(encoding="utf-8")
+    check("ki214 spec_gate --help and tools/README.md name approval_how / approval_verify / APPROVAL_HOW",
+          all(word in help_text and word in readme for word in ("approval_how", "approval_verify", "APPROVAL_HOW")),
+          [w for w in ("approval_how", "approval_verify", "APPROVAL_HOW") if w not in help_text or w not in readme])
+    source = agy / "spec_gate.py"
+    for label, swaps, folder in (
+            ("ki214_not_approved_hardcoded",
+             [("確認規格之後才能核准（核准方法：{approval_how('approve')}）",
+               "確認規格之後才能核准（核准方法：代理跑 `spec_gate.py approve --from-chat`）")], "m1"),
+            ("ki214_variant_file_ignored", [("VARIANT_KEYS = {\"approve\": \"approval_how\"",
+                                             "VARIANT_KEYS = {\"approve\": \"approval_how_x\"")], "m2"),
+            ("ki214_verify_uses_base", [("補驗：{approval_how('verify')}", "補驗：{BASE_APPROVAL_HOW['verify']}")], "m3"),
+            ("ki214_code_hook_ignored", [("    if isinstance(APPROVAL_HOW, dict):\n",
+                                          "    if False and isinstance(APPROVAL_HOW, dict):\n")], "m4")):
+        module = mutant(source, swaps, label)
+        if module is None:
+            continue
+        if label == "ki214_code_hook_ignored":
+            module.APPROVAL_HOW = {"approve": KI214_HOOK}
+            want = (KI214_HOOK, KI214_HOOK)
+        else:
+            want = (KI214_WAY, KI214_VERIFY)
+        out = ki214_messages(ki214_by_module(module), root / f"mutant_{folder}_brief")
+        killed(label, bool(ki214_wrong(out, *want, [])))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29733,6 +29878,7 @@ def main():
         guarded(test_ki_210_words_after_the_spec, tmp)  # 5.0.0 C2A2
         guarded(test_ki_215_pid_scan_covers_adapters, tmp)  # 5.0.0 C2A2
         guarded(test_ki_216_skeleton_has_the_500_fields, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_214_approval_way_per_platform, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

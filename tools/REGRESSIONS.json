@@ -1396,6 +1396,12 @@
       "ki": "KI-216",
       "added": "5.0.0",
       "expect": "REPORT_C2B (22): gate_check --report-skeleton wrote none of the 5.0.0 TASK_REPORT fields BLOCKED_BY_GUARD, REVIEW_PACK, RESEARCH, REFERENCES_TRIED, PO_ACCEPTANCE; nothing tied the skeleton to templates/TASK_REPORT.md"
+    },
+    {
+      "name": "test_ki_214_approval_way_per_platform",
+      "ki": "KI-214",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B 2026-12-12: spec_gate's NOT_APPROVED / CHANGED / REAPPROVE / APPROVAL_BROKEN / unverified messages named `approve --from-chat` as the way to approve; an Antigravity agent may not run approve (SG-SELF-APPROVE), so following the message hit a wall"
     }
   ]
 }

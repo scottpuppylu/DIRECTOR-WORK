@@ -61,6 +61,17 @@ source, verified, transcript path and sha256, message time, recorded_at from the
 check then also reads that record: APPROVAL_MISMATCH when its words hash is not the card's, APPROVAL_BROKEN when it
 cannot be read. A card approved without --from-chat has no record; check does not ask for one.
 
+5.0.0 (KI-214) the way to approve is the platform's: every message that says how to approve (NOT_APPROVED, CHANGED,
+REAPPROVE_WITHOUT_CONFIRM, APPROVAL_BROKEN, APPROVAL_MISMATCH) or how to re-check an UNVERIFIED approval names the
+way of this install, never one host's command. The base way: the agent runs approve --from-chat (the Claude Code,
+Codex and DeepSeek hooks add the transcript). A variant whose agent may not run approve (Antigravity: its
+PreInvocation hook approves) writes its own way in adapters/<name>/VARIANT.json beside tools/: "approval_how" (how
+to approve) and "approval_verify" (how to re-check; without it approval_how is the re-check too). Variant code that
+loads this file may set APPROVAL_HOW = {"approve": ..., "verify": ...} instead; it wins over VARIANT.json as a
+whole (the two are not mixed). A value that is not a non-empty string, a VARIANT.json that cannot be read, two
+that disagree, or a reinstall backup folder (.bak) leave the base way; gate_check and dispatch_check load this
+file and print the same way.
+
 Last line `SPEC_GATE: PASS|FAIL|INVALID brief=<path> ...`. Exit 0 PASS, 1 FAIL, 2 INVALID (the brief is missing,
 empty or not UTF-8: no result is never a pass).
 """
@@ -129,6 +140,48 @@ def snapshots(folder):
     return sorted(found, key=lambda pair: (pair[0], pair[1].name))
 
 
+BASE_APPROVAL_HOW = {  # 5.0.0 KI-214: the base way; a variant names its own (module docstring)
+    "approve": "代理跑 `spec_gate.py approve --from-chat`，有對話紀錄時加 `--transcript <對話紀錄>`",
+    "verify": "有對話紀錄時跑 `spec_gate.py approve --from-chat --transcript <對話紀錄>`",
+}
+VARIANT_KEYS = {"approve": "approval_how", "verify": "approval_verify"}
+APPROVAL_HOW = None  # variant code that loads this module: {"approve": ..., "verify": ...}; it wins
+
+
+def variant_approval_how(tools_dir=None):
+    """5.0.0 KI-214: {kind: text} that adapters/*/VARIANT.json beside the tools folder set. A file that cannot be read,
+    a value that is not a non-empty string, two files that disagree and a reinstall backup folder give nothing."""
+    folder = pathlib.Path(tools_dir) if tools_dir else pathlib.Path(__file__).resolve().parent
+    found = {}
+    for path in sorted(folder.parent.glob("adapters/*/VARIANT.json")):
+        if ".bak-" in path.parent.name or path.parent.name.endswith(".bak"):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError, ValueError):
+            continue
+        for kind, key in VARIANT_KEYS.items():
+            value = data.get(key) if isinstance(data, dict) else None
+            if isinstance(value, str) and value.strip():
+                found.setdefault(kind, set()).add(value.strip())
+    return {kind: values.pop() for kind, values in found.items() if len(values) == 1}
+
+
+def approval_how(kind):
+    """5.0.0 KI-214: how this install approves ("approve") or re-checks an UNVERIFIED approval ("verify"):
+    APPROVAL_HOW set by variant code, else adapters/*/VARIANT.json, else the base way. The first of these that names
+    a way is taken whole (two sources are not mixed); one that names only how to approve re-checks the same way (its
+    approval checks the chat itself)."""
+    own = {}
+    if isinstance(APPROVAL_HOW, dict):
+        own = {kind: text.strip() for kind, text in APPROVAL_HOW.items()
+               if kind in BASE_APPROVAL_HOW and isinstance(text, str) and text.strip()}
+    own = own or variant_approval_how()
+    if "approve" in own and "verify" not in own:
+        own["verify"] = own["approve"]
+    return own.get(kind) or BASE_APPROVAL_HOW[kind]
+
+
 def reapprove_problem(data, folder):
     """3.0.0 review P1-1: None, or why approving this brief would wash a CHANGED away. With snapshots there, a brief
     that is not one of them needs a 版次 above the latest snapshot's and a confirm time and words of its own."""
@@ -152,7 +205,8 @@ def reapprove_problem(data, folder):
     if not why:
         return None
     return ("REAPPROVE_WITHOUT_CONFIRM: 初衷卡在核准之後改過，可是" + "、".join(why)
-            + "；改過的需求要先給使用者看、版次 +1、記下這次確認的時間和原話，再跑 approve")
+            + "；改過的需求要先給使用者看、版次 +1、記下這次確認的時間和原話，再核准（核准方法："
+            + approval_how("approve") + "）")
 
 
 def brief_rows(text):
@@ -447,16 +501,17 @@ def approval_problem(text, sha, rev, folder):
     try:
         record = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return f"APPROVAL_BROKEN: 核准紀錄 {target.name} 讀不出來；重新跑 approve --from-chat"
+        return f"APPROVAL_BROKEN: 核准紀錄 {target.name} 讀不出來；要重新核准（核准方法：{approval_how('approve')}）"
     words = field(strip_comments(text), "使用者確認原話") or ""
     if record.get("words_sha256") != hashlib.sha256(squash(words).encode("utf-8")).hexdigest():
-        return f"APPROVAL_MISMATCH: 核准紀錄 {target.name} 記的原話不是卡上的原話"
+        return (f"APPROVAL_MISMATCH: 核准紀錄 {target.name} 記的原話不是卡上的原話；要重新核准（核准方法："
+                f"{approval_how('approve')}）")
     return None
 
 
 def unverified_line(name):
     return (f"UNVERIFIED: 核准紀錄 {name} 沒有對過對話紀錄（source=brief），只記下卡上寫的原話；"
-            "有對話紀錄時跑 `spec_gate.py approve --from-chat --transcript <對話紀錄>` 補驗")
+            f"補驗：{approval_how('verify')}")
 
 
 def approval_unverified(sha, rev, folder):
@@ -515,10 +570,11 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
         if not approved or rev < found[-1][0]:  # only the latest 版次 counts (review P2-2)
             if found:
                 lines.append(f"  - CHANGED: 初衷卡在確認之後又改過（最近核准的是 {found[-1][1].name}）；"
-                             "需求改了要回到關卡：和使用者談、版次 +1、重新確認，再跑 approve")
+                             "需求改了要回到關卡：和使用者談、版次 +1、重新確認，再核准（核准方法："
+                             + approval_how("approve") + "）")
             else:
-                lines.append(f"  - NOT_APPROVED: {folder} 裡沒有這份初衷卡的快照；使用者在對話裡說對之後，代理跑 "
-                             "`spec_gate.py approve --from-chat`")
+                lines.append(f"  - NOT_APPROVED: {folder} 裡沒有這份初衷卡的快照；使用者在對話裡"
+                             f"確認規格之後才能核准（核准方法：{approval_how('approve')}）")
         else:
             broken = approval_problem(text, sha, rev, folder)
             if broken:
