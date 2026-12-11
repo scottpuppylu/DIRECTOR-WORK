@@ -178,12 +178,17 @@ BLOCK_RULES = [
      "negatives": [["Bash", "git stash push -m mark-1"], ["Bash", "git branch --list"], ["Bash", "git tag -l"],
                    ["Bash", "echo \"git push\""], ["Bash", "git log -S push --oneline"], ["Bash", "git clean -n"]]},
     {"id": "INDIRECT", "purpose": "stop a command whose name is only known when it runs ($(...) or backticks as the "
-     "command, $'...', $1 / $@ as the command, eval of an expansion, iex / & of a variable, a (...) or the pipe), "
-     "5.0.0 KI-054 / KI-055",
+     "command, $'...', $1 / $@ as the command, eval of an expansion, iex of a variable, a (...) or the pipe, text "
+     "piped into bash / sh, powershell -EncodedCommand), 5.0.0 KI-054 / KI-055; a $NAME this line does not set and "
+     "that is no known interpreter variable is asked, not denied (C1A ruling 6)",
      "why_not_remind": "no rule can see what such a line runs, so it gets past every other rule, deny ones included",
+     "allowed": "write the commands to a script file and run that file (bash x.sh, python x.py, pwsh -File x.ps1); "
+                "for $NAME set it on the same line (PY=python; $PY ...)",
      "negatives": [["Bash", "git commit -m \"$(cat msg.txt)\""], ["Bash", "cd \"$(git rev-parse --show-toplevel)\""],
                    ["Bash", "echo \"total: $(ls | wc -l)\""], ["PowerShell", "Invoke-Expression 'Get-Date'"],
-                   ["PowerShell", "& 'Git Portable/bin/git.exe' status"]]},
+                   ["PowerShell", "& 'Git Portable/bin/git.exe' status"], ["Bash", "PY=python; $PY -V"],
+                   ["Bash", "$PYTHON tools/selftest.py"], ["PowerShell", "$py = 'python'; & $py -V"],
+                   ["Bash", "echo y | bash scripts/setup.sh"], ["Bash", "eval ls"]]},
     {"id": "protected", "purpose": "stop a delete or move of a path the sessions file protects",
      "why_not_remind": "the protected files are other lines' inputs; deleting them breaks work that is not visible here",
      "negatives": [["Bash", "cp notes/a.txt notes/b.txt"], ["Bash", "mv a.txt b.txt"], ["Bash", "ls DIRECTOR"]]},
@@ -446,7 +451,9 @@ def dynamic_exec(command, shell="bash"):
             state["start"] = bool(re.fullmatch(r"\w+=.*", raw, re.S)) or raw in WRAPPERS or raw in SHELL_KEYWORDS
             return None
         if state["call"]:
-            state["start"], state["call"] = False, None
+            call, state["start"], state["call"] = state["call"], False, None
+            if call in ("&", ".") and PS_VAR.fullmatch(raw):
+                return None  # 5.0.0 C2A (C1A ruling 6): & $name is resolve_names' (set on the line -> checked, else ask)
             return raw if raw[:1] in ("$", "(") or raw[:1] == '"' and "$" in raw else None
         if raw.lower() in CALL_WORDS:
             state["call"] = raw
@@ -501,7 +508,133 @@ def dynamic_exec(command, shell="bash"):
     return hit or (f"{state['call']} (nothing after it)" if state["call"] else None)
 
 
+# 5.0.0 C2A (C1A ruling 6): $NAME as the command. Set earlier on the same line (PY=python; $PY ...) or a known
+# interpreter variable ($PYTHON, $env:GIT): the name is put in and every rule checks the real command. Otherwise
+# the hook asks (not deny): the value comes from outside the line and may well be harmless.
+PS_VAR = re.compile(r"\$(?:env:)?\{?([A-Za-z_]\w*)\}?", re.I)
+KNOWN_INTERPRETERS = (
+    (re.compile(r"(?i)py(?:thon)?\d*(?:_?(?:exe|bin|cmd|path))?"), "python"),
+    (re.compile(r"(?i)(node|npm|npx|git|bash|sh|pwsh|powershell|uv|java|ruby|perl|make|cmake|cargo|go|dotnet|blender|"
+                r"unity)(?:_?(?:exe|bin|cmd|path))?"), None),
+)
+BASH_ASSIGN = re.compile(r"\s*(?:(?:export|readonly|local)\s+|declare\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)="
+                         r"('[^']*'|\"[^\"$`]*\"|[^\s'\"$`;&|()]*)\s*", re.S)
+PS_ASSIGN = re.compile(r"\s*\$(?:env:)?([A-Za-z_]\w*)\s*=\s*('[^']*'|\"[^\"$`]*\")\s*", re.I | re.S)  # quoted only:
+# PowerShell runs a bare word ($x = Get-Thing), so its value is not a name
+ANY_ASSIGN = {"bash": re.compile(r"\s*(?:(?:export|readonly|local|declare)\s+(?:-\w+\s+)*)?([A-Za-z_]\w*)="),
+              "powershell": re.compile(r"\s*\$(?:env:)?([A-Za-z_]\w*)\s*=(?!=)", re.I)}
+BASH_VAR_HEAD = re.compile(r"(\s*(?:[A-Za-z_]\w*=\S*\s+)*)(\"?\$\{?([A-Za-z_]\w*)\}?\"?)(?=\s|$)", re.S)
+PS_VAR_HEAD = re.compile(r"(\s*[&.]\s*)(\"?\$(?:env:)?\{?([A-Za-z_]\w*)\}?\"?)(?=\s|$)", re.I | re.S)
+
+
+def top_segments(command, shell="bash"):
+    """(separator before, text) of each top-level piece of a line, split at ; && || | & and new lines (bash also
+    ( ) { }) outside quotes, $(...), ${...} and backticks. PowerShell's & is its call operator, not a separator."""
+    seps = ("&&", "||", ";", "|", "&", "\n", "(", ")", "{", "}") if shell == "bash" else ("&&", "||", ";", "|", "\n")
+    esc = "\\" if shell == "bash" else "`"
+    out, start, before, quote, i = [], 0, "", None, 0
+    while i < len(command):
+        c = command[i]
+        if quote:
+            i += 2 if c == esc and quote == '"' else 1
+            quote = None if c == quote else quote
+            continue
+        if c == esc:
+            i += 2
+            continue
+        if c in "'\"":
+            quote, i = c, i + 1
+            continue
+        if c == "`" and shell == "bash" or command.startswith("$(", i) or shell == "powershell" and c == "(":
+            i = matching_end(command, i + (c == "$"))
+            continue
+        if command.startswith("${", i):
+            close = command.find("}", i)
+            i = len(command) if close < 0 else close + 1
+            continue
+        sep = next((s for s in seps if command.startswith(s, i)), None)
+        if sep:
+            out.append((before, command[start:i]))
+            before, start, i = sep, i + len(sep), i + len(sep)
+            continue
+        i += 1
+    out.append((before, command[start:]))
+    return out
+
+
+def known_interpreter(name):
+    for pattern, value in KNOWN_INTERPRETERS:
+        m = pattern.fullmatch(name)
+        if m:
+            return value or m.group(1).lower()
+    return None
+
+
+def resolve_names(command, shell="bash"):
+    """(the line with each $NAME command name put in, the first name it could not put in or None). A name counts
+    when the same line set it before (NAME=value / export NAME=value; PowerShell $name = 'value' / $env:NAME = ...)
+    to a plain value, or when it is a known interpreter variable. A value built at run time ($(...), $OTHER) is
+    not put in."""
+    if shell not in ("bash", "powershell"):
+        return command, None
+    assign, head = (BASH_ASSIGN, BASH_VAR_HEAD) if shell == "bash" else (PS_ASSIGN, PS_VAR_HEAD)
+    fold = (lambda n: n) if shell == "bash" else str.lower
+    values, pieces, missing = {}, [], None
+    for before, text in top_segments(FD_DUP.sub(" ", command) if shell == "bash" else command, shell):
+        h, m, any_set = head.match(text), assign.fullmatch(text), ANY_ASSIGN[shell].match(text)
+        if h:
+            name = h.group(3)
+            value = values[fold(name)] if fold(name) in values else known_interpreter(name)
+            if value is None:
+                missing = missing or name
+            else:
+                text = text[:h.start(2)] + value + text[h.end(2):]
+        elif m:
+            values[fold(m.group(1))] = m.group(2)
+        elif any_set:
+            values[fold(any_set.group(1))] = None  # set at run time ($(...), a command): unknown, even $PY
+        pieces.append(before + text)
+    return "".join(pieces), missing
+
+
+SHELL_NAMES = ("bash", "sh", "zsh", "dash", "ksh")
+ENCODED = re.compile(r"(?i)-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|"
+                     r"encodedcomma|encodedcomman|encodedcommand)")
+
+
+def hidden_script(command, shell="bash", depth=0):
+    """5.0.0 C2A (C1A ruling 6): what keeps a script out of sight of every rule: text piped into a shell
+    (`curl ... | bash`, `cat s.sh | sh -s`), eval of an expansion, powershell -EncodedCommand; also inside
+    bash -c / powershell -Command strings. None when none."""
+    for before, text in top_segments(command, shell):
+        words = parse(text, shell)
+        args = words[0] if words else []
+        while args and (re.fullmatch(r"\w+=.*", args[0]) or args[0].lower() in WRAPPERS):
+            args = args[1:]
+        if not args:
+            continue
+        name, rest = command_name(args[0]), args[1:]
+        if before == "|" and name in SHELL_NAMES and all(a.startswith("-") and not re.fullmatch(r"-[a-z]*c[a-z]*", a) for a in rest):
+            return f"| {name}"
+        if before == "|" and name in ("powershell", "pwsh") and "-" in rest:
+            return f"| {name} -"
+        if name == "eval" and shell == "bash" and any("$" in a or "`" in a for a in rest):
+            return "eval of an expansion"
+        if name in ("powershell", "pwsh") and any(ENCODED.fullmatch(a) for a in rest):
+            return f"{name} -EncodedCommand"
+        inner = string_run(name, rest)
+        found = inner and depth < 8 and hidden_script(*inner, depth + 1)
+        if found:
+            return found
+    return None
+
+
 def reason(command, shell="bash"):
+    command = resolve_names(command, shell)[0]
+    hidden = hidden_script(command, shell)
+    if hidden:
+        return (f"`{hidden}` runs a script no rule can read; Allowed: write the commands to a script file and run "
+                "that file (bash x.sh, python x.py, pwsh -File x.ps1), so every rule checks it (5.0.0 C1A ruling 6)")
     hidden = dynamic_exec(command, shell)
     if hidden:
         return (f"the command name is only known when it runs (`{hidden[:60]}`), so no rule can check it; write the "
@@ -1632,6 +1765,9 @@ def decide(data, profile, call, rules_path):
     # Monitor's command goes through PreToolUse hooks since Claude Code 2.1.314 (input field NOT_VERIFIED: command)
     shell_call = tool in SHELL_TOOLS and isinstance(command, str)
     shell = "powershell" if tool == "PowerShell" else "bash"
+    unresolved = None
+    if shell_call:  # 5.0.0 C2A (C1A ruling 6): $NAME set on the line -> every rule sees the real command
+        command, unresolved = resolve_names(command, shell)
     # 2>&1 is dropped first: its & would otherwise split the line and leave "2>" looking like a redirect
     commands = list(simple_commands(FD_DUP.sub(" ", command), shell)) if shell_call else []
     line_targets = redirect_targets(command, shell) if shell_call else []
@@ -1665,12 +1801,17 @@ def decide(data, profile, call, rules_path):
                 break
     dropped = {o for r in data["rules"] if any(h[1] == r.get("id") for h in hits) for o in r.get("overrides", [])}
     hits = [h for h in hits if h[1] not in dropped]
+    if unresolved:
+        hits.append(("ask", "INDIRECT", f"the command name comes from ${unresolved}, which this line does not set and "
+                     "which is not a known interpreter variable, so no rule can see what runs. Allowed: set it on the "
+                     f"same line ({unresolved}=python; ${unresolved} ...) or write the command out"))
     return delete_check(data, hits, commands, cwd, home) if shell_call else hits
 
 
 def first(hits, decision):
     """The hit with the lowest id among those with this decision, or None."""
-    found = sorted((h for h in hits if h[0] == decision), key=lambda h: int(h[1][1:]))
+    found = sorted((h for h in hits if h[0] == decision),
+                   key=lambda h: (0, int(h[1][1:])) if h[1][1:].isdigit() else (1, 0))  # G.. first, then INDIRECT
     return found[0] if found else None
 
 

@@ -34,6 +34,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「從 4.x 升級」�
 - base_sync_check 讀不到檔時報 cannot run，不再丟出 traceback。
 - selftest 也隔開使用者自己的 `~/.gitconfig`（和 XDG 的 git/config）：測試裡的 git 一律用空的全域設定（`GIT_CONFIG_GLOBAL` 指向 `os.devnull`），本機的 alias、hook 路徑、autocrlf 不再影響測試結果，和 CI 一致（KI-062，C1C 裁定 1）。
 - PO 簽核欄位（C1A 裁定 5、28）：報告或裁決寫 ART_PASS／已驗收時，`PO_ACCEPTANCE:` 要寫日期和 PO 原話出處（例如 `PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`），或 PO_ACCEPTANCE.json 的路徑；只寫日期或 PENDING_PO 不算。一般模式仍是 WARN SELF_ACCEPTANCE；`gate_check.py --report／--verdict --strict` 時 SELF_ACCEPTANCE 和 DOWNSTREAM_SYNC（KI-174）改成失敗，訊息附合法寫法。
+- 指令名稱是變數時（C1A 裁定 6）：`$NAME` 在同一行有設定或是已知直譯器變數（`$PYTHON`、`$env:GIT`）就代換後照常檢查，不再擋 `& $py`；同一行沒設定的改成詢問，不是拒絕。`eval "$cmd"`、`curl ... | bash`、`cat s.sh | sh`、`powershell -EncodedCommand` 改成拒絕（原本完全沒檢查），訊息附合法做法：寫成腳本檔再執行。
 
 ### 從 4.x 升級
 

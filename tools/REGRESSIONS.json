@@ -1246,6 +1246,12 @@
       "ki": "KI-173",
       "added": "5.0.0",
       "expect": "C1A rulings 5 and 28: ART_PASS / 已驗收 needs `PO_ACCEPTANCE: <date> <source of the PO's words>` (or a .json record); WARN by default, --strict fails it and KI-174 DOWNSTREAM_SYNC; --strict works with --report"
+    },
+    {
+      "name": "test_c1a_6_indirect_names_resolved",
+      "ki": "KI-054",
+      "added": "5.0.0",
+      "expect": "$NAME set on the same line or a known interpreter variable passes and every rule checks the real command; an unknown $NAME is asked, not denied; eval of an expansion, text piped into bash/sh and powershell -EncodedCommand are denied with the script-file way out"
     }
   ]
 }
