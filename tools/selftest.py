@@ -28074,7 +28074,7 @@ def test_c1a_19_21_delete_guard_binding(tmp):
               (decision, why[:300]))
         decision, _ = ki67_hook(folder, ki67_sh(command), "worker")
         check(f"c1a21: `{command}`: the worker's delete is denied too", decision == "deny")
-    for command in ("rm -rf D:/w/scratchpad/*", "rm -rf C:/Users/x/AppData/Local/Temp/*", "rm -rf build/__pycache__/*"):
+    for command in ("rm -rf /srv/w/scratchpad/*", "rm -rf ~/AppData/Local/Temp/*", "rm -rf build/__pycache__/*"):
         decision, why = ki67_hook(folder, ki67_sh(command))
         check(f"c1a21: `{command}` (scratch / Temp / cache) passes", decision == "allow", (decision, why[:200]))
     for command in ("find . -name '*.py' | xargs grep -n TODO", "ls build | xargs -I {} cp {} out/"):
