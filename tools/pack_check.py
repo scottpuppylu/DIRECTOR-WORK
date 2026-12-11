@@ -293,6 +293,7 @@ def unique_findings(pack, data):
 
 
 def main(argv=None):
+    sys.stdout.reconfigure(encoding="utf-8")  # before argparse: --help prints Chinese text on any console
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("check", "readme"))
     ap.add_argument("pack", help="the review pack folder (with manifest.json)")
@@ -302,7 +303,6 @@ def main(argv=None):
     ap.add_argument("--out", help="readme: write here instead of PACK/README.md")
     ap.add_argument("--max-file-mb", type=float, default=50.0, help="5.0.0: largest review file in MB (default 50)")
     a = ap.parse_args(argv)
-    sys.stdout.reconfigure(encoding="utf-8")
     pack = pathlib.Path(a.pack).resolve()
     try:
         data = load(pack)
