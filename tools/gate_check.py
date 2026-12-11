@@ -88,6 +88,10 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              job: evidence_record.py run per CHECKS line, scope_check.py --candidate, --match. --out writes the
              skeleton to a new file (an existing one is refused) and prints only the commands. An unfilled
              skeleton fails --report (placeholder left).
+             5.0.0 KI-216: it also writes PO_ACCEPTANCE, RESEARCH (N/A for a ROUTINE order, the C0 section or the
+             PRIOR_ART file when the order has one), REFERENCES_TRIED, BLOCKED_BY_GUARD and REVIEW_PACK; one of these
+             still holding the skeleton's own placeholder fails --report (NONE or N/A answers it). The template
+             fields written only when they apply are named in a note before the commands.
   --hash FILE  print the SHA-256 that ORDER_SHA256 compares (line endings counted as LF) and the DISPATCH line to log.
              3.0.0 (R6, hard line): for a work order the DISPATCH line comes only when tools/spec_gate.py passes for
              its brief (--brief, else BRIEF.md in the order's folder, its DIRECTOR/, or above an orders/ folder); else
@@ -1435,6 +1439,7 @@ def check_report(text, notes, folder=None):
             problems.append(f"{key}: missing")
         else:
             filled(key, fields[key], problems)
+    problems += skeleton_left(fields)
     result = fields.get("RESULT", "").strip()
     if result and result not in REPORT_RESULTS:
         problems.append(f"RESULT: must be exactly one of {', '.join(REPORT_RESULTS)}, got: {result}")
@@ -2490,6 +2495,17 @@ BLOCK_RULES = [
          "RESULT: PASS\nDONE: P1 fix\nDOWNSTREAM_SYNC: repo-game pending\n",
          "RESULT: PASS\nDONE: docs only\n",
          "RESULT: PASS\nDONE: P1 fix\nDOWNSTREAM_SYNC: n/a\n"]},
+    # 5.0.0 C2A2 (KI-216): only the skeleton's own placeholder text counts, so no other answer can be stopped
+    {"id": "SKELETON_PLACEHOLDER", "purpose": "a report made from --report-skeleton answers the 5.0.0 fields the "
+     "skeleton writes (PO_ACCEPTANCE, RESEARCH, REFERENCES_TRIED, BLOCKED_BY_GUARD, REVIEW_PACK); NONE or N/A is an "
+     "answer", "why_not_remind": "--report is the one step that catches an unfilled skeleton; a placeholder left in "
+     "BLOCKED_BY_GUARD or PO_ACCEPTANCE is filed as the record and reads as a question nobody answered",
+     "negatives": [
+         "RESULT: PASS\nTESTS: 3/3\n",
+         "PO_ACCEPTANCE: NONE\nRESEARCH: N/A（ROUTINE）\nREFERENCES_TRIED: NONE\nBLOCKED_BY_GUARD: NONE\n"
+         "REVIEW_PACK: NONE\n",
+         "REFERENCES_TRIED: 試過 <canvas> 截圖和 `<video>` 標籤，都不行\n",
+         "BLOCKED_BY_GUARD: G50 擋了 cat <檔>；Allowed 的寫法試過，要總監決定\n"]},
 ]
 
 
@@ -2596,6 +2612,8 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
 
 def false_block_probe(rule_id, negative):
     """True when the check RULE_ID would stop NEGATIVE (a verdict or report text)."""
+    if rule_id == "SKELETON_PLACEHOLDER":
+        return bool(skeleton_left(report_fields(negative)))
     kind = {"REVIEW_INVALID": "verdict"}.get(rule_id, "report")
     if rule_id in ("SELF_ACCEPTANCE", "DOWNSTREAM_SYNC"):
         return any(p.startswith(rule_id) for p in review_flow_problems(kind, negative, None, [], strict=True))
@@ -2940,13 +2958,64 @@ def skeleton_worktree_line(root):
     return line or f"WORKTREE: <跑 worktree.py status <checkout> 貼上：{root}>"
 
 
+# 5.0.0 C2A2 (KI-216): the templates/TASK_REPORT.md fields the skeleton writes beyond REPORT_FIELDS, each with the
+# placeholder it gets (NONE or N/A answers one that does not apply), and the template fields it leaves out, each
+# written only in a case the order does not fix. selftest checks that every template field is in one or the other.
+SKELETON_FIELDS = {
+    "PO_ACCEPTANCE": "<NONE 或 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
+    "RESEARCH": "<C0 檔路徑或「工單 C0 節」；ROUTINE 寫 N/A>",
+    "REFERENCES_TRIED": "<NONE 或試過的外部做法和結果（回報做不到、GAP 時必填）>",
+    "BLOCKED_BY_GUARD": "<NONE 或被擋的規則 ID、那一步、Allowed 的寫法試了沒有、要總監決定什麼>",
+    "REVIEW_PACK": "<NONE 或盲審包資料夾；有寫就照 templates/TASK_REPORT.md 補 PACK_CHECK、BLIND_AUDIT、KNOWN_DEFECTS、"
+                   "COMMON_SENSE_GATE、PO_FOUND_MISSES、REVIEW_SYSTEM_FAILURES>",
+}
+SKELETON_LEAVES_OUT = {
+    "KNOWN_DEFECTS": "成品類交件（寫 REVIEW_PACK 時）",
+    "CANDIDATE_ID": "同一個 commit 有兩份以上成品",
+    "PROTECTED_CHANGED": "有保護的測試檔（scope_check.py 印這一行）",
+    "AUDIT_RANGE": "有裝動作紀錄（選用）",
+    "SESSION_ID": "有裝動作紀錄（選用）",
+    "COMMON_SENSE_GATE": "寫 REVIEW_PACK 時",
+    "PACK_CHECK": "寫 REVIEW_PACK 時",
+    "BLIND_AUDIT": "寫 REVIEW_PACK 時",
+    "PO_FOUND_MISSES": "寫 REVIEW_PACK 時",
+    "REVIEW_SYSTEM_FAILURES": "寫 REVIEW_PACK 時",
+    "DOWNSTREAM_SYNC": "有 DOWNSTREAMS 清單又修了 P0／P1",
+    "RESEARCH_COST": "有外部研究",
+    "CONCLUSION_CLASS": "有研究結論",
+}
+
+
+def skeleton_line(key, value=None):
+    return f"{key}: {value or SKELETON_FIELDS[key]}"
+
+
+def skeleton_left(fields):
+    """KI-216: `KEY: placeholder left` for each SKELETON_FIELDS field still holding the skeleton's own placeholder
+    (other <...> text is the worker's answer)."""
+    return [f"{key}: placeholder left: {mark}; Allowed: `{key}: NONE` (N/A for RESEARCH) or the answer"
+            for key, mark in SKELETON_FIELDS.items() if mark in fields.get(key, "")]
+
+
+def skeleton_research(text):
+    """The RESEARCH value the order fixes (KI-216): N/A for a ROUTINE order, its PRIOR_ART file, its C0 section."""
+    if header_value(text, "RESEARCH_CLASS") == "ROUTINE":
+        return "N/A（ROUTINE）"
+    prior = header_value(text, "PRIOR_ART")
+    if prior and not blank(prior) and not PLACEHOLDER.search(CODE.sub("", prior)):
+        return prior.strip("`")
+    return "工單 C0 節" if c0_section(text) is not None else None
+
+
 def report_skeleton(order_path, repo=None, evidence_dir=None):
     """(skeleton, commands) for `--report-skeleton` (3.0.0 B8, from dshdw 2.2.2-ds.3): a TASK REPORT with everything the
     order already fixes filled in (TASK_ID, worker, MODEL (EFFORT), BASE, ORDER line, ORDER_SHA256, the WORKTREE line,
-    one TESTS line and one ACCEPTANCE row per AC with the statuses its type allows) and `<...>` where the worker writes;
+    one TESTS line and one ACCEPTANCE row per AC with the statuses its type allows, RESEARCH when the order says
+    ROUTINE or has its C0) and `<...>` where the worker writes, the 5.0.0 fields of SKELETON_FIELDS included (KI-216);
     and the commands that finish the job (evidence_record.py run per CHECKS line, scope_check.py --candidate,
-    gate_check.py --match). A worker no longer reads this tool's source to learn the format. Left unfilled, it fails
-    --report (placeholder left). Nothing is written but the --out file."""
+    gate_check.py --match), after a note naming the template fields written only when they apply. A worker no longer
+    reads this tool's source to learn the format. Left unfilled, it fails --report (placeholder left). Nothing is
+    written but the --out file."""
     path = pathlib.Path(order_path)
     data = path.read_bytes()
     text = data.decode("utf-8-sig", errors="replace")
@@ -2981,6 +3050,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         skeleton_worktree_line(checkout),
         f"ORDER: {path.name} REVISION {revision if revision is not None else '<n>'}",
         f"ORDER_SHA256: {digest}",
+        skeleton_line("PO_ACCEPTANCE"),
         "RESULT: <PASS | PARTIAL | BLOCKED | FAIL>",
         "  ENGINEERING: <改了什麼、commit、檔數>",
         "  PRODUCT（成品）: <行為對上規格／驗收的哪幾條>",
@@ -3011,7 +3081,11 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "UNVERIFIED: <NONE 或沒驗到的項目>",
         "KNOWN_ISSUES: <NONE 或已知問題>",
         "FAILED_ATTEMPTS: <NONE 或試過失敗的方法>",
+        skeleton_line("RESEARCH", skeleton_research(text)),
+        skeleton_line("REFERENCES_TRIED"),
+        skeleton_line("BLOCKED_BY_GUARD"),
         "PACKS: NONE",
+        skeleton_line("REVIEW_PACK"),
         "DECISIONS_NEEDED: <NONE 或要總監決定的事>",
         "NEXT: <下一步>",
         "```",
@@ -3025,7 +3099,9 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
     order = shell_quote(path.resolve().as_posix())
     out_dir = shell_quote(evidence.as_posix())
     commands = [f"# {wo}: run these after the last commit (tick every task before that commit, so the evidence "
-                "is recorded at the HEAD the report names)"]
+                "is recorded at the HEAD the report names)",
+                "# add when it applies (templates/TASK_REPORT.md): "
+                + "; ".join(f"{key} ({why})" for key, why in SKELETON_LEAVES_OUT.items())]
     if not found and not evidence_dir:
         commands.append(f"# NOTE: no DIRECTOR folder found for this order (not in orders/ or DIRECTOR/, no DIRECTOR_LOG.md "
                         f"beside it); the paths below use the order's own folder {director.as_posix()}: pass "

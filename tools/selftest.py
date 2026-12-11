@@ -29220,6 +29220,105 @@ def test_ki_215_pid_scan_covers_adapters(tmp):
         killed("ki215 the old tools/*.py scan", module.pid_kill_scan(root) != want)
 
 
+# 5.0.0 C2A2 (KI-216): the TASK_REPORT fields the skeleton must write, and how a field line is read
+KI216_FIELDS = ("PO_ACCEPTANCE", "RESEARCH", "REFERENCES_TRIED", "BLOCKED_BY_GUARD", "REVIEW_PACK")
+KI216_FIELD = re.compile(r"^[ \t]*([A-Z][A-Z0-9_]+)[ \t]*(?:（[^）\n]*）)?[ \t]*:", re.M)
+
+
+def ki216_fields(text):
+    """The FIELD: names of a TASK REPORT (inside its ```text block when it has one), in order."""
+    block = re.search(r"```text\n(.*?)```", text, re.S)
+    return KI216_FIELD.findall(block.group(1) if block else text)
+
+
+def ki216_line(text, key):
+    return next((line for line in text.splitlines() if line.startswith(key + ":")), None)
+
+
+def test_ki_216_skeleton_has_the_500_fields(tmp):
+    """5.0.0 KI-216 (REPORT_C2B (22)): --report-skeleton writes the 5.0.0 TASK_REPORT fields PO_ACCEPTANCE (before
+    RESULT, as in the template), RESEARCH, REFERENCES_TRIED, BLOCKED_BY_GUARD and REVIEW_PACK. Root cause: the
+    skeleton's field list was typed by hand and nothing compared it with templates/TASK_REPORT.md, so fields added to
+    the template never reached it. Now every template field is in the skeleton or in gate_check SKELETON_LEAVES_OUT
+    (written only when it applies), checked both ways. RESEARCH is filled from the order when the order fixes it
+    (ROUTINE: N/A, a C0 section, a PRIOR_ART file). A placeholder the skeleton wrote and nobody answered fails
+    --report; NONE, an answer, or other <...> text passes. Mutations: a field line dropped, a template field neither
+    written nor listed, the placeholder check removed, the ROUTINE fill removed."""
+    root = tmp / "ki216"
+    orders = root / "DIRECTOR" / "orders"
+    orders.mkdir(parents=True)
+    base = "0" * 40
+    plain = skeleton_order_300(base)[0]
+    cases = {"plain": plain,
+             "routine": plain.replace("REVISION       = 1", "REVISION       = 1\nRESEARCH_CLASS = ROUTINE"),
+             "c0": plain + "\n## C0 現成方案調查\n\n| 連結 | 判定 |\n|---|---|\n| a | 不採用 |\n",
+             "prior": plain.replace("REVISION       = 1", "REVISION       = 1\nPRIOR_ART      = PRIOR_ART_8.md")}
+    gc = load_tool_240("gate_check")
+    skel = {}
+    for name, text in cases.items():
+        order = orders / f"WO-8-{name}.md"
+        order.write_text(text, encoding="utf-8")
+        skel[name] = gc.report_skeleton(order, root)[0]
+    names = ki216_fields(skel["plain"])
+    for key in KI216_FIELDS:
+        check(f"ki216 the skeleton writes {key}:", key in names, names)
+    check("ki216 PO_ACCEPTANCE comes before RESULT, as in the template",
+          "PO_ACCEPTANCE" in names and "RESULT" in names and names.index("PO_ACCEPTANCE") < names.index("RESULT"), names)
+    template = ki216_fields((TOOLS.parent / "templates" / "TASK_REPORT.md").read_text(encoding="utf-8"))
+    leaves_out = getattr(gc, "SKELETON_LEAVES_OUT", {})
+
+    def drift(names, leaves_out):
+        missing = [key for key in template if key not in names and key not in leaves_out]
+        stale = [key for key in leaves_out if key not in template or key in names]
+        return missing, stale
+
+    check("ki216 every template field is in the skeleton or in SKELETON_LEAVES_OUT, and that list names only "
+          "template fields the skeleton leaves out", drift(names, leaves_out) == ([], []), drift(names, leaves_out))
+    for name, want in (("routine", "RESEARCH: N/A（ROUTINE）"), ("c0", "RESEARCH: 工單 C0 節"),
+                       ("prior", "RESEARCH: PRIOR_ART_8.md")):
+        check(f"ki216 RESEARCH is filled from the {name} order", ki216_line(skel[name], "RESEARCH") == want,
+              ki216_line(skel[name], "RESEARCH"))
+    research = ki216_line(skel["plain"], "RESEARCH") or ""
+    check("ki216 an order that fixes no C0 leaves RESEARCH a placeholder", "<" in research, research)
+
+    def answered(text):
+        text = text.replace("<PASS | PARTIAL | BLOCKED | FAIL>", "PARTIAL").replace(
+            "SCOPE_CHECK: <貼 scope_check.py 的最後一行>", "SCOPE_CHECK: NOT_RUN")
+        return re.sub(r"<[^<>\n]+>", "filled in", re.sub(r"<NONE[^<>\n]*>", "NONE", text))
+
+    def left(module, text):
+        return [p for p in module.check_report(text, []) if p.split(":")[0] in KI216_FIELDS]
+
+    filled = answered(skel["plain"])
+    check("ki216 the answered skeleton has no placeholder left in the five fields", left(gc, filled) == [],
+          left(gc, filled))
+    for key in KI216_FIELDS:
+        back = filled.replace(ki216_line(filled, key) or "\0", ki216_line(skel["plain"], key) or "")
+        check(f"ki216 {key} left as the skeleton wrote it fails --report",
+              any(p.startswith(f"{key}: placeholder left") for p in left(gc, back)), left(gc, back))
+    other = filled.replace(ki216_line(filled, "REFERENCES_TRIED") or "\0", "REFERENCES_TRIED: 試過 <canvas> 截圖，不行")
+    check("ki216 other <...> text in a field is an answer, not the skeleton's placeholder", left(gc, other) == [],
+          left(gc, other))
+    path = TOOLS / "gate_check.py"
+    module = mutant(path, [('        skeleton_line("BLOCKED_BY_GUARD"),\n', "")], "ki216_no_guard_line")
+    if module is not None:
+        order = orders / "WO-8-plain.md"
+        killed("ki216 BLOCKED_BY_GUARD left out of the skeleton",
+               "BLOCKED_BY_GUARD" not in ki216_fields(module.report_skeleton(order, root)[0]))
+    module = mutant(path, [('    "CANDIDATE_ID": ', '    "CANDIDATE_ID_X": ')], "ki216_leaves_out_drift")
+    if module is not None:
+        killed("ki216 a template field neither written nor listed", drift(names, module.SKELETON_LEAVES_OUT) != ([], []))
+    module = mutant(path, [("    problems += skeleton_left(fields)\n", "")], "ki216_placeholder_passes")
+    if module is not None:
+        back = filled.replace(ki216_line(filled, "BLOCKED_BY_GUARD") or "\0", ki216_line(skel["plain"], "BLOCKED_BY_GUARD") or "")
+        killed("ki216 the skeleton's placeholder no longer fails --report", left(module, back) == [])
+    module = mutant(path, [('    if header_value(text, "RESEARCH_CLASS") == "ROUTINE":\n        return "N/A（ROUTINE）"\n',
+                            "")], "ki216_routine_fill")
+    if module is not None:
+        killed("ki216 a ROUTINE order's RESEARCH not filled",
+               ki216_line(module.report_skeleton(orders / "WO-8-routine.md", root)[0], "RESEARCH") != "RESEARCH: N/A（ROUTINE）")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29633,6 +29732,7 @@ def main():
         guarded(test_ki_209_negated_words_not_approval, tmp)  # 5.0.0 C2A2
         guarded(test_ki_210_words_after_the_spec, tmp)  # 5.0.0 C2A2
         guarded(test_ki_215_pid_scan_covers_adapters, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_216_skeleton_has_the_500_fields, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

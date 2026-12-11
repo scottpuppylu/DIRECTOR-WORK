@@ -1390,6 +1390,12 @@
       "ki": "KI-215",
       "added": "5.0.0",
       "expect": "REPORT_C2B (16): the KI-104 bare-PID scan read only tools/*.py, so a kill in tools/<sub>/ or in a variant's adapters/ (plugin scripts) was never checked"
+    },
+    {
+      "name": "test_ki_216_skeleton_has_the_500_fields",
+      "ki": "KI-216",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B (22): gate_check --report-skeleton wrote none of the 5.0.0 TASK_REPORT fields BLOCKED_BY_GUARD, REVIEW_PACK, RESEARCH, REFERENCES_TRIED, PO_ACCEPTANCE; nothing tied the skeleton to templates/TASK_REPORT.md"
     }
   ]
 }
