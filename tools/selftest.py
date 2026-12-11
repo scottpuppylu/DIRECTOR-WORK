@@ -24473,8 +24473,7 @@ def test_ki_003_registered_test_removed_fails(tmp):
     rg410_mutants("regress 5.0.0 removed", cases, (
         ("missing", [("            if not callable(fn):\n", "            if False:\n")]),
         ("not in main", [("            got = [] if runs_in_main(module, name) else", "            got = [] if True else")]),
-        ("no checks", [("    if not problems and counter(module) is not None and made <= 0:",
-                        "    if False:")]),
+        ("no checks", [("    if not problems and made <= 0:", "    if False:")]),  # KI-208: counter always there
         ("duplicate", [("        if name in seen:\n", "        if False:\n")]),
     ))
     expect("regress 5.0.0: the real registry matches the real suite (--check)", "regress_all.py", 0, "--check",
@@ -28903,6 +28902,93 @@ def test_ki_206_hook_args_any_quoting(tmp):
                [s for _, _, s, _ in module.missing_hook_scripts([("local", data)], base)] != ["lost.py"])
 
 
+# 5.0.0 C2A2 (KI-208): stand-in suites that count in other names, or not at all
+KI208_SUITE_NONE = re.sub(r"(?m)^    ", "", """    def test_ki_910_nocount(tmp):
+        print("ran, counted nothing anywhere")
+
+
+    def main():
+        test_ki_910_nocount(None)
+""")
+KI208_SUITE_UPPER = re.sub(r"(?m)^    ", "", """    CHECKS, FAILURES, SKIPPED = 0, [], []
+
+
+    def check(name, ok, detail=""):
+        global CHECKS
+        CHECKS += 1
+        if not ok:
+            FAILURES.append((name, detail))
+
+
+    def test_ki_911_upper_fails(tmp):
+        check("upper", False, "wrong answer")
+
+
+    def test_ki_912_upper_good(tmp):
+        check("upper", True)
+
+
+    def test_ki_913_upper_quiet(tmp):
+        pass
+
+
+    def test_ki_914_upper_skips(tmp):
+        SKIPPED.append("test_ki_914_upper_skips (needs a program that is not here)")
+
+
+    def main():
+        for test in (test_ki_911_upper_fails, test_ki_912_upper_good, test_ki_913_upper_quiet, test_ki_914_upper_skips):
+            test(None)
+""")
+KI208_SUITE_NO_LIST = re.sub(r"(?m)^    ", "", """    checks = 0
+
+
+    def test_ki_915_no_list(tmp):
+        global checks
+        checks += 1
+        print("FAIL something, but there is no list to put it in")
+
+
+    def main():
+        test_ki_915_no_list(None)
+""")
+
+
+def test_ki_208_regress_needs_counter(tmp):
+    """5.0.0 C2A2 (KI-208, REPORT_C2B item 2): regress_all judged a registered test PASS checks=0 when the suite had no
+    counter it knew (only total / checks): a failing check was never seen. It now also reads CHECKS / FAILURES /
+    SKIPPED (the agy suite's names), and a suite without a check counter or without a failure list is a FAIL
+    (REG_NO_COUNTER): a run that cannot be counted is not a pass. Mutation tested."""
+    d = tmp / "ki208"
+    d.mkdir(parents=True)
+    none = rg410_repo(d, "none", [rg410_entry("test_ki_910_nocount")], suite=KI208_SUITE_NONE)
+    upper = rg410_repo(d, "upper", [rg410_entry(n) for n in ("test_ki_911_upper_fails", "test_ki_912_upper_good",
+                                                             "test_ki_913_upper_quiet", "test_ki_914_upper_skips")],
+                       suite=KI208_SUITE_UPPER)
+    nolist = rg410_repo(d, "nolist", [rg410_entry("test_ki_915_no_list")], suite=KI208_SUITE_NO_LIST)
+    cases = [
+        ("no counter at all is a FAIL", ["--repo", none], 1,
+         ["FAIL test_ki_910_nocount", "REG_NO_COUNTER test_ki_910_nocount", "REGRESS: FAIL"], ["REGRESS: PASS"]),
+        ("a failed check counted in FAILURES is a FAIL", ["--repo", upper, "--only", "test_ki_911_upper_fails"], 1,
+         ["REG_FAILED test_ki_911_upper_fails: 1 check(s) failed", "wrong answer"], ["REGRESS: PASS"]),
+        ("a passing check counted in CHECKS passes with its count", ["--repo", upper, "--only", "test_ki_912_upper_good"],
+         0, ["OK   test_ki_912_upper_good (KI-912, checks=1)", "REGRESS: PASS"], ["REG_NO_COUNTER"]),
+        ("no check made, counted in CHECKS, is REG_NO_CHECKS", ["--repo", upper, "--only", "test_ki_913_upper_quiet"],
+         1, ["REG_NO_CHECKS test_ki_913_upper_quiet"], ["REGRESS: PASS"]),
+        ("a skip listed in SKIPPED is REG_SKIPPED", ["--repo", upper, "--only", "test_ki_914_upper_skips"], 1,
+         ["REG_SKIPPED test_ki_914_upper_skips"], ["REGRESS: PASS"]),
+        ("a counter without a failure list is a FAIL", ["--repo", nolist], 1,
+         ["REG_NO_COUNTER test_ki_915_no_list", "failure list"], ["REGRESS: PASS"]),
+    ]
+    rg410_cases("ki208", cases)
+    rg410_mutants("ki208", cases, [
+        ("uppercase counter", [('COUNTER_NAMES = ("total", "checks", "TOTAL", "CHECKS")',
+                                'COUNTER_NAMES = ("total", "checks")')]),
+        ("uppercase failure list", [('FAILURE_NAMES = ("failures", "FAILURES")', 'FAILURE_NAMES = ("failures",)')]),
+        ("no counter is a FAIL", [("    if missing:  # KI-208", "    if False:  # KI-208")]),
+    ])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29312,6 +29398,7 @@ def main():
         guarded(test_ki_196_lang_hook_user_apply_asks, tmp)  # 5.0.0 C2A
         guarded(test_ki_197_variant_changelog_layout, tmp)  # 5.0.0 C2A
         guarded(test_ki_206_hook_args_any_quoting, tmp)  # 5.0.0 C2A
+        guarded(test_ki_208_regress_needs_counter, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -1366,6 +1366,12 @@
       "ki": "KI-206",
       "added": "5.0.0",
       "expect": "doctor, setup_project_settings and same_command read hook arguments in double, single and '\\'' quoting (plain, $, space and apostrophe paths)"
+    },
+    {
+      "name": "test_ki_208_regress_needs_counter",
+      "ki": "KI-208",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B (2): a suite without total/checks gave PASS checks=0; agy counts in CHECKS/FAILURES (uppercase)"
     }
   ]
 }
