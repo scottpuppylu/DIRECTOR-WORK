@@ -6529,15 +6529,25 @@ def test_worker_clone(tmp):
         done = run(*args)
         check(f"F11 {label}: exit 2, no docker command", done.returncode == 2 and "overlaps the writable mount" in done.stderr
               and not done.stdout.strip(), done.stdout + done.stderr)
+    # 4.1.0 (KI-003): a Windows user without the symlink right (no Developer Mode, not admin) used to skip this case,
+    # and a skip is a failure in regress_all. A directory junction needs no right and Git Bash's pwd -P resolves it the
+    # same way, so the alias case runs there too; only a machine that can make neither still skips (and fails regress).
+    alias, kind = folder / "alias_to_clone", "symlink"
     try:
-        alias = folder / "alias_to_clone"
         os.symlink(clone, alias, target_is_directory=True)
     except (OSError, NotImplementedError, AttributeError):
-        alias = None
-        skip("F11 symlink alias case", "this OS or user cannot make symlinks")
-    if alias is not None:
+        kind = None
+        if os.name == "nt":
+            made = subprocess.run(["cmd", "/c", "mklink", "/J", str(alias), str(clone)], capture_output=True,
+                                  encoding="utf-8", errors="replace")
+            kind = "junction" if made.returncode == 0 else None
+    if kind is None:
+        skip("F11 symlink alias case", "this OS or user can make neither a symlink nor a junction")
+    else:
         done = run("--clone", c, "--name", "w1", "--director", (alias / "DIRECTOR").as_posix())
-        check("F11 DIRECTOR through a symlink to the clone: exit 2", done.returncode == 2 and "overlaps" in done.stderr, done.stdout + done.stderr)
+        check(f"F11 DIRECTOR through a {kind} to the clone: exit 2", done.returncode == 2 and "overlaps" in done.stderr, done.stdout + done.stderr)
+        if kind == "junction":
+            os.rmdir(alias)  # removes the junction only, not the clone it points to
     done = run("--clone", c, "--name", "w1", "--director", director.as_posix())
     check("F11 a sibling DIRECTOR still works", done.returncode == 0 and f"{director.as_posix()}:/director:ro" in done.stdout, done.stderr)
     check("F18 an online run closes IPv6 by sysctl; the default login volume is unchanged",
