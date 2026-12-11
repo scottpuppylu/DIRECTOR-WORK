@@ -1097,7 +1097,7 @@ def test_purpose():
     total += 1
     if "只有 PO 能改本檔" not in text:
         failures.append("PURPOSE.md no longer says 只有 PO 能改本檔")
-    for version, body in re.findall(r"^## (\d+\.\d+\.\d+|Unreleased)[^\n]*\n(.*?)(?=^## |\Z)", (root / "CHANGELOG.md").read_text(encoding="utf-8"), re.M | re.S):
+    for version, body in re.findall(r"^## (\d+\.\d+\.\d+|Unreleased)[^\n]*\n(.*?)(?=^## |\Z)", own_changelog_197(root), re.M | re.S):
         total += 1
         if "對齊初衷" not in body:
             failures.append(f"CHANGELOG {version}: no 對齊初衷 line (PURPOSE.md, 改規則前的檢查)")
@@ -14669,6 +14669,13 @@ def test_version_401(tmp):
         killed(f"version 4.0.1 counterexample: {name}", bool(version_problems(v, t, "4.0.1")))
 
 
+def own_changelog_197(root):
+    """5.0.0 KI-197: the CHANGELOG.md of this checkout; a variant layout without one reads the base notes it carries
+    (upstream_300: CHANGELOG-upstream.md), so a base test does not stop on a file the variant does not have."""
+    path = root / "CHANGELOG.md"
+    return path.read_text(encoding="utf-8") if path.is_file() else upstream_300(root)[1]
+
+
 def upstream_300(root):
     """3.0.0 B16 (from the clddw / dshdw selftest override): (VERSION, CHANGELOG text) of the base release this
     checkout carries. A variant keeps the base's in BASE_VERSION and CHANGELOG-upstream.md (its own VERSION and
@@ -27356,7 +27363,7 @@ def test_ki_112_report_real_output_roots(tmp):
 def test_ki_113_release_commit_note(tmp):
     """5.0.0 (KI-113): the CHANGELOG says why the public v4.0.0 commit a046408 and the frozen base 80942a9 differ (one
     release commit, same tree); where both commits are in this repository their trees are equal."""
-    text = (TOOLS.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+    text = upstream_300(TOOLS.parent)[1]  # 5.0.0 KI-197: a variant keeps the base notes in CHANGELOG-upstream.md
     section = text.split("\n## 4.0.0 ", 1)[1].split("\n## ", 1)[0] if "\n## 4.0.0 " in text else ""
     check("KI-113: CHANGELOG 4.0.0 names a046408, 80942a9 and the shared tree",
           all(word in section for word in ("a046408", "80942a9", "0f9a0ae", "KI-113")), section[:200])
@@ -28714,6 +28721,61 @@ def test_ki_196_lang_hook_user_apply_asks(tmp):
         killed(f"ki196 {name}", wrong == right)
 
 
+def ki197_variant(folder):
+    """A variant layout of this checkout: BASE_VERSION and CHANGELOG-upstream.md carry the base release, VERSION is the
+    variant's, PURPOSE.md is the same, and there is no CHANGELOG.md (line D's report)."""
+    version, notes = upstream_300(TOOLS.parent)
+    (folder / "tools").mkdir(parents=True, exist_ok=True)
+    (folder / "BASE_VERSION").write_text(version + "\n", encoding="utf-8")
+    (folder / "VERSION").write_text(version + "+x.1\n", encoding="utf-8")
+    (folder / "CHANGELOG-upstream.md").write_text(notes, encoding="utf-8")
+    shutil.copy2(TOOLS.parent / "PURPOSE.md", folder / "PURPOSE.md")
+    return folder
+
+
+def ki197_run(root, test, *args):
+    """(error, new failures) of one base test run with TOOLS pointed at root/tools; its failures are taken back."""
+    global TOOLS
+    saved, before, error = TOOLS, len(failures), None
+    try:
+        TOOLS = root / "tools"
+        test(*args)
+    except Exception as exc:  # the bug: a file the variant does not have
+        error = f"{type(exc).__name__}: {exc}"
+    finally:
+        TOOLS = saved
+    new = failures[before:]
+    del failures[before:]
+    return error, new
+
+
+def test_ki_197_variant_changelog_layout(tmp):
+    """5.0.0 KI-197 (line D): base tests that read the release notes go through upstream_300, so the four variants
+    (base notes in CHANGELOG-upstream.md) run them unchanged. test_ki_113 reads the base notes; test_purpose reads the
+    checkout's own CHANGELOG.md and, in a layout without one, the base notes. The base layout still reads CHANGELOG.md."""
+    root = ki197_variant(tmp / "ki197" / "variant")
+    check("ki197 the layout has no CHANGELOG.md", not (root / "CHANGELOG.md").exists(), "")
+    error, new = ki197_run(root, test_ki_113_release_commit_note, tmp / "ki197")
+    check("ki197 test_ki_113 runs in a variant layout", error is None and not new, (error, new))
+    error, new = ki197_run(root, test_purpose)
+    check("ki197 test_purpose runs in a variant layout", error is None and not new, (error, new))
+    (root / "CHANGELOG.md").write_text("# CHANGELOG\n\n## 0.0.1+x.1\n\n- no purpose line\n", encoding="utf-8")
+    error, new = ki197_run(root, test_purpose)
+    check("ki197 a variant's own CHANGELOG.md is still read by test_purpose",
+          error is None and any("0.0.1+x.1" in f or "0.0.1" in f for f in new), (error, new))
+    module = mutant(TOOLS / "selftest.py", [("    text = upstream_300(TOOLS.parent)[1]  # 5.0.0 KI-" + "197",
+                                            "    text = (TOOLS.parent / \"CHANGELOG.md\").read_text(encoding=\"utf-8\")  #")],
+                    "ki197_changelog_md")
+    if module is not None:
+        module.TOOLS = root / "tools"
+        try:
+            module.test_ki_113_release_commit_note(tmp / "ki197")
+            wrong = bool(module.failures)
+        except Exception:
+            wrong = True
+        killed("ki197 test_ki_113 reads CHANGELOG.md", wrong)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29121,6 +29183,7 @@ def main():
         guarded(test_c1b_8_lesson_19_presumed, tmp)  # 5.0.0 C2A
         guarded(test_c1c_2_release_order_docs, tmp)  # 5.0.0 C2A
         guarded(test_ki_196_lang_hook_user_apply_asks, tmp)  # 5.0.0 C2A
+        guarded(test_ki_197_variant_changelog_layout, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

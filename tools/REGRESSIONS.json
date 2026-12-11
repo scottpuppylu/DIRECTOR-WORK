@@ -1354,6 +1354,12 @@
       "ki": "KI-196",
       "added": "5.0.0",
       "expect": "an agent running setup_project_settings --lang-hook-user --apply gets ask (G44) with Allowed:; counter examples pass"
+    },
+    {
+      "name": "test_ki_197_variant_changelog_layout",
+      "ki": "KI-197",
+      "added": "5.0.0",
+      "expect": "test_ki_113 and test_purpose run in a variant layout (BASE_VERSION + CHANGELOG-upstream.md, no CHANGELOG.md)"
     }
   ]
 }
