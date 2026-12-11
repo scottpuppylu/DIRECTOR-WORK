@@ -27734,6 +27734,105 @@ def test_ki_072_approved_tools_tested_locally(tmp):
     check("KI-072 C2A: the ruler / rulesync notes are not NOT_VERIFIED any more", "NOT_VERIFIED" not in part, "")
 
 
+KI065_FLOW = ("name: t\non:\n  push:\njobs:\n  win:\n    runs-on: windows-latest\n    steps:\n      - run: echo a\n"
+              "  lin:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 30  # keep this note\n    steps:\n      - run: echo b\n"
+              "        timeout-minutes: 7\n  lint:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 10\n    steps:\n"
+              "      - run: echo c\n")
+
+
+def ki065_job_timeouts(text):
+    """{job: its own timeout-minutes (four spaces in) or None}."""
+    found = {}
+    for name, body in re.findall(r"^  ([a-z]+):\n((?:(?:    .*)?\n)*)", text.split("\njobs:\n", 1)[1], re.M):
+        m = re.search(r"^    timeout-minutes: (\d+)", body, re.M)
+        found[name] = int(m.group(1)) if m else None
+    return found
+
+
+def test_ki_065_project_timeout_into_workflow(tmp):
+    """5.0.0 C2A (C1C ruling 4): the CI timeout is the project's own number. director_work.json
+    "ci": {"timeout_minutes": ...} (one number, or per system with per-job names winning) goes into every job of
+    .github/workflows through ci_timeout.py, and setup_project_settings.py --apply runs it too. A step's own
+    timeout-minutes and a comment on the job's line are kept; a CRLF file stays CRLF."""
+    repo = tmp / "ki065_set"
+    flow = repo / ".github" / "workflows" / "ci.yml"
+    flow.parent.mkdir(parents=True)
+    flow.write_bytes(KI065_FLOW.replace("\n", "\r\n").encode("utf-8"))
+    cfg = repo / "director_work.json"
+    cfg.write_text(json.dumps({"schema_version": 1, "ci": {"timeout_minutes": {"windows": 45, "linux": 20,
+                                                                              "jobs": {"lint": 5}}}}), encoding="utf-8")
+    code, out = run("ci_timeout.py", "--repo", repo)
+    check("KI-065 C2A: report mode lists what differs and exits 1",
+          code == 1 and "CI_TIMEOUT MISSING .github/workflows/ci.yml win want 45" in out
+          and "CI_TIMEOUT DIFFERENT .github/workflows/ci.yml lin 30 want 20" in out, out + LAST_RUN["stderr"])
+    check("KI-065 C2A: report mode writes nothing", flow.read_bytes() == KI065_FLOW.replace("\n", "\r\n").encode("utf-8"), "")
+    code, out = run("ci_timeout.py", "--repo", repo, "--apply")
+    raw = flow.read_bytes()
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    check("KI-065 C2A: --apply writes the project's numbers (job name wins over the system)",
+          code == 0 and ki065_job_timeouts(text) == {"win": 45, "lin": 20, "lint": 5}, out + str(ki065_job_timeouts(text)))
+    check("KI-065 C2A: the step timeout and the job line's comment are kept",
+          "        timeout-minutes: 7\n" in text and "    timeout-minutes: 20  # keep this note\n" in text, text)
+    check("KI-065 C2A: CRLF stays CRLF", raw.count(b"\r\n") == raw.count(b"\n"), "")
+    code, out = run("ci_timeout.py", "--repo", repo)
+    check("KI-065 C2A: then report mode is OK", code == 0 and "MISSING" not in out and "DIFFERENT" not in out, out)
+    # one number for every job, through setup_project_settings.py --apply (the setup step)
+    if shutil.which("git") is None:
+        skip("KI-065 C2A: setup_project_settings path", "git not found")
+        return
+    repo2 = tmp / "ki065_sps"
+    (repo2 / ".github" / "workflows").mkdir(parents=True)
+    flow2 = repo2 / ".github" / "workflows" / "ci.yml"
+    flow2.write_text(KI065_FLOW, encoding="utf-8")
+    (repo2 / "director_work.json").write_text(json.dumps({"schema_version": 1, "ci": {"timeout_minutes": 33}}),
+                                              encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(repo2)], capture_output=True)
+    code, out = run("setup_project_settings.py", "--repo", repo2, "--only-this", "--apply")
+    check("KI-065 C2A: setup_project_settings.py --apply writes ci.timeout_minutes into the workflow",
+          ki065_job_timeouts(flow2.read_text(encoding="utf-8")) == {"win": 33, "lin": 33, "lint": 33}
+          and "CI_TIMEOUT SET .github/workflows/ci.yml win 33" in out, out + LAST_RUN["stderr"])
+    bad = tmp / "ki065_bad"
+    (bad / ".github" / "workflows").mkdir(parents=True)
+    (bad / ".github" / "workflows" / "ci.yml").write_text(KI065_FLOW, encoding="utf-8")
+    (bad / "director_work.json").write_text(json.dumps({"ci": {"timeout_minutes": {"windos": 45}}}), encoding="utf-8")
+    code, out = run("ci_timeout.py", "--repo", bad, "--apply")
+    check("KI-065 C2A: a misspelt key is reported and nothing is written",
+          code == 1 and "BAD_CONFIG" in out and "windos" in out
+          and (bad / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8") == KI065_FLOW, out)
+
+
+def test_ki_065_default_timeout_when_unset(tmp):
+    """5.0.0 C2A (C1C ruling 4): no ci.timeout_minutes: a job that has no timeout gets DW's default 90, a job that
+    has one keeps it, and one NOTE line says the number can be tuned from real run times. setup_check prints the
+    same hint for a project with workflows and no setting, and never fails on it (not even with --strict)."""
+    repo = tmp / "ki065_default"
+    flow = repo / ".github" / "workflows" / "ci.yml"
+    flow.parent.mkdir(parents=True)
+    flow.write_text(KI065_FLOW, encoding="utf-8")
+    code, out = run("ci_timeout.py", "--repo", repo, "--apply")
+    check("KI-065 C2A: unset = 90 for the job with none, the others kept",
+          code == 0 and ki065_job_timeouts(flow.read_text(encoding="utf-8")) == {"win": 90, "lin": 30, "lint": 10}, out)
+    check("KI-065 C2A: unset prints the tune-it note", "CI_TIMEOUT NOTE" in out and "可依實測調整" in out, out)
+    tool = ki_tool_module("ci_timeout", "ki065_ci_timeout")
+    check("KI-065 C2A: the default is 90", tool.DEFAULT_MINUTES == 90, str(tool.DEFAULT_MINUTES))
+    director = repo / "DIRECTOR"
+    director.mkdir()
+    (director / "director_work.json").write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
+    _, with_flows = run("setup_check.py", director)
+    strict_with, _ = run("setup_check.py", director, "--strict")
+    shutil.rmtree(repo / ".github")
+    _, without = run("setup_check.py", director)
+    strict_without, _ = run("setup_check.py", director, "--strict")
+    check("KI-065 C2A: setup_check hints when the project has workflows and no setting",
+          "可依實測調整" in with_flows and "可依實測調整" not in without, with_flows + "\n---\n" + without)
+    check("KI-065 C2A: the hint never changes setup_check's result", strict_with == strict_without,
+          f"{strict_with} {strict_without}")
+    (director / "director_work.json").write_text(json.dumps({"schema_version": 1, "ci": {"timeout_minutes": 0}}),
+                                                 encoding="utf-8")
+    code, out = run("setup_check.py", director, "--strict")
+    check("KI-065 C2A: setup_check reports a wrong ci.timeout_minutes", "ci.timeout_minutes" in out, out)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28117,6 +28216,8 @@ def main():
         guarded(test_ki_073_gitleaks_in_ci, tmp)  # 5.0.0 C1C
         guarded(test_ki_074_copier_tracking_line_present, tmp)  # 5.0.0 C1C
         guarded(test_ki_072_approved_tools_tested_locally, tmp)  # 5.0.0 C2A
+        guarded(test_ki_065_project_timeout_into_workflow, tmp)  # 5.0.0 C2A
+        guarded(test_ki_065_default_timeout_when_unset, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -74,6 +74,7 @@ BASE_REF_KEYS = ("check", "fetch", "strict")  # 2.2.2: gate_check --order BASE_R
 RELEASE_KEYS = ("remote", "branch", "title", "tag_message", "selftest", "gh_repo")  # 2.2.2: release.py
 CONFIG_KEYS = CONFIG_KEYS + ("release_cadence", "version_lag")  # 4.0.0 R-07 release.py cadence, R-09 doctor --version-lag
 CONFIG_KEYS = CONFIG_KEYS + ("delivery",)  # 4.0.0 B8b (C5): delivery.ci_receipt, read by delivery.py / gate_check --final
+CONFIG_KEYS = CONFIG_KEYS + ("ci",)  # 5.0.0 (C1C ruling 4): ci.timeout_minutes, read by ci_timeout.py
 
 
 def filled(name, value, problems):
@@ -324,6 +325,9 @@ def check_config(text, notes):
     if "strength" in data or "safety" in data:  # 3.0.0 (D1): the check gate_check --order / --match runs
         for message in neighbour("safety_gate").from_data(data)[1]:
             say(message)
+    if "ci" in data:  # 5.0.0 (C1C ruling 4): ci_timeout.py holds the rule
+        for message in neighbour("ci_timeout").settings_from(data)[1]:
+            say(message)
     if "language" in data:  # 4.0.0 (P-LANG): lang_check.py holds the rule
         for message in neighbour("lang_check").settings_from(data)[1]:
             say(message)
@@ -356,7 +360,23 @@ def check_neighbours(folder, notes):
     if missing:
         notes.append(f"not checked, not there yet: {', '.join(missing)}")
     check_resume_todo(folder, notes)  # 5.0.0 (KI-045): a note, never a failure
+    check_ci_timeout(folder, notes)  # 5.0.0 (C1C ruling 4): a note, never a failure
     return problems
+
+
+def check_ci_timeout(folder, notes):
+    """5.0.0 (C1C ruling 4): the project (DIRECTOR's parent) has CI workflows but director_work.json sets no
+    ci.timeout_minutes: one hint line. The default (90) is fine to run with, so this never fails."""
+    tool = neighbour("ci_timeout")
+    if not tool.workflows(folder.parent):
+        return
+    try:
+        data = json.loads((folder / "director_work.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        data = {}
+    spec, problems = tool.settings_from(data)
+    if spec is None and not problems:  # a wrong setting is already a problem line of check_config
+        notes.append(tool.NOTE_UNSET)
 
 
 def state_file(path):

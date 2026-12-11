@@ -1210,6 +1210,18 @@
       "ki": "KI-072",
       "added": "5.0.0",
       "expect": "docs/06b: the 7 tools approved in C1C ruling 5 are [本機實測 date: version, license]; ruler/rulesync not NOT_VERIFIED"
+    },
+    {
+      "name": "test_ki_065_project_timeout_into_workflow",
+      "ki": "KI-065",
+      "added": "5.0.0",
+      "expect": "ci_timeout.py / setup_project_settings.py --apply write director_work.json ci.timeout_minutes (number or per system / per job) into every workflow job; step timeouts and CRLF kept"
+    },
+    {
+      "name": "test_ki_065_default_timeout_when_unset",
+      "ki": "KI-065",
+      "added": "5.0.0",
+      "expect": "no ci.timeout_minutes: a job without a timeout gets 90, a job with one keeps it, a NOTE says it can be tuned; setup_check prints the hint and never fails on it"
     }
   ]
 }

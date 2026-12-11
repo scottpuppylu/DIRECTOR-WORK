@@ -2,6 +2,9 @@
 
 Writes only <worktree>/.claude/settings.local.json of the chosen repo's worktrees. Never touches user-level
 settings (~/.claude/...). Without --apply it only reports.
+5.0.0 (C1C ruling 4): it also runs ci_timeout.py on the --repo worktree: the project's "ci": {"timeout_minutes"} goes
+into every job of .github/workflows (CI_TIMEOUT lines; no workflows = no lines; not set = DW default 90 for a job
+that has none, and a NOTE that the number can be tuned).
 
 Per worktree it prints one of:
   OK           already set
@@ -908,6 +911,8 @@ def main():
             problems += 1
         else:
             problems += tested(wt, "SET", want if hooks else None, extra)
+    # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes into this worktree's workflows (tracked files: --repo only)
+    problems += load_tool("ci_timeout").run(repo, cfg_path, a.apply)
     print("RESULT", "OK" if not problems else f"{problems} worktree(s) need attention")
     return 1 if problems else 0
 

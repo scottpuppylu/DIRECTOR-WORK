@@ -18,6 +18,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「從 4.x 升級」�
 - `base_sync_check.py --base-commit`（登記檔也可寫 `base_commit`），另有 BASE_WORKTREE_DIFFERS、BASE_UNPINNED_DIRTY 兩種警告（只警告，不影響結果）。
 - doctor：hook 腳本不存在或安裝缺檔報 NOT_ENFORCED，安裝檔被改過報 WARN；另報本週用量門檻實際值與待辦狀態。
 - inject_scan 預設安裝（`--no-inject-scan` 可關），發現可疑內容時寫進 audit 紀錄。
+- `ci_timeout.py`：CI 每個 job 的時限由專案自己設（`director_work.json` 的 `ci.timeout_minutes`，可分 windows／linux／個別 job），`setup_project_settings.py` 會一起寫進 workflow；沒設時只替沒有時限的 job 補 90 分鐘，`setup_check` 印一行「可依實測調整」，不擋。DW 自己的 Windows job 改為 45 分鐘。
 
 ### 行為改變
 
