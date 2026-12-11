@@ -468,9 +468,24 @@ def cmd_restart(a):
     return 0
 
 
+def shared_pause_verdict(call):
+    """5.0.0 (KI-060, KI-061): hook_guard.pause_verdict with the shipped guard_rules.json, so this path lets through
+    what hook_guard --pause-flag lets through (read-only MCP tools included). A rules file that cannot be read: False
+    (the stricter list above still applies)."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_hook_guard", pathlib.Path(__file__).with_name("hook_guard.py"))
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    try:
+        return guard.pause_verdict(call)
+    except guard.RulesError:
+        return False
+
+
 def cmd_hook(a):
     """--hook pre-tool: while the PAUSE flag exists every write and every execution is blocked; reading tools and
-    pause_ctl status / procs / stop pass."""
+    pause_ctl status / procs / stop pass, and (5.0.0 KI-060 / KI-061) whatever hook_guard --pause-flag lets through
+    (hook_guard.pause_verdict: read-only MCP tools, read-only shell lines, progress files)."""
     rt = runtime()
     call = rt.read_hook_input()
     flag = pathlib.Path(a.flag) if a.flag else pathlib.Path(a.director) / "PAUSE" if a.director else None
@@ -481,7 +496,7 @@ def cmd_hook(a):
     name = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
     if name in READ_TOOLS or name in a.allow_tool:
         return 0
-    if pause_allowed(call):
+    if pause_allowed(call) or shared_pause_verdict(call):
         return 0
     by, at, why = read_flag(flag)
     return rt.hook_block(f"PAUSED by {by} at {at}: {why}. Every write and execution is blocked until the pause is "

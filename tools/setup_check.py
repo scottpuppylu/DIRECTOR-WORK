@@ -9,7 +9,7 @@ DIRECTOR_STATE.md must say where the PO page is and whether it is pinned. Three 
   PO_PAGE_PINNED: yes
 
   PO_PAGE_URL: https://claude.ai/artifact/<id>
-  PO_PAGE_PINNED: no reason=<why>                   pinning failed: also prints a note to ask the PO to pin it
+  PO_PAGE_PINNED: no reason=<why>                   pinning failed: the agent retries pin_artifact at the next start (5.0.0 KI-032)
 
   PO_PAGE_URL: NONE reason=<why>                    no page (no Artifact tool, publishing failed, the PO said no);
                                                     PO_PAGE_PINNED may be left out or be `no reason=<why>`
@@ -113,7 +113,8 @@ def check_setup(text, notes):
     elif pinned.split()[:1] == ["no"]:
         setup_reason("PO_PAGE_PINNED", pinned, problems)
         if not none:
-            notes.append("PO_PAGE_PINNED no: ask the PO to pin the page in the sidebar themselves")
+            notes.append("PO_PAGE_PINNED no: retry pin_artifact at the next session start and write `yes` when it works; "
+                         "the PO is not asked to pin it (5.0.0 KI-032)")
     elif pinned != "yes" or none:
         problems.append("PO_PAGE_PINNED: `yes` or `no reason=<why>`" + (" (with PO_PAGE_URL NONE there is no page to "
                         "pin: leave the line out or write `no reason=<why>`)" if none else "") + f", got: {pinned or 'empty'}")

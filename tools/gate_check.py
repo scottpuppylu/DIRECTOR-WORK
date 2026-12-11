@@ -2420,6 +2420,117 @@ def self_check_level(verdict_path, config_path, notes):
     return value
 
 
+# 5.0.0 (KI-172, KI-173, KI-174): the review and delivery flow, checked on reports and verdicts
+NEGATED = r"(?:不|未|沒|無|免|待|勿|非|no|not|without|pending)\W{0,3}\S{0,6}\s*$"
+SELF_ACCEPT = re.compile(r"ART_PASS|已驗收|驗收通過|通過驗收|(?i:(?:\bPO accepted\b|\baccepted by the PO\b))")
+VISUAL_WORDS = re.compile(r"盲審|(?i:(?:\bblind review\b|\breview pack\b))|審查包")
+CSG_ANSWER = re.compile(r"^\s*\|\s*(10|[1-9])\s*\|.*\|\s*(OK|WRONG|看不到)\s*\|?\s*$", re.M)
+BLOCK_RULES = [
+    {"id": "REVIEW_INVALID", "purpose": "a visual verdict rests on a pack that passed pack_check and on a reviewer "
+     "proved blind (transcript_audit.py blind)", "why_not_remind": "a verdict without them reads as a real review; the "
+     "PO is shown a result nobody can trust", "negatives": [
+         "## A\nPASS\n工程 OK 成品 OK PO 驗收 PENDING_PO\n下一步: MERGE\n",
+         "REVIEW_PACK: NONE\n## A\nPASS\n",
+         "REVIEW_PACK: review/pack_a\nPACK_CHECK: PASS images=12 findings=0 unique=12\n"
+         "BLIND_AUDIT: PASS calls=20 outside=0 tools=Glob,Read\n",
+         "這次只改程式，不需要盲審。\n"]},
+    {"id": "REVIEW_REPORT_FIELDS", "purpose": "a report on a visual delivery carries the 10-question common-sense "
+     "table, the known defects first, what the PO found first and any failure of the review system itself",
+     "why_not_remind": "these four are exactly what went missing when the PO found the defects first",
+     "negatives": [
+         "RESULT: PASS\nTESTS: 12/12\n",
+         "REVIEW_PACK: n/a\nRESULT: PASS\n",
+         "KNOWN_DEFECTS: NONE\nREVIEW_PACK: pack_a\nRESULT: PARTIAL\nCOMMON_SENSE_GATE:\n"
+         + "".join(f"| {n} | q | OK |\n" for n in range(1, 11)) + "PO_FOUND_MISSES: NONE\nREVIEW_SYSTEM_FAILURES: NONE\n",
+         "不用盲審：只改說明文字。\nRESULT: PASS\n"]},
+]
+
+
+def field_value(text, key):
+    m = re.search(rf"^{key}\s*[:：][ \t]*(.*)$", text, re.M)
+    return m.group(1).strip() if m else None
+
+
+def unset(value):
+    return value is None or re.fullmatch(r"(?i)(?:none|n/?a|-|無|沒有)?|<.*>", value.strip()) is not None
+
+
+def not_negated(text, m):
+    before = text[max(0, m.start() - 12):m.start()].split("\n")[-1]
+    after = text[m.end():m.end() + 12].split("\n")[0]
+    return not re.search(NEGATED, before, re.I) and not re.search(r"<[^>\n]*$", before) and not re.match(
+        r"\W{0,3}(?:不由|不得|不能|不可|留給|保留給|只有\s*PO|由\s*PO|待|(?i:is (?:the PO's|reserved)|pending|stays with))", after)
+
+
+def review_pack_named(text):
+    return not unset(field_value(text, "REVIEW_PACK"))
+
+
+def csg_answers(text, folder):
+    """The answered question numbers of the common-sense table: inline rows or the file COMMON_SENSE_GATE names."""
+    value = field_value(text, "COMMON_SENSE_GATE") or ""
+    found = set(n for n, _ in CSG_ANSWER.findall(text))
+    path = pathlib.Path(value.split()[0]) if value.split() else None
+    if path is not None and folder is not None and not path.is_absolute():
+        path = pathlib.Path(folder) / path
+    if path is not None and path.suffix.lower() in (".md", ".txt") and path.is_file():
+        found |= set(n for n, _ in CSG_ANSWER.findall(path.read_text(encoding="utf-8-sig")))
+    return found
+
+
+def downstreams_named(folder):
+    for base in [pathlib.Path(folder), *pathlib.Path(folder).parents][:4]:
+        state = base / "DIRECTOR_STATE.md"
+        if state.is_file():
+            text = state.read_text(encoding="utf-8-sig")
+            m = re.search(r"^DOWNSTREAMS\s*[:：][ \t]*(.*)$((?:\n[ \t]*-.*)*)", text, re.M)
+            return bool(m) and not (unset(m.group(1)) and not m.group(2).strip())
+    return False
+
+
+def review_flow_problems(kind, text, folder, notes):
+    """5.0.0: REVIEW_INVALID for a visual verdict without PACK_CHECK / BLIND_AUDIT PASS (KI-172), the four report
+    fields of a visual delivery (KI-172), WARN SELF_ACCEPTANCE (KI-173) and WARN DOWNSTREAM_SYNC (KI-174)."""
+    problems = []
+    visual = review_pack_named(text)
+    if not visual and any(not_negated(text, m) for m in VISUAL_WORDS.finditer(text)):
+        notes.append("WARN REVIEW_PACK the text names a blind review but has no REVIEW_PACK: line, so the review "
+                     "checks did not run (KI-172)")
+    if visual and kind == "verdict":
+        for key, tool in (("PACK_CHECK", "pack_check.py check PACK"), ("BLIND_AUDIT", "transcript_audit.py blind")):
+            if not re.search(rf"^\s*{key}:\s*PASS\b", text, re.M):
+                problems.append(f"REVIEW_INVALID: no `{key}: PASS` line ({tool}); a visual verdict needs it (KI-172)")
+    if visual and kind == "report":
+        answered = csg_answers(text, folder)
+        if len(answered) < 10:
+            problems.append(f"COMMON_SENSE_GATE: {len(answered)}/10 questions answered OK / WRONG / 看不到 (docs/07 §3; "
+                            "KI-172)")
+        for key in ("KNOWN_DEFECTS", "PO_FOUND_MISSES", "REVIEW_SYSTEM_FAILURES"):
+            if field_value(text, key) is None or not field_value(text, key):
+                problems.append(f"{key}: missing (a visual delivery report needs it; NONE when there is none; KI-172)")
+        known, result = re.search(r"^KNOWN_DEFECTS\s*[:：]", text, re.M), re.search(r"^RESULT\s*[:：]", text, re.M)
+        if known and result and known.start() > result.start():
+            problems.append("KNOWN_DEFECTS: must come before RESULT (known defects are the first thing the PO reads)")
+        failed = re.search(r"REVIEW_INVALID|BLIND_AUDIT:\s*(?:FAIL|NOT_RUN)|PACK_CHECK:\s*(?:FAIL|NOT_RUN)", text)
+        if failed and unset(field_value(text, "REVIEW_SYSTEM_FAILURES")):
+            problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
+                            "failed (KI-172)")
+    if unset(field_value(text, "PO_ACCEPTANCE")) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text)):
+        notes.append("WARN SELF_ACCEPTANCE ART_PASS / 已驗收 written without a `PO_ACCEPTANCE:` line naming the PO's "
+                     "record; final acceptance is the PO's (KI-173)")
+    if kind == "report" and folder is not None and field_value(text, "DOWNSTREAM_SYNC") is None and \
+            re.search(r"\bP[01]\b", text) and downstreams_named(folder):
+        notes.append("WARN DOWNSTREAM_SYNC DIRECTOR_STATE.md lists DOWNSTREAMS and this report touches a P0 / P1 but "
+                     "has no `DOWNSTREAM_SYNC: <repo> pending | done | n/a` line (KI-174)")
+    return problems
+
+
+def false_block_probe(rule_id, negative):
+    """True when the check RULE_ID would stop NEGATIVE (a verdict or report text)."""
+    kind = {"REVIEW_INVALID": "verdict", "REVIEW_REPORT_FIELDS": "report"}[rule_id]
+    return bool(review_flow_problems(kind, negative, None, []))
+
+
 def check_verdict(text, notes, self_check=SELF_CHECK_DEFAULT):
     problems = []
     section = re.search(r"^##\s*A\b.*?$(.*?)(?=^##\s|\Z)", text, re.M | re.S)
@@ -3616,6 +3727,8 @@ def main():
                         else CHECKS[kind](text, notes))
             if kind == "verdict" and (a.match or candidate):
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
+            if kind in ("report", "verdict"):  # 5.0.0 (KI-172..174)
+                problems += review_flow_problems(kind, text, files[0].resolve().parent, notes)
             if kind == "resume":  # 2.2.2: size, shadow unless --strict
                 size = resume_size(files[0].read_bytes(), *resume_limits_for(files[0], a.config, notes))
                 if size and a.strict:

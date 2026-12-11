@@ -65,7 +65,7 @@
      - 只算會改東西的 git：config、update-ref、notes、gc、fetch、replace 等也算寫入；只讀的寫法照常通過（branch／tag 不帶參數或只帶列出選項、stash list／show、worktree list、config --get／--list、notes list／show、show-ref 等）。
      - mkdir、patch 也算寫入；`write_tools` 可以寫萬用字元（預設含常見的 MCP 寫檔工具，例如 `mcp__*__write*`），專案用到別的 MCP 寫檔工具要自己加。
      - subagent 不算總監：平台在 subagent 裡觸發 hook 時會帶 `agent_id`，有這個欄位就不當總監。來源是 Claude Code 官方 hooks 文件（https://code.claude.com/docs/en/hooks），`agent_type` 在主 session 用 `--agent` 時也會出現，所以只看 `agent_id`。
-     - 擋不到：用直譯器寫檔（`python -c`、`node -e`）、執行腳本檔、`curl -o`、`tar`／`unzip`、git alias。這些要靠平台的權限設定擋。
+     - 擋不到：用直譯器寫檔（`python -c`、`node -e`）、執行腳本檔、`curl -o`／`curl --output`／`wget -O`／`Invoke-WebRequest -OutFile`、`tar`／`unzip`／`Expand-Archive`、git alias。這些要靠平台的權限設定擋（5.0.0 KI-106：完整清單在 `tools/README.md`「hook 擋不到的寫檔」）。
    - B4 的輪數上限（跨工單第 4 輪要先有根因研究）是 ERROR：專案的 guard_check 要跑 `round_check.py --across 舊 新…`（RESUME_STATE 檔或資料夾，舊的在前），只看單一工單查不到跨工單的累計。
 
 ## 為什麼

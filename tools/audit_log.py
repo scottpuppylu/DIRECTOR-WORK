@@ -12,7 +12,8 @@ recovery), input
 (the tool input masked by secret_mask.py, at most 500 characters; since 2.2.0 each string is masked before the input
 is serialized, and a secret-named field is replaced whole), result (status ok / error / interrupted, or the
 decision deny / ask / remind / pause; with the sha256 and length of the masked output, never the output itself), duration_ms,
-rule (decision lines), prev (the hash of the line before; 64 zeros for seq 1) and hash (sha256 of the line's other
+rule (decision lines; 5.0.0 KI-042 also reason: the message the agent was shown, masked, with its sha256 and
+length in result, and input_sha256: sha256 of the whole masked input), prev (the hash of the line before; 64 zeros for seq 1) and hash (sha256 of the line's other
 fields as sorted compact JSON). hook_guard.py --audit FILE adds the decision lines, so a blocked call is on the chain.
 Lines are added under a lock file (FILE.lock, os.open O_CREAT|O_EXCL; busy for 5 s -> exit 1; a lock older than 30 s
 is taken over). append also masks the Bash tool's output: when stdout or stderr holds a secret it prints
@@ -177,9 +178,24 @@ def hook_entry(call):
     return dict(common(call), kind=kind, result=result, duration_ms=duration)
 
 
-def decision_entry(call, decision, rule):
-    """The fields of a hook_guard decision (deny / ask / remind / pause) and the rule that gave it."""
-    return dict(common(call), kind="decision", result={"status": decision}, rule=rule, duration_ms=None)
+def input_digest(tool_input):
+    """5.0.0 (KI-042): sha256 of the whole masked input (the input field keeps only 500 characters), so two decisions
+    on the same call can be matched without the log holding the full arguments or a secret."""
+    return hashlib.sha256(summary(tool_input, limit=None).encode("utf-8")).hexdigest()
+
+
+def decision_entry(call, decision, rule, message=None):
+    """The fields of a hook_guard decision (deny / ask / remind / pause) and the rule that gave it. 5.0.0 (KI-042):
+    message is what the agent was shown; the line keeps it masked (reason, at most 500 characters) with its sha256 and
+    length in result, and input_sha256 of the whole masked input."""
+    result = {"status": decision}
+    entry = dict(common(call), kind="decision", result=result, rule=rule, duration_ms=None,
+                 input_sha256=input_digest(call.get("tool_input")))
+    if message is not None:
+        masked, _ = MASK(text_of(message))
+        result.update(sha256=hashlib.sha256(masked.encode("utf-8")).hexdigest(), length=len(masked))
+        entry["reason"] = masked if len(masked) <= INPUT_LIMIT else masked[:INPUT_LIMIT - 1] + "…"
+    return entry
 
 
 @contextlib.contextmanager

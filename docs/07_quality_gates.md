@@ -53,7 +53,7 @@
 | 10 | 第一印象：不看任何說明，一般使用者 3 秒內會不會覺得哪裡怪？說出第一個覺得怪的地方。 |
 
 - 證據規格不由作者挑：固定的視角或測試情境、全尺寸（全解析度）的局部、關鍵時刻前後的連續樣本、從啟動開始的完整流程抽樣。縮圖或總覽不算通過。
-- Worker 交件前先填這張表，附在 TASK REPORT；沒附就退回。
+- Worker 交件前先填這張表，附在 TASK REPORT；沒附就退回。有 `REVIEW_PACK:` 的報告，`gate_check.py --report` 查 10 題都答了、`KNOWN_DEFECTS` 在 `RESULT` 前、`PO_FOUND_MISSES` 和 `REVIEW_SYSTEM_FAILURES` 都在；`--verdict` 還要 `PACK_CHECK: PASS`（`pack_check.py`：盲審包不准有分數、PASS、結論字樣，單檔 50 MB 以內）和 `BLIND_AUDIT: PASS`（`transcript_audit.py blind`），缺就是 `REVIEW_INVALID`（5.0.0）。請審訊息可先跑 `dispatch_check.py --review-request`（只提示）。
 - **給 PO 之前，總監的責任**：
   1. 大量查看交給短上下文（新的 subagent 或短 session）逐項填表，每格附檔案路徑和位置；總監主 session 只開標 WRONG 或「不確定」的幾個（約 6 個以內），全部沒疑點時至少抽看 1 個。代看的人不是盲審。
   2. 盲審另外跑一次，和總監的表格對照，兩邊都沒有 WRONG 才給 PO。
@@ -193,3 +193,29 @@
 - CI 時間預算（4.0.0，R-08）：整個 CI job 跑完不超過它 `timeout-minutes` 的 80%；單一測試不超過總時間的 10%。超過就先拆或加速，不先調高逾時。pytest 專案用 `--durations=20` 找最慢的測試；pytest-timeout 給單一測試上限（Windows 用 `timeout_method=thread`）；workflow 每個 job 都寫 `timeout-minutes`。
 - 不穩的測試（flaky，同一份程式有時過、有時不過）：第一次失敗、重跑就過的，就記進 `FLAKY_REGISTER.md`（`templates/FLAKY_REGISTER.md`），不只重跑。同一個測試記到第 3 次，必須開工單找根因；找根因的期間可以移到隔離的 job，但不刪測試。pytest-rerunfailures 只能用在那個隔離的 job，主 job 不自動重跑。
 - 新測試要在 CI 條件下連過 3 次才算數：`python -I -X utf8 tools/repeat_groups.py --count 3 <selftest 組名>`，或 `tools/repeat_groups.py -- <命令>`（pytest 專案可用 pytest-repeat 的 `--count=3`）。印 `REPEAT: FLAKY` 就照上一條處理。參考：https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html ；https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
+
+## 不誤擋（5.0.0，KI-156、KI-188）
+
+- 每條會擋下動作的規則（`guard_rules.json` 的 deny／ask 規則，和 hook_guard、stop_gate、dispatch_check、safety_gate、delete_guard 各自的 `BLOCK_RULES` 表）都寫三件事：`purpose`（要防什麼）、`why_not_remind`（為什麼提醒不夠）、至少 3 個貼近邊界、一定要放行的反例（`example_allow`／`negatives`）。只提醒、不擋的規則不用寫。
+- `python -I -X utf8 tools/rules_purpose_check.py check`：缺欄位、反例不到 3 個、或反例被任何一道檢查（不只它自己那條）擋下，就印 `FAIL ...`、exit 1；全部正常時什麼都不印。
+- `rules_purpose_check.py replay --calls tools/samples/normal_work_calls.jsonl`：一份手寫的正常工作紀錄，所有檢查一起跑；沒標 `"expect": "block"` 的被擋是 `FALSE_BLOCK`，標了卻放行是 `MISSED`。`corpus --transcript` 可從本機對話紀錄做一份只留工具名、指令、路徑的紀錄（不留內容，不要提交）。
+- 誤擋統計：`hook_guard.py --block-log FILE` 每次擋下記一行（時間、規則、類型、決定、工具、tool_use_id，不記指令內容）；`rules_purpose_check.py overrides --log <動作紀錄>` 算每條規則擋了幾次、之後照原樣執行了幾次；`doctor.py --block-overrides <動作紀錄>` 對「至少 2 次、過半照原樣執行」的規則印 WARN，代表疑似誤擋，回頭看它的目的和反例。
+- 改這些檔案的工單要有「C1. 不誤擋」段（`templates/WORK_ORDER.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。
+- `rules_purpose_check.py latency` 量一次 hook 執行的時間（中位數、p95、最大），大部分是 Python 啟動。
+
+## hook 延遲（5.0.0，KI-107）
+
+每次呼叫工具前，平台都會啟動一次 `hook_guard.py`。量法：`python tools/rules_purpose_check.py latency --runs 7`（每種呼叫跑 7 次，印 `LATENCY <呼叫> runs= median= p95= max=`）。5.0.0 發版前在 Windows 11、Python 3.11.9 量到：
+
+| 呼叫 | 中位數 | p95 | 最大 |
+|---|---|---|---|
+| bash git status | 203 ms | 232 ms | 232 ms |
+| bash pipeline | 212 ms | 253 ms | 253 ms |
+| read file | 199 ms | 246 ms | 246 ms |
+| write file | 200 ms | 225 ms | 225 ms |
+| denied rm | 241 ms | 294 ms | 294 ms |
+
+- 大部分是 Python 啟動和載入規則；擋下的那筆多約 40 ms（寫 stderr、找規則說明）。
+- 數字會隨機器與防毒軟體變動；換機器或改規則後重量一次，貼在發版紀錄。
+- 這是量測，不是門檻：沒有「超過幾 ms 就失敗」的規則。
+

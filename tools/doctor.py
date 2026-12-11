@@ -270,7 +270,8 @@ def git_top(cwd):
     err = top.stderr.strip()
     if "dubious ownership" in err:
         return None, (f"git refuses this repo, it belongs to another user (dubious ownership): {err.splitlines()[0][:200]}; "
-                      "use your own copy, or ask the PO before adding it to safe.directory")
+                      "use your own copy; trusting this folder (safe.directory) is the PO's decision: ask it in the "
+                      "chat; after a yes the director adds it (5.0.0 KI-038)")
     said = " ".join(err.split())[-300:] or "no output"  # 4.0.0 B9e: git's own words, a failure is not always "no repo"
     return None, f"not inside a git repo; pass --repo <worktree> (git rev-parse --show-toplevel exit {exit_text(top.returncode)}: {said})"
 
@@ -418,6 +419,28 @@ def license_items(path, today, days=3):
     return out
 
 
+def block_overrides(log):
+    """5.0.0 (KI-188): WARN for a rule whose stops were mostly run anyway as they were (2 or more, at least half): a
+    false-block suspect to look at (docs/07). INFO for the others. Exit 0, or 2 when the log cannot be read."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).with_name("rules_purpose_check.py")),
+                           "overrides", "--log", str(log)], capture_output=True, encoding="utf-8")
+    if done.returncode != 0:
+        print(f"BLOCK_OVERRIDES: NOT_RUN {(done.stdout + done.stderr).strip()[-200:]}")
+        return 2
+    warned = 0
+    for line in done.stdout.splitlines():
+        m = re.match(r"OVERRIDES (\S+) stops=(\d+) overridden=(\d+)$", line)
+        if not m:
+            continue
+        rule, stops, over = m.group(1), int(m.group(2)), int(m.group(3))
+        suspect = over >= 2 and 2 * over >= stops
+        warned += suspect
+        print(f"{'WARN' if suspect else 'INFO':24} BLOCK_OVERRIDES {rule}: stopped {stops}, run anyway as they were {over}"
+              + ("; false-block suspect: check the rule's purpose and example_allow (docs/07)" if suspect else ""))
+    print(f"BLOCK_OVERRIDES: {'WARN' if warned else 'OK'} suspects={warned}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", help="the worktree to check (default: current folder)")
@@ -448,7 +471,11 @@ def main():
     ap.add_argument("--rules-load", action="store_true", help="4.0.0 B7 N11: run only the check that every session "
                     "and subagent has a rule-load record (runtime.rules_load of --config)")
     ap.add_argument("--rules-load-record", metavar="LOG", help="4.0.0 B7 N11: hook use, append the stdin JSON to LOG")
+    ap.add_argument("--block-overrides", metavar="AUDIT_LOG", help="5.0.0 KI-188: run only the false-block count: per "
+                    "rule, the stops in the action log that then ran as they were (rules_purpose_check.py overrides)")
     a = ap.parse_args()
+    if a.block_overrides:  # 5.0.0 (KI-188)
+        return block_overrides(a.block_overrides)
     if a.version_lag:  # 4.0.0 R-09
         return version_lag_main(a)
     if a.rules_load_record:  # 4.0.0 B7 (N11)
@@ -766,6 +793,9 @@ def main():
             for status, name, detail in rt_mod.settings_report(rt_settings):
                 if status == "NOT_SET":
                     item("WARN", f"runtime {name}", f"NOT_SET: {detail}")
+            usage = rt_settings.get("usage") or {}
+            item("OK", "runtime usage lines", f"warn_pct={usage.get('warn_pct')} stop_pct={usage.get('stop_pct')} "
+                 "(this week's wrap-up and stop lines, from runtime.usage; the PO may change them each week, 5.0.0 KI-163)")
         except ValueError as error:
             item("WARN", "runtime settings", f"cannot read: {error}")
         except Exception as error:  # noqa: BLE001 - never stops doctor

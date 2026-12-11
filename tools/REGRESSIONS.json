@@ -459,6 +459,475 @@
       "ki": "KI-008",
       "added": "4.0.0",
       "expect": "CHANGELOG.md 4.0.0 items on lines 122 (the behaviour each item describes)"
+    },
+    {
+      "name": "test_ki_156_rule_without_purpose_fails",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_three_negatives_per_rule",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_block_log_no_content",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_public_url_named_token_not_blocked",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_fb_missing_blocks_dispatch",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_156_fb_na_with_reason_passes",
+      "ki": "KI-156",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_188_replay_normal_work_zero_blocks",
+      "ki": "KI-188",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_188_overridden_block_counted",
+      "ki": "KI-188",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_188_new_block_states_why_not_remind",
+      "ki": "KI-188",
+      "added": "5.0.0",
+      "expect": "docs/07 〈不誤擋〉 and the rule fields in tools/guard_rules.json / BLOCK_RULES tables; cases are hand-written rules copies, orders and calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_077_director_reviews_allowed",
+      "ki": "KI-077",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_078_log_glob_stays_in_folder",
+      "ki": "KI-078",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_079_git_log_search_and_cd_not_blocked",
+      "ki": "KI-079",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_080_folder_and_glob_paths",
+      "ki": "KI-080",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_081_output_options_abbreviated",
+      "ki": "KI-081",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_082_wildcard_secret_paths",
+      "ki": "KI-082",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_083_proxy_env_list_and_clear",
+      "ki": "KI-083",
+      "added": "5.0.0",
+      "expect": "the base guard behaviour in tools/hook_guard.py and guard_rules.json (G00, G40, G50, G51, pause, director write); cases are hand-written shell calls",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_084_none_reason_only_in_lock",
+      "ki": "KI-084",
+      "added": "5.0.0",
+      "expect": "tools/safety_gate.py docstring and docs/02 TESTS_LOCKED / VARIANT.json rules; cases are hand-written orders and fixture folders",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_085_lock_with_subfolder_repo",
+      "ki": "KI-085",
+      "added": "5.0.0",
+      "expect": "tools/safety_gate.py docstring and docs/02 TESTS_LOCKED / VARIANT.json rules; cases are hand-written orders and fixture folders",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_086_variant_backup_ignored",
+      "ki": "KI-086",
+      "added": "5.0.0",
+      "expect": "tools/safety_gate.py docstring and docs/02 TESTS_LOCKED / VARIANT.json rules; cases are hand-written orders and fixture folders",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_106_disclosure_list",
+      "ki": "KI-106",
+      "added": "5.0.0",
+      "expect": "tools/README.md 'hook 擋不到的寫檔' list and docs/15; each listed call replayed through hook_guard",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_107_hook_latency_reported",
+      "ki": "KI-107",
+      "added": "5.0.0",
+      "expect": "docs/07 'hook 延遲' table; rules_purpose_check.py latency LATENCY line format",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_054_base_indirect_exec_blocked",
+      "ki": "KI-054",
+      "added": "5.0.0",
+      "expect": "tools/README.md INDIRECT line and the cld re-review P1-1 / P2-1 / P2-2 cases; hook_guard.dynamic_exec",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_055_dollar_quote_expansions",
+      "ki": "KI-055",
+      "added": "5.0.0",
+      "expect": "tools/README.md INDIRECT line and the cld re-review P1-1 / P2-1 / P2-2 cases; hook_guard.dynamic_exec",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_060_paused_readonly_mcp_allowed",
+      "ki": "KI-060",
+      "added": "5.0.0",
+      "expect": "tools/README.md pause line; guard_rules.json pause section (allow_mcp_read_only); hook_guard.pause_verdict",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_061_pause_paths_same_verdict",
+      "ki": "KI-061",
+      "added": "5.0.0",
+      "expect": "tools/README.md pause line; guard_rules.json pause section (allow_mcp_read_only); hook_guard.pause_verdict",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_031_from_chat_writes_evidence",
+      "ki": "KI-031",
+      "added": "5.0.0",
+      "expect": "approve --from-chat finds the user's words in the transcript and writes the approval record; honest record without one; edited record caught",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_031_no_user_words_rejected",
+      "ki": "KI-031",
+      "added": "5.0.0",
+      "expect": "tool output, reminders, meta lines and side chains are not the user's words: NO_USER_WORDS, nothing written",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_031_agent_cannot_self_approve",
+      "ki": "KI-031",
+      "added": "5.0.0",
+      "expect": "words only in the agent's own message: SELF_APPROVAL, nothing written",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_032_pin_retry_no_user_step",
+      "ki": "KI-032",
+      "added": "5.0.0",
+      "expect": "pin failure is retried by the agent; nobody asks the PO to pin",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_033_review_flag_toggle",
+      "ki": "KI-033",
+      "added": "5.0.0",
+      "expect": "--no-guard-review takes an installed --review off",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_034_longpaths_auto",
+      "ki": "KI-034",
+      "added": "5.0.0",
+      "expect": "--apply sets core.longpaths=true in the repository's own git config",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_035_settings_auto_merge",
+      "ki": "KI-035",
+      "added": "5.0.0",
+      "expect": "--lang-hook-user --apply merges into user settings, keeps the rest and a backup",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_036_archive_no_po_click",
+      "ki": "KI-036",
+      "added": "5.0.0",
+      "expect": "docs/11 has no PO click step",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_037_ask_mode_wording",
+      "ki": "KI-037",
+      "added": "5.0.0",
+      "expect": "ask mode is the user's own mode choice",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_038_decision_wording",
+      "ki": "KI-038",
+      "added": "5.0.0",
+      "expect": "safe.directory and final acceptance are decisions",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_039_po_message_decide",
+      "ki": "KI-039",
+      "added": "5.0.0",
+      "expect": "PO_MESSAGE asks for decisions; --plain warns PLAIN_MANUAL",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_040_manual_scan_fails_on_step",
+      "ki": "KI-040",
+      "added": "5.0.0",
+      "expect": "manual_step_scan fails on each kind, silent on counter examples and on the pack",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_042_deny_audited_with_rule_id",
+      "ki": "KI-042",
+      "added": "5.0.0",
+      "expect": "a deny is on the action log with rule id and reason; the deny message ends with the allowed way",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_042_result_len_hash",
+      "ki": "KI-042",
+      "added": "5.0.0",
+      "expect": "decision lines carry sha256 and length of the message the agent saw (deny, remind, ask)",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_042_args_digest_redacted",
+      "ki": "KI-042",
+      "added": "5.0.0",
+      "expect": "arguments only masked; input_sha256 of the whole masked input",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_043_no_disable_hook_advice",
+      "ki": "KI-043",
+      "added": "5.0.0",
+      "expect": "advice to turn the hook off or hand-edit the rules table fails manual_step_scan (GUARD_OFF)",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_163_doc_has_no_hardcoded_usage_pct",
+      "ki": "KI-163",
+      "added": "5.0.0",
+      "expect": "docs/04 names runtime.usage warn_pct / stop_pct, no fixed 98/99/83 % lines",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_163_doctor_shows_current_usage_lines",
+      "ki": "KI-163",
+      "added": "5.0.0",
+      "expect": "doctor prints the configured warn_pct / stop_pct",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_164_local_tag_delete_asks",
+      "ki": "KI-164",
+      "added": "5.0.0",
+      "expect": "git tag -d / --delete / -f / --force asks (G53) for worker and director",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_164_tag_list_not_blocked",
+      "ki": "KI-164",
+      "added": "5.0.0",
+      "expect": "tag -l, tag -a -F, plain tag, git show are not blocked",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_delete_without_guard_run_blocked",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "director delete without a fresh delete_guard pass record, or with a wildcard, is a G10 deny naming delete_guard",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_keep_reclaim_overlap_fails",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "keep / reclaim overlap, IN_KEEP and NOT_IN_RECLAIM fail with no record; 3 counter examples pass",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_referenced_build_blocked",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "a path named in PLAN / RESUME_STATE gets no record and its delete stays denied",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_clean_delete_passes",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "after CLEAN --record the director delete asks as before; worker stays deny; stale or other-path record does not count",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_165_scratch_delete_not_blocked",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "deletes naming scratchpad / cache folders pass for both profiles; look-alike folder still denied",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_166_session_delete_denied",
+      "ki": "KI-166",
+      "added": "5.0.0",
+      "expect": "session MCP delete and transcript / subagents deletes are denied (director: G54 pointing to archive)",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_166_archive_allowed",
+      "ki": "KI-166",
+      "added": "5.0.0",
+      "expect": "archive_session, list_sessions and moving a transcript are not blocked",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_167_purpose_edit_asks",
+      "ki": "KI-167",
+      "added": "5.0.0",
+      "expect": "Write / Edit / shell write of PURPOSE.md asks (G55); look-alike names and Read pass",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_167_memory_delete_moves_to_archive_and_asks",
+      "ki": "KI-167",
+      "added": "5.0.0",
+      "expect": "memory file delete asks (G56) after a copy to memory/_archive; the note itself untouched",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_167_wrong_memory_cleanup_not_blocked",
+      "ki": "KI-167",
+      "added": "5.0.0",
+      "expect": "moving a memory into _archive, editing the index, reading pass",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_168_inject_scan_default_on",
+      "ki": "KI-168",
+      "added": "5.0.0",
+      "expect": "setup installs inject_scan by default (--no-inject-scan leaves it out); a finding is an INJECT:* decision line without the planted text",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_169_env_value_print_asks",
+      "ki": "KI-169",
+      "added": "5.0.0",
+      "expect": "printing env values (python / node / echo $env:) asks (G57); audit output keeps only hash and length",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_169_env_name_list_passes",
+      "ki": "KI-169",
+      "added": "5.0.0",
+      "expect": "listing names, testing a name and setting a value are not blocked",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_blind_text_with_score_fails",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a score, verdict word or conclusion in pack text or a manifest string fails pack_check; the words are not printed",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_pack_over_50mb_fails",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a review file over 50 MB (or --max-file-mb) fails pack_check",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_verdict_without_audit_invalid",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a verdict naming REVIEW_PACK without PACK_CHECK / BLIND_AUDIT PASS is REVIEW_INVALID; transcript_audit blind fails Bash and reads outside the pack",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_clean_pack_passes",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a clean pack, an in-pack reviewer and a verdict with both PASS lines pass; plain questions are not findings",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_172_report_review_fields",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "a report naming REVIEW_PACK needs 10 common-sense answers, KNOWN_DEFECTS before RESULT, PO_FOUND_MISSES, REVIEW_SYSTEM_FAILURES; review requests are hinted only",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_173_self_art_pass_warns",
+      "ki": "KI-173",
+      "added": "5.0.0",
+      "expect": "ART_PASS / 已驗收 without PO_ACCEPTANCE warns SELF_ACCEPTANCE; a negated mention does not",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_173_po_acceptance_passes",
+      "ki": "KI-173",
+      "added": "5.0.0",
+      "expect": "ART_PASS with a PO_ACCEPTANCE line does not warn",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_174_missing_downstream_sync_warns",
+      "ki": "KI-174",
+      "added": "5.0.0",
+      "expect": "DOWNSTREAMS listed and a P0/P1 report without DOWNSTREAM_SYNC warns; with the line or DOWNSTREAMS NONE it does not",
+      "layer": "base"
+    },
+    {
+      "name": "test_ki_175_relaxed_rule_lists_copies",
+      "ki": "KI-175",
+      "added": "5.0.0",
+      "expect": "rule_copies.py lists every copy and fails until the old register row says SUPERSEDED_BY the new ID",
+      "layer": "base"
     }
   ]
 }

@@ -603,7 +603,7 @@ def check_delivery(director, repo=None, shipped=None, skip_old_e2e=False, config
                 if done or (ac, env, need) in latest and latest[(ac, env, need)]["outcome"] == "FAIL":
                     continue
                 if need == "po":
-                    notes.append(f"PENDING_PO {ac}@{env}: 等 PO 自己判定（最終驗收保留給 PO）")
+                    notes.append(f"PENDING_PO {ac}@{env}: 等 PO 決定接不接受（最終驗收是 PO 的決定；證據放上待決頁，5.0.0 KI-038）")
                 elif need == "auto" and (ac, env, "manual") in latest:
                     problems.append(f"JUDGMENT_MISSING {ac}@{env} auto: only a manual run recorded；AUTO 條件要自動跑的紀錄")
                 else:

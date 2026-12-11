@@ -344,6 +344,28 @@ def po_unsourced(message, settings, base):
             "原話檔 or the record line (出處: ..., DD- / PO- / OD-n); a relayed PO instruction is not an authorisation")
 
 
+# 5.0.0 (KI-156): the stops of this file, each with its purpose, why a reminder is not enough and closings it must let
+# through (rules_purpose_check.py check runs every negative through false_block_probe).
+BLOCK_RULES = [
+    {"id": "N13", "purpose": "a closing that says done must show the real output (a command block, a file or an "
+     "evidence record)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
+     "turn can still add the output", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
+                                                  "the build is half done; next I add the tests"]},
+    {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
+     "--strict or po_source_strict; by default it is a reminder", "negatives": [
+         "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report"]},
+]
+
+
+def false_block_probe(rule_id, negative):
+    """True when the check RULE_ID would stop NEGATIVE (a closing message)."""
+    if rule_id == "N13":
+        return done_claim(negative) is not None
+    if rule_id == "PO":
+        return bool(sibling("dispatch_check").po_unsourced(negative, []))
+    raise KeyError(rule_id)
+
+
 def evaluate(message, settings, base, now, strict=False, transcript=None):
     """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here)."""
     result = closing(message, settings, base, now)

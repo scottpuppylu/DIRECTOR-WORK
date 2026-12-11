@@ -22,14 +22,15 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `delete_guard.py`（2.5.0） | 刪除前：候選路徑還有沒有被追蹤檔（`git grep -F`）或 RESUME_STATE／計畫檔（`--refs`）提到；有就 exit 1。從不刪檔 | 不寫 | 不花 |
 | `round_check.py`（1.3.0） | 修正輪數：RESUME_STATE 的 `FIX_ROUNDS:` 到第 4 輪（之後每組）沒有根因研究就 FAIL；2.3.0 研究沒有「測試條件 vs 參考條件」表印 WARN；4.0.0 第 2 組開始前找不到 C0 印 `NO_PRIOR_ART_BEFORE_SET2` WARN | 不寫 | 不花 |
 | `report_vs_audit.py`（1.3.0） | 用動作紀錄核對 TASK REPORT：報告說跑過的指令（`RAN:` 和 TESTS / EVIDENCE / DONE 裡的 selftest、Unity、Blender、雜湊檢查）紀錄裡有沒有、exit 和時間對不對；2.2.1 修截斷的長指令（引號、反斜線）比不到；2.2.3 比對多行腳本、省略寫法、多個 AC 編號，印 scope_check 時序 WARN；2.2.4 展開變數、`git -C`、字中 `...`、短 hex、HH:MM:SS、截斷覆蓋 | 不寫 | 不花 |
-| `transcript_audit.py`（2.2.1） | 沒裝 hook 時，從本機 Claude Code transcript（含 subagents）重建一份 hook 格式的動作紀錄，第 1 行標明是重建的；`sources` 記每個檔的名稱、SHA-256、行數和位元組數（3.0.0） | 只寫 `--out`（已存在要 `--force`） | 不花 |
+| `transcript_audit.py`（2.2.1） | 沒裝 hook 時，從本機 Claude Code transcript（含 subagents）重建一份 hook 格式的動作紀錄，第 1 行標明是重建的；`sources` 記每個檔的名稱、SHA-256、行數和位元組數（3.0.0）；5.0.0 `blind --pack 包 --transcript 審查者.jsonl`：盲審後稽核，審查者只能用 Read／Glob／Grep 且只碰包內，印 `BLIND_AUDIT: PASS|FAIL` | 只寫 `--out`（已存在要 `--force`） | 不花 |
 | `ran_line.py`（2.2.5） | 從時鐘和指令本身的 exit code 產生 RAN 行（代跑或補記）和 `YYYY-MM-DD HH:MM` 時間戳，不手打；2.3.0 指令行照作業系統引號（POSIX 用單引號） | 只寫 `--to` 指定的檔 | 不花 |
 | `completion.py`（2.3.0） | 完成度表：每項只給 0/25/50/75/100，100 沒有實際行為的證據路徑算 75；加權總分、關鍵路徑、和上次快照比的變化；玩家看得到的項目延後要有決定；2.4.0 可加 `depends_on` 欄，印 READY_NOW（現在能開工的項目） | 只寫 `--save` | 不花 |
 | `sim_check.py`（2.3.0） | 送 TR 前：patch 和 CPU 模擬讀的設定（時間點、常數、目標）一致，且模擬重現上次實測（容差內） | 不寫 | 不花 |
 | `waiver.py`（2.3.0） | 豁免和延後：`--until` 寫解除的事件、`--watch` 盯的檔內容變了（或 snooze 時間到）才叫醒；存在 JSON 檔，重開讀得回來；整合卡住超過 N 小時建議改成預設關閉的開關先合 | 只寫 `--file` 那份 JSON（原子寫入） | 不花 |
 | `line_brief.py`（2.3.0） | 一條工作線的摘要一次印完：看板行、git 狀態和最後 commit、最新結果檔開頭、log 尾段 | 不寫 | 不花 |
 | `pre_tr.py`（2.3.0） | 送 TR 前依改到的檔判斷缺陷類別，跑每個類別的 CPU 檢查；有一個失敗或類別沒有檢查就擋 | 不寫（跑的檢查自己寫的除外） | 不花 |
-| `pack_check.py`（2.3.0） | 審查包送出前：抽格（漏掉短階段、和週期同步）、主體在畫面內、近景真的拍到部位、檔名洩漏版本或結論、渲染設定會做出假缺陷、README 和實際檔案一致；`readme` 從實際檔案產生 README | 只有 `readme` 寫 README.md | 不花 |
+| `pack_check.py`（2.3.0） | 審查包送出前：抽格（漏掉短階段、和週期同步）、主體在畫面內、近景真的拍到部位、檔名洩漏版本或結論、渲染設定會做出假缺陷、README 和實際檔案一致；5.0.0 起盲審包文字不准有分數、PASS、結論字樣，單檔 50 MB 以內（`--max-file-mb`）；`readme` 從實際檔案產生 README | 只有 `readme` 寫 README.md | 不花 |
+| `rule_copies.py`（5.0.0） | PO 放寬規則時：列出規則 ID／字句在程式、文件、記憶裡的所有副本（`COPY 檔:行`）；`--register` 的舊列沒標 `SUPERSEDED_BY <新 ID>` 就 exit 1 | 不寫 | 不花 |
 | `ruler_check.py`（2.6.0） | 量尺自己看得到嗎：對到 0 筆、少於預期、對不上實際輸出的一行、trace 被截斷都是 INVALID，不是 FAIL；列出找過的副檔名 | 不寫 | 不花 |
 | `run_plan_check.py`（2.6.0） | 測試計畫的開關和輸出項都有程式位置、在要跑的 commit 裡；跑完比對 log 的啟動參數 | 不寫 | 不花 |
 | `handoff.py`（3.0.0） | 換總監（換平台、換帳號）：`export` 先查 `DIRECTOR/INDEX.md` 有沒有指到規格、決策、進度、待決、日誌五個檔，再把派工紀錄、還沒派出的草稿、沒 commit 的工作、候選分支、stash 和外部狀態（待決頁網址、GUARDS、工作線）寫成 `DIRECTOR/HANDOFF_MANIFEST.md`（路徑都是相對的）；`verify` 重新收集比對，export 之後有變動是 STALE；`quiz` 從紀錄抽 15 題、答案寫到總監資料夾外的 key；`score` 計分，15 題對 14 題才過。缺檔、壞 JSON、不是 UTF-8 是 INVALID（exit 2） | `export` 寫清單，`quiz` 寫 key | 不花 |
@@ -46,7 +47,8 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `metrics_report.py` | 從總監的檔案數出 `PURPOSE.md` 的成效數字：返工、中斷後重做、PO 介入、導入卡住，以及規格審查的花費；`--run` 另數接手演練的決策、重問、PO 操作和第一個可用預覽的時間 | 不寫 | 不花 |
 | `vocabulary.json` | 判定、下一步、RESULT、治理模式、證據等級等固定用詞的唯一來源；`gate_check.py` 讀它 | — | — |
 | `scope_check.py` | 比對實際改動和工單的 SCOPE / FORBIDDEN | 不寫 | 不花 |
-| `spec_gate.py`（3.0.0） | 規格閘門：初衷卡要 LOCKED、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫；`approve` 寫快照並印 `BRIEF_LOCKED` 行，`check` 核對卡沒在確認後改過。`gate_check --hash`、`dispatch_check --log` 用路徑載入它 | `approve` 寫一份快照 | 不花 |
+| `spec_gate.py`（3.0.0） | 規格閘門：初衷卡要 LOCKED、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫；`approve` 寫快照並印 `BRIEF_LOCKED` 行，`check` 核對卡沒在確認後改過。5.0.0（KI-031）：`approve --from-chat [--transcript <宿主對話紀錄>]` 由代理在使用者說對之後執行：紀錄裡使用者訊息要有卡上的確認原話（工具輸出、`<system-reminder>`、子代理提示、代理自己的話都不算：`NO_USER_WORDS`／`SELF_APPROVAL`，什麼都不寫）；通過就在快照旁寫 `<版次>-<sha256>.approval.json`（原話雜湊、確認時間、來源、紀錄雜湊）。沒給紀錄是誠實制（`source=brief verified=false`）；`check` 發現紀錄被改過報 `APPROVAL_MISMATCH`。`gate_check --hash`、`dispatch_check --log` 用路徑載入它 | `approve` 寫一份快照 | 不花 |
+| `manual_step_scan.py`（5.0.0） | 發版用的手動步驟掃描（KI-040）：規則包的 Markdown 裡把技術操作丟給使用者的句子（ASK_USER、MANUAL、TERMINAL、HOOKS_UI、YOU_DO，5.0.0 KI-043 加 GUARD_OFF：建議停用 hook 或手改規則表；`guard_rules.json` 的 reason／allowed 也掃）一行一個 `MANUAL_STEP`，exit 1；決定類句子（要你決定、請選、請確認…）、前面有否定詞的、程式碼區塊和行內 code 不算；非寫不可的行加 `<!-- manual-step: ok <理由> -->`。沒有命中時什麼都不印、exit 0（`--summary` 印 `MANUAL_SCAN: OK`）。`lang_check --plain` 用同一份規則提醒 `PLAIN_MANUAL`。四個變體的 CI 在第 2 批接上 | 只讀 | 不花 |
 | `safety_gate.py`（3.0.0） | 安全閘門的規則（強度 light / standard / strict、鎖住的測試、不准自己放鬆），`gate_check --order` / `--match` 用路徑載入它；自己可印 `TESTS_LOCKED` 清單、`PLAN_APPROVED` 行、目前的強度 | 不寫 | 不花 |
 | `evidence_record.py` | 跑驗收指令，留下 exit code、輸出結尾、產物 SHA-256；之後可重新比對 | `run` 寫一份小 JSON，不覆蓋舊的 | 不花 |
 | `hook_guard.py` | PreToolUse hook：預設只提醒（`--mode remind`，呼叫照跑），`--mode ask` 交給使用者，`--mode block` 才擋；對象是 push、`reset --hard`、`git clean`、裸 stash、刪 worktree / 分支 / tag、依名稱結束程序；加 `--protect` 時另擋 Write / Edit 改工單和 `DIRECTOR_LOG.md`；加 `--rules` 時依 `guard_rules.json` 對每個工具呼叫回 deny / ask / 不出聲；加 `--review` 時先把部分 ask 交給第二個模型看；加 `--sessions` 時依 `session_id` 選 director / worker / cleaner | 不寫 | 不花；放行時不輸出。`--review` 每次審查用一次 `claude -p`（不花錢，但吃訂閱額度） |
@@ -64,6 +66,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `known_issues_check.py`（5.0.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
 | `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
 | `regress_all.py`（5.0.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑） | 只寫暫存資料夾，結束刪除 | 不花 |
+| `rules_purpose_check.py`（5.0.0，KI-156、KI-188） | 不誤擋：`check` 驗每條會擋的規則都有目的、為什麼提醒不夠、3 個以上反例，且反例不被任何檢查擋（正常時不印字）；`replay --calls` 把正常工作紀錄丟給所有檢查一起跑（`FALSE_BLOCK`／`MISSED`）；`corpus` 從對話紀錄做不含內容的紀錄；`overrides` 算擋下後照原樣執行的次數；`latency` 量 hook 時間。說明見 docs/07〈不誤擋〉 |
 
 ## setup_project_settings.py
 
@@ -98,7 +101,7 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
   - profile 不同也算 `MISSING (hooks.PreToolUse matcher)`。沒給 `--guard-profile` 時沿用已裝項目的 `--profile`，和 `--protect` 一樣。
   - worker 的指令再加 `--pause-flag "<旗標檔>"`：`--pause-flag`（設定檔 `pause_flag`），沒給就用 `--protect-director` 的 `<DIRECTOR>/PAUSE`。總監的 worktree 不加：worker 暫停時，總監還要停程序樹。旗標檔不同也算 `MISSING (hooks.PreToolUse matcher)`；沒給 `--guard-profile` 時沿用已裝項目的 `--pause-flag`。
 - `--audit-log <檔案>`（設定檔 `audit_log`，隱含 `--hooks`）：加 PostToolUse 和 PostToolUseFailure 兩個 hook（matcher `*`），執行 `audit_log.py append --log "<檔案>"`；hook_guard 的指令也加 `--audit "<檔案>"`，擋下和詢問也記進同一條鏈。路徑裡的 `{worktree}` 在 setup 時換成 worktree 資料夾名稱；`{container}` 留到 hook 執行時由 audit_log.py 換成容器 ID 前 12 碼（容器外是 `host`）。所以一個 worker、一個容器各一份紀錄，各自一條鏈；其他 `{名稱}` 一律報錯。缺的報 `MISSING (hooks.PostToolUse)` / `MISSING (hooks.PostToolUseFailure)`，`--apply` 就地換掉舊的 audit_log 項目。沒給 `--audit-log` 時沿用已裝項目的 `--audit`。下面的 hook 測試不帶 `--audit`，測試呼叫不會寫進紀錄。
-- `--guard-review`（設定檔 `guard_review: true`）：有 `--guard-profile` 的項目加上 hook_guard `--review`。缺的報 `MISSING`。沒給時沿用已裝項目的 `--review`；要拿掉就手動刪掉指令結尾的 ` --review`。hook 測試會去掉 `--review`，測試呼叫不會啟動審查。
+- `--guard-review`（設定檔 `guard_review: true`）：有 `--guard-profile` 的項目加上 hook_guard `--review`。缺的報 `MISSING`。沒給時沿用已裝項目的 `--review`；要拿掉就跑 `--no-guard-review --apply`（設定檔 `guard_review: false`，5.0.0 KI-033），工具自己改指令。hook 測試會去掉 `--review`，測試呼叫不會啟動審查。
 - `--runtime-guard`（設定檔 `runtime_guard: true`，1.1.0）：寫入 `../templates/settings.runtime-guard.json` 列出的那一組。
   - 沒給 `--guard-profile` 就用 worker；沒給 `--audit-log` 就用 `<git common dir>/director-audit/{worktree}-{container}.jsonl`（不會被 commit）。1.1.0 裝的 `{worktree}.jsonl` 照舊能用，重跑 `--apply` 才換成新檔名，舊檔留著不動。
   - 另加 `env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1"`：子程序（Bash、hook 等）拿不到環境變數裡的 Anthropic 和雲端憑證。官方文件寫明它**保留** `GITHUB_TOKEN`、`GH_TOKEN`、proxy 帳密和 `GIT_CONFIG_*`。缺的報 `MISSING (env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)`。
@@ -122,7 +125,7 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
 - 不加 `--rules` 時**沒有涵蓋刪檔**：`rm -rf`、`Remove-Item -Recurse` 照常執行，刪檔照 `docs/08` 和 `docs/06b`「刪檔之前」。
 - 清理員的 session 不裝這個 hook：它要刪 worktree，而 `worktree remove / prune` 會被擋。1.3.0 起可以改用 `--sessions`（下面）的 cleaner。
 - `--sessions <檔>`（1.3.0，要配 `--rules`）：同一個資料夾啟動的 session 共用一份 settings，所以依 hook 輸入的 `session_id` 選 profile。檔案格式見 `templates/guard_sessions.json`：`sessions` 是 `session_id` → `director` / `worker` / `cleaner`（或 `{profile, name}`），`default` 給沒列到的，`protected` 是任何角色都不能刪或搬的路徑。cleaner = worker 但刪除規則不套用。總監的 session 不受暫停旗標影響。檔案讀不到或格式錯就 exit 1。安裝：`setup_project_settings.py --hooks --rules --session-map <檔> --apply`，權限清單取各角色最寬鬆的那個。hook 輸入只有 `session_id`，沒有 session 名稱，所以要先從 Desktop 或對話紀錄查到 id 再寫進檔案。
-- 只是安全帶，不是安全邊界：寫在腳本檔裡或執行時才組出來的指令看不到。PO 在對話裡核准 push 之後，AI 直接執行：remind 模式照跑、ask 模式由使用者當場點頭；不必移除 hook。只有 block 模式會擋下已核准的動作，所以工作線預設不裝 block。
+- 只是安全帶，不是安全邊界：寫在腳本檔裡或執行時才組出來的指令看不到。PO 在對話裡核准 push 之後，AI 直接執行：remind 模式照跑；ask 模式是使用者自己選的模式，宿主會照那個設定跳確認（那是使用者的選擇，不是 DW 要求的步驟，5.0.0 KI-037）；不必移除 hook。只有 block 模式會擋下已核准的動作，所以工作線預設不裝 block。
 - `--protect <DIRECTOR>`：Write / Edit 的 `file_path` 落在 `<DIRECTOR>/orders/` 底下或就是 `<DIRECTOR>/DIRECTOR_LOG.md` 時 exit 2。相對路徑以 hook 輸入的 `cwd` 為準；兩邊都先 resolve（展開 junction、symlink、`..`），Windows 再展開 8.3 短檔名、不分大小寫比對。
 - Windows 路徑先正規化：去掉 `\\?\` 和 `\\.\` 字首（磁碟或 UNC 路徑）；NTFS 資料流（`DIRECTOR_LOG.md::$DATA`、`x.md:note`）視為檔案本身。其他裝置路徑（GLOBALROOT、volume GUID）不比對，一律擋下並請改用磁碟或 UNC 路徑。
 - 目標或它的上層資料夾已存在時，再用檔案識別（磁碟序號＋檔案編號）和 `DIRECTOR_LOG.md`、`orders/` 底下的每個檔案和資料夾比對，所以同一個物件換個名字（UNC 別名、既有檔案的 hardlink）也會擋下。
@@ -168,8 +171,15 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 | G50 | 機密 | deny | deny | Read / Grep / Glob / NotebookRead 和讀檔類指令（`cat`、`head`、`grep`、`sed`、`Get-Content`、`type`、`cp`、`base64`、`certutil` 等）碰到 `.env`、`.env.*`、`.envrc`、`*.pem`、`*.key`、`*.p12`、`*.pfx`、`id_rsa*` 等私鑰、`.ssh/**`、`.aws/credentials`、`gh/hosts.yml`（含 Windows 的 `%APPDATA%/GitHub CLI/hosts.yml`）、`.git-credentials`、`.npmrc`、`.pypirc`、`.netrc`、`.claude/.credentials.json`、`credentials.json`、`secrets.*`；`.env.example`、`.env.sample`、`.env.template`、`.env.dist`、`*.pub`、`known_hosts`、`.ssh/config` 除外 |
 | G51 | 機密 | deny | deny | 印出環境變數：不帶參數的 `env`、`printenv`、`set`、`export`；`export -p`、`declare -x`；`gci env:`；`echo` / `Write-Output` 帶名稱含 token、secret、password、key、credential、auth 的變數；單獨一行 `$env:GITHUB_TOKEN`；`[Environment]::GetEnvironmentVariable(s)` |
 | G52 | 機密 | deny | deny | 印出 token 或密碼的指令：`gh auth token`、`gh auth status --show-token`、`git credential fill`、credential helper 的 `get`、`aws configure get`、`aws configure export-credentials`、`aws sts get-session-token`、`az account get-access-token`、`gcloud auth print-*-token`、`kubectl config view --raw`、`security find-*-password -w` |
+| G53 | tag | ask | ask | 本機 `git tag -d`／`--delete`、`git tag -f`／`--force`（含 `-fa` 這類合寫；`-F 檔` 不算）：tag 打錯不移動、不刪，PO 在對話裡同意才做（5.0.0 KI-164；原本 `tag -d` 是內建 deny） |
+| G54 | session | deny | deny | 刪 session 的 MCP 動作（`delete_session` 等）和刪 `~/.claude/projects` 下的對話紀錄（`*.jsonl`、`subagents`、整個專案資料夾）；訊息指向封存（archive_session）（5.0.0 KI-166） |
+| G55 | PURPOSE | ask | ask | Write／Edit／shell 寫入 `**/PURPOSE.md`：只有 PO 改（5.0.0 KI-167） |
+| G56 | 記憶 | ask | ask | 刪除 `~/.claude/projects/*/memory/` 下的檔：先自動複製到 `memory/_archive/時間-檔名` 再詢問；搬進 `_archive` 不擋（5.0.0 KI-167，不用 deny：平台本身會刪寫錯的記憶） |
+| G57 | 環境值 | ask | ask | 印環境變數的值：python／node 等的 `print(os.environ…)`、`os.getenv`、`process.env`；PowerShell `echo $env:X`、單獨 `$env:X`；只列名稱（`sorted(os.environ)`、`'X' in os.environ`）和設定值不擋（5.0.0 KI-169） |
 
 - worker 的刪除是 deny，訊息會說下一步：把可刪清單（路徑、大小、原因）送給總監或清理員。
+- 5.0.0（KI-165）：G10 的 ask 先查 `delete_guard.py 路徑 --repo . --refs 檔 --record` 的通過紀錄（`.dw_delete_guard.jsonl`，從 hook 的 cwd 往上找，12 小時內有效；`--keep`／`--reclaim` 清單不得重疊、候選不得在保留清單）。沒有紀錄、或路徑含萬用字元／變數，ask 改成 deny；指令本身寫明暫存、scratchpad、快取資料夾（`delete_check.skip`：`**/scratchpad/**`、`**/Temp/**`、`**/tmp/**`、`__pycache__` 等）的不用先跑。G11（MCP 刪除）沒有本機路徑可查，維持原樣。
+- 5.0.0（KI-168）：`setup_project_settings.py` 預設裝 `inject_scan.py` 的 PostToolUse hook（`--no-inject-scan` 或設定 `inject_scan: false` 不裝）；有 `--audit-log` 時命中也寫一行 decision（status warn，rule `INJECT:類別`）。
 - block 模式下 push 對總監也是 deny：沒加 `--rules` 時 `git push` 本來就對每個人標出，規則檔沿用。PO 核准的 push 要在 block 模式下執行，就改用 remind 或 ask 模式；1.3.1 起預設就是 remind。
 - G50–G52 對總監也是 deny：讀到的機密會留在對話紀錄裡，誰讀都一樣。需要憑證時回報要哪一個、做什麼用。
 - G50 只看讀取工具；寫 `.credentials.json` 仍由 G40 處理。
@@ -177,11 +187,21 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 - 仍然只是安全帶：寫進腳本再執行、變數拼出來的指令、編碼過的指令看不到（Claude Code 文件也說 Bash 權限規則不是安全邊界）。
 - 間接執行看不到：`python -c "import subprocess; ..."`、`node -e`、自己寫的腳本裡呼叫 git 或寫檔。這類情況由容器路線處理（容器裡沒有 token、沒有 push 權限），hook 不再追。
 - G02 擋不到的：用環境變數帶設定（`GIT_CONFIG_PARAMETERS`、`GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n`）、直接改 `.git/config` 或用 `include.path` 引入的 alias。G02 會多擋只讀的 `git config get alias.p`（新語法）和不帶值的 `git config alias.p`，寧可多擋。
+- 指令名稱要到執行時才知道的寫法（5.0.0 KI-054、KI-055，規則 INDIRECT）：對每個身分都 deny，暫停時也不算允許的讀取。Bash：`$(...)`、反引號、`$'...'`、`$1`〜`$9`、`${1}`、`$@`、`$*` 放在指令名稱的位置（`bash -c`／`sh -c` 字串裡、`eval` 後面也算）；PowerShell：`&`、`.`、`iex`、`Invoke-Expression` 後面接 `(...)`、`$變數`、含 `$` 的字串，或什麼都不接（從管線讀）。放在參數裡照常通過：`git commit -m "$(cat msg.txt)"`、`cd "$(git rev-parse --show-toplevel)"`、`x=$(pwd)`、`iex 'Get-Date'`、`& 'Git Portable/bin/git.exe' status`。`$NAME` 這種一般變數放在指令名稱位置不擋（例如 `$PYTHON -m pytest`）。
+- 兩條暫停路徑同一個判斷（5.0.0 KI-060、KI-061）：`pause_ctl.py --hook pre-tool` 也用 `hook_guard.pause_verdict`（讀 `guard_rules.json` 的 pause 段），所以唯讀 MCP 工具（get／list／read／search／query／status 開頭）、pause 段允許的唯讀指令、進度檔，兩條路徑都放行；`pause_ctl.py` 另外固定放行自己的讀取工具清單（含 WebFetch、WebSearch），這一點兩條路徑仍不同，見發版紀錄。
+- hook 擋不到的寫檔（一覽，5.0.0 KI-106；`--protect`、DW6 總監白名單、G40 都看不到）：
+  - 直譯器寫檔：`python -c`、`node -e`、`perl -e`、`ruby -e` 在程式裡開檔寫入。
+  - 執行腳本檔：`bash fix.sh`、`python fix.py`、`pwsh fix.ps1`，腳本裡寫什麼都看不到。
+  - 下載寫檔：`curl -o`、`curl --output`、`wget -O`、PowerShell `Invoke-WebRequest -OutFile`。
+  - 解壓縮蓋檔：`tar -x`、`unzip`、PowerShell `Expand-Archive`。
+  - git alias：`git co -- FILE` 這類自訂別名（hook 只認得 git 內建子指令）。
+  - 這些要靠平台的權限設定擋（例如 Claude Code 的 `permissions.deny`）；`test_ki_106_disclosure_list` 會確認這份清單和 hook 的實際行為一致：哪天 hook 開始擋其中一項，測試會要求更新這裡。
 - selftest 會跑每條規則的 `example_block` 和 `example_allow`（兩個身分各一次），所以規則檔加一條，案例就自動多幾個。
 
 ### `--audit`（1.1.0）
 
 - `--audit <檔案>`：hook_guard 的每個 deny、ask、remind 和暫停擋下都用 `audit_log.py` 加一行 `kind=decision`（`result.status` 是 `deny` / `ask` / `remind` / `pause`），`rule` 是規則 ID（G..）、`builtin`（沒有規則 ID 的內建擋法）或 `PAUSE`。放行不寫（放行的呼叫由 PostToolUse hook 記）。
+- 5.0.0（KI-042）：決定那一行另外記 `reason`（代理看到的訊息，秘密先遮，最多 500 字）、`result.sha256`／`result.length`（那段訊息的雜湊和長度）和 `input_sha256`（整個參數遮過秘密後的雜湊；`input` 欄仍只留 500 字）。deny 訊息後面接 `Allowed: …`：規則表每條會擋的規則有 `allowed` 欄寫允許的做法；內建擋法的理由沒寫別的做法時，接「回報總監、PO 在對話裡同意後再執行」。
 - 紀錄寫不進去（鎖被占、磁碟滿、最後一行壞掉）時照樣做原本的決定，不會因此放行或多擋。
 
 ### `--review`（1.1.0）
@@ -527,7 +547,7 @@ python -I -X utf8 setup_check.py <WS>/DIRECTOR [更多資料夾或檔案]   # �
 ```
 
 - 讀資料夾裡的 `DIRECTOR_STATE.md`（也可直接給檔案）。每個對象印 `OK   setup <檔案>` 或 `FAIL setup <檔案>`，問題一行一個 `  - ...`，提示 `  ~ ...`。
-- 合法的只有三種：`PO_PAGE_URL: https://claude.ai/artifact/<id>`（或 `https://claude.ai/code/artifact/<id>`）加 `PO_PAGE_PINNED: yes`；同樣的網址加 `PO_PAGE_PINNED: no reason=<原因>`（另印提示：請 PO 自己置頂）；`PO_PAGE_URL: NONE reason=<原因>`（沒有頁面，`PO_PAGE_PINNED` 可省略或寫 `no reason=...`，不能寫 yes）。
+- 合法的只有三種：`PO_PAGE_URL: https://claude.ai/artifact/<id>`（或 `https://claude.ai/code/artifact/<id>`）加 `PO_PAGE_PINNED: yes`；同樣的網址加 `PO_PAGE_PINNED: no reason=<原因>`（另印提示：下次開工代理再試 `pin_artifact`，不叫 PO 自己置頂，5.0.0 KI-032）；`PO_PAGE_URL: NONE reason=<原因>`（沒有頁面，`PO_PAGE_PINNED` 可省略或寫 `no reason=...`，不能寫 yes）。
 - 缺行、同一行寫兩次、不是 claude.ai 的 Artifact 網址、`<...>` 佔位、`NONE` / `no` 沒寫原因、檔案不存在，都 exit 1。全部合法 exit 0。
 - 只驗格式，不驗頁面真的存在或真的置頂：偽造的 Artifact 網址、`NONE reason=x` 都會 exit 0。所以總監回報時要貼出發布工具回傳的結果原文（BOOTSTRAP 第 6 步第 7 點、第 13 步）。
 - `BOOTSTRAP` 第 6、11、13 步要它 exit 0 才送第一份回報。只用在建置流程；舊專案不跑它，`status.py` 只印 shadow 提示 `PO_PAGE_MISSING`（`status_gen.py`）。
@@ -1100,7 +1120,7 @@ python -I -X utf8 selftest.py
 
 ### 已知限制（2.2.4，Windows 長路徑）
 
-- 路徑超過 260 字時 git 會報 `Filename too long`。工具不替你改設定，要自己跑一次 `git config --global core.longpaths true`。
+- 路徑超過 260 字時 git 會報 `Filename too long`。`setup_project_settings.py --apply` 會在每個 repo 自己的 git 設定裡寫 `core.longpaths=true`（印一行 `LONGPATHS`，5.0.0 KI-034）；全域設定不動。
 - GIT_DIR（`.git` 資料夾，或子模組在 `.git/modules/` 下的資料夾）超過約 220 字時，git 本身就停止（`'$GIT_DIR' too big`），`core.longpaths` 也沒用；只能把 repo 放在短一點的路徑。
 - 本機路徑當 remote（push、clone、fetch 到同一台電腦的另一個 repo）時，對方那一側的 git 不會繼承 `GIT_CONFIG_COUNT`／`GIT_CONFIG_PARAMETERS`（`git -c` 也一樣），要在對方 repo 裡設 `core.longpaths`，或用 `--global`。
 
@@ -1146,7 +1166,7 @@ python -I -X utf8 lang_vocab_gen.py --opencc <放三個 OpenCC 字表的資料�
 - **判讀**：只數文字，不呼叫模型。程式碼區塊、行內 code、網址、路徑、含 `_ . = :` 或數字的字、全大寫代號、引用行（`>`）、`<!-- lang: off -->` 到 `<!-- lang: on -->` 之間都不算。空格分詞的語言一個字算 1，中日韓兩個字算 1。全文比例低於 `min_ratio`，或從某一行開始換了語言而且一直到結尾（至少 `min_units` 且占全文四分之一），印 `~ WARN LANG_DRIFT ratio=… from line N`。目標是繁體中文時，簡體專用字超過 5% 印 `LANG_SCRIPT`；目標是台灣用語時，大陸用語印 `LANG_TERMS`（只提醒，永遠不是 ERROR）。太短（不到 `min_units`）印 `SKIP`。
 - **exit**：只有 `--po` 加 `check: po_error` 時，`LANG_DRIFT`／`LANG_SCRIPT` 是 `✗ ERROR`、exit 1；其他情況 exit 0；參數錯、設定檔或檔案讀不到 exit 2。
 - **其他工具怎麼用它**（都只提醒，不擋）：`resume_inject.py` 注入時一定印一行 `LANG: <language.user>（<label>）`，超過 max-bytes 也保留；`gate_check.py` 檢查 report／verdict／resume 時加印 `~ WARN LANG_*`；`handoff.py export` 查 `INDEX.md`、`RESUME_STATE.md`、`DIRECTOR_STATE.md`（`director_work.json` 讀不到或 `language` 欄位有錯時印 `~ WARN LANG_CONFIG`，不會默默跳過，B9b）；`release.py` 多一個 `STEP lang`（讀 HEAD 的 `docs/` 和 `templates/`，從不停下）；`dispatch_check.py` 印 `LANG_MISSING`；`setup_check.py` 檢查 `language` 欄位格式。
-- **hook**（`setup_project_settings.py --config <director_work.json> --lang-hook --apply`，或設定檔寫 `"lang_hook": true`）：寫進專案的 `.claude/settings.json`，Stop 和 UserPromptSubmit 各一筆，沒有 matcher。`--lang-hook-user` 只印出使用者層設定的片段，不寫檔，要自己合併到 `~/.claude/settings.json`。
+- **hook**（`setup_project_settings.py --config <director_work.json> --lang-hook --apply`，或設定檔寫 `"lang_hook": true`）：寫進專案的 `.claude/settings.json`，Stop 和 UserPromptSubmit 各一筆，沒有 matcher。`--lang-hook-user --apply` 由工具合併進 `~/.claude/settings.json`：原有的 hook 保留，舊的 lang_check 項目換新，舊檔留一份 `settings.json.bak-dw-<時間>`；不加 `--apply` 只印會合併什麼（5.0.0 KI-035）。
   - Stop：回覆文字先讀 `last_assistant_message`，沒有才讀 transcript 的最後一則助手文字。`check: po_error` 時，換了語言的回覆擋一次（`{"decision": "block", "reason": …}`，請它改用 `label` 重寫）；第二次只提醒（`systemMessage`）。「第二次」的判斷：輸入有 `stop_hook_active: true` 就算；沒有這欄，就看小紀錄檔（預設 `<暫存資料夾>/dw_lang_check/<session_id>.json`，記 session_id 和回覆文字的 SHA-256）裡有沒有同一段。
   - UserPromptSubmit：讀 transcript 的上一則助手回覆，換了語言就印一行提醒加進上下文，從不擋。
   - hook 不論輸入是什麼都 exit 0。
