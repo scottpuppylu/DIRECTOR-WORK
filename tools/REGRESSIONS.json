@@ -1234,6 +1234,12 @@
       "ki": "KI-082",
       "added": "5.0.0",
       "expect": "G50: `cat *.json`, `cp *.json out/`, `grep -n x *.json` pass where no credentials file is (empty folder too); cred*.json, .en*, *.pem, ~/.claude/*.json and *.json next to a real credentials.json are still stopped"
+    },
+    {
+      "name": "test_ki_064_repeat_workflow_manual_only",
+      "ki": "KI-064",
+      "added": "5.0.0",
+      "expect": "C1C ruling 6: CI can rerun the KI-064 groups N times (repeat.yml); started by hand only, has a timeout, the inputs reach bash through env (not GROUPS, a bash builtin) and are checked"
     }
   ]
 }

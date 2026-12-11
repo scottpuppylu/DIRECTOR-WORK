@@ -27921,6 +27921,35 @@ def test_ki_082b_wildcard_json_not_secret(tmp):
           sum('*.json' in line and '"expect"' not in line for line in calls.splitlines()) >= 3, "")
 
 
+def test_ki_064_repeat_workflow_manual_only(tmp):
+    """5.0.0 C2A (KI-064, C1C ruling 6): .github/workflows/repeat.yml reruns chosen selftest groups N times on the CI
+    runners (Windows and Linux, 3.9 and 3.12) through repeat_groups.py, to collect evidence for a failure that shows
+    only now and then. It costs runner time, so it starts by hand only (workflow_dispatch, never push / PR / schedule);
+    it has a timeout; its inputs reach bash through env and are checked (a group name cannot run as code). The env
+    names are not GROUPS / COUNT: bash's own GROUPS (the user's group ids) hides an env variable of that name, which
+    made a local run of the step look for group "197121"."""
+    flow = TOOLS.parent / ".github" / "workflows" / "repeat.yml"
+    check("KI-064 C2A: repeat.yml is there", flow.is_file(), str(flow))
+    if not flow.is_file():
+        return
+    text = flow.read_text(encoding="utf-8")
+    trigger = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0] if "\non:\n" in text else ""
+    check("KI-064 C2A: started by hand only", "workflow_dispatch:" in trigger
+          and not re.search(r"^\s{2}(push|pull_request|pull_request_target|schedule|workflow_run):", trigger, re.M), trigger)
+    check("KI-064 C2A: the job has a timeout", re.search(r"^    timeout-minutes: \d+", text, re.M) is not None, "")
+    run_block = text.split("        run: |\n", 1)[1] if "        run: |\n" in text else ""
+    check("KI-064 C2A: no ${{ inputs.* }} pasted into the script; both inputs checked before use",
+          bool(run_block) and "${{" not in run_block and "exit 2" in run_block
+          and run_block.index("exit 2") < run_block.index("repeat_groups.py"), run_block[:300])
+    check("KI-064 C2A: the env names are not bash's GROUPS / plain COUNT",
+          not re.search(r"^\s+(GROUPS|COUNT):", text, re.M) and "$GROUPS" not in text, "")
+    default = re.search(r"default: \"(test_[^\"]+)\"", text)
+    names = default.group(1).split() if default else []
+    check("KI-064 C2A: the default groups are the KI-064 ones and exist in this suite",
+          {"test_worker_clone", "test_ki_064_worker_clone_import_isolated"} <= set(names)
+          and all(callable(globals().get(n)) for n in names), str(names))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28308,6 +28337,7 @@ def main():
         guarded(test_ki_065_default_timeout_when_unset, tmp)  # 5.0.0 C2A
         guarded(test_ki_062_user_gitconfig_sealed, tmp)  # 5.0.0 C2A
         guarded(test_ki_082b_wildcard_json_not_secret, tmp)  # 5.0.0 C2A
+        guarded(test_ki_064_repeat_workflow_manual_only, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
