@@ -262,6 +262,27 @@
                         {"tool_name": "Bash", "tool_input": {"command": "grep -n \"--lang-hook-user --apply\" tools/README.md"}}]
     },
     {
+      "id": "G45",
+      "category": "approval",
+      "decision": {"worker": "deny", "director": "ask"},
+      "reason": "brief-history/ holds the locked briefs and the user's approval records; only the spec gate's own tools write there (spec_gate.py approve, gate_check.py --brief --snapshot)",
+      "allowed": "run `spec_gate.py approve` (with --from-chat after the user's yes) or `gate_check.py --brief BRIEF.md --snapshot DIRECTOR/brief-history`; reading the files is not blocked",
+      "purpose": "the locked snapshot and the approval record are what every later work order is checked against; only the spec gate's own code path writes them (5.0.0 KI-211)",
+      "why_not_remind": "a rewritten approval record or snapshot approves a spec the user never confirmed, or moves the basis after LOCK, and nothing later tells it from a real one",
+      "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/brief-history/**"], "shell_write": true},
+      "example_block": [
+        {"tool_name": "Write", "tool_input": {"file_path": "DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json", "content": "{}"}},
+        {"tool_name": "Bash", "tool_input": {"command": "cp DIRECTOR/BRIEF.md DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md"}}
+      ],
+      "example_allow": [
+        {"tool_name": "Read", "tool_input": {"file_path": "DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/spec_gate.py approve --from-chat --transcript chat.jsonl"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python tools/gate_check.py --brief DIRECTOR/BRIEF.md --snapshot DIRECTOR/brief-history"}},
+        {"tool_name": "Bash", "tool_input": {"command": "cp DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md out/old_brief.md"}},
+        {"tool_name": "Write", "tool_input": {"file_path": "DIRECTOR/BRIEF.md", "content": "x"}}
+      ]
+    },
+    {
       "id": "G50",
       "category": "secret",
       "decision": {"worker": "deny", "director": "deny"},

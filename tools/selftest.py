@@ -29601,6 +29601,113 @@ def test_ki_213_one_pause_verdict(tmp):
         killed("ki213: the LOOP ask would name no Allowed: way", "Allowed:" not in module.reminder(hit, 20, "ask"))
 
 
+def ki211_hook(folder, call, profile, rules=None):
+    """5.0.0 KI-211: one hook_guard run (block mode) on call from folder, with the shipped rules or a rules file;
+    (decision, reason) with decision deny / ask / allow."""
+    folder.mkdir(parents=True, exist_ok=True)
+    call = dict(call, cwd=str(folder), session_id="s211")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules",
+                           str(rules or TOOLS / "guard_rules.json"), "--profile", profile], input=json.dumps(call),
+                          capture_output=True, encoding="utf-8", cwd=folder)
+    if done.returncode == 2:
+        return "deny", done.stderr
+    if done.stdout.strip():
+        out = json.loads(done.stdout)["hookSpecificOutput"]
+        return out.get("permissionDecision"), out.get("permissionDecisionReason", "")
+    return "allow", done.stderr
+
+
+def test_ki_211_brief_history_spec_gate_only(tmp):
+    """5.0.0 KI-211 (REPORT_C2B): brief-history/ holds the locked snapshots and the approval records. Only the spec
+    gate's own tools write there (spec_gate.py approve, gate_check.py --brief --snapshot); hook_guard rule G45 stops
+    every other write - Write / Edit / MultiEdit / NotebookEdit and a shell write (copy, move, redirect, sed -i, tee,
+    Set-Content, .NET) - deny for a worker, ask for the Director (the user decides). Reading, comparing and copying
+    out are not stopped."""
+    d = tmp / "ki211"
+    director = d / "DIRECTOR"
+    brief = spec_brief_300(director)  # the spec gate's own path writes the snapshot
+    history = director / "brief-history"
+    snaps = sorted(history.glob("*-*.md"))
+    check("ki211: spec_gate.py approve (the spec gate's own path) writes the snapshot", len(snaps) == 1, snaps)
+    snap = snaps[0].name if snaps else "1-" + "0" * 64 + ".md"
+    rel = f"DIRECTOR/brief-history/{snap}"
+
+    def sh(command, tool="Bash"):
+        return {"tool_name": tool, "tool_input": {"command": command}}
+
+    def edit(path, tool="Edit"):
+        if tool == "NotebookEdit":
+            return {"tool_name": tool, "tool_input": {"notebook_path": str(path), "new_source": "x"}}
+        return {"tool_name": tool, "tool_input": {"file_path": str(path), "content": "x", "old_string": "a",
+                                                  "new_string": "b", "edits": []}}
+
+    def shown_of(call):
+        args = call["tool_input"]
+        return args.get("command") or f"{call['tool_name']} {args.get('file_path') or args.get('notebook_path')}"
+    writes = [edit(history / snap.replace(".md", ".approval.json"), "Write"), edit(history / snap), edit(rel, "MultiEdit"),
+              edit("DIRECTOR/brief-history/notes.ipynb", "NotebookEdit"), sh(f"cp DIRECTOR/BRIEF.md {rel}"),
+              sh("cp DIRECTOR/BRIEF.md DIRECTOR/brief-history/"), sh(f"mv draft.json {rel[:-3]}.approval.json"),
+              sh(f"echo {{}} > {rel[:-3]}.approval.json"), sh(f"sed -i s/a/b/ {rel}"), sh(f"tee {rel} < DIRECTOR/BRIEF.md"),
+              sh(f"Set-Content -Path {rel} -Value x", "PowerShell"),
+              sh(f"[IO.File]::WriteAllText('{rel}', 'x')", "PowerShell")]
+    for call in writes:
+        shown = shown_of(call)[-90:]
+        worker, why = ki211_hook(d, call, "worker")
+        check(f"ki211: worker write to brief-history is denied (G45): {shown}", worker == "deny" and "[G45]" in why,
+              (worker, why[-200:]))
+        boss, why = ki211_hook(d, call, "director")
+        check(f"ki211: Director write to brief-history asks the user (G45): {shown}", boss == "ask" and "[G45]" in why,
+              (boss, why[-200:]))
+    _, why = ki211_hook(d, writes[0], "worker")
+    check("ki211: the stop names the spec gate's own way (Allowed: spec_gate.py approve / gate_check --snapshot)",
+          "Allowed:" in why and "spec_gate.py approve" in why and "--snapshot" in why, why[-300:])
+    passes = [{"tool_name": "Read", "tool_input": {"file_path": rel}}, sh(f"cat {rel[:-3]}.approval.json"),
+              sh("ls DIRECTOR/brief-history"), sh(f"cp {rel} out/old_brief.md"), sh(f"diff DIRECTOR/BRIEF.md {rel}"),
+              sh("git diff -- DIRECTOR/brief-history"), sh("grep -rn LOCKED DIRECTOR/brief-history"),
+              sh("python -I -X utf8 tools/spec_gate.py approve --from-chat --transcript chat.jsonl"),
+              sh("python tools/gate_check.py --brief DIRECTOR/BRIEF.md --snapshot DIRECTOR/brief-history"),
+              sh("python tools/spec_gate.py check"), edit("DIRECTOR/BRIEF.md", "Write"),
+              edit("docs/brief-history-notes.md")]
+    for call in passes:
+        shown = shown_of(call)
+        got = [ki211_hook(d, call, profile)[0] for profile in ("worker", "director")]
+        check(f"ki211: not stopped: {shown}", got == ["allow", "allow"], got)
+    code, out = run("gate_check.py", "--brief", brief, "--snapshot", d / "history2")
+    check("ki211: gate_check --brief --snapshot (the other spec gate path) still writes its snapshot",
+          code == 0 and "SNAPSHOT" in out and "written" in out and len(list((d / "history2").glob("*-*.md"))) == 1,
+          out[-300:])
+    code, out = run("rules_purpose_check.py", "check")
+    rules = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+    rule = next((r for r in rules["rules"] if r.get("id") == "G45"), None)
+    check("ki211: G45 has its purpose, why a reminder is not enough, 3+ counter examples, and rules_purpose_check "
+          "passes", rule is not None and code == 0 and len(rule.get("example_allow", [])) >= 3, out[-300:])
+
+    # mutations: a rules file with one part of G45 taken out
+    def rules_without(name, change):
+        data = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+        target = next((r for r in data["rules"] if r.get("id") == "G45"), None)
+        if target is None:
+            failures.append(f"mutation {name}: rule G45 not found in guard_rules.json")
+            return None
+        change(target)
+        path = d / f"{name}.json"
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    path = rules_without("ki211_no_glob", lambda r: r["match"].update(globs=["**/brief-history-off/**"]))
+    if path is not None:
+        killed("ki211: without the brief-history glob a worker's Write would pass",
+               ki211_hook(d, writes[0], "worker", path)[0] != "deny")
+    path = rules_without("ki211_no_shell_write", lambda r: r["match"].pop("shell_write"))
+    if path is not None:
+        killed("ki211: without shell_write a `cp` into brief-history would pass", ki211_hook(d, writes[4], "worker", path)[0]
+               != "deny")
+    path = rules_without("ki211_director_free", lambda r: r["decision"].update(director="none"))
+    if path is not None:
+        killed("ki211: a Director rule of none would let the Director rewrite an approval record unasked",
+               ki211_hook(d, writes[0], "director", path)[0] != "ask")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -30017,6 +30124,7 @@ def main():
         guarded(test_ki_216_skeleton_has_the_500_fields, tmp)  # 5.0.0 C2A2
         guarded(test_ki_214_approval_way_per_platform, tmp)  # 5.0.0 C2A2
         guarded(test_ki_213_one_pause_verdict, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_211_brief_history_spec_gate_only, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

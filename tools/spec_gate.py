@@ -30,7 +30,8 @@ The brief (templates/BRIEF.md) fails when any of these holds:
 
 approve runs the same content checks and the REAPPROVE check; when they pass it writes <DIR>/<版次>-<sha256>.md atomically (the same file
 `gate_check.py --brief --snapshot` writes; an identical file is kept) and prints the BRIEF_LOCKED line for
-DIRECTOR_LOG.md. The sha256 reads CRLF as LF.
+DIRECTOR_LOG.md. The sha256 reads CRLF as LF. These two are the only writers of the snapshot folder (5.0.0 KI-211):
+hook_guard rule G45 stops every other write there (worker deny, Director ask).
 
 5.0.0 (KI-031) approve --from-chat: the user says yes in the chat, the agent runs approve; nobody pastes a command.
 The approval is still the user's: the tool checks the evidence before it writes anything.

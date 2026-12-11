@@ -1408,6 +1408,12 @@
       "ki": "KI-213",
       "added": "5.0.0",
       "expect": "REPORT_C2B 2026-12-12 (23, 26): while paused, hook_guard --pause-flag blocked WebSearch / WebFetch (and LS, pause_ctl stop) that pause_ctl --hook passed - two lists, two verdicts; the pause block and the LOOP ask messages named no `Allowed:` way"
+    },
+    {
+      "name": "test_ki_211_brief_history_spec_gate_only",
+      "ki": "KI-211",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B 2026-12-12: after LOCK any tool call could rewrite brief-history/ (the locked snapshots and the user's approval records); nothing but the spec gate's own tools (spec_gate.py approve, gate_check.py --brief --snapshot) may write there, so hook_guard stops every other write"
     }
   ]
 }
