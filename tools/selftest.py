@@ -27189,41 +27189,55 @@ def test_ki_102_103_run_worker_leftovers(tmp):
         live.wait(timeout=30)
 
 
+PID_SCAN_DIRS = ("tools", "adapters")  # 5.0.0 KI-215: every .py under these, sub folders too
+PID_SCAN_ALLOWED = {("tools/pause_ctl.py", "kill_tree"), ("tools/selftest.py", "rg_cleanup_400")}
+
+
+def pid_kills(source, name):
+    """5.0.0 KI-104: ["name:line"] of the kills by a bare PID in one Python source (name: its path in the repo): os.kill
+    (signal not 0), os.killpg, TerminateProcess and taskkill /PID outside PID_SCAN_ALLOWED and without `# pid-safe:`."""
+    import ast  # noqa: PLC0415
+    tree, lines = ast.parse(source), source.splitlines()
+    funcs = [(n.name, n.lineno, n.end_lineno) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        f, args = node.func, node.args
+        hit = (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
+               and (f.attr == "killpg" or f.attr == "kill" and not (len(args) > 1 and isinstance(args[1], ast.Constant)
+                                                                     and args[1].value == 0)))
+        hit = hit or isinstance(f, ast.Attribute) and f.attr == "TerminateProcess"
+        words = [a.value for a in (args[0].elts if args and isinstance(args[0], (ast.List, ast.Tuple)) else [])
+                 if isinstance(a, ast.Constant)]
+        hit = hit or "taskkill" in words and "/PID" in words
+        if not hit or "# pid-safe:" in lines[node.lineno - 1]:
+            continue
+        if any((name, fn) in PID_SCAN_ALLOWED and start <= node.lineno <= end for fn, start, end in funcs):
+            continue
+        found.append(f"{name}:{node.lineno}")
+    return found
+
+
+def pid_kill_scan(root):
+    """5.0.0 KI-215: pid_kills of every .py under root/tools and root/adapters (a variant's plugin scripts), sub
+    folders too; the names are paths in the repo, in order."""
+    files = sorted({path for top in PID_SCAN_DIRS for path in (root / top).rglob("*.py") if "__pycache__" not in path.parts})
+    return [hit for path in files for hit in pid_kills(path.read_text(encoding="utf-8-sig"),
+                                                         path.relative_to(root).as_posix())]
+
+
 def test_ki_104_no_kill_by_bare_pid(tmp):
     """5.0.0 (KI-104, AR-050): no tool ends a process by a bare PID that may have been reused. Every os.kill (signal not
-    0), os.killpg, TerminateProcess and taskkill /PID in tools/*.py sits in pause_ctl.kill_tree (it checks the start
-    time first, 4.0.0 B9e), in selftest's rg_cleanup_400, or carries a `# pid-safe: <why>` marker on its line."""
-    import ast  # noqa: PLC0415
-    allowed = {("pause_ctl.py", "kill_tree"), ("selftest.py", "rg_cleanup_400")}
-
-    def kills(source, name):
-        tree, lines = ast.parse(source), source.splitlines()
-        funcs = [(n.name, n.lineno, n.end_lineno) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-        found = []
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            f, args = node.func, node.args
-            hit = (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
-                   and (f.attr == "killpg" or f.attr == "kill" and not (len(args) > 1 and isinstance(args[1], ast.Constant)
-                                                                         and args[1].value == 0)))
-            hit = hit or isinstance(f, ast.Attribute) and f.attr == "TerminateProcess"
-            words = [a.value for a in (args[0].elts if args and isinstance(args[0], (ast.List, ast.Tuple)) else [])
-                     if isinstance(a, ast.Constant)]
-            hit = hit or "taskkill" in words and "/PID" in words
-            if not hit or "# pid-safe:" in lines[node.lineno - 1]:
-                continue
-            if any((name, fn) in allowed and start <= node.lineno <= end for fn, start, end in funcs):
-                continue
-            found.append(f"{name}:{node.lineno}")
-        return found
-
-    bad = [hit for path in sorted(TOOLS.glob("*.py")) for hit in kills(path.read_text(encoding="utf-8-sig"), path.name)]
+    0), os.killpg, TerminateProcess and taskkill /PID in a .py under tools/ or adapters/ (KI-215: sub folders too) sits
+    in pause_ctl.kill_tree (it checks the start time first, 4.0.0 B9e), in selftest's rg_cleanup_400, or carries a
+    `# pid-safe: <why>` marker on its line."""
+    bad = pid_kill_scan(TOOLS.parent)
     check("KI-104: every kill by PID is in kill_tree / rg_cleanup_400 or marked # pid-safe", not bad, ", ".join(bad[:8]))
     sample = "import os, subprocess\ndef stop(pid):\n    os.kill(pid, 9)\n    subprocess.run(['taskkill', '/PID', str(pid)])\n"
-    check("KI-104: the scan itself finds os.kill and taskkill /PID by a bare PID", kills(sample, "x.py") == ["x.py:3", "x.py:4"],
-          kills(sample, "x.py"))
-    check("KI-104: the scan leaves a liveness probe os.kill(pid, 0) alone", not bool(kills("import os\nos.kill(1, 0)\n", "x.py")))
+    check("KI-104: the scan itself finds os.kill and taskkill /PID by a bare PID",
+          pid_kills(sample, "x.py") == ["x.py:3", "x.py:4"], pid_kills(sample, "x.py"))
+    check("KI-104: the scan leaves a liveness probe os.kill(pid, 0) alone", not bool(pid_kills("import os\nos.kill(1, 0)\n", "x.py")))
 
 
 def test_ki_105_other_python_and_bom(tmp):
@@ -29174,6 +29188,38 @@ def test_ki_210_words_after_the_spec(tmp):
         killed(f"ki210 {name} check taken out", wrong)
 
 
+# 5.0.0 C2A2 (KI-215): a repo tree with kills where the old scan did not look
+KI215_TREE = {
+    "tools/clean.py": "import os\nos.kill(1, 0)\n",
+    "tools/container/stop.py": "import os\ndef stop(pid):\n    os.kill(pid, 9)\n",
+    "adapters/x/plugin/y.py": "import subprocess\ndef end(pid):\n    subprocess.run(['taskkill', '/PID', str(pid)])\n",
+    "adapters/x/pause_ctl.py": "import os\ndef kill_tree(pid):\n    os.kill(pid, 15)\n",
+    "adapters/x/marked.py": "import os\ndef end(pid):\n    os.kill(pid, 9)  # pid-safe: started by this file, start time checked\n",
+}
+
+
+def test_ki_215_pid_scan_covers_adapters(tmp):
+    """5.0.0 KI-215 (REPORT_C2B (16)): the KI-104 rule (no kill by a bare PID) was checked in tools/*.py only. The
+    scan now reads every .py under tools/ and adapters/, sub folders too (a variant's plugin scripts), and the two
+    allowed places are named by their path in the repo (tools/pause_ctl.py, tools/selftest.py), so a file of the same
+    name elsewhere is not let through. A liveness probe (signal 0) and a `# pid-safe:` line stay allowed. Mutation:
+    the old top-level tools/*.py scan misses the hits."""
+    root = tmp / "ki215"
+    for rel, text in KI215_TREE.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+    want = ["adapters/x/pause_ctl.py:3", "adapters/x/plugin/y.py:3", "tools/container/stop.py:3"]
+    got = pid_kill_scan(root)
+    check("ki215 the scan reads tools/<sub>/ and adapters/**, and allows kill_tree only in tools/pause_ctl.py",
+          got == want, got)
+    check("ki215 the repo itself has no kill by a bare PID", not pid_kill_scan(TOOLS.parent), pid_kill_scan(TOOLS.parent))
+    scan = "for top in PID_SCAN_DIRS for path in (root / top)." + 'rglob("*.py")'  # split: this line is no anchor
+    module = mutant(TOOLS / "selftest.py", [(scan, 'for top in ("tools",) for path in (root / top).glob("*.py")')],
+                    "ki215_top_level")
+    if module is not None:
+        killed("ki215 the old tools/*.py scan", module.pid_kill_scan(root) != want)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29586,6 +29632,7 @@ def main():
         guarded(test_ki_208_regress_needs_counter, tmp)  # 5.0.0 C2A2
         guarded(test_ki_209_negated_words_not_approval, tmp)  # 5.0.0 C2A2
         guarded(test_ki_210_words_after_the_spec, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_215_pid_scan_covers_adapters, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

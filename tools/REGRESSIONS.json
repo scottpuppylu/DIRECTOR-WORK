@@ -1384,6 +1384,12 @@
       "ki": "KI-210",
       "added": "5.0.0",
       "expect": "REPORT_C2B (7): user words said before the spec was written (or before the last change / approval) approved it"
+    },
+    {
+      "name": "test_ki_215_pid_scan_covers_adapters",
+      "ki": "KI-215",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B (16): the KI-104 bare-PID scan read only tools/*.py, so a kill in tools/<sub>/ or in a variant's adapters/ (plugin scripts) was never checked"
     }
   ]
 }
