@@ -201,7 +201,7 @@ Lines starting with `~` are notes for the newer format (v0.10): they never fail 
              3.0.0 (C2 hard line, C4): also tools/delivery.py check of DIR's evidence/DELIVERY.json (no record is
              NO_DELIVERY): the delivered commit is the verified candidate and the delivered files are unchanged
              (against --repo, default the checkout holding DIR), every condition is judged in every environment.
-             4.1.0 (KI-001, KI-002): DIRECTOR/KNOWN_ISSUES.md present: known_issues_check.py runs on it (commits
+             5.0.0 (KI-001, KI-002): DIRECTOR/KNOWN_ISSUES.md present: known_issues_check.py runs on it (commits
              looked up in --repo; the owner order's files from DIRECTOR/PLAN.md) and each of its FAIL lines is a
              `KNOWN_ISSUES ...` problem (no owner, done without evidence, won't do without a decision, an evidence
              commit off target). DIRECTOR/PLAN.md present: plan_check.py runs on it (with the ledger and
@@ -3291,7 +3291,7 @@ def sibling_tool(name):
 
 
 def known_issues_problems(folder, repo, notes):
-    """4.1.0 (KI-001): with DIRECTOR/KNOWN_ISSUES.md present, --final runs known_issues_check.py on it (the commits in
+    """5.0.0 (KI-001): with DIRECTOR/KNOWN_ISSUES.md present, --final runs known_issues_check.py on it (the commits in
     --repo, the owner order's files from DIRECTOR/PLAN.md when present) and its FAIL lines FAIL the final check:
     no owner, done without evidence, a won't-do without a decision, an evidence commit off target. Its WARN lines
     are notes."""
@@ -3312,7 +3312,7 @@ def known_issues_problems(folder, repo, notes):
 
 
 def plan_problems(folder, notes):
-    """4.1.0 (KI-002): with DIRECTOR/PLAN.md present, --final runs plan_check.py on it (the ledger and
+    """5.0.0 (KI-002): with DIRECTOR/PLAN.md present, --final runs plan_check.py on it (the ledger and
     DIRECTOR/ANTI_REPEAT_INDEX.md when present; research files relative to the project): an item without an AR
     stance, a supersede without a reason, an open known issue dropped, research coverage missing or naming files
     that are not there FAIL the final check. A plan with no item table (an older plan) is a note."""
@@ -3497,8 +3497,8 @@ def main():
             + delivery_problems(a.final, a.repo, notes, a.skip_old_e2e, a.config)  # 3.0.0 (C2, C4); B8b C5
         problems += domain_review_problems(a.final, notes)  # 4.0.0 (R-01, DW2)
         problems += coordinator_review_problems(a.final, notes, a.config)  # 4.0.0 B8b (L-400-04)
-        problems += known_issues_problems(a.final, a.repo, notes)  # 4.1.0 (KI-001)
-        problems += plan_problems(a.final, notes)  # 4.1.0 (KI-002)
+        problems += known_issues_problems(a.final, a.repo, notes)  # 5.0.0 (KI-001)
+        problems += plan_problems(a.final, notes)  # 5.0.0 (KI-002)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
         principle_notes_400(director_base(a.final) / "PO_PENDING.md", "po_page", notes,

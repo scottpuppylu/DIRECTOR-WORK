@@ -210,8 +210,8 @@ GIT_GROUPS = {
     "test_runtime_known_400",  # 4.0.0 B8c: the wrap-up commit runs in a git fixture
     "test_plan_carry_400",  # 4.0.0 G-19: unmerged branches of a git fixture
     "test_git_fail_400b9e",  # 4.0.0 B9e: fake git failures on git fixtures
-    "test_ki_001_unowned_fails", "test_ki_001_evidence_off_target",  # 4.1.0 B0: gate_check --final, git fixtures
-    "test_ki_006_deferred_none_with_open_ki_fails",  # 4.1.0 B0: release.py on git fixtures
+    "test_ki_001_unowned_fails", "test_ki_001_evidence_off_target",  # 5.0.0 B0: gate_check --final, git fixtures
+    "test_ki_006_deferred_none_with_open_ki_fails",  # 5.0.0 B0: release.py on git fixtures
 }
 
 
@@ -6529,7 +6529,7 @@ def test_worker_clone(tmp):
         done = run(*args)
         check(f"F11 {label}: exit 2, no docker command", done.returncode == 2 and "overlaps the writable mount" in done.stderr
               and not done.stdout.strip(), done.stdout + done.stderr)
-    # 4.1.0 (KI-003): a Windows user without the symlink right (no Developer Mode, not admin) used to skip this case,
+    # 5.0.0 (KI-003): a Windows user without the symlink right (no Developer Mode, not admin) used to skip this case,
     # and a skip is a failure in regress_all. A directory junction needs no right and Git Bash's pwd -P resolves it the
     # same way, so the alias case runs there too; only a machine that can make neither still skips (and fails regress).
     alias, kind = folder / "alias_to_clone", "symlink"
@@ -23169,7 +23169,7 @@ def test_git_fail_400b9e(tmp):
                 proc.wait()
 
 
-# ---- 4.1.0 B0: the known-issues ledger (KI-001) and the CHANGELOG 延後 part generated from it (KI-006) ----
+# ---- 5.0.0 B0: the known-issues ledger (KI-001) and the CHANGELOG 延後 part generated from it (KI-006) ----
 KI410_HEAD = ("| ID | 問題 | 變體層 | 來源 | 嚴重度 | 負責工單 | 狀態 | 證據 | 相關防重犯條目 |\n"
               "|---|---|---|---|---|---|---|---|---|\n")
 
@@ -23218,7 +23218,7 @@ def ki410_mutants(name, path, cases, swaps_list):
 
 
 def test_ki_001_unowned_fails(tmp):
-    """4.1.0 (KI-001, WO-410-01): known_issues_check.py fails a ledger row with no owner work order (empty, a dash),
+    """5.0.0 (KI-001, WO-410-01): known_issues_check.py fails a ledger row with no owner work order (empty, a dash),
     an owner that is not a work-order ID (a person, "later", one bad item of two), a row with a cell deleted, a repeated
     ID; gate_check --final runs it on DIRECTOR/KNOWN_ISSUES.md and fails on those lines. Mutation tested."""
     d = tmp / "ki410_owner"
@@ -23238,15 +23238,15 @@ def test_ki_001_unowned_fails(tmp):
     other = ki410_ledger(d, "pattern", [ki410_row("KI-001", owner="TASK-7")])
     cases.append(("--owner-pattern names another ID form", [other, "--owner-pattern", r"TASK-\d+"], 0,
                   ["KNOWN_ISSUES: PASS"]))
-    ki410_cases("ki 4.1.0 owner", f, cases)
-    expect("ki 4.1.0 owner: a file without a ledger table is exit 2", f, 2, _write_text(d / "none.md", "# 表\n沒有表\n"),
+    ki410_cases("ki 5.0.0 owner", f, cases)
+    expect("ki 5.0.0 owner: a file without a ledger table is exit 2", f, 2, _write_text(d / "none.md", "# 表\n沒有表\n"),
            says=["no ledger table", "KNOWN_ISSUES: FAIL"])
     template = (TEMPLATES / "KNOWN_ISSUES.md").read_text(encoding="utf-8")
-    check("ki 4.1.0 owner: the template has the nine columns, the three statuses and the decision rule",
+    check("ki 5.0.0 owner: the template has the nine columns, the three statuses and the decision rule",
           KI410_HEAD.splitlines()[0] in template and all(w in template for w in (
               "`open`", "`done-with-evidence`", "`reset-to-open`", "KI_CLOSED_NO_DECISION", "test_ki_")),
           "templates/KNOWN_ISSUES.md")
-    ki410_mutants("ki 4.1.0 owner", TOOLS / f, cases, (
+    ki410_mutants("ki 5.0.0 owner", TOOLS / f, cases, (
         ("an empty owner accepted", [("            problems.append(f\"KI_UNOWNED {ident}", "            str(f\"KI_UNOWNED {ident}")]),
         ("any owner accepted", [("                if not owner_re.fullmatch(owner):", "                if False:")]),
         ("a deleted cell ignored", [("        if row[\"short\"]:", "        if False:")]),
@@ -23259,21 +23259,21 @@ def test_ki_001_unowned_fails(tmp):
     _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
     _write_text(director / "DECISION_REGISTER.md", "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-01 | 用 CSV | tests/a.py |\n")
     delivery_ok_300(base, director)
-    expect("ki 4.1.0 final: without a ledger --final says nothing about it", "gate_check.py", 0, "--final", director,
+    expect("ki 5.0.0 final: without a ledger --final says nothing about it", "gate_check.py", 0, "--final", director,
            lacks="KNOWN_ISSUES")
     ki410_ledger(director, "KNOWN_ISSUES", [ki410_row("KI-001")])
-    expect("ki 4.1.0 final: an owned ledger passes", "gate_check.py", 0, "--final", director, lacks="KNOWN_ISSUES KI_")
+    expect("ki 5.0.0 final: an owned ledger passes", "gate_check.py", 0, "--final", director, lacks="KNOWN_ISSUES KI_")
     ki410_ledger(director, "KNOWN_ISSUES", [ki410_row("KI-001", owner="")])
-    expect("ki 4.1.0 final: an unowned row fails --final", "gate_check.py", 1, "--final", director,
+    expect("ki 5.0.0 final: an unowned row fails --final", "gate_check.py", 1, "--final", director,
            says="KNOWN_ISSUES KI_UNOWNED KI-001")
-    module = mutant(TOOLS / "gate_check.py", [("        problems += known_issues_problems(a.final, a.repo, notes)  # 4.1.0 (KI-001)\n",
+    module = mutant(TOOLS / "gate_check.py", [("        problems += known_issues_problems(a.final, a.repo, notes)  # 5.0.0 (KI-001)\n",
                                                "")], "gate_check_ki410_mutant")
-    killed("ki 4.1.0 final: --final hook taken out",
+    killed("ki 5.0.0 final: --final hook taken out",
            module is None or "KNOWN_ISSUES KI_UNOWNED" not in "".join(fz400_final(module, director)))
 
 
 def test_ki_001_done_without_evidence_resets(tmp):
-    """4.1.0 (KI-001): a done row needs evidence that can be found (a run-log file that exists, a test name in the
+    """5.0.0 (KI-001): a done row needs evidence that can be found (a run-log file that exists, a test name in the
     registry, a commit, a CI run id); nothing, words only or a file that is not there FAIL KI_DONE_NO_EVIDENCE and say
     to reset it to reset-to-open. A done row without a test name warns (FAILs with --strict). Mutation tested."""
     d = tmp / "ki410_done"
@@ -23305,12 +23305,12 @@ def test_ki_001_done_without_evidence_resets(tmp):
         ("a test not in the registry fails", [ledger("unreg", "test_ki_001_other"), "--registry", registry], 1,
          ["KI_EVIDENCE_NOT_FOUND KI-001: test test_ki_001_other"]),
     ]
-    ki410_cases("ki 4.1.0 done", f, cases)
+    ki410_cases("ki 5.0.0 done", f, cases)
     away = tmp / "ki410_done_away"
     moved = ki410_ledger(away, "moved", [ki410_row("KI-001", status="done", evidence="`logs/run1.log` test_ki_001_parse")])
-    expect("ki 4.1.0 done: evidence is relative to the ledger's folder", f, 1, moved, says="file logs/run1.log does not exist")
-    expect("ki 4.1.0 done: --root names the evidence folder", f, 0, moved, "--root", d, says="KNOWN_ISSUES: PASS")
-    ki410_mutants("ki 4.1.0 done", TOOLS / f, cases, (
+    expect("ki 5.0.0 done: evidence is relative to the ledger's folder", f, 1, moved, says="file logs/run1.log does not exist")
+    expect("ki 5.0.0 done: --root names the evidence folder", f, 0, moved, "--root", d, says="KNOWN_ISSUES: PASS")
+    ki410_mutants("ki 5.0.0 done", TOOLS / f, cases, (
         ("a done row without evidence accepted", [("        if not found and len(problems) == problems_before:",
                                                    "        if False:"),
                                                   ("        elif not found:", "        elif False:")]),
@@ -23339,7 +23339,7 @@ def ki410_repo(folder):
 
 
 def test_ki_001_evidence_off_target(tmp):
-    """4.1.0 (KI-001): with a repo, an evidence commit must exist in the repo of the row's layer and change a file
+    """5.0.0 (KI-001): with a repo, an evidence commit must exist in the repo of the row's layer and change a file
     related to the row (named in it, or with --plan in the owner order's files column); a commit that changes none:
     KI_EVIDENCE_OFF_TARGET; one that is not there: KI_EVIDENCE_NOT_FOUND. A layer with no repo is a WARN. Mutation
     tested."""
@@ -23376,8 +23376,8 @@ def test_ki_001_evidence_off_target(tmp):
         ("another code name does not", [ledger("name_off", fix, "read_rows 漏一列"), "--repo", repo], 1,
          ["KI_EVIDENCE_OFF_TARGET KI-001"]),
     ]
-    ki410_cases("ki 4.1.0 target", f, cases)
-    ki410_mutants("ki 4.1.0 target", TOOLS / f, cases, (
+    ki410_cases("ki 5.0.0 target", f, cases)
+    ki410_mutants("ki 5.0.0 target", TOOLS / f, cases, (
         ("off target accepted", [("            elif not any(touches(c, related) for c in changed):", "            elif False:")]),
         ("a missing commit accepted", [("            if changed is None:\n                problems.append(",
                                         "            if changed is None:\n                changed = []\n                str(")]),
@@ -23387,7 +23387,7 @@ def test_ki_001_evidence_off_target(tmp):
 
 
 def test_ki_001_wontfix_needs_decision(tmp):
-    """4.1.0 (KI-001): won't do, waiting and deferred (不做, 等資料, 延後, wontfix, waiting, deferred) close a row only
+    """5.0.0 (KI-001): won't do, waiting and deferred (不做, 等資料, 延後, wontfix, waiting, deferred) close a row only
     with a decision ID in the evidence cell (KI_CLOSED_NO_DECISION); any other status is KI_BAD_STATUS; a bracketed
     note after open keeps it open. Mutation tested."""
     d = tmp / "ki410_close"
@@ -23407,22 +23407,32 @@ def test_ki_001_wontfix_needs_decision(tmp):
     other = ki410_ledger(d, "other", [ki410_row("KI-001", status="不做", evidence="DEC-4")])
     cases.append(("another decision form fails by default", [other], 1, ["KI_CLOSED_NO_DECISION KI-001"]))
     cases.append(("--decision-pattern names it", [other, "--decision-pattern", r"DEC-\d+"], 0, ["closed=1"]))
-    ki410_cases("ki 4.1.0 close", f, cases)
-    ki410_mutants("ki 4.1.0 close", TOOLS / f, cases, (
+    ki410_cases("ki 5.0.0 close", f, cases)
+    ki410_mutants("ki 5.0.0 close", TOOLS / f, cases, (
         ("a closure without a decision accepted", [("            if decision_re.search(row[\"evidence\"]):", "            if True:")]),
         ("an unknown status accepted", [("        if kind is None:\n            problems.append(f\"KI_BAD_STATUS",
                                          "        if kind is None:\n            kind = \"open\"\n            str(f\"KI_BAD_STATUS")]),
         ("a closure read as open", [("        return \"closed\"", "        return \"open\"")])))
 
 
-KI410_DONE = ki410_row("KI-001", status="done", evidence="`run1.log`")  # done, with a file found next to the ledger
+KI410_DONE = ki410_row("KI-001", status="done", evidence="`run1.log` red:1a2b3c4 green:5d6e7f8")  # done: a file found
+# next to the ledger, and red/green (5.0.0, KI-158; with no repo they are a WARN)
+
+
+def ki500_release_done(work, version="1.1.0"):
+    """5.0.0 (KI-158): a release commit that changes tools/ki_001.py (the file the KI-001 row names), and a done
+    KI-001 row whose red: is the commit before it and green: that commit."""
+    red = rel_git(work, "rev-parse", "HEAD")
+    rel_commit(work, version, {"tools/ki_001.py": "fixed = True\n"})
+    green = rel_git(work, "rev-parse", "HEAD")
+    return ki410_row("KI-001", status="done", evidence=f"`run1.log` red:{red[:10]} green:{green[:10]}")
 KI410_ROWS = [ki410_row("KI-001", severity="高"),
               ki410_row("KI-002", status="done", evidence="`run1.log` test_ki_002_parse"),
               ki410_row("KI-003", status="reset-to-open"),
               ki410_row("KI-004", status="不做", evidence="DD-1")]
 
 
-def ki410_changelog(folder, name, deferred, top="4.1.0"):
+def ki410_changelog(folder, name, deferred, top="5.0.0"):
     """A CHANGELOG with `## <top>` on top holding the given 延後 part (None: no 延後 part), then 4.0.1."""
     part = "" if deferred is None else deferred.rstrip("\n") + "\n\n"
     return _write_text(folder / f"{name}.md", f"# CHANGELOG\n\n## {top} — 2026-12-20\n\n### 新增\n\n- 一件事\n\n"
@@ -23430,7 +23440,7 @@ def ki410_changelog(folder, name, deferred, top="4.1.0"):
 
 
 def test_ki_006_changelog_deferred_from_ledger(tmp):
-    """4.1.0 (KI-006, WO-410-04): known_issues_check.py --changelog-deferred prints the CHANGELOG 延後 part from the
+    """5.0.0 (KI-006, WO-410-04): known_issues_check.py --changelog-deferred prints the CHANGELOG 延後 part from the
     ledger (every open and reset-to-open row, in ledger order; done and decided rows left out), and --check-changelog
     compares a section's 延後 part with the ledger: a part that is missing, an open row left out
     (CHANGELOG_DEFERRED_MISSING_KI) or a done row listed (CHANGELOG_DEFERRED_STALE) fails. Mutation tested."""
@@ -23441,14 +23451,14 @@ def test_ki_006_changelog_deferred_from_ledger(tmp):
     f = "known_issues_check.py"
     code, out = run(f, ledger, "--changelog-deferred")
     generated = out.strip() + "\n"
-    expect("ki 4.1.0 deferred: the part comes from the ledger", f, 0, ledger, "--changelog-deferred",
+    expect("ki 5.0.0 deferred: the part comes from the ledger", f, 0, ledger, "--changelog-deferred",
            says=["### 延後", "未結 2 列", "- KI-001（高，WO-1）：`tools/ki_001.py` 讀錯",
                  "- KI-003（中，WO-1，退回未完成）：`tools/ki_003.py` 讀錯"], lacks=["KI-002", "KI-004", "KNOWN_ISSUES:"])
-    check("ki 4.1.0 deferred: open rows in ledger order", code == 0 and 0 < out.find("KI-001") < out.find("KI-003"), out)
+    check("ki 5.0.0 deferred: open rows in ledger order", code == 0 and 0 < out.find("KI-001") < out.find("KI-003"), out)
     good = ki410_changelog(d, "good", generated)
     cases = [
         ("the generated part passes", [ledger, "--check-changelog", good], 0,
-         ["CHANGELOG_DEFERRED: PASS version=4.1.0 open=2 listed=2"]),
+         ["CHANGELOG_DEFERRED: PASS version=5.0.0 open=2 listed=2"]),
         ("an open row left out fails", [ledger, "--check-changelog",
                                         ki410_changelog(d, "left_out", generated.replace("- KI-003", "- 另一件"))], 1,
          ["CHANGELOG_DEFERRED_MISSING_KI: KI-003 is open", "CHANGELOG_DEFERRED: FAIL"]),
@@ -23456,18 +23466,18 @@ def test_ki_006_changelog_deferred_from_ledger(tmp):
                                      ki410_changelog(d, "stale", generated + "- KI-002（中，WO-1）：已修好\n")], 1,
          ["CHANGELOG_DEFERRED_STALE: KI-002"]),
         ("no 延後 part fails", [ledger, "--check-changelog", ki410_changelog(d, "no_part", None)], 1,
-         ["CHANGELOG_DEFERRED_MISSING: the 4.1.0 section has no `### 延後` part"]),
+         ["CHANGELOG_DEFERRED_MISSING: the 5.0.0 section has no `### 延後` part"]),
         ("--version picks the section", [ledger, "--check-changelog", good, "--version", "4.0.1"], 1,
          ["the 4.0.1 section has no `### 延後` part"]),
         ("a section that is not there fails", [ledger, "--check-changelog", good, "--version", "9.9.9"], 1,
          ["CHANGELOG_DEFERRED_MISSING: no `## 9.9.9` section"]),
     ]
-    ki410_cases("ki 4.1.0 deferred", f, cases)
-    dated = _write_text(d / "dated.md", "# CHANGELOG\n\n## 4.1.0（2026-12-20）\n\n" + generated)
-    expect("ki 4.1.0 deferred: a heading with the date in brackets is the version", f, 0, ledger, "--check-changelog",
-           dated, says="CHANGELOG_DEFERRED: PASS version=4.1.0")
+    ki410_cases("ki 5.0.0 deferred", f, cases)
+    dated = _write_text(d / "dated.md", "# CHANGELOG\n\n## 5.0.0（2026-12-20）\n\n" + generated)
+    expect("ki 5.0.0 deferred: a heading with the date in brackets is the version", f, 0, ledger, "--check-changelog",
+           dated, says="CHANGELOG_DEFERRED: PASS version=5.0.0")
     gen = [("generated part", [ledger, "--changelog-deferred"], 0, ["- KI-001（高", "- KI-003（中"])]
-    ki410_mutants("ki 4.1.0 deferred", TOOLS / f, cases + gen, (
+    ki410_mutants("ki 5.0.0 deferred", TOOLS / f, cases + gen, (
         ("reset rows left out of the part", [("    return [r for r in rows if r[\"kind\"] in (\"open\", \"reset\")]",
                                               "    return [r for r in rows if r[\"kind\"] in (\"open\",)]")]),
         ("an open row left out accepted", [("        for ident in sorted(left - listed):", "        for ident in []:")]),
@@ -23478,7 +23488,7 @@ def test_ki_006_changelog_deferred_from_ledger(tmp):
 
 
 def test_ki_006_deferred_none_with_open_ki_fails(tmp):
-    """4.1.0 (KI-006): a 延後 part that says "none" while ledger rows are open fails
+    """5.0.0 (KI-006): a 延後 part that says "none" while ledger rows are open fails
     (CHANGELOG_DEFERRED_NONE_WITH_OPEN_KI); "none" is right only when nothing is open. release.py runs the same check
     before it pushes (the ledger step: --ledger, "ledger" in the config, else DIRECTOR/KNOWN_ISSUES.md; no ledger:
     SKIP). Mutation tested."""
@@ -23489,17 +23499,17 @@ def test_ki_006_deferred_none_with_open_ki_fails(tmp):
     closed = ki410_ledger(d, "closed", KI410_ROWS[1:2] + KI410_ROWS[3:])
     f = "known_issues_check.py"
     none = "### 延後\n\n- 沒有。\n"
-    expect("ki 4.1.0 none: no open row prints the none line", f, 0, closed, "--changelog-deferred",
+    expect("ki 5.0.0 none: no open row prints the none line", f, 0, closed, "--changelog-deferred",
            says="- 沒有（已知問題總表沒有未結的列）。", lacks="KI-00")
     cases = [
         ("none while rows are open fails", [ledger, "--check-changelog", ki410_changelog(d, "none", none)], 1,
-         ["CHANGELOG_DEFERRED_NONE_WITH_OPEN_KI: the 4.1.0 延後 part lists no ledger row, but 2 are open",
-          "CHANGELOG_DEFERRED: FAIL version=4.1.0 open=2 listed=0"]),
+         ["CHANGELOG_DEFERRED_NONE_WITH_OPEN_KI: the 5.0.0 延後 part lists no ledger row, but 2 are open",
+          "CHANGELOG_DEFERRED: FAIL version=5.0.0 open=2 listed=0"]),
         ("none with nothing open passes", [closed, "--check-changelog", ki410_changelog(d, "none", none)], 0,
-         ["CHANGELOG_DEFERRED: PASS version=4.1.0 open=0 listed=0"]),
+         ["CHANGELOG_DEFERRED: PASS version=5.0.0 open=0 listed=0"]),
     ]
-    ki410_cases("ki 4.1.0 none", f, cases)
-    ki410_mutants("ki 4.1.0 none", TOOLS / f, cases, (
+    ki410_cases("ki 5.0.0 none", f, cases)
+    ki410_mutants("ki 5.0.0 none", TOOLS / f, cases, (
         ("none accepted", [("    if left and not listed:\n        problems.append(",
                             "    if False:\n        problems.append(")]),))
 
@@ -23508,42 +23518,42 @@ def test_ki_006_deferred_none_with_open_ki_fails(tmp):
     cfg = ("--config", config)
     r = "release.py"
     work = rel_clone(origin, base / "work")
-    rel_commit(work, "1.1.0")
-    expect("ki 4.1.0 release: no ledger is a SKIP", r, 0, "--repo", work, *cfg, says="STEP ledger: SKIP no known-issues ledger")
+    done_row = ki500_release_done(work)
+    expect("ki 5.0.0 release: no ledger is a SKIP", r, 0, "--repo", work, *cfg, says="STEP ledger: SKIP no known-issues ledger")
     (work / "DIRECTOR").mkdir()  # the DIRECTOR folder is never public: the ledger there is not committed
-    # since 4.1.0 the release needs every row done (--require-clear; test_ki_001_require_clear_*), so these use a
+    # since 5.0.0 the release needs every row done (--require-clear; test_ki_001_require_clear_*), so these use a
     # done row: the 延後 part must still be there and say none
-    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_DONE)
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + done_row)
     rel_write(work / "DIRECTOR" / "run1.log", "exit 0\n")
-    expect("ki 4.1.0 release: no 延後 part stops", r, 1, "--repo", work, *cfg,
+    expect("ki 5.0.0 release: no 延後 part stops", r, 1, "--repo", work, *cfg,
            says=["CHANGELOG_DEFERRED_MISSING: the 1.1.0 section has no `### 延後` part", "STEP FAIL: the 延後 part of the "
                  "1.1.0 CHANGELOG section does not match the ledger", "--changelog-deferred", "RELEASE: FAIL"])
     stopped = work
     fixed = rel_clone(origin, base / "fixed")
-    rel_commit(fixed, "1.1.0")
+    fixed_row = ki500_release_done(fixed)
     (fixed / "DIRECTOR").mkdir()
-    rel_write(fixed / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_DONE)
+    rel_write(fixed / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + fixed_row)
     rel_write(fixed / "DIRECTOR" / "run1.log", "exit 0\n")
     rel_write(fixed / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
               "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
     rel_git(fixed, "commit", "-q", "-am", "deferred part")
-    expect("ki 4.1.0 release: the 延後 part that matches the ledger passes", r, 0, "--repo", fixed, *cfg,
+    expect("ki 5.0.0 release: the 延後 part that matches the ledger passes", r, 0, "--repo", fixed, *cfg,
            says="STEP ledger: OK KNOWN_ISSUES: PASS rows=1 open=0 reset=0 (every row done); 延後 matches (0 open)")
     unowned = rel_clone(origin, base / "unowned")
     rel_commit(unowned, "1.1.0", {"ledger/KI.md": "# 已知問題總表\n\n" + KI410_HEAD + ki410_row("KI-001", owner="")})
     rel_write(unowned / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
               "- KI-001（高，WO-1）：`tools/ki_001.py` 讀錯\n\n## 1.0.0\n\n- first\n")  # 延後 matches the open row
     rel_git(unowned, "commit", "-q", "-am", "deferred part")
-    expect("ki 4.1.0 release: --ledger names the ledger; a ledger problem stops", r, 1, "--repo", unowned, *cfg,
+    expect("ki 5.0.0 release: --ledger names the ledger; a ledger problem stops", r, 1, "--repo", unowned, *cfg,
            "--ledger", unowned / "ledger" / "KI.md", says=["KI_UNOWNED KI-001", "KI_NOT_CLEAR KI-001: open, owner none",
                                                            "STEP FAIL: known_issues_check: 2 problem(s)"])
     named = json.loads(pathlib.Path(config).read_text(encoding="utf-8"))
     named["release"]["ledger"] = "ledger/KI.md"
     named_config = _write_text(base / "named.json", json.dumps(named))
-    expect("ki 4.1.0 release: \"ledger\" in the config names it", r, 1, "--repo", unowned, "--config", named_config,
+    expect("ki 5.0.0 release: \"ledger\" in the config names it", r, 1, "--repo", unowned, "--config", named_config,
            says="KI_UNOWNED KI-001")
     for label, swaps, args in (
-            ("the ledger step taken out of main", [("        job.ledger(version, a.ledger)  # 4.1.0 (KI-001, KI-006)\n", "")],
+            ("the ledger step taken out of main", [("        job.ledger(version, a.ledger)  # 5.0.0 (KI-001, KI-006)\n", "")],
              ("--repo", stopped, *cfg)),
             ("the 延後 mismatch not stopping", [("        if bad:\n            raise Stop(f\"the 延後 part",
                                                  "        if False:\n            raise Stop(f\"the 延後 part")],
@@ -23552,12 +23562,12 @@ def test_ki_006_deferred_none_with_open_ki_fails(tmp):
                                                "        if False:\n            raise Stop(f\"known_issues_check:")],
              ("--repo", unowned, *cfg, "--ledger", unowned / "ledger" / "KI.md"))):
         module = mutant(TOOLS / r, swaps, "release_ki410_mutant")
-        killed(f"ki 4.1.0 release: {label}", module is None or g2_main(module, *args) == 0)
+        killed(f"ki 5.0.0 release: {label}", module is None or g2_main(module, *args) == 0)
 
 
 
 def test_ki_001_require_clear_fails_on_open(tmp):
-    """4.1.0 (KI-001, release rule: no known problem is carried past a release): known_issues_check.py
+    """5.0.0 (KI-001, release rule: no known problem is carried past a release): known_issues_check.py
     --require-clear fails every row that is not done: open, reset-to-open, and won't do / deferred even with a decision
     ID, one `KI_NOT_CLEAR <ID>: <status>, owner <order>` line each. Without the option the same ledger passes.
     release.py's ledger step always checks this way, so an open row stops a release. Mutation tested."""
@@ -23575,10 +23585,11 @@ def test_ki_001_require_clear_fails_on_open(tmp):
           "KI_NOT_CLEAR KI-004: 不做, owner WO-1"]),
         ("without the option the open rows pass", [one_open], 0, ["KNOWN_ISSUES: PASS rows=2 open=1 done=1"]),
     ]
-    ki410_cases("ki 4.1.0 require-clear", f, cases)
-    expect("ki 4.1.0 require-clear: a done row is not listed", f, 1, ledger, "--require-clear", lacks="KI_NOT_CLEAR KI-002")
-    ki410_mutants("ki 4.1.0 require-clear", TOOLS / f, cases, (
-        ("the option ignored", [("        problems = problems + not_clear(rows)\n", "        pass\n")]),
+    ki410_cases("ki 5.0.0 require-clear", f, cases)
+    expect("ki 5.0.0 require-clear: a done row is not listed", f, 1, ledger, "--require-clear", lacks="KI_NOT_CLEAR KI-002")
+    ki410_mutants("ki 5.0.0 require-clear", TOOLS / f, cases, (
+        ("the option ignored", [("        clear, more = require_clear(rows, parse_repos(a.repo))\n",
+                                 "        clear, more = [], []\n")]),
         ("only open rows counted", [("            for r in rows if r[\"kind\"] != \"done\"]",
                                      "            for r in rows if r[\"kind\"] == \"open\"]")])))
 
@@ -23593,30 +23604,30 @@ def test_ki_001_require_clear_fails_on_open(tmp):
     rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
               "- KI-001（高，WO-1）：`tools/ki_001.py` 讀錯\n\n## 1.0.0\n\n- first\n")
     rel_git(work, "commit", "-q", "-am", "deferred part")
-    expect("ki 4.1.0 require-clear: release stops on an open row listed in 延後", r, 1, "--repo", work, *cfg,
+    expect("ki 5.0.0 require-clear: release stops on an open row listed in 延後", r, 1, "--repo", work, *cfg,
            says=["KI_NOT_CLEAR KI-001: open, owner WO-1", "STEP FAIL: known_issues_check: 1 problem(s)", "RELEASE: FAIL"])
-    module = mutant(TOOLS / r, [("            problems = problems + tool.not_clear(rows)  # --require-clear\n", "")],
-                    "release_clear_mutant")
-    killed("ki 4.1.0 require-clear: release without the check", module is None or g2_main(module, "--repo", work, *cfg) == 0)
+    module = mutant(TOOLS / r, [(RELEASE_CLEAR, "            clear = []\n")], "release_clear_mutant")
+    killed("ki 5.0.0 require-clear: release without the check", module is None or g2_main(module, "--repo", work, *cfg) == 0)
 
 
 def test_ki_001_require_clear_passes_all_done(tmp):
-    """4.1.0 (KI-001): with every row done and its evidence found, known_issues_check.py --require-clear passes
+    """5.0.0 (KI-001): with every row done and its evidence found, known_issues_check.py --require-clear passes
     (open=0 reset=0), and release.py's ledger step passes with a 延後 part that says none. A check that also flagged
     done rows would stop every release. Mutation tested."""
     d = tmp / "ki410_clear_done"
     d.mkdir(parents=True)
     _write_text(d / "run1.log", "exit 0\n")
-    done = ki410_ledger(d, "done", [KI410_DONE, ki410_row("KI-002", status="done-with-evidence", evidence="`run1.log`")])
+    done = ki410_ledger(d, "done", [KI410_DONE, ki410_row("KI-002", status="done-with-evidence",
+                                                          evidence="`run1.log` red:2b3c4d5 green:6e7f809")])
     f = "known_issues_check.py"
     cases = [("every row done passes", [done, "--require-clear"], 0,
               ["KNOWN_ISSUES: PASS rows=2 open=0 done=2 reset=0 closed=0"])]
-    ki410_cases("ki 4.1.0 require-clear done", f, cases)
-    expect("ki 4.1.0 require-clear done: no KI_NOT_CLEAR line", f, 0, done, "--require-clear", lacks="KI_NOT_CLEAR")
+    ki410_cases("ki 5.0.0 require-clear done", f, cases)
+    expect("ki 5.0.0 require-clear done: no KI_NOT_CLEAR line", f, 0, done, "--require-clear", lacks="KI_NOT_CLEAR")
     nothing = ki410_ledger(d, "no_evidence", [ki410_row("KI-001", status="done", evidence="")])
-    expect("ki 4.1.0 require-clear done: done without evidence still fails", f, 1, nothing, "--require-clear",
+    expect("ki 5.0.0 require-clear done: done without evidence still fails", f, 1, nothing, "--require-clear",
            says="KI_DONE_NO_EVIDENCE KI-001", lacks="KI_NOT_CLEAR")
-    ki410_mutants("ki 4.1.0 require-clear done", TOOLS / f, cases, (
+    ki410_mutants("ki 5.0.0 require-clear done", TOOLS / f, cases, (
         ("done rows flagged too", [("            for r in rows if r[\"kind\"] != \"done\"]",
                                     "            for r in rows]")]),))
 
@@ -23624,23 +23635,377 @@ def test_ki_001_require_clear_passes_all_done(tmp):
     cfg = ("--config", config)
     r = "release.py"
     work = rel_clone(origin, base / "work")
-    rel_commit(work, "1.1.0")
+    done_row = ki500_release_done(work)
     (work / "DIRECTOR").mkdir()
-    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_DONE)
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + done_row)
     rel_write(work / "DIRECTOR" / "run1.log", "exit 0\n")
     rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
               "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
     rel_git(work, "commit", "-q", "-am", "deferred part")
-    expect("ki 4.1.0 require-clear done: release passes the ledger step", r, 0, "--repo", work, *cfg,
+    expect("ki 5.0.0 require-clear done: release passes the ledger step", r, 0, "--repo", work, *cfg,
            says="STEP ledger: OK KNOWN_ISSUES: PASS rows=1 open=0 reset=0 (every row done)")
-    module = mutant(TOOLS / r, [("            problems = problems + tool.not_clear(rows)  # --require-clear\n",
-                                 "            problems = problems + [\"KI_NOT_CLEAR x\" for _ in rows]\n")],
+    module = mutant(TOOLS / r, [(RELEASE_CLEAR, "            clear = [\"KI_NOT_CLEAR x\" for _ in rows]\n")],
                     "release_clear_done_mutant")
-    killed("ki 4.1.0 require-clear done: release that stops on done rows", module is None or
+    killed("ki 5.0.0 require-clear done: release that stops on done rows", module is None or
            g2_main(module, "--repo", work, *cfg) != 0)
 
 
-# ---- 4.1.0 B0: the plan check (KI-002): AR stance per item, no open known issue dropped, research coverage ----
+RELEASE_CLEAR = "            clear, _ = tool.require_clear(rows, {\"base\": str(self.repo)})  # --require-clear (KI-001, KI-158)\n"
+
+
+def ki500_mutant_out(path, swaps, name, *args):
+    """The output of a mutant's main() on <args>, or None when the anchor moved (already recorded as a failure)."""
+    module = mutant(path, swaps, name)
+    if module is None:
+        return None
+    try:
+        return fz400_run(module, *args)[1]
+    except Exception as error:  # a mutant that crashes answers wrong
+        return f"crashed {type(error).__name__}"
+
+
+def test_ki_001_require_clear_off_by_default(tmp):
+    """5.0.0 (KI-001, AR-083: a new check must not stop good work): without --require-clear the ledger is checked as
+    before: open, reset-to-open and decided rows, and a done row with evidence but no red/green, pass. Planning and
+    mid-version checks keep working; only the release (and the option) needs every row done. Mutation tested."""
+    d = tmp / "ki500_clear_off"
+    d.mkdir(parents=True)
+    _write_text(d / "run1.log", "exit 0\n")
+    mixed = ki410_ledger(d, "mixed", [ki410_row("KI-001"), ki410_row("KI-002", status="done", evidence="`run1.log`"),
+                                      ki410_row("KI-003", status="reset-to-open")])
+    f = "known_issues_check.py"
+    cases = [("open, reset and done rows pass without the option", [mixed], 0, ["KNOWN_ISSUES: PASS rows=3"])]
+    ki410_cases("ki 5.0.0 require-clear off", f, cases)
+    expect("ki 5.0.0 require-clear off: no release-only line", f, 0, mixed, lacks=["KI_NOT_CLEAR", "KI_NO_RED_GREEN"])
+    ki410_mutants("ki 5.0.0 require-clear off", TOOLS / f, cases, (
+        ("the option always on", [("    if a.require_clear:\n", "    if True:\n")]),))
+
+
+def test_ki_001_require_clear_ignores_notes_and_other_tables(tmp):
+    """5.0.0 (KI-001, AR-083): --require-clear reads only the ledger tables (ID, owner and status columns): a bracketed
+    note after a done status, another table that says open, and open words in the notes stop nothing. Mutation
+    tested."""
+    d = tmp / "ki500_clear_notes"
+    d.mkdir(parents=True)
+    _write_text(d / "run1.log", "exit 0\n")
+    row = ki410_row("KI-001", status="done（12-01 補證據）", evidence="`run1.log` red:N/A（手寫案例） green:N/A（手寫案例）")
+    text = ("# 已知問題總表\n\nKI-009 還是 open，下一版再看（筆記，不是表）。\n\n" + KI410_HEAD + row +
+            "\n## 其他\n\n| 項目 | 狀態 |\n|---|---|\n| 文件整理 | open |\n")
+    ledger = _write_text(d / "notes.md", text)
+    f = "known_issues_check.py"
+    cases = [("a note, another table and open words pass", [ledger, "--require-clear"], 0,
+              ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"])]
+    ki410_cases("ki 5.0.0 require-clear notes", f, cases)
+    ki410_mutants("ki 5.0.0 require-clear notes", TOOLS / f, cases, (
+        ("the bracketed note kept in the status", [
+            ("    word = re.sub(r\"[（(][^）)]*[）)]\", \"\", cell).strip().lower().strip(\"`*\")",
+             "    word = cell.strip().lower().strip(\"`*\")")]),
+        ("every table read", [("        if {\"id\", \"owner\", \"status\"} <= set(cols):", "        if True:")])))
+
+
+def ki157_problem(module, changelog, version, tags=()):
+    try:
+        return module.major_upgrade_problem(changelog, version, tags)
+    except Exception as error:  # a mutant that crashes answers wrong
+        return (f"crashed {type(error).__name__}", "")
+
+
+def ki157_cases(name, module, cases):
+    """(label, changelog, version, tags, the message part wanted or None for no problem): the cases <module> gets wrong."""
+    wrong = []
+    for label, changelog, version, tags, want in cases:
+        got = ki157_problem(module, changelog, version, tags)
+        if (want is None) != (got is None) or (want is not None and want not in got[0]):
+            wrong.append(f"{label}: {got}")
+    return wrong
+
+
+def ki157_run(name, cases, swaps_list):
+    """The real release.py answers every case; each mutant gets at least one wrong."""
+    global total
+    total += 1
+    real = mutant(TOOLS / "release.py", [], "release_ki157_real")
+    wrong = ki157_cases(name, real, cases) if real is not None else ["the module does not load"]
+    if wrong:
+        failures.append(f"{name}: {wrong}")
+    for label, swaps in swaps_list:
+        module = mutant(TOOLS / "release.py", swaps, "release_ki157_mutant")
+        killed(f"{name}: {label}", module is None or ki157_cases(name, module, cases))
+
+
+KI157_OLD = "\n## 1.0.0（2026-11-01）\n\n- first\n"
+
+
+def test_ki_157_major_needs_migration_section(tmp):
+    """5.0.0 (KI-157, AR-008): release.py stops a new major version (its major above that of the highest older
+    CHANGELOG heading or remote tag) whose CHANGELOG section has no `### 從 <old>.x 升級` part with text under it.
+    A part that is empty, sits in an older section, or is plain text instead of a heading does not count. Live on a
+    release fixture. Mutation tested."""
+    cases = [
+        ("no part", "# CHANGELOG\n\n## 2.0.0（2026-12-01）\n\n- notes\n" + KI157_OLD, "2.0.0", (), "has no `### 從 1.x 升級`"),
+        ("an empty part", "## 2.0.0\n\n- notes\n\n### 從 1.x 升級\n\n### 延後\n\n- 沒有\n" + KI157_OLD, "2.0.0", (),
+         "part is empty"),
+        ("the part in an older section", "## 2.0.0\n\n- notes\n\n## 1.0.0\n\n### 從 1.x 升級\n\n- 改設定\n", "2.0.0", (),
+         "has no `### 從 1.x 升級`"),
+        ("plain text, not a heading", "## 2.0.0\n\n- 從 1.x 升級：改設定\n" + KI157_OLD, "2.0.0", (),
+         "has no `### 從 1.x 升級`"),
+        ("the older version from a remote tag", "## 2.0.0\n\n- notes\n", "2.0.0", ("v1.4.0", "nightly"),
+         "(after v1.4.0)"),
+        ("two majors up names the last one", "## 3.0.0\n\n- notes\n\n### 從 1.x 升級\n\n- x\n" + KI157_OLD, "3.0.0",
+         ("v2.1.0",), "has no `### 從 2.x 升級`"),
+    ]
+    ki157_run("ki 157 major", cases, (
+        ("the whole file searched", [("    _, section = changelog_top(changelog)\n", "    section = changelog\n")]),
+        ("a bare heading accepted", [("            continue\n        if part and line.strip():",
+                                      "            if part:\n                return None\n            continue\n"
+                                      "        if part and line.strip():")]),
+        ("the older majors from the headings only", [
+            ("    older = [v for v in changelog_versions(changelog)[1:] + list(tags) if",
+             "    older = [v for v in changelog_versions(changelog)[1:] if")]),
+    ))
+    origin, base, config = rel_origin(tmp, "ki157_major")
+    cfg = ("--config", config)
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "2.0.0")
+    expect("ki 157: release stops 2.0.0 without the upgrade part", "release.py", 1, "--repo", work, *cfg,
+           says=["STEP FAIL: 2.0.0 is a new major version (after 1.0.0) but its CHANGELOG section has no "
+                 "`### 從 1.x 升級` part", "NEXT: write under `### 從 1.x 升級`", "RELEASE: FAIL"])
+    module = mutant(TOOLS / "release.py", [("        problem = major_upgrade_problem(changelog, version, remote_tags)",
+                                            "        problem = None")], "release_ki157_off")
+    killed("ki 157: release without the check", module is None or g2_main(module, "--repo", work, *cfg) == 0)
+
+
+def test_ki_157_minor_without_migration_passes(tmp):
+    """5.0.0 (KI-157, AR-083): a minor or patch release, or one more release of the same major after a remote tag,
+    needs no upgrade part; release.py passes the version step. Mutation tested."""
+    cases = [
+        ("a minor release", "## 1.1.0\n\n- notes\n" + KI157_OLD, "1.1.0", ("v1.0.0",), None),
+        ("a patch release", "## 1.0.1\n\n- notes\n" + KI157_OLD, "1.0.1", (), None),
+        ("a minor release after a tag of the same major", "## 2.4.0\n\n- notes\n", "2.4.0", ("v2.3.0", "v1.9.0"), None),
+    ]
+    ki157_run("ki 157 minor", cases, (
+        ("the check fires on any new version", [("    if old >= key[0]:\n", "    if old > key[0]:\n")]),))
+    origin, base, config = rel_origin(tmp, "ki157_minor")
+    cfg = ("--config", config)
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    expect("ki 157: release passes 1.1.0 with no upgrade part", "release.py", 0, "--repo", work, *cfg,
+           says="STEP version: OK 1.1.0 = CHANGELOG top", lacks="升級")
+
+
+def test_ki_157_major_with_upgrade_section_passes(tmp):
+    """5.0.0 (KI-157, AR-083): a major release with the part passes, written as `### 從 <old>.x 升級`, with text after
+    the words (`### 從 1.x 升級（舊工單要改的地方）`), with a v (`### 從 v1.x 升級`), in English (`### Upgrading from
+    1.x`), or after another part. Live on a release fixture. Mutation tested."""
+    cases = [
+        ("the plain heading", "## 2.0.0\n\n- notes\n\n### 從 1.x 升級\n\n- 改設定\n" + KI157_OLD, "2.0.0", (), None),
+        ("text after the words", "## 2.0.0\n\n### 從 1.x 升級（舊工單要改的地方）\n\n- 改設定\n" + KI157_OLD, "2.0.0", (),
+         None),
+        ("a v before the major", "## 2.0.0\n\n### 從 v1.x 升級\n\n- 改設定\n" + KI157_OLD, "2.0.0", (), None),
+        ("in English", "## 2.0.0\n\n### Upgrading from 1.x\n\n- change the config\n" + KI157_OLD, "2.0.0", (), None),
+        ("after another part", "## 2.0.0\n\n### 延後\n\n- 沒有\n\n### 從 1.x 升級\n\n- 改設定\n" + KI157_OLD, "2.0.0",
+         (), None),
+    ]
+    ki157_run("ki 157 with part", cases, (
+        ("only the exact heading", [("UPGRADE_PART = r\"^###\\s+(?:從\\s*v?{old}\\.x\\s*升級|upgrading\\s+from\\s+v?{old}\\.x)\"",
+                                     "UPGRADE_PART = r\"^###\\s+(?:從\\s*v?{old}\\.x\\s*升級|upgrading\\s+from\\s+v?{old}\\.x)$\"")]),))
+    origin, base, config = rel_origin(tmp, "ki157_part")
+    cfg = ("--config", config)
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "2.0.0")
+    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 2.0.0（2026-12-01）\n\n- notes\n\n### 從 1.x 升級\n\n"
+              "- 舊設定的 key 改名\n" + KI157_OLD)
+    rel_git(work, "commit", "-q", "-am", "upgrade part")
+    expect("ki 157: release passes 2.0.0 with the upgrade part", "release.py", 0, "--repo", work, *cfg,
+           says="STEP version: OK 2.0.0 = CHANGELOG top")
+
+
+def test_ki_157_first_release_and_label_bump_pass(tmp):
+    """5.0.0 (KI-157, AR-083): a first release (no older heading, no tag) and a label bump inside one major
+    (1.0.0+cld.1 to 1.0.0+cld.2) need no upgrade part; a tag of another shape is not read as a version. Mutation
+    tested."""
+    cases = [
+        ("a first release", "# CHANGELOG\n\n## 1.0.0\n\n- first\n", "1.0.0", (), None),
+        ("a first 0.x release", "## 0.1.0\n\n- first\n", "0.1.0", ("nightly",), None),
+        ("a label bump", "## 1.0.0+cld.2\n\n- notes\n\n## 1.0.0+cld.1\n\n- first\n", "1.0.0+cld.2", ("v1.0.0+cld.1",),
+         None),
+    ]
+    ki157_run("ki 157 first", cases, (
+        ("no older version read as 0.x", [("    if not older:\n        return None\n",
+                                           "    if not older:\n        older = [\"0.0.0\"]\n")]),))
+
+
+def ki158_setup(tmp, name):
+    """(folder, repo, red sha, green sha): a repo whose fix commit changes tools/parse_rows.py; red is its parent."""
+    d = tmp / name
+    d.mkdir(parents=True)
+    _write_text(d / "run1.log", "exit 0\n")
+    repo, fix, _ = ki410_repo(d / "repo")
+    red = subprocess.run(["git", "rev-parse", fix + "^"], cwd=repo, check=True, capture_output=True,
+                         encoding="utf-8").stdout.strip()
+    return d, repo, red, fix
+
+
+def ki158_row(evidence, ident="KI-001", **kw):
+    return ki410_row(ident, status="done", evidence=evidence, issue="`tools/parse_rows.py` 讀錯", **kw)
+
+
+def test_ki_158_done_without_red_green_fails(tmp):
+    """5.0.0 (KI-158, release rule): with --require-clear every done row proves its regression test went from red to
+    green: `red:<commit>` (the test fails there, before the fix) and `green:<commit>` (it passes there). A missing side
+    (KI_NO_RED_GREEN), N/A without a reason, one commit for both (KI_RED_GREEN_SAME) or a commit not in the layer's
+    repo (KI_RED_GREEN_NOT_FOUND) fails. Mutation tested."""
+    d, repo, red, green = ki158_setup(tmp, "ki158_fail")
+    f = "known_issues_check.py"
+    run = ("--repo", repo, "--require-clear")
+    cases = [
+        ("no red", [ki410_ledger(d, "no_red", [ki158_row(f"`run1.log` green:{green[:10]}")]), *run], 1,
+         ["KI_NO_RED_GREEN KI-001: done without red:<commit> in the evidence cell", "KNOWN_ISSUES: FAIL"]),
+        ("no green", [ki410_ledger(d, "no_green", [ki158_row(f"`run1.log` red:{red[:10]}")]), *run], 1,
+         ["KI_NO_RED_GREEN KI-001: done without green:<commit>"]),
+        ("neither", [ki410_ledger(d, "neither", [ki158_row("`run1.log`")]), *run], 1,
+         ["KI_NO_RED_GREEN KI-001: done without red:<commit> and green:<commit>"]),
+        ("N/A without a reason", [ki410_ledger(d, "na", [ki158_row(f"`run1.log` red:N/A green:{green[:10]}")]), *run],
+         1, ["KI_RED_GREEN_NA_NO_REASON KI-001: red:N/A needs a reason"]),
+        ("one commit for both", [ki410_ledger(d, "same", [ki158_row(f"red:{green[:10]} green:{green}")]), *run], 1,
+         [f"KI_RED_GREEN_SAME KI-001: red and green are the same commit"]),
+        ("a commit not in the repo", [ki410_ledger(d, "gone", [ki158_row(f"red:0123abc green:{green[:10]}")]), *run], 1,
+         ["KI_RED_GREEN_NOT_FOUND KI-001: red:0123abc is in no repo of layer base"]),
+    ]
+    ki410_cases("ki 158 fail", f, cases)
+    ki410_mutants("ki 158 fail", TOOLS / f, cases, (
+        ("red/green not required", [("        missing = [s for s in (\"red\", \"green\") if s not in sides]\n",
+                                     "        missing = []\n")]),
+        ("only red required", [("        missing = [s for s in (\"red\", \"green\") if s not in sides]\n",
+                                "        missing = [s for s in (\"red\",) if s not in sides]\n")]),
+        ("N/A taken without a reason", [("                    if not reason.strip():\n", "                    if False:\n")]),
+        ("one commit taken for both", [("        if len(shas) == 2 and", "        if False and len(shas) == 2 and")]),
+        ("the commits not looked up", [("                elif not any(commit_files(repo, sha) is not None for repo in "
+                                        "layer_repos):", "                elif False:")]),
+        ("the check left out of --require-clear", [("    problems, warnings = red_green(rows, repos)\n",
+                                                    "    problems, warnings = [], []\n")]),
+    ))
+
+
+def test_ki_158_red_green_present_passes(tmp):
+    """5.0.0 (KI-158, AR-083): a done row with red and green commits found in the layer's repo passes --require-clear,
+    and release.py's ledger step passes with red = the commit before the release commit and green = the release
+    commit. With no repo for the layer the commits are a WARN, not a FAIL. Mutation tested."""
+    d, repo, red, green = ki158_setup(tmp, "ki158_pass")
+    f = "known_issues_check.py"
+    good = ki410_ledger(d, "good", [ki158_row(f"`run1.log` red:{red[:10]} green:{green[:10]}")])
+    other = ki410_ledger(d, "other_layer", [ki158_row("`run1.log` red:1a2b3c4 green:5d6e7f8", layer="cld")])
+    cases = [
+        ("red and green in the repo pass", [good, "--repo", repo, "--require-clear"], 0,
+         ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("no repo for the layer is a WARN", [other, "--repo", repo, "--require-clear"], 0,
+         ["~ WARN KI_RED_GREEN_UNVERIFIED KI-001: red:1a2b3c4 not checked (no --repo for layer cld)",
+          "KNOWN_ISSUES: PASS"]),
+    ]
+    ki410_cases("ki 158 pass", f, cases)
+    expect("ki 158 pass: no red/green problem line", f, 0, good, "--repo", repo, "--require-clear",
+           lacks=["KI_NO_RED_GREEN", "KI_RED_GREEN_"])
+    ki410_mutants("ki 158 pass", TOOLS / f, cases, (
+        ("red/green never read", [("            sides.setdefault(side.lower(), []).append((sha.lower() or None, reason))",
+                                   "            pass")]),
+        ("a layer with no repo fails", [("                if not layer_repos:\n",
+                                         "                if not layer_repos and False:\n")]),
+    ))
+    origin, base, config = rel_origin(tmp, "ki158_release")
+    cfg = ("--config", config)
+    work = rel_clone(origin, base / "work")
+    row = ki500_release_done(work)
+    (work / "DIRECTOR").mkdir()
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + row)
+    rel_write(work / "DIRECTOR" / "run1.log", "exit 0\n")
+    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+              "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
+    rel_git(work, "commit", "-q", "-am", "deferred part")
+    expect("ki 158: release passes a done row with red and green", "release.py", 0, "--repo", work, *cfg,
+           says="STEP ledger: OK KNOWN_ISSUES: PASS rows=1 open=0 reset=0 (every row done)")
+    bare = ki410_row("KI-001", status="done", evidence="`run1.log`")
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + bare)
+    expect("ki 158: release stops a done row without red and green", "release.py", 1, "--repo", work, *cfg,
+           says=["KI_NO_RED_GREEN KI-001", "RELEASE: FAIL"])
+    module = mutant(TOOLS / "release.py", [(RELEASE_CLEAR, "            clear = tool.not_clear(rows)\n")],
+                    "release_ki158_mutant")
+    killed("ki 158: release without the red/green proof", module is None or g2_main(module, "--repo", work, *cfg) == 0)
+
+
+def test_ki_158_open_rows_not_checked(tmp):
+    """5.0.0 (KI-158, AR-083): rows that are not done (open, reset-to-open) are reported only as KI_NOT_CLEAR, never
+    for a missing red/green; and without --require-clear a done row needs no red/green at all. Mutation tested."""
+    d, repo, red, green = ki158_setup(tmp, "ki158_open")
+    f = "known_issues_check.py"
+    rows = [ki158_row(f"`run1.log` red:{red[:10]} green:{green[:10]}"), ki410_row("KI-002", owner="WO-7"),
+            ki410_row("KI-003", status="reset-to-open")]
+    mixed = ki410_ledger(d, "mixed", rows)
+    bare = ki410_ledger(d, "bare", [ki158_row("`run1.log`")])
+    cases = [
+        ("open and reset rows: KI_NOT_CLEAR only", [mixed, "--repo", repo, "--require-clear"], 1,
+         ["KI_NOT_CLEAR KI-002: open, owner WO-7", "KI_NOT_CLEAR KI-003: reset-to-open"]),
+        ("without the option a done row needs no red/green", [bare, "--repo", repo], 0, ["KNOWN_ISSUES: PASS rows=1"]),
+    ]
+    ki410_cases("ki 158 open", f, cases)
+    expect("ki 158 open: no red/green line for rows that are not done", f, 1, mixed, "--repo", repo, "--require-clear",
+           lacks=["KI_NO_RED_GREEN", "KI_RED_GREEN_"])
+    ki410_mutants("ki 158 open", TOOLS / f, cases, (
+        ("red/green asked without the option", [("    if a.require_clear:\n", "    if True:\n")]),))
+    out = ki500_mutant_out(TOOLS / f, [("        if row[\"kind\"] != \"done\":  # rows that are not done are reported by "
+                                        "not_clear only\n", "        if False:\n")], "ki158_open_mutant",
+                           mixed, "--repo", repo, "--require-clear")
+    killed("ki 158 open: open rows asked for red/green", out is None or "KI_NO_RED_GREEN KI-002" in out)
+
+
+def test_ki_158_na_with_reason_passes(tmp):
+    """5.0.0 (KI-158, AR-083): a side that cannot apply is written N/A with a reason in brackets and passes:
+    `red:N/A（沒有改程式：CI 報告）`, `red: NA (no code change)`, or both sides N/A for a done row that fixed no code.
+    Mutation tested."""
+    d, repo, red, green = ki158_setup(tmp, "ki158_na")
+    f = "known_issues_check.py"
+    cases = [
+        ("red N/A with a reason", [ki410_ledger(d, "red_na", [ki158_row(f"`run1.log` red:N/A（沒有改程式：CI 報告） "
+                                                                         f"green:{green[:10]}")]),
+                                   "--repo", repo, "--require-clear"], 0, ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("NA and a half-width bracket", [ki410_ledger(d, "na_ascii", [ki158_row(f"`run1.log` red: NA (no code change) "
+                                                                                 f"green: {green[:10]}")]),
+                                         "--repo", repo, "--require-clear"], 0, ["KNOWN_ISSUES: PASS rows=1"]),
+        ("both sides N/A with reasons", [ki410_ledger(d, "both_na", [ki158_row("`run1.log` red:N/A（只有文件） "
+                                                                                "green:N/A（只有文件）")]),
+                                         "--repo", repo, "--require-clear"], 0, ["KNOWN_ISSUES: PASS rows=1"]),
+    ]
+    ki410_cases("ki 158 N/A", f, cases)
+    ki410_mutants("ki 158 N/A", TOOLS / f, cases, (
+        ("N/A refused even with a reason", [("                    if not reason.strip():\n",
+                                             "                    if True:\n")]),
+        ("N/A not read as a side", [("|N/?A(?![A-Za-z])", "|N/A(?![A-Za-z])(?=x)")]),
+    ))
+
+
+def test_ki_158_red_commit_not_off_target(tmp):
+    """5.0.0 (KI-158, AR-083): the red commit is the code before the fix: it is not evidence and is not compared with
+    the row's related files (only green is). Spellings pass: backticks, a space after the colon, a full-width colon,
+    capitals, a full 40-character commit. Mutation tested."""
+    d, repo, red, green = ki158_setup(tmp, "ki158_spell")
+    f = "known_issues_check.py"
+    run = ("--repo", repo, "--require-clear")
+    cases = [
+        ("red is not off target", [ki410_ledger(d, "plain", [ki158_row(f"red:{red[:10]} green:{green[:10]}")]), *run], 0,
+         ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("backticks and a space", [ki410_ledger(d, "ticks", [ki158_row(f"red: `{red[:8]}` green: `{green[:8]}`")]), *run],
+         0, ["KNOWN_ISSUES: PASS rows=1"]),
+        ("a full-width colon and capitals", [ki410_ledger(d, "wide", [ki158_row(f"RED：{red[:10]}；Green：{green}")]), *run],
+         0, ["KNOWN_ISSUES: PASS rows=1"]),
+    ]
+    ki410_cases("ki 158 spellings", f, cases)
+    ki410_mutants("ki 158 spellings", TOOLS / f, cases, (
+        ("the red commit taken as evidence", [("COMMIT_TOKEN.findall(RED_COMMIT.sub(\" \", ev))",
+                                               "COMMIT_TOKEN.findall(ev)")]),
+        ("only a half-width colon", [("(red|green)\\s*[:：]", "(red|green)\\s*:")]),
+    ))
+
+
+# ---- 5.0.0 B0: the plan check (KI-002): AR stance per item, no open known issue dropped, research coverage ----
 PL410_HEAD = "| WO | 目標 | KI | 可能動到的檔 | AR |\n|---|---|---|---|---|\n"
 PL410_RESEARCH = "## 研究覆蓋\n\n| 研究檔 | 讀完狀態 | 用在哪 |\n|---|---|---|\n| `notes/research.md` | READ | WO-1 |\n"
 PL410_INDEX = "# 防重犯索引\n\n| 編號 | 結論 |\n|---|---|\n| AR-001 | 甲 |\n| AR-002 | 乙 |\n| AR-003 | 丙 |\n"
@@ -23665,7 +24030,7 @@ def pl410_cut(swaps):
 
 
 def test_ki_002_missing_ar_fails(tmp):
-    """4.1.0 (KI-002, WO-410-02): plan_check.py fails a plan item with no AR column, an empty AR cell or one that
+    """5.0.0 (KI-002, WO-410-02): plan_check.py fails a plan item with no AR column, an empty AR cell or one that
     cites no AR-<n>, no stance (一致 / 取代), an AR entry the index does not have, 違反：是 without the new ruling (同上
     takes the last ruling above it); a pending ruling and a missing violation field are WARNs; a repeated item fails;
     a file with no item table is exit 2. gate_check --final runs it on DIRECTOR/PLAN.md. Mutation tested."""
@@ -23703,13 +24068,13 @@ def test_ki_002_missing_ar_fails(tmp):
                   ["PLAN_NO_AR TASK-2", "items=2"]))
     cases.append(("no item table is exit 2", [_write_text(d / "prose.md", "# 計畫\n\n只有文字\n")], 2,
                   ["no plan item table", "PLAN: FAIL items=0"]))
-    ki410_cases("plan 4.1.0 ar", f, cases)
+    ki410_cases("plan 5.0.0 ar", f, cases)
     for name, words in (("PLAN.md", ("| WO |", "| AR |", "## 研究覆蓋", "## 處置", "## 舊承諾對照", "取代 AR-<n>，因為",
                                      "違反：是 →", "plan_check.py")),
                         ("ANTI_REPEAT_INDEX.md", ("| AR-001 |", "## 研究檔", "plan_check.py --index"))):
         text = (TEMPLATES / name).read_text(encoding="utf-8")
-        check(f"plan 4.1.0 ar: templates/{name} has its parts", all(w in text for w in words), f"templates/{name}")
-    ki410_mutants("plan 4.1.0 ar", TOOLS / f, cases, (
+        check(f"plan 5.0.0 ar: templates/{name} has its parts", all(w in text for w in words), f"templates/{name}")
+    ki410_mutants("plan 5.0.0 ar", TOOLS / f, cases, (
         ("no AR column accepted", pl410_cut(["PLAN_NO_AR {where}: the table"])),
         ("an empty AR cell accepted", pl410_cut(["PLAN_NO_AR {where}: the AR cell"])),
         ("no stance accepted", pl410_cut(["PLAN_AR_NO_STANCE"])),
@@ -23724,25 +24089,25 @@ def test_ki_002_missing_ar_fails(tmp):
     _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
     _write_text(director / "DECISION_REGISTER.md", "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-01 | 用 CSV | tests/a.py |\n")
     delivery_ok_300(base, director)
-    expect("plan 4.1.0 final: without a plan --final says nothing about it", "gate_check.py", 0, "--final", director,
+    expect("plan 5.0.0 final: without a plan --final says nothing about it", "gate_check.py", 0, "--final", director,
            lacks="PLAN_")
     pl410_plan(director, "PLAN", [pl410_item("WO-1")])
-    expect("plan 4.1.0 final: a plan with stances passes", "gate_check.py", 0, "--final", director, lacks="PLAN PLAN_")
+    expect("plan 5.0.0 final: a plan with stances passes", "gate_check.py", 0, "--final", director, lacks="PLAN PLAN_")
     pl410_plan(director, "PLAN", [pl410_item("WO-1", "")])
-    expect("plan 4.1.0 final: an item without AR fails --final", "gate_check.py", 1, "--final", director,
+    expect("plan 5.0.0 final: an item without AR fails --final", "gate_check.py", 1, "--final", director,
            says="PLAN PLAN_NO_AR WO-1")
     _write_text(director / "PLAN.md", "# 計畫\n\n- [ ] 先做 A\n")
-    expect("plan 4.1.0 final: an older plan with no item table is a note", "gate_check.py", 0, "--final", director,
+    expect("plan 5.0.0 final: an older plan with no item table is a note", "gate_check.py", 0, "--final", director,
            says="PLAN PLAN.md not checked")
     pl410_plan(director, "PLAN", [pl410_item("WO-1", "")])
-    module = mutant(TOOLS / "gate_check.py", [("        problems += plan_problems(a.final, notes)  # 4.1.0 (KI-002)\n",
+    module = mutant(TOOLS / "gate_check.py", [("        problems += plan_problems(a.final, notes)  # 5.0.0 (KI-002)\n",
                                                "")], "gate_check_pl410_mutant")
-    killed("plan 4.1.0 final: --final hook taken out",
+    killed("plan 5.0.0 final: --final hook taken out",
            module is None or "PLAN PLAN_NO_AR" not in "".join(fz400_final(module, director)))
 
 
 def test_ki_002_supersede_needs_reason(tmp):
-    """4.1.0 (KI-002): an AR clause (split on ； ; 。) that supersedes needs its reason in the same clause (因為,
+    """5.0.0 (KI-002): an AR clause (split on ； ; 。) that supersedes needs its reason in the same clause (因為,
     because), or points at another item that gave one for the same AR entries (`同 WO-10` finds WO-410-10 when only
     one item ends in -10). A reason in another clause, a pointer to an item without a reason or for other entries, an
     ambiguous pointer: PLAN_SUPERSEDE_NO_REASON. Mutation tested."""
@@ -23776,8 +24141,8 @@ def test_ki_002_supersede_needs_reason(tmp):
     case("an ambiguous pointer fails", [pl410_item("WO-1-10", why), pl410_item("WO-2-10", why),
                                         pl410_item("WO-3", "同 WO-10 取代 AR-001；違反：是 → DD-3")], 1,
          ["PLAN_SUPERSEDE_NO_REASON WO-3"])
-    ki410_cases("plan 4.1.0 reason", f, cases)
-    ki410_mutants("plan 4.1.0 reason", TOOLS / f, cases, (
+    ki410_cases("plan 5.0.0 reason", f, cases)
+    ki410_mutants("plan 5.0.0 reason", TOOLS / f, cases, (
         ("a supersede without a reason accepted",
          [("            if not has(clause, SUPERSEDE) or has(clause, REASON):", "            if True:")]),
         ("any pointer accepted",
@@ -23789,7 +24154,7 @@ def test_ki_002_supersede_needs_reason(tmp):
 
 
 def test_ki_002_open_ki_dropped_fails(tmp):
-    """4.1.0 (KI-002): with --ledger, every open or reset-to-open known issue is carried by a plan item (its KI
+    """5.0.0 (KI-002): with --ledger, every open or reset-to-open known issue is carried by a plan item (its KI
     column, `KI-005～KI-007` and `KI-005～007` are ranges) or listed in the 處置 section with a reason and a decision
     ID; else PLAN_DROPS_OPEN_KI (no decision: PLAN_DISPOSITION_NO_DECISION). Done and closed rows need nothing.
     WARNs: owner mismatch, a KI the ledger lacks, more than --max-ki on one item. With --old-plan, an old item that is
@@ -23839,8 +24204,8 @@ def test_ki_002_open_ki_dropped_fails(tmp):
         ("old items carried or mapped pass", [plan("oldok", extra=mapped + "| WO-9 | — | DD-4 |\n"), *lg, "--old-plan",
                                                old], 0, ["PLAN: PASS"]),
     ]
-    ki410_cases("plan 4.1.0 ki", f, cases)
-    ki410_mutants("plan 4.1.0 ki", TOOLS / f, cases, (
+    ki410_cases("plan 5.0.0 ki", f, cases)
+    ki410_mutants("plan 5.0.0 ki", TOOLS / f, cases, (
         ("a dropped KI accepted", pl410_cut(["PLAN_DROPS_OPEN_KI"])),
         ("ranges not expanded", [("        if lo <= hi <= lo + 500:", "        if False:")]),
         ("a disposition without a decision accepted",
@@ -23851,7 +24216,7 @@ def test_ki_002_open_ki_dropped_fails(tmp):
 
 
 def test_ki_002_research_coverage_missing_fails(tmp):
-    """4.1.0 (KI-002): the plan needs a research coverage section (研究覆蓋 / research coverage) with a table of files
+    """5.0.0 (KI-002): the plan needs a research coverage section (研究覆蓋 / research coverage) with a table of files
     and READ / PARTIAL / MISSING; a file that is not there (plan folder, the folders above it, --root; `docs/10`
     matches docs/10_*.md; a bare name after a path is in that path's folder), a PARTIAL or MISSING row without its
     handling, and an index research file the plan does not list FAIL. Mutation tested."""
@@ -23901,8 +24266,8 @@ def test_ki_002_research_coverage_missing_fails(tmp):
     index = _write_text(d / "index.md", PL410_INDEX + "\n## 研究檔\n\n- `notes/research.md`\n- `notes/second.md`\n")
     case("an index research file not listed fails", PL410_RESEARCH, 1,
          ["PLAN_RESEARCH_NOT_COVERED notes/second.md"], "--index", index)
-    ki410_cases("plan 4.1.0 research", f, cases)
-    ki410_mutants("plan 4.1.0 research", TOOLS / f, cases, (
+    ki410_cases("plan 5.0.0 research", f, cases)
+    ki410_mutants("plan 5.0.0 research", TOOLS / f, cases, (
         ("no section accepted", [("problems.append(\"PLAN_NO_RESEARCH_COVERAGE", "str(\"PLAN_NO_RESEARCH_COVERAGE")]),
         ("any status accepted", [("        if not word:\n", "        if False:\n")]),
         ("a missing file accepted", [("                if find_file(token, bases) is None:", "                if False:")]),
@@ -23914,7 +24279,7 @@ def test_ki_002_research_coverage_missing_fails(tmp):
            "    bases = [plan_path.parent.resolve()] + \\")])))
 
 
-# 4.1.0 B0 (KI-003, KI-004): tools/regress_all.py and tools/REGRESSIONS.json, on a small stand-in suite whose tests
+# 5.0.0 B0 (KI-003, KI-004): tools/regress_all.py and tools/REGRESSIONS.json, on a small stand-in suite whose tests
 # pass, fail, skip, crash, make no check, are not run by main() or pass and fail on the same code.
 # indented here so that no `def test_...` line starts a line of this file (tools read those as this suite's tests)
 RG410_SUITE = re.sub(r"(?m)^    ", "", '''    import pathlib
@@ -24022,7 +24387,7 @@ def rg410_mutants(name, cases, mutations):
 
 
 def test_ki_003_registered_test_removed_fails(tmp):
-    """4.1.0 (KI-003): regress_all.py runs every registered regression test; one that is removed or renamed
+    """5.0.0 (KI-003): regress_all.py runs every registered regression test; one that is removed or renamed
     (REG_MISSING), not run by the suite's main() (REG_NOT_IN_SUITE), failing, crashing or making no check fails the
     run, and so does a malformed registry. The real registry is consistent with the real suite. Mutation tested."""
     d = tmp / "rg410_removed"
@@ -24068,15 +24433,15 @@ def test_ki_003_registered_test_removed_fails(tmp):
         ("a done ledger row without a registered test fails", ["--repo", good, "--check", "--ledger", ledger], 1,
          ["REG_DONE_KI_NO_TEST KI-950: done in the ledger, no registered regression test"], ["KI-951", "KI-900:"]),
     ]
-    rg410_cases("regress 4.1.0 removed", cases)
-    rg410_mutants("regress 4.1.0 removed", cases, (
+    rg410_cases("regress 5.0.0 removed", cases)
+    rg410_mutants("regress 5.0.0 removed", cases, (
         ("missing", [("            if not callable(fn):\n", "            if False:\n")]),
         ("not in main", [("            got = [] if runs_in_main(module, name) else", "            got = [] if True else")]),
         ("no checks", [("    if not problems and counter(module) is not None and made <= 0:",
                         "    if False:")]),
         ("duplicate", [("        if name in seen:\n", "        if False:\n")]),
     ))
-    expect("regress 4.1.0: the real registry matches the real suite (--check)", "regress_all.py", 0, "--check",
+    expect("regress 5.0.0: the real registry matches the real suite (--check)", "regress_all.py", 0, "--check",
            says=["OK   test_ki_003_registered_test_removed_fails (KI-003)", "REGRESS: PASS tests="],
            lacks=["REG_MISSING", "REG_NOT_IN_SUITE", "REG_FIELD"])
     import inspect  # noqa: PLC0415
@@ -24085,14 +24450,14 @@ def test_ki_003_registered_test_removed_fails(tmp):
     main_source = inspect.getsource(main)
     for name in ("test_ki_003_registered_test_removed_fails", "test_ki_003_skip_counts_as_fail",
                  "test_ki_004_new_test_repeat3", "test_ki_009_short_path_tmpdir", "test_ki_011_pid_create_time"):
-        check(f"regress 4.1.0: {name} is registered and run by main()", name in names and f"guarded({name}," in main_source)
-    check("regress 4.1.0: every registry entry says where its expected values come from",
+        check(f"regress 5.0.0: {name} is registered and run by main()", name in names and f"guarded({name}," in main_source)
+    check("regress 5.0.0: every registry entry says where its expected values come from",
           all(t.get("expect") for t in registry.get("tests", [])), str([t.get("name") for t in registry["tests"]
                                                                         if not t.get("expect")]))
 
 
 def test_ki_003_skip_counts_as_fail(tmp):
-    """4.1.0 (KI-003): a registered test that is skipped fails regress_all (REG_SKIPPED, counted in skipped=), even
+    """5.0.0 (KI-003): a registered test that is skipped fails regress_all (REG_SKIPPED, counted in skipped=), even
     though the plain self-test counts a named skip as no failure. Checked on the stand-in suite and on the real
     selftest with git taken off PATH (its git groups then skip). Mutation tested."""
     d = tmp / "rg410_skip"
@@ -24105,18 +24470,18 @@ def test_ki_003_skip_counts_as_fail(tmp):
         ("--check does not run it, so it cannot see a skip", ["--repo", skips, "--check"], 0,
          ["REGRESS: PASS tests=2 mode=check"], ["REG_SKIPPED"]),
     ]
-    rg410_cases("regress 4.1.0 skip", cases)
-    rg410_mutants("regress 4.1.0 skip", cases, (
+    rg410_cases("regress 5.0.0 skip", cases)
+    rg410_mutants("regress 5.0.0 skip", cases, (
         ("skip ignored", [("    if isinstance(skipped, list) and len(skipped) > before[2]:", "    if False:")]),))
     plain = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c",
                             "import runpy, sys; m = runpy.run_path(sys.argv[1]); m['guarded'](m['test_ki_901_skips'], None);"
                             " print(len(m['failures']), len(m['skipped']))", str(skips / "tools" / "selftest.py")],
                            capture_output=True, encoding="utf-8")
-    check("regress 4.1.0 skip: the same skip in the plain suite is no failure (why regress_all must count it)",
+    check("regress 5.0.0 skip: the same skip in the plain suite is no failure (why regress_all must count it)",
           plain.stdout.split()[-2:] == ["0", "1"], plain.stdout + plain.stderr)
     # the real selftest, git off PATH: a git group is skipped by guarded(); regress_all must fail it
     group = "test_release_222"
-    check("regress 4.1.0 skip: the real git group used here is still a git group", group in GIT_GROUPS)
+    check("regress 5.0.0 skip: the real git group used here is still a git group", group in GIT_GROUPS)
     registry = _write_text(d / "real.json", json.dumps({"schema": "dw-regressions/1", "tests": [
         {"name": group, "ki": "KI-3", "added": "2.2.2", "expect": "release rules"}]}))
     folders = [p for p in os.environ.get("PATH", "").split(os.pathsep)
@@ -24124,13 +24489,13 @@ def test_ki_003_skip_counts_as_fail(tmp):
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "regress_all.py"), "--registry", str(registry)],
                           capture_output=True, encoding="utf-8", env={**os.environ, "PATH": os.pathsep.join(folders)},
                           stdin=subprocess.DEVNULL, timeout=600)
-    check("regress 4.1.0 skip: the real selftest without git: the skipped git group fails regress_all",
+    check("regress 5.0.0 skip: the real selftest without git: the skipped git group fails regress_all",
           done.returncode == 1 and f"REG_SKIPPED {group}: {group} (needs git, none on PATH)" in done.stdout
           and "skipped=1" in done.stdout, done.stdout[-600:] + done.stderr[-300:])
 
 
 def test_ki_004_new_test_repeat3(tmp):
-    """4.1.0 (KI-004): `regress_all.py --new` runs the tests added after the released VERSION 3 times through
+    """5.0.0 (KI-004): `regress_all.py --new` runs the tests added after the released VERSION 3 times through
     repeat_groups.py (each run a fresh process): all pass is PASS, runs that differ are FLAKY, a test failing every run
     is FAIL; tests of the released version are not run; nothing new is PASS new=0. Both CI jobs run it.
     Mutation tested."""
@@ -24157,7 +24522,7 @@ def test_ki_004_new_test_repeat3(tmp):
         count = pathlib.Path(args[1]) / "tools" / "flaky_count.txt"
         if count.exists():
             count.unlink()
-    rg410_cases("regress 4.1.0 new", cases)
+    rg410_cases("regress 5.0.0 new", cases)
 
     def reset():
         count = flaky / "tools" / "flaky_count.txt"
@@ -24168,22 +24533,22 @@ def test_ki_004_new_test_repeat3(tmp):
                     "regress_new_released")
     if module is not None:
         code, out = rg_quiet_400(module.main, ["--repo", str(mixed), "--new"])
-        killed("regress 4.1.0 new: with >= a released test counts as new", "  test_ki_908_old" in out)
+        killed("regress 5.0.0 new: with >= a released test counts as new", "  test_ki_908_old" in out)
     module = mutant(TOOLS / "regress_all.py", [('    return 0 if result == "PASS" and done.returncode == 0 else 1',
                                                 "    return 0")], "regress_new_verdict")
     if module is not None:
         reset()
         code, out = rg_quiet_400(module.main, ["--repo", str(flaky), "--new"])
-        killed("regress 4.1.0 new: without the verdict a FLAKY run passes", code == 0)
+        killed("regress 5.0.0 new: without the verdict a FLAKY run passes", code == 0)
     ci = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
-    check("regress 4.1.0 new: both CI jobs (Windows, Linux) run the new tests 3 times",
+    check("regress 5.0.0 new: both CI jobs (Windows, Linux) run the new tests 3 times",
           ci.count("tools/regress_all.py --new --count 3") == 2, str(ci.count("tools/regress_all.py --new --count 3")))
-    check("regress 4.1.0 new: both CI jobs run regress_all.py --check",
+    check("regress 5.0.0 new: both CI jobs run regress_all.py --check",
           ci.count("tools/regress_all.py --check") == 2, str(ci.count("tools/regress_all.py --check")))
 
 
 def test_ki_009_short_path_tmpdir(tmp):
-    """4.1.0 (KI-009, the 4.0.1 runner fixes): worker_clone.sh and run_worker.sh take TEMP as a Windows path
+    """5.0.0 (KI-009, the 4.0.1 runner fixes): worker_clone.sh and run_worker.sh take TEMP as a Windows path
     (`cygpath -m`) when there is no TMPDIR; `cygpath -u` gave /tmp, which is not the same folder in every Git Bash
     process. The scripts' own lines run in bash with a stand-in cygpath (so this runs on Linux too); the container test
     compares folders with os.path.samefile, which takes an 8.3 short name and the long name as one folder (live on
@@ -24237,8 +24602,51 @@ def test_ki_009_short_path_tmpdir(tmp):
             print("NOTE ki 009: this volume gives no 8.3 short names; the live short-name check did not run")
 
 
+def test_pause_snapshot_cjk_command_line(tmp):
+    """5.0.0 B0: pause_ctl.snapshot() reads every process whatever the console code page: PowerShell writes the table
+    as ASCII JSON (other characters as \\uXXXX), so a child process with 功能測試 in its command line is in the table
+    with that text whole. In code page 950, 功 is the bytes a5 5c (the second one a backslash): before the fix the
+    whole table failed to load (JSONDecodeError, an invalid escape) whenever such a process ran, which stopped
+    test_pause and test_git_fail_400b9e on a machine with CJK paths open. The fix leaves the console code page as it
+    was. Live with a child process. Mutation tested."""
+    if os.name != "nt":
+        return check("pause snapshot: not Windows, /proc is read as UTF-8", True)
+    pc = load_tool_240("pause_ctl")
+    word = "功能測試"  # 功能測試
+    child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)", word], stdin=subprocess.DEVNULL)
+
+    def code_page():
+        return subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                               "[Console]::OutputEncoding.CodePage"], capture_output=True, text=True).stdout.strip()
+
+    def wrong(module):
+        """Why <module> reads the table wrong, or "" when it reads it right."""
+        raw = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", module.SNAPSHOT_PS],
+                             capture_output=True, timeout=120).stdout
+        if any(byte > 127 for byte in raw):  # in a UTF-8 console the old script works but is not ASCII
+            return "not ASCII"
+        try:
+            row = module.snapshot().get(child.pid)
+        except Exception as error:  # the bug: the whole table fails to load
+            return f"crashed {type(error).__name__}"
+        return "" if row and word in row[3] else f"command line {row[3][-40:] if row else 'missing'!r}"
+    try:
+        before = code_page()
+        got = wrong(pc)
+        check("pause snapshot: a command line with 功 (cp950 a5 5c) is read whole, the JSON is ASCII", not got, got)
+        check("pause snapshot: the console code page is left as it was", code_page() == before, before)
+        module = mutant(TOOLS / "pause_ctl.py", [(
+            "\n               r\" | ForEach-Object { [regex]::Replace($_, '[^\\x00-\\x7f]', { param($m) "
+            "'\\u{0:x4}' -f [int][char]$m.Value }) }\")", ")")], "pause_snapshot_codepage")
+        if module is not None:
+            killed("pause snapshot: PowerShell's own characters left in the JSON", wrong(module))
+    finally:
+        child.kill()
+        child.wait()
+
+
 def test_ki_011_pid_create_time(tmp):
-    """4.1.0 (KI-011, the 4.0.0 fix): pause_ctl ends a process only if it started before the process table was read
+    """5.0.0 (KI-011, the 4.0.0 fix): pause_ctl ends a process only if it started before the process table was read
     (started_before), so a PID the system has given to a newer process is never ended. The start time is in Unix
     seconds, the same base as time.time(). Live on this machine with a child process. Mutation tested."""
     rt, pc = load_tool_240("_runtime"), load_tool_240("pause_ctl")
@@ -24526,23 +24934,35 @@ def main():
         guarded(test_handoff_lang_config_400b9b, tmp)  # 4.0.0 B9b
         guarded(test_privacy_lesson_code_400b9b, tmp)  # 4.0.0 B9b
         guarded(test_git_fail_400b9e, tmp)  # 4.0.0 B9e
-        guarded(test_ki_001_unowned_fails, tmp)  # 4.1.0 B0 (KI-001)
+        guarded(test_ki_001_unowned_fails, tmp)  # 5.0.0 B0 (KI-001)
         guarded(test_ki_001_done_without_evidence_resets, tmp)
         guarded(test_ki_001_evidence_off_target, tmp)
         guarded(test_ki_001_wontfix_needs_decision, tmp)
-        guarded(test_ki_006_changelog_deferred_from_ledger, tmp)  # 4.1.0 B0 (KI-006)
+        guarded(test_ki_006_changelog_deferred_from_ledger, tmp)  # 5.0.0 B0 (KI-006)
         guarded(test_ki_006_deferred_none_with_open_ki_fails, tmp)
-        guarded(test_ki_002_missing_ar_fails, tmp)  # 4.1.0 B0 (KI-002)
+        guarded(test_ki_002_missing_ar_fails, tmp)  # 5.0.0 B0 (KI-002)
         guarded(test_ki_002_supersede_needs_reason, tmp)
         guarded(test_ki_002_open_ki_dropped_fails, tmp)
         guarded(test_ki_002_research_coverage_missing_fails, tmp)
-        guarded(test_ki_001_require_clear_fails_on_open, tmp)  # 4.1.0 (release rule: no known problem carried forward)
+        guarded(test_ki_001_require_clear_fails_on_open, tmp)  # 5.0.0 (release rule: no known problem carried forward)
         guarded(test_ki_001_require_clear_passes_all_done, tmp)
-        guarded(test_ki_003_registered_test_removed_fails, tmp)  # 4.1.0 B0 (KI-003, KI-004, KI-009, KI-011)
+        guarded(test_ki_001_require_clear_off_by_default, tmp)  # 5.0.0 (AR-083: a new check must not stop good work)
+        guarded(test_ki_001_require_clear_ignores_notes_and_other_tables, tmp)
+        guarded(test_ki_157_major_needs_migration_section, tmp)  # 5.0.0 (KI-157)
+        guarded(test_ki_157_minor_without_migration_passes, tmp)
+        guarded(test_ki_157_major_with_upgrade_section_passes, tmp)
+        guarded(test_ki_157_first_release_and_label_bump_pass, tmp)
+        guarded(test_ki_158_done_without_red_green_fails, tmp)  # 5.0.0 (KI-158)
+        guarded(test_ki_158_red_green_present_passes, tmp)
+        guarded(test_ki_158_open_rows_not_checked, tmp)
+        guarded(test_ki_158_na_with_reason_passes, tmp)
+        guarded(test_ki_158_red_commit_not_off_target, tmp)
+        guarded(test_ki_003_registered_test_removed_fails, tmp)  # 5.0.0 B0 (KI-003, KI-004, KI-009, KI-011)
         guarded(test_ki_003_skip_counts_as_fail, tmp)
         guarded(test_ki_004_new_test_repeat3, tmp)
         guarded(test_ki_009_short_path_tmpdir, tmp)
         guarded(test_ki_011_pid_create_time, tmp)
+        guarded(test_pause_snapshot_cjk_command_line, tmp)  # 5.0.0 B0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

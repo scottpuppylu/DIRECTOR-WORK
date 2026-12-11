@@ -28,8 +28,12 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              PEP 440's +<label>.<n> (4.0.0+cld.2); the old -<label>.<n> is still read and released with a
              `~ WARN VERSION_MARK` line, ordered x.y.z-<label>.n < x.y.z < x.y.z+<label>.n, and one serial runs on
              across both marks (after v4.0.0-x.2 comes 4.0.0+x.3). Once a label has a + tag on the remote, its old
-             mark stops (no going back)
-  ledger     4.1.0 (KI-001, KI-006): when a known-issues ledger exists (--ledger, "ledger" in the config relative to
+             mark stops (no going back). 5.0.0 (KI-157, AR-008): a new major version (its major above the one of
+             the highest older `## ` heading or remote tag) changes what old work orders and settings can rely on, so
+             its CHANGELOG section needs a `### 從 <old major>.x 升級` part (or `### Upgrading from <old major>.x`;
+             text after the words is fine) with text under it; missing or empty stops. A minor, patch or label bump
+             and a first release need no such part
+  ledger     5.0.0 (KI-001, KI-006): when a known-issues ledger exists (--ledger, "ledger" in the config relative to
              the repo, else <director>/KNOWN_ISSUES.md), known_issues_check.py --require-clear must pass on it
              (commits looked up in the repo): every row done with evidence; an open, reset-to-open or deferred row
              stops (KI_NOT_CLEAR, a release carries no known problem forward). The 延後 part of the version's
@@ -80,7 +84,7 @@ A rerun after a failure skips what is already done (branch already at HEAD, tag 
 
 Config: the optional "release" object of director_work.json (--config), keys remote, branch, title ({version} is
 filled in), tag_message, selftest (a command line), gh_repo (owner/name; default from the remote URL), director (3.0.0
-B3: the DIRECTOR folder, relative to the repo; default DIRECTOR), ledger (4.1.0: the known-issues ledger, relative to
+B3: the DIRECTOR folder, relative to the repo; default DIRECTOR), ledger (5.0.0: the known-issues ledger, relative to
 the repo; default <director>/KNOWN_ISSUES.md). Missing keys use the defaults above.
 
 Ends with `RELEASE: DRY_RUN|DONE|FAIL ...`. Exit codes: 0 dry run clean or release done, 1 a step failed, 2 cannot run.
@@ -156,6 +160,46 @@ def changelog_top(text):
                 body.append(other)
             return (m.group(1) if m else ""), "\n".join(body).strip() + "\n"
     return None, ""
+
+
+UPGRADE_PART = r"^###\s+(?:從\s*v?{old}\.x\s*升級|upgrading\s+from\s+v?{old}\.x)"
+
+
+def changelog_versions(text):
+    """The versions of every `## ` heading of a CHANGELOG, top first."""
+    return [m.group(1) for m in re.finditer(r"^##\s+v?(\S+?)(?:[（(\s]|$)", text, re.M)]
+
+
+def major_upgrade_problem(changelog, version, tags=()):
+    """5.0.0 (KI-157, AR-008): (message, next step) when <version> is a new major version and its CHANGELOG
+    section has no `### 從 <old>.x 升級` part with text under it; None otherwise. The old major is the one of the
+    highest older version: a `## ` heading below the top or a remote tag."""
+    key = version_key(version)
+    if not key:
+        return None
+    older = [v for v in changelog_versions(changelog)[1:] + list(tags) if version_key(v) and version_key(v) < key]
+    if not older:
+        return None
+    previous = max(older, key=version_key)
+    old = version_key(previous)[0]
+    if old >= key[0]:
+        return None
+    _, section = changelog_top(changelog)
+    part, found = False, False
+    for line in section.splitlines():
+        if line.startswith("### "):
+            part = bool(re.match(UPGRADE_PART.format(old=old), line, re.I))
+            found = found or part
+            continue
+        if part and line.strip():
+            return None
+    want = f"### 從 {old}.x 升級"
+    step = (f"write under `{want}` what an old work order or setting must change to run on {key[0]}.x, commit, and "
+            "run again")
+    if found:
+        return f"{version} is a new major version (after {previous}) and its `{want}` part is empty (KI-157)", step
+    return (f"{version} is a new major version (after {previous}) but its CHANGELOG section has no `{want}` part "
+            "(KI-157, AR-008)", step)
 
 
 def load_config(path):
@@ -423,6 +467,9 @@ class Release:
         if higher:
             raise Stop(f"{tag} does not sort above the remote tag(s) {', '.join(higher)}",
                        f"use a version above {higher[-1]} (for example bump the base version, not only the -label.n)")
+        problem = major_upgrade_problem(changelog, version, remote_tags)  # 5.0.0 (KI-157)
+        if problem:
+            raise Stop(*problem)
         # 3.0.0 (series plan 6.9-3, the DeepSeek port's rule): the whole (upstream version, -label.N) pair must sort
         # above every remote tag (the check above) and the tag must be new.
         # 3.0.0 B14 (SPEC 1-8, PO 11-28): and the serial continues the previous tag of the same label, never back to 1
@@ -451,7 +498,7 @@ class Release:
         return version
 
     def ledger(self, version, path=None):
-        """4.1.0 (KI-001, KI-006): the known-issues ledger passes known_issues_check.py --require-clear (every row done
+        """5.0.0 (KI-001, KI-006): the known-issues ledger passes known_issues_check.py --require-clear (every row done
         with evidence: a release carries no known problem forward), and the CHANGELOG 延後 part of this version
         matches it (generated from the ledger, never written by hand)."""
         if path:
@@ -468,7 +515,8 @@ class Release:
         try:
             spec.loader.exec_module(tool)
             problems, _, counts, rows = tool.check_ledger(path, {"base": str(self.repo)}, [path.parent.parent])
-            problems = problems + tool.not_clear(rows)  # --require-clear
+            clear, _ = tool.require_clear(rows, {"base": str(self.repo)})  # --require-clear (KI-001, KI-158)
+            problems = problems + clear
         except (OSError, UnicodeDecodeError, ValueError) as error:
             raise Stop(f"the known-issues ledger {path.name} cannot be checked: {error}",
                        f"run python -I tools/known_issues_check.py {path} and fix it")
@@ -807,7 +855,7 @@ def main(argv=None):
     ap.add_argument("--execute", action="store_true", help="change the remote (default: dry run)")
     ap.add_argument("--director", help="the DIRECTOR folder whose evidence/DELIVERY.json binds the release "
                                        "(default: <repo>/DIRECTOR, or \"director\" in the config)")
-    ap.add_argument("--ledger", help="4.1.0: the known-issues ledger (default: \"ledger\" in the config, else "
+    ap.add_argument("--ledger", help="5.0.0: the known-issues ledger (default: \"ledger\" in the config, else "
                                      "<director>/KNOWN_ISSUES.md); no ledger: the ledger step is SKIP")
     ap.add_argument("--reason", help="4.0.0 R-07: why this release cannot wait for the milestone; needed once "
                                      "release_cadence.per_day_warn (default 2) version tags were made today")
@@ -832,7 +880,7 @@ def main(argv=None):
         state = job.state()
         job.pin()
         version = job.check_version()
-        job.ledger(version, a.ledger)  # 4.1.0 (KI-001, KI-006)
+        job.ledger(version, a.ledger)  # 5.0.0 (KI-001, KI-006)
         cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
         job.selftest()

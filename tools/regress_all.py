@@ -1,10 +1,10 @@
-"""Run every registered regression test in one go (4.1.0, KI-003 / KI-004): a fixed problem stays fixed only while its
+"""Run every registered regression test in one go (5.0.0, KI-003 / KI-004): a fixed problem stays fixed only while its
 test still exists, still runs and still passes.
 
 The registry is tools/REGRESSIONS.json (schema `dw-regressions/1`):
 
   {"schema": "dw-regressions/1",
-   "tests": [{"name": "test_ki_003_skip_counts_as_fail", "ki": "KI-003", "added": "4.1.0",
+   "tests": [{"name": "test_ki_003_skip_counts_as_fail", "ki": "KI-003", "added": "5.0.0",
               "expect": "where the expected values come from", "layer": "base", "suite": "tools/selftest.py"}]}
 
   name    a test group of the suite (a function `test_...`). Required.
@@ -74,7 +74,7 @@ def kis(entry):
 
 
 def version_key(text):
-    """(major, minor, patch) of `4.1.0`, `4.0.1+cld.2` or `v4.1.0`; None when it is not one."""
+    """(major, minor, patch) of `5.0.0`, `4.0.1+cld.2` or `v5.0.0`; None when it is not one."""
     got = re.match(r"^v?(\d+)\.(\d+)\.(\d+)", str(text or "").strip())
     return tuple(int(n) for n in got.groups()) if got else None
 

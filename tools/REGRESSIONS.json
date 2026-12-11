@@ -5,109 +5,175 @@
     {
       "name": "test_ki_001_unowned_fails",
       "ki": "KI-001",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
     },
     {
       "name": "test_ki_001_done_without_evidence_resets",
       "ki": "KI-001",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
     },
     {
       "name": "test_ki_001_evidence_off_target",
       "ki": "KI-001",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
     },
     {
       "name": "test_ki_001_wontfix_needs_decision",
       "ki": "KI-001",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the known-issues ledger format in templates/KNOWN_ISSUES.md and docs/07 (status words, evidence rules); cases are hand-written ledgers"
     },
     {
       "name": "test_ki_006_changelog_deferred_from_ledger",
       "ki": "KI-006",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the CHANGELOG rule in docs/07: the deferred part lists every open ledger row, never 'none' while one is open"
     },
     {
       "name": "test_ki_006_deferred_none_with_open_ki_fails",
       "ki": "KI-006",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the CHANGELOG rule in docs/07: the deferred part lists every open ledger row, never 'none' while one is open"
     },
     {
       "name": "test_ki_002_missing_ar_fails",
       "ki": "KI-002",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
     },
     {
       "name": "test_ki_002_supersede_needs_reason",
       "ki": "KI-002",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
     },
     {
       "name": "test_ki_002_open_ki_dropped_fails",
       "ki": "KI-002",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
     },
     {
       "name": "test_ki_002_research_coverage_missing_fails",
       "ki": "KI-002",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
     },
     {
       "name": "test_ki_001_require_clear_fails_on_open",
       "ki": "KI-001",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "release rule: no known issue is carried past a release (open=0, reset=0); --require-clear and the release ledger step fail every row that is not done"
     },
     {
       "name": "test_ki_001_require_clear_passes_all_done",
       "ki": "KI-001",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "release rule: a ledger where every row is done with evidence passes --require-clear and the release ledger step"
+    },
+    {
+      "name": "test_ki_001_require_clear_off_by_default",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "without --require-clear a ledger with open, reset, decided and done rows passes (planning use is unchanged)"
+    },
+    {
+      "name": "test_ki_001_require_clear_ignores_notes_and_other_tables",
+      "ki": "KI-001",
+      "added": "5.0.0",
+      "expect": "--require-clear reads only ledger tables (ID, owner, status) and ignores a bracketed note after a status"
+    },
+    {
+      "name": "test_ki_157_major_needs_migration_section",
+      "ki": "KI-157",
+      "added": "5.0.0",
+      "expect": "release rule: a new major version's CHANGELOG section has a `### 從 <old>.x 升級` part with text (AR-008)"
+    },
+    {
+      "name": "test_ki_157_minor_without_migration_passes",
+      "ki": "KI-157",
+      "added": "5.0.0",
+      "expect": "a minor or patch release needs no upgrade part"
+    },
+    {
+      "name": "test_ki_157_major_with_upgrade_section_passes",
+      "ki": "KI-157",
+      "added": "5.0.0",
+      "expect": "a major release with the upgrade part passes, with text after the heading words or the English heading"
+    },
+    {
+      "name": "test_ki_157_first_release_and_label_bump_pass",
+      "ki": "KI-157",
+      "added": "5.0.0",
+      "expect": "a first release and a label bump within one major need no upgrade part"
+    },
+    {
+      "name": "test_ki_158_done_without_red_green_fails",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "release rule: each done row names red:<commit> (the test fails before the fix) and green:<commit> (it passes after)"
+    },
+    {
+      "name": "test_ki_158_red_green_present_passes",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "a done row with red and green commits found in the layer's repo passes, in the tool and in release.py"
+    },
+    {
+      "name": "test_ki_158_open_rows_not_checked",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "open and reset rows get only KI_NOT_CLEAR; without --require-clear red/green is not required"
+    },
+    {
+      "name": "test_ki_158_na_with_reason_passes",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "red:N/A or green:N/A with a reason in brackets passes (a done row that fixed no code)"
+    },
+    {
+      "name": "test_ki_158_red_commit_not_off_target",
+      "ki": "KI-158",
+      "added": "5.0.0",
+      "expect": "the red commit (before the fix) is not evidence and is not compared with the row's related files"
     },
     {
       "name": "test_ki_003_registered_test_removed_fails",
       "ki": "KI-003",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the regression rule in docs/07: a registered test that is removed, renamed, not run or skipped fails the run"
     },
     {
       "name": "test_ki_003_skip_counts_as_fail",
       "ki": "KI-003",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the regression rule in docs/07: a registered test that is removed, renamed, not run or skipped fails the run"
     },
     {
       "name": "test_ki_004_new_test_repeat3",
       "ki": "KI-004",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the flaky-test rule in docs/07: a new test counts only after 3 passing runs in a row; repeat_groups.py verdicts"
     },
     {
       "name": "test_ki_009_short_path_tmpdir",
       "ki": "KI-009",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the 4.0.1 runner fix: Git Bash without TMPDIR uses TEMP as a Windows path (cygpath -m); 8.3 short and long names of one folder are the same folder"
     },
     {
       "name": "test_ki_011_pid_create_time",
       "ki": "KI-011",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the 4.0.0 fix of a process ended by a reused PID: a process that started after the process table was read is never ended"
     },
     {
       "name": "test_ki_012_cld_guard_check_no_manual",
       "ki": "KI-012",
-      "added": "4.1.0",
+      "added": "5.0.0",
       "expect": "the cld fix: guard_check passes the test options to hooks.py check, so it needs no local claude CLI and no manual step",
       "layer": "cld",
       "suite": "adapters/claude/selftest_claude.py"

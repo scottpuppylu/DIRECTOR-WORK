@@ -1,4 +1,4 @@
-"""Check a known-issues ledger (templates/KNOWN_ISSUES.md, 4.1.0): every open problem has an owner work order, and
+"""Check a known-issues ledger (templates/KNOWN_ISSUES.md, 5.0.0): every open problem has an owner work order, and
 nothing is marked done, dropped or waiting without something that can be checked.
 
 One ledger holds every known problem of a release. A table row of the ledger is one problem:
@@ -37,13 +37,21 @@ is a note: `open（waiting for a decision）` is open.
 
 Also FAIL: a repeated ID, an empty ID, a row with fewer cells than its header (a cell was deleted).
 
---require-clear (4.1.0: a release carries no known problem forward): every row must be done with evidence. Each
+--require-clear (5.0.0: a release carries no known problem forward): every row must be done with evidence. Each
 row that is not (open, reset-to-open, and also won't do / waiting / deferred, even with a decision ID) is FAIL
 `KI_NOT_CLEAR <ID>: <status>, owner <order>`. release.py's ledger step always checks this way.
+With --require-clear each done row must also prove that its regression test went from red to green (5.0.0, KI-158):
+the evidence cell names `red:<commit>` (the test fails on that commit, before the fix) and `green:<commit>` (it passes
+there, after the fix). A side missing: FAIL KI_NO_RED_GREEN. A side that cannot apply (a done row that fixed no code,
+for example a CI report) is written `red:N/A（<reason>）`; N/A without a reason: FAIL KI_RED_GREEN_NA_NO_REASON. Red
+and green must be two commits (KI_RED_GREEN_SAME) and, when the row's layer has a --repo, both must be in it
+(KI_RED_GREEN_NOT_FOUND; no repo: `~ WARN KI_RED_GREEN_UNVERIFIED`). Rows that are not done are only reported as
+KI_NOT_CLEAR. A red commit is the code before the fix: it never counts as evidence and is never compared with the
+row's related files.
 The last line is `KNOWN_ISSUES: PASS|FAIL rows=n open=n done=n reset=n closed=n`. Exit 2: the ledger cannot be read
 or has no ledger table. Only reads.
 
-CHANGELOG 延後 (deferred) part, generated from the ledger so it cannot quietly say "nothing" (4.1.0):
+CHANGELOG 延後 (deferred) part, generated from the ledger so it cannot quietly say "nothing" (5.0.0):
   --changelog-deferred           prints the `### 延後` part: one line per open or reset row, in ledger order.
   --check-changelog CHANGELOG.md compares the 延後 part of the --version section (default the top `## X.Y.Z`) with
                                  the ledger: missing part CHANGELOG_DEFERRED_MISSING; "none" while rows are open
@@ -78,6 +86,9 @@ EVIDENCE_EXT = r"(?:md|txt|log|json|jsonl|py|sh|yml|yaml|csv|toml|ps1)"
 FILE_TOKEN = re.compile(r"(?<![\w./\\-])((?:[A-Za-z]:)?[\w.\-/\\]*[\w\-]\." + EVIDENCE_EXT + r")(?![\w-])")
 COMMIT_TOKEN = re.compile(r"(?<![\w./-])(commit\s+)?([0-9a-fA-F]{7,40})(?![\w-])", re.I)
 TEST_TOKEN = re.compile(r"(?<![A-Za-z0-9_])(test_[A-Za-z0-9_]+)")
+RED_GREEN = re.compile(r"(?<![A-Za-z])(red|green)\s*[:：]\s*`?\s*(?:([0-9a-fA-F]{7,40})(?![\w-])|N/?A(?![A-Za-z])"
+                       r"\s*(?:[（(]([^）)]*)[）)])?)", re.I)
+RED_COMMIT = re.compile(r"(?<![A-Za-z])red\s*[:：]\s*`?\s*[0-9a-fA-F]{7,40}(?![\w-])", re.I)
 SPLIT = re.compile(r"[、,;，；]")
 
 
@@ -317,7 +328,7 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
             related += path_tokens(row.get(key, "")) + names_in(row.get(key, ""))
         for owner in owners:
             related += files_of.get(owner, [])
-        for prefix, sha in COMMIT_TOKEN.findall(ev):
+        for prefix, sha in COMMIT_TOKEN.findall(RED_COMMIT.sub(" ", ev)):  # 5.0.0 (KI-158): red is before the fix
             sha = sha.lower()
             if not re.search(r"[0-9]", sha) or (sha.isdigit() and not prefix):
                 continue
@@ -382,6 +393,51 @@ def not_clear(rows):
             for r in rows if r["kind"] != "done"]
 
 
+def red_green(rows, repos=None):
+    """--require-clear (5.0.0, KI-158): (problems, warnings) for the red/green proof of every done row."""
+    repos = repos or {}
+    problems, warnings = [], []
+    for row in rows:
+        if row["kind"] != "done":  # rows that are not done are reported by not_clear only
+            continue
+        ident = row["id"] or f"(line {row['line']})"
+        sides = {}
+        for side, sha, reason in RED_GREEN.findall(row["evidence"]):
+            sides.setdefault(side.lower(), []).append((sha.lower() or None, reason))
+        missing = [s for s in ("red", "green") if s not in sides]
+        if missing:
+            problems.append(f"KI_NO_RED_GREEN {ident}: done without {' and '.join(s + ':<commit>' for s in missing)} in "
+                            "the evidence cell (red: the regression test fails on the commit before the fix; green: it "
+                            "passes after it)")
+        layer_repos = [repos[l] for l in sorted(row_layers(row["layer"]) or {"base"}) if l in repos]
+        shas = {}
+        for side in ("red", "green"):
+            for sha, reason in sides.get(side, []):
+                if sha is None:
+                    if not reason.strip():
+                        problems.append(f"KI_RED_GREEN_NA_NO_REASON {ident}: {side}:N/A needs a reason in brackets, "
+                                        f"for example {side}:N/A（no code change: a CI report）")
+                    continue
+                shas.setdefault(side, sha)
+                if not layer_repos:
+                    warnings.append(f"WARN KI_RED_GREEN_UNVERIFIED {ident}: {side}:{sha} not checked (no --repo for "
+                                    f"layer {row['layer'] or 'base'})")
+                elif not any(commit_files(repo, sha) is not None for repo in layer_repos):
+                    problems.append(f"KI_RED_GREEN_NOT_FOUND {ident}: {side}:{sha} is in no repo of layer "
+                                    f"{row['layer'] or 'base'}")
+        if len(shas) == 2 and (shas["red"].startswith(shas["green"]) or shas["green"].startswith(shas["red"])):
+            problems.append(f"KI_RED_GREEN_SAME {ident}: red and green are the same commit {shas['green']}; red is the "
+                            "commit before the fix")
+    return problems, warnings
+
+
+def require_clear(rows, repos=None):
+    """--require-clear: (problems, warnings): KI_NOT_CLEAR for each row that is not done, and the red/green proof
+    of each done row (KI-158). release.py's ledger step calls this."""
+    problems, warnings = red_green(rows, repos)
+    return not_clear(rows) + problems, warnings
+
+
 def open_rows(rows):
     return [r for r in rows if r["kind"] in ("open", "reset")]
 
@@ -402,7 +458,7 @@ def deferred_section(rows):
 
 def changelog_part(text, version=None):
     """(version, the 延後 part of that section or None, whether the section exists)."""
-    heads = list(re.finditer(r"^## +v?([^\s（(]+)", text, re.M))  # `## 4.1.0 — date`, `## 4.1.0（date）`
+    heads = list(re.finditer(r"^## +v?([^\s（(]+)", text, re.M))  # `## 5.0.0 — date`, `## 5.0.0（date）`
     if not heads:
         return version, None, False
     if version is None:
@@ -471,7 +527,8 @@ def main(argv=None):
         print(deferred_section(rows))
         return 0
     if a.require_clear:
-        problems = problems + not_clear(rows)
+        clear, more = require_clear(rows, parse_repos(a.repo))
+        problems, warnings = problems + clear, warnings + more
     print(f"{'FAIL' if problems else 'OK  '} {path.name}")
     for p in problems:
         print(f"  - {p}")

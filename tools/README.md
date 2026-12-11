@@ -61,9 +61,9 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `selftest.py` | 用正反案例測 gate_check、trace_report、metrics_report、scope_check、evidence_record、hook_guard（含 `--review`，用假的 claude）、pause_ctl、audit_log、doctor（假的 claude 版本、暫存的設定層）和 `--hooks`、`--runtime-guard` 安裝；查用詞、必讀文件大小、`PURPOSE.md` 結構和 CHANGELOG 的「對齊初衷」 | 只寫暫存資料夾，結束刪除 | 不花 |
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <時間> wake_at=<重置 + 3 分鐘>`；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
-| `known_issues_check.py`（4.1.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
-| `plan_check.py`（4.1.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
-| `regress_all.py`（4.1.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑） | 只寫暫存資料夾，結束刪除 | 不花 |
+| `known_issues_check.py`（5.0.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
+| `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
+| `regress_all.py`（5.0.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑） | 只寫暫存資料夾，結束刪除 | 不花 |
 
 ## setup_project_settings.py
 
@@ -1289,7 +1289,7 @@ python -I -X utf8 tools/format_check.py samples [--dir tools/samples] [--only <i
 - 新增一個檢查（任何讀檔或讀 hook 輸入的 4.0.0 檢查）就在 MANIFEST 加一個案例和一對樣本；要 git repo 或要連續呼叫好幾次的檢查（資源回收筒還原、worktree 合併清單、迴圈偵測、發版節奏）留在 selftest。
 - 為什麼是新檔：既有工具沒有一個依格式定義檢查，也沒有一個跑固定樣本；`gate_check.py` 已經超過 3,000 行，不再往裡塞。測試：`test_safety_400`（每個樣本案例好壞各一次，加上突變測試）。
 
-## 4.1.0 已知問題總表（KI-001、KI-006）
+## 5.0.0 已知問題總表（KI-001、KI-006）
 
 ```text
 python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md [--repo DIR] [--repo 層=DIR ...] [--plan PLAN.md]
@@ -1307,11 +1307,20 @@ python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --check-changelog 
 - 最後一行 `KNOWN_ISSUES: PASS|FAIL rows= open= done= reset= closed=`；exit 0／1，總表讀不到 exit 2。只讀。
 - CHANGELOG「延後」段由總表產生，不能手寫「沒有」：`--changelog-deferred` 印出 `### 延後` 段（每個未結列一行）；`--check-changelog` 比對版本段的延後段和總表（`CHANGELOG_DEFERRED_MISSING`、`_NONE_WITH_OPEN_KI`、`_MISSING_KI`、`_STALE`）。
 - `--require-clear`（發版規則：已知問題不帶過版本）：除了上面的檢查，每個不是完成的列（open、reset-to-open、不做、等資料、延後，有決定編號也一樣）各印一行 `KI_NOT_CLEAR <ID>: <狀態>, owner <工單>`，判 FAIL。只有全部列都完成且有證據才 PASS。
+- `--require-clear` 也查每個完成列的「紅轉綠」證明（KI-158）：證據欄要同時有 `red:<commit>`（回歸測試在修正前的這個 commit 上實跑會失敗）和 `green:<commit>`（修正後在這個 commit 上通過）。缺一邊 `KI_NO_RED_GREEN`；一邊用不上（例如只交 CI 報告、沒改程式）寫 `red:N/A（理由）`，沒寫理由 `KI_RED_GREEN_NA_NO_REASON`；紅綠同一個 commit `KI_RED_GREEN_SAME`；該層有 `--repo` 時兩個 commit 都要在裡面（`KI_RED_GREEN_NOT_FOUND`），沒有 repo 印 `~ WARN KI_RED_GREEN_UNVERIFIED`。不是完成的列只印 `KI_NOT_CLEAR`，不查紅綠；沒加 `--require-clear` 也不查。red 的 commit 是修正前的程式，不算證據，也不拿去比對相關檔。
+- 不誤擋（AR-083）：沒加 `--require-clear` 時規劃中的總表照舊通過；狀態後面的括號說明、總表以外的表格和筆記不影響判定；紅綠寫法可加反引號、冒號後空一格、全形冒號、大寫、完整 40 字元 commit。
 - `release.py` 的 `ledger` 步驟（在 `readme` 前）：有總表（`--ledger`、設定 `ledger`，或 `DIRECTOR/KNOWN_ISSUES.md`）就用 `--require-clear` 的規則檢查（通過時印 `open=0 reset=0 (every row done)`），再比對 CHANGELOG 延後段，有問題停下；沒有總表印 SKIP。總表不 commit 進公開 repo（`DIRECTOR/` 會被隱私檢查擋）。
 - `gate_check.py --final`：總監資料夾有 `DIRECTOR/KNOWN_ISSUES.md` 就跑同一套檢查（`--repo` 當基板；有 `DIRECTOR/PLAN.md` 時負責工單的檔案欄算相關檔），問題算進 FAIL，WARN 印成附註。
-- 測試：`test_ki_001_unowned_fails`、`test_ki_001_done_without_evidence_resets`、`test_ki_001_evidence_off_target`、`test_ki_001_wontfix_needs_decision`、`test_ki_006_changelog_deferred_from_ledger`、`test_ki_006_deferred_none_with_open_ki_fails`、`test_ki_001_require_clear_fails_on_open`、`test_ki_001_require_clear_passes_all_done`（每項都有突變測試）。
+- 測試：`test_ki_001_unowned_fails`、`test_ki_001_done_without_evidence_resets`、`test_ki_001_evidence_off_target`、`test_ki_001_wontfix_needs_decision`、`test_ki_006_changelog_deferred_from_ledger`、`test_ki_006_deferred_none_with_open_ki_fails`、`test_ki_001_require_clear_fails_on_open`、`test_ki_001_require_clear_passes_all_done`、`test_ki_001_require_clear_off_by_default`、`test_ki_001_require_clear_ignores_notes_and_other_tables`、`test_ki_158_done_without_red_green_fails`、`test_ki_158_red_green_present_passes`、`test_ki_158_open_rows_not_checked`、`test_ki_158_na_with_reason_passes`、`test_ki_158_red_commit_not_off_target`（每項都有突變測試）。
 
-## 4.1.0 計畫檢查（KI-002）
+## 5.0.0 大版號要寫升級段（KI-157）
+
+- `release.py` 的 `version` 步驟：新版的大版號比舊版大（舊版是 CHANGELOG 下面各段和遠端 tag 裡，比新版小的最高那個），CHANGELOG 這一版的段就要有 `### 從 <舊大版號>.x 升級`（或 `### Upgrading from <舊大版號>.x`；標題後面可以加說明，例如 `### 從 4.x 升級（舊工單要改的地方）`），底下要有內容，寫舊工單、舊設定要改什麼才能在新版跑。沒有這段、段是空的、只寫在舊版的段裡、或只是一行字不是標題，都停下並印出要補的段名。
+- 例：發 5.0.0 時 CHANGELOG 寫 `## 5.0.0（日期）`，段裡有 `### 從 4.x 升級`。
+- 不誤擋（AR-083）：小版號、修補版號、同一個大版號的變體序號（`1.0.0+cld.1` 到 `+cld.2`）、第一次發版都不需要這段；形狀不是版號的 tag 不算。
+- 測試：`test_ki_157_major_needs_migration_section`、`test_ki_157_minor_without_migration_passes`、`test_ki_157_major_with_upgrade_section_passes`、`test_ki_157_first_release_and_label_bump_pass`（每項都有突變測試）。
+
+## 5.0.0 計畫檢查（KI-002）
 
 ```text
 python -I -X utf8 tools/plan_check.py PLAN.md [--ledger KNOWN_ISSUES.md] [--index ANTI_REPEAT_INDEX.md]
@@ -1327,7 +1336,7 @@ python -I -X utf8 tools/plan_check.py PLAN.md [--ledger KNOWN_ISSUES.md] [--inde
 - `gate_check.py --final`：總監資料夾有 `DIRECTOR/PLAN.md` 就跑（有 `DIRECTOR/KNOWN_ISSUES.md`、`DIRECTOR/ANTI_REPEAT_INDEX.md` 一起帶），問題印成 `PLAN ...` 算 FAIL；沒有工單表的舊格式計畫只印附註。
 - 測試：`test_ki_002_missing_ar_fails`、`test_ki_002_supersede_needs_reason`、`test_ki_002_open_ki_dropped_fails`、`test_ki_002_research_coverage_missing_fails`（每項都有突變測試）。
 
-## 4.1.0 回歸測試登記和一次跑完（KI-003、KI-004）
+## 5.0.0 回歸測試登記和一次跑完（KI-003、KI-004）
 
 ```text
 python -I -X utf8 tools/regress_all.py [--repo DIR] [--registry REGRESSIONS.json] [--layer LAYER ...] [--only 名稱 ...]

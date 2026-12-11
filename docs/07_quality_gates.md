@@ -105,7 +105,7 @@
 - `gate_check.py --final` 查這件事：總監自己簽、沒寫審查者、沒寫 MANAGED_BY、或審查者歸總監管，印 `✗ COORDINATOR_SELF_REVIEW`／`COORDINATOR_REVIEWER_UNKNOWN`／`COORDINATOR_REVIEW_NO_MANAGER`／`COORDINATOR_REVIEW_NOT_INDEPENDENT`（沒有裁決是 `COORDINATOR_NOT_REVIEWED`），後面接「next step」告訴你找誰審、寫哪兩行。工單寫 `DW_RULES = 4.0.0` 以後的專案判 FAIL，更舊的只印 WARN。名字對照表要放別處時，`--final` 可以加 `--config director_work.json`。交付紀錄 `DELIVERY.json` 的 `by` 欄只記錄誰跑了工具，不拿來判斷獨立；審查是否獨立，只看裁決的 `REVIEWER`／`MANAGED_BY`（`templates/GATE_VERDICT.md` 有這兩行）。
 - 規格審查（工單本身）不在這項：工單不是成品，總監寫工單、別人照做是正常分工。
 
-### 5c. 已知問題總表（4.1.0，KI-001、KI-006）
+### 5c. 已知問題總表（5.0.0，KI-001、KI-006）
 
 - 一個版本所有已知問題記在一份總表（`templates/KNOWN_ISSUES.md`），一列一個問題：負責工單、狀態、證據。總表放私有的總監資料夾，不放公開 repo。
 - 每個沒結的問題都要有負責工單（工單編號，不是人名，不是「之後再說」）。沒有工單的問題沒人會修。
@@ -113,9 +113,12 @@
 - 「不做」「等資料」「延後」都不是結案，要附決定編號（`DD-<數字>`），由總監或 PO 決定。
 - CHANGELOG 的「延後」段由總表產生（`known_issues_check.py --changelog-deferred`），有沒結的問題就不能寫「沒有」；`release.py` 發版前比對，不一致就停。
 - 發版規則：已知問題不帶過版本。發版時總表每一列都要是「完成且有證據」（open=0、reset=0）；`release.py` 的 ledger 步驟用 `known_issues_check.py --require-clear` 的規則，還有沒結的列（含有決定編號的延後）就停，印出 KI 編號和負責工單。
+- 完成要證明「紅轉綠」（KI-158）：證據欄寫 `red:<commit>`（回歸測試在修正前的 commit 上實跑會失敗）和 `green:<commit>`（修正後通過）。只交報告、沒改程式的列，用不上的一邊寫 `N/A（理由）`。發版時（`--require-clear`）缺一邊就停。
+- 新檢查不准誤擋（AR-083）：每個會擋的新檢查，至少附 3 個「不該擋」的反例測試（例如沒結的列不查紅綠、附理由的 N/A、小版號不要升級段）。
+- 大版號要寫升級段（KI-157）：新版的大版號變大時，CHANGELOG 那一版要有 `### 從 <舊大版號>.x 升級` 段（例如 5.0.0 寫 `### 從 4.x 升級`），寫舊工單、舊設定要改什麼；`release.py` 沒看到就停。
 - 檢查：`tools/known_issues_check.py`；`gate_check.py --final` 在總監資料夾有總表時也跑。
 
-### 5d. 計畫對照總表和防重犯索引（4.1.0，KI-002）
+### 5d. 計畫對照總表和防重犯索引（5.0.0，KI-002）
 
 - 計畫（`templates/PLAN.md`）每一項是一張工單，問題來源只有已知問題總表；總表每個沒結的問題，都要有一張工單帶它，或在「處置」段寫理由和決定編號。沒寫就是漏掉。
 - 每一項對照防重犯索引（`templates/ANTI_REPEAT_INDEX.md`），寫「一致 AR-<n>」或「取代 AR-<n>，因為…」；推翻舊裁定要附新裁定，不能只寫「取代」。
@@ -123,7 +126,7 @@
 - 換計畫時，舊計畫每一項都要在新計畫有對應的工單，或寫搬到哪、或附決定編號。
 - 檢查：`tools/plan_check.py`；`gate_check.py --final` 在總監資料夾有 `DIRECTOR/PLAN.md` 時也跑。
 
-### 5e. 回歸測試登記（4.1.0，KI-003、KI-004）
+### 5e. 回歸測試登記（5.0.0，KI-003、KI-004）
 
 - 修好一個已知問題，就寫一個回歸測試（名稱 `test_ki_<編號>_<短名>`），登記進 `tools/REGRESSIONS.json`，寫清楚預期值從哪裡來。預期值要來自規則、規格或量到的結果，不能是被測的程式自己算的。
 - `tools/regress_all.py` 一次跑完所有登記的測試。登記過的測試被刪、改名、不再被跑到或被跳過，都算失敗；跳過不算通過，因為跳過的測試什麼都沒守住。

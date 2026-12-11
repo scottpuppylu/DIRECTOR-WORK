@@ -1,4 +1,4 @@
-"""Check a release plan (templates/PLAN.md, 4.1.0): every item states where it stands on the anti-repeat index, no
+"""Check a release plan (templates/PLAN.md, 5.0.0): every item states where it stands on the anti-repeat index, no
 open known issue is silently dropped, and the research the plan rests on is listed.
 
 A plan item is a table row whose first cell is a work-order ID (default `WO-<n>[-<n>...]`, --item-pattern), in a
