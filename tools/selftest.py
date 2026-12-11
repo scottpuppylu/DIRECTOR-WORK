@@ -1767,8 +1767,8 @@ def test_hook_rules(tmp):
         for profile in ("worker", "director"):
             decision = rule["decision"][profile]
             for n, call in enumerate(rule["example_block"] if isinstance(rule["example_block"], list) else [rule["example_block"]]):
-                # 5.0.0 (KI-165): a G10 ask with no delete_guard record is a deny
-                want = "deny" if (rule["id"], decision) == ("G10", "ask") else decision
+                # 5.0.0 (KI-165; C1A rulings 19-20 for G11): a G10 / G11 ask with no delete_guard record is a deny
+                want = "deny" if rule["id"] in ("G10", "G11") and decision == "ask" else decision
                 check(f"{rule['id']} example_block {n}", call, profile, "silent" if decision == "none" else f"{want}:{rule['id']}")
             for n, call in enumerate(rule["example_allow"] if isinstance(rule["example_allow"], list) else [rule["example_allow"]]):
                 check(f"{rule['id']} example_allow {n}", call, profile, "silent")
@@ -1799,7 +1799,7 @@ def test_hook_rules(tmp):
             check(f"read-only MCP {name}", tool(name), profile, "silent")
     for name, worker, director in (("mcp__vendor__buy_domain", "deny:G30", "deny:G30"),
                                    ("mcp__shop__checkoutCart", "deny:G30", "deny:G30"),
-                                   ("mcp__drive__trash_file", "deny:G11", "ask:G11"),
+                                   ("mcp__drive__trash_file", "deny:G11", "deny:G11"),  # C1A ruling 20: no record
                                    ("mcp__drive__share_file", "deny:G21", "ask:G21"),
                                    ("mcp__github__createPullRequest", "deny:G21", "ask:G21"),
                                    ("mcp__chat__send_message", "deny:G21", "ask:G21"),
@@ -28054,6 +28054,53 @@ def test_c1a_6_indirect_names_resolved(tmp):
           and ("Bash", "echo y | bash scripts/setup.sh") in negs, negs)
 
 
+def test_c1a_19_21_delete_guard_binding(tmp):
+    """5.0.0 C2A (C1A rulings 19-21, KI-165 follow-up): the director's delete without a delete_guard record is a deny
+    whose message is the command to run (paths filled in); a wildcard, variable or xargs delete is a deny that says
+    to expand it into an explicit list and lists what a wildcard matches now; scratch / Temp / cache deletes still
+    pass. G11 (an MCP delete) is bound to the same record under the name <tool>:<id>; the worker's denies stay."""
+    folder = ki67_project(tmp, "c1a19")
+    (folder / "build" / "b.txt").write_text("z", encoding="utf-8")
+    decision, why = ki67_hook(folder, ki67_sh("rm build/out.txt"))
+    check("c1a20: no record: deny with the filled-in delete_guard line",
+          decision == "deny" and "delete_guard.py" in why and "build/out.txt --repo . --record" in why
+          and "Allowed:" in why, why[:400])
+    decision, why = ki67_hook(folder, ki67_sh("rm build/*.txt"))
+    check("c1a21: wildcard: deny, expand into an explicit list, the matches listed",
+          decision == "deny" and "explicit list" in why and "build/b.txt build/out.txt" in why, why[:400])
+    for command in ("rm -rf \"$DIR\"", "find . -name '*.tmp' | xargs -0 rm -f", "ls build | xargs -I {} rm {}"):
+        decision, why = ki67_hook(folder, ki67_sh(command))
+        check(f"c1a21: `{command}`: deny, expand into an explicit list", decision == "deny" and "explicit list" in why,
+              (decision, why[:300]))
+        decision, _ = ki67_hook(folder, ki67_sh(command), "worker")
+        check(f"c1a21: `{command}`: the worker's delete is denied too", decision == "deny")
+    for command in ("rm -rf D:/w/scratchpad/*", "rm -rf C:/Users/x/AppData/Local/Temp/*", "rm -rf build/__pycache__/*"):
+        decision, why = ki67_hook(folder, ki67_sh(command))
+        check(f"c1a21: `{command}` (scratch / Temp / cache) passes", decision == "allow", (decision, why[:200]))
+    for command in ("find . -name '*.py' | xargs grep -n TODO", "ls build | xargs -I {} cp {} out/"):
+        decision, why = ki67_hook(folder, ki67_sh(command))
+        check(f"c1a21: `{command}` is no delete", decision == "allow", (decision, why[:200]))
+    trash = {"tool_name": "mcp__files__trash_file", "tool_input": {"id": "1AbCdE"}}
+    decision, why = ki67_hook(folder, trash)
+    check("c1a19: MCP delete without a record: deny naming the delete_guard line",
+          decision == "deny" and "[G11]" in why and "delete_guard.py mcp__files__trash_file:1AbCdE --repo . --record" in why,
+          why[:400])
+    code, out = ki67_delete_guard(folder, "mcp__files__trash_file:1AbCdE", "--refs", "PLAN.md", "--record")
+    check("c1a19: delete_guard records the MCP name as written", code == 0 and "CLEAN" in out
+          and "mcp__files__trash_file:1AbCdE" in (folder / ".dw_delete_guard.jsonl").read_text(encoding="utf-8"), out[-300:])
+    decision, why = ki67_hook(folder, trash)
+    check("c1a19: after the record the MCP delete is the usual question", decision == "ask" and "[G11]" in why, why[:200])
+    decision, _ = ki67_hook(folder, dict(trash, tool_input={"id": "OTHER123"}))
+    check("c1a19: another id has no record: deny", decision == "deny")
+    decision, _ = ki67_hook(folder, trash, "worker")
+    check("c1a19: the worker's MCP delete stays a deny", decision == "deny")
+    decision, _ = ki67_hook(folder, {"tool_name": "mcp__files__get_file_metadata", "tool_input": {"id": "1AbCdE"}})
+    check("c1a19: a reading MCP call passes", decision == "allow")
+    (folder / "PLAN.md").write_text("step 3 trashes Drive file 9ZyXwV\n", encoding="utf-8")
+    code, out = ki67_delete_guard(folder, "mcp__files__trash_file:9ZyXwV", "--refs", "PLAN.md", "--record")
+    check("c1a19: an id a plan still names is REFERENCED, no record", code == 1 and "REFERENCED" in out, out[-300:])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28444,6 +28491,7 @@ def main():
         guarded(test_ki_064_repeat_workflow_manual_only, tmp)  # 5.0.0 C2A
         guarded(test_ki_173_po_acceptance_field_strict, tmp)  # 5.0.0 C2A
         guarded(test_c1a_6_indirect_names_resolved, tmp)  # 5.0.0 C2A
+        guarded(test_c1a_19_21_delete_guard_binding, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -153,6 +153,7 @@ rule of guard_rules.json in "purpose"); rules_purpose_check.py runs their near-b
 """
 import argparse
 import datetime
+import glob
 import importlib.util
 import json
 import os
@@ -206,6 +207,7 @@ BLOCK_RULES = [
      "negatives": [["Bash", "git status"], ["Bash", "git branch --list"], ["Read", "PLAN.md"]]},
 ]
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "xargs", "call"}
+XARGS_VALUE_OPTS = {"-n", "-L", "-P", "-s", "-I", "-d", "-E", "-a"}
 SEPARATORS = ("&&", "||", "$(", ";", "|", "&", "\n", "(", ")", "{", "}")
 # per shell: quote characters, escape character. Bash keeps a backslash unless it escapes a quote, a space or a
 # separator, so a Windows path such as <drive>:\Git\bin\git.exe survives.
@@ -1451,7 +1453,9 @@ def simple_commands(command, shell="bash", depth=0):
         while args and (re.fullmatch(r"\w+=.*", args[0]) or args[0].lower() in WRAPPERS):
             if args[0].lower() == "env" and all(re.fullmatch(r"-.*|\w+=.*", a) for a in args[1:]):
                 break  # env with no command after it prints the environment
-            args = args[1:]
+            wrapper, args = args[0].lower(), args[1:]
+            while wrapper == "xargs" and args and args[0].startswith("-"):  # 5.0.0 C2A: xargs -0 rm: rm runs
+                args = args[2:] if args[0] in XARGS_VALUE_OPTS else args[1:]
         if not args:
             continue
         name, rest = command_name(args[0]), args[1:]
@@ -1703,7 +1707,8 @@ def delete_check(data, hits, commands, cwd, home, now=None):
     # a scratch, temp or cache folder counts only when the command itself names it, not because the hook runs there
     if named and all(any(under_glob(g, word, home) for g in conf["skip"]) for word, _ in named):
         return rest
-    targets = None if any(full is None for _, full in named) else [full for _, full in named]
+    # nothing named (xargs rm, a list read from the pipe) counts as a list the hook cannot see, like a wildcard
+    targets = None if not named or any(full is None for _, full in named) else [full for _, full in named]
     if targets and any(h[1] == "G56" for h in hits) and all(under_glob(MEMORY_GLOB, t, home) for t in targets):
         return rest
     if g10[0] != "ask" or any(h[0] == "deny" for h in rest):  # another deny wins anyway; its message stays
@@ -1718,10 +1723,73 @@ def delete_check(data, hits, commands, cwd, home, now=None):
     open_ = [t for t in targets or [] if norm(t).rstrip("/") not in passed]
     if targets and not open_:
         return hits
-    what = "a wildcard or variable path" if targets is None else open_[0] if open_ else "this delete"
-    return rest + [("deny", "G10", f"no delete_guard pass for {what} (5.0.0 KI-165); run delete_guard.py PATHS --repo . "
-                                    "--refs FILES --record (keep / reclaim lists may not overlap; work orders, PLAN and "
-                                    "RESUME_STATE may not name the path), then delete")]
+    if targets is None:
+        return rest + [("deny", "G10", unlisted_delete(named, cwd))]
+    return rest + [("deny", "G10", f"no delete_guard pass for {open_[0]} (5.0.0 KI-165, C1A ruling 20); Allowed: run "
+                                    f"`{guard_line(open_)}` first (it also checks the keep / reclaim lists and that no "
+                                    "work order, PLAN or RESUME_STATE still names the path), then delete")]
+
+
+def guard_line(paths):
+    """5.0.0 C2A (C1A ruling 20): the delete_guard command to run, with the paths filled in."""
+    tool = str(pathlib.Path(__file__).with_name("delete_guard.py")).replace("\\", "/")
+    return " ".join([f"python {quote_blank(tool)}", *(quote_blank(p) for p in paths), "--repo . --record"])
+
+
+def unlisted_delete(named, cwd):
+    """5.0.0 C2A (C1A ruling 21): the deny text for a delete whose list the hook cannot see (a wildcard, a variable,
+    xargs); the way out is the explicit list, shown when a wildcard can be expanded here."""
+    words = [w for w, full in named if full is None]
+    found = []
+    for word in words:
+        if re.search(r"[*?]", word) and not re.search(r"[$%`]", word):
+            base = pathlib.Path(cwd or os.getcwd())
+            try:
+                found += sorted(str(pathlib.Path(p).relative_to(base) if not os.path.isabs(word) else p).replace("\\", "/")
+                                for p in glob.glob(str(base / word) if not os.path.isabs(word) else word))
+            except (OSError, ValueError):
+                pass
+    shown = f"`{words[0]}`" if words else "a list from the pipe or xargs"
+    if found:
+        listed = found[:20]
+        more = f" (and {len(found) - 20} more)" if len(found) > 20 else ""
+        way = (f"it matches {' '.join(quote_blank(p) for p in listed)}{more} now; run `{guard_line(listed)}` and then "
+               "delete those names")
+    else:
+        way = f"write the names out (ls or echo them first), run `{guard_line(['NAME1', 'NAME2'])}` on them, then delete them"
+    return (f"{shown} is a delete list no check can see (5.0.0 C1A ruling 21); Allowed: expand it into an explicit "
+            f"list: {way}. Scratch, Temp and cache folders need none")
+
+
+MCP_ID_KEY = re.compile(r"(?i)(?:^|_)(?:id|ids|path|paths|name|names|uri|url|key|file|files)$|[a-z](?:Id|Ids|Path|Name)$")
+
+
+def mcp_target(call):
+    """5.0.0 C2A (C1A ruling 19): the name a delete_guard record uses for an MCP delete:
+    <tool>:<the id-like values of its input> (all scalar values when none looks like an id)."""
+    tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    def flat(value):
+        return [str(v) for v in (value if isinstance(value, list) else [value]) if isinstance(v, (str, int, float))]
+    keys = sorted(k for k in tool_input if MCP_ID_KEY.search(k)) or sorted(tool_input)
+    return f"{call.get('tool_name')}:{','.join(v for k in keys for v in flat(tool_input[k]))}"
+
+
+def mcp_delete_check(data, hits, call, cwd, now=None):
+    """5.0.0 C2A (C1A ruling 19): G11 (an MCP delete) needs a fresh delete_guard.py --record pass for its target, the
+    same as G10; without one the director's ask becomes a deny that names the command. The worker's deny stays."""
+    g11 = next((h for h in hits if h[1] == "G11"), None)
+    if g11 is None or g11[0] != "ask" or any(h[0] == "deny" for h in hits if h[1] != "G11"):
+        return hits
+    conf = dict(DELETE_CHECK, **(data.get("delete_check") or {}))
+    target = mcp_target(call)
+    now = datetime.datetime.now().timestamp() if now is None else now
+    for entry in delete_records(cwd, conf["record"]):
+        at = entry.get("at_epoch")
+        if (entry.get("result") == "CLEAN" and isinstance(at, (int, float)) and 0 <= now - at <= conf["ttl_hours"] * 3600
+                and target in [p for p in entry.get("paths", []) if isinstance(p, str)]):
+            return hits
+    return [h for h in hits if h[1] != "G11"] + [("deny", "G11", f"no delete_guard pass for {target} (C1A ruling 19); "
+            f"Allowed: run `{guard_line([target])}` first, then the delete")]
 
 
 def memory_backup(call, now=None):
@@ -1805,7 +1873,7 @@ def decide(data, profile, call, rules_path):
         hits.append(("ask", "INDIRECT", f"the command name comes from ${unresolved}, which this line does not set and "
                      "which is not a known interpreter variable, so no rule can see what runs. Allowed: set it on the "
                      f"same line ({unresolved}=python; ${unresolved} ...) or write the command out"))
-    return delete_check(data, hits, commands, cwd, home) if shell_call else hits
+    return delete_check(data, hits, commands, cwd, home) if shell_call else mcp_delete_check(data, hits, call, cwd)
 
 
 def first(hits, decision):
@@ -1844,6 +1912,8 @@ def allowed_of(data, rule, text):
 
 def with_allowed(data, rule, text):
     way = allowed_of(data, rule, text)
+    if way and "Allowed:" in text:  # the message already names its own way out (C1A ruling 20, 21): add, not repeat
+        return f"{text}; or {way}"
     return f"{text}. Allowed: {way}" if way else text
 
 

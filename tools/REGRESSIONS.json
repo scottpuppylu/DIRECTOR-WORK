@@ -1252,6 +1252,12 @@
       "ki": "KI-054",
       "added": "5.0.0",
       "expect": "$NAME set on the same line or a known interpreter variable passes and every rule checks the real command; an unknown $NAME is asked, not denied; eval of an expansion, text piped into bash/sh and powershell -EncodedCommand are denied with the script-file way out"
+    },
+    {
+      "name": "test_c1a_19_21_delete_guard_binding",
+      "ki": "KI-165",
+      "added": "5.0.0",
+      "expect": "G11 (MCP delete) needs a delete_guard record like G10; deny messages write out the delete_guard line with the paths filled in; wildcard / variable / xargs deletes say 'expand into an explicit list' (listing the matches); scratch / Temp / cache still pass; xargs options are not the command name"
     }
   ]
 }
