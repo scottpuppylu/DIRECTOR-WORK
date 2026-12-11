@@ -23415,6 +23415,7 @@ def test_ki_001_wontfix_needs_decision(tmp):
         ("a closure read as open", [("        return \"closed\"", "        return \"open\"")])))
 
 
+KI410_DONE = ki410_row("KI-001", status="done", evidence="`run1.log`")  # done, with a file found next to the ledger
 KI410_ROWS = [ki410_row("KI-001", severity="高"),
               ki410_row("KI-002", status="done", evidence="`run1.log` test_ki_002_parse"),
               ki410_row("KI-003", status="reset-to-open"),
@@ -23510,26 +23511,32 @@ def test_ki_006_deferred_none_with_open_ki_fails(tmp):
     rel_commit(work, "1.1.0")
     expect("ki 4.1.0 release: no ledger is a SKIP", r, 0, "--repo", work, *cfg, says="STEP ledger: SKIP no known-issues ledger")
     (work / "DIRECTOR").mkdir()  # the DIRECTOR folder is never public: the ledger there is not committed
-    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_ROWS[0])
-    expect("ki 4.1.0 release: open rows and no 延後 part stop", r, 1, "--repo", work, *cfg,
+    # since 4.1.0 the release needs every row done (--require-clear; test_ki_001_require_clear_*), so these use a
+    # done row: the 延後 part must still be there and say none
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_DONE)
+    rel_write(work / "DIRECTOR" / "run1.log", "exit 0\n")
+    expect("ki 4.1.0 release: no 延後 part stops", r, 1, "--repo", work, *cfg,
            says=["CHANGELOG_DEFERRED_MISSING: the 1.1.0 section has no `### 延後` part", "STEP FAIL: the 延後 part of the "
                  "1.1.0 CHANGELOG section does not match the ledger", "--changelog-deferred", "RELEASE: FAIL"])
     stopped = work
     fixed = rel_clone(origin, base / "fixed")
     rel_commit(fixed, "1.1.0")
     (fixed / "DIRECTOR").mkdir()
-    rel_write(fixed / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_ROWS[0])
+    rel_write(fixed / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_DONE)
+    rel_write(fixed / "DIRECTOR" / "run1.log", "exit 0\n")
     rel_write(fixed / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
-              "- KI-001（高，WO-1）：`tools/ki_001.py` 讀錯\n\n## 1.0.0\n\n- first\n")
+              "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
     rel_git(fixed, "commit", "-q", "-am", "deferred part")
     expect("ki 4.1.0 release: the 延後 part that matches the ledger passes", r, 0, "--repo", fixed, *cfg,
-           says="STEP ledger: OK KNOWN_ISSUES: PASS rows=1; 延後 lists the 1 open row(s)")
+           says="STEP ledger: OK KNOWN_ISSUES: PASS rows=1 open=0 reset=0 (every row done); 延後 matches (0 open)")
     unowned = rel_clone(origin, base / "unowned")
     rel_commit(unowned, "1.1.0", {"ledger/KI.md": "# 已知問題總表\n\n" + KI410_HEAD + ki410_row("KI-001", owner="")})
-    rel_write(unowned / "CHANGELOG.md", (fixed / "CHANGELOG.md").read_text(encoding="utf-8"))  # 延後 matches
+    rel_write(unowned / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+              "- KI-001（高，WO-1）：`tools/ki_001.py` 讀錯\n\n## 1.0.0\n\n- first\n")  # 延後 matches the open row
     rel_git(unowned, "commit", "-q", "-am", "deferred part")
     expect("ki 4.1.0 release: --ledger names the ledger; a ledger problem stops", r, 1, "--repo", unowned, *cfg,
-           "--ledger", unowned / "ledger" / "KI.md", says=["KI_UNOWNED KI-001", "STEP FAIL: known_issues_check: 1 problem(s)"])
+           "--ledger", unowned / "ledger" / "KI.md", says=["KI_UNOWNED KI-001", "KI_NOT_CLEAR KI-001: open, owner none",
+                                                           "STEP FAIL: known_issues_check: 2 problem(s)"])
     named = json.loads(pathlib.Path(config).read_text(encoding="utf-8"))
     named["release"]["ledger"] = "ledger/KI.md"
     named_config = _write_text(base / "named.json", json.dumps(named))
@@ -23547,6 +23554,90 @@ def test_ki_006_deferred_none_with_open_ki_fails(tmp):
         module = mutant(TOOLS / r, swaps, "release_ki410_mutant")
         killed(f"ki 4.1.0 release: {label}", module is None or g2_main(module, *args) == 0)
 
+
+
+def test_ki_001_require_clear_fails_on_open(tmp):
+    """4.1.0 (KI-001, release rule: no known problem is carried past a release): known_issues_check.py
+    --require-clear fails every row that is not done: open, reset-to-open, and won't do / deferred even with a decision
+    ID, one `KI_NOT_CLEAR <ID>: <status>, owner <order>` line each. Without the option the same ledger passes.
+    release.py's ledger step always checks this way, so an open row stops a release. Mutation tested."""
+    d = tmp / "ki410_clear_open"
+    d.mkdir(parents=True)
+    _write_text(d / "run1.log", "exit 0\n")
+    ledger = ki410_ledger(d, "ledger", KI410_ROWS)
+    one_open = ki410_ledger(d, "one_open", [KI410_DONE, ki410_row("KI-002", owner="WO-7")])
+    f = "known_issues_check.py"
+    cases = [
+        ("one open row fails", [one_open, "--require-clear"], 1,
+         ["KI_NOT_CLEAR KI-002: open, owner WO-7", "KNOWN_ISSUES: FAIL rows=2 open=1 done=1"]),
+        ("reset and decided rows fail too", [ledger, "--require-clear"], 1,
+         ["KI_NOT_CLEAR KI-001: open, owner WO-1", "KI_NOT_CLEAR KI-003: reset-to-open, owner WO-1",
+          "KI_NOT_CLEAR KI-004: 不做, owner WO-1"]),
+        ("without the option the open rows pass", [one_open], 0, ["KNOWN_ISSUES: PASS rows=2 open=1 done=1"]),
+    ]
+    ki410_cases("ki 4.1.0 require-clear", f, cases)
+    expect("ki 4.1.0 require-clear: a done row is not listed", f, 1, ledger, "--require-clear", lacks="KI_NOT_CLEAR KI-002")
+    ki410_mutants("ki 4.1.0 require-clear", TOOLS / f, cases, (
+        ("the option ignored", [("        problems = problems + not_clear(rows)\n", "        pass\n")]),
+        ("only open rows counted", [("            for r in rows if r[\"kind\"] != \"done\"]",
+                                     "            for r in rows if r[\"kind\"] == \"open\"]")])))
+
+    # release.py: an open row stops the release even when the 延後 part lists it
+    origin, base, config = rel_origin(tmp, "ki410_clear_release")
+    cfg = ("--config", config)
+    r = "release.py"
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    (work / "DIRECTOR").mkdir()
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_ROWS[0])
+    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+              "- KI-001（高，WO-1）：`tools/ki_001.py` 讀錯\n\n## 1.0.0\n\n- first\n")
+    rel_git(work, "commit", "-q", "-am", "deferred part")
+    expect("ki 4.1.0 require-clear: release stops on an open row listed in 延後", r, 1, "--repo", work, *cfg,
+           says=["KI_NOT_CLEAR KI-001: open, owner WO-1", "STEP FAIL: known_issues_check: 1 problem(s)", "RELEASE: FAIL"])
+    module = mutant(TOOLS / r, [("            problems = problems + tool.not_clear(rows)  # --require-clear\n", "")],
+                    "release_clear_mutant")
+    killed("ki 4.1.0 require-clear: release without the check", module is None or g2_main(module, "--repo", work, *cfg) == 0)
+
+
+def test_ki_001_require_clear_passes_all_done(tmp):
+    """4.1.0 (KI-001): with every row done and its evidence found, known_issues_check.py --require-clear passes
+    (open=0 reset=0), and release.py's ledger step passes with a 延後 part that says none. A check that also flagged
+    done rows would stop every release. Mutation tested."""
+    d = tmp / "ki410_clear_done"
+    d.mkdir(parents=True)
+    _write_text(d / "run1.log", "exit 0\n")
+    done = ki410_ledger(d, "done", [KI410_DONE, ki410_row("KI-002", status="done-with-evidence", evidence="`run1.log`")])
+    f = "known_issues_check.py"
+    cases = [("every row done passes", [done, "--require-clear"], 0,
+              ["KNOWN_ISSUES: PASS rows=2 open=0 done=2 reset=0 closed=0"])]
+    ki410_cases("ki 4.1.0 require-clear done", f, cases)
+    expect("ki 4.1.0 require-clear done: no KI_NOT_CLEAR line", f, 0, done, "--require-clear", lacks="KI_NOT_CLEAR")
+    nothing = ki410_ledger(d, "no_evidence", [ki410_row("KI-001", status="done", evidence="")])
+    expect("ki 4.1.0 require-clear done: done without evidence still fails", f, 1, nothing, "--require-clear",
+           says="KI_DONE_NO_EVIDENCE KI-001", lacks="KI_NOT_CLEAR")
+    ki410_mutants("ki 4.1.0 require-clear done", TOOLS / f, cases, (
+        ("done rows flagged too", [("            for r in rows if r[\"kind\"] != \"done\"]",
+                                    "            for r in rows]")]),))
+
+    origin, base, config = rel_origin(tmp, "ki410_clear_done_release")
+    cfg = ("--config", config)
+    r = "release.py"
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    (work / "DIRECTOR").mkdir()
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + KI410_DONE)
+    rel_write(work / "DIRECTOR" / "run1.log", "exit 0\n")
+    rel_write(work / "CHANGELOG.md", "# CHANGELOG\n\n## 1.1.0（2026-11-14）\n\n- notes\n\n### 延後\n\n"
+              "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
+    rel_git(work, "commit", "-q", "-am", "deferred part")
+    expect("ki 4.1.0 require-clear done: release passes the ledger step", r, 0, "--repo", work, *cfg,
+           says="STEP ledger: OK KNOWN_ISSUES: PASS rows=1 open=0 reset=0 (every row done)")
+    module = mutant(TOOLS / r, [("            problems = problems + tool.not_clear(rows)  # --require-clear\n",
+                                 "            problems = problems + [\"KI_NOT_CLEAR x\" for _ in rows]\n")],
+                    "release_clear_done_mutant")
+    killed("ki 4.1.0 require-clear done: release that stops on done rows", module is None or
+           g2_main(module, "--repo", work, *cfg) != 0)
 
 
 # ---- 4.1.0 B0: the plan check (KI-002): AR stance per item, no open known issue dropped, research coverage ----
@@ -24445,6 +24536,8 @@ def main():
         guarded(test_ki_002_supersede_needs_reason, tmp)
         guarded(test_ki_002_open_ki_dropped_fails, tmp)
         guarded(test_ki_002_research_coverage_missing_fails, tmp)
+        guarded(test_ki_001_require_clear_fails_on_open, tmp)  # 4.1.0 (release rule: no known problem carried forward)
+        guarded(test_ki_001_require_clear_passes_all_done, tmp)
         guarded(test_ki_003_registered_test_removed_fails, tmp)  # 4.1.0 B0 (KI-003, KI-004, KI-009, KI-011)
         guarded(test_ki_003_skip_counts_as_fail, tmp)
         guarded(test_ki_004_new_test_repeat3, tmp)

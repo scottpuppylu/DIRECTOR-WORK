@@ -112,6 +112,7 @@
 - 標「完成」要附找得到的證據：改到相關檔的 commit、回歸測試名或證據檔。沒有證據的完成改回 `reset-to-open`，還是那張工單要做完。修好的問題要綁回歸測試。
 - 「不做」「等資料」「延後」都不是結案，要附決定編號（`DD-<數字>`），由總監或 PO 決定。
 - CHANGELOG 的「延後」段由總表產生（`known_issues_check.py --changelog-deferred`），有沒結的問題就不能寫「沒有」；`release.py` 發版前比對，不一致就停。
+- 發版規則：已知問題不帶過版本。發版時總表每一列都要是「完成且有證據」（open=0、reset=0）；`release.py` 的 ledger 步驟用 `known_issues_check.py --require-clear` 的規則，還有沒結的列（含有決定編號的延後）就停，印出 KI 編號和負責工單。
 - 檢查：`tools/known_issues_check.py`；`gate_check.py --final` 在總監資料夾有總表時也跑。
 
 ### 5d. 計畫對照總表和防重犯索引（4.1.0，KI-002）

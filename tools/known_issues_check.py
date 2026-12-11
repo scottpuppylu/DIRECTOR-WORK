@@ -36,6 +36,10 @@ is a note: `open（waiting for a decision）` is open.
             compared with its first parent.
 
 Also FAIL: a repeated ID, an empty ID, a row with fewer cells than its header (a cell was deleted).
+
+--require-clear (4.1.0: a release carries no known problem forward): every row must be done with evidence. Each
+row that is not (open, reset-to-open, and also won't do / waiting / deferred, even with a decision ID) is FAIL
+`KI_NOT_CLEAR <ID>: <status>, owner <order>`. release.py's ledger step always checks this way.
 The last line is `KNOWN_ISSUES: PASS|FAIL rows=n open=n done=n reset=n closed=n`. Exit 2: the ledger cannot be read
 or has no ledger table. Only reads.
 
@@ -48,7 +52,7 @@ CHANGELOG 延後 (deferred) part, generated from the ledger so it cannot quietly
                                  Last line `CHANGELOG_DEFERRED: PASS|FAIL version=X open=n listed=n`.
 
   known_issues_check.py LEDGER.md [--repo DIR] [--repo LAYER=DIR ...] [--plan PLAN.md] [--registry REGRESSIONS.json]
-                        [--root DIR ...] [--owner-pattern RE] [--decision-pattern RE] [--strict]
+                        [--root DIR ...] [--owner-pattern RE] [--decision-pattern RE] [--strict] [--require-clear]
                         [--changelog-deferred] [--check-changelog CHANGELOG.md [--version X.Y.Z]]
 """
 import argparse
@@ -372,6 +376,12 @@ def check_ledger(path, repos=None, roots=(), plan=None, registry=None, owner_pat
     return problems, warnings, counts, rows
 
 
+def not_clear(rows):
+    """--require-clear: one KI_NOT_CLEAR line per row that is not done (open, reset, closed by a decision, no status)."""
+    return [f"KI_NOT_CLEAR {r['id'] or '(no ID)'}: {r['status'] or 'no status'}, owner {r['owner'] or 'none'}"
+            for r in rows if r["kind"] != "done"]
+
+
 def open_rows(rows):
     return [r for r in rows if r["kind"] in ("open", "reset")]
 
@@ -442,6 +452,8 @@ def main(argv=None):
     ap.add_argument("--owner-pattern", default=OWNER, help=f"regular expression of an owner (default {OWNER})")
     ap.add_argument("--decision-pattern", default=DECISION, help=f"regular expression of a decision ID (default {DECISION})")
     ap.add_argument("--strict", action="store_true", help="a done row without a test name FAILs")
+    ap.add_argument("--require-clear", action="store_true",
+                    help="every row must be done: an open, reset or closed row FAILs (KI_NOT_CLEAR)")
     ap.add_argument("--changelog-deferred", action="store_true", help="print the CHANGELOG 延後 part from the ledger")
     ap.add_argument("--check-changelog", metavar="CHANGELOG", help="compare its 延後 part with the ledger")
     ap.add_argument("--version", help="with --check-changelog: the section to check (default: the top one)")
@@ -458,6 +470,8 @@ def main(argv=None):
     if a.changelog_deferred:
         print(deferred_section(rows))
         return 0
+    if a.require_clear:
+        problems = problems + not_clear(rows)
     print(f"{'FAIL' if problems else 'OK  '} {path.name}")
     for p in problems:
         print(f"  - {p}")

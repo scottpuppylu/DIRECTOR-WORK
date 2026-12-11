@@ -61,7 +61,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `selftest.py` | 用正反案例測 gate_check、trace_report、metrics_report、scope_check、evidence_record、hook_guard（含 `--review`，用假的 claude）、pause_ctl、audit_log、doctor（假的 claude 版本、暫存的設定層）和 `--hooks`、`--runtime-guard` 安裝；查用詞、必讀文件大小、`PURPOSE.md` 結構和 CHANGELOG 的「對齊初衷」 | 只寫暫存資料夾，結束刪除 | 不花 |
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <時間> wake_at=<重置 + 3 分鐘>`；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
-| `known_issues_check.py`（4.1.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段 | 不寫 | 不花 |
+| `known_issues_check.py`（4.1.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
 | `plan_check.py`（4.1.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
 | `regress_all.py`（4.1.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑） | 只寫暫存資料夾，結束刪除 | 不花 |
 
@@ -1294,6 +1294,7 @@ python -I -X utf8 tools/format_check.py samples [--dir tools/samples] [--only <i
 ```text
 python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md [--repo DIR] [--repo 層=DIR ...] [--plan PLAN.md]
        [--registry tools/REGRESSIONS.json] [--root DIR ...] [--strict]
+python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --require-clear
 python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --changelog-deferred
 python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --check-changelog CHANGELOG.md [--version X.Y.Z]
 ```
@@ -1305,9 +1306,10 @@ python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --check-changelog 
 - 證據 commit 要改到這列相關的檔：列裡寫到的路徑，或（有 `--plan`）負責工單「可能動到的檔」欄。沒交集 `KI_EVIDENCE_OFF_TARGET`。
 - 最後一行 `KNOWN_ISSUES: PASS|FAIL rows= open= done= reset= closed=`；exit 0／1，總表讀不到 exit 2。只讀。
 - CHANGELOG「延後」段由總表產生，不能手寫「沒有」：`--changelog-deferred` 印出 `### 延後` 段（每個未結列一行）；`--check-changelog` 比對版本段的延後段和總表（`CHANGELOG_DEFERRED_MISSING`、`_NONE_WITH_OPEN_KI`、`_MISSING_KI`、`_STALE`）。
-- `release.py` 的 `ledger` 步驟（在 `readme` 前）：有總表（`--ledger`、設定 `ledger`，或 `DIRECTOR/KNOWN_ISSUES.md`）就跑上面兩項檢查，有問題停下；沒有總表印 SKIP。總表不 commit 進公開 repo（`DIRECTOR/` 會被隱私檢查擋）。
+- `--require-clear`（發版規則：已知問題不帶過版本）：除了上面的檢查，每個不是完成的列（open、reset-to-open、不做、等資料、延後，有決定編號也一樣）各印一行 `KI_NOT_CLEAR <ID>: <狀態>, owner <工單>`，判 FAIL。只有全部列都完成且有證據才 PASS。
+- `release.py` 的 `ledger` 步驟（在 `readme` 前）：有總表（`--ledger`、設定 `ledger`，或 `DIRECTOR/KNOWN_ISSUES.md`）就用 `--require-clear` 的規則檢查（通過時印 `open=0 reset=0 (every row done)`），再比對 CHANGELOG 延後段，有問題停下；沒有總表印 SKIP。總表不 commit 進公開 repo（`DIRECTOR/` 會被隱私檢查擋）。
 - `gate_check.py --final`：總監資料夾有 `DIRECTOR/KNOWN_ISSUES.md` 就跑同一套檢查（`--repo` 當基板；有 `DIRECTOR/PLAN.md` 時負責工單的檔案欄算相關檔），問題算進 FAIL，WARN 印成附註。
-- 測試：`test_ki_001_unowned_fails`、`test_ki_001_done_without_evidence_resets`、`test_ki_001_evidence_off_target`、`test_ki_001_wontfix_needs_decision`、`test_ki_006_changelog_deferred_from_ledger`、`test_ki_006_deferred_none_with_open_ki_fails`（每項都有突變測試）。
+- 測試：`test_ki_001_unowned_fails`、`test_ki_001_done_without_evidence_resets`、`test_ki_001_evidence_off_target`、`test_ki_001_wontfix_needs_decision`、`test_ki_006_changelog_deferred_from_ledger`、`test_ki_006_deferred_none_with_open_ki_fails`、`test_ki_001_require_clear_fails_on_open`、`test_ki_001_require_clear_passes_all_done`（每項都有突變測試）。
 
 ## 4.1.0 計畫檢查（KI-002）
 

@@ -638,7 +638,7 @@ worker 的分支、交件檢查都靠它；改壞了也能回到之前的存檔�
 | `tools/` | 設定寫入、免費探測、用量統計和用量結構、記憶大小檢查；建置檢查（`setup_check`：待決頁網址和置頂）、交件檢查（格式、驗收對照、範圍、證據紀錄、報告對動作紀錄）、追溯表、修正輪數、每線狀態腳本；2.4.0 加打轉提醒（`loop_guard`）、中斷後自動接回（`resume_inject`）、提示注入警告（`inject_scan`）、完成度表的 `depends_on`；2.5.0 加派工檢查（`dispatch_check`）、刪除前引用檢查（`delete_guard`）、最常重讀的檔案（`usage_mix --reads`）；4.0.0 加語言檢查（`lang_check`：回報寫到一半換了語言、繁體中文夾了簡體字時提醒，不擋；設定在 `director_work.json` 的 `language`） | 見 `tools/README.md` |
 | `templates/DOMAIN_REVIEW.md`、`FROZEN_LIST.md`、`KNOWN_TRAPS.md`（4.0.0） | 發版前的領域審查紀錄；凍結清單（每項寫有沒有驗證過）；已知陷阱（每條附能跑的檢查） | 發版前、凍結或接手時、踩到坑之後 |
 | `tools/frozen_check.py`、`trap_export.py`、`measure_guard.py`（4.0.0） | 查凍結清單格式；把已知陷阱匯出成 pre-commit 規則或直接掃檔；量測時確認檔案沒被改、跑多次報範圍、估要跑幾次 | 凍結、交件前、量測和比快慢時 |
-| `templates/KNOWN_ISSUES.md`、`tools/known_issues_check.py`（4.1.0） | 已知問題總表：每個問題有負責工單，標完成要有證據，不做要有決定編號；CHANGELOG 延後段由總表產生 | 規畫、發版前 |
+| `templates/KNOWN_ISSUES.md`、`tools/known_issues_check.py`（4.1.0） | 已知問題總表：每個問題有負責工單，標完成要有證據，不做要有決定編號；CHANGELOG 延後段由總表產生；發版時每列都要完成（`--require-clear`） | 規畫、發版前 |
 | `templates/PLAN.md`、`templates/ANTI_REPEAT_INDEX.md`、`tools/plan_check.py`（4.1.0） | 計畫檢查：每項對照防重犯索引寫一致或取代（取代要寫因為），總表沒結的問題不能漏，研究覆蓋段列的檔要在 | 開新計畫、換計畫時 |
 | `tools/regress_all.py`、`tools/REGRESSIONS.json`（4.1.0） | 回歸測試登記和一次跑完：登記過的測試被刪、改名、跳過都算失敗；新測試在 CI 連跑 3 次 | 修好問題之後、每次 CI、發版前 |
 

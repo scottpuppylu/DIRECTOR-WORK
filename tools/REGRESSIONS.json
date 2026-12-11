@@ -63,6 +63,18 @@
       "expect": "the plan format in templates/PLAN.md and templates/ANTI_REPEAT_INDEX.md (docs/07 section 5d); cases are hand-written plans"
     },
     {
+      "name": "test_ki_001_require_clear_fails_on_open",
+      "ki": "KI-001",
+      "added": "4.1.0",
+      "expect": "release rule: no known issue is carried past a release (open=0, reset=0); --require-clear and the release ledger step fail every row that is not done"
+    },
+    {
+      "name": "test_ki_001_require_clear_passes_all_done",
+      "ki": "KI-001",
+      "added": "4.1.0",
+      "expect": "release rule: a ledger where every row is done with evidence passes --require-clear and the release ledger step"
+    },
+    {
       "name": "test_ki_003_registered_test_removed_fails",
       "ki": "KI-003",
       "added": "4.1.0",

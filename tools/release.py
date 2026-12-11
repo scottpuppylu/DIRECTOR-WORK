@@ -30,10 +30,11 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              across both marks (after v4.0.0-x.2 comes 4.0.0+x.3). Once a label has a + tag on the remote, its old
              mark stops (no going back)
   ledger     4.1.0 (KI-001, KI-006): when a known-issues ledger exists (--ledger, "ledger" in the config relative to
-             the repo, else <director>/KNOWN_ISSUES.md), known_issues_check.py must pass on it (commits looked up in
-             the repo) and the 延後 part of the version's CHANGELOG section at HEAD must list exactly the open rows
-             (`known_issues_check.py --changelog-deferred` prints it): "none" while rows are open, an open row left
-             out or a closed row listed stops. No ledger: SKIP
+             the repo, else <director>/KNOWN_ISSUES.md), known_issues_check.py --require-clear must pass on it
+             (commits looked up in the repo): every row done with evidence; an open, reset-to-open or deferred row
+             stops (KI_NOT_CLEAR, a release carries no known problem forward). The 延後 part of the version's
+             CHANGELOG section at HEAD must match the ledger (`known_issues_check.py --changelog-deferred` prints
+             it). No ledger: SKIP
   readme     3.0.0 (PO 11-28): when HEAD tracks tools/readme_check.py (a DIRECTOR-WORK series repo), README.md of
              HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
@@ -450,8 +451,9 @@ class Release:
         return version
 
     def ledger(self, version, path=None):
-        """4.1.0 (KI-001, KI-006): the known-issues ledger passes known_issues_check.py, and the CHANGELOG 延後 part of
-        this version lists exactly its open rows (generated from the ledger, never written by hand)."""
+        """4.1.0 (KI-001, KI-006): the known-issues ledger passes known_issues_check.py --require-clear (every row done
+        with evidence: a release carries no known problem forward), and the CHANGELOG 延後 part of this version
+        matches it (generated from the ledger, never written by hand)."""
         if path:
             path = pathlib.Path(path)
         elif self.config.get("ledger"):
@@ -466,6 +468,7 @@ class Release:
         try:
             spec.loader.exec_module(tool)
             problems, _, counts, rows = tool.check_ledger(path, {"base": str(self.repo)}, [path.parent.parent])
+            problems = problems + tool.not_clear(rows)  # --require-clear
         except (OSError, UnicodeDecodeError, ValueError) as error:
             raise Stop(f"the known-issues ledger {path.name} cannot be checked: {error}",
                        f"run python -I tools/known_issues_check.py {path} and fix it")
@@ -481,7 +484,8 @@ class Release:
             raise Stop(f"the 延後 part of the {version} CHANGELOG section does not match the ledger ({len(bad)} problem(s))",
                        f"replace it with the output of python -I tools/known_issues_check.py {path} "
                        "--changelog-deferred, commit, and run again")
-        self.step("ledger", "OK", f"KNOWN_ISSUES: PASS rows={counts['rows']}; 延後 lists the {left} open row(s)")
+        self.step("ledger", "OK", f"KNOWN_ISSUES: PASS rows={counts['rows']} open=0 reset=0 (every row done); "
+                                  f"延後 matches ({left} open)")
 
     def check_worktree(self):
         dirty = run(["git", "-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=no"], self.repo)
