@@ -1204,6 +1204,12 @@
       "ki": "KI-074",
       "added": "5.0.0",
       "expect": "docs/15 copier evaluation + tracking line; docs/06b row points to it"
+    },
+    {
+      "name": "test_ki_072_approved_tools_tested_locally",
+      "ki": "KI-072",
+      "added": "5.0.0",
+      "expect": "docs/06b: the 7 tools approved in C1C ruling 5 are [本機實測 date: version, license]; ruler/rulesync not NOT_VERIFIED"
     }
   ]
 }

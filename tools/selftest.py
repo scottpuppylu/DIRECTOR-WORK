@@ -27718,6 +27718,22 @@ def test_ki_074_copier_tracking_line_present(tmp):
     check("KI-074: docs/06b's copier row points to the evaluation", "copier 評估" in row, row)
 
 
+def test_ki_072_approved_tools_tested_locally(tmp):
+    """5.0.0 C2A (KI-072, C1C ruling 5): the seven tools the director approved for download (gitleaks, pre-commit,
+    check-jsonschema, ruler, rulesync, copier, ccusage) were installed and run here, so their install cells say
+    [本機實測 date: <package> <version>, <license>] and no longer [官方核對]; the ruler / rulesync notes are no
+    longer marked NOT_VERIFIED (their commands were read back from --help)."""
+    text = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    part = text.split("### 推薦工具清單", 1)[-1].split("**需帳號／雲端", 1)[0]
+    for tool in ("gitleaks", "pre-commit", "check-jsonschema", "ruler（預設）", "rulesync（替代）", "copier", "ccusage"):
+        row = next((r for r in part.splitlines() if r.startswith(f"| {tool} |")), "")
+        cell = row.split("|")[5] if len(row.split("|")) >= 7 else ""
+        check(f"KI-072 C2A: {tool} is marked [本機實測 date: version, license], not [官方核對]",
+              re.search(r"\[本機實測 20\d\d-\d\d-\d\d：\S+ \d+(?:\.\d+)+，[^\]]+\]", cell) is not None
+              and "官方核對" not in cell, cell[:200])
+    check("KI-072 C2A: the ruler / rulesync notes are not NOT_VERIFIED any more", "NOT_VERIFIED" not in part, "")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28100,6 +28116,7 @@ def main():
         guarded(test_ki_072_install_cmds_marked_verified, tmp)  # 5.0.0 C1C
         guarded(test_ki_073_gitleaks_in_ci, tmp)  # 5.0.0 C1C
         guarded(test_ki_074_copier_tracking_line_present, tmp)  # 5.0.0 C1C
+        guarded(test_ki_072_approved_tools_tested_locally, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
