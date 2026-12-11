@@ -27250,8 +27250,8 @@ def test_ki_105_other_python_and_bom(tmp):
     check("KI-105: same_entry: the same entry run by another Python",
           sps.same_entry(entry("Bash", f'"{other.as_posix()}"{tail}'), entry("Bash", want))
           and not sps.same_entry(entry("Write", f'"{other.as_posix()}"{tail}'), entry("Bash", want)))
-    module = mutant(TOOLS / "setup_project_settings.py", [("    if not (have and want and have.group(2) == want.group(2)):",
-                                                           "    if not (have and want):")], "ki105_any_tail")
+    module = mutant(TOOLS / "setup_project_settings.py", [("    if have and want and have.group(2) == want.group(2):",  # KI-206
+                                                           "    if have and want:")], "ki105_any_tail")
     if module is not None:
         killed("KI-105: another script would count as the installed hook",
                module.same_command(f'"{other.as_posix()}" -I -X utf8 "dw/tools/other.py"', want))
@@ -28776,6 +28776,133 @@ def test_ki_197_variant_changelog_layout(tmp):
         killed("ki197 test_ki_113 reads CHANGELOG.md", wrong)
 
 
+KI206_NAMES = (("plain", "logs", False), ("dollar", "a$b", True), ("space", "a b", False), ("apostrophe", "it's", True))
+
+
+def ki206_quote(value, single):
+    """One hook command word the way the cld variant writes it (KI-205): 'single' with '\'' for an apostrophe (a path
+    holding $, ` or a backslash), else "double"."""
+    return "'" + value.replace("'", "'\\''") + "'" if single else '"' + value + '"'
+
+
+def ki206_doctor_line(module, wt):
+    """The audit_log line of doctor --repo wt, run in this process (module: doctor, or a mutant of it)."""
+    import contextlib
+    import io
+    saved, out = sys.argv, io.StringIO()
+    try:
+        sys.argv = ["doctor.py", "--repo", str(wt)]
+        with contextlib.redirect_stdout(out):
+            module.main()
+    except SystemExit:
+        pass
+    finally:
+        sys.argv = saved
+    return next((x for x in out.getvalue().splitlines() if " audit_log: " in x), "")
+
+
+def test_ki_206_hook_args_any_quoting(tmp):
+    """5.0.0 KI-206: the base reads the arguments of a hook command the way the hook shell does (sh; Git Bash on
+    Windows): "double", 'single' and '\'' quoting alike, because the cld variant writes a path holding $, ` or a
+    backslash in single quotes (KI-205). doctor's --log of the audit_log hook, setup_project_settings' --protect /
+    --pause-flag / --sessions / --audit / --loop-config readers, same_command and doctor's missing-script check;
+    four paths: plain, $, a space and an apostrophe."""
+    setup = load_tool_240("setup_project_settings")
+    doctor = load_tool_240("doctor")
+    py = pathlib.Path(sys.executable).as_posix()
+    guard, audit = (TOOLS / "hook_guard.py").as_posix(), (TOOLS / "audit_log.py").as_posix()
+    base = tmp / "ki206"
+
+    # setup_project_settings: each reader, both quotings
+    for label, name, _ in KI206_NAMES:
+        path = (base / name / "x.json").as_posix()
+        for single in (False, True):
+            q = ki206_quote(path, single)
+            command = (f'"{py}" -I -X utf8 "{guard}" --mode block --protect {q} --rules "{guard}" --profile worker '
+                       f'--pause-flag {q} --sessions {q} --review --audit {q} --loop-guard --loop-config {q}')
+            got = (setup.protect_arg(command), setup.pause_arg(command), setup.sessions_arg(command),
+                   setup.audit_arg(command), setup.loop_config_arg(command))
+            check(f"ki206 setup reads the {label} path in {'single' if single else 'double'} quotes",
+                  got == (path,) * 5 and setup.profile_arg(command) == "worker" and setup.mode_arg(command) == "block"
+                  and setup.review_arg(command) and setup.loop_arg(command), (command, got))
+    plain = f'"{py}" -I -X utf8 "{guard}" --profile worker'
+    check("ki206 setup: no option gives None and the default mode", setup.protect_arg(plain) is None
+          and setup.audit_arg(plain) is None and setup.mode_arg(plain) == "remind" and not setup.review_arg(plain), plain)
+    inside = f'"{py}" -I -X utf8 "{guard}" --protect \'/p/a --audit "z"/b\''
+    check("ki206 setup: an option name inside a quoted path is no option", setup.audit_arg(inside) is None
+          and setup.protect_arg(inside) == '/p/a --audit "z"/b', inside)
+
+    # same_command: the single-quoted form of a command is the same command; another path is not
+    for label, name, _ in KI206_NAMES:
+        path = (base / name / "a.jsonl").as_posix()
+        wanted = f'"{py}" -I -X utf8 "{audit}" append --log {ki206_quote(path, False)}'
+        installed = f'"{py}" -I -X utf8 \'{audit}\' append --log {ki206_quote(path, True)}'
+        check(f"ki206 same_command: the {label} path in single quotes is the same command",
+              setup.same_command(installed, wanted), (installed, wanted))
+        other = f'"{py}" -I -X utf8 "{audit}" append --log {ki206_quote(path + "x", True)}'
+        check(f"ki206 same_command: another {label} path is another command", not setup.same_command(other, wanted), other)
+    gone = f'"{(base / "gone" / "python.exe").as_posix()}" -I -X utf8 "{audit}" append --log \'{base.as_posix()}/a\''
+    check("ki206 same_command: a Python that is gone stays another command",
+          not setup.same_command(gone, f'"{py}" -I -X utf8 "{audit}" append --log "{base.as_posix()}/a"'), gone)
+
+    # doctor: the --log of the audit_log hook in the form cld writes it
+    repos = {}
+    for label, name, single in KI206_NAMES:
+        wt = base / "repo" / label
+        wt.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=wt, check=True)
+        log = base / "logs" / name / "a.jsonl"
+        command = f'"{py}" -I -X utf8 "{audit}" append --log {ki206_quote(log.as_posix(), single)}'
+        (wt / ".claude").mkdir()
+        (wt / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {
+            event: [{"matcher": "*", "hooks": [{"type": "command", "command": command}]}] for event in setup.POST_EVENTS}},
+            indent=2), encoding="utf-8")
+        repos[label] = (wt, log)
+        code, out = run("doctor.py", "--repo", wt)
+        line = next((x for x in out.splitlines() if " audit_log: " in x), "")
+        check(f"ki206 doctor reads the {label} --log path", line.startswith("CONFIGURED_NOT_VERIFIED")
+              and line.endswith(f"{log.as_posix()} has no entries yet"), (command, line or out[-600:]))
+
+    # doctor: a hook script path with an apostrophe ('\'') is found; a missing one is still named
+    folder = base / "it's"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "tool.py").write_text("", encoding="utf-8")
+    real = ki206_quote((folder / "tool.py").as_posix(), True)
+    lost = ki206_quote((folder / "lost.py").as_posix(), True)
+    data = {"hooks": {"PostToolUse": [{"hooks": [{"type": "command", "command": f'"{py}" -I -X utf8 {real}'},
+                                                 {"type": "command", "command": f'"{py}" -I -X utf8 {lost}'}]}]}}
+    got = [(script, path.as_posix()) for _, _, script, path in doctor.missing_hook_scripts([("local", data)], base)]
+    check("ki206 doctor: only the missing script with an apostrophe is named",
+          got == [("lost.py", (folder / "lost.py").as_posix())], got)
+
+    # mutations: each reader back to the double-quote regex
+    wt, log = repos["dollar"]
+    module = mutant(TOOLS / "doctor.py", [('[setup.hook_option(c, "--log")]', """[re.search(r'--log "([^"]*)"', c)]"""),
+                                          ("for p in [re.search", "for m in [re.search"), ("{p for cmds", "{m.group(1) for cmds"),
+                                          ("if p is not None}", "if m}")], "ki206_doctor_log")
+    if module is not None:
+        killed("ki206 doctor --log read with the double-quote regex", not ki206_doctor_line(module, wt).startswith("CONFIGURED"))
+    module = mutant(TOOLS / "setup_project_settings.py", [("    words = hook_words(command)\n    if words is None:  # KI-206",
+                                                           "    words = None\n    if words is None:  # KI-206")],
+                    "ki206_setup_regex")
+    if module is not None:
+        path = (base / "a$b" / "x.json").as_posix()
+        killed("ki206 setup readers with the double-quote regex",
+               module.protect_arg(f'"{py}" -I -X utf8 "{guard}" --protect {ki206_quote(path, True)}') != path)
+    module = mutant(TOOLS / "setup_project_settings.py", [("    words = hook_words(installed), hook_words(wanted)  # KI-206",
+                                                           "    words = None, None  # KI-206")], "ki206_same_command")
+    if module is not None:
+        path = (base / "a$b" / "a.jsonl").as_posix()
+        killed("ki206 same_command with the double-quote PY_HEAD only", not module.same_command(
+            f'"{py}" -I -X utf8 \'{audit}\' append --log {ki206_quote(path, True)}',
+            f'"{py}" -I -X utf8 "{audit}" append --log "{path}"'))
+    module = mutant(TOOLS / "doctor.py", [(r"""|(?<![^\s=])((?:'[^']*'|\\')*'[^']*?[.]py')|""", r"""|'([^']+?[.]py)'|""")],
+                    "ki206_hook_script")
+    if module is not None:
+        killed("ki206 doctor script check with the old single-quote pattern",
+               [s for _, _, s, _ in module.missing_hook_scripts([("local", data)], base)] != ["lost.py"])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29184,6 +29311,7 @@ def main():
         guarded(test_c1c_2_release_order_docs, tmp)  # 5.0.0 C2A
         guarded(test_ki_196_lang_hook_user_apply_asks, tmp)  # 5.0.0 C2A
         guarded(test_ki_197_variant_changelog_layout, tmp)  # 5.0.0 C2A
+        guarded(test_ki_206_hook_args_any_quoting, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

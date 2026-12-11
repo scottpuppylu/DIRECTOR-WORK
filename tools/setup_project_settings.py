@@ -402,48 +402,72 @@ def has_hook(data):
     return bool(guard_entries(data))
 
 
+def hook_words(command):
+    """5.0.0 (KI-206): the words of a hook command as the hook shell reads them (sh; Git Bash on Windows too):
+    "double", 'single' and '\\'' quoting alike. The cld variant writes a path holding $, ` or a backslash in single
+    quotes (KI-205), which the old double-quote patterns did not read. None when it is no text or does not parse."""
+    if not isinstance(command, str):
+        return None
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return None
+
+
+def hook_option(command, option, old=None):
+    """5.0.0 (KI-206): the word after the first `option` of a hook command (hook_words); None without one. A
+    command that does not parse is read with the old pattern (default: option "value")."""
+    words = hook_words(command)
+    if words is None:  # KI-206: what shlex cannot read keeps the old reading
+        found = re.search(old or re.escape(option) + r' "([^"]*)"', str(command))
+        return found.group(1) if found else None
+    return next((words[at + 1] for at, word in enumerate(words[:-1]) if word == option), None)
+
+
+def hook_flag(command, option):
+    """5.0.0 (KI-206): whether a hook command has the bare word `option` (hook_words; the old pattern when the
+    command does not parse)."""
+    words = hook_words(command)
+    if words is None:
+        return bool(re.search(r"(?:^| )" + re.escape(option) + r"(?= |$)", str(command)))
+    return option in words
+
+
 def protect_arg(command):
-    found = re.search(r'--protect "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--protect")
 
 
 def pause_arg(command):
-    found = re.search(r'--pause-flag "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--pause-flag")
 
 
 def audit_arg(command):
-    found = re.search(r'--audit "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--audit")
 
 
 def review_arg(command):
-    return bool(re.search(r"(?:^| )--review(?= |$)", command))
+    return hook_flag(command, "--review")
 
 
 def profile_arg(command):
-    found = re.search(r"--profile (\w+)", command)
-    return found.group(1) if found else None
+    return hook_option(command, "--profile", r"--profile (\w+)")
 
 
 def mode_arg(command):
     """The --mode of a hook_guard command; remind when it has none (the hook's default)."""
-    found = re.search(r"--mode (\w+)", command)
-    return found.group(1) if found else "remind"
+    return hook_option(command, "--mode", r"--mode (\w+)") or "remind"
 
 
 def sessions_arg(command):
-    found = re.search(r'--sessions "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--sessions")
 
 
 def loop_arg(command):
-    return bool(re.search(r"(?:^| )--loop-guard(?= |$)", command))
+    return hook_flag(command, "--loop-guard")
 
 
 def loop_config_arg(command):
-    found = re.search(r'--loop-config "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--loop-config")
 
 
 def guard_hook(entry):
@@ -465,13 +489,21 @@ PY_HEAD = re.compile(r'^"([^"]+)"( -I -X utf8 "[^"]+".*)$', re.S)
 def same_command(installed, wanted):
     """5.0.0 (KI-105): the same hook command, except the Python that runs it. A check run by another Python (py -3.9,
     a venv) read every installed hook as MISSING; the rest (script path, arguments) must still match word for word,
-    and the installed Python must still be a python file (a Python that is gone stays MISSING)."""
+    and the installed Python must still be a python file (a Python that is gone stays MISSING). 5.0.0 (KI-206): when
+    the double-quote form does not match, the words are compared as the hook shell reads them (hook_words), so a word
+    in 'single' quotes (the cld variant, KI-205) is the same word."""
     if installed == wanted:
         return True
     have, want = PY_HEAD.match(str(installed or "")), PY_HEAD.match(str(wanted or ""))
-    if not (have and want and have.group(2) == want.group(2)):
-        return False
-    path = pathlib.Path(have.group(1))
+    if have and want and have.group(2) == want.group(2):
+        python = have.group(1)
+    else:
+        words = hook_words(installed), hook_words(wanted)  # KI-206
+        if not (all(words) and len(words[0]) > 4 and words[0][1:4] == ["-I", "-X", "utf8"]
+                and words[0][1:] == words[1][1:]):
+            return False
+        python = words[0][0]
+    path = pathlib.Path(python)
     return path.is_file() and re.match(r"(?i)^py(thon)?[\d.]*w?(\.exe)?$", path.name) is not None
 
 
