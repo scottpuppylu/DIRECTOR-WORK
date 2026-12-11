@@ -22660,23 +22660,22 @@ def test_guard_fixes_400b9a(tmp):
                  {"tool_name": "Write", "tool_input": {"file_path": "pause_ctl.py status", "content": "pause_ctl.py status"}}):
         code, _, err = rg_hook_400("pause_ctl.py", hook, call)
         check(f"cld P1-3: while paused {call['tool_input']} is blocked", code == 2 and "PAUSED by" in err, f"{code} {err}")
-    import argparse  # noqa: PLC0415
-    pc_args = argparse.Namespace(flag=str(flag), director=None, allow_tool=[], hook_format="exit2")
-    module = mutant(TOOLS / "pause_ctl.py", [("    return bool(commands) and all(pause_command(n, r) for n, r in commands)",
-                                              "    return bool(commands) and any(pause_command(n, r) for n, r in commands)")],
+    # 5.0.0 KI-213: the pause_ctl line check and the read list live in hook_guard (the one pause verdict of both paths)
+    module = mutant(TOOLS / "hook_guard.py", [("    return bool(commands) and all(pause_ctl_command(n, r) for n, r in commands)",
+                                               "    return bool(commands) and any(pause_ctl_command(n, r) for n, r in commands)")],
                     "b9a_pause_any_segment")
     if module is not None:
         killed("cld P1-3: one allowed segment would let the whole line through",
-               module.pause_allowed(bash("python tools/pause_ctl.py status; rm -rf build")))
-    module = mutant(TOOLS / "pause_ctl.py", [("    if guard.has_redirect(command, shell):", "    if False:")],
-                    "b9a_pause_redirect")
+               module.pause_ctl_line(bash("python tools/pause_ctl.py status; rm -rf build")))
+    module = mutant(TOOLS / "hook_guard.py", [("    if has_redirect(command, shell):  # pause_ctl.py status > out.txt writes a file",
+                                               "    if False:")], "b9a_pause_redirect")
     if module is not None:
-        killed("cld P1-3: a redirect would pass the pause", module.pause_allowed(bash("python tools/pause_ctl.py status > out.txt")))
-    module = mutant(TOOLS / "pause_ctl.py", [('"file_search", "view", "search", "WebFetch", "WebSearch")',
-                                              '"file_search", "view", "search")')], "b9a_pause_no_web_read")
+        killed("cld P1-3: a redirect would pass the pause", module.pause_ctl_line(bash("python tools/pause_ctl.py status > out.txt")))
+    module = mutant(TOOLS / "hook_guard.py", [('"file_search", "view", "search", "WebFetch", "WebSearch")',
+                                               '"file_search", "view", "search")')], "b9a_pause_no_web_read")
     if module is not None:
-        got = rg_quiet_400(module.cmd_hook, pc_args, stdin=json.dumps({"tool_name": "WebFetch", "tool_input": {"url": "x"}}))[0]
-        killed("cld P2-3: WebFetch would be blocked while paused", got == 2)
+        killed("cld P2-3: WebFetch would be blocked while paused",
+               not module.pause_verdict({"tool_name": "WebFetch", "tool_input": {"url": "x"}}, {}))
     # the classic hook_guard pause (cld P1-3, guard_rules.json): test_ki_110_classic_pause_compound (5.0.0 KI-110)
 
 
@@ -25237,8 +25236,9 @@ def test_ki_060_paused_readonly_mcp_allowed(tmp):
 
 def test_ki_061_pause_paths_same_verdict(tmp):
     """5.0.0 (KI-061, WO-410-32): the two pause paths give the same verdict for the same call: both use
-    hook_guard.pause_verdict. Known, listed difference: pause_ctl also passes its fixed READ_TOOLS list (WebFetch,
-    WebSearch, LS ...) - a decision for the Director, see the C1A report."""
+    hook_guard.pause_verdict. The difference listed here before (pause_ctl's own READ_TOOLS list: WebFetch, WebSearch,
+    LS ...) is gone since 5.0.0 KI-213: that list is hook_guard.PAUSE_READ_TOOLS, part of the one verdict
+    (test_ki_213_one_pause_verdict)."""
     hg = fb410_hg()
     data = hg.load_rules(str(TOOLS / "guard_rules.json"))
     flag = tmp / "ki061" / "PAUSE"
@@ -29464,6 +29464,143 @@ def test_ki_214_approval_way_per_platform(tmp):
         killed(label, bool(ki214_wrong(out, *want, [])))
 
 
+def ki213_paused_lines(flag, call):
+    """The PAUSED line of pause_ctl.py hook pre-tool and of hook_guard.py --pause-flag (shipped rules, worker) for one
+    call; "" where the path lets it through."""
+    ctl = rg_hook_400("pause_ctl.py", ["hook", "pre-tool", "--flag", flag], call)
+    guard = rg_hook_400("hook_guard.py", ["--mode", "block", "--rules", TOOLS / "guard_rules.json", "--profile", "worker",
+                                          "--pause-flag", flag], call)
+
+    def line(code, err):
+        return next((x for x in err.splitlines() if x.startswith("PAUSED by")), "") if code == 2 else ""
+    return line(ctl[0], ctl[2]), line(guard[0], guard[2])
+
+
+def ki213_try(fn, *args):
+    try:
+        return fn(*args)
+    except Exception as error:  # noqa: BLE001 - a red run: the function is not there yet
+        return f"{type(error).__name__}: {error}"
+
+
+def test_ki_213_one_pause_verdict(tmp):
+    """5.0.0 KI-213 (REPORT_C2B 23, 26): both pause paths - hook_guard.py --pause-flag and pause_ctl.py hook pre-tool -
+    use the one verdict hook_guard.pause_verdict: reading tools (WebFetch / WebSearch read, 4.0.0 cld P2-3) and
+    `pause_ctl.py status|procs|stop` always pass, then the rules' pause section. Both print the same block message,
+    which ends with Allowed:; the LOOP ask and loop_guard's LOOP_BLOCK messages name their Allowed: way too."""
+    import argparse  # noqa: PLC0415
+    d = tmp / "ki213"
+    d.mkdir()
+    flag = d / "PAUSE"
+    flag.write_text("PAUSE by Director at 2026-12-12T07:00:00+08:00: KI-213 test\n", encoding="utf-8")
+
+    def bash(command, **extra):
+        return {"tool_name": "Bash", "tool_input": dict({"command": command}, **extra)}
+    cases = [({"tool_name": "WebFetch", "tool_input": {"url": "https://example.invalid/", "prompt": "x"}}, False),
+             ({"tool_name": "WebSearch", "tool_input": {"query": "pause rules"}}, False),
+             ({"tool_name": "LS", "tool_input": {"path": "."}}, False),
+             ({"tool_name": "Read", "tool_input": {"file_path": "README.md"}}, False),
+             ({"tool_name": "mcp__github__search_code", "tool_input": {}}, False),
+             (bash("python tools/pause_ctl.py stop"), False),
+             (bash("python tools/pause_ctl.py status"), False),
+             (bash("git status"), False),
+             ({"tool_name": "Write", "tool_input": {"file_path": "work/RESUME_STATE.md", "content": "x"}}, False),
+             ({"tool_name": "mcp__github__create_issue", "tool_input": {}}, True),
+             (bash("rm -rf build"), True),
+             (bash("python tools/pause_ctl.py stop; rm -rf build"), True),
+             (bash("python tools/pause_ctl.py stop", run_in_background=True), True),
+             (bash("git status > out.txt"), True),
+             ({"tool_name": "Write", "tool_input": {"file_path": "app.py", "content": "x"}}, True)]
+    blocked = []
+    for call, want in cases:
+        ctl, guard = ki213_paused_lines(flag, call)
+        shown = f"{call['tool_name']} {json.dumps(call['tool_input'])[:60]}"
+        check(f"ki213: both pause paths {'block' if want else 'pass'} {shown}", bool(ctl) == bool(guard) == want,
+              (ctl[:160], guard[:160]))
+        if ctl and guard:
+            blocked.append((ctl, guard))
+    ctl, guard = blocked[0] if blocked else ("", "")
+    check("ki213: both paths print the same pause message", bool(ctl) and ctl == guard, (ctl, guard))
+    way = ctl.split("Allowed:", 1)[1] if "Allowed:" in ctl else ""
+    check("ki213: the pause message ends with one Allowed: naming the web reads, pause_ctl status|procs|stop and the "
+          "progress files", ctl.count("Allowed:") == 1 and "WebFetch" in way and "pause_ctl.py status|procs|stop" in way
+          and "RESUME_STATE.md" in way, ctl)
+
+    # one verdict, one list
+    hg = fb410_hg()
+    pc = load_tool_240("pause_ctl")
+    rules = hg.load_rules(str(TOOLS / "guard_rules.json"))
+    verdict = getattr(hg, "pause_verdict", None)
+    check("ki213: pause_ctl's read list is hook_guard's PAUSE_READ_TOOLS (one list)",
+          getattr(hg, "PAUSE_READ_TOOLS", None) is not None and tuple(ki213_try(getattr, pc, "READ_TOOLS")) ==
+          tuple(hg.PAUSE_READ_TOOLS), ki213_try(getattr, pc, "READ_TOOLS"))
+    check("ki213: a rules file with no pause section still lets reading and pause_ctl status through, nothing else",
+          ki213_try(verdict, {"tool_name": "WebFetch", "tool_input": {}}, {}) is True
+          and ki213_try(verdict, bash("python tools/pause_ctl.py status"), {}) is True
+          and ki213_try(verdict, bash("rm -rf build"), {}) is False,
+          [ki213_try(verdict, c, {}) for c in ({"tool_name": "WebFetch"}, bash("rm -rf build"))])
+    check("ki213: pause_ctl.pause_allowed (kept for variants) is the pause_ctl part of the verdict",
+          ki213_try(pc.pause_allowed, bash("python tools/pause_ctl.py stop")) is True
+          and ki213_try(pc.pause_allowed, bash("python tools/pause_ctl.py stop; rm -rf build")) is False)
+    negatives = next((r.get("negatives") for r in hg.BLOCK_RULES if r.get("id") == "PAUSE"), [])
+    code, out = run("rules_purpose_check.py", "check")
+    check("ki213: PAUSE lists a web read and pause_ctl stop among its negatives, and rules_purpose_check passes them",
+          any(n[0] == "WebFetch" for n in negatives) and any("pause_ctl.py stop" in n[1] for n in negatives) and code == 0,
+          f"{negatives} {out[-300:]}")
+
+    # the LOOP ask (hook_guard --loop-guard --loop-mode ask) and loop_guard's LOOP_BLOCK name their Allowed: way
+    log = d / "audit.jsonl"
+    for answer in ("1", "2"):
+        post = {"hook_event_name": "PostToolUse", "session_id": "ki213", "tool_name": "Bash", "tool_use_id": "t",
+                "tool_input": {"command": "git status"}, "tool_response": {"stdout": answer}}
+        subprocess.run([sys.executable, "-I", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
+                       input=json.dumps(post), capture_output=True, encoding="utf-8", check=True)
+    pre = {"hook_event_name": "PreToolUse", "session_id": "ki213", "tool_name": "Bash", "tool_input": {"command": "git status"}}
+    code, out, err = rg_hook_400("hook_guard.py", ["--audit", log, "--loop-guard", "--loop-mode", "ask"], pre)
+    reason = ki213_try(lambda: json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"])
+    check("ki213: the LOOP ask names one Allowed: way and no longer says the call runs anyway",
+          '"permissionDecision": "ask"' in out and reason.count("Allowed:") == 1 and "not blocked" not in reason, out[-300:])
+    code, out, err = rg_hook_400("hook_guard.py", ["--audit", log, "--loop-guard"], pre)
+    check("ki213: the LOOP reminder (remind mode) stays a reminder", "loop_guard reminder [repeat]" in out
+          and "not blocked" in out and "Allowed:" not in out, out[-300:])
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"schema_version": 1, "runtime": {"loop_guard": {"state_dir": "state"}}}), encoding="utf-8")
+    target = d / "watched.txt"
+    target.write_text("one", encoding="utf-8")
+    read = {"session_id": "ki213-lg", "tool_name": "Read", "tool_input": {"file_path": str(target)}, "cwd": str(d)}
+    got = [rg_hook_400("loop_guard.py", ["hook", "--config", cfg, "--now", 1000 + i], read) for i in range(5)]
+    poll = {"session_id": "ki213-poll", "tool_name": "Bash", "tool_input": {"command": "sleep 300"}}
+    rg_hook_400("loop_guard.py", ["hook", "--config", cfg, "--now", 4000], poll)
+    pcode, _, perr = rg_hook_400("loop_guard.py", ["hook", "--config", cfg, "--now", 4300], poll)
+    check("ki213: loop_guard's LOOP_BLOCK repeat and poll name their Allowed: way",
+          got[4][0] == 2 and "LOOP_BLOCK repeat" in got[4][2] and "Allowed:" in got[4][2]
+          and pcode == 2 and "LOOP_BLOCK poll" in perr and "Allowed:" in perr, f"{got[4][2][-200:]} | {perr[-200:]}")
+
+    # mutations
+    module = mutant(TOOLS / "hook_guard.py", [("    if tool in PAUSE_READ_TOOLS or pause_ctl_line(call):\n        return True",
+                                               "    if False:\n        return True")], "ki213_no_always_allowed")
+    if module is not None:
+        killed("ki213: hook_guard --pause-flag would block WebFetch / pause_ctl stop again",
+               not module.pause_verdict({"tool_name": "WebFetch", "tool_input": {}}, rules)
+               or not module.pause_verdict(bash("python tools/pause_ctl.py stop"), rules))
+    module = mutant(TOOLS / "pause_ctl.py", [("    if guard.pause_verdict(call, data):",
+                                              '    if data and guard.pause_allows(data, "worker", call):')],
+                    "ki213_ctl_own_verdict")
+    if module is not None:
+        pc_args = argparse.Namespace(flag=str(flag), director=None, allow_tool=[], hook_format="json")
+        printed = rg_quiet_400(module.cmd_hook, pc_args, stdin=json.dumps(bash("python tools/pause_ctl.py stop")))[1]
+        killed("ki213: pause_ctl with a verdict of its own would block what hook_guard passes", '"block"' in printed)
+    module = mutant(TOOLS / "hook_guard.py", [('. Allowed: {pause_allowed_way(data)}"', '"')], "ki213_pause_no_allowed")
+    if module is not None:
+        killed("ki213: the pause message would name no Allowed: way",
+               "Allowed:" not in module.pause_message(("Director", "2026-12-12T07:00:00+08:00", "x"), rules))
+    module = mutant(TOOLS / "loop_guard.py", [("{text}; the call waits for an answer. {LOOP_ASK_ALLOWED}.\"",
+                                               "{text}; the call waits for an answer.\"")], "ki213_loop_ask_no_allowed")
+    if module is not None:
+        hit = {"category": "repeat", "count": 3, "args": ["0123456789ab"], "tools": ["Bash"]}
+        killed("ki213: the LOOP ask would name no Allowed: way", "Allowed:" not in module.reminder(hit, 20, "ask"))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -29879,6 +30016,7 @@ def main():
         guarded(test_ki_215_pid_scan_covers_adapters, tmp)  # 5.0.0 C2A2
         guarded(test_ki_216_skeleton_has_the_500_fields, tmp)  # 5.0.0 C2A2
         guarded(test_ki_214_approval_way_per_platform, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_213_one_pause_verdict, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

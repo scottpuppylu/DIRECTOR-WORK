@@ -65,6 +65,10 @@ file's "pause" section lets it through: its allow_tools, read-only MCP actions, 
 Edit of an allow_write path (progress files) and a shell line whose every simple command fully matches one of the
 profile's allow_shell regexes (tested on the command name and its words joined by single spaces) and that sends no
 output to a file (any unquoted >, >>, 2>, &>; 2>&1 is fine). A Bash call with run_in_background is always denied while paused. A call the pause lets through is then checked by the rules as usual.
+5.0.0 KI-213: pause_verdict is the one pause verdict of this flag and of pause_ctl.py hook pre-tool. Before the pause
+section it always lets through the reading tools (PAUSE_READ_TOOLS: WebFetch and WebSearch read, 4.0.0 cld P2-3) and a
+line whose every simple command is `pause_ctl.py status|procs|stop` (4.0.0 B9a); both paths print the same PAUSED
+message (pause_message), which ends with "Allowed: ..." naming what passes.
 The flag stops new tool calls only; a program already running keeps running.
 Auto-pause: when the rules file's "auto_pause" gives the profile {"denies": N, "window_s": S} (worker 5 in 600 s;
 director null, off), every deny while not paused adds "TIME RULE" to FILE.denies beside the flag; the N-th deny within
@@ -168,7 +172,7 @@ GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "-
 
 # 5.0.0 (KI-156): the checks of this file that stop a call, each with its purpose, why a reminder is not enough, and
 # near-boundary calls it must let through (rules_purpose_check.py runs every negative through reason(), decide(),
-# pause_allows() and the runtime danger rules; a negative that is stopped fails the check).
+# pause_verdict() and the runtime danger rules; a negative that is stopped fails the check).
 BLOCK_RULES = [
     {"id": "G00", "purpose": "keep a guarded session from editing the guard rules or this hook",
      "why_not_remind": "a session that rewrites its own guard can turn every other rule off",
@@ -196,7 +200,9 @@ BLOCK_RULES = [
      "negatives": [["Bash", "cp notes/a.txt notes/b.txt"], ["Bash", "mv a.txt b.txt"], ["Bash", "ls DIRECTOR"]]},
     {"id": "PAUSE", "purpose": "while a person has paused the line, only reading and progress reports run",
      "why_not_remind": "a pause is an explicit stop by a person; a reminder would let the work go on",
-     "negatives": [["Bash", "git status"], ["Bash", "cd sub && git log -S push --oneline"], ["Read", "README.md"]]},
+     "negatives": [["Bash", "git status"], ["Bash", "cd sub && git log -S push --oneline"], ["Read", "README.md"],
+                   ["WebFetch", "https://example.invalid/"], ["WebSearch", "pause rules"],
+                   ["Bash", "python tools/pause_ctl.py stop"]]},
     {"id": "LOOP", "purpose": "remind (never block) when the same call or error repeats",
      "why_not_remind": "it is only a reminder; it never blocks", "negatives": []},
     {"id": "DANGER", "purpose": "runtime.danger D01-D06: force push, reset --hard, git clean, recursive delete, disk "
@@ -1396,6 +1402,44 @@ def shell_write_match(m, commands, targets, cwd, home, line=""):
 CHANGE_DIR = {"cd", "chdir", "set-location", "sl", "pushd", "popd", "push-location", "pop-location"}
 
 
+# 5.0.0 KI-213: what every pause lets through before its rules section is read (pause_verdict), on both pause paths
+PAUSE_READ_TOOLS = ("Read", "Glob", "Grep", "LS", "NotebookRead", "TodoRead", "read_file", "list_dir", "grep_search",
+                    "file_search", "view", "search", "WebFetch", "WebSearch")
+PAUSE_CTL_ACTIONS = ("status", "procs", "stop")
+PAUSE_PYTHON = re.compile(r"py|python[0-9.]*")
+PAUSE_PYTHON_FLAG = re.compile(r"-[IuBEsSOq]+")
+
+
+def pause_ctl_command(name, rest):
+    """True when one simple command runs pause_ctl.py status, procs or stop (directly or through python)."""
+    words = list(rest)
+    if PAUSE_PYTHON.fullmatch(name):
+        while words and (PAUSE_PYTHON_FLAG.fullmatch(words[0]) or words[0] == "-X"):
+            words = words[2:] if words[0] == "-X" else words[1:]
+        if not words or re.split(r"[\\/]", words[0])[-1].lower() != "pause_ctl.py":
+            return False
+        words = words[1:]
+    elif name != "pause_ctl.py":
+        return False
+    return bool(words) and words[0].lower() in PAUSE_CTL_ACTIONS
+
+
+def pause_ctl_line(call):
+    """4.0.0 B9a (cld P1-3; moved here from pause_ctl.py by 5.0.0 KI-213): True when every simple command of the call's
+    shell line (; && || | & newline $(...), and what a wrapper such as bash -c runs) is pause_ctl.py status / procs /
+    stop. A redirect, a background run, a line with no command or a call with no command field is not; words after #
+    stay in their command, so a comment cannot carry the allowed words."""
+    tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    command = next((tool_input[k] for k in ("command", "cmd", "script") if isinstance(tool_input.get(k), str)), None)
+    if not command or not command.strip() or tool_input.get("run_in_background"):
+        return False
+    shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
+    if has_redirect(command, shell):  # pause_ctl.py status > out.txt writes a file
+        return False
+    commands = list(simple_commands(FD_DUP.sub(" ", command), shell))
+    return bool(commands) and all(pause_ctl_command(n, r) for n, r in commands)
+
+
 def pause_allows(data, profile, call):
     """True when the pause section lets this call through while the flag is on."""
     pause = data["pause"]
@@ -1430,12 +1474,47 @@ def pause_allows(data, profile, call):
 
 
 def pause_verdict(call, data=None, profile="worker"):
-    """5.0.0 (KI-060, KI-061, WO-410-32): the one pause verdict of both pause paths, hook_guard.py --pause-flag and
-    pause_ctl.py --hook pre-tool: True when the call may run while paused (reading tools, read-only MCP tools, the
-    pause section's read-only shell lines and progress files). data None: the guard_rules.json beside this file."""
+    """5.0.0 (KI-060, KI-061, WO-410-32, KI-213): the one pause verdict of both pause paths, hook_guard.py --pause-flag
+    and pause_ctl.py --hook pre-tool: True when the call may run while paused. Always: the reading tools
+    (PAUSE_READ_TOOLS, WebFetch / WebSearch among them) and a `pause_ctl.py status|procs|stop` line; then the rules'
+    pause section (its tools, read-only MCP tools, read-only shell lines, progress files). data None: the
+    guard_rules.json beside this file; a file that cannot be read, or data with no pause section, leaves the first part."""
+    tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
+    if tool in PAUSE_READ_TOOLS or pause_ctl_line(call):
+        return True
     if data is None:
-        data = load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
-    return pause_allows(data, profile, call)
+        try:
+            data = load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
+        except RulesError:
+            return False
+    return isinstance(data, dict) and isinstance(data.get("pause"), dict) and pause_allows(data, profile, call)
+
+
+def pause_allowed_way(data=None):
+    """5.0.0 KI-213 (C1A ruling 13): the `Allowed:` part of a pause block, named from what pause_verdict lets through."""
+    pause = data.get("pause") if isinstance(data, dict) and isinstance(data.get("pause"), dict) else {}
+    parts = ["reading (Read, Grep, Glob, WebFetch, WebSearch)"]
+    listed = [n for n in pause.get("allow_tools") or [] if isinstance(n, str) and n not in PAUSE_READ_TOOLS]
+    if listed:
+        parts.append(f"the pause list's tools ({', '.join(listed[:3])}{' ...' if len(listed) > 3 else ''})")
+    if pause.get("allow_mcp_read_only"):
+        parts.append("read-only MCP tools")
+    if pause.get("allow_shell"):
+        parts.append("the pause list's read-only shell lines (such as git status / log / diff)")
+    parts.append("`pause_ctl.py status|procs|stop`")
+    writes = [w.replace("\\", "/").split("/")[-1] for w in pause.get("allow_write") or [] if isinstance(w, str) and w]
+    if writes:
+        parts.append("writing " + " or ".join(writes))
+    return ", ".join(parts)
+
+
+def pause_message(paused, data=None):
+    """5.0.0 KI-213: the PAUSED message of both pause paths (hook_guard --pause-flag, pause_ctl hook pre-tool): who
+    paused, when and why (the flag's (by, at, reason)), the rules' pause reason, then Allowed:."""
+    pause = data.get("pause") if isinstance(data, dict) and isinstance(data.get("pause"), dict) else {}
+    reason = pause.get("reason") if isinstance(pause.get("reason"), str) and pause["reason"].strip() else \
+        "every write and every run waits until the pause is lifted"
+    return f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}; {reason.strip().rstrip('.')}. Allowed: {pause_allowed_way(data)}"
 
 
 def quote_blank(word):
@@ -2356,7 +2435,7 @@ def main():
     # one settings file serves every session of a launch folder: the Director is never held by the workers' pause
     paused = pause_state(a.pause_flag) if a.pause_flag and not (sessions is not None and a.profile == "director") else None
     if paused and not pause_verdict(call, data, a.profile):
-        message = f"PAUSED by {paused[0]} at {paused[1]}: {paused[2]}; {data['pause']['reason']}"
+        message = pause_message(paused, data)  # 5.0.0 KI-213: the same text as pause_ctl's hook, with Allowed:
         print(message, file=sys.stderr)
         record(a, data, original, "pause", "PAUSE", message)
         return 2
@@ -2429,7 +2508,7 @@ def main():
                f"[{ask[1]}] {asked}{note}")
         return 0
     if loop is not None:
-        found = loop.hook_reminder(original, a.audit, loop_conf)
+        found = loop.hook_reminder(original, a.audit, loop_conf, a.loop_mode)  # 5.0.0 KI-213: an ask names Allowed:
         if found:
             rule, text = f"LOOP:{found[0]}", found[1]
             if a.loop_mode == "ask":

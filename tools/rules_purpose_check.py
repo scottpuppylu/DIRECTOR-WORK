@@ -91,7 +91,7 @@ class Hook:
         return out
 
     def paused_stop(self, call, profile="worker"):
-        return not self.hg.pause_allows(self.data, profile, call)
+        return not self.hg.pause_verdict(call, self.data, profile)  # 5.0.0 KI-213: the verdict both pause paths use
 
     def director_stop(self, call):
         lines, written, cwd, gits = self.hg.call_facts(call, self.roles.get("write_tools") or [])

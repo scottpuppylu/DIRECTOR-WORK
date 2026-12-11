@@ -1402,6 +1402,12 @@
       "ki": "KI-214",
       "added": "5.0.0",
       "expect": "REPORT_C2B 2026-12-12: spec_gate's NOT_APPROVED / CHANGED / REAPPROVE / APPROVAL_BROKEN / unverified messages named `approve --from-chat` as the way to approve; an Antigravity agent may not run approve (SG-SELF-APPROVE), so following the message hit a wall"
+    },
+    {
+      "name": "test_ki_213_one_pause_verdict",
+      "ki": "KI-213",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B 2026-12-12 (23, 26): while paused, hook_guard --pause-flag blocked WebSearch / WebFetch (and LS, pause_ctl stop) that pause_ctl --hook passed - two lists, two verdicts; the pause block and the LOOP ask messages named no `Allowed:` way"
     }
   ]
 }
