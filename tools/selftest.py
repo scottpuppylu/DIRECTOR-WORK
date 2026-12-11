@@ -9632,9 +9632,10 @@ def test_resume_size_222(tmp):
     expect("gate_check 2.2.2: limits from the director_work.json beside it", g, 0, "--resume", good,
            says=f"RESUME_SIZE {len(good.read_bytes())} bytes (limit 100)")
     expect("gate_check 2.2.2: --config wins", g, 0, "--resume", good, "--config", config, says="(limit 20); over: line")
-    # 4.0.0 B1 (P-RESEARCH) let --strict work with --order too, so the argument error is checked with --report:
-    # the usage check still runs before any file check (exit 2, not the C0 exit 1).
-    expect("gate_check 2.2.2: --strict needs --resume, --order or --after-verdict", g, 2, "--strict", "--report", good)
+    # 4.0.0 B1 (P-RESEARCH) let --strict work with --order too, and 5.0.0 C2A (C1A ruling 28) with --report / --verdict,
+    # so the argument error is checked with --test-request: the usage check still runs before any file check (exit 2).
+    expect("gate_check 2.2.2: --strict needs --resume, --order, --report, --verdict or --after-verdict", g, 2, "--strict",
+           "--test-request", good)
     real = mutant(TOOLS / "memory_size_check.py", [], "memory_size_222_real")
     if real is not None:
         notes = []
@@ -16437,8 +16438,8 @@ def test_prior_art_gate_400(tmp):
     expect("prior art 4.0.0: PRIOR_ART pointing at no file is blocked", g, 1, "--order",
            order("pa_pointer_gone", pointer.replace("PRIOR_ART_parser.md", "PRIOR_ART_gone.md")),
            says="✗ NO_PRIOR_ART: PRIOR_ART = PRIOR_ART_gone.md: file not found")
-    expect("prior art 4.0.0: --strict still refuses a kind it does not apply to", g, 2, "--report",
-           d / "pa_ok.md", "--strict")
+    expect("prior art 4.0.0: --strict still refuses a kind it does not apply to", g, 2, "--test-request",
+           d / "pa_ok.md", "--strict")  # 5.0.0 C2A: --report takes --strict now (C1A ruling 28)
 
     vocab = json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8"))
     real = mutant(TOOLS / "gate_check.py", [], "gate_check_pa400_real")
@@ -27950,6 +27951,52 @@ def test_ki_064_repeat_workflow_manual_only(tmp):
           and all(callable(globals().get(n)) for n in names), str(names))
 
 
+def test_ki_173_po_acceptance_field_strict(tmp):
+    """5.0.0 C2A (C1A rulings 5 and 28): the PO sign-off field. ART_PASS / 已驗收 in a report or verdict needs a
+    `PO_ACCEPTANCE:` line with the date and where the PO's own words are (or the PO_ACCEPTANCE.json path); a bare date
+    or PENDING_PO is not one. By default SELF_ACCEPTANCE and DOWNSTREAM_SYNC (KI-174) stay WARN; with --strict
+    (now accepted with --report / --verdict) they fail, and the message names the allowed line."""
+    folder = tmp / "ki173s"
+    cases = {"none": "RESULT: PASS\nART_PASS，可以交付。\n",
+             "date": "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11\nART_PASS\n",
+             "pending": "RESULT: PASS\nPO_ACCEPTANCE: PENDING_PO\n已驗收\n",
+             "quote": "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS\n",
+             "json": "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\n已驗收\n",
+             "advice": "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n"}
+    for name, text in cases.items():
+        _wt260(folder / f"{name}.md", text)
+    for name in cases:
+        code, plain = ki68_run("gate_check.py", "--report", folder / f"{name}.md")
+        code_s, strict = ki68_run("gate_check.py", "--report", folder / f"{name}.md", "--strict")
+        flagged = name in ("none", "date", "pending")
+        check(f"KI-173 C2A: {name}: WARN by default only when the PO's acceptance is not named",
+              ("~ WARN SELF_ACCEPTANCE" in plain) == flagged and "- SELF_ACCEPTANCE" not in plain, plain[-400:])
+        check(f"KI-173 C2A: {name}: --strict fails it (with the allowed line) only then",
+              ("- SELF_ACCEPTANCE" in strict) == flagged and "works with" not in strict
+              and (not flagged or "Allowed: `PO_ACCEPTANCE: <date>" in strict), strict[-400:])
+    _wt260(folder / "ds" / "DIRECTOR_STATE.md", "PHASE: build\nDOWNSTREAMS: repo-game\n")
+    _wt260(folder / "ds" / "work" / "R.md", "RESULT: PASS\nDONE: P1 fix of the parser\n")
+    code, plain = ki68_run("gate_check.py", "--report", folder / "ds" / "work" / "R.md")
+    code, strict = ki68_run("gate_check.py", "--report", folder / "ds" / "work" / "R.md", "--strict")
+    check("KI-174 C2A: DOWNSTREAM_SYNC is WARN by default, a problem under --strict",
+          "~ WARN DOWNSTREAM_SYNC" in plain and "- DOWNSTREAM_SYNC" in strict
+          and "Allowed: `DOWNSTREAM_SYNC:" in strict, strict[-400:])
+    spec = importlib.util.spec_from_file_location("gc173", TOOLS / "gate_check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    named = getattr(mod, "po_acceptance_named", None)
+    check("KI-173 C2A: po_acceptance_named reads a record, not a bare date or PENDING", callable(named) and
+          [named(v) for v in ("2026-12-11 msg#4411 「收」", "x/po.json", "2026-12-11", "PENDING_PO", "待 PO", None,
+                              "2026/12/11 PO 在 DIRECTOR_LOG.md 第 120 行",
+                              "（寫了 ART_PASS 才要）<日期> <出處>，或 PO_ACCEPTANCE.json 的路徑")]
+          == [True, True, False, False, False, False, True, False], "")
+    rules = {r["id"]: r for r in getattr(mod, "BLOCK_RULES", [])}
+    check("KI-173 C2A: both strict checks are in BLOCK_RULES with purpose and 3+ negatives, and the probe still stops "
+          "a bare ART_PASS", all(len(rules.get(k, {}).get("negatives", [])) >= 3 and rules[k].get("purpose")
+                                for k in ("SELF_ACCEPTANCE", "DOWNSTREAM_SYNC"))
+          and mod.false_block_probe("SELF_ACCEPTANCE", "RESULT: PASS\nART_PASS\n"), str(sorted(rules)))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -28338,6 +28385,7 @@ def main():
         guarded(test_ki_062_user_gitconfig_sealed, tmp)  # 5.0.0 C2A
         guarded(test_ki_082b_wildcard_json_not_secret, tmp)  # 5.0.0 C2A
         guarded(test_ki_064_repeat_workflow_manual_only, tmp)  # 5.0.0 C2A
+        guarded(test_ki_173_po_acceptance_field_strict, tmp)  # 5.0.0 C2A
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

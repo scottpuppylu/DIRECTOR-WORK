@@ -2470,6 +2470,23 @@ BLOCK_RULES = [
          "KNOWN_DEFECTS: NONE\nREVIEW_PACK: pack_a\nRESULT: PARTIAL\nCOMMON_SENSE_GATE:\n"
          + "".join(f"| {n} | q | OK |\n" for n in range(1, 11)) + "PO_FOUND_MISSES: NONE\nREVIEW_SYSTEM_FAILURES: NONE\n",
          "不用盲審：只改說明文字。\nRESULT: PASS\n"]},
+    # 5.0.0 C2A (C1A rulings 5 and 28): these two only warn; under --strict they fail.
+    {"id": "SELF_ACCEPTANCE", "purpose": "a report or verdict that says ART_PASS / 已驗收 names the PO's acceptance: a "
+     "`PO_ACCEPTANCE:` line with the date and where the PO's own words are (or a PO_ACCEPTANCE.json record)",
+     "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because a self-declared "
+     "acceptance shown to the PO reads as the PO's own decision",
+     "negatives": [
+         "RESULT: PASS\nART_PASS 不由 worker 宣告；成品尚未驗收。\n",
+         "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS（PO）\n",
+         "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\n已驗收\n",
+         "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n"]},
+    {"id": "DOWNSTREAM_SYNC", "purpose": "a report on a P0 / P1 fix in a project with DOWNSTREAMS says whether the "
+     "downstream copies got the fix", "why_not_remind": "a warning is the default; --strict makes it fail, because a P0 "
+     "fixed upstream and not in the copies came back as the same crash downstream",
+     "negatives": [
+         "RESULT: PASS\nDONE: P1 fix\nDOWNSTREAM_SYNC: repo-game pending\n",
+         "RESULT: PASS\nDONE: docs only\n",
+         "RESULT: PASS\nDONE: P1 fix\nDOWNSTREAM_SYNC: n/a\n"]},
 ]
 
 
@@ -2515,10 +2532,27 @@ def downstreams_named(folder):
     return False
 
 
-def review_flow_problems(kind, text, folder, notes):
+PO_DATE = re.compile(r"\b20\d\d[-/.](?:0?[1-9]|1[0-2])[-/.](?:0?[1-9]|[12]\d|3[01])\b")
+
+
+def po_acceptance_named(value):
+    """Whether a `PO_ACCEPTANCE:` value names the PO's acceptance (C1A ruling 5): a PO_ACCEPTANCE.json record, or a
+    date and where the PO's own words are (a file, a message id or the quoted words). PENDING / 待 PO, and the
+    template's own `<...>` placeholder, are no record."""
+    if unset(value) or re.match(r"(?i)\s*(?:pending|待|尚未|未)", value) or re.search(r"<[^<>\n]*>", value):
+        return False
+    if re.search(r"\S+\.json\b", value):
+        return True
+    rest = re.sub(r"(?i)\bPO\b|[,，;；:：()（）]", " ", PO_DATE.sub(" ", value))
+    return bool(PO_DATE.search(value)) and len("".join(rest.split())) >= 3
+
+
+def review_flow_problems(kind, text, folder, notes, strict=False):
     """5.0.0: REVIEW_INVALID for a visual verdict without PACK_CHECK / BLIND_AUDIT PASS (KI-172), the four report
-    fields of a visual delivery (KI-172), WARN SELF_ACCEPTANCE (KI-173) and WARN DOWNSTREAM_SYNC (KI-174)."""
+    fields of a visual delivery (KI-172), WARN SELF_ACCEPTANCE (KI-173) and WARN DOWNSTREAM_SYNC (KI-174); with
+    STRICT (C1A ruling 28) the last two fail."""
     problems = []
+    out, tag = (problems, "") if strict else (notes, "WARN ")
     visual = review_pack_named(text)
     if not visual and any(not_negated(text, m) for m in VISUAL_WORDS.finditer(text)):
         notes.append("WARN REVIEW_PACK the text names a blind review but has no REVIEW_PACK: line, so the review "
@@ -2542,19 +2576,26 @@ def review_flow_problems(kind, text, folder, notes):
         if failed and unset(field_value(text, "REVIEW_SYSTEM_FAILURES")):
             problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
                             "failed (KI-172)")
-    if unset(field_value(text, "PO_ACCEPTANCE")) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text)):
-        notes.append("WARN SELF_ACCEPTANCE ART_PASS / 已驗收 written without a `PO_ACCEPTANCE:` line naming the PO's "
-                     "record; final acceptance is the PO's (KI-173)")
+    accept = field_value(text, "PO_ACCEPTANCE")
+    if not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text)):
+        said = "with no `PO_ACCEPTANCE:` line" if unset(accept) else \
+            f"but `PO_ACCEPTANCE: {accept[:60]}` gives no date and source of the PO's words"
+        out.append(f"{tag}SELF_ACCEPTANCE ART_PASS / 已驗收 written {said}; final acceptance is the PO's (KI-173)."
+                   " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` (e.g. "
+                   "`PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
+                   "before the PO answers write 建議 PO 驗收")
     if kind == "report" and folder is not None and field_value(text, "DOWNSTREAM_SYNC") is None and \
             re.search(r"\bP[01]\b", text) and downstreams_named(folder):
-        notes.append("WARN DOWNSTREAM_SYNC DIRECTOR_STATE.md lists DOWNSTREAMS and this report touches a P0 / P1 but "
-                     "has no `DOWNSTREAM_SYNC: <repo> pending | done | n/a` line (KI-174)")
+        out.append(f"{tag}DOWNSTREAM_SYNC DIRECTOR_STATE.md lists DOWNSTREAMS and this report touches a P0 / P1 but "
+                   "has no line for it (KI-174). Allowed: `DOWNSTREAM_SYNC: <repo> pending | done | n/a`")
     return problems
 
 
 def false_block_probe(rule_id, negative):
     """True when the check RULE_ID would stop NEGATIVE (a verdict or report text)."""
-    kind = {"REVIEW_INVALID": "verdict", "REVIEW_REPORT_FIELDS": "report"}[rule_id]
+    kind = {"REVIEW_INVALID": "verdict"}.get(rule_id, "report")
+    if rule_id in ("SELF_ACCEPTANCE", "DOWNSTREAM_SYNC"):
+        return any(p.startswith(rule_id) for p in review_flow_problems(kind, negative, None, [], strict=True))
     return bool(review_flow_problems(kind, negative, None, []))
 
 
@@ -3512,7 +3553,8 @@ def main():
                     "or marked reference)")
     ap.add_argument("--strict", action="store_true", help="2.2.2: with --resume, RESUME_SIZE fails instead of a shadow note; "
                     "with --after-verdict, the default since 2.2.5 (kept for old commands); 4.0.0 with --order, "
-                    "NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail also for an order without DW_RULES = 4.0.0")
+                    "NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail also for an order without DW_RULES = 4.0.0; 5.0.0 with "
+                    "--report / --verdict, SELF_ACCEPTANCE and DOWNSTREAM_SYNC fail instead of WARN")
     ap.add_argument("--config", metavar="director_work.json", help="2.2.2: with --resume, read resume.max_bytes / "
                     "resume.max_line_bytes (default: director_work.json beside the RESUME_STATE, else 20480 / 4096); "
                     "with --order, read base_ref.check / fetch / strict; with --verdict (2.3.0), read verdict_self_check "
@@ -3665,8 +3707,8 @@ def main():
                  "--match / --preflight / --hash / --brief / --after-verdict / --sequence / --final / --feasibility")
     if a.repo and not (a.preflight or a.order or a.match or a.after_verdict or a.sequence):
         ap.error("--repo works with --preflight, --order, --match, --after-verdict or --sequence")
-    if a.strict and not (a.resume or a.after_verdict or a.order):
-        ap.error("--strict works with --resume, --order or --after-verdict")
+    if a.strict and not (a.resume or a.after_verdict or a.order or a.report or a.verdict):
+        ap.error("--strict works with --resume, --order, --report, --verdict or --after-verdict")
     if a.config and not (a.resume or a.order or a.match or a.verdict or a.final):
         ap.error("--config works with --resume, --order, --match, --verdict or --final")
     if a.strict_base and not a.order:
@@ -3759,7 +3801,7 @@ def main():
             if kind == "verdict" and (a.match or candidate):
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
             if kind in ("report", "verdict"):  # 5.0.0 (KI-172..174)
-                problems += review_flow_problems(kind, text, files[0].resolve().parent, notes)
+                problems += review_flow_problems(kind, text, files[0].resolve().parent, notes, a.strict)
             if kind == "resume":  # 2.2.2: size, shadow unless --strict
                 size = resume_size(files[0].read_bytes(), *resume_limits_for(files[0], a.config, notes))
                 if size and a.strict:

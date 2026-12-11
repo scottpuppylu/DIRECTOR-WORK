@@ -136,6 +136,7 @@
 ### 6. 最終驗收屬於 PO
 
 - 總監和 worker **絕不自稱最終通過**（例如 ART_PASS、OWNER_PASS、RELEASE_READY）。總監最高只寫「建議 PO 驗收」。
+- 報告或裁決裡出現 ART_PASS、已驗收這類字時，要有一行 `PO_ACCEPTANCE: <日期> <PO 原話出處>`（檔名#行、訊息編號或原話），或寫 PO_ACCEPTANCE.json 的路徑（5.0.0）。代理可以記錄 PO 的核准，但不能自己核准。`gate_check.py --report／--verdict` 平常只提醒（WARN SELF_ACCEPTANCE）；加 `--strict` 才擋，有 DOWNSTREAMS 卻沒寫 `DOWNSTREAM_SYNC:` 的 P0／P1 報告也一樣。
 - 審查系統本身沒驗證、審查失敗、或沒跑，都要照實寫，不可以說檢查通過。
 - PO 的回覆要綁到 PO 看的那個成品：候選 ID、commit、入口檔、manifest SHA-256 和訊息編號，寫成 `PO_PRODUCT_REVIEW` 或 `PO_ACCEPTANCE.json`（`docs/02`）。綁不到的回覆不能拿來說「PO 看過這一版」。初衷卡改過之後，舊版的「看過」不算看過新條件。
 - 「綁到成品」是指成品檔現在還在、內容和紀錄的雜湊相同（2.2）。只寫了雜湊、沒有檔可以核對的回覆是「成品待核對」，不是已驗收。

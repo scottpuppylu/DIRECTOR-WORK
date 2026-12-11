@@ -1240,6 +1240,12 @@
       "ki": "KI-064",
       "added": "5.0.0",
       "expect": "C1C ruling 6: CI can rerun the KI-064 groups N times (repeat.yml); started by hand only, has a timeout, the inputs reach bash through env (not GROUPS, a bash builtin) and are checked"
+    },
+    {
+      "name": "test_ki_173_po_acceptance_field_strict",
+      "ki": "KI-173",
+      "added": "5.0.0",
+      "expect": "C1A rulings 5 and 28: ART_PASS / 已驗收 needs `PO_ACCEPTANCE: <date> <source of the PO's words>` (or a .json record); WARN by default, --strict fails it and KI-174 DOWNSTREAM_SYNC; --strict works with --report"
     }
   ]
 }
