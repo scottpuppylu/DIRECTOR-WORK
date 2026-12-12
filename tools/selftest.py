@@ -37467,6 +37467,8 @@ def test_ki_275_config_keys_tools_read(tmp):
     read = set(_re.findall(r'\bcfg\.get\("([a-z_]+)"', (TOOLS / "setup_project_settings.py").read_text(encoding="utf-8")))
     read |= set(_re.findall(r'\bdata\.get\("([a-z_]+)"', inspect.getsource(c3l5_mod("safety_gate").from_data)))
     read |= set(_re.findall(r'\bdata\.get\("([a-z_]+)"', inspect.getsource(c3l5_mod("plan_rows_check").configured)))
+    variant_own = set(c3l5_mod("setup_check").variant_config_keys([]))  # a variant (cld) reads and declares its own
+    read -= variant_own
     check("ki275 the scan found the tools' reads", {"guard_only", "protected_tests", "plan_table"} <= read, sorted(read))
     check("ki275 every key the tools read is in CONFIG_KEYS", read <= set(sc.CONFIG_KEYS),
           sorted(read - set(sc.CONFIG_KEYS)))
