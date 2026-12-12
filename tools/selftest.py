@@ -2,6 +2,11 @@
 in a temporary folder, and check that the fixed words, the size of the must-read docs, PURPOSE.md and the CHANGELOG have
 not drifted.
 Prints one line per failed case and a summary; exit 1 when anything fails. Writes only to the temporary folder.
+
+5.0.0 C4B B6: --only NAME[,NAME] (may be given more than once) runs only those test groups of main(), each once, as
+adapters/deepseek/selftest_deepseek.py --only does; the summary then ends `; only=<n> group(s)`. A name main() does
+not run (a typo, a helper, a group of another suite) or an empty list is an error, exit 2: it never runs 0 groups
+and passes.
 """
 import base64
 import datetime
@@ -141,6 +146,7 @@ NO MERGE / NO PUSH
 """
 
 failures, total = [], 0
+ONLY = None  # 5.0.0 C4B B6: the set of group names --only asked for (None: every group)
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
 
 
@@ -10842,6 +10848,8 @@ def guarded(test, *args):
     """Run one test group. Without git on PATH, a group that dies on a missing git program is a named skip, not a crash.
     3.0.0 B11: a group that names an optional tool this variant left out is a named skip too."""
     global total
+    if ONLY is not None and test.__name__ not in ONLY:  # 5.0.0 C4B B6: --only
+        return None
     if GIT is None and test.__name__ in GIT_GROUPS:
         return skip(test.__name__)
     import inspect
@@ -36769,8 +36777,73 @@ def test_ki_162_guard_check_rules(tmp):
            says="GUARD_CHECK: FAIL (cannot run)")
 
 
-def main():
+# ---- 5.0.0 C4B (base asks of the four variant lines, v410/C4V_BASE_ASKS.md) ----
+
+SELFTEST_FILE = pathlib.Path(__file__).resolve()  # C4B B6: the suite file whose --only is tested
+C4B_ONLY_TIMEOUT = 90  # seconds; a suite without --only runs everything and is stopped then
+
+
+def c4b_selftest(*args, timeout=None):
+    """(exit code, stdout + stderr) of this suite run with args; a run that does not end in time is exit None."""
+    timeout = timeout or C4B_ONLY_TIMEOUT
+    try:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), *args], capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None, f"no end within {timeout}s (the whole suite ran?)"
+    return done.returncode, done.stdout + done.stderr
+
+
+def test_c4b_b6_only_probe(tmp=None):
+    """C4B B6: one cheap check, the target of the --only test below."""
+    check("c4b b6 probe", True)
+
+
+def test_c4b_b6_selftest_only(tmp=None):
+    """C4B B6 (cdx / dsh ask): tools/selftest.py --only name[,name] runs only those groups, as selftest_deepseek.py
+    --only does; a name main() does not run (a typo, a helper) is an error (exit 2), never a quiet run of 0 groups."""
+    code, out = c4b_selftest("--only", "test_c4b_b6_only_probe")
+    check("c4b b6 one group runs alone", code == 0 and "selftest: 1/1 passed; skipped=0" in out
+          and "only=1 group" in out, f"{code}: {out[-300:]}")
+    code, out = c4b_selftest("--only", "test_c4b_b6_only_probe,test_c4b_b6_only_probe", "--only",
+                             "test_c4b_b6_only_probe")
+    check("c4b b6 a comma list and a repeated --only; a name twice runs once",
+          code == 0 and "selftest: 1/1 passed" in out, f"{code}: {out[-300:]}")
+    code, out = c4b_selftest("--only", "test_c4b_b6_only_prob")
+    check("c4b b6 a typo is an error, not 0 groups", code == 2 and "no such test group: test_c4b_b6_only_prob" in out
+          and "passed" not in out, f"{code}: {out[-300:]}")
+    code, out = c4b_selftest("--only", "c4b_selftest")
+    check("c4b b6 a helper that main() does not run is an error", code == 2 and "no such test group" in out,
+          f"{code}: {out[-300:]}")
+    code, out = c4b_selftest("--only", ",")
+    check("c4b b6 an empty list is an error", code == 2 and "names no test group" in out, f"{code}: {out[-300:]}")
+
+
+def only_groups(argv):
+    """5.0.0 C4B B6: the group names of --only (None: no --only). argparse ends the run with exit 2 on a name main()
+    does not run or an empty list, so a typo never becomes a pass of 0 groups."""
+    import argparse
+    import inspect
+    ap = argparse.ArgumentParser(prog="selftest.py", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", action="append", metavar="NAME[,NAME]", help="only these test groups of main()")
+    a = ap.parse_args(argv)
+    if a.only is None:
+        return None
+    wanted = {name.strip() for item in a.only for name in item.split(",") if name.strip()}
+    if not wanted:
+        ap.error("--only names no test group")
+    known = set(re.findall(r"^\s*guarded\((test_\w+)", inspect.getsource(main), re.M))
+    unknown = sorted(wanted - known)
+    if unknown:
+        ap.error("no such test group: " + ", ".join(unknown) + " (main() does not run it)")
+    return wanted
+
+
+def main(argv=None):
+    global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
+    ONLY = only_groups(sys.argv[1:] if argv is None else argv)
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
     try:
         guarded(test_gate, tmp)
@@ -37351,11 +37424,16 @@ def main():
         guarded(test_ki_186_claims_say_what_code_does, tmp)  # 5.0.0 C3L5B KI-186 gap
         guarded(test_ki_148_order_template_keeps_condition, tmp)  # 5.0.0 C3L5B KI-148
         # ---- C3L5B end ----
+        # ---- C4B begin ----
+        guarded(test_c4b_b6_only_probe)  # 5.0.0 C4B B6
+        guarded(test_c4b_b6_selftest_only)  # 5.0.0 C4B B6
+        # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
         print(f"FAIL {failure}")
     note = ", see SKIP lines" if skipped else ""  # 2.2.4: every SKIP counted on its own, never inside passed
+    note += f"; only={len(ONLY)} group(s)" if ONLY is not None else ""  # 5.0.0 C4B B6
     print(f"selftest: {total - len(failures)}/{total} passed; skipped={len(skipped)}{note}")
     return 1 if failures else 0
 

@@ -94,6 +94,9 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 
 - 第 1 批補記（C3W 對 `rule_change.py changelog --since v4.0.1` 時發現漏記）：`tools/guard_rules.json` 每條規則加上 `purpose` 目的句，G01、G02、G10、G12、G20、G21、G30、G41、G42、G51、G52 是既有規則補目的；新增 G55（專案初衷只由 PO 定，不由代理改，KI-167）、G56（記憶檔封存不刪，錯的那份使用者同意後仍可刪，KI-167）。`docs/11_claude_desktop.md`「開 worker 的限制」改成「開不開由 PO 決定」，「結束工作線」說明確認視窗是使用者自己選的權限模式，不是 DW 加的步驟（KI-036）。
 
+- C4B（第 4 批基板：四條變體線提出的基板要求，v410/C4V_BASE_ASKS.md）：
+  - B6：基板 `tools/selftest.py` 加 `--only NAME[,NAME]`（可重複），只跑 main() 裡這幾組，摘要尾端多 `; only=<n> group(s)`；名字打錯、不是 main() 會跑的組、或清單是空的，結束碼 2，不會安靜地跑 0 組算通過（和 `selftest_deepseek.py --only` 同一做法）。
+
 ### 行為改變
 
 - 新的詢問：本機 `git tag -d／-f`（G53）、印出環境變數值（G57；PATH、TEMP、USERPROFILE 等一般設定照樣放行）。
