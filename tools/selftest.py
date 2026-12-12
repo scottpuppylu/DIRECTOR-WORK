@@ -32629,6 +32629,155 @@ def test_ki_247_history_writers(tmp):
                                               "        pass")], "c3l2_ki247_no_variant")
     if module is not None:
         killed("ki247 VARIANT.json writers not read", [] if module.history_writers(kit / "tools") == want else ["list"])
+
+
+def c3l2_quota_line(mid, when, model, tools=(), sidechain=False, usage=None, text=None):
+    """One Claude Code assistant line: usage on it, tool calls as (name, input)."""
+    content = [{"type": "tool_use", "id": f"t{mid}{i}", "name": n, "input": inp} for i, (n, inp) in enumerate(tools)]
+    content += [{"type": "text", "text": text}] if text else []
+    message = {"id": mid, "role": "assistant", "model": model, "content": content}
+    if usage is not False:
+        message["usage"] = usage or {"input_tokens": 1000, "cache_creation_input_tokens": 0,
+                                     "cache_read_input_tokens": 0, "output_tokens": 0}
+    return {"type": "assistant", "timestamp": when, "isSidechain": sidechain, "message": message}
+
+
+def c3l2_quota_fixture(root):
+    """Two projects; alpha: a main session (a test run, a split line, a Read) and a subagent (a wait); beta: one call,
+    and one call before the range. Costs (input tokens = units): alpha main 1000 + 2000 + 1000, subagent 4000; beta 2000 (a main call too)."""
+    alpha, beta = root / "alpha", root / "beta"
+    (alpha / "s1" / "subagents").mkdir(parents=True)
+    beta.mkdir(parents=True)
+    u = lambda n: {"input_tokens": n, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}
+    main = [c3l2_quota_line("m1", "2026-12-10T02:00:00Z", "model-big", [("Bash", {"command": "python -m pytest -q"})]),
+            c3l2_quota_line("m2", "2026-12-10T02:01:00Z", "model-big", [], usage=u(2000)),
+            c3l2_quota_line("m2", "2026-12-10T02:01:00Z", "model-big", [("Read", {"file_path": "a/notes.md"})],
+                            usage=u(2000)),  # the same message: one call, its tool on the next line
+            c3l2_quota_line("m3", "2026-12-10T02:02:00Z", "model-big", [], text="ok")]
+    sub = [c3l2_quota_line("s1", "2026-12-10T03:00:00Z", "model-small", [("Bash", {"command": "sleep 30"})],
+                           sidechain=True, usage=u(4000))]
+    other = [c3l2_quota_line("b1", "2026-12-11T05:00:00Z", "model-big", [("Grep", {"pattern": "x"})], usage=u(2000)),
+             c3l2_quota_line("b0", "2026-11-20T05:00:00Z", "model-big", [("Grep", {"pattern": "x"})], usage=u(9000))]
+    for path, lines in ((alpha / "s1.jsonl", main), (alpha / "s1" / "subagents" / "agent-1.jsonl", sub),
+                        (beta / "s2.jsonl", other)):
+        path.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    return root
+
+
+def c3l2_quota(*args):
+    """(exit code, parsed JSON or the text) of quota_report.py --json."""
+    code, out = run("quota_report.py", *args, "--json")
+    try:
+        return code, json.loads(out)
+    except ValueError:
+        return code, out
+
+
+def c3l2_quota_summary(res):
+    if not isinstance(res, dict):
+        return res
+    return {"calls": res["calls"], "quota": res["quota"],
+            "projects": {n: (r["calls"], r["quota"]) for n, r in res["by_project"].items()},
+            "agents": {n: (r["calls"], r["quota"]) for n, r in res["by_agent"].items()},
+            "start": res["by_agent"].get("subagent", {}).get("start_ctx_median"),
+            "models": {n: r["calls"] for n, r in res["by_model"].items()},
+            "tests": res["tests"], "waiting": res["waiting"], "ctx": res["context"]}
+
+
+C3L2_QUOTA_WANT = {"calls": 5, "quota": 10000, "projects": {"alpha": (4, 8000), "beta": (1, 2000)},
+                   "agents": {"main": (4, 6000), "subagent": (1, 4000)}, "start": 4000,
+                   "models": {"model-big": 4, "model-small": 1}, "tests": {"calls": 1, "share": 0.1},
+                   "waiting": {"calls": 1, "share": 0.4}, "ctx": {"median": 2000, "p90": 4000, "max": 4000}}
+
+
+def test_ki_190_quota_report(tmp):
+    """5.0.0 KI-190 (DISPATCH_BATCH3 S12 step 5; L0 KI-143 / KI-144): the user could not see where the quota went.
+    tools/quota_report.py reads the transcripts through transcript_reader.usage_calls and splits the calls of a local
+    date range by project, main / subagent (with context per call and a subagent's start context), model, context size
+    and what they did (usage_mix's five groups; tests and waiting apart). One message written on two lines is one call;
+    a call before --since is not counted; no model call is NO_DATA (exit 1), never 0; a platform reader without
+    usage_calls is INVALID (exit 2); no OpenTelemetry gen_ai names. Mutations: the date range ignored, a message's
+    lines not merged."""
+    import contextlib
+    import io
+    d = tmp / "c3l2_ki190"
+    root = c3l2_quota_fixture(d / "projects")
+    rng = ["--since", "2026-12-01", "--until", "2026-12-12"]
+    code, res = c3l2_quota("--root", root, "--all", *rng)
+    got = c3l2_quota_summary(res)
+    check("ki190 the report: projects, main / subagent, models, context, tests and waiting", code == 0
+          and got == C3L2_QUOTA_WANT, got)
+    check("ki190 the JSON says local dates, the weights and no gen_ai name", code == 0 and isinstance(res, dict)
+          and res.get("range", {}).get("clock") == "local" and res.get("weights", {}).get("output_tokens") == 5.0
+          and "gen_ai" not in json.dumps(res), res)
+    code, out = run("quota_report.py", "--root", root, "--all", *rng)
+    check("ki190 the text report is in plain words, numbers only", code == 0 and "主對話" in out and "子代理起始上下文"
+          in out and "跑測試" in out and "RESULT: OK files=3 calls=5" in out and "notes.md" not in out
+          and "pytest" not in out, out)
+    code, res = c3l2_quota("--root", root, "--project-dir", "beta", "--since", "2026-11-20", "--until", "2026-11-20")
+    check("ki190 one project, one local day: only that call", code == 0 and isinstance(res, dict)
+          and res["calls"] == 1 and res["quota"] == 9000, res)
+    expect("ki190 nothing in the range: NO_DATA, exit 1", "quota_report.py", 1, "--root", root, "--all", "--since",
+           "2025-01-01", "--until", "2025-01-02", says=["NO_DATA", "not a measured 0"])
+    expect("ki190 --until before --since: INVALID", "quota_report.py", 2, "--root", root, "--all", "--since",
+           "2026-12-12", "--until", "2026-12-01", says="INVALID")
+    expect("ki190 a date that is not YYYY-MM-DD: INVALID", "quota_report.py", 2, "--root", root, "--all", "--since",
+           "12/01", says="INVALID")
+    # a platform reader: with usage_calls it is read (its tool names through TOOL_MAP); without it, refused
+    plat = d / "plat"
+    plat.mkdir()
+    (plat / "t.json").write_text(json.dumps([{"id": "p1", "ts": "2026-12-05T01:00:00Z", "model": "pm",
+                                              "tokens": 3000, "tool": "run_command", "cmd": "go test ./..."}]),
+                                 encoding="utf-8")
+    reader = d / "plat_reader.py"
+    reader.write_text(
+        "import json, pathlib\n"
+        "TOOL_MAP = {'run_command': 'Bash'}\n"
+        "def read_messages(source):\n    return []\n"
+        "def usage_calls(source):\n"
+        "    return [{'id': c['id'], 'timestamp': c['ts'], 'model': c['model'], 'usage': {'input_tokens': c['tokens']},\n"
+        "             'tools': [{'name': c['tool'], 'input': {'command': c['cmd']}}], 'meta': {}}\n"
+        "            for c in json.loads(pathlib.Path(source).read_text(encoding='utf-8'))]\n", encoding="utf-8")
+    code, res = c3l2_quota("--transcript", plat, "--reader", reader, *rng)
+    check("ki190 a platform reader with usage_calls: its calls, its tool names mapped (a test run)", code == 0
+          and isinstance(res, dict) and res["calls"] == 1 and res["tests"]["calls"] == 1
+          and list(res["by_project"]) == ["plat"] and list(res["by_model"]) == ["pm"], res)
+    bare = d / "bare_reader.py"
+    bare.write_text("def read_messages(source):\n    return []\n", encoding="utf-8")
+    expect("ki190 a platform reader without usage_calls: INVALID, never 0", "quota_report.py", 2, "--transcript", plat,
+           "--reader", bare, *rng, says=["INVALID", "usage_calls"])
+    # a usage value that is no number: counted as 0, PARTIAL
+    odd = d / "odd" / "p"
+    odd.mkdir(parents=True)
+    (odd / "s.jsonl").write_text(json.dumps(c3l2_quota_line("o1", "2026-12-10T01:00:00Z", "m", [], usage={
+        "input_tokens": "lots", "output_tokens": 10})) + "\n", encoding="utf-8")
+    code, out = run("quota_report.py", "--root", d / "odd", "--all", *rng)
+    check("ki190 a usage value that is no number: 0 and PARTIAL", code == 0 and "PARTIAL usage: input_tokens" in out, out)
+    source = TOOLS / "quota_report.py"
+    reader_source = TOOLS / "transcript_reader.py"
+    for name, path, swaps in (
+            ("date range ignored", source, [("            if moment is None or not since <= moment < until or",
+                                              "            if moment is None or")]),
+            ("lines not merged", reader_source, [("        call = by_id.get(mid)\n", "        call = None\n")])):
+        module = mutant(path, swaps, f"c3l2_ki190_{name.replace(' ', '_')}")
+        if module is None:
+            continue
+        if path == source:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                module.main(["--root", str(root), "--all", *rng, "--json"])
+            try:
+                got = c3l2_quota_summary(json.loads(buf.getvalue()))
+            except ValueError:  # the mutant refused: every value is wrong
+                got = {}
+        else:
+            calls = module.claude_usage_calls(root / "alpha" / "s1.jsonl")
+            got = {"calls": len(calls)}
+            killed(f"ki190 {name}", [] if got["calls"] == 3 else ["calls"])
+            continue
+        killed(f"ki190 {name}", [key for key, value in C3L2_QUOTA_WANT.items() if got.get(key) != value])
+
+
 # ---- C3L2 end ----
 
 
@@ -33086,6 +33235,7 @@ def main():
         guarded(test_ki_234_legacy_intake, tmp)  # 5.0.0 C3L2 S12
         guarded(test_ki_235_audit_hashes, tmp)  # 5.0.0 C3L2 S12
         guarded(test_ki_247_history_writers, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_190_quota_report, tmp)  # 5.0.0 C3L2 KI-190
         # ---- C3L2 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

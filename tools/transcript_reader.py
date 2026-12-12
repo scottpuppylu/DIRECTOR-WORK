@@ -324,3 +324,71 @@ def load_reader(name_or_path=None):
     if not callable(getattr(module, "read_messages", None)):
         raise ReaderError(f"reader {text}: has no read_messages(source)")
     return module
+
+
+USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+
+
+def usage_number(value):
+    """A usage value as a count: a non-negative number, else None (the caller counts it as 0 and says partial)."""
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
+
+def claude_usage_calls(source):
+    """5.0.0 KI-190: the model calls of a Claude Code transcript, one per message id (its lines merged: the usage on
+    one line, the tool calls on the next; each usage value is the largest seen)."""
+    calls, by_id = [], {}
+    for seq, entry in enumerate(lines_of(source)):
+        if entry.get("type") != "assistant":
+            continue
+        message = message_of(entry)
+        mid = message.get("id") or entry.get("requestId") or entry.get("uuid") or f"line-{seq}"
+        tools = [{"name": str(part.get("name", "")), "input": part.get("input") if isinstance(part.get("input"), dict)
+                  else {}} for part in parts_of(message.get("content")) if part.get("type") == "tool_use"]
+        raw = message.get("usage") if isinstance(message.get("usage"), dict) else {}
+        call = by_id.get(mid)
+        if call is None:
+            call = by_id[mid] = {"id": mid, "timestamp": entry.get("timestamp"), "model": message.get("model"),
+                                 "usage": {key: 0 for key in USAGE_KEYS}, "tools": [],
+                                 "meta": {"seq": seq, "sidechain": bool(entry.get("isSidechain")), "partial": []}}
+            calls.append(call)
+        call["tools"] += tools
+        call["model"] = call["model"] or message.get("model")
+        for key in USAGE_KEYS:
+            value = usage_number(raw.get(key, 0))
+            if value is None:
+                call["meta"]["partial"].append(key)
+            else:
+                call["usage"][key] = max(call["usage"][key], value)
+    return calls
+
+
+def usage_calls(source, reader=None):
+    """5.0.0 KI-190: [{"id", "timestamp", "model", "usage": {input_tokens, cache_creation_input_tokens,
+    cache_read_input_tokens, output_tokens}, "tools": [{"name", "input"}], "meta": {"sidechain", "partial"}}].
+    A platform reader gives these with usage_calls(source) (its tool names go through its TOOL_MAP); one without it
+    -> ReaderError (its transcripts carry no usage this reader can give: the caller says NO_DATA, never 0)."""
+    reader = load_reader(reader)
+    if reader is CLAUDE:
+        return claude_usage_calls(source)
+    own = getattr(reader, "usage_calls", None)
+    if not callable(own):
+        raise ReaderError(f"reader {getattr(reader, '__name__', reader)}: has no usage_calls(source)")
+    names, out = tool_map(reader), []
+    for call in own(source) or []:
+        if not isinstance(call, dict):
+            continue
+        raw = call.get("usage") if isinstance(call.get("usage"), dict) else {}
+        usage, partial = {}, []
+        for key in USAGE_KEYS:
+            value = usage_number(raw.get(key, 0))
+            usage[key] = value or 0
+            partial += [key] if value is None else []
+        tools = [{"name": names.get(str(t.get("name")), str(t.get("name"))),
+                  "input": t.get("input") if isinstance(t.get("input"), dict) else {}}
+                 for t in call.get("tools") or [] if isinstance(t, dict)]
+        meta = dict(call.get("meta") or {})
+        meta.update(sidechain=bool(meta.get("sidechain")), partial=partial)
+        out.append({"id": call.get("id"), "timestamp": call.get("timestamp"), "model": call.get("model"),
+                    "usage": usage, "tools": tools, "meta": meta})
+    return out
