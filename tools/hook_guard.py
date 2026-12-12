@@ -3873,8 +3873,12 @@ def audit(log, call, decision, rule, message=None):
         pass
 
 
+# 5.0.0 C4B B7 (KI-254): a shared block; the agy standalone seatbelt_hook.py keeps a copy, base_sync_check.py --shared
+# compares the two (keep the lines between the marks the same in both)
+# DW-SHARED dw-builtin-allowed
 BUILTIN_ALLOWED = ("report the step and why to the Director; once the PO said yes in the conversation it is run then "
                    "(the hook stays on)")
+# /DW-SHARED dw-builtin-allowed
 
 
 def allowed_of(data, rule, text):

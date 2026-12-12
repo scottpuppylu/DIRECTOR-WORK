@@ -37023,6 +37023,28 @@ def test_c4b_b9_variant_rule_files(tmp):
     check("c4b b9 a bad entry is named", any("rule_files entry 7" in p and "claude" in p for p in problems), problems)
 
 
+def test_c4b_b7_builtin_allowed_shared_block(tmp):
+    """C4B B7 (agy ask 1, KI-254): tools/hook_guard.py marks BUILTIN_ALLOWED as the shared block dw-builtin-allowed
+    (# DW-SHARED dw-builtin-allowed ... # /DW-SHARED dw-builtin-allowed), so base_sync_check.py --shared compares the
+    agy standalone copy (seatbelt_hook.py) with it: the same text is PASS with two copies and no SHARED_SINGLE, a copy
+    that drifted is SHARED_DIFFERS. The value itself does not change."""
+    agy = c3l5_dir(tmp, "c4b_b7") / "seatbelt_hook.py"
+    block = ("# DW-SHARED dw-builtin-allowed\n"
+             "BUILTIN_ALLOWED = (\"report the step and why to the Director; once the PO said yes in the conversation it "
+             "is run then \"\n"
+             "                   \"(the hook stays on)\")\n"
+             "# /DW-SHARED dw-builtin-allowed\n")
+    agy.write_text("import sys\n" + block + "_REPORT_PO = BUILTIN_ALLOWED\n", encoding="utf-8")
+    expect("c4b b7 hook_guard and the agy copy: one block, two copies, compared", "base_sync_check.py", 0, "--shared",
+           TOOLS / "hook_guard.py", agy, says=["SHARED: PASS ids=1 copies=2 problems=0"], lacks="SHARED_SINGLE")
+    agy.write_text(block.replace("stays on", "stays ON"), encoding="utf-8")
+    expect("c4b b7 a drifted copy is SHARED_DIFFERS", "base_sync_check.py", 1, "--shared", TOOLS / "hook_guard.py", agy,
+           says=["SHARED_DIFFERS dw-builtin-allowed", "SHARED: FAIL"])
+    check("c4b b7 the value is the same", c3l5_mod("hook_guard").BUILTIN_ALLOWED ==
+          "report the step and why to the Director; once the PO said yes in the conversation it is run then "
+          "(the hook stays on)")
+
+
 def test_c4b_b5_variant_settings_replaced(tmp):
     """C4B B5 (cld ask 3): guard_check's settings item reads VARIANT.json settings_replaced, a list of {"item": the
     setup_project_settings MISSING item a variant replaced (also every "ITEM <script>" item under it), "by": the file
@@ -37719,6 +37741,7 @@ def main(argv=None):
         guarded(test_c4b_b9_variant_rule_files, tmp)  # 5.0.0 C4B B9
         guarded(test_c4b_b4_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
         guarded(test_c4b_b5_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
+        guarded(test_c4b_b7_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
