@@ -397,6 +397,39 @@ def ensure_gitignore(folder, lines):
     return add
 
 
+# ---- a variant's self-test suite ----
+
+class SuiteSkip(Exception):
+    """5.0.0 C3L4 (KI-257): a suite test that cannot run here; the message is the reason (regress_all.py: a SKIP fails)."""
+
+
+def suite_hooks(namespace):
+    """5.0.0 C3L4 (KI-257, from the dsh suite selftest_deepseek.py): give a variant's self-test suite what
+    tools/regress_all.py reads to run one registered test of it, in one line at the top of the suite:
+    `_runtime.suite_hooks(globals())`. Puts in `checks` (checks made so far), `failures` and `skipped` (one line per
+    failed / skipped test), `Skip` (raise it to skip: the message is the reason), `require(condition, message)`
+    (one check: counts it, raises AssertionError when it is false) and `guarded(function, *args)` (runs one test; a
+    raised AssertionError becomes a line in failures, a Skip a line in skipped). A name the suite already defines is
+    kept (its own counter, its own runner), so it can be added to an existing suite. Returns the namespace."""
+    def require(condition, message):
+        namespace["checks"] += 1
+        if not condition:
+            raise AssertionError(message)
+
+    def guarded(function, *args):
+        try:
+            function(*args)
+        except namespace["Skip"] as error:
+            namespace["skipped"].append(f"{function.__name__}: {error}")
+        except AssertionError as error:
+            namespace["failures"].append(f"{function.__name__}: {error}")
+
+    for name, value in (("checks", 0), ("failures", []), ("skipped", []), ("Skip", SuiteSkip), ("require", require),
+                        ("guarded", guarded)):
+        namespace.setdefault(name, value)
+    return namespace
+
+
 # ---- processes ----
 
 def _psutil():

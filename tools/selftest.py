@@ -32368,6 +32368,103 @@ def test_ki_255_draft_on_top_and_readme_words(tmp):
         killed("KI-255: every doc swapped, not only README.md",
                ("BOOTSTRAP.md", "base sentence A") not in module.readme_swap(pairs, d / "var"))
 
+KI257_SUITE = '''import sys
+sys.path.insert(0, {tools!r})
+import _runtime
+_runtime.suite_hooks(globals())
+
+
+def test_good(tmp):
+    require(1 == 1, "one is one")
+
+
+def test_bad(tmp):
+    require(1 == 2, "two is not one")
+
+
+def test_skip(tmp):
+    raise Skip("no network here")
+
+
+def main():
+    for test in (test_good, test_bad, test_skip):
+        guarded(test, None)
+'''
+
+
+def ki257_hooks(module):
+    """(good, bad, skip, kept) of one _runtime module's suite_hooks, run in process."""
+    ns = module.suite_hooks({})
+    ns["guarded"](lambda tmp: ns["require"](True, "fine"), None)
+    good = (ns["checks"], list(ns["failures"]), list(ns["skipped"]))
+
+    def bad(tmp):
+        ns["require"](False, "two is not one")
+
+    def skip(tmp):
+        raise ns["Skip"]("no network here")
+    ns["guarded"](bad, None)
+    ns["guarded"](skip, None)
+    own = lambda function, *args: None  # noqa: E731 - a suite's own runner
+    kept = module.suite_hooks({"checks": 5, "guarded": own})
+    return good, (ns["checks"], ns["failures"]), ns["skipped"], (kept["checks"], kept["guarded"] is own, kept["failures"])
+
+
+def test_ki_257_suite_hooks_and_ci_scan(tmp):
+    """5.0.0 C3L4 (KI-257, the rest of the dsh pull-backs): (1) _runtime.suite_hooks(globals()) gives a variant's
+    suite the checks / failures / skipped / Skip / require / guarded that regress_all.py reads, so a registered test
+    of that suite runs: a pass is OK with its checks, a failed require is REG_FAILED, a Skip is REG_SKIPPED; names the
+    suite already has are kept. (2) setup_check's TODO note is the base check_resume_todo (KI-045, already in the base:
+    the dsh setup calls it). (3) The base CI runs manual_step_scan.py on the pack in the selftest job. Mutation tested."""
+    module = load_tool_240("_runtime")
+    good, bad, skip, kept = ki257_hooks(module)
+    check("KI-257: a passing test counts its check and leaves no line", good == (1, [], []), str(good))
+    check("KI-257: a failed require is a failures line with the test name and message",
+          bad[0] == 2 and len(bad[1]) == 1 and "bad: two is not one" in bad[1][0], str(bad))
+    check("KI-257: a Skip is a skipped line with its reason", len(skip) == 1 and "skip: no network here" in skip[0], str(skip))
+    check("KI-257: names the suite already defines are kept", kept == (5, True, []), str(kept))
+    path = TOOLS / "_runtime.py"
+    for label, swaps, wrong in (
+            ("require does not count", [('        namespace["checks"] += 1\n', "        pass\n")],
+             lambda m: ki257_hooks(m)[0][0] != 1),
+            ("a skip is not caught as a skip", [('        except namespace["Skip"] as error:\n            namespace["skipped"]',
+                                                 '        except KeyError as error:\n            namespace["skipped"]')],
+             lambda m: _raises(lambda: ki257_hooks(m))),
+            ("the suite's own names are overwritten", [("        namespace.setdefault(name, value)",
+                                                        "        namespace[name] = value")],
+             lambda m: ki257_hooks(m)[3] != (5, True, []))):
+        mod = mutant(path, swaps, "runtime_ki257_" + str(len(label)))
+        if mod is not None:
+            killed(f"KI-257: {label}", wrong(mod))
+    repo = tmp / "c3l4_257"
+    (repo / "adapters" / "x").mkdir(parents=True)
+    rel_write(repo / "adapters" / "x" / "selftest_x.py", KI257_SUITE.format(tools=str(TOOLS)))
+    rel_write(repo / "reg.json", json.dumps({"schema": "dw-regressions/1", "tests": [
+        {"name": name, "ki": "KI-257", "added": "5.0.0", "layer": "base", "suite": "adapters/x/selftest_x.py",
+         "expect": "a hand-written suite"} for name in ("test_good", "test_bad", "test_skip")]}))
+    code, out = run("regress_all.py", "--repo", repo, "--registry", repo / "reg.json")
+    check("KI-257: regress_all runs a suite built on suite_hooks: OK with checks, REG_FAILED, REG_SKIPPED",
+          code == 1 and "OK   test_good (KI-257, checks=1)" in out and "REG_FAILED test_bad" in out
+          and "two is not one" in out and "REG_SKIPPED test_skip: test_skip: no network here" in out
+          and "REG_NO_COUNTER" not in out, out[-900:])
+    setup = load_tool_240("setup_check")
+    check("KI-257: setup_check runs the base check_resume_todo (the TODO note the dsh setup reuses)",
+          callable(getattr(setup, "check_resume_todo", None)) and "    check_resume_todo(folder, notes)  #" in
+          (TOOLS / "setup_check.py").read_text(encoding="utf-8"))
+    flow = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+    windows = flow.split("\n  selftest-linux:", 1)[0]
+    check("KI-257: the base CI selftest job runs manual_step_scan.py on the pack",
+          "run: python -I -X utf8 tools/manual_step_scan.py --summary" in windows)
+
+
+def _raises(call):
+    """True when call() raises (a mutant that lets a Skip escape the runner)."""
+    try:
+        call()
+    except Exception:  # noqa: BLE001 - any escape is the wrong outcome
+        return True
+    return False
+
 # ---- C3L4 end ----
 
 
@@ -32823,6 +32920,7 @@ def main():
         guarded(test_ki_170_size_limits, tmp)
         guarded(test_ki_128_ai_attribution, tmp)
         guarded(test_ki_255_draft_on_top_and_readme_words, tmp)
+        guarded(test_ki_257_suite_hooks_and_ci_scan, tmp)
         # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
