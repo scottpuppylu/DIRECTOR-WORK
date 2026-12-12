@@ -65,6 +65,14 @@ STALE_LOCK_S = 30.0
 # left by a killed writer, which is only broken after 30 s) failed the append; 4.0.1 passed only on a rerun.
 LOCK_WAIT_S = STALE_LOCK_S + 5.0
 KINDS = {"PostToolUse": "result", "PostToolUseFailure": "failure"}
+# 5.0.0 S10 (DISPATCH_BATCH3 3.3): lines that record an event, not a tool call. verify checks them like any other line
+# (the chain does not depend on the kind). Fields: rule, reason (masked, <= 500), result {status, ...}, session_id.
+#   hint           rule id, the hint text; result {status: shown}                            (hints.py)
+#   rule_override  DW rule that gave way; reason = where the user's / project's words are; result {status: override,
+#                  scope[, safety]}                                                           (rule_change.py, KI-161)
+#   rule_change    rule id or "-"; reason = what changed; result {status: added|changed|removed, file, anchor}
+#   wake           N17; reason; result {status, at, task}                                     (stop_gate, L4)
+EVENT_KINDS = {"hint", "rule_override", "rule_change", "wake"}
 HEAD_LINE = re.compile(r"AUDIT_HEAD file=(.+?) seq=(\d+) sha=([0-9a-f]{64})[ \t]*$", re.M)
 RANGE_LINE = re.compile(r"AUDIT_RANGE file=(.+?) seq=(\d+)\.\.(\d+) first=([0-9a-f]{64}) last=([0-9a-f]{64})\s*$")
 
@@ -208,6 +216,22 @@ def decision_entry(call, decision, rule, message=None):
         result.update(sha256=hashlib.sha256(masked.encode("utf-8")).hexdigest(), length=len(masked))
         entry["reason"] = masked if len(masked) <= INPUT_LIMIT else masked[:INPUT_LIMIT - 1] + "…"
     return entry
+
+
+def event_entry(kind, rule, reason, result, session_id=None):
+    """The fields of one EVENT_KINDS line; reason is masked and cut at INPUT_LIMIT. ValueError for another kind."""
+    if kind not in EVENT_KINDS:
+        raise ValueError(f"{kind}: not an event kind ({', '.join(sorted(EVENT_KINDS))})")
+    masked, _ = MASK(text_of("" if reason is None else reason))
+    return {"session_id": session_id if isinstance(session_id, str) else None, "agent_id": None, "tool": None,
+            "tool_use_id": None, "input": "", "kind": kind, "rule": str(rule or "-"),
+            "reason": masked if len(masked) <= INPUT_LIMIT else masked[:INPUT_LIMIT - 1] + "…",
+            "result": dict(result or {}), "duration_ms": None}
+
+
+def append_event(path, kind, rule, reason, result, session_id=None):
+    """Add one event line (hint / rule_override / rule_change / wake) to the log at PATH (placeholders expanded)."""
+    return append_entry(expand(str(path)), event_entry(kind, rule, reason, result, session_id))
 
 
 @contextlib.contextmanager

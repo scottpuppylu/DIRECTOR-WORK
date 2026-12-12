@@ -1,0 +1,273 @@
+"""The rules registry: how each normative sentence is put into practice (5.0.0 S7, DISPATCH_BATCH3 3.2).
+
+  python -I -X utf8 rules_registry.py check [--repo DIR] [--changed-since REV]
+
+The base keeps tools/RULES_REGISTRY.json, each variant adapters/<x>/RULES_REGISTRY.json (like REGRESSIONS.json):
+
+  {"schema": "dw-rules-registry/1", "about": "...",
+   "rules": [{"id": "H-176", "layer": "base", "source": "docs/07_quality_gates.md#設定改動",
+              "sentence": "one sentence", "form": "hint", "enforced_by": ["tools/rule_hints.py:for_event", "test_..."],
+              "purpose": "...", "trigger": "...", "added": "5.0.0", "changed": "5.0.0"}]}
+
+Every row: id (unique over the base and every variant), layer (base in the base file, the variant's code in an
+adapter file), source (file#anchor), sentence, form, enforced_by (`file:function` or a test name; at least one, except
+for judgment and text), added (a version). form is one of block / ask (stops or asks), remind (a hook reminder), hint
+(an S10 reminder), check (a tool's FAIL or WARN), test (only a test keeps it), text (written down only), judgment (not
+machine-checked on purpose). hint and remind add purpose and trigger; check adds purpose and severity (FAIL / WARN);
+judgment and text add judgment_reason. changed (optional) is the version that last changed it.
+
+A block / ask row keeps its purpose, why-not-only-remind, three counter-examples and legal exit where they already are
+(guard_rules.json, a module's BLOCK_RULES); the row only names the same id, and that id must be found there
+(rules_purpose_check.py reads the same tables), else RULE_NO_PURPOSE. An enforced_by `file:function` must name a file
+of the checkout that defines that function, and a test name a function of a self-test suite (tools/selftest.py,
+adapters/*/selftest*.py), else RULE_FIELD.
+
+--changed-since REV also asks rule_change.py (S6) which normative sentences were added or changed since REV: each
+must be registered (a row whose source is that file and whose sentence or id it holds, or a row whose anchor is the
+sentence's anchor), else RULE_UNREGISTERED. The legal exit for a sentence that is not a rule is to end it with
+「（說明）」, which rule_change.py skips. Without --changed-since only the registry itself is checked.
+
+Problems: RULE_SCHEMA, RULE_FIELD, RULE_DUPLICATE, RULE_NO_PURPOSE, RULE_UNREGISTERED, one line each. Exit 0 pass, 1 a
+problem, 2 cannot run (no registry at all, an unreadable repo, an unknown REV).
+"""
+import argparse
+import importlib.util
+import json
+import pathlib
+import re
+import sys
+
+TOOLS = pathlib.Path(__file__).resolve().parent
+SCHEMA = "dw-rules-registry/1"
+FORMS = ("block", "ask", "remind", "hint", "check", "test", "text", "judgment")
+REQUIRED = ("id", "layer", "source", "sentence", "form", "enforced_by", "added")
+EXTRA = {"hint": ("purpose", "trigger"), "remind": ("purpose", "trigger"), "check": ("purpose", "severity"),
+         "judgment": ("judgment_reason",), "text": ("judgment_reason",)}
+VERSION = re.compile(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$")
+FUNC_REF = re.compile(r"^(?P<file>[^:\s]+\.(py|ps1|sh|js|ts)):(?P<func>[A-Za-z_][A-Za-z0-9_.]*)$")
+TEST_NAME = re.compile(r"^test_[A-Za-z0-9_]+$")
+BASE_FILE = ("tools", "RULES_REGISTRY.json")
+
+
+class CannotRun(Exception):
+    """exit 2"""
+
+
+def _load(name, folder=TOOLS):
+    spec = importlib.util.spec_from_file_location(f"dw_rr_{name}_{abs(hash(str(folder)))}", pathlib.Path(folder) / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def registry_files(repo):
+    repo = pathlib.Path(repo)
+    base = repo.joinpath(*BASE_FILE)
+    return [base] + sorted((repo / "adapters").glob("*/RULES_REGISTRY.json"))
+
+
+def _label(path, repo):
+    try:
+        return pathlib.Path(path).resolve().relative_to(pathlib.Path(repo).resolve()).as_posix()
+    except ValueError:
+        return pathlib.Path(path).as_posix()
+
+
+def load(repo):
+    """(rows, problems): every row of the base and adapter registries (each row gets _file and _layer_expected)."""
+    repo = pathlib.Path(repo)
+    rows, problems = [], []
+    files = registry_files(repo)
+    if not files[0].is_file() and len(files) == 1:
+        raise CannotRun(f"no {'/'.join(BASE_FILE)} in {repo}")
+    for path in files:
+        if not path.is_file():
+            continue
+        label = _label(path, repo)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as error:
+            problems.append(f"RULE_SCHEMA {label}: not readable JSON ({error})")
+            continue
+        if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("rules"), list):
+            problems.append(f"RULE_SCHEMA {label}: not a {SCHEMA} registry with a rules list")
+            continue
+        layer = "base" if path == files[0] else path.parent.name
+        for n, row in enumerate(data["rules"]):
+            if not isinstance(row, dict):
+                problems.append(f"RULE_SCHEMA {label} row {n}: not an object")
+                continue
+            rows.append(dict(row, _file=label, _adapter=None if layer == "base" else layer))
+    return rows, problems
+
+
+def _text(value):
+    return isinstance(value, str) and value.strip() != ""
+
+
+def purpose_ids(repo):
+    """Every id whose purpose table rules_purpose_check.py reads: guard_rules.json rules and each module's BLOCK_RULES
+    (as id and as module:id)."""
+    tools = pathlib.Path(repo) / "tools"
+    ids = set()
+    try:
+        data = json.loads((tools / "guard_rules.json").read_text(encoding="utf-8-sig"))
+        ids |= {str(r.get("id")) for r in data.get("rules", []) if isinstance(r, dict)}
+    except (OSError, ValueError, AttributeError):
+        pass
+    modules = ()
+    if (tools / "rules_purpose_check.py").is_file():
+        source = (tools / "rules_purpose_check.py").read_text(encoding="utf-8", errors="replace")
+        found = re.search(r"^MODULES\s*=\s*\(([^)]*)\)", source, re.M)
+        modules = re.findall(r"\"([A-Za-z0-9_]+)\"", found.group(1)) if found else ()
+    for name in modules:
+        path = tools / f"{name}.py"
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        block = re.search(r"^BLOCK_RULES\s*=\s*\[(.*?)^\]", text, re.M | re.S)
+        for rid in re.findall(r"[\"']id[\"']\s*:\s*[\"']([^\"']+)[\"']", block.group(1) if block else ""):
+            ids |= {rid, f"{name}:{rid}"}
+    return ids
+
+
+def _defined(repo, rel, func):
+    path = pathlib.Path(repo) / rel
+    if not path.is_file():
+        return False
+    name = func.split(".")[-1]
+    text = path.read_text(encoding="utf-8", errors="replace")
+    return re.search(rf"^\s*(async\s+)?def\s+{re.escape(name)}\s*\(|^\s*class\s+{re.escape(name)}\b|"
+                     rf"^function\s+{re.escape(name)}\b|^{re.escape(name)}\s*\(\)\s*\{{", text, re.M) is not None
+
+
+def suite_tests(repo):
+    repo = pathlib.Path(repo)
+    names = set()
+    for path in [repo / "tools" / "selftest.py"] + sorted((repo / "adapters").glob("*/selftest*.py")):
+        if path.is_file():
+            names |= set(re.findall(r"^def (test_[A-Za-z0-9_]+)\s*\(", path.read_text(encoding="utf-8", errors="replace"), re.M))
+    return names
+
+
+def row_problems(row, repo, purposes, tests):
+    rid = row.get("id")
+    where = f"{row.get('_file')} {rid if _text(rid) else '(no id)'}"
+    out = []
+    for key in REQUIRED:
+        if key not in row:
+            out.append(f"RULE_FIELD {where}: no {key}")
+    form = row.get("form")
+    if "form" in row and form not in FORMS:
+        out.append(f"RULE_FIELD {where}: form {form!r} is not one of {', '.join(FORMS)}")
+    for key in ("id", "sentence"):
+        if key in row and not _text(row.get(key)):
+            out.append(f"RULE_FIELD {where}: {key} is empty")
+    layer = row.get("layer")
+    if "layer" in row:
+        want = row.get("_adapter")
+        if want is None and layer != "base":
+            out.append(f"RULE_FIELD {where}: layer {layer!r} in the base registry (base)")
+        elif want is not None and (not _text(layer) or layer == "base"):
+            out.append(f"RULE_FIELD {where}: layer {layer!r} in a variant registry (the variant's code)")
+    source = row.get("source")
+    if "source" in row and not (isinstance(source, str) and re.match(r"^[^#\s][^#]*#\S.*$", source)):
+        out.append(f"RULE_FIELD {where}: source {source!r} is not file#anchor")
+    for key in ("added", "changed"):
+        if key in row and not (isinstance(row[key], str) and VERSION.match(row[key])):
+            out.append(f"RULE_FIELD {where}: {key} {row.get(key)!r} is not a version")
+    enforced = row.get("enforced_by")
+    if "enforced_by" in row:
+        if not isinstance(enforced, list) or not all(_text(x) for x in enforced):
+            out.append(f"RULE_FIELD {where}: enforced_by is not a list of names")
+        elif not enforced and form not in ("judgment", "text"):
+            out.append(f"RULE_FIELD {where}: enforced_by is empty (only judgment and text may have none)")
+        else:
+            for ref in enforced:
+                func = FUNC_REF.match(ref)
+                if func:
+                    if not _defined(repo, func.group("file"), func.group("func")):
+                        out.append(f"RULE_FIELD {where}: enforced_by {ref} not found in the checkout")
+                elif TEST_NAME.match(ref):
+                    if ref not in tests:
+                        out.append(f"RULE_FIELD {where}: enforced_by {ref} is not a test of any self-test suite")
+                else:
+                    out.append(f"RULE_FIELD {where}: enforced_by {ref!r} is neither file:function nor test_name")
+    for key in EXTRA.get(form, ()):
+        if not _text(row.get(key)):
+            out.append(f"RULE_FIELD {where}: form {form} needs {key}")
+    if form == "check" and _text(row.get("severity")) and row["severity"] not in ("FAIL", "WARN"):
+        out.append(f"RULE_FIELD {where}: severity {row['severity']!r} is not FAIL or WARN")
+    if form in ("block", "ask") and _text(rid) and rid not in purposes:
+        out.append(f"RULE_NO_PURPOSE {where}: a {form} row whose id is in no purpose table (guard_rules.json, "
+                   "BLOCK_RULES); write the purpose, why not only remind, 3 counter-examples and the exit there")
+    return out
+
+
+def registered(change, rows):
+    """True when a row covers this changed sentence (same file and its id or sentence in it, or the same anchor)."""
+    file, anchor, sentence = change.get("file", ""), change.get("anchor", ""), change.get("sentence", "")
+    squash = lambda s: re.sub(r"\s+", "", str(s))  # noqa: E731
+    for row in rows:
+        source = str(row.get("source", ""))
+        rfile, _, ranchor = source.partition("#")
+        if rfile != file:
+            continue
+        if _text(row.get("id")) and re.search(rf"(?<![\w-]){re.escape(row['id'])}(?![\w-])", sentence):
+            return True
+        if _text(row.get("sentence")) and (squash(row["sentence"]) in squash(sentence) or squash(sentence) in squash(row["sentence"])):
+            return True
+        if ranchor and anchor and squash(ranchor) == squash(anchor):
+            return True
+    return False
+
+
+def check(repo, changed_since=None):
+    """Problems of the registries; with changed_since also the added / changed sentences nobody registered."""
+    rows, problems = load(repo)
+    purposes, tests = purpose_ids(repo), suite_tests(repo)
+    seen = {}
+    for row in rows:
+        problems += row_problems(row, repo, purposes, tests)
+        rid = row.get("id")
+        if _text(rid):
+            if rid in seen:
+                problems.append(f"RULE_DUPLICATE {rid}: in {seen[rid]} and {row.get('_file')}")
+            else:
+                seen[rid] = row.get("_file")
+    if changed_since:
+        change = _load("rule_change", pathlib.Path(repo) / "tools" if (pathlib.Path(repo) / "tools" / "rule_change.py").is_file() else TOOLS)
+        try:
+            found = change.changes(repo, since=changed_since)
+        except change.CannotRun as error:
+            raise CannotRun(str(error)) from None
+        for item in found:
+            if item.get("kind") != "rule" or item.get("status") == "removed":
+                continue
+            if not registered(item, rows):
+                problems.append(f"RULE_UNREGISTERED {item['file']}#{item.get('anchor') or '-'}: {item['status']} "
+                                f"\"{item['sentence'][:80]}\" (add a registry row, or end it with 「（說明）」 if it is "
+                                "not a rule)")
+    return problems
+
+
+def main(argv=None):
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("check", help="check the registries (and with --changed-since the new sentences)")
+    p.add_argument("--repo", default=".")
+    p.add_argument("--changed-since", metavar="REV")
+    a = ap.parse_args(argv)
+    try:
+        problems = check(a.repo, a.changed_since)
+    except CannotRun as error:
+        print(f"NOT_RUN {error}")
+        return 2
+    for line in problems:
+        print(line)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -31919,6 +31919,264 @@ def test_ki_228_hook_error_fails_closed(tmp):
             killed(f"ki228 {what}", ki228_wrong(module, tmp))
 
 
+# ---- C3L5 begin ----
+def c3l5_mod(name, tools=None):
+    """A fresh copy of a tool module (5.0.0 C3L5 tests)."""
+    folder = pathlib.Path(tools or TOOLS)
+    spec = importlib.util.spec_from_file_location(f"c3l5_{name}_{total}_{len(failures)}", folder / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def c3l5_git(repo, *args):
+    """git in a C3L5 fixture checkout; a failing fixture command raises (the test is broken, not the tool)."""
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false",
+                           "-C", str(repo), *map(str, args)], capture_output=True, encoding="utf-8", errors="replace")
+    if done.returncode:
+        raise RuntimeError(f"fixture git {' '.join(map(str, args))}: {(done.stderr or done.stdout).strip()[-300:]}")
+    return done.stdout.strip()
+
+
+def c3l5_write(root, files):
+    for name, text in files.items():
+        path = pathlib.Path(root) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:  # Path.write_text(newline=) needs 3.10
+            fh.write(text)
+
+
+def c3l5_repo(root, files):
+    """A fixture checkout with FILES committed; returns the commit."""
+    root = pathlib.Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    c3l5_git(root, "init", "-q")
+    c3l5_write(root, files)
+    c3l5_git(root, "add", "-A")
+    c3l5_git(root, "commit", "-q", "--allow-empty", "-m", "base")
+    return c3l5_git(root, "rev-parse", "HEAD")
+
+
+def c3l5_commit(root, files, message="next"):
+    c3l5_write(root, files)
+    c3l5_git(root, "add", "-A")
+    c3l5_git(root, "commit", "-q", "--allow-empty", "-m", message)
+    return c3l5_git(root, "rev-parse", "HEAD")
+
+
+def c3l5_dir(tmp, name):
+    path = pathlib.Path(tmp) / name
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def c3l5_registry(rows):
+    return json.dumps({"schema": "dw-rules-registry/1", "about": "fixture", "rules": rows}, ensure_ascii=False)
+
+
+C3L5_PURPOSE_FILES = {
+    "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}]}),
+    "tools/rules_purpose_check.py": 'MODULES = ("mod_a",)\n',
+    "tools/mod_a.py": 'BLOCK_RULES = [\n    {"id": "FB_X", "purpose": "p"},\n]\n\n\ndef fn():\n    pass\n',
+    "tools/selftest.py": "def test_x():\n    pass\n",
+}
+
+
+def c3l5_row(rid, form="check", **extra):
+    row = {"id": rid, "layer": "base", "source": "docs/07.md#A", "sentence": f"{rid} sentence", "form": form,
+           "enforced_by": ["tools/mod_a.py:fn"], "added": "5.0.0"}
+    row.update({"check": {"purpose": "p", "severity": "FAIL"}, "hint": {"purpose": "p", "trigger": "t"},
+                "remind": {"purpose": "p", "trigger": "t"}, "judgment": {"judgment_reason": "why", "enforced_by": []},
+                "text": {"judgment_reason": "why", "enforced_by": []}}.get(form, {}))
+    row.update(extra)
+    return row
+
+
+def test_s7_rules_registry_rows(tmp):
+    """5.0.0 S7: every registry row has its fields; a block / ask row names an id with a purpose table; enforced_by
+    names a real function or test; ids are unique over the base and the variants. Judgment / text rows may have no
+    enforced_by (not every rule should be machine-checked)."""
+    repo = pathlib.Path(tmp) / "s7rows"
+    good = [c3l5_row("R-1"), c3l5_row("R-2", "check", severity="WARN"), c3l5_row("G01", "block", enforced_by=["test_x"]),
+            c3l5_row("FB_X", "ask"), c3l5_row("mod_a:FB_X", "block"), c3l5_row("J-1", "judgment"), c3l5_row("T-1", "text"),
+            c3l5_row("H-1", "hint"), c3l5_row("M-1", "remind"), c3l5_row("S-1", "test", enforced_by=["test_x"]),
+            c3l5_row("C-1", changed="5.0.1")]
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry(good)}))
+    expect("s7 good rows pass, judgment / text need no tool", "rules_registry.py", 0, "check", "--repo", repo, lacks="RULE_")
+    bad = [
+        ("hint without trigger", [c3l5_row("H-2", "hint", trigger="")], "needs trigger"),
+        ("check without severity", [c3l5_row("C-2", severity=None)], "needs severity"),
+        ("severity other", [c3l5_row("C-3", severity="INFO")], "is not FAIL or WARN"),
+        ("judgment without reason", [c3l5_row("J-2", "judgment", judgment_reason=" ")], "needs judgment_reason"),
+        ("duplicate id", [c3l5_row("D-1"), c3l5_row("D-1")], "RULE_DUPLICATE D-1"),
+        ("block id without purpose", [c3l5_row("G99", "block")], "RULE_NO_PURPOSE"),
+        ("missing function", [c3l5_row("F-1", enforced_by=["tools/mod_a.py:nofn"])], "not found in the checkout"),
+        ("missing test", [c3l5_row("F-2", enforced_by=["test_missing"])], "is not a test of any self-test suite"),
+        ("odd enforced_by", [c3l5_row("F-3", enforced_by=["someone checks"])], "neither file:function nor test_name"),
+        ("empty enforced_by on a check", [c3l5_row("F-4", enforced_by=[])], "enforced_by is empty"),
+        ("unknown form", [c3l5_row("F-5", "maybe")], "is not one of"),
+        ("variant layer in base", [c3l5_row("L-1", layer="cld")], "in the base registry"),
+        ("source without anchor", [c3l5_row("L-2", source="docs/07.md")], "is not file#anchor"),
+        ("added not a version", [c3l5_row("L-3", added="soon")], "is not a version"),
+        ("no sentence", [{k: v for k, v in c3l5_row("L-4").items() if k != "sentence"}], "no sentence"),
+    ]
+    for what, rows, says in bad:
+        c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good[:1] + rows)})
+        expect(f"s7 {what}", "rules_registry.py", 1, "check", "--repo", repo, says=says)
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": json.dumps({"schema": "other", "rules": []})})
+    expect("s7 wrong schema", "rules_registry.py", 1, "check", "--repo", repo, says="RULE_SCHEMA tools/RULES_REGISTRY.json")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good[:1]),
+                      "adapters/cld/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1", layer="cld"),
+                                                                         c3l5_row("CLD-1", layer="cld"),
+                                                                         c3l5_row("CLD-2", layer="base")])})
+    expect("s7 a variant row repeats a base id", "rules_registry.py", 1, "check", "--repo", repo,
+           says=["RULE_DUPLICATE R-1", "CLD-2: layer 'base' in a variant registry"], lacks="CLD-1:")
+    (repo / "tools" / "RULES_REGISTRY.json").unlink()
+    (repo / "adapters" / "cld" / "RULES_REGISTRY.json").unlink()
+    expect("s7 no registry cannot run", "rules_registry.py", 2, "check", "--repo", repo, says="NOT_RUN")
+    expect("s7 the base registry itself is in order", "rules_registry.py", 0, "check", "--repo", TOOLS.parent,
+           lacks="RULE_")
+    registry = c3l5_mod("rules_registry")
+    check("s7 library check() of the base is empty", registry.check(TOOLS.parent) == [], str(registry.check(TOOLS.parent)))
+
+
+def test_s7_unregistered_rule_sentence(tmp):
+    """5.0.0 S7 + S6: --changed-since lists each new or changed rule sentence no row covers (RULE_UNREGISTERED). Not a
+    rule: plain text, code blocks, a sentence ending in 「（說明）」 (the legal exit), a removed sentence."""
+    repo = pathlib.Path(tmp) / "s7new"
+    base = c3l5_repo(repo, dict(C3L5_PURPOSE_FILES, **{
+        "tools/RULES_REGISTRY.json": c3l5_registry([]),
+        "docs/07.md": "# 品質\n\n## 規則登記\n\n舊的一般說明文字。\n\n## 刪檔\n\n刪檔前必須先列清單。\n"}))
+    c3l5_write(repo, {"docs/07.md": "# 品質\n\n## 規則登記\n\n舊的一般說明文字。\n每條規範句都必須登記。\n"
+                                    "這段只是舉例，不能直接當規則（說明）\n\n```text\nyou must never do this\n```\n"
+                                    "這是新的一般文字。\n"})
+    expect("s7 a new rule sentence is unregistered", "rules_registry.py", 1, "check", "--repo", repo,
+           "--changed-since", base, says="RULE_UNREGISTERED docs/07.md#規則登記",
+           lacks=["舉例", "never", "一般文字", "刪檔前"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-9", source="docs/07.md#規則登記")])})
+    expect("s7 a row on the same anchor registers it", "rules_registry.py", 0, "check", "--repo", repo,
+           "--changed-since", base, lacks="RULE_")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-9", source="docs/07.md#別段",
+                                                                           sentence="每條規範句都必須登記")])})
+    expect("s7 a row holding the sentence registers it", "rules_registry.py", 0, "check", "--repo", repo,
+           "--changed-since", base, lacks="RULE_")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-9", source="docs/08.md#規則登記")])})
+    expect("s7 a row on another file does not", "rules_registry.py", 1, "check", "--repo", repo, "--changed-since", base,
+           says="RULE_UNREGISTERED")
+    expect("s7 unknown revision cannot run", "rules_registry.py", 2, "check", "--repo", repo, "--changed-since",
+           "no-such-rev", says="NOT_RUN")
+    expect("s7 an option-like revision is refused", "rules_registry.py", 2, "check", "--repo", repo,
+           "--changed-since=--output=x", says="NOT_RUN")
+
+
+def test_s6_rule_change_diff(tmp):
+    """5.0.0 S6: rule_change.py names each added / changed / removed rule sentence (with its anchor), guard rule and
+    result-affecting setting between two points; code, plain text and explanations are not rules; other files are
+    not listed. It only reports (exit 0)."""
+    repo = pathlib.Path(tmp) / "s6"
+    base = c3l5_repo(repo, {
+        "docs/08_safety_rules.md": "# 安全\n\n## 刪檔\n\n刪檔前必須先列出清單給使用者看。\n不准 push 到公開遠端。\n一般說明。\n",
+        "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}, {"id": "G02", "message": "b"}]}),
+        "director_work.json": json.dumps({"language": "zh-TW"}), "src/app.py": "x = 1\n"})
+    c3l5_write(repo, {
+        "docs/08_safety_rules.md": "# 安全\n\n## 刪檔\n\n刪檔前必須先列出完整清單給使用者看。\n一般說明，改了字。\n\n"
+                                   "## 新段\n\n- 永遠先備份。\n- 例子不能照抄（說明）\n\n```\nmust never\n```\n",
+        "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a2"}, {"id": "G02", "message": "b"},
+                                                        {"id": "G03", "message": "c"}]}),
+        "director_work.json": json.dumps({"language": "en"}), "src/app.py": "x = 2\n"})
+    change = c3l5_mod("rule_change")
+    found = {(c["kind"], c["status"], c["file"], c["anchor"]) for c in change.changes(repo, base)}
+    want = {("rule", "changed", "docs/08_safety_rules.md", "刪檔"), ("rule", "removed", "docs/08_safety_rules.md", "刪檔"),
+            ("rule", "added", "docs/08_safety_rules.md", "新段"), ("guard", "changed", "tools/guard_rules.json", "G01"),
+            ("guard", "added", "tools/guard_rules.json", "G03"), ("setting", "changed", "director_work.json", "-"),
+            ("setting", "changed", "tools/guard_rules.json", "-")}
+    check("s6 working tree changes", found == want, f"{sorted(found ^ want)}")
+    lines = ["RULE changed docs/08_safety_rules.md#刪檔", "RULE removed docs/08_safety_rules.md#刪檔: 不准 push",
+             "RULE added docs/08_safety_rules.md#新段: 永遠先備份", "GUARD changed tools/guard_rules.json#G01",
+             "GUARD added tools/guard_rules.json#G03", "SETTING changed director_work.json"]
+    expect("s6 diff lists rules, guards and settings", "rule_change.py", 0, "diff", "--repo", repo, "--since", base,
+           says=lines, lacks=["app.py", "例子", "must never", "一般說明", "G02"])
+    head = c3l5_commit(repo, {})
+    expect("s6 diff between two commits", "rule_change.py", 0, "diff", "--repo", repo, "--since", base, "--until", head,
+           says=lines, lacks="app.py")
+    expect("s6 nothing changed prints nothing", "rule_change.py", 0, "diff", "--repo", repo, "--since", head, "--until",
+           head)
+    check("s6 nothing changed is an empty list", change.changes(repo, head, head) == [])
+    expect("s6 unknown revision cannot run", "rule_change.py", 2, "diff", "--repo", repo, "--since", "nope",
+           says="NOT_RUN")
+    rules = [s for _, s in change.normative("# A\n\nNever push.\nUse `must` here only.\nThe word stays（說明）\n"
+                                            "必須先看。\n```\n不准\n```\n| 欄 | 一律寫日期 |\n")]
+    check("s6 normative sentences", rules == ["Never push.", "必須先看。", "一律寫日期"], str(rules))
+    check("s6 setting files", change.is_setting("director_work.json") and change.is_setting(".claude/settings.json")
+          and change.is_setting("adapters/cld/VARIANT.json") and not change.is_setting("src/app.py"))
+
+
+def test_s10_hint_once_per_round(tmp):
+    """5.0.0 S10: hint() gives one line `HINT <id>: <text>` (first line, at most 200 characters), once per rule a round;
+    a broken or unwritable state file still gives the line; an audit log gets one kind=hint line per shown hint."""
+    hints = c3l5_mod("hints")
+    state = pathlib.Path(tmp) / "s10state"
+    check("s10 first in the round", hints.hint("H-1", "先看一下", round_key="s:1", state_dir=state) == "HINT H-1: 先看一下")
+    check("s10 second in the same round is quiet", hints.hint("H-1", "先看一下", round_key="s:1", state_dir=state) is None)
+    check("s10 another rule in the round", hints.hint("H-2", "另一件", round_key="s:1", state_dir=state) == "HINT H-2: 另一件")
+    check("s10 the next round shows it again", hints.hint("H-1", "先看一下", round_key="s:2", state_dir=state) is not None)
+    check("s10 no round key: every call", hints.hint("H-1", "x", state_dir=state) == hints.hint("H-1", "x", state_dir=state)
+          == "HINT H-1: x")
+    check("s10 first line only", hints.hint("H-3", "一行\n第二行") == "HINT H-3: 一行")
+    long = hints.hint("H-4", "字" * 400)
+    check("s10 at most 200 characters", len(long) == 200 and long.endswith("…"), long[-5:])
+    for n in range(60):
+        hints.hint("H-5", "x", round_key=f"s:{100 + n}", state_dir=state)
+    kept = json.loads((state / "hints_seen.json").read_text(encoding="utf-8"))
+    check("s10 keeps the latest 50 rounds", len(kept) == 50 and "s:159" in kept and "s:1" not in kept, str(len(kept)))
+    (state / "hints_seen.json").write_text("{broken", encoding="utf-8")
+    check("s10 a broken state file still reminds", hints.hint("H-1", "y", round_key="s:1", state_dir=state) is not None)
+    blocker = pathlib.Path(tmp) / "s10file"
+    blocker.write_text("not a folder", encoding="utf-8")
+    shown = [hints.hint("H-1", "z", round_key="s:1", state_dir=blocker / "sub") for _ in range(2)]
+    check("s10 an unwritable state folder still reminds", shown == ["HINT H-1: z"] * 2, str(shown))
+    log = pathlib.Path(tmp) / "s10audit.jsonl"
+    hints.hint("H-6", "push token ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789", round_key="sess9:3", state_dir=state,
+               audit=log)
+    hints.hint("H-6", "again", round_key="sess9:3", state_dir=state, audit=log)
+    entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("s10 one audit line per shown hint", len(entries) == 1 and entries[0]["kind"] == "hint"
+          and entries[0]["rule"] == "H-6" and entries[0]["result"] == {"status": "shown"}
+          and entries[0]["session_id"] == "sess9" and "ghp_" not in entries[0]["reason"], str(entries)[:300])
+    expect("s10 the audit chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+    check("s10 an unwritable audit log still reminds",
+          hints.hint("H-7", "w", state_dir=state, audit=c3l5_dir(tmp, "s10dir")) == "HINT H-7: w")
+    expect("s10 cli shows the line", "hints.py", 0, "show", "H-8", "文字", "--round-key", "r:1", "--state-dir", state,
+           says="HINT H-8: 文字")
+    got, out = run("hints.py", "show", "H-8", "文字", "--round-key", "r:1", "--state-dir", state)
+    check("s10 cli second time prints nothing", got == 0 and out.strip() == "", out)
+
+
+def test_s10_audit_event_kinds(tmp):
+    """5.0.0 S10 (DISPATCH_BATCH3 3.3): audit_log has the event kinds hint / rule_override / rule_change / wake; their
+    lines verify like any other; reason is masked and at most 500 characters; another kind is refused."""
+    log_mod = c3l5_mod("audit_log")
+    check("s10 four event kinds", log_mod.EVENT_KINDS == {"hint", "rule_override", "rule_change", "wake"})
+    log = pathlib.Path(tmp) / "s10events.jsonl"
+    log_mod.append_entry(log, log_mod.hook_entry({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                                  "tool_input": {"command": "ls"}, "tool_response": "ok"}))
+    for kind, result in (("hint", {"status": "shown"}), ("rule_override", {"status": "override", "scope": "tests"}),
+                         ("rule_change", {"status": "changed", "file": "CLAUDE.md", "anchor": "-"}),
+                         ("wake", {"status": "set", "at": "2026-12-12T18:00:00+08:00", "task": "t"})):
+        log_mod.append_event(log, kind, "R-1", "password=hunter2xyz " + "字" * 600, result, "s1")
+    expect("s10 event lines verify", "audit_log.py", 0, "verify", "--log", log, says=["entries=5", "OK"])
+    entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("s10 event reason masked and cut", all("hunter2" not in e.get("reason", "") and len(e.get("reason", "")) <= 500
+                                                 for e in entries), str(entries[1])[:200])
+    try:
+        log_mod.event_entry("decision", "R", "x", {})
+        refused = False
+    except ValueError:
+        refused = True
+    check("s10 another kind is refused", refused)
+# ---- C3L5 end ----
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -32363,6 +32621,13 @@ def main():
         guarded(test_pb2_audit_default_log_path, tmp)  # 5.0.0 C2W base pullback (default action log)
         guarded(test_pb2_denial_shared, tmp)  # 5.0.0 C2W base pullback (shared deny / ask form)
         guarded(test_pb2_parse_iso_local, tmp)  # 5.0.0 C2W base pullback (one ISO reader, local option)
+        # ---- C3L5 begin ----
+        guarded(test_s7_rules_registry_rows, tmp)  # 5.0.0 C3L5
+        guarded(test_s7_unregistered_rule_sentence, tmp)  # 5.0.0 C3L5
+        guarded(test_s6_rule_change_diff, tmp)  # 5.0.0 C3L5
+        guarded(test_s10_hint_once_per_round, tmp)  # 5.0.0 C3L5
+        guarded(test_s10_audit_event_kinds, tmp)  # 5.0.0 C3L5
+        # ---- C3L5 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

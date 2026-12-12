@@ -1,0 +1,59 @@
+{
+ "schema": "dw-rules-registry/1",
+ "about": "How each normative sentence of DW is put into practice (5.0.0 S7). Check: python -I -X utf8 tools/rules_registry.py check [--changed-since REV]. Variants keep their own rows in adapters/<x>/RULES_REGISTRY.json.",
+ "rules": [
+  {
+   "id": "S7-REGISTER",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "每條新加或改過的規範句，都要在 RULES_REGISTRY.json 登記它怎麼落實（block / ask / remind / hint / check / test / text / judgment）。",
+   "form": "check",
+   "severity": "FAIL",
+   "purpose": "每條規則都查得到由誰執行；寫了卻沒人執行的規則一眼就看得出來。",
+   "enforced_by": [
+    "tools/rules_registry.py:check",
+    "test_s7_rules_registry_rows",
+    "test_s7_unregistered_rule_sentence"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "S6-RULE-CHANGE",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "規則或影響結果的設定改了，要列得出改了哪幾句、哪條防護、哪個設定。",
+   "form": "check",
+   "severity": "WARN",
+   "purpose": "規則改動留紀錄（PO 12-11），之後查得到是哪一版、哪一句開始不一樣。",
+   "enforced_by": [
+    "tools/rule_change.py:changes",
+    "test_s6_rule_change_diff"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "S10-HINT",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "提醒只提醒、不擋；沒觸發時不出聲，同一輪同一條只出現一次，一行不超過 200 字。",
+   "form": "test",
+   "enforced_by": [
+    "tools/hints.py:hint",
+    "test_s10_hint_once_per_round"
+   ],
+   "added": "5.0.0"
+  },
+  {
+   "id": "S10-EVENTS",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "提醒、規則讓位、規則改動、喚醒都記進稽核鏈（hint / rule_override / rule_change / wake），原因先遮罩。",
+   "form": "test",
+   "enforced_by": [
+    "tools/audit_log.py:append_event",
+    "test_s10_audit_event_kinds"
+   ],
+   "added": "5.0.0"
+  }
+ ]
+}
