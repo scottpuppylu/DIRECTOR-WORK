@@ -2260,7 +2260,7 @@
       "name": "test_ki_134_service_restart",
       "ki": "KI-134",
       "added": "5.0.0",
-      "expect": "proposal P-16 and research XL A8 / trace XL-09, XH-06: watchdog start, idle restart, deploy list WARN",
+      "expect": "proposal P-16 and research XL A8 (two trace rows): watchdog start, idle restart, deploy list WARN",
       "layer": "base",
       "suite": "tools/selftest.py"
     },
@@ -2268,7 +2268,7 @@
       "name": "test_ki_135_time_ampm",
       "ki": "KI-135",
       "added": "5.0.0",
-      "expect": "trace XH-16: times to the PO carry 上午／下午 and how long from now; time read from the clock (N6)",
+      "expect": "times to the PO carry 上午／下午 and how long from now; time read from the clock (N6)",
       "layer": "base",
       "suite": "tools/selftest.py"
     },
@@ -2276,7 +2276,7 @@
       "name": "test_ki_136_tool_roles",
       "ki": "KI-136",
       "added": "5.0.0",
-      "expect": "trace BR-01 tool role table, BR-03 program interface before GUI, BR-08 pause by work content",
+      "expect": "three trace rows: tool role table, program interface before GUI, pause by work content",
       "layer": "base",
       "suite": "tools/selftest.py"
     },
@@ -2300,7 +2300,7 @@
       "name": "test_ki_141_review_owner_line",
       "ki": "KI-141",
       "added": "5.0.0",
-      "expect": "trace BR-15 / OM C35: the docs/14 line removed in B8b; rule text in docs/07 section 5b (L-400-04)",
+      "expect": "OM C35: the docs/14 line removed in B8b; rule text in docs/07 section 5b (L-400-04)",
       "layer": "base",
       "suite": "tools/selftest.py"
     },
