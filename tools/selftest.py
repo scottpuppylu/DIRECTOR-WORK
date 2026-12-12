@@ -32358,6 +32358,59 @@ def test_ki_161_typo_fix_with_changelog_passes(tmp):
            "--version", "5.0.0", lacks="CHANGELOG_")
     expect("ki161 an older section does not count", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
            "--version", "4.0.0", says="CHANGELOG_NO_PURPOSE 4.0.0")
+
+def test_ki_171_two_writers_detected(tmp):
+    """5.0.0 KI-171 (docs/01 Single Writer: one file, one writer at a time): tests only, no tool changed. (1) the audit
+    log: while another writer holds its lock, a second append waits and then gives up with AuditError, nothing written;
+    (2) two processes appending to one log at once never mix their lines: every seq once, the chain verifies; (3) the
+    run lock: while a live owner holds PERF, a second PERF or a FUNC acquire answers BUSY; freed, the next one gets it."""
+    log_mod = c3l5_mod("audit_log")
+    log_mod.LOCK_WAIT_S = 0.3
+    log = pathlib.Path(tmp) / "k171.jsonl"
+    log_mod.append_entry(log, log_mod.event_entry("hint", "H-1", "first", {"status": "shown"}))
+    holder = pathlib.Path(f"{log}.lock")
+    holder.write_text("", encoding="utf-8")
+    try:
+        log_mod.append_entry(log, log_mod.event_entry("hint", "H-2", "second", {"status": "shown"}))
+        caught = ""
+    except log_mod.AuditError as error:
+        caught = str(error)
+    finally:
+        holder.unlink()
+    check("ki171 a held lock stops the second writer", "still held" in caught, caught)
+    check("ki171 nothing written by the second writer", len(log.read_text(encoding="utf-8").splitlines()) == 1)
+    writer = ("import sys, importlib.util\n"
+              "spec = importlib.util.spec_from_file_location('k171w', sys.argv[1])\n"
+              "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+              "for n in range(25):\n"
+              "    m.append_event(sys.argv[2], 'hint', sys.argv[3], str(n), {'status': 'shown'})\n")
+    both = pathlib.Path(tmp) / "k171both.jsonl"
+    procs = [subprocess.Popen([sys.executable, "-I", "-c", writer, str(TOOLS / "audit_log.py"), str(both), who],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8") for who in ("W-A", "W-B")]
+    errs = [p.communicate(timeout=120)[1].strip() for p in procs]
+    entries = [json.loads(x) for x in both.read_text(encoding="utf-8").splitlines()]
+    check("ki171 two writers at once: every line kept, in one chain", not any(errs) and len(entries) == 50
+          and [e["seq"] for e in entries] == list(range(1, 51))
+          and sorted(e["rule"] for e in entries) == ["W-A"] * 25 + ["W-B"] * 25, f"{errs} {len(entries)}")
+    expect("ki171 the shared log verifies", "audit_log.py", 0, "verify", "--log", both, says=["entries=50", "OK"])
+    folder = c3l5_dir(tmp, "k171locks")
+    cfg = folder / "cfg.json"
+    cfg.write_text(json.dumps({"runtime": {"locks": {"dir": "locks"}}}), encoding="utf-8")
+    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    try:
+        expect("ki171 the first PERF writer gets the lock", "dwlock.py", 0, "acquire", "--class", "PERF", "--purpose",
+               "w1", "--pid", owner.pid, "--config", cfg, says="ACQUIRED perf.lock")
+        got, out = run("dwlock.py", "acquire", "--class", "PERF", "--purpose", "w2", "--pid", owner.pid, "--config", cfg)
+        check("ki171 a second PERF writer is told BUSY", got != 0 and "BUSY" in out and "ACQUIRED" not in out, out[-200:])
+        got, out = run("dwlock.py", "acquire", "--class", "FUNC", "--purpose", "w3", "--pid", owner.pid, "--config", cfg)
+        check("ki171 a FUNC writer waits for PERF too", got != 0 and "BUSY" in out, out[-200:])
+        expect("ki171 the first writer frees it", "dwlock.py", 0, "release", "--slot", "perf.lock", "--pid", owner.pid,
+               "--config", cfg)
+        expect("ki171 then the next writer gets it", "dwlock.py", 0, "acquire", "--class", "PERF", "--purpose", "w2",
+               "--pid", owner.pid, "--config", cfg, says="ACQUIRED perf.lock")
+    finally:
+        owner.kill()
+        owner.wait()
 # ---- C3L5 end ----
 
 
@@ -32818,6 +32871,7 @@ def main():
         guarded(test_ki_161_user_rule_edit_auto_logged, tmp)  # 5.0.0 C3L5
         guarded(test_ki_161_non_rule_file_edit_not_logged, tmp)  # 5.0.0 C3L5
         guarded(test_ki_161_typo_fix_with_changelog_passes, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_171_two_writers_detected, tmp)  # 5.0.0 C3L5
         # ---- C3L5 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
