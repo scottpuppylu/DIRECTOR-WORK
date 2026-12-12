@@ -32083,38 +32083,57 @@ def test_ki_256_bootstrap_readme_agree():
 
 
 def c3l7_map_problems(root):
-    """KI-255: rows of the base README file map whose file is missing, and docs / PURPOSE / BOOTSTRAP with no row of
-    their own (named in a row's first cell)."""
+    """KI-255: the base README file map names every docs file, PURPOSE and BOOTSTRAP (as a `path` or a link, several
+    files may share a row), and every file a row names exists. Only table rows count; the first cell's `paths` and
+    every link target are checked for existence."""
     root = pathlib.Path(root)
     readme = (root / "README.md").read_text(encoding="utf-8")
     part = c3l7_section(readme, "## 檔案地圖")
-    named = set()
+    named, must_exist = set(), set()
     for line in part.splitlines():
-        if line.startswith("| `"):
-            named.update(re.findall(r"`([^`]+)`", line.split("|")[1]))
-    problems = [f"row names a missing file: {n}" for n in sorted(named) if not (root / n.rstrip("/")).exists()]
+        if not line.startswith("|"):
+            continue
+        links = {m.split("#")[0] for m in re.findall(r"\]\(([^)\s]+)\)", line) if not m.startswith(("http", "#"))}
+        first = set(re.findall(r"`([^`\s]+)`", line.split("|")[1]))
+        named |= links | first | set(re.findall(r"`([^`\s]+)`", line))
+        must_exist |= links | first
+    problems = [f"map names a missing file: {n}" for n in sorted(must_exist) if not (root / n.rstrip("/")).exists()]
     want = ["PURPOSE.md", "BOOTSTRAP.md"] + sorted(f"docs/{p.name}" for p in (root / "docs").glob("*.md"))
-    problems += [f"no row of its own: {w}" for w in want if w not in named]
+    problems += [f"not in the map: {w}" for w in want if w not in named]
     return problems
 
 
 def test_ki_255_readme_map(tmp):
-    """5.0.0 C3L7 KI-255 (REPORT_C2C): every docs file, PURPOSE and BOOTSTRAP has a row of its own in the base README
-    file map and every row names a file that exists, so a variant README that merges or drops a row is caught by one
-    named check instead of an unrelated test."""
+    """5.0.0 C3L7 KI-255 (REPORT_C2C): the base README file map names every docs file, PURPOSE and BOOTSTRAP, and every
+    file it names exists. Several files may share one row (director 2026-12-12: a merged row is a fair way to write it),
+    so only a file missing from the map, or a named file that is gone, is caught."""
     problems = c3l7_map_problems(TOOLS.parent)
-    check("KI-255: the README file map covers every docs file, PURPOSE and BOOTSTRAP, all rows exist", not problems, problems)
+    check("KI-255: the README file map names every docs file, PURPOSE and BOOTSTRAP, and all named files exist",
+          not problems, problems)
     copy = tmp / "ki255"
     (copy / "docs").mkdir(parents=True)
     for p in (TOOLS.parent / "docs").glob("*.md"):
         (copy / "docs" / p.name).write_text("x", encoding="utf-8")
-    for n in ("PURPOSE.md", "BOOTSTRAP.md"):
+    for n in ("PURPOSE.md", "BOOTSTRAP.md", "CHANGELOG.md", "VERSION", "director_work.example.json"):
         (copy / n).write_text("x", encoding="utf-8")
-    readme = c3l7_read("README.md")
-    dropped = re.sub(r"(?m)^\| `docs/15_upgrading\.md` \|.*\n?", "", readme.replace("\r\n", "\n"))
+    for d in ("templates", "tools", "adapters"):
+        (copy / d).mkdir(exist_ok=True)
+    readme = c3l7_read("README.md").replace("\r\n", "\n")
+    row15 = re.search(r"(?m)^\| `docs/15_upgrading\.md` \|.*\n?", readme)
+    check("KI-255: the base map has a docs/15 row to mutate", bool(row15), "mutation setup")
+    if not row15:
+        return
+    dropped = readme.replace(row15.group(0), "")
     (copy / "README.md").write_text(dropped, encoding="utf-8")
-    check("KI-255: a README without the docs/15 row is caught",
-          "no row of its own: docs/15_upgrading.md" in c3l7_map_problems(copy), "mutation")
+    check("KI-255: a README map without docs/15 is caught",
+          "not in the map: docs/15_upgrading.md" in c3l7_map_problems(copy), "mutation drop")
+    merged = re.sub(r"(?m)^\| `docs/14_user_guide\.md` \|", "| `docs/14_user_guide.md`、`docs/15_upgrading.md` |", dropped)
+    (copy / "README.md").write_text(merged, encoding="utf-8")
+    check("KI-255: docs/15 sharing the docs/14 row is not blocked", not c3l7_map_problems(copy),
+          c3l7_map_problems(copy))
+    (copy / "docs" / "15_upgrading.md").unlink()
+    check("KI-255: a named file that is gone is caught",
+          "map names a missing file: docs/15_upgrading.md" in c3l7_map_problems(copy), "mutation gone")
 
 # ---- C3L7 end ----
 
