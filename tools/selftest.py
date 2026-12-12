@@ -315,7 +315,9 @@ def match_report(rows, result="PASS", sha=None):
 
 
 def test_acceptance(tmp):
-    """v0.10: typed acceptance criteria in the order, results in the report, --match and --hash. Old files only get notes."""
+    """v0.10: typed acceptance criteria in the order, results in the report, --match and --hash. Old files only get notes.
+    5.0.0 (KI-222): the group writes its own old order and old report (it read test_gate's order_ok.md / report_ok.md),
+    so it passes alone and in any order."""
     global total
     total += 1
     if "| AC-3 | PO |" not in TYPED_ORDER or "TRACES_TO" not in TYPED_ORDER:
@@ -326,14 +328,19 @@ def test_acceptance(tmp):
     gate(tmp, "typed_legacy", "order", typed, 0)  # 4.0.0: an order written before RESEARCH_CLASS only gets warnings
     expect("a typed order without RESEARCH_CLASS gets research warnings only", "gate_check.py", 0, "--order",
            tmp / "typed_legacy.md", says=["~ WARN RESEARCH_CLASS: missing", "~ WARN NO_PRIOR_ART"], lacks="✗")
-    expect("an old order passes with notes", "gate_check.py", 0, "--order", tmp / "order_ok.md",
+    old_order, old_report = tmp / "acceptance_old_order.md", tmp / "acceptance_old_report.md"  # 5.0.0 KI-222
+    old_order.write_text(ORDER.format(base="abc123"), encoding="utf-8")
+    old_report.write_text(REPORT.format(result="PASS", tests="unit 12/12", evidence="e.json",
+                                        scope="PASS base=abc changed=2 forbidden=0 outside=0"), encoding="utf-8")
+    (tmp / "e.json").write_text("{}", encoding="utf-8")  # the evidence file the PASS report names (4.0.0 N13)
+    expect("an old order passes with notes", "gate_check.py", 0, "--order", old_order,
            says=["OK", "~ acceptance: no 類型 column", "~ REVISION: missing", "~ TRACES_TO: missing", "~ acceptance: 實際"])
     gate(tmp, "typed_kind", "order", typed.replace("| AUTO |", "| AUTOMATIC |"), 1, "類型: must be one of")
     gate(tmp, "typed_rev_word", "order", typed.replace("REVISION       = 1", "REVISION       = two"), 1, "must be a number")
     gate(tmp, "typed_rev_nolog", "order", typed.replace("REVISION       = 1", "REVISION       = 2"), 1, "no row for revision 2")
     gate(tmp, "typed_rev_log", "order", typed.replace("REVISION       = 1", "REVISION       = 2")
          + "\n| 版本 | 時間 | 誰改 | 原因 | 影響的 AC |\n|---|---|---|---|---|\n| 2 | 2026-01-03 | director | split AC-1 | AC-1 |\n", 0)
-    expect("a report without ACCEPTANCE still passes", "gate_check.py", 0, "--report", tmp / "report_ok.md", says="~ ACCEPTANCE: no table")
+    expect("a report without ACCEPTANCE still passes", "gate_check.py", 0, "--report", old_report, says="~ ACCEPTANCE: no table")
 
     order = tmp / "WO-001-parser.md"
     order.write_bytes(typed.encode("utf-8"))
@@ -428,7 +435,8 @@ def test_table(tmp):
 
 def test_dispatch(tmp):
     """v0.12: --match --dispatch-log compares the order's hash with the DISPATCH line the Director logged, so an order
-    rewritten and re-hashed by the worker is caught. Without the flag only the order as it is now is compared."""
+    rewritten and re-hashed by the worker is caught. Without the flag only the order as it is now is compared.
+    5.0.0 (KI-222): the group approves its own brief for --hash (it used test_acceptance's), so it passes alone."""
     typed = TYPED_ORDER.format(base="abc123")
     order = tmp / "WO-001-parser.md"
     order.write_bytes(typed.encode("utf-8"))
@@ -482,6 +490,7 @@ def test_dispatch(tmp):
     match("standard_without_dispatch_log_silent", 0, lacks="DISPATCH")
     expect("--dispatch-log needs --match", "gate_check.py", 2, "--order", order, "--dispatch-log", logged)
     expect("--dispatch-log file missing", "gate_check.py", 2, "--match", tmp / "dispatch_ok.md", order, "--dispatch-log", tmp / "nope.md")
+    spec_brief_300(tmp)  # 5.0.0 KI-222: --hash prints the DISPATCH line only for an approved brief
     expect("--hash prints the DISPATCH line to log", "gate_check.py", 0, "--hash", order, says=f"\n  DISPATCH WO-001 rev=1 sha={sha}")
 
 
@@ -30020,6 +30029,55 @@ def test_ki_221_changelog_section_by_version(tmp):
         killed(f"ki221 {label}", wrong)
 
 
+def ki222_groups(module, folder, names):
+    """Run the named groups of a selftest module (this file or a mutant of it) one after another in folder, empty at
+    the start; (error, failures). The module's own failure list is used, so this file's count is not touched."""
+    folder.mkdir(parents=True)
+    before = len(module.failures)
+    try:
+        for name in names:
+            getattr(module, name)(folder)
+        error = None
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+    new = module.failures[before:]
+    del module.failures[before:]
+    return error, new
+
+
+def test_ki_222_groups_build_own_fixtures(tmp):
+    """5.0.0 KI-222 (總監 2026-12-12): test_acceptance and test_dispatch build their own files, so each passes alone and
+    in any order: test_acceptance read the order_ok.md / report_ok.md test_gate writes, and test_dispatch's --hash case
+    needed the brief test_acceptance approves. The cases: each group alone in an empty folder; the three in reverse
+    order (test_dispatch, test_acceptance, test_gate) in one folder. Mutations: the old order, the old report or the
+    brief not written by the group itself."""
+    d = tmp / "ki222"
+    module = mutant(TOOLS / "selftest.py", [], "ki222_selftest")
+    if module is None:
+        return
+    for name in ("test_acceptance", "test_dispatch"):
+        error, new = ki222_groups(module, d / name, [name])
+        check(f"ki222 {name} passes alone in an empty folder", error is None and not new, (error, new))
+    error, new = ki222_groups(module, d / "reverse", ["test_dispatch", "test_acceptance", "test_gate"])
+    check("ki222 test_dispatch, test_acceptance, test_gate pass in this order in one folder", error is None and not new,
+          (error, new))
+    mutations = (
+        ("test_acceptance writes no old order", "test_acceptance",
+         [("    old_order.write_text(ORDER.format(base=\"abc123\"), " "encoding=\"utf-8\")\n", "")]),
+        ("test_acceptance writes no old report", "test_acceptance",
+         [("    old_report.write_text(REPORT.format(result=\"PASS\", tests=\"unit 12/12\", " "evidence=\"e.json\",",
+           "    (lambda **kw: None)(text=REPORT.format(result=\"PASS\", tests=\"unit 12/12\", evidence=\"e.json\",")]),
+        ("test_dispatch approves no brief", "test_dispatch",
+         [("    spec_brief_300(tmp)  # 5.0.0 KI-" "222", "    pass  #")]),
+    )
+    for label, group, swaps in mutations:
+        wrong_module = mutant(TOOLS / "selftest.py", swaps, "ki222_" + label.replace(" ", "_"))
+        if wrong_module is None:
+            continue
+        error, new = ki222_groups(wrong_module, d / label.replace(" ", "_"), [group])
+        killed(f"ki222 {label}", error is not None or bool(new))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -30440,6 +30498,7 @@ def main():
         guarded(test_ki_212_g50_parse_root_cause, tmp)  # 5.0.0 C2A2
         guarded(test_ki_224_brace_files_and_digit_commits, tmp)  # 5.0.0 C2A2
         guarded(test_ki_221_changelog_section_by_version, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_222_groups_build_own_fixtures, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

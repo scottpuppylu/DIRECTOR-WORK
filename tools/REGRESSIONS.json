@@ -1432,6 +1432,12 @@
       "ki": "KI-221",
       "added": "5.0.0",
       "expect": "總監 2026-12-12: test_optional_items_300 (c5, c6) took the first `## Unreleased` or `## 3.0.0` heading of the CHANGELOG; with the 5.0.0 draft on top that is the draft, so the 3.0.0 C5 / C6 rows were not found and the group failed before any change"
+    },
+    {
+      "name": "test_ki_222_groups_build_own_fixtures",
+      "ki": "KI-222",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12: test_acceptance read order_ok.md / report_ok.md that test_gate writes, and test_dispatch's --hash case needed the brief test_acceptance approves, so each failed when run alone or before the other"
     }
   ]
 }
