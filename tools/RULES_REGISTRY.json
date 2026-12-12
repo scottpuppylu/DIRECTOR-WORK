@@ -2728,6 +2728,34 @@
    "purpose": "判斷型規則不做成會誤擋的關鍵字檢查，但要寫得出怎麼用行為驗證（KI-187、R-7）",
    "severity": "FAIL",
    "added": "5.0.0"
+  },
+  {
+   "id": "K130-RUNDIR",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#4. 修正",
+   "sentence": "一個 run 一個資料夾：可重跑的工作每次輸出到新資料夾並附狀態檔；資料夾已存在就報錯，不覆寫（續跑同一 run、草稿暫存、只讀既有 run 不算）",
+   "form": "test",
+   "enforced_by": [
+    "test_ki_130_run_folder_and_usage_floor",
+    "test_evidence",
+    "test_report_skeleton_300"
+   ],
+   "purpose": "第二次跑不蓋掉第一次的證據，事後對得出哪份輸出是哪次跑的（KI-130 之一，DD-4112）；DW 自己的 evidence_record 每次寫新紀錄、從不覆寫，紀錄就是狀態檔；專案自己哪些算 run 由專案判斷，DW 不另外擋",
+   "added": "5.0.0"
+  },
+  {
+   "id": "K130-FLOOR",
+   "layer": "base",
+   "source": "docs/04_quota_efficiency.md#週額度收尾",
+   "sentence": "開工門檻（warn_pct／stop_pct，只管能不能開新的重工作）和安全底線（stop_pct + exempt_pct 豁免上限）分開；已開始的工作不會被門檻中斷，會做完",
+   "form": "test",
+   "enforced_by": [
+    "test_ki_130_run_folder_and_usage_floor",
+    "test_runtime_guards_400",
+    "test_runtime_known_400"
+   ],
+   "purpose": "到門檻不丟掉跑到一半的測試或擷取、重置後不必全部重來（KI-130 之二，DD-4112）；usage_line 到停止線只擋新的重工作，到豁免上限才只放行讀檔和狀態檔，且從不停掉執行中的程序",
+   "added": "5.0.0"
   }
  ]
 }

@@ -36393,6 +36393,80 @@ def test_ki_192_rule_id_registry(tmp):
           str(real)[:300])
 
 
+def test_ki_130_run_folder_and_usage_floor(tmp):
+    """5.0.0 C3L5B KI-130 (DD-4112): two traced rows without an owner. Item 1: one run, one folder; an existing one is
+    an error, never overwritten; a status file with it. docs/07 writes the rule with its purpose, counterexamples and
+    legal exit; DW's own evidence_record writes a new record on every run (two runs with one label in one folder keep
+    both, the first unchanged) and the record carries exit code, times and git state. Item 2: the start threshold and the
+    safety floor are apart and started work is not cut off. docs/04 writes it; usage_line at the stop line blocks only
+    new heavy calls (light wrap-up passes), only the exemption cap blocks the rest; usage_line never stops a process."""
+    root = TOOLS.parent
+    d = tmp / "ki_130"
+    d.mkdir()
+    rows = {r.get("id"): r for r in json.loads((root / "tools" / "RULES_REGISTRY.json").read_text(
+        encoding="utf-8"))["rules"]}
+    for rid, test in (("K130-RUNDIR", "test_ki_130_run_folder_and_usage_floor"),
+                      ("K130-FLOOR", "test_ki_130_run_folder_and_usage_floor")):
+        row = rows.get(rid) or {}
+        check(f"ki130 {rid} is registered as a test on this check", row.get("form") == "test"
+              and test in row.get("enforced_by", []), str(row)[:200])
+
+    # ---- item 1: one run, one folder ----
+    q = (root / "docs" / "07_quality_gates.md").read_text(encoding="utf-8")
+    at = q.find("KI-130 之一")
+    part = q[q.rfind("\n", 0, at) + 1:q.find("\n", at)] if at >= 0 else ""
+    check("ki130 run folder: docs/07 writes the rule with purpose, 3 counterexamples and a legal exit",
+          all(w in part for w in ("一個 run 一個資料夾", "已存在", "狀態檔", "目的", "①", "②", "③", "合法出口")),
+          part[:120] or "no KI-130 之一 line")
+    out = d / "runs"
+    for n in (1, 2):
+        expect(f"ki130 run folder: evidence run {n} with the same label", "evidence_record.py", 0, "run", "--out-dir", out,
+               "--label", "RUN-1", "--", sys.executable, "-c", f"print({n})", says="exit=0")
+    records = sorted(out.glob("*RUN-1*.json"))
+    tails = {p.name: json.loads(p.read_text(encoding="utf-8")).get("output_tail") for p in records}
+    first = next((json.loads(p.read_text(encoding="utf-8")) for p in records if tails[p.name] == ["1"]), {})
+    check("ki130 run folder: two runs with one label keep two records, the first one unchanged",
+          len(records) == 2 and sorted(map(str, tails.values())) == ["['1']", "['2']"], str(tails))
+    check("ki130 run folder: the record is the run's status (exit code, start and end time, git state)",
+          all(k in first for k in ("exit_code", "started", "finished", "git")), str(sorted(first)))
+
+    # ---- item 2: start threshold apart from the safety floor ----
+    w = (root / "docs" / "04_quota_efficiency.md").read_text(encoding="utf-8")
+    at = w.find("KI-130 之二")
+    part = w[w.rfind("\n", 0, at) + 1:w.find("\n", at)] if at >= 0 else ""
+    check("ki130 floor: docs/04 writes the threshold / floor split with purpose, 3 counterexamples and a legal exit",
+          all(x in part for x in ("開工門檻", "安全底線", "不會被門檻中斷", "目的", "①", "②", "③", "合法出口")),
+          part[:120] or "no KI-130 之二 line")
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"schema_version": 1, "runtime": {"usage": {"file": "usage.json", "exempt_pct": 5}}}),
+                   encoding="utf-8")
+
+    def at_pct(pct):
+        (d / "usage.json").write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": pct},
+                                                                  "seven_day": {"used_percentage": 10}}}),
+                                      encoding="utf-8")
+
+    heavy = {"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/selftest.py"}}
+    light = {"tool_name": "Bash", "tool_input": {"command": "git commit -m wip"}}
+    at_pct(87)
+    code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], heavy)
+    check("ki130 floor: at the stop line a new heavy call is blocked and told to finish what is running",
+          code == 2 and "USAGE_STOP" in se and "finish what is running" in se, f"{code} {so} {se}")
+    code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], light)
+    check("ki130 floor: at the stop line light wrap-up work is reminded, not blocked",
+          code == 0 and "USAGE_WRAP_UP" in so, f"{code} {so} {se}")
+    at_pct(90)
+    code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], light)
+    check("ki130 floor: only the safety floor (stop + exempt) blocks light work too",
+          code == 2 and "USAGE_EXEMPT_SPENT" in se, f"{code} {so} {se}")
+    code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg],
+                               {"tool_name": "Read", "tool_input": {"file_path": "x.md"}})
+    check("ki130 floor: past the floor reading still passes", code == 0, f"{code} {so} {se}")
+    src = (TOOLS / "usage_line.py").read_text(encoding="utf-8")
+    stops = [w for w in (".kill(", ".terminate(", "taskkill", "os.kill", "pause_ctl") if w in src]
+    check("ki130 floor: usage_line never stops a running process (started work finishes)", not stops, str(stops))
+
+
 def test_ki_187_judgment_rows_verified(tmp):
     """5.0.0 C3L5B KI-187 + R-7: each of the 135 audit rows that were text only or half done is registered as a check /
     test (an existing tool and test keep it) or as judgment with a reason and a verify scenario; a judgment row with no
@@ -37163,6 +37237,7 @@ def main():
         guarded(test_ki_192_rule_id_registry, tmp)  # 5.0.0 C3L5B KI-192
         guarded(test_ki_186_guard_claims_mapped, tmp)  # 5.0.0 C3L5B KI-186
         guarded(test_ki_187_judgment_rows_verified, tmp)  # 5.0.0 C3L5B KI-187
+        guarded(test_ki_130_run_folder_and_usage_floor, tmp)  # 5.0.0 C3L5B KI-130
         # ---- C3L5B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
