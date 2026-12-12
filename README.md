@@ -11,7 +11,7 @@
    網址記在 DIRECTOR/DIRECTOR_STATE.md（DIRECTOR/ 不進 git）。
    選小白模式時，同一輪就開始問我想做什麼；你可以先在專案的 DIRECTOR/ 寫最少的狀態檔，
    不改專案的其他檔（BOOTSTRAP.md「小白快速路徑」）。
-1. 依序讀 README.md → BOOTSTRAP.md → README 檔案地圖標「每輪必讀」的 docs/01、03、06、08；
+1. 讀 README.md、BOOTSTRAP.md、README 檔案地圖標「每輪必讀」的 docs/01、03、06、08；
    其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）。
 2. 照 BOOTSTRAP.md 在本專案建置總監制：DIRECTOR/ 資料夾、CLAUDE.md 的總監段落、
    你自己的 RESUME_STATE、決策登記、PO 待決頁、壓縮門檻設定、記憶索引檢查。

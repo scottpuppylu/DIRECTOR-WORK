@@ -193,7 +193,7 @@ DIRECTOR/
 
 回報前一定先跑 `python -I -X utf8 <RULES>/tools/setup_check.py <WS>/DIRECTOR`，要 exit 0；沒過就先修 `DIRECTOR_STATE.md` 的兩行（第 6 步），不送回報。小白模式和快速路徑也一樣。`setup_check` 只驗格式，回報裡要貼出第 6 步發布和置頂時工具回傳的結果原文（網址、置頂成功或失敗的訊息）。
 
-用第 0 步決定的語言（PO 都沒指定就用繁體中文），先寫結論，20 行左右，細節放檔案：
+用第 0 步決定的語言（PO 都沒指定就用繁體中文），先寫結論、寫短，細節放檔案。下面幾件都要講到，順序、標題和長短自己定：
 
 1. 結論一句：建置完成 / 部分完成（缺什麼）。
 2. 建了什麼：DIRECTOR 位置、CLAUDE.md 段落（是否已 commit）、待決頁網址和「已置頂在你的側邊欄」（`PO_PAGE_PINNED: no` 或 `PO_PAGE_URL: NONE` 時照實寫原因）、本機帳 `PO_PENDING.md`。

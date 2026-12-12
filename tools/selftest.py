@@ -32034,6 +32034,88 @@ def test_ki_141_review_owner_line():
     check("KI-141: docs/14 交辦到驗收 says the director's own work is reviewed (docs/07 section 5b)", ok)
     check("KI-141: docs/07 section 5b still holds the rule it points to",
           "### 5b. 協調者自己的成品也送審" in c3l7_read("docs", "07_quality_gates.md"))
+def c3l7_prompt_block(readme):
+    """The start prompt of the base README: the first ```text fenced block ("" when absent)."""
+    m = re.search(r"```text\n(.*?)\n```", readme.replace("\r\n", "\n"), re.S)
+    return m.group(1) if m else ""
+
+
+# Phrases that told the director how to think (PLAN 14 (2), KI-194): a fixed step order, a fixed question count, a hard
+# option limit, a fixed report length. Expected values come from the KI-194 ledger row and REPORT_C2D / C2E, not from
+# the new text.
+C3L7_KI194_GONE = (
+    ("BOOTSTRAP.md", "一步做完才做下一步"),
+    ("README.md", "依序讀"),
+    ("docs/12_chat_to_product.md", "選項最多四個"),
+    ("docs/13_bootstrap_details.md", "20 行左右"),
+)
+
+
+def test_ki_194_relaxed_to_hints():
+    """5.0.0 C3L7 KI-194 (PLAN 14 (2)): rules the director meets while thinking only guard dangerous acts. The fixed step
+    order, the question count, the option limit and the first report's fixed length are hints now; the PO gates they
+    sat next to (ask the mode first, agree the brief before work, setup_check before the report) are still there."""
+    for rel, phrase in C3L7_KI194_GONE:
+        check(f"KI-194: {rel} no longer says {phrase!r}", phrase not in c3l7_read(*rel.split("/")), rel)
+    for rel in ("docs/12_chat_to_product.md", "docs/12a_before_brief.md"):
+        text = c3l7_read(*rel.split("/"))
+        bare = [m.start() for m in re.finditer("一到三題", text) if "建議" not in text[max(0, m.start() - 12):m.start()]]
+        check(f"KI-194: {rel} gives one to three questions as a hint (建議), not a rule", "一到三題" in text and not bare, bare)
+    report = c3l7_section(c3l7_read("docs", "13_bootstrap_details.md"), "## 13. 第一份回報給 PO")
+    check("KI-194: docs/13 step 13 lists what the first report covers, order, titles and length the director's",
+          "順序、標題和長短自己定" in report and "setup_check.py" in report, "docs/13")
+    prompt = c3l7_prompt_block(c3l7_read("README.md"))
+    kept = [w for w in ("我選了再開始", "開工前先跟我談需求", "一律先列清單問我") if w not in prompt]
+    check("KI-194: the README start prompt keeps the PO gates (mode first, brief before work, ask before outside acts)",
+          not kept, kept)
+
+
+def test_ki_256_bootstrap_readme_agree():
+    """5.0.0 C3L7 KI-256 (REPORT_C2D): BOOTSTRAP's opening and the README start prompt say the same about order - steps
+    that depend on each other keep their order, the rest is the director's call - and both still name the read chain."""
+    head = "\n".join(c3l7_read("BOOTSTRAP.md").splitlines()[:6])
+    prompt = c3l7_prompt_block(c3l7_read("README.md"))
+    for name, text in (("BOOTSTRAP opening", head), ("README start prompt", prompt)):
+        fixed = [w for w in ("依序", "一步做完", "照順序做") if w in text]
+        check(f"KI-256: the {name} has no fixed step order", not fixed, fixed)
+    check("KI-256: BOOTSTRAP keeps the order only where steps depend on each other", "有依賴的步驟照順序" in head)
+    check("KI-256: the README start prompt still names the every-round chain", "docs/01、03、06、08" in prompt)
+
+
+def c3l7_map_problems(root):
+    """KI-255: rows of the base README file map whose file is missing, and docs / PURPOSE / BOOTSTRAP with no row of
+    their own (named in a row's first cell)."""
+    root = pathlib.Path(root)
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    part = c3l7_section(readme, "## 檔案地圖")
+    named = set()
+    for line in part.splitlines():
+        if line.startswith("| `"):
+            named.update(re.findall(r"`([^`]+)`", line.split("|")[1]))
+    problems = [f"row names a missing file: {n}" for n in sorted(named) if not (root / n.rstrip("/")).exists()]
+    want = ["PURPOSE.md", "BOOTSTRAP.md"] + sorted(f"docs/{p.name}" for p in (root / "docs").glob("*.md"))
+    problems += [f"no row of its own: {w}" for w in want if w not in named]
+    return problems
+
+
+def test_ki_255_readme_map(tmp):
+    """5.0.0 C3L7 KI-255 (REPORT_C2C): every docs file, PURPOSE and BOOTSTRAP has a row of its own in the base README
+    file map and every row names a file that exists, so a variant README that merges or drops a row is caught by one
+    named check instead of an unrelated test."""
+    problems = c3l7_map_problems(TOOLS.parent)
+    check("KI-255: the README file map covers every docs file, PURPOSE and BOOTSTRAP, all rows exist", not problems, problems)
+    copy = tmp / "ki255"
+    (copy / "docs").mkdir(parents=True)
+    for p in (TOOLS.parent / "docs").glob("*.md"):
+        (copy / "docs" / p.name).write_text("x", encoding="utf-8")
+    for n in ("PURPOSE.md", "BOOTSTRAP.md"):
+        (copy / n).write_text("x", encoding="utf-8")
+    readme = c3l7_read("README.md")
+    dropped = re.sub(r"(?m)^\| `docs/15_upgrading\.md` \|.*\n?", "", readme.replace("\r\n", "\n"))
+    (copy / "README.md").write_text(dropped, encoding="utf-8")
+    check("KI-255: a README without the docs/15 row is caught",
+          "no row of its own: docs/15_upgrading.md" in c3l7_map_problems(copy), "mutation")
+
 # ---- C3L7 end ----
 
 
@@ -32490,6 +32572,9 @@ def main():
         guarded(test_ki_138_brief_reply_only)  # 5.0.0 C3L7 KI-138
         guarded(test_ki_139_single_merger)  # 5.0.0 C3L7 KI-139
         guarded(test_ki_141_review_owner_line)  # 5.0.0 C3L7 KI-141
+        guarded(test_ki_194_relaxed_to_hints)  # 5.0.0 C3L7 KI-194
+        guarded(test_ki_256_bootstrap_readme_agree)  # 5.0.0 C3L7 KI-256
+        guarded(test_ki_255_readme_map, tmp)  # 5.0.0 C3L7 KI-255
         # ---- C3L7 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
