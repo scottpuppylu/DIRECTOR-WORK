@@ -80,6 +80,14 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - `templates/DECISION_REGISTER.md` 加「錯了的代價」欄（R-3）。
   - 停或不停的對照表：只能停的三種、不准停的理由，寫進 docs（R-5）；把程式判斷改成 AI 判斷前，要先用同一批案例對照，放行不能比標準答案寬、人工關卡不能漏（R-8）。
 
+- C3L5B（規則落實，說明見 `docs/07`〈規則登記與提醒（5.0.0）〉）：
+  - 新增 `guard_check.py`（基板）：BOOTSTRAP 第 11 步說的防護檢查，不必再由各專案自己寫；項目有 registry、text_only、ar_repeat、claims，加 `--director` 再查設定、check-ignore、setup_check、round_check 和 GUARDS.md 的 `run:` 列（KI-162）。
+  - 規則登記多一種落實方式 `standard`：寫出範本或格式檔；新規則照 R-6 的順序選：能刪就刪 → 檢查 → 標準 → 判斷（KI-162、R-6）。
+  - 新增 `tools/RULE_IDS.json`：基板和變體共用的規則編號登記，G 加數字歸基板，變體用自己的前綴；`rules_registry.py check --ids FILE` 可換一份（KI-192）。
+  - 新增 `guard_claims.py`、`tools/GUARD_CLAIMS.json`：docs/14 防護一節的每條說法對到真的驗它的測試（54 條：47 條有測試，7 條沒有可觸發的行為，寫明理由）（KI-186）。
+  - 稽核列出的 135 條只寫成文字或只做一半的規則全部登記：9 條接到既有的檢查或測試，126 條登記成判斷型，寫理由和驗證情境；基板原本 7 條 text 列改成判斷型（KI-187）。
+  - 判斷型規則的驗證方法（R-7）寫進 docs/07：一組照常給規則、一組完全不給（對照組），每種寫法每組至少 5 次，看做到的比例和變異。5.0.0 只寫方法，不實跑。
+
 - 第 1 批補記（C3W 對 `rule_change.py changelog --since v4.0.1` 時發現漏記）：`tools/guard_rules.json` 每條規則加上 `purpose` 目的句，G01、G02、G10、G12、G20、G21、G30、G41、G42、G51、G52 是既有規則補目的；新增 G55（專案初衷只由 PO 定，不由代理改，KI-167）、G56（記憶檔封存不刪，錯的那份使用者同意後仍可刪，KI-167）。`docs/11_claude_desktop.md`「開 worker 的限制」改成「開不開由 PO 決定」，「結束工作線」說明確認視窗是使用者自己選的權限模式，不是 DW 加的步驟（KI-036）。
 
 ### 行為改變
@@ -150,6 +158,13 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - WAKE_MISSED
   - 所有 `HINT` 行（`--strict` 時 BORROW_TABLE_MISSING 會算失敗）
 
+- C3L5B：
+  - `guard_check.py` 改用基板這份。專案自己寫過一份的，以基板為準（KI-162）。
+  - `guard_check.py` 遇到只寫成文字（form text）的規則列，列成 MISSING，結束碼 1（KI-162）。基板自己已沒有 text 列。
+  - `guard_check.py` 多一項 `claims`：docs/14 防護一節多了沒登記的說法、登記的測試不再驗它，就失敗（KI-186）。
+  - `rules_registry.py check` 新的失敗：`RULE_ID_COLLISION`（變體用了基板沒定義的 G 編號、登記過的撞號，或基板用了變體前綴）、`RULE_ID_PREFIX`（變體自己的擋下規則編號沒帶前綴）（KI-192）。
+  - `rules_registry.py check` 新的失敗：判斷型（judgment）列沒有 `verify` 判 RULE_FIELD（KI-187）。text 列不受影響，仍由 guard_check 列出。
+
 ### 從 4.x 升級
 
 - **install 第一次裝到已有檔案的資料夾**：第 2 批起不用加旗標。資料夾是空的或只有 DW 自己的檔，就直接裝；有專案自己的檔時，`--execute` 先把整個資料夾備份，再把那些檔收編成專案自己的（之後 `install check` 顯示 `~ LOCAL`），最後一行印出備份資料夾的位置。不想收編就加 `--clean-stale`：舊檔不放進新資料夾，備份照樣保留，不會刪。`--adopt` 和 `--clean-stale` 同時給才會 FAIL，而且什麼都不改。
@@ -164,6 +179,11 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - 症狀：doctor 報 `NOT_ENFORCED install`，或 `rules_purpose_check` 報缺欄位。
 - **舊工單的 DW_RULES 檔頭（第 3 批）**：寬限期結束時，總監在 DIRECTOR_LOG 寫一行 `DW4_GRACE_END`。在這之前，先用 `prior_art_check.py add-header` 補上舊工單的檔頭。
 - **commit 的 AI 工具尾行（第 3 批）**：從規則進 repo 那次 commit 起，每個 commit 都要有 `Co-Authored-By:` 或 `AI-Tool:` 尾行，人自己寫的寫 `AI-Tool: none`。沒寫的話，release.py 的 attribution 步驟會停下。
+
+- **規則登記表（C3L5B）**：
+  - 專案或變體自己的 `RULES_REGISTRY.json` 裡，每個 judgment 列補一個 `verify`：寫會用到這條規則的情境，和要看什麼（寫法見 docs/07 R-7）。症狀：`rules_registry.py check` 報 `form judgment needs verify`。
+  - form text 的列改登記成檢查、standard 或判斷型。症狀：`guard_check.py` 報 `MISSING text_only`。
+  - 變體自己的規則編號改用自己的前綴（AG／CDX_／DSH_／CLD_）。症狀：`RULE_ID_COLLISION`／`RULE_ID_PREFIX`，訊息寫出改名建議。
 
 ### 遷移
 
