@@ -18271,8 +18271,9 @@ def test_runtime_guards_400(tmp):
                                                   "    return True\n    command")], "n1_any_pid_is_ours")
         if module is not None:
             killed("n1: a process that is not the project's would be stopped", module.ours(1, procs, [], ["dw_sig"]))
-        module = mutant(TOOLS / "pause_ctl.py", [("    if psutil is not None:\n        for member",
-                                                  "    return\n    if psutil is not None:\n        for member")],
+        # 5.0.0 C3L3 (KI-237): stop ends the tree through proc_tree.end_tree; the mutation takes that call out
+        module = mutant(TOOLS / "pause_ctl.py", [("        outcome = pt.end_tree(snap, settle=a.settle)\n",
+                                                  "        outcome = {}\n")],
                         "n1_no_kill")
         if module is not None:
             p2, c2 = rg_tree_400(d, "mut")
@@ -23238,8 +23239,9 @@ def test_git_fail_400b9e(tmp):
         check("b9e stop: a PID the table showed but now held by a newer process is left alone and reported REMAINING",
               survives(p) and code == 1 and f"REMAINING {p.pid}" in out, f"{code} {out[-300:]}")
         p, born = sleeper()
-        module = mutant(TOOLS / "pause_ctl.py", [("kill_tree(pid, [m for m in members[pid] if m != os.getpid()], read_at)",
-                                                  "kill_tree(pid, [m for m in members[pid] if m != os.getpid()])")],
+        # 5.0.0 C3L3 (KI-237): the time the table was read now drops late members from the proc_tree snapshot
+        module = mutant(TOOLS / "pause_ctl.py", [('(row.get("created") or 0) > read_at + 0.01',
+                                                  '(row.get("created") or 0) > float("inf")')],
                         "b9e_stop_no_read_time")
         if module is not None:
             stop_with_clock(module, p, born)
@@ -31919,6 +31921,184 @@ def test_ki_228_hook_error_fails_closed(tmp):
             killed(f"ki228 {what}", ki228_wrong(module, tmp))
 
 
+# ---- C3L3 begin ----
+# 5.0.0 C3L3: process trees (KI-237), OS wake schedule (KI-238), install check from the variant (KI-240), interrupted
+# in-flight work (KI-177). Only processes these tests start are ever ended.
+
+def c3l3_sleeper(tag="c3l3"):
+    """(Popen, start time) of one own sleeping python; waits until its start time can be read."""
+    rt = load_tool_240("_runtime")
+    proc = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)", f"dw_{tag}"],
+                            stdin=subprocess.DEVNULL)
+    born, deadline = rt.process_created(proc.pid), time.monotonic() + 20
+    while born is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+        born = rt.process_created(proc.pid)
+    return proc, born
+
+
+def c3l3_gone(pid, born, limit=20):
+    """True once pid is no longer the process that started at born (gone, a zombie, or reused)."""
+    rt, pt = load_tool_240("_runtime"), load_tool_240("proc_tree")
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        now = rt.process_created(pid)
+        if now is None or pt._zombie(pid) or (now and not rt.same_start(born, now)):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def c3l3_reap(procs, pids=()):
+    """Clean up after a test: own Popen handles, then recorded (pid, start) pairs only while still the same."""
+    for proc in procs:
+        try:
+            proc.kill()
+            proc.wait(timeout=10)
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+    pt = load_tool_240("proc_tree")
+    for pid, born in pids:
+        if pid and born:
+            pt._kill_checked(pid, born)
+
+
+def test_ki_237_end_tree_skips_reused_pid(tmp):
+    """5.0.0 KI-237 (S2): proc_tree.end_tree re-reads every member's start time right before it ends it. A member
+    whose PID now belongs to a process that started at another time (a reused PID) is left alone and listed as
+    reused; the written-down process itself is ended. A live process of this test stands in for the newer process
+    that holds a reused PID: its recorded start is set 5 s before its real start. Mutation: without the start-time
+    check the stand-in is ended."""
+    pt = load_tool_240("proc_tree")
+    procs = []
+    try:
+        proc, born = c3l3_sleeper("reuse")
+        procs.append(proc)
+        snap = {"schema": pt.SCHEMA, "root": proc.pid, "taken_at": born,
+                "members": {str(proc.pid): {"ppid": os.getpid(), "created": born - 5}}}
+        result = pt.end_tree(dict(snap, members=dict(snap["members"])), settle=1)
+        time.sleep(0.5)
+        check("ki-237 end_tree: a PID now held by a process with another start time is not ended",
+              proc.poll() is None and result["reused"] == [proc.pid] and not result["ended"], str(result))
+        result = pt.end_tree({"schema": pt.SCHEMA, "root": proc.pid,
+                              "members": {str(proc.pid): {"ppid": os.getpid(), "created": born}}}, settle=10)
+        check("ki-237 end_tree: the written-down process itself is ended and gone",
+              result["ended"] == [proc.pid] and not result["remaining"] and c3l3_gone(proc.pid, born), str(result))
+        result = pt.end_tree({"schema": pt.SCHEMA, "root": 4242,
+                              "members": {"4242": {"ppid": 1, "created": None}}}, settle=0,
+                             kill=lambda pid, rec: "ended")
+        check("ki-237 end_tree: a member without a recorded start time is never ended (unchecked)",
+              result["unchecked"] == [4242] and not result["ended"], str(result))
+        swaps = ([("            if start is None or not runtime().same_start(recorded, start):",
+                   "            if start is None:")] if os.name == "nt"
+                 else [("    if not _same(recorded, now):\n        return \"reused\"",
+                        "    if False:\n        return \"reused\"")])
+        module = mutant(TOOLS / "proc_tree.py", swaps, "ki237_no_start_check")
+        if module is not None:
+            proc, born = c3l3_sleeper("reuse_mut")
+            procs.append(proc)
+            module.end_tree({"schema": pt.SCHEMA, "root": proc.pid,
+                             "members": {str(proc.pid): {"ppid": os.getpid(), "created": born - 5}}}, settle=5)
+            killed("ki-237: without the start-time check end_tree ends the process now holding the PID",
+                   c3l3_gone(proc.pid, born, 10))
+    finally:
+        c3l3_reap(procs)
+
+
+def test_ki_237_orphan_child_ended_from_snapshot(tmp):
+    """5.0.0 KI-237 (BASE_PULLBACK_B2 C1): a child whose parent ended first was missed (taskkill /T walks from a live
+    root; pause_ctl stop skipped a root that is gone). Now the tree is written down with start times
+    (proc_tree.py snapshot --out F) and pause_ctl stop --snapshot F ends every member still the same process, the
+    orphan included. Before: no --snapshot, and stop --root <gone parent> left the orphan running."""
+    d = tmp / "ki237_orphan"
+    d.mkdir()
+    rt = load_tool_240("_runtime")
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"schema_version": 1, "runtime": {"stop_tree": {
+        "pid_file": "pids.txt", "log": "logs/stop.log", "match": []}}}), encoding="utf-8")
+    (d / "pids.txt").write_text("", encoding="utf-8")
+    started, extra = [], []
+    try:
+        parent, child = rg_tree_400(d, "c3l3orphan")
+        started.append(parent)
+        child_born = rt.process_created(child) if child else None
+        extra.append((child, child_born))
+        code, out = run("proc_tree.py", "snapshot", "--root", parent.pid, "--out", d / "tree.json")
+        check("ki-237 snapshot: the parent and its child are written down with start times",
+              code == 0 and child is not None and str(child) in json.loads((d / "tree.json").read_text(
+                  encoding="utf-8"))["members"], out[-300:])
+        parent.kill()
+        parent.wait(timeout=20)
+        check("ki-237: the child lives on after its parent ended (an orphan)", rt.owner_alive(child, child_born))
+        (d / "pids.txt").write_text(f"{parent.pid}\n", encoding="utf-8")
+        code, out = run("pause_ctl.py", "stop", "--snapshot", d / "tree.json", "--settle", "10", "--config", cfg)
+        check("ki-237 pause_ctl stop --snapshot: the orphan child is stopped and the stop is DONE",
+              code == 0 and f"STOPPED {child}" in out and "STOP: DONE" in out and c3l3_gone(child, child_born),
+              f"{code} {out[-400:]}")
+        code, out = run("pause_ctl.py", "stop", "--snapshot", d / "missing.json", "--config", cfg)
+        check("ki-237 pause_ctl stop --snapshot: an unreadable snapshot is an input error",
+              code == 2 and "STOP: INVALID" in out, out[-300:])
+    finally:
+        rg_cleanup_400(started, rt, extra)
+
+
+def test_ki_237_spawn_in_job_ends_whole_tree(tmp):
+    """5.0.0 KI-237 (S2, from cdx KI-199): spawn_in_job starts a command so that nothing it starts can escape (Windows:
+    suspended, put into a kill-on-close job, then resumed; POSIX: its own session) and end() ends the whole tree,
+    a grandchild included, and nothing else (a sibling sleeper of this test keeps running)."""
+    d = tmp / "ki237_spawn"
+    d.mkdir()
+    pt, rt = load_tool_240("proc_tree"), load_tool_240("_runtime")
+    child_file = d / "child.pid"
+    script = ("import subprocess, sys, time, pathlib\n"
+              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+              f"pathlib.Path({str(child_file)!r}).write_text(str(c.pid))\n"
+              "time.sleep(120)\n")
+    procs, extra = [], []
+    try:
+        other, other_born = c3l3_sleeper("spawn_other")
+        procs.append(other)
+        spawned = pt.spawn_in_job([sys.executable, "-I", "-c", script], stdin=subprocess.DEVNULL)
+        procs.append(spawned.process)
+        deadline = time.monotonic() + 20
+        while not (child_file.is_file() and child_file.read_text().strip()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        child = int(child_file.read_text().strip()) if child_file.is_file() else None
+        child_born = rt.process_created(child) if child else None
+        extra.append((child, child_born))
+        root_born = rt.process_created(spawned.pid)
+        result = spawned.end(settle=10)
+        check("ki-237 spawn_in_job: the command and the child it started are both ended",
+              child is not None and c3l3_gone(spawned.pid, root_born) and c3l3_gone(child, child_born)
+              and not result["remaining"], f"{child} {result}")
+        check("ki-237 spawn_in_job: a process outside the tree keeps running", other.poll() is None)
+    finally:
+        c3l3_reap(procs, extra)
+
+
+def test_ki_237_select_worktree(tmp):
+    """5.0.0 KI-237 (S2, from dsh_stop): select(worktree) picks the top processes whose command line names the
+    worktree folder - not a longer folder name that starts with it - and never this command or its ancestors.
+    Mutation: without the end-of-name check the neighbour folder's process is picked too."""
+    pt = load_tool_240("proc_tree")
+    work = tmp / "ki237 tree"
+    (tmp / "ki237 tree2").mkdir(parents=True)
+    work.mkdir()
+    w = str(work.resolve())
+    procs = {500: (1, 0.0, "python", f'python "{w}\\run.py"'), 501: (500, 0.0, "python", f"python {w}/child.py"),
+             502: (1, 0.0, "python", f"python {w}2/other.py"), 600: (1, 0.0, "bash", f"bash -c cd {w}"),
+             601: (600, 0.0, "python", "python selector.py"), 700: (1, 0.0, "node", "node server.js")}
+    got = pt.select(work, procs, me=601, cwd_of=lambda pid, folder: pid == 700)
+    check("ki-237 select: the worktree's top process and one working in it; not the neighbour folder, not our own "
+          "ancestor", got == [500, 700], str(got))
+    module = mutant(TOOLS / "proc_tree.py", [("""    return r"(?i)" + r"[\\\\/]+".join(parts) + r"(?=[\\\\/\\"' ]|$)\"""",
+                                              """    return r"(?i)" + r"[\\\\/]+".join(parts)""")], "ki237_select_prefix")
+    if module is not None:
+        killed("ki-237: without the end-of-name check a longer folder name is taken for the worktree",
+               502 in module.select(work, procs, me=601, cwd_of=lambda pid, folder: False))
+# ---- C3L3 end ----
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -32363,6 +32543,10 @@ def main():
         guarded(test_pb2_audit_default_log_path, tmp)  # 5.0.0 C2W base pullback (default action log)
         guarded(test_pb2_denial_shared, tmp)  # 5.0.0 C2W base pullback (shared deny / ask form)
         guarded(test_pb2_parse_iso_local, tmp)  # 5.0.0 C2W base pullback (one ISO reader, local option)
+        guarded(test_ki_237_end_tree_skips_reused_pid, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_237_orphan_child_ended_from_snapshot, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_237_spawn_in_job_ends_whole_tree, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_237_select_worktree, tmp)  # 5.0.0 C3L3
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
