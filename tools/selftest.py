@@ -23755,8 +23755,7 @@ def test_ki_001_require_clear_passes_all_done(tmp):
            g2_main(module, "--repo", work, *cfg) != 0)
 
 
-RELEASE_CLEAR = ("            clear, _ = tool.require_clear(rows, {\"base\": str(self.repo)}, known)  "
-                 "# --require-clear (KI-001, KI-158)\n")
+RELEASE_CLEAR = "            clear, _ = tool.require_clear(rows, repos, known)  # --require-clear (KI-001, KI-158)\n"
 
 
 def ki500_mutant_out(path, swaps, name, *args):
@@ -37068,7 +37067,7 @@ C4B_T1_RELEASE = "            known = tool.read_decisions(files) if files else N
 
 
 def test_ki_267_require_clear_decisions(tmp):
-    """5.0.0 C4B T1 (總監 12-12 18:21, B3W_TODO): the legal exit of --require-clear. A row whose status is 不做 / 延後
+    """5.0.0 C4B T1 (KI-267, B3W_TODO line 11): the legal exit of --require-clear. A row whose status is 不做 / 延後
     and whose evidence names a decision ID that is 有效 in the decision table (RULING_410_PLAN.md: any table with 編號
     and 狀態 columns and no owner column) is decided and passes, through known_issues_check.py --decisions and
     release.py --decisions / "decisions" in the config. Red, all stopped: a decision that is not in the table, a revoked
@@ -37162,6 +37161,97 @@ def test_ki_267_require_clear_decisions(tmp):
     module = mutant(TOOLS / r, [(C4B_T1_RELEASE, "            known = None\n")], "release_c4b_t1_mutant")
     killed("c4b t1 release: the decisions not read", module is None or
            g2_main(module, "--repo", work, *cfg, "--decisions", plan) != 0)
+
+
+C4B_T2_CHECK = ("            problems, _, counts, rows = tool.check_ledger(path, repos, [path.parent.parent], "
+                "registry=registry)\n")
+
+
+def test_ki_268_release_ledger_variant_repos(tmp):
+    """5.0.0 C4B T2 (KI-268, B3W_TODO line 12): release.py's ledger step looked evidence up in the base repo
+    only, so a variant row's self-test name (adapters/<x>/selftest_<x>.py) was KI_EVIDENCE_NOT_FOUND and its red/green
+    commits were never checked. Now --ledger-repo LAYER=DIR (or "ledger_repos" in the config, relative to the repo)
+    passes each variant checkout to known_issues_check as that layer, and --ledger-registry (or "ledger_registry")
+    passes a REGRESSIONS.json. A value without LAYER=, the base layer again, or a folder / registry that is not there
+    stops. Mutation tested."""
+    origin, base, config = rel_origin(tmp, "c4b_t2_release")
+    r = "release.py"
+    cdx = base / "cdx"
+    rel_git(base, "init", "-q", "-b", "main", "cdx")
+    for key, value in (("user.email", "selftest@example.invalid"), ("user.name", "selftest"),
+                       ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+        rel_git(cdx, "config", key, value)
+    (cdx / "adapters" / "cdx").mkdir(parents=True)
+    rel_write(cdx / "adapters" / "cdx" / "selftest_cdx.py", "import unittest\n\n\nclass CdxTests(unittest.TestCase):\n"
+              "    def test_ki_301_cdx_thing(self):\n        self.assertTrue(True)\n")
+    rel_git(cdx, "add", "-A")
+    rel_git(cdx, "commit", "-q", "-m", "test first")
+    red = rel_git(cdx, "rev-parse", "HEAD")
+    (cdx / "tools").mkdir()
+    rel_write(cdx / "tools" / "ki_301.py", "fixed = True\n")
+    rel_git(cdx, "add", "-A")
+    rel_git(cdx, "commit", "-q", "-m", "fix")
+    green = rel_git(cdx, "rev-parse", "HEAD")
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0", {"tools/selftest.py": "def test_base_only(tmp):\n    pass\n"})
+    (work / "DIRECTOR").mkdir()
+    na = "red:N/A（只登記，沒有改程式） green:N/A（只登記，沒有改程式）"
+    rows = [ki410_row("KI-301", layer="cdx", status="done",
+                      evidence=f"test_ki_301_cdx_thing red:{red[:10]} green:{green[:10]}"),
+            ki410_row("KI-302", status="done", evidence=f"test_ki_302_only_registered {na}")]
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + "".join(rows))
+    registry = work / "DIRECTOR" / "REG.json"
+    rel_write(registry, json.dumps({"schema": "dw-regressions/1", "tests": [
+        {"name": "test_ki_302_only_registered", "ki": "KI-302", "added": "1.1.0", "expect": "fixture"}]}))
+    rel_write(work / "CHANGELOG.md", f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n"
+              "- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n")
+    rel_git(work, "commit", "-q", "-am", "deferred part")
+    cfg = ("--config", config)
+    cdx_missing = "KI_EVIDENCE_NOT_FOUND KI-301: test test_ki_301_cdx_thing is in no registry or self-test"
+    reg_missing = "KI_EVIDENCE_NOT_FOUND KI-302: test test_ki_302_only_registered is in no registry or self-test"
+    passed = ("STEP ledger: OK KNOWN_ISSUES: PASS rows=2 open=0 reset=0 (every row done); 延後 matches (0 open); "
+              "repos base, cdx; registry REG.json")
+    expect("c4b t2 release: the base repo alone does not find a variant test (before)", r, 1, "--repo", work, *cfg,
+           says=[cdx_missing, reg_missing])
+    expect("c4b t2 release: --ledger-repo cdx=DIR finds the cdx unittest method", r, 1, "--repo", work, *cfg,
+           "--ledger-repo", f"cdx={cdx}", says=reg_missing, lacks=cdx_missing)
+    expect("c4b t2 release: --ledger-repo and --ledger-registry pass", r, 0, "--repo", work, *cfg,
+           "--ledger-repo", f"cdx={cdx}", "--ledger-registry", registry, says=passed)
+    bogus = ki410_row("KI-301", layer="cdx", status="done",
+                      evidence=f"test_ki_301_cdx_thing red:{red[:10]} green:{'ab12' * 3}")
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + bogus + rows[1])
+    expect("c4b t2 release: a variant row's green commit is checked in its repo", r, 1, "--repo", work, *cfg,
+           "--ledger-repo", f"cdx={cdx}", "--ledger-registry", registry,
+           says=f"KI_RED_GREEN_NOT_FOUND KI-301: green:{'ab12' * 3} is in no repo of layer cdx")
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + "".join(rows))
+    named = json.loads(pathlib.Path(config).read_text(encoding="utf-8"))
+    named["release"]["ledger_repos"] = {"cdx": "../cdx"}
+    named["release"]["ledger_registry"] = "DIRECTOR/REG.json"
+    named_config = _write_text(base / "ledger_repos.json", json.dumps(named))
+    expect("c4b t2 release: \"ledger_repos\" / \"ledger_registry\" in the config, relative to the repo", r, 0,
+           "--repo", work, "--config", named_config, says=passed)
+    listed = dict(named)
+    listed["release"] = dict(named["release"], ledger_repos=["cdx=../cdx"])
+    expect("c4b t2 release: \"ledger_repos\" as a LAYER=DIR list", r, 0, "--repo", work, "--config",
+           _write_text(base / "ledger_list.json", json.dumps(listed)), says=passed)
+    for label, args, mark in (
+            ("a folder that is not there stops", ("--ledger-repo", f"cdx={base / 'nowhere'}"), "is not a folder"),
+            ("a value without LAYER= stops", ("--ledger-repo", str(cdx)), "give it as LAYER=DIR"),
+            ("the base layer named again stops", ("--ledger-repo", f"base={cdx}"), "give it as LAYER=DIR"),
+            ("a registry that is not there stops", ("--ledger-registry", base / "no.json"), "is not a file")):
+        expect(f"c4b t2 release: {label}", r, 1, "--repo", work, *cfg, *args, says=[mark, "RELEASE: FAIL"])
+    full = ("--repo", work, *cfg, "--ledger-repo", f"cdx={cdx}", "--ledger-registry", registry)
+    for label, swaps in (
+            ("the repos not passed on", [(C4B_T2_CHECK, "            problems, _, counts, rows = tool.check_ledger("
+                                                        "path, {\"base\": str(self.repo)}, [path.parent.parent], "
+                                                        "registry=registry)\n")]),
+            ("the registry not passed on", [(C4B_T2_CHECK, "            problems, _, counts, rows = tool.check_ledger("
+                                                           "path, repos, [path.parent.parent])\n")]),
+            ("--ledger-repo not read", [("    job.ledger_repo_args, job.ledger_registry_arg = a.ledger_repo, "
+                                         "a.ledger_registry  # 5.0.0 C4B T2\n",
+                                         "    job.ledger_registry_arg = a.ledger_registry\n")])):
+        module = mutant(TOOLS / r, swaps, "release_c4b_t2_mutant")
+        killed(f"c4b t2 release: {label}", module is None or g2_main(module, *full) != 0)
 
 
 def test_ki_265_ki219_follows_variant_approval(tmp):
@@ -37911,6 +38001,7 @@ def main(argv=None):
         guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         guarded(test_ki_269_unittest_method_names, tmp)  # 5.0.0 C4B T3 (KI-269)
         guarded(test_ki_267_require_clear_decisions, tmp)  # 5.0.0 C4B T1 (KI-267)
+        guarded(test_ki_268_release_ledger_variant_repos, tmp)  # 5.0.0 C4B T2 (KI-268)
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

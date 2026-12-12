@@ -103,6 +103,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - C4B B7（KI-254）：`tools/hook_guard.py` 的 `BUILTIN_ALLOWED` 用 `# DW-SHARED dw-builtin-allowed` … `# /DW-SHARED dw-builtin-allowed` 標成共用區塊（值不變），`base_sync_check.py --shared` 會拿 agy 的 seatbelt_hook.py 副本來比：不再 SHARED_SINGLE，內容不同時 SHARED_DIFFERS。
   - C4B B8（KI-265）：`test_ki_219_brief_history_hashes` 不再寫死 `approve --from-chat`，改讀 `spec_gate.approval_how("approve")`（變體 VARIANT.json approval_how，否則基板方式）；新測試在帶變體核准方式的副本裡跑它。只改測試。
   - C4B T1（KI-267）：`known_issues_check.py --require-clear --decisions FILE` 與 `release.py --decisions FILE`（或設定檔 `"decisions"`）給「不做／延後」一條合法出口：證據欄寫的決定編號（DD-x）在決定表裡狀態是「有效」，這列就不擋，印 `NOTE KI_DECIDED`；決定表沒有這個編號、狀態不是有效（例如已撤銷）、證據欄沒寫編號、「等資料」或未結，照舊 KI_NOT_CLEAR 並寫出原因。決定檔不存在或沒有決定表 → 停（exit 2）。不帶 --decisions 時行為不變。真實總表：KI-131、144（DD-4111）、149～151（DD-4113）都是 KI_DECIDED。
+  - C4B T2（KI-268）：`release.py` 的帳本步驟可帶變體 repo 與 registry：`--ledger-repo LAYER=DIR`（可重複；或設定檔 `"ledger_repos"`：`{"cld": "../cld"}` 或 `["cld=../cld"]`，相對 repo）讓變體列的 commit、紅綠 commit、`adapters/<x>/selftest*.py` 測試名在那個變體的 checkout 裡查；`--ledger-registry FILE`（或 `"ledger_registry"`）把 REGRESSIONS.json 的測試名也算找到。沒寫 LAYER=、又寫一次 base、資料夾或 registry 不存在 → 停。不帶時行為不變。真實總表帶 4 個變體＋registry：KI_EVIDENCE_NOT_FOUND 24→8、KI_COMMIT_UNVERIFIED 24→0（剩下 8 條是示範時總表不在 repo/DIRECTOR/ 的檔案路徑，加 repo 當 root 後 0）。
 
 ### 行為改變
 

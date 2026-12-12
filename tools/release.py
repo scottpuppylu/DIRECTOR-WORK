@@ -44,7 +44,13 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              it). No ledger: SKIP. 5.0.0 C4B T1: --decisions FILE (repeatable, or "decisions" in the config: a path
              or a list, relative to the repo) is passed on: a 不做 / 延後 row whose decision is 有效 in a decision
              table of FILE (RULING_410_PLAN.md's 決定表) is decided and does not stop; a decision that is not there or
-             not 有效, or no decision ID, still stops. A FILE that is missing or has no decision table stops
+             not 有效, or no decision ID, still stops. A FILE that is missing or has no decision table stops.
+             5.0.0 C4B T2 (KI-268): evidence is looked up in this repo (the base layer) and in each --ledger-repo
+             LAYER=DIR (repeatable; else "ledger_repos" in the config: {"cld": DIR} or ["cld=DIR"], relative to the
+             repo), so a variant row's commits, red/green and self-test names (adapters/<x>/selftest*.py) are found;
+             --ledger-registry FILE (else "ledger_registry", relative to the repo) adds the test names a
+             REGRESSIONS.json lists. A value without LAYER=, the base layer named again, a folder or registry that
+             is not there stops
   readme     3.0.0 (PO 11-28): when HEAD tracks tools/readme_check.py (a DIRECTOR-WORK series repo), README.md of
              HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
@@ -113,7 +119,9 @@ Config: the optional "release" object of director_work.json (--config), keys rem
 filled in), tag_message, selftest (a command line), gh_repo (owner/name; default from the remote URL), director (3.0.0
 B3: the DIRECTOR folder, relative to the repo; default DIRECTOR), ledger (5.0.0: the known-issues ledger, relative to
 the repo; default <director>/KNOWN_ISSUES.md), decisions (5.0.0 C4B T1: decision files for the ledger step, a path or
-a list, relative to the repo). Missing keys use the defaults above.
+a list, relative to the repo), ledger_repos (C4B T2: the variant checkouts of the ledger step, {"LAYER": DIR} or
+["LAYER=DIR"], relative to the repo), ledger_registry (C4B T2: a REGRESSIONS.json for it, relative to the repo).
+Missing keys use the defaults above.
 
 Ends with `RELEASE: DRY_RUN|DONE|FAIL ...`. Exit codes: 0 dry run clean or release done, 1 a step failed, 2 cannot run.
 Standard library plus git; gh only for the release step.
@@ -138,7 +146,7 @@ README_TIMEOUT = 120  # seconds; readme_check reads two files, a hang is a FAIL,
 DELIVERY_TIMEOUT = 300  # seconds; delivery.py check hashes the delivered files, a hang is a FAIL, never a pass
 DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {version}",
             "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None,
-            "director": "DIRECTOR", "ledger": None, "decisions": None}
+            "director": "DIRECTOR", "ledger": None, "decisions": None, "ledger_repos": None, "ledger_registry": None}
 PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project state, never public)"),
                  (re.compile(r"(^|/)CLAUDE\.local\.md$"), "CLAUDE.local.md (local instructions)"),
                  (re.compile(r"(^|/)\.claude/settings\.local\.json$"), ".claude/settings.local.json (local settings)"),
@@ -390,6 +398,7 @@ class Release:
         self.repo, self.config, self.execute, self.merge, self.version = repo, config, execute, merge, version
         self.first = first  # 5.0.0 (KI-091): --first-release, the remote has no such branch yet
         self.decisions = []  # 5.0.0 C4B T1: --decisions files for the ledger step (main sets them)
+        self.ledger_repo_args, self.ledger_registry_arg = [], None  # 5.0.0 C4B T2: --ledger-repo / --ledger-registry
         self.first_release = False  # set by state() when the remote branch really is missing
         self.remote, self.branch = config["remote"], config["branch"]
         self.upstream = f"{self.remote}/{self.branch}"
@@ -591,12 +600,13 @@ class Release:
             return
         spec = importlib.util.spec_from_file_location("dw_known_issues_check", HERE / "known_issues_check.py")
         tool = importlib.util.module_from_spec(spec)
+        repos, registry = self.ledger_repos(), self.ledger_registry()  # C4B T2 (KI-268)
         try:
             spec.loader.exec_module(tool)
-            problems, _, counts, rows = tool.check_ledger(path, {"base": str(self.repo)}, [path.parent.parent])
+            problems, _, counts, rows = tool.check_ledger(path, repos, [path.parent.parent], registry=registry)
             files = self.decision_files()
             known = tool.read_decisions(files) if files else None  # C4B T1: the legal exit
-            clear, _ = tool.require_clear(rows, {"base": str(self.repo)}, known)  # --require-clear (KI-001, KI-158)
+            clear, _ = tool.require_clear(rows, repos, known)  # --require-clear (KI-001, KI-158)
             problems = problems + clear
         except (OSError, UnicodeDecodeError, ValueError) as error:
             raise Stop(f"the known-issues ledger {path.name} cannot be checked: {error}",
@@ -617,7 +627,48 @@ class Release:
         self.step("ledger", "OK", f"KNOWN_ISSUES: PASS rows={counts['rows']} open=0 reset=0 (every row done"
                                   + (f" or decided: {len(decided)} by a valid decision, "
                                      + ", ".join(f"{i} {d}" for i, _, d in decided) if decided else "")
-                                  + f"); 延後 matches ({left} open)")
+                                  + f"); 延後 matches ({left} open)"
+                                  + (f"; repos {', '.join(repos)}" if len(repos) > 1 else "")
+                                  + (f"; registry {pathlib.Path(registry).name}" if registry else ""))
+
+    def ledger_repos(self):
+        """5.0.0 C4B T2 (KI-268): {layer: folder} for the ledger step: this repo as the base layer, plus --ledger-repo
+        LAYER=DIR (relative to the current folder), else "ledger_repos" in the config (relative to the repo)."""
+        if self.ledger_repo_args:
+            named, root = self.ledger_repo_args, pathlib.Path.cwd()
+        else:
+            named, root = self.config.get("ledger_repos") or {}, self.repo
+        if not isinstance(named, (dict, list)):
+            raise Stop("\"ledger_repos\" in the config is not an object or a list",
+                       "write it as {\"cld\": \"../cld\"} or [\"cld=../cld\"]")
+        pairs = list(named.items()) if isinstance(named, dict) else \
+            [str(v).split("=", 1) if "=" in str(v) else ("", str(v)) for v in named]
+        repos = {"base": str(self.repo)}
+        for layer, folder in pairs:
+            layer = str(layer).strip().lower()
+            if not re.fullmatch(r"[a-z][\w\-]*", layer) or layer in ("base", "基板", "全部", "all"):
+                raise Stop(f"ledger repo {folder!r}: give it as LAYER=DIR with a variant layer (cld, agy, cdx, dsh, "
+                           "...); the base layer is this repo",
+                           "fix --ledger-repo / \"ledger_repos\" in the config")
+            where = (root / str(folder)).resolve()
+            if not where.is_dir():
+                raise Stop(f"ledger repo {layer}={folder}: {where} is not a folder",
+                           "check out that variant there or fix --ledger-repo / \"ledger_repos\"")
+            repos[layer] = str(where)
+        return repos
+
+    def ledger_registry(self):
+        """5.0.0 C4B T2 (KI-268): the REGRESSIONS.json of the ledger step: --ledger-registry, else "ledger_registry" in
+        the config (relative to the repo), else None."""
+        if self.ledger_registry_arg:
+            where = pathlib.Path(self.ledger_registry_arg)
+        elif self.config.get("ledger_registry"):
+            where = self.repo / self.config["ledger_registry"]
+        else:
+            return None
+        if not where.is_file():
+            raise Stop(f"ledger registry {where} is not a file", "fix --ledger-registry / \"ledger_registry\"")
+        return str(where)
 
     def decision_files(self):
         """5.0.0 C4B T1: the decision files of the ledger step: --decisions, else "decisions" in the config (relative
@@ -1089,6 +1140,11 @@ def main(argv=None):
     ap.add_argument("--decisions", action="append", default=[], metavar="FILE",
                     help="5.0.0 C4B T1: a decision file (RULING_410_PLAN.md): a 不做 / 延後 ledger row whose decision "
                          "is 有效 there does not stop the ledger step (default: \"decisions\" in the config)")
+    ap.add_argument("--ledger-repo", action="append", default=[], metavar="LAYER=DIR",
+                    help="5.0.0 C4B T2: a variant checkout the ledger step looks evidence up in (repeatable; default: "
+                         "\"ledger_repos\" in the config)")
+    ap.add_argument("--ledger-registry", metavar="FILE",
+                    help="5.0.0 C4B T2: a REGRESSIONS.json whose test names the ledger step counts as found")
     ap.add_argument("--ledger", help="5.0.0: the known-issues ledger (default: \"ledger\" in the config, else "
                                      "<director>/KNOWN_ISSUES.md); no ledger: the ledger step is SKIP")
     ap.add_argument("--reason", help="4.0.0 R-07: why this release cannot wait for the milestone; needed once "
@@ -1109,6 +1165,7 @@ def main(argv=None):
     job = Release(repo, config, a.execute, a.merge, a.version, a.director, a.first_release)
     job.today = a.release_day
     job.decisions = a.decisions  # 5.0.0 C4B T1
+    job.ledger_repo_args, job.ledger_registry_arg = a.ledger_repo, a.ledger_registry  # 5.0.0 C4B T2
     mode = "EXECUTE" if a.execute else "DRY_RUN"
     print(f"RELEASE {mode} repo={repo} remote={job.remote} branch={job.branch}")
     try:
