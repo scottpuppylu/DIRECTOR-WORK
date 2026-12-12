@@ -64,6 +64,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              key = value secrets with a real-looking value) and commit author / committer emails. A noreply or
              *.invalid address is public by design only in commit messages (Co-Authored-By trailers) and author /
              committer fields. gitleaks runs too when it is on PATH (not required)
+  attribution 5.0.0 C3L4 (KI-128): every non-merge commit going out names its AI tool in a trailer:
+             `Co-Authored-By: <tool> <address>` or `AI-Tool: <tool>`; `AI-Tool: none` for a person alone.
+             Binding from the commit that brought this step into the repo's tools/release.py; older commits
+             (and repos without it) are WARN only. A commit naming none stops
   privacy    3.0.0 (privacy ruling): tools/privacy_scan.py reads every file and path of HEAD, not only the change:
              drive-letter paths, user folders, emails, token formats, the owner's other code names and account name,
              words from privacy_banned.local.txt. An allowed hit needs an entry with its reason in
@@ -132,6 +136,8 @@ PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project stat
                  (re.compile(r"(^|/)\.claude/projects/|(^|/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
                              r"\.jsonl$"), "a Claude session transcript")]
 REAL_VALUE = re.compile(r"^[A-Za-z0-9/+_=.-]{12,}$")
+# 5.0.0 C3L4 (KI-128): a commit trailer that names the AI tool (or `AI-Tool: none`: a person alone)
+ATTRIBUTION = re.compile(r"^(?:Co-Authored-By|AI-Tool)[ \t]*:[ \t]*\S", re.I | re.M)
 
 
 class Stop(Exception):
@@ -705,6 +711,38 @@ class Release:
                        "history: rewrite the unpushed commits), then run again")
         self.step("scan", "OK", f"{span}: {files} changed file(s), commits, authors: nothing private")
 
+    def attribution(self):
+        """5.0.0 C3L4 (KI-128): every commit going out says which AI tool made it - a trailer
+        `Co-Authored-By: <tool> <address>` or `AI-Tool: <tool>`, or `AI-Tool: none` for a commit a person wrote alone.
+        Binding from the commit that brought this step into the repo (its own tools/release.py) onwards; older commits
+        and repos without such a commit are listed as WARN only, so history made before the rule never stops a
+        release. Merge commits are not checked."""
+        base = self.upstream if not self.first_release else None
+        span = "every commit of HEAD (first release)" if base is None else f"{self.upstream}..HEAD"
+        added = git(self.repo, "log", "--format=%H", "--reverse", "-S", "def attribution(self):", "HEAD", "--",
+                    "tools/release.py").split()
+        bound = set(git(self.repo, "rev-list", "--no-merges", "HEAD", "--not",
+                        *git(self.repo, "rev-list", "--parents", "-n", "1", added[0]).split()[1:]).split()) if added else set()
+        log = git(self.repo, "log", "--no-merges", "--format=%H%x1f%s%x1f%B%x1e", "HEAD" if base is None else f"{base}..HEAD")
+        missing, older, total = [], [], 0
+        for record in [r for r in log.split("\x1e") if r.strip()]:
+            sha, subject, body = (record.strip("\n").split("\x1f") + ["", ""])[:3]
+            total += 1
+            if not ATTRIBUTION.search(body):
+                (missing if sha in bound else older).append(f"{sha[:10]} {subject[:80]}")
+        for line in older[:20]:
+            print(f"  ~ WARN no AI tool named (before this rule): {line}")
+        if missing:
+            for line in missing[:40]:
+                print(f"  - NO_AI_TOOL {line}")
+            raise Stop(f"{len(missing)} commit(s) name no AI tool ({span})",
+                       "add a trailer to each of those unpushed commits: `Co-Authored-By: <tool> <address>` or "
+                       "`AI-Tool: <tool>`; a commit a person wrote alone gets `AI-Tool: none` (the last one: git commit "
+                       "--amend --trailer \"AI-Tool: ...\"; older ones: git rebase <upstream> -x \"git commit --amend "
+                       "--no-edit --trailer 'AI-Tool: ...'\"), then run again")
+        self.step("attribution", "OK", f"{span}: {total - len(older)} of {total} commit(s) name an AI tool"
+                  + (f"; {len(older)} from before this rule: WARN only" if older else ""))
+
     def privacy(self):
         """3.0.0 privacy ruling: the whole tree of HEAD (privacy_scan.py), not only base..HEAD; any hit stops."""
         module = privacy_module()
@@ -999,6 +1037,7 @@ def main(argv=None):
         job.selftest()
         job.regress(version)  # 5.0.0 C2W (KI-004)
         job.scan()
+        job.attribution()  # 5.0.0 C3L4 (KI-128)
         job.privacy()
         job.lang(a.config)  # 4.0.0 (P-LANG): WARN only
         if not a.execute:

@@ -32193,6 +32193,74 @@ def test_ki_170_size_limits(tmp):
 # ---- C3L4 end ----
 
 
+def ki128_commit(work, name, message):
+    """One more commit on a release fixture (a file per commit), the message as given (subject, blank line, body)."""
+    rel_write(work / name, name + "\n")
+    rel_git(work, "add", "-A")
+    rel_git(work, "commit", "-q", "-m", message)
+
+
+def ki128_repo(tmp, name, steps):
+    """A release fixture at 1.1.0 (its release commit names no AI tool), then steps: (file, message); a file
+    tools/release.py gets a stand-in text that carries the step, so that commit brings the rule in."""
+    origin, base, config = rel_origin(tmp / "c3l4_128", name)
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    for file, message in steps:
+        if file == "tools/release.py":
+            (work / "tools").mkdir(exist_ok=True)
+            rel_write(work / file, "# stand-in\n    def attribution(self):\n")
+            rel_git(work, "add", "-A")
+            rel_git(work, "commit", "-q", "-m", message)
+        elif file == "merge":
+            rel_git(work, "checkout", "-q", "-b", "side")
+            ki128_commit(work, "side.txt", "side work\n\nAI-Tool: codex")
+            rel_git(work, "checkout", "-q", "main")
+            rel_git(work, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+        else:
+            ki128_commit(work, file, message)
+    return work, config
+
+
+def test_ki_128_ai_attribution(tmp):
+    """5.0.0 C3L4 (KI-128): release.py has an attribution step - every non-merge commit going out names
+    its AI tool in a trailer (`Co-Authored-By:` or `AI-Tool:`, any case; `AI-Tool: none` for a person alone). Binding
+    from the commit that brought the step into the repo's tools/release.py: a commit after it naming none stops, older
+    ones (and a repo without it) are WARN only, a merge commit is not checked, the words in the middle of a line are
+    not a trailer. Mutation tested."""
+    r = "release.py"
+    rule = ("tools/release.py", "add the attribution step\n\nCo-Authored-By: Claude <noreply@example.invalid>")
+    good, cfg_good = ki128_repo(tmp, "good", [rule, ("a.md", "docs by hand\n\nAI-Tool: none"),
+                                             ("b.md", "fix\n\nco-authored-by: Codex <codex@example.invalid>"),
+                                             ("merge", "")])
+    expect("KI-128 release: trailers named, older and merge commits do not stop", r, 0, "--repo", good, "--config",
+           cfg_good, says=["  ~ WARN no AI tool named (before this rule): ", " release 1.1.0",
+                           "STEP attribution: OK origin/main..HEAD: 4 of 5 commit(s) name an AI tool; 1 from before "
+                           "this rule: WARN only", "RELEASE: DRY_RUN"], lacks=["NO_AI_TOOL", "merge side"])
+    bad, cfg_bad = ki128_repo(tmp, "bad", [rule, ("c.md", "quick fix without a trailer")])
+    expect("KI-128 release: a commit after the rule naming no AI tool stops", r, 1, "--repo", bad, "--config", cfg_bad,
+           says=["  - NO_AI_TOOL ", " quick fix without a trailer", "STEP FAIL: 1 commit(s) name no AI tool "
+                 "(origin/main..HEAD)", "AI-Tool: none", "RELEASE: FAIL"], lacks=["STEP privacy"])
+    mid, cfg_mid = ki128_repo(tmp, "mid", [rule, ("d.md", "notes\n\nthe old rule said Co-Authored-By: is optional")])
+    expect("KI-128 release: the words in the middle of a line are not a trailer", r, 1, "--repo", mid, "--config",
+           cfg_mid, says=["  - NO_AI_TOOL ", "STEP FAIL: 1 commit(s) name no AI tool"])
+    none, cfg_none = ki128_repo(tmp, "none", [])
+    expect("KI-128 release: a repo whose history has no rule commit is WARN only", r, 0, "--repo", none, "--config",
+           cfg_none, says=["STEP attribution: OK origin/main..HEAD: 0 of 1 commit(s) name an AI tool; 1 from before "
+                           "this rule: WARN only", "RELEASE: DRY_RUN"])
+    for label, swaps, repo, conf, wrong in (
+            ("a trailer anywhere in a line", [(r'r"^(?:Co-Authored-By|AI-Tool)', r'r"(?:Co-Authored-By|AI-Tool)')], mid,
+             cfg_mid, lambda out: "STEP FAIL: 1 commit(s) name no AI tool" not in out),
+            ("nothing binding", [("(missing if sha in bound else older)", "older")], bad, cfg_bad,
+             lambda out: "STEP FAIL: 1 commit(s) name no AI tool" not in out),
+            ("history before the rule binding", [("(missing if sha in bound else older)", "missing")], good, cfg_good,
+             lambda out: "STEP FAIL" in out),
+            ("the step not run", [("        job.attribution()  # 5.0.0 C3L4 (KI-128)" + "\n", "")], bad, cfg_bad,
+             lambda out: "STEP attribution" not in out and "NO_AI_TOOL" not in out)):
+        module = mutant(TOOLS / r, swaps, "release_ki128_" + label.replace(" ", "_"))
+        if module is not None:
+            killed(f"KI-128 release: {label}", wrong(ki004_mutant_out(module, ["--repo", repo, "--config", conf])))
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -32643,6 +32711,7 @@ def main():
         guarded(test_ki_242_since_previous, tmp)
         guarded(test_ki_245_changelog_deferred_masked, tmp)
         guarded(test_ki_170_size_limits, tmp)
+        guarded(test_ki_128_ai_attribution, tmp)
         # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
