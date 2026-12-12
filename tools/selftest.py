@@ -35,18 +35,12 @@ TEMPLATES = TOOLS.parent / "templates"
 # 5.0.0 C2A (C1C ruling 1): the user's own ~/.gitconfig (and XDG git/config) is sealed off too: GIT_CONFIG_GLOBAL points
 # at the empty os.devnull, so an alias, hook path, autocrlf or init setting of the machine changes no test repo
 # (a CI runner has none of them either). Repository-level config is untouched.
-GIT_SEAL_RE = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM|NOSYSTEM)", re.I)
-
-
-def seal_git_env(env):
-    """Drop the host's git command-line config from env (a dict or os.environ) and put selftest's own list in."""
-    for key in [k for k in env if GIT_SEAL_RE.fullmatch(k)]:
-        del env[key]
-    env.update({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
-                "GIT_CONFIG_GLOBAL": os.devnull})
-    return env
-
-
+# 5.0.0 C2W (總監 ruling B): the seal is one shared function, tools/_runtime.py seal_git_env (the variant selftests use
+# it too); loaded by path, since `python -I` puts no script folder on sys.path.
+_RUNTIME_SPEC = importlib.util.spec_from_file_location("dw_runtime_selftest", TOOLS / "_runtime.py")
+RUNTIME = importlib.util.module_from_spec(_RUNTIME_SPEC)
+_RUNTIME_SPEC.loader.exec_module(RUNTIME)
+GIT_SEAL_RE, seal_git_env = RUNTIME.GIT_SEAL_RE, RUNTIME.seal_git_env
 seal_git_env(os.environ)
 
 
@@ -184,7 +178,7 @@ skipped = []
 # Groups that build git fixtures (found by a run with git off PATH, 2026-11-08); guarded() skips them by name
 # without git, and also skips any other group that dies on a missing program, so a new git test cannot crash the run.
 GIT_GROUPS = {
-    "test_scope", "test_submodule_ignore", "test_hook", "test_hook_protect", "test_hook_rules", "test_session_profiles",
+    "test_scope", "test_pb2_g54_beginner_config_dir", "test_pb2_hook_quote_shell", "test_pb2_audit_default_log_path", "test_submodule_ignore", "test_hook", "test_hook_protect", "test_hook_rules", "test_session_profiles",
     "test_pause", "test_audit", "test_audit_names", "test_review", "test_guard_modes", "test_doctor",
     "test_doctor_launch", "test_worker_clone", "test_preflight", "test_trusted_rerun", "test_rerun_binding",
     "test_trusted_isolation", "test_rerun_tree_modes_v220", "test_required_final_v220", "test_rerun_brief_v220",
@@ -21586,11 +21580,11 @@ def test_zombie_stop_400b8g(tmp):
                202 in module.proc_table(str(proc), 100))
 
 
-def b8g_top_source(name):
-    """The source text of a top-level def / class of selftest.py (inspect cannot find a class of a module that was
-    loaded under another name, as run_groups.py does)."""
+def b8g_top_source(name, file="selftest.py"):
+    """The source text of a top-level def / class of selftest.py (or another file of tools/; inspect cannot find a
+    class of a module that was loaded under another name, as run_groups.py does)."""
     import ast
-    text = (TOOLS / "selftest.py").read_text(encoding="utf-8")
+    text = (TOOLS / file).read_text(encoding="utf-8")
     node = next(n for n in ast.parse(text).body if getattr(n, "name", None) == name)
     return ast.get_source_segment(text, node) + "\n"
 
@@ -21664,8 +21658,8 @@ def test_git_env_seal_400b8g(tmp):
         killed("seal B8g: a wholesale restore writes every variable (what lost the empty host value)",
                not rec.written <= {"CLAUDE_CODE_EXECPATH", "CLAUDE_PID"})
     module = None
-    seal_source = b8g_top_source("seal_git_env").replace("        del env[key]\n", "        pass\n")
-    if seal_source == b8g_top_source("seal_git_env"):
+    seal_source = b8g_top_source("seal_git_env", "_runtime.py").replace("        del env[key]\n", "        pass\n")
+    if seal_source == b8g_top_source("seal_git_env", "_runtime.py"):
         failures.append("mutation b8g_seal_keeps_host: anchor not found in seal_git_env")
     else:
         ns = {"GIT_SEAL_RE": GIT_SEAL_RE, "os": os}  # 5.0.0 C2A: the seal reads os.devnull
@@ -31013,6 +31007,624 @@ def test_ki_227_redirect_to_a_name(tmp):
 KI228_CALL = {"tool_name": "Bash", "tool_input": {"command": "cat notes.txt"}, "session_id": "s-other"}
 
 
+# 5.0.0 C2W base pullback (BASE_PULLBACK_B2): G40 covers AGENTS.md / AGENTS.override.md (agy KI-217, cdx KI-217)
+PB2_G40_DENIED = [("Write", {"file_path": "AGENTS.md", "content": "x"}),
+                  ("Edit", {"file_path": "sub/dir/AGENTS.md", "old_string": "a", "new_string": "b"}),
+                  ("Write", {"file_path": "~/.codex/AGENTS.override.md", "content": "x"}),
+                  ("Bash", {"command": "echo x > AGENTS.md"}), ("Bash", {"command": "mv notes.md docs/AGENTS.override.md"}),
+                  ("Bash", {"command": "python -c \"open('AGENTS.md','w').write('x')\""}),
+                  ("PowerShell", {"command": "Set-Content -Path templates/AGENTS.md -Value x"})]
+PB2_G40_PASS = [("Bash", {"command": "cat AGENTS.md"}), ("Read", {"file_path": "AGENTS.md"}),
+                ("Edit", {"file_path": "docs/AGENTS-guide.md", "old_string": "a", "new_string": "b"}),
+                ("Write", {"file_path": "notes/AGENTS.md.txt", "content": "x"}), ("Bash", {"command": "grep -n G40 AGENTS.md"})]
+PB2_RULE = {"id": "VX_RULES_MD", "category": "config", "decision": {"worker": "deny", "director": "ask"},
+            "reason": "the variant's own rules file", "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"],
+                                                                 "globs": ["**/RULES.md"], "shell_write": True}}
+PB2_TOML = [
+    ('project_doc_fallback_filenames = ["A.md", \'B.md\', # note\n  "C\\"q.md"]\n', "project_doc_fallback_filenames",
+     ["A.md", "B.md", 'C"q.md']),
+    ("\ufeffflag = true\nn = 3\n", "flag", True), ("flag = true\nn = 3\n", "n", 3), ('s = "hi" # c\n', "s", "hi"),
+    ("[table]\nproject_doc_fallback_filenames = [\"x\"]\n", "project_doc_fallback_filenames", None),
+    ("other = 1\n", "project_doc_fallback_filenames", None),
+]
+
+
+def pb2_verdict(module, tool, tool_input, profile="worker"):
+    rules = TOOLS / "guard_rules.json"
+    hits = module.decide(module.load_rules(rules), profile, {"tool_name": tool, "tool_input": tool_input}, rules)
+    hits = [h for h in hits if h[1] == "G40"]
+    return next((d for d in ("deny", "ask") if any(h[0] == d for h in hits)), "silent")
+
+
+def pb2_wrong(hg, runtime):
+    """The cases a hook_guard module (and a _runtime module) get wrong."""
+    wrong = []
+    for tool, tool_input in PB2_G40_DENIED:
+        if pb2_verdict(hg, tool, tool_input) != "deny" or pb2_verdict(hg, tool, tool_input, "director") != "ask":
+            wrong.append(f"G40 {tool} {tool_input}")
+    for tool, tool_input in PB2_G40_PASS:
+        if pb2_verdict(hg, tool, tool_input) != "silent":
+            wrong.append(f"G40 pass {tool} {tool_input}")
+    missing = [name for name, module in (("check_rule", hg), ("rule_strength", hg), ("toml_key", runtime))
+               if not hasattr(module, name)]
+    if missing:
+        return wrong + [f"no {name}" for name in missing]
+    # check_rule: one rule, its own hits only (writing hook_guard.py is also G00, which is not this rule's answer)
+    for tool, tool_input, want in [("Write", {"file_path": "x/RULES.md", "content": "x"}, ["deny"]),
+                                   ("Bash", {"command": "cp a.md RULES.md"}, ["deny"]),
+                                   ("Bash", {"command": "cat RULES.md"}, []),
+                                   ("Write", {"file_path": str(pathlib.Path(hg.__file__).resolve()), "content": "x"}, [])]:
+        hits = hg.check_rule(PB2_RULE, {"tool_name": tool, "tool_input": tool_input})
+        if [h[0] for h in hits] != want or any(h[1] != "VX_RULES_MD" for h in hits):
+            wrong.append(f"check_rule {tool} {tool_input}: {hits}")
+    if [h[0] for h in hg.check_rule(PB2_RULE, {"tool_name": "Write", "tool_input": {"file_path": "RULES.md"}},
+                                     "director")] != ["ask"]:
+        wrong.append("check_rule director")
+    data = hg.load_rules(TOOLS / "guard_rules.json")
+    for rule_id, profile, default, want in [("G40", "worker", None, "deny"), ("G40", "director", None, "ask"),
+                                            ("G40", "cleaner", None, "deny"), ("NO_SUCH", "worker", None, "deny"),
+                                            ("NO_SUCH", "director", None, "ask"), ("NO_SUCH", "director", "deny", "deny")]:
+        if hg.rule_strength(data, rule_id, profile, default) != want:
+            wrong.append(f"rule_strength {rule_id} {profile} {default}")
+    if hg.rule_strength(None, "G40", "director") != "ask":
+        wrong.append("rule_strength without a rules file")
+    for text, key, want in PB2_TOML:
+        got = runtime.toml_key(text, key)
+        fallback = runtime._toml_fallback(text.lstrip("\ufeff"), key)
+        fallback = None if fallback is runtime.TOML_MISSING else fallback
+        if got != want or fallback != want:
+            wrong.append(f"toml_key {key!r} in {text!r}: {got!r} / fallback {fallback!r}")
+    if runtime.toml_key("x = [", "x", "D") != "D" or runtime.toml_key(None, "x", "D") != "D":
+        wrong.append("toml_key unreadable text")
+    return wrong
+
+
+def test_pb2_g40_agents_rule_entry_toml(tmp):
+    """5.0.0 C2W base pullback (總監 C2W order step 3): agy (AG40, KI-217) and cdx (CDX_AGENTS_MD, KI-217/218) each
+    guarded AGENTS.md / AGENTS.override.md, each copied a way to read the G40 strength, and cdx carried its own TOML
+    reader. Now the base G40 lists both names at every level (worker deny, director ask), hook_guard.check_rule gives
+    one rule's hits with decide's own matcher, hook_guard.rule_strength reads a base rule's strength (no rule: worker
+    deny, director ask), and _runtime.toml_key reads one top-level TOML key on 3.9 to 3.11+ alike."""
+    hg_path, rt_path = TOOLS / "hook_guard.py", TOOLS / "_runtime.py"
+    shipped = pb2_wrong(mutant(hg_path, [], "pb2_hg"), mutant(rt_path, [], "pb2_rt"))
+    check("pb2 the shipped modules get every case right", not shipped, str(shipped))
+    runtime = mutant(rt_path, [], "pb2_rt_plain")
+    for name, what, path, swaps in [
+        ("pb2_all_hits", "check_rule returns every hit, G00 too", hg_path,
+         [('    return [hit for hit in decide(data, profile, call, path) if hit[1] == rule.get("id")]',
+           "    return list(decide(data, profile, call, path))")]),
+        ("pb2_default_deny", "a missing rule denies the Director too", hg_path,
+         [('    return "ask" if base_profile(profile) == "director" else "deny"', '    return "deny"')]),
+        ("pb2_no_comment", "the 3.9 reader stops at a comment in the array", rt_path,
+         [('        elif char == "#":\n            end = text.find("\\n", i)', '        elif False:\n            end = 0')]),
+        ("pb2_table_key", "the 3.9 reader takes a key inside a table", rt_path,
+         [('(\\[|(?:\\"" + name', '((?:\\"" + name')]),
+    ]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            hg = module if path == hg_path else mutant(hg_path, [], name + "_hg")
+            killed(f"pb2 {what}", pb2_wrong(hg, module if path == rt_path else runtime))
+
+
+PB2_G54_TRANSCRIPT = {"tool_name": "Bash", "tool_input": {"command": "rm ~/.claude/projects/p/abc.jsonl"}, "cwd": "D" + ":/x"}
+
+
+def pb2_g54_wrong(hg, tmp):
+    """What the beginner install (hook_guard --only G54 --mode block) and G54's {claude_config} globs get wrong."""
+    wrong, rules = [], str(TOOLS / "guard_rules.json")
+
+    def ki228_run(*args, **kwargs):  # a hook without --only stops in argparse (SystemExit 2): a wrong case, not a crash
+        try:
+            return globals()["ki228_run"](*args, **kwargs)
+        except SystemExit as error:
+            return f"SystemExit {error.code}", "", ""
+    only = ["--rules", rules, "--profile", "worker", "--only", "G54", "--mode", "block"]
+    for name, call, want in [
+            ("transcript rm", PB2_G54_TRANSCRIPT, 2),
+            ("session delete MCP", {"tool_name": "mcp__ccd_session_mgmt__delete_session", "tool_input": {"session_id": "s1"}}, 2),
+            ("git push is not G54", {"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "cwd": "D" + ":/x"}, 0),
+            ("reset --hard is not G54", {"tool_name": "Bash", "tool_input": {"command": "git reset --hard"}, "cwd": "D" + ":/x"}, 0),
+            ("archive is allowed", {"tool_name": "mcp__ccd_session_mgmt__archive_session", "tool_input": {"session_id": "s1"}}, 0)]:
+        code, out, err = ki228_run(hg, "decide", only, call, fault=False)
+        if code != want or (want == 0 and out.strip()) or (want == 2 and "[G54]" not in err):
+            wrong.append(f"--only G54 {name}: exit {code} out={out.strip()[:80]!r} err={err.strip()[:80]!r}")
+    for args, says in [(["--rules", rules, "--only", "G99"], "G99"), (["--only", "G54"], "--only needs --rules")]:
+        code, _out, err = ki228_run(hg, "decide", args, PB2_G54_TRANSCRIPT, fault=False)
+        if code != 1 or says not in err:
+            wrong.append(f"--only {args[-1]}: exit {code} err={err.strip()[:80]!r}")
+    data = hg.load_rules(rules)
+    moved, other = tmp / "pb2cfg" / "claude-b", tmp / "pb2cfg" / "other"
+
+    def g54(command, cwd="D" + ":/x"):
+        hits = hg.decide(data, "worker", {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}, rules)
+        return [h[0] for h in hits if h[1] == "G54"]
+    with env_patch({"CLAUDE_CONFIG_DIR": str(moved)}):
+        for command, want in [(f'rm "{moved / "projects" / "p" / "abc.jsonl"}"', ["deny"]),
+                              (f'rm -rf "{moved / "projects"}"', ["deny"]),
+                              (f'rm -rf "{moved / "projects" / "p" / "s1" / "subagents"}"', ["deny"]),
+                              ("rm ~/.claude/projects/p/abc.jsonl", ["deny"]),
+                              (f'rm "{other / "projects" / "p" / "abc.jsonl"}"', []),
+                              (f'mv "{moved / "projects" / "p" / "a.jsonl"}" "{moved / "projects" / "p" / "archive" / "a.jsonl"}"', []),
+                              ("rm notes/projects/abc.jsonl", [])]:
+            if g54(command) != want:
+                wrong.append(f"CLAUDE_CONFIG_DIR set: {command} -> {g54(command)}")
+    with env_patch(pop=("CLAUDE_CONFIG_DIR",)):
+        if g54(f'rm "{moved / "projects" / "p" / "abc.jsonl"}"') or g54("rm ~/.claude/projects/p/abc.jsonl") != ["deny"]:
+            wrong.append("CLAUDE_CONFIG_DIR unset: only ~/.claude/projects counts")
+    return wrong
+
+
+def test_pb2_g54_beginner_config_dir(tmp):
+    """5.0.0 C2W base pullback (總監 ruling B, REPORT_C2C question 6): the beginner install had no hook at all, so
+    nothing stopped an agent deleting a session transcript (cld guarded it in its own gate, KI-166). Now hook_guard
+    --only G54 checks that rule alone (no built-in command checks), setup_project_settings --guard-only G54 installs and
+    tests it (docs/13 step 7: --guard-only G54 --guard-mode block), and G54's globs start with {claude_config}: ~/.claude
+    or the folder CLAUDE_CONFIG_DIR names."""
+    hg_path = TOOLS / "hook_guard.py"
+    shipped = pb2_g54_wrong(mutant(hg_path, [], "pb2g54_hg"), tmp)
+    check("pb2 G54 the shipped hook gets every case right", not shipped, str(shipped))
+    for name, what, swaps in [
+        ("pb2g54_builtin", "--only still runs the built-in command checks",
+         [("    elif isinstance(command, str) and not a.only:", "    elif isinstance(command, str):")]),
+        ("pb2g54_no_moved", "{claude_config} ignores CLAUDE_CONFIG_DIR",
+         [('+ ([re.escape(rule_path(moved, None).rstrip("/"))] if moved else [])', "+ []")]),
+        ("pb2g54_all_rules", "--only keeps every rule",
+         [('                data = dict(data, rules=[r for r in data["rules"] if r.get("id") in ids])', "                pass")]),
+    ]:
+        module = mutant(hg_path, swaps, name)
+        if module is not None:
+            killed(f"pb2 G54 {what}", pb2_g54_wrong(module, tmp))
+    repo = tmp / "pb2g54" / "repo"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".git" / "info" / "exclude").write_text(".claude/settings.local.json\n", encoding="utf-8")
+    setup = ("--repo", repo, "--only-this", "--no-inject-scan", "--guard-only", "G54", "--guard-mode", "block")
+    expect("pb2 G54 beginner install written and tested", "setup_project_settings.py", 0, *setup, "--apply",
+           says=["guard_only=G54", "SET", "allow-other=0", "block-rule=2"])
+    expect("pb2 G54 beginner install in place on rerun", "setup_project_settings.py", 0, *setup, says="OK")
+    expect("pb2 G54 a full profile hook is not the beginner one", "setup_project_settings.py", 1, "--repo", repo,
+           "--only-this", "--no-inject-scan", "--guard-profile", "worker", "--guard-mode", "block",
+           says="hooks.PreToolUse matcher")
+    expect("pb2 G54 an unknown rule id is refused", "setup_project_settings.py", 1, "--repo", repo, "--only-this",
+           "--guard-only", "G99")
+    written = repo / ".claude" / "settings.local.json"
+    entry = json.loads(written.read_text(encoding="utf-8"))["hooks"]["PreToolUse"] if written.exists() else []
+    check("pb2 G54 the hook command has --only G54 and blocks when it fails",
+          len(entry) == 1 and entry[0]["matcher"] == "*" and " --only G54" in entry[0]["hooks"][0]["command"]
+          and entry[0]["hooks"][0].get("onFailure") == "block", str(entry))
+
+# indented here so that no `def test_...` line starts a line of this file (tools read those as this suite's tests)
+PB2_RG_SUITE = re.sub(r"(?m)^    ", "", '''    import pathlib
+    failures, total, skipped = [], 0, []
+
+
+    def check(name, ok, detail=""):
+        global total
+        total += 1
+        if not ok:
+            failures.append(f"{name}: {detail}")
+
+
+    def guarded(test, *args):
+        test(*args)
+
+
+    def writes(tmp, who):
+        f = pathlib.Path(tmp) / "same.txt"
+        check(f"own folder {who}", not f.exists(), "same.txt was left there by another test")
+        f.write_text(who)
+
+
+    def test_ki_920_writes_a(tmp):
+        writes(tmp, "a")
+
+
+    def test_ki_921_writes_b(tmp):
+        writes(tmp, "b")
+
+
+    def main():
+        for test in (test_ki_920_writes_a, test_ki_921_writes_b):
+            guarded(test, None)
+''')
+PB2_RG_ADAPTER = PB2_RG_SUITE.replace("test_ki_920_writes_a", "test_ki_913_adapter").replace(
+    "test_ki_921_writes_b", "test_ki_914_adapter")
+
+
+def pb2_rg_repo(d, name, base_tests, adapter_tests=None, adapter_raw=None):
+    repo = rg410_repo(d, name, [rg410_entry(n) for n in base_tests], suite=PB2_RG_SUITE)
+    if adapter_tests is not None or adapter_raw is not None:
+        folder = repo / "adapters" / "x"
+        folder.mkdir(parents=True)
+        _write_text(folder / "selftest_x.py", PB2_RG_ADAPTER)
+        entries = [rg410_entry(n, layer="x", suite="adapters/x/selftest_x.py") for n in adapter_tests or []]
+        _write_text(folder / "REGRESSIONS.json", adapter_raw if adapter_raw is not None else
+                    json.dumps({"schema": "dw-regressions/1", "tests": entries}, indent=1))
+    return repo
+
+
+def test_pb2_regress_own_tmp_adapter_registry(tmp):
+    """5.0.0 C2W base pullback (總監 ruling B): regress_all ran every registered test in one shared temp folder, so
+    two tests that make the same file name met (the second found the first one's file), and a variant had to list its
+    own tests in the base's tools/REGRESSIONS.json (every base sync touched that file). Now each test gets a temp
+    folder of its own, and adapters/<x>/REGRESSIONS.json is read with the base file (a name in both: REG_DUPLICATE;
+    --registry FILE reads that file alone). Expected values: the stand-in suites' own checks. Mutation tested."""
+    d = tmp / "pb2_rg"
+    d.mkdir(parents=True)
+    shared = pb2_rg_repo(d, "shared", ["test_ki_920_writes_a", "test_ki_921_writes_b"])
+    adapter = pb2_rg_repo(d, "adapter", ["test_ki_920_writes_a"], ["test_ki_913_adapter", "test_ki_914_adapter"])
+    dup = pb2_rg_repo(d, "dup", ["test_ki_920_writes_a"], ["test_ki_913_adapter", "test_ki_920_writes_a"])
+    broken = pb2_rg_repo(d, "broken", ["test_ki_920_writes_a"], adapter_raw="{not json")
+    cases = [
+        ("two tests making the same file each have their own folder", ["--repo", shared], 0,
+         ["OK   test_ki_920_writes_a (KI-920, checks=1)", "OK   test_ki_921_writes_b (KI-921, checks=1)",
+          "REGRESS: PASS tests=2 run=2 failed=0"], ["REG_FAILED"]),
+        ("an adapter registry is read with the base one", ["--repo", adapter], 0,
+         ["OK   test_ki_913_adapter (KI-913, checks=1)", "OK   test_ki_914_adapter (KI-914, checks=1)",
+          "REGRESS: PASS tests=3 run=3 failed=0"], []),
+        ("a name in both registries is a duplicate", ["--repo", dup, "--check"], 1,
+         ["REG_DUPLICATE test_ki_920_writes_a: listed in REGRESSIONS.json and in adapters/x/REGRESSIONS.json"], []),
+        ("--registry reads that file alone", ["--repo", adapter, "--registry", adapter / "tools" / "REGRESSIONS.json"],
+         0, ["REGRESS: PASS tests=1 run=1"], ["test_ki_913_adapter"]),
+        ("an unreadable adapter registry: exit 2", ["--repo", broken], 2, ["FAIL adapters/x/REGRESSIONS.json"], []),
+    ]
+    rg410_cases("pb2 regress", cases)
+    rg410_mutants("pb2 regress", cases, (
+        ("shared tmp", [("                more, made = run_one(module, fn, own)", "                more, made = run_one(module, fn, tmp)")]),
+        ("no adapter registry", [('    paths = [registry] + ([] if a.registry else sorted((repo / "adapters").glob("*/REGRESSIONS.json")))',
+                                  "    paths = [registry]")]),
+        ("no cross-file duplicate", [("            if name in where and where[name] != label:", "            if False:")]),
+    ))
+
+def pb2_quote_wrong(module, tmp, label):
+    """The cases the KI-205 pull-back must get right, run through module.main() in this process; [] when all are right.
+    A folder named `a$dw` holds the repo, the pause flag and the action log."""
+    repo = tmp / f"pb2q_{label}" / "a$dw"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".git" / "info" / "exclude").write_text(".claude/settings.local.json\n", encoding="utf-8")
+    flag, log = (repo / "PAUSE.flag").as_posix(), (repo / "audit.jsonl").as_posix()
+    args = ("--repo", repo, "--only-this", "--guard-profile", "worker", "--guard-mode", "block", "--pause-flag", flag,
+            "--audit-log", log)
+    written, wrong = repo / ".claude" / "settings.local.json", []
+
+    def guard_command():
+        data = json.loads(written.read_text(encoding="utf-8")) if written.exists() else {}
+        entries = (data.get("hooks") or {}).get("PreToolUse") or [{}]
+        return ((entries[0].get("hooks") or [{}])[0]).get("command", "")
+
+    code, out = b9e_cli(module, "setup_project_settings.py", *args, "--apply")
+    if code != 0 or "SET" not in out:
+        wrong.append(f"apply: {code} {out[-300:]}")
+    command = guard_command()
+    if f"--pause-flag '{flag}'" not in command or f'"{(TOOLS / "hook_guard.py").as_posix()}"' not in command:
+        wrong.append(f"quoting: a $ word in single quotes, a plain one in double quotes: {command}")
+    bash = doctor_quote_bash()
+    if bash and command:
+        pathlib.Path(flag).write_text("paused", encoding="utf-8")
+        call = json.dumps({"tool_name": "Write", "tool_input": {"file_path": "x.txt", "content": "a"}})
+        done = subprocess.run([bash, "-c", command], input=call, capture_output=True, encoding="utf-8", timeout=60)
+        pathlib.Path(flag).unlink()
+        if done.returncode != 2 or "PAUSED" not in done.stdout + done.stderr:
+            wrong.append(f"the hook shell did not find the pause flag: {done.returncode} {(done.stdout + done.stderr)[-200:]}")
+    code, out = b9e_cli(module, "setup_project_settings.py", *args)
+    if code != 0 or "RESULT OK" not in out:
+        wrong.append(f"rerun is not OK: {code} {out[-300:]}")
+    if command:  # the file the 4.x base wrote: every word in double quotes
+        old = written.read_text(encoding="utf-8").replace(f"'{flag}'", f'\\"{flag}\\"').replace(f"'{log}'", f'\\"{log}\\"')
+        written.write_text(old, encoding="utf-8")
+        code, out = b9e_cli(module, "setup_project_settings.py", *args)
+        if code != 1 or "hook quoting (KI-205)" not in out:
+            wrong.append(f"the old double quotes are not reported: {code} {out[-300:]}")
+        b9e_cli(module, "setup_project_settings.py", *args, "--apply")
+        if f"--pause-flag '{flag}'" not in guard_command():
+            wrong.append(f"apply did not rewrite the old quoting: {guard_command()}")
+    if not hasattr(module, "shell_command"):
+        return wrong + ["no shell_command / plain_command"]
+    head = f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "' + "C" + ':/t/hook_guard.py"'  # same_command wants a real Python
+    pairs = [("plain", head + " --profile worker"), ("dollar", head + ' --pause-flag "' + "C" + ':/a$dw/P"'),
+             ("apostrophe", head + ' --pause-flag "' + "C" + ':/it' + "'" + 's $x/P"'),
+             ("not ours", 'echo "$HOME"')]
+    for name, plain in pairs:
+        shell = module.shell_command(plain)
+        if module.plain_command(shell) != plain or not module.same_command(shell, plain):
+            wrong.append(f"{name}: shell {shell!r} does not read back as {plain!r}")
+        if name in ("plain", "not ours") and shell != plain:
+            wrong.append(f"{name}: changed although nothing needs it: {shell!r}")
+    if bash:
+        said = subprocess.run([bash, "-c", "printf %s " + module.shell_command(pairs[2][1]).split("--pause-flag ")[1]],
+                              capture_output=True, encoding="utf-8", timeout=60).stdout
+        if said != "C" + ":/it's $x/P":
+            wrong.append(f"apostrophe and $ do not reach the shell as written: {said!r}")
+    return wrong
+
+
+def doctor_quote_bash():
+    """Git Bash on Windows (doctor.git_bash), bash elsewhere; None when there is none."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    spec = importlib.util.spec_from_file_location("doctor_pb2_quote", TOOLS / "doctor.py")
+    doctor = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(doctor)
+    return doctor.git_bash()
+
+
+def test_pb2_hook_quote_shell(tmp):
+    """5.0.0 C2W base pullback (總監 ruling B; cld KI-205, merged with the base's KI-206 hook_words into one set): the
+    base wrote every word of a hook command in double quotes, and the hook shell (sh; Git Bash on Windows) expands $
+    and ` inside them, so a project under a folder named `a$dw` ran its hooks with the wrong pause flag and action
+    log. Now a word holding $, ` or a backslash is written in single quotes, a plain one as before; hook_words reads
+    both forms; a hook still in the old quoting is MISSING and --apply rewrites it."""
+    if not shutil.which("git"):
+        return skip("pb2 hook quoting")
+    path = TOOLS / "setup_project_settings.py"
+    if doctor_quote_bash() is None:
+        skip("pb2 hook quoting, run through the hook shell", "no bash (Git Bash on Windows)")
+    shipped = pb2_quote_wrong(mutant(path, [], "pb2q_real"), tmp, "real")
+    check("pb2 hook quoting: the shipped setup gets every case right", not shipped, str(shipped))
+    for name, what, swaps in [
+        ("pb2q_write", "the settings are written in the old double quotes",
+         [('load_tool("_common").write_json_atomic(path, shell_settings(data))',
+           'load_tool("_common").write_json_atomic(path, data)')]),
+        ("pb2q_old", "the old quoting reads as in place",
+         [("        if shell_settings(data) != data:", "        if False:")]),
+        ("pb2q_quote", "a $ word keeps its double quotes",
+         [("if kind == \"d\" and Q_SPECIAL.search(value) else text)", "if False else text)")]),
+    ]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"pb2 hook quoting: {what}", pb2_quote_wrong(module, tmp, name))
+
+
+def pb2_must_read_wrong(module, tmp, label):
+    """The --must-read cases, run through module.main() in this process; [] when all are right."""
+    root, wrong = TOOLS.parent, []
+
+    def call_main(module, *args):  # argparse errors end in SystemExit(2)
+        import contextlib
+        import io
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                return globals()["call_main"](module, *args)
+        except SystemExit as stop:
+            return stop.code, ""
+    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", (root / "README.md").read_text(encoding="utf-8"), re.M)
+    files = [str(root / n) for n in ("README.md", "BOOTSTRAP.md", *resident, "docs/12a_before_brief.md")]
+    rules = str(root / "templates" / "CLAUDE_PROJECT_SECTION.md")
+    summary = lambda out: next((line for line in out.splitlines() if line.startswith("CHAIN: ")), "")
+    code, out = call_main(module, "--must-read", root, "--beginner", "--rules-file", rules, "--min-margin", 2048)
+    code2, out2 = call_main(module, "--chain", *files, "--rules-file", rules, "--min-margin", 2048)
+    if code != 0 or not summary(out) or summary(out) != summary(out2):
+        wrong.append(f"base beginner chain: {code} {summary(out)!r} vs the listed files {summary(out2)!r}")
+    code, out = call_main(module, "--must-read", root)
+    if f"files={len(files) - 1} " not in summary(out):
+        wrong.append(f"general chain (no 12a): {summary(out)!r}")
+    d = tmp / f"pb2mr_{label}"
+    (d / "docs").mkdir(parents=True)
+    (d / "README.md").write_text("| `docs/a.md` | x | **每輪必讀** |\n| `docs/b.md` | y | 需要時 |\n", encoding="utf-8")
+    for name in ("BOOTSTRAP.md", "docs/a.md", "docs/12a_before_brief.md", "extra.md"):
+        (d / name).write_text(f"{name}\n", encoding="utf-8")
+    code, out = call_main(module, "--must-read", d, "--beginner", "--chain", d / "extra.md")
+    if code != 0 or "files=5 " not in summary(out) or "b.md" in out:
+        wrong.append(f"map rows: only 每輪必讀 docs, 12a and the extra file: {code} {out[-300:]}")
+    (d / "README.md").write_text("no map here\n", encoding="utf-8")
+    code, out = call_main(module, "--must-read", d)
+    if code != 1 or "MISSING" not in summary(out):
+        wrong.append(f"a README without the map must not pass: {code} {summary(out)!r}")
+    code, out = call_main(module, "--beginner", "--chain", d / "extra.md")
+    if code != 2:
+        wrong.append(f"--beginner without --must-read is a usage error: {code}")
+    return wrong
+
+
+def test_pb2_must_read_param(tmp):
+    """5.0.0 C2W base pullback (總監 ruling B; REPORT_C2D 應放基板, KI-066 risk): agy, cld and cdx each copied the base's
+    must-read chain measure (README map, CRLF copy, --chain) with their own file list. memory_size_check --must-read
+    ROOT [--beginner] now builds the chain start prompt point 1 names (README, BOOTSTRAP, the map's 每輪必讀 docs, 12a),
+    --chain adds files and --rules-file the variant's own rule section, so each variant measures with one line."""
+    path = TOOLS / "memory_size_check.py"
+    shipped = pb2_must_read_wrong(mutant(path, [], "pb2mr_real"), tmp, "real")
+    check("pb2 must-read chain: the shipped measure gets every case right", not shipped, str(shipped))
+    for name, what, swaps in [
+        ("pb2mr_beginner", "--beginner adds nothing", [("([BEGINNER_DOC] if beginner else [])", "[]")]),
+        ("pb2mr_rows", "every map row counts", [("\*\*每輪必讀\*\*\", re.M)", "\", re.M)")]),
+        ("pb2mr_extra", "the --chain files are dropped", [(" + (a.chain or [])\n", "\n")]),
+        ("pb2mr_nomap", "a README without the map passes", [
+            ("if resident else [\"README.md\", \"docs/(every-round must-read map)\"]", "if resident else [\"README.md\"]")]),
+    ]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"pb2 must-read chain: {what}", pb2_must_read_wrong(module, tmp, name))
+
+
+def pb2_audit_default_wrong(setup_source, audit):
+    """Why the default action log is not one shared formula; [] when it is."""
+    wrong = []
+    got = audit.default_log_path(pathlib.Path("C" + ":/r/.git"))
+    if got != "C" + ":/r/.git/director-audit/{worktree}-{container}.jsonl":
+        wrong.append(f"default_log_path: {got}")
+    if "default_log_path(common)" not in setup_source or re.search(r"[\"']director-audit[\"']", setup_source):
+        wrong.append("setup_project_settings builds the default log path itself")
+    copies = [p.name for p in TOOLS.glob("*.py") if p.name not in ("audit_log.py", "selftest.py", "setup_project_settings.py")
+              and re.search(r"[\"']director-audit[\"']", p.read_text(encoding="utf-8"))]
+    if copies:
+        wrong.append(f"another copy of the formula: {copies}")
+    return wrong
+
+
+def test_pb2_audit_default_log_path(tmp):
+    """5.0.0 C2W base pullback (總監 ruling B; REPORT_C2D 追加, KI-198): the runtime guard's default action log
+    <git common dir>/director-audit/{worktree}-{container}.jsonl was written out in setup_project_settings and again
+    in cdx_hook. Now audit_log.default_log_path(common_dir) is the one formula; setup --runtime-guard uses it."""
+    spec = importlib.util.spec_from_file_location("audit_log_pb2", TOOLS / "audit_log.py")
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    source = (TOOLS / "setup_project_settings.py").read_text(encoding="utf-8")
+    shipped = pb2_audit_default_wrong(source, audit)
+    check("pb2 default action log: one formula, in audit_log", not shipped, str(shipped))
+    old = source.replace("load_audit_log().default_log_path(common)",
+                         '(common / "director-audit" / "{worktree}-{container}.jsonl").as_posix()')
+    killed("pb2 default action log: the formula written out in setup again", old != source
+           and pb2_audit_default_wrong(old, audit))
+    if not shutil.which("git"):
+        return skip("pb2 default action log, setup --runtime-guard")
+    repo = tmp / "pb2al" / "repo"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".git" / "info" / "exclude").write_text(".claude/settings.local.json\n", encoding="utf-8")
+    want = audit.default_log_path((repo / ".git").resolve())
+    expect("pb2 default action log: setup --runtime-guard reports audit_log.default_log_path", "setup_project_settings.py",
+           1, "--repo", repo, "--only-this", "--no-inject-scan", "--runtime-guard", says=want)
+
+
+def pb2_denial_wrong(hg):
+    """Why hook_guard.denial / decision_output do not give the one deny / ask form; [] when they do."""
+    wrong, reason = [], lambda out: out["hookSpecificOutput"]["permissionDecisionReason"]
+    cases = [(("x", "R1", "do y"), "deny", "[R1] x. Allowed: do y"),
+             (("x Allowed: a", "R1", "b"), "deny", "[R1] x Allowed: a; or b"),
+             (("x \n", "R1"), "deny", "[R1] x"),
+             (("x", "R2", "w", "ask"), "ask", "[R2] x. Allowed: w")]
+    for args, decision, want in cases:
+        try:
+            out = hg.denial(*args)
+            got = (out["hookSpecificOutput"]["hookEventName"], out["hookSpecificOutput"]["permissionDecision"], reason(out))
+        except (AttributeError, KeyError, TypeError) as error:
+            got = repr(error)
+        if got != ("PreToolUse", decision, want):
+            wrong.append(f"denial{args}: {got}")
+    return wrong
+
+
+def test_pb2_denial_shared(tmp):
+    """5.0.0 C2W base pullback (總監 ruling B; REPORT_C2D 應放基板, KI-042): cdx_hook built its own deny JSON and
+    message (`reason［RULE］ Allowed: way`), apart from hook_guard's `[RULE] text. Allowed: way`. Now hook_guard has
+    decision_output (the PreToolUse JSON of an ask or a deny, the one place this hook writes it) and denial(text, rule,
+    way, decision) for an adapter's own stop, in hook_guard's form."""
+    hg_path = TOOLS / "hook_guard.py"
+    shipped = pb2_denial_wrong(mutant(hg_path, [], "pb2den_real"))
+    check("pb2 shared denial: deny / ask JSON and the Allowed: way", not shipped, str(shipped))
+    source = hg_path.read_text(encoding="utf-8")
+    check("pb2 shared denial: hook_guard writes the PreToolUse decision JSON in one place",
+          source.count('"permissionDecision":') == 1, str(source.count('"permissionDecision":')))
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(hg_path), "--mode", "ask", "--rules",
+                           str(TOOLS / "guard_rules.json"), "--profile", "worker"], capture_output=True, encoding="utf-8",
+                          input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}))
+    try:
+        said = json.loads(done.stdout)
+    except ValueError:
+        said = {}
+    check("pb2 shared denial: a real ask of hook_guard has the decision_output form",
+          done.returncode == 0 and said.get("hookSpecificOutput", {}).get("permissionDecision") == "ask"
+          and said["hookSpecificOutput"].get("permissionDecisionReason", "").startswith("[G02] ")
+          and " Allowed: " in said["hookSpecificOutput"]["permissionDecisionReason"], done.stdout[-300:] + done.stderr[-300:])
+    for name, what, swaps in [
+        ("pb2den_way", "the way is repeated when the text has one", [('    if way and "Allowed:" in text:\n', "    if False:\n")]),
+        ("pb2den_rule", "the rule is left out", [('return decision_output(decision, f"[{rule}] {join_allowed(',
+                                                   'return decision_output(decision, f"{join_allowed(')]),
+        ("pb2den_decision", "the decision is always deny", [('"permissionDecision": decision,', '"permissionDecision": "deny",')]),
+    ]:
+        module = mutant(hg_path, swaps, name)
+        if module is not None:
+            killed(f"pb2 shared denial: {what}", pb2_denial_wrong(module))
+
+
+def pb2_parse_iso_wrong(rt):
+    """Why _runtime.parse_iso does not read a time the way dsh's wake time needs; [] when it does."""
+    wrong, utc = [], datetime.timezone.utc
+    naive = datetime.datetime(2026, 12, 12, 10, 0, 0)
+    cases = [(("2026-12-12T10:00:00",), {}, naive.replace(tzinfo=utc)),
+             (("2026-12-12T10:00:00",), {"local": True}, naive.astimezone()),
+             (("2026-12-12T10:00:00.1234567z",), {}, naive.replace(microsecond=123456, tzinfo=utc)),
+             (("2026-12-12T10:00:00Z",), {"local": True}, naive.replace(tzinfo=utc)),
+             (("2026-12-12T10:00:00+08:00",), {"local": True},
+              datetime.datetime(2026, 12, 12, 10, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))),
+             (("not a time",), {"local": True}, None)]
+    for args, kwargs, want in cases:
+        try:
+            got = rt.parse_iso(*args, **kwargs)
+        except TypeError as error:
+            got = repr(error)
+        same = got == want and (want is None or getattr(got, "utcoffset", lambda: None)() == want.utcoffset())
+        if not same:
+            wrong.append(f"parse_iso{args} {kwargs}: {got!r}, want {want!r}")
+    return wrong
+
+
+def test_pb2_parse_iso_local(tmp):
+    """5.0.0 C2W base pullback (總監 ruling B: dsh uses the base parse_iso; KI-100): dsh kept two copies of the ISO
+    reader (dsh_session.parse_iso_local, dsh_wake.parse_time) because the base read a time without a zone as UTC and
+    took only an upper-case Z, while a wake time a person types is local time. Now _runtime.parse_iso(text, local=True)
+    reads a zone-less time as local time, Z or z is UTC, and the default (UTC) is unchanged."""
+    path = TOOLS / "_runtime.py"
+    shipped = pb2_parse_iso_wrong(mutant(path, [], "pb2iso_real"))
+    check("pb2 parse_iso: UTC by default, local time on request, z and a long fraction read", not shipped, str(shipped))
+    for name, what, swaps in [
+        ("pb2iso_local", "local=True still reads UTC", [("    return stamp.astimezone() if local else ",
+                                                          "    return stamp.astimezone() if False else ")]),
+        ("pb2iso_lower", "a lower-case z is no time", [('    if value.endswith(("Z", "z")):', '    if value.endswith("Z"):')]),
+        ("pb2iso_default", "the default turns local", [("def parse_iso(text, local=False):", "def parse_iso(text, local=True):")]),
+    ]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"pb2 parse_iso: {what}", pb2_parse_iso_wrong(module))
+
+
+def test_pb2_seal_git_env_shared(tmp):
+    """5.0.0 C2W base pullback (總監 ruling B, REPORT_C2C question 8, REPORT_C2E): the git seal (host git config out,
+    GIT_CONFIG_GLOBAL -> os.devnull, core.longpaths) was one copy in tools/selftest.py and one in each of 3 variant
+    selftests (cdx had none). It is now tools/_runtime.py seal_git_env / GIT_SEAL_RE, used by every selftest; loading
+    _runtime (the hooks do) changes no environment. Expected values: git's documented GIT_CONFIG_* variables.
+    Mutation tested."""
+    import inspect
+    host = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "alias.st", "GIT_CONFIG_VALUE_0": "status",
+            "GIT_CONFIG_PARAMETERS": "'a.b'='c'", "GIT_CONFIG_GLOBAL": "host.cfg", "GIT_CONFIG_SYSTEM": "sys.cfg",
+            "git_config_nosystem": "1", "GIT_DIR": "keep", "OTHER_PB2": ""}
+    want = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longpaths", "GIT_CONFIG_VALUE_0": "true",
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_DIR": "keep", "OTHER_PB2": ""}
+
+    def wrong(module):
+        bad = []
+        try:
+            got = module.seal_git_env(dict(host))
+        except Exception as error:  # noqa: BLE001 - a crash is a wrong answer
+            got = repr(error)
+        if got != want:
+            bad.append(f"seal: {got!r}")
+        return bad
+
+    rt_path = TOOLS / "_runtime.py"
+    shipped = wrong(mutant(rt_path, [], "pb2seal_rt"))
+    check("pb2 seal: _runtime.seal_git_env drops the host's git config and puts the selftests' own in", not shipped,
+          str(shipped))
+    check("pb2 seal: selftest.py uses the shared function (no copy of its own)",
+          inspect.getsourcefile(seal_git_env).replace("\\", "/").endswith("tools/_runtime.py")
+          and not re.search(r"(?m)^def seal_git_env\(", (TOOLS / "selftest.py").read_text(encoding="utf-8")),
+          str(inspect.getsourcefile(seal_git_env)))
+    copies = [p.name for p in TOOLS.glob("*.py") if p.name != "_runtime.py"
+              and re.search(r"(?m)^def seal_git_env\(", p.read_text(encoding="utf-8"))]
+    check("pb2 seal: no other tool keeps a copy", not copies, str(copies))
+    for name, what, swaps in [
+        ("pb2seal_global", "GIT_CONFIG_GLOBAL is not pointed at the empty file",
+         [('                "GIT_CONFIG_GLOBAL": os.devnull})', "                })")]),
+        ("pb2seal_keep", "the host's variables stay", [("        del env[key]", "        pass")]),
+    ]:
+        module = mutant(rt_path, swaps, name)
+        if module is not None:
+            killed(f"pb2 seal: {what}", wrong(module))
+    d = tmp / "pb2_seal"
+    d.mkdir()
+    env = dict(os.environ, GIT_CONFIG_GLOBAL="host.cfg", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="alias.st",
+               GIT_CONFIG_VALUE_0="status")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c",
+                           "import importlib.util, os, sys\n"
+                           "spec = importlib.util.spec_from_file_location('rt_pb2', sys.argv[1])\n"
+                           "m = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(m)\n"
+                           "print('ENV', os.environ.get('GIT_CONFIG_GLOBAL'), os.environ.get('GIT_CONFIG_KEY_0'))",
+                           str(rt_path)], capture_output=True, encoding="utf-8", env=env, cwd=d)
+    check("pb2 seal: loading _runtime (as a hook does) leaves the environment alone",
+          "ENV host.cfg alias.st" in done.stdout, done.stdout + done.stderr[-300:])
+
+
 def ki228_run(module, func, args, call=None, fault=True):
     """(exit code, stdout, stderr) of module.main() with module.FUNC made to raise (fault) for one hook input."""
     import contextlib
@@ -31597,6 +32209,15 @@ def main():
         guarded(test_ki_226_value_without_equals, tmp)  # 5.0.0 C2A2
         guarded(test_ki_227_redirect_to_a_name, tmp)  # 5.0.0 C2A2
         guarded(test_ki_228_hook_error_fails_closed, tmp)  # 5.0.0 C2W
+        guarded(test_pb2_g40_agents_rule_entry_toml, tmp)  # 5.0.0 C2W base pullback
+        guarded(test_pb2_g54_beginner_config_dir, tmp)  # 5.0.0 C2W base pullback (G54 beginner install)
+        guarded(test_pb2_regress_own_tmp_adapter_registry, tmp)  # 5.0.0 C2W base pullback (regress_all)
+        guarded(test_pb2_seal_git_env_shared, tmp)  # 5.0.0 C2W base pullback (shared git seal)
+        guarded(test_pb2_hook_quote_shell, tmp)  # 5.0.0 C2W base pullback (cld KI-205 hook quoting)
+        guarded(test_pb2_must_read_param, tmp)  # 5.0.0 C2W base pullback (must-read chain measure)
+        guarded(test_pb2_audit_default_log_path, tmp)  # 5.0.0 C2W base pullback (default action log)
+        guarded(test_pb2_denial_shared, tmp)  # 5.0.0 C2W base pullback (shared deny / ask form)
+        guarded(test_pb2_parse_iso_local, tmp)  # 5.0.0 C2W base pullback (one ISO reader, local option)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

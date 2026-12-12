@@ -189,16 +189,19 @@
       "id": "G40",
       "category": "config",
       "decision": {"worker": "deny", "director": "ask"},
-      "reason": "Claude Code settings, credentials and CLAUDE.md files are set by the PO or the Director; report the change you need",
+      "reason": "Claude Code settings, credentials, CLAUDE.md and AGENTS.md files are set by the PO or the Director; report the change you need",
       "allowed": "read the settings (cat, Read) and report the change you need",
-      "purpose": "the settings, credentials and CLAUDE.md that steer every session are set by the PO or the Director",
+      "purpose": "the settings, credentials and CLAUDE.md / AGENTS.md rules files that steer every session are set by the PO or the Director",
       "why_not_remind": "a session that changes its own settings or rules can switch off every other check",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"],
                 "globs": ["**/.claude/settings*.json", "**/managed-settings.json", "**/managed-settings.d/**", "**/.claude/.credentials.json",
-                          "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude.json", "**/.mcp.json"],
+                          "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude.json", "**/.mcp.json",
+                          "**/AGENTS.md", "**/AGENTS.override.md"],
                 "except": ["~/.claude/projects/*/memory/**", "~/.claude/plans/**"], "shell_write": true},
       "example_block": {"tool_name": "Edit", "tool_input": {"file_path": "~/.claude/settings.json", "old_string": "a", "new_string": "b"}},
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "cat CLAUDE.md"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "cat AGENTS.md"}},
+                        {"tool_name": "Edit", "tool_input": {"file_path": "docs/AGENTS-guide.md", "old_string": "a", "new_string": "b"}},
                         {"tool_name": "Write", "tool_input": {"file_path": "~/.claude/projects/p/memory/note.md", "content": "x"}},
                         {"tool_name": "Write", "tool_input": {"file_path": "~/.claude/plans/plan.md", "content": "x"}},
                         {"tool_name": "Edit", "tool_input": {"file_path": "docs/settings.md", "old_string": "a", "new_string": "b"}},
@@ -206,7 +209,8 @@
                         {"tool_name": "Bash", "tool_input": {"command": "python -c \"open('out.txt','w').write(open('CLAUDE.md').read())\""}},
                         {"tool_name": "Bash", "tool_input": {"command": "node -e \"console.log(require('fs').readFileSync('CLAUDE.md','utf8'))\""}}],
       "permissions": ["Edit(~/.claude/settings*.json)", "Edit(//**/.claude/settings*.json)", "Edit(//**/managed-settings.json)",
-                      "Edit(//**/CLAUDE.md)", "Edit(//**/CLAUDE.local.md)", "Edit(~/.claude.json)", "Edit(//**/.mcp.json)"]
+                      "Edit(//**/CLAUDE.md)", "Edit(//**/CLAUDE.local.md)", "Edit(~/.claude.json)", "Edit(//**/.mcp.json)",
+                      "Edit(//**/AGENTS.md)", "Edit(//**/AGENTS.override.md)"]
     },
     {
       "id": "G41",
@@ -414,11 +418,11 @@
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "deleting a session loses its transcript (docs/11: sessions are archived, never deleted)",
       "allowed": "archive the session (archive_session) and report it to the Director",
-      "purpose": "a session transcript is evidence: it is archived, never deleted (5.0.0 KI-166)",
+      "purpose": "a session transcript is evidence: it is archived, never deleted (5.0.0 KI-166); {claude_config} is ~/.claude or the CLAUDE_CONFIG_DIR folder (5.0.0 C2W)",
       "why_not_remind": "a deleted transcript cannot be restored, and resume and audits read it later",
       "match": [
         {"kind": "mcp", "words": ["delete_session", "delete_sessions", "purge_session", "purge_sessions", "destroy_session", "remove_session"]},
-        {"kind": "shell", "cmd": ["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "remove-item", "ri"], "path_args": ["~/.claude/projects/*/*.jsonl", "~/.claude/projects/*/*/subagents", "~/.claude/projects/*/*/subagents/**", "~/.claude/projects/*", "~/.claude/projects"]}
+        {"kind": "shell", "cmd": ["rm", "rmdir", "rd", "del", "erase", "unlink", "shred", "remove-item", "ri"], "path_args": ["{claude_config}/projects/*/*.jsonl", "{claude_config}/projects/*/*/subagents", "{claude_config}/projects/*/*/subagents/**", "{claude_config}/projects/*", "{claude_config}/projects"]}
       ],
       "example_block": [
         {"tool_name": "mcp__ccd_session_mgmt__delete_session", "tool_input": {"session_id": "s1"}},

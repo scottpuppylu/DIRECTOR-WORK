@@ -5,7 +5,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 
 | 工具 | 做什麼 | 會寫檔嗎 | 花額度嗎 |
 |---|---|---|---|
-| `setup_project_settings.py` | 在一個 git repo 的每個 worktree 寫入壓縮門檻（`autoCompactWindow` + 環境變數）、要關掉的使用者 plugin，以及可選的 `hook_guard` hook；`--runtime-guard` 一次寫入整組執行期防護 | 只有加 `--apply` 才寫，只寫 `<worktree>/.claude/settings.local.json` | 不花 |
+| `setup_project_settings.py` | 在一個 git repo 的每個 worktree 寫入壓縮門檻（`autoCompactWindow` + 環境變數）、要關掉的使用者 plugin，以及可選的 `hook_guard` hook；`--runtime-guard` 一次寫入整組執行期防護；`--guard-only G54 --guard-mode block` 是小白安裝，只擋刪對話紀錄（5.0.0） | 只有加 `--apply` 才寫，只寫 `<worktree>/.claude/settings.local.json` | 不花 |
 | `bootstrap_repo.py`（3.0.0） | 5.0.0：寫 `/DIRECTOR/`（有 `/` 字首，更深的 `DIRECTOR/` 不受影響），DIRECTOR/ 資料夾存在、沒有自己的 `.gitignore` 時寫一個內容 `*` 的；把只在本機用的檔（預設 `.claude/settings.local.json` 和總監資料夾 `DIRECTOR/`（R3），`--add` 加別的，例如 `CLAUDE.local.md`）寫進 git 真正讀的 exclude 檔（`git rev-parse --git-path info/exclude`，所有 worktree 共用；在 linked worktree 裡 `.git` 是檔案，`.git/info/exclude` 不存在）；寫完用 `git check-ignore` 確認才算 DONE；已被追蹤的檔 FAIL（要 PO）；`--check` 只回報。3.0.0 B13：`--add` 開頭的 `/` 是錨定專案根目錄（寫進 exclude 照原樣保留），問 git 時用專案相對路徑；Windows 的 `\` 和專案內的絕對路徑也可以，專案外的路徑是用法錯誤（exit 2，提示 Git Bash 會把開頭的 `/` 換成 Git 安裝資料夾） | 只有沒加 `--check` 才寫，只寫那份 exclude 檔（附加，不刪原有行）；不 commit、不改 `.gitignore` | 不花 |
 | `context_probe.py` | 免費探測每輪固定成本：類別 token、`autoCompactThreshold`、記憶檔、skill | 不寫（`--json-out` 除外） | **不花**：只送 control request，不呼叫模型 |
 | `usage_report.py` | 從本機對話紀錄只彙總 usage 數字：呼叫數、上下文分佈、模型、快取重建、工具輸出量、圖片數 | 不寫（`--json-out` 除外） | 不花 |
@@ -88,6 +88,7 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
 - 寫入前先確認 `.claude/settings.local.json` 已被 git 忽略；沒有就 `NOT_IGNORED`，不寫。處理：`bootstrap_repo.py --repo <那個 worktree>`（3.0.0），訊息會印出要寫的 exclude 檔實際位置。
 - 已存在的檔案先備份到 `--backup-dir`（預設 `<git common dir>/director-settings-backup/`，不會被 commit）。
 - 合併寫入，保留其他設定鍵；寫完重讀確認。
+- 引號（5.0.0 C2W，從 cld 的 KI-205 拉回基板，和 KI-206 的 `hook_words` 同一套）：hook 指令裡含 `$`、反引號或反斜線的字用單引號寫（`'` 寫成 `'''`），其他字照舊用雙引號（`shell_command`）。hook 是用 sh（Windows 上是 Git Bash）跑的，雙引號裡的 `$` 會被展開，所以專案放在 `a$b` 這種資料夾時，暫停旗標和動作紀錄的路徑會變成別的。兩種寫法都由 `hook_words` 讀；我們的 hook 還是舊的雙引號時回報 `MISSING (hook quoting (KI-205))`，`--apply` 改寫。測試：`test_pb2_hook_quote_shell`。
 - 使用者層設定（家目錄的 `.claude/`）絕不碰。
 - 設定檔欄位見 `../director_work.example.json`；命令列參數優先於設定檔。
 - 新開 worktree 後要再跑一次（這個檔案不跟著 git 走）。
@@ -105,7 +106,7 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
 - `--audit-log <檔案>`（設定檔 `audit_log`，隱含 `--hooks`）：加 PostToolUse 和 PostToolUseFailure 兩個 hook（matcher `*`），執行 `audit_log.py append --log "<檔案>"`；hook_guard 的指令也加 `--audit "<檔案>"`，擋下和詢問也記進同一條鏈。路徑裡的 `{worktree}` 在 setup 時換成 worktree 資料夾名稱；`{container}` 留到 hook 執行時由 audit_log.py 換成容器 ID 前 12 碼（容器外是 `host`）。所以一個 worker、一個容器各一份紀錄，各自一條鏈；其他 `{名稱}` 一律報錯。缺的報 `MISSING (hooks.PostToolUse)` / `MISSING (hooks.PostToolUseFailure)`，`--apply` 就地換掉舊的 audit_log 項目。沒給 `--audit-log` 時沿用已裝項目的 `--audit`。下面的 hook 測試不帶 `--audit`，測試呼叫不會寫進紀錄。
 - `--guard-review`（設定檔 `guard_review: true`）：有 `--guard-profile` 的項目加上 hook_guard `--review`。缺的報 `MISSING`。沒給時沿用已裝項目的 `--review`；要拿掉就跑 `--no-guard-review --apply`（設定檔 `guard_review: false`，5.0.0 KI-033），工具自己改指令。hook 測試會去掉 `--review`，測試呼叫不會啟動審查。
 - `--runtime-guard`（設定檔 `runtime_guard: true`，1.1.0）：寫入 `../templates/settings.runtime-guard.json` 列出的那一組。
-  - 沒給 `--guard-profile` 就用 worker；沒給 `--audit-log` 就用 `<git common dir>/director-audit/{worktree}-{container}.jsonl`（不會被 commit）。1.1.0 裝的 `{worktree}.jsonl` 照舊能用，重跑 `--apply` 才換成新檔名，舊檔留著不動。
+  - 沒給 `--guard-profile` 就用 worker；沒給 `--audit-log` 就用 `<git common dir>/director-audit/{worktree}-{container}.jsonl`（5.0.0 C2W 起由 `audit_log.default_log_path()` 給，cdx 的稽核也用同一個公式）（不會被 commit）。1.1.0 裝的 `{worktree}.jsonl` 照舊能用，重跑 `--apply` 才換成新檔名，舊檔留著不動。
   - 另加 `env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB = "1"`：子程序（Bash、hook 等）拿不到環境變數裡的 Anthropic 和雲端憑證。官方文件寫明它**保留** `GITHUB_TOKEN`、`GH_TOKEN`、proxy 帳密和 `GIT_CONFIG_*`。缺的報 `MISSING (env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)`。
   - 範本裡的 `<PYTHON>`、`<DW>`、`<PAUSE_FLAG>`、`<AUDIT_LOG>` 由 setup 換成實際路徑；selftest 確認範本和 setup 寫出的內容相同。範本不含 sandbox（原生 Windows 沒有）、`blockWritesOutsideWorkingDirectories`（依使用者決定不啟用）和 WSL2 版本。
   - 寫完用 `doctor.py` 看實際生效的是哪些。
@@ -163,6 +164,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 - 多條規則同時命中：deny 優先於 ask，同一種結論取編號最小的。結果只看輸入和規則檔，規則的先後順序不影響結果。
 - 規則檔讀不到或格式錯：exit 1，stderr `hook_guard: bad rules file: ...`。配合 setup 寫的 `"onFailure": "block"`，等於擋下所有工具呼叫，直到規則檔修好。
 - hook_guard 自己出錯（5.0.0 KI-228）：檢查途中丟出例外，不再是 traceback 加 exit 1（平台會照常執行那個呼叫）。worker、cleaner 一律 deny（exit 2，`BLOCKED by hook_guard [HOOK_ERROR]: ...`，remind、ask 模式也一樣；`--hook-format json` 是 `{"decision": "block"}`），總監是 ask（`--hook pre-tool` 沒有 ask，給提醒文字）。角色照 sessions 檔，沒有就用 `--profile`。訊息寫出錯誤種類和 hook_guard.py 的行號，和出口：拆成簡單的寫法（一個呼叫一個指令，或寫成腳本檔再執行），或把錯誤那行回報總監修 hook_guard；不要關掉 hook。block log 記 `HOOK_ERROR`、type `error`。選項、規則檔、sessions 檔、loop 設定錯仍是原本的 exit 1 訊息；只有 loop 提醒本身出錯時略過提醒（規則都已看過）。`rules_purpose_check.py` 把這種錯誤算成擋下，replay 會看得到。
+- 變體共用入口（5.0.0 C2W 拉回基板）：變體要保護自己平台的檔案時，不要複製路徑／寫檔比對。`hook_guard.check_rule(rule, call, profile)` 用 decide 同一套比對（路徑 glob、shell 寫入、重新導向、指令裡程式的寫檔）只回這一條規則的命中；`hook_guard.rule_strength(data, "G40", profile)` 讀基板某條規則對這個角色的強度（規則檔沒有這條就是 worker deny、總監 ask）；`_runtime.toml_key(text, key)` 讀 config.toml 最上層的一個鍵（3.11 起用 tomllib；3.9／3.10 只讀一行字串、true／false、整數和這些的陣列，讀不懂就回預設值）。
 - 預設規則（`guard_rules.json`）：
 
 | ID | 類別 | worker | director | 擋什麼 |
@@ -175,7 +177,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 | G20 | 送出 | deny | ask | `gh pr/issue/release/gist/repo` 的寫入子指令、`gh api` 帶寫入方法或欄位、`npm/pnpm/yarn/cargo publish`、`twine upload`、`docker/podman/gem push` |
 | G21 | 送出 | deny | ask | MCP 動作含 send、post、publish、share、reply、comment、merge、create_pr、deploy、upload 等 |
 | G30 | 付費 | deny | deny | MCP 動作含 buy、purchase、checkout、payment、pay、order、subscribe、transfer、renew |
-| G40 | 改設定 | deny | ask | Write / Edit 到 `.claude/settings*.json`、`managed-settings.json`、`.credentials.json`、`CLAUDE.md`、`CLAUDE.local.md`、`~/.claude.json`、`.mcp.json`；Bash / PowerShell 用寫檔指令、重新導向或 .NET 寫檔寫這些檔也算（`shell_write`）；`~/.claude/projects/*/memory/**` 和 `~/.claude/plans/**` 除外 |
+| G40 | 改設定 | deny | ask | Write / Edit 到 `.claude/settings*.json`、`managed-settings.json`、`.credentials.json`、`CLAUDE.md`、`CLAUDE.local.md`、`~/.claude.json`、`.mcp.json`、`AGENTS.md`、`AGENTS.override.md`（5.0.0：Codex、Antigravity 每輪都讀的規則檔，各層資料夾都算）；Bash / PowerShell 用寫檔指令、重新導向或 .NET 寫檔寫這些檔也算（`shell_write`）；`~/.claude/projects/*/memory/**` 和 `~/.claude/plans/**` 除外 |
 | G41 | 改設定 | deny | ask | `git config --global/--system`、`claude config/mcp` 的寫入、`setx`、`reg add` 等、PowerShell 改 HKLM / HKCU |
 | G42 | 改設定 | deny | ask | MCP 動作含 setting、settings、permission_mode |
 | G44 | 改設定 | ask | ask | `setup_project_settings.py --lang-hook-user --apply`（含縮寫 `--lang-hook-u`、`--ap`）：會改使用者自己的 `~/.claude/settings.json`，由使用者在權限視窗按允許或自己在終端機跑；不加 `--apply`、`--help`、只有 `--apply`、寫在 echo／grep 裡都不算（5.0.0 KI-196；G43 是 agy 的規則，所以跳號）|
@@ -184,7 +186,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 | G51 | 機密 | deny | deny | 印出環境變數：不帶參數的 `env`、`printenv`、`set`、`export`；`export -p`、`declare -x`；`gci env:`；`echo` / `Write-Output` 帶名稱含 token、secret、password、key、credential、auth 的變數；單獨一行 `$env:GITHUB_TOKEN`；`[Environment]::GetEnvironmentVariable(s)` |
 | G52 | 機密 | deny | deny | 印出 token 或密碼的指令：`gh auth token`、`gh auth status --show-token`、`git credential fill`、credential helper 的 `get`、`aws configure get`、`aws configure export-credentials`、`aws sts get-session-token`、`az account get-access-token`、`gcloud auth print-*-token`、`kubectl config view --raw`、`security find-*-password -w` |
 | G53 | tag | ask | ask | 本機 `git tag -d`／`--delete`、`git tag -f`／`--force`（含 `-fa` 這類合寫；`-F 檔` 不算）：tag 打錯不移動、不刪，PO 在對話裡同意才做（5.0.0 KI-164；原本 `tag -d` 是內建 deny） |
-| G54 | session | deny | deny | 刪 session 的 MCP 動作（`delete_session` 等）和刪 `~/.claude/projects` 下的對話紀錄（`*.jsonl`、`subagents`、整個專案資料夾）；訊息指向封存（archive_session）（5.0.0 KI-166） |
+| G54 | session | deny | deny | 刪 session 的 MCP 動作（`delete_session` 等）和刪 `~/.claude/projects`（設了 `CLAUDE_CONFIG_DIR` 時也看那個資料夾的 `projects`，5.0.0）下的對話紀錄（`*.jsonl`、`subagents`、整個專案資料夾）；訊息指向封存（archive_session）（5.0.0 KI-166） |
 | G55 | PURPOSE | ask | ask | Write／Edit／shell 寫入 `**/PURPOSE.md`：只有 PO 改（5.0.0 KI-167） |
 | G56 | 記憶 | ask | ask | 刪除 `~/.claude/projects/*/memory/` 下的檔：先自動複製到 `memory/_archive/時間-檔名` 再詢問；搬進 `_archive` 不擋（5.0.0 KI-167，不用 deny：平台本身會刪寫錯的記憶） |
 | G57 | 環境值 | ask | ask | 印環境變數的值：python／node 等的 `print(os.environ…)`、`os.getenv`、`process.env`；PowerShell `echo $env:X`、單獨 `$env:X`；只列名稱（`sorted(os.environ)`、`'X' in os.environ`）和設定值不擋（5.0.0 KI-169） |
@@ -213,6 +215,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 ### `--audit`（1.1.0）
 
 - `--audit <檔案>`：hook_guard 的每個 deny、ask、remind 和暫停擋下都用 `audit_log.py` 加一行 `kind=decision`（`result.status` 是 `deny` / `ask` / `remind` / `pause`），`rule` 是規則 ID（G..）、`builtin`（沒有規則 ID 的內建擋法）或 `PAUSE`。放行不寫（放行的呼叫由 PostToolUse hook 記）。
+- 5.0.0 C2W（從 cdx 的 `denial()` 拉回基板，KI-042）：ask／deny 的 PreToolUse JSON 只在 `decision_output()` 一處寫；變體自己的擋下用 `hook_guard.denial(text, rule, way, decision)`，格式和 hook_guard 一樣：`[規則] 原因. Allowed: 做法`（原因已有 Allowed: 時接 `; or 做法`）。測試：`test_pb2_denial_shared`。
 - 5.0.0（KI-042）：決定那一行另外記 `reason`（代理看到的訊息，秘密先遮，最多 500 字）、`result.sha256`／`result.length`（那段訊息的雜湊和長度）和 `input_sha256`（整個參數遮過秘密後的雜湊；`input` 欄仍只留 500 字）。deny 和 ask 的訊息後面都接 `Allowed: …`（ask 是 C1A 裁定 13）：規則表每條會擋的規則有 `allowed` 欄寫允許的做法；內建擋法的理由沒寫別的做法時，接「回報總監、PO 在對話裡同意後再執行」。
 - 紀錄寫不進去（鎖被占、磁碟滿、最後一行壞掉）時照樣做原本的決定，不會因此放行或多擋。
 
@@ -379,12 +382,14 @@ python -I -X utf8 memory_size_check.py --kind resume --file A.md --file B.md
 python -I -X utf8 memory_size_check.py --chain CLAUDE.md DIRECTOR/RESUME_STATE.md ...   # 3.0.0：一條必讀鏈
 python -I -X utf8 memory_size_check.py --chain README.md BOOTSTRAP.md ... --rules-file AGENTS.md   # 3.0.0 B19：加平台規則檔的 DW 段落
 python -I -X utf8 memory_size_check.py --chain ... --rules-file AGENTS.md --min-margin 2048   # 5.0.0 KI-066：餘裕不到 2 KB 就 FAIL
+python -I -X utf8 memory_size_check.py --must-read . --beginner --rules-file <變體的規則檔> --min-margin 2048   # 5.0.0 C2W：開工提示第 1 點那條鏈
 ```
 
 - 只給一個 `--file`、不加 `--kind` / `--glob` / `--workstreams`：和 2.2.1 一樣的單檔報告。
 - 2.2.2 多檔模式：每檔一行 `OK  ` / `OVER <路徑>: <bytes> (limit), ~<token>, longest line <行號>: <bytes>`，`--kind resume` 另印 `movable <bytes>`（`resume_archive.py` 會搬走的量）；最後一行 `SIZE: PASS|OVER|MISSING files=n over=n [missing=n]`。超過或找不到 exit 1。只讀。
 - `--kind resume` 上限 20480 bytes、單行 4096 bytes（`--config` 讀 `resume.max_bytes`、`resume.max_line_bytes`；`--max-bytes`、`--max-line-bytes` 優先）。`--kind memory` 上限 6144、不查單行。token 是 bytes / 2 的估計。
 - `--workstreams` 讀 ACTIVE_WORKSTREAMS.md 表格裡表頭含 RESUME 的那一欄（沒有就找文字裡的 `...RESUME_STATE*.md`）；相對路徑從那份檔案的資料夾算；NONE、`-`、`<...>` 略過。glob 找不到檔、登記的路徑不存在都算 missing。
+- `--must-read ROOT [--beginner]`（5.0.0 C2W，KI-066 拉回基板）：等於 `--chain`，檔案照開工提示第 1 點從 ROOT 取：README.md、BOOTSTRAP.md、README 地圖標 **每輪必讀** 的文件，`--beginner` 再加 docs/12a。`--chain` 可再加檔，`--rules-file` 放變體自己的規則檔，所以各變體一行就能量自己的鏈。README 沒有地圖時回報 MISSING，不會算通過。測試：`test_pb2_must_read_param`。
 - `--chain FILE...`（3.0.0，D4，取自 dshdw）：開工前一起讀的那幾個檔算一條鏈。每檔一行 `CHAIN <路徑>: <bytes> bytes (LF n), ~<token> tokens`（CRLF 檔才印 LF），再列兩個檔共有、連續 3 行以上的段落 `DUP a:行-行 = b:行-行 (n lines)`（空行略過，只有標點的行不當開頭），最後一行 `CHAIN: PASS|FAIL|INVALID|MISSING files=n bytes=N (limit M) lf_bytes=N crlf_bytes=N margin=N ~tokens=N dups=n [invalid=n] [missing=n]`。上限預設 24576（24 KB 必讀上限），`--max-bytes` 可改；超過是 FAIL，空檔或不是 UTF-8 是 INVALID，找不到是 MISSING，都 exit 1。重複段落只列出，不算失敗：照「加一條就併掉一條」自己決定留哪份。只能和 `--max-bytes`、`--rules-file`、`--min-margin` 一起用。只讀。5.0.0 KI-066（AR-010、AR-056）：`crlf_bytes` 是用 CRLF 取出時的大小（LF bytes 加每個換行一個 byte），`margin` 是上限減它；餘裕不到 2,048 就多印一行 `  ~ margin ...` 提醒，加 `--min-margin BYTES` 則餘裕不到 BYTES 算 FAIL。基板兩條鏈（一般、小白）都要留 2,048 以上（selftest `test_ki_066_must_read_margin_crlf_2k`）。
 - `--rules-file FILE`（3.0.0 B19，配 `--chain`，可給多次）：平台每輪都載入的規則檔（`AGENTS.md`、`CLAUDE.md`、`.agent/rules/*.md`）裡的 DW 段落也算進鏈：從第一個寫著「總監制」「Director mode」或「DIRECTOR-WORK」的標題，到下一個同級或更高級標題的前一行（沒有就到檔尾），``` / ~~~ 圍起來的標題不算。那一行印 `CHAIN <路徑> [DW section lines a-b]: ...`；找不到這種標題就整檔算（`[whole file: no DW heading]`）。最後一行多 `rules=n`。4.0.0 B7（N10）：規則檔裡的 `@路徑` 匯入（Claude Code 的寫法，例如 `CLAUDE.md` 的 `@AGENTS.md`）跟著算：匯入的檔一樣只量 DW 段落（沒有就整檔），印 `CHAIN <路徑> [imported by <檔名>] ...`，最多跟 4 層，同一個檔只算一次；``` 區塊和行內 code 裡的不算，路徑要有副檔名，找不到的檔算 MISSING；最後一行多 `imports=n`。基板的共用必讀檔（`BOOTSTRAP.md` 和每輪必讀的 docs）以 CRLF 量，要留至少 2,560 bytes 給這一段（selftest `test_chain_size_300`；目前約 2,893）。變體裡這組改量「變體自己的鏈＋它的規則檔段落 ≤ 24 KB」：段落在 `adapters/<名>/VARIANT.json` 用 `"rules_section": "<checkout 內的路徑>"` 指定，沒寫就量 `templates/CLAUDE_PROJECT_SECTION.md`。
 
@@ -1254,7 +1259,7 @@ hook 的共同格式（不分平台）：stdin 讀一個 JSON；擋下 = exit 2�
 
 | 工具 | 做什麼 | 寫什麼 |
 |---|---|---|
-| `_runtime.py`（4.0.0） | 共用：`runtime` 段和預設值、hook 輸入輸出、程序存活和啟動時間（有 psutil 就用，沒有用系統呼叫）、喚醒時間（重置 + 2–3 分鐘，沒有重置時間就拒絕；重置時間由 `stop_gate.py wake` 交給 `reset_time.py` 讀，見〈4.0.0 的工具和選項〉） | 不寫 |
+| `_runtime.py`（4.0.0） | 共用：`runtime` 段和預設值、hook 輸入輸出、程序存活和啟動時間（有 psutil 就用，沒有用系統呼叫）、喚醒時間（重置 + 2–3 分鐘，沒有重置時間就拒絕；重置時間由 `stop_gate.py wake` 交給 `reset_time.py` 讀，見〈4.0.0 的工具和選項〉）、selftest 共用的 git 隔離 `seal_git_env(env)`（5.0.0 C2W：拿掉主機的 git 設定變數，`GIT_CONFIG_GLOBAL` 指到空裝置；基板和各變體的 selftest 都呼叫這一份，載入本檔不會改環境）、ISO 時間讀取 `parse_iso(text, local=False)`（Z 或 z 是 UTC；小數 1–9 位都讀；沒有時區時預設當 UTC，`local=True` 當本機時間，5.0.0 C2W 讓 dsh 的喚醒時間也用這一份） | 不寫 |
 | `pause_ctl.py stop / restart / hook`（4.0.0，N1） | `stop --root <PID> [--pause]`：停整棵程序樹（psutil；沒有就 Windows `taskkill /T /F`、其他系統用程序群組），停完重列確認，印 `STOPPED` / `REMAINING` / `NOT_OURS`，最後一行 `STOP: DONE|REMAINING`；`restart [-- 指令]`：有在跑的工作（未 DONE 的派工、鎖檔、使用者剛打字）就 `RESTART: DEFERRED`（exit 1），否則開新程序群組並把 PID 記進 PID 檔；`hook pre-tool`：暫停時的判斷和擋下訊息就是 `hook_guard.py --pause-flag` 的那一個（5.0.0 KI-213：`pause_verdict`、`pause_message`，訊息結尾 `Allowed:`），給沒有 hook_guard 的變體（cld 用 `hook_guard.py --pause-flag`，見〈`--pause-flag`（1.1.0）〉） | `stop` 寫 log 一行（時間、根、停了幾個、剩幾個、拒絕幾個）；`restart` 加一行 PID |
 | `dispatch_check.py --overdue`（4.0.0，N2） | DISPATCH 行的 `ACK_BY=<ISO>` 過了還沒有 `ACK <WO>` / `DONE <WO>`：印 `OVERDUE <WO> ack_by=...`，最後一行 `ACK_CHECK: OK|OVERDUE n records_with_ack_by=n`，有過期 exit 1 | 不寫 |
 | `usage_line.py`（4.0.0，N3） | `check`：`USAGE: n%` 和 `USAGE_LINE: OK|WRAP_UP|STOP`（停止線 exit 1）；`record`：stdin JSON 存成用量檔（例如狀態列指令）；`--hook pre-tool`：到 `warn_pct`（80）提醒收尾，到 `stop_pct`（85）擋 `heavy_patterns` 的指令；讀不到印 `~ WARN USAGE_UNKNOWN`，不擋。欄位名由 `usage.fields` 對應 | `record` 寫用量檔 |
@@ -1397,13 +1402,13 @@ python -I -X utf8 tools/regress_all.py [--repo DIR] [--registry REGRESSIONS.json
 python -I -X utf8 tools/regress_all.py --new [--count 3] [--timeout 秒]
 ```
 
-- 登記表 `tools/REGRESSIONS.json`（`"schema": "dw-regressions/1"`）：`tests` 每項寫 `name`（selftest 的測試組名）、`ki`（守的已知問題，`KI-<n>`，可多個）、`added`（測試所在的版本；還沒發的版本就是新測試）、`expect`（預期值從哪裡來：規則、規格、量到的結果；不能是被測的程式自己算的），可加 `layer`（預設 base；變體寫 cld、agy…）和 `suite`（預設 `tools/selftest.py`）。
+- 登記表 `tools/REGRESSIONS.json`（`"schema": "dw-regressions/1"`）：`tests` 每項寫 `name`（selftest 的測試組名）、`ki`（守的已知問題，`KI-<n>`，可多個）、`added`（測試所在的版本；還沒發的版本就是新測試）、`expect`（預期值從哪裡來：規則、規格、量到的結果；不能是被測的程式自己算的），可加 `layer`（預設 base；變體寫 cld、agy…）和 `suite`（預設 `tools/selftest.py`）。變體自己的測試登記在 `adapters/<x>/REGRESSIONS.json`（同一格式），沒給 `--registry` 時和基板的一起讀；同一個名字出現在兩份裡是 `REG_DUPLICATE`（5.0.0 C2W）。
 - 修好一個已知問題，就把它的測試登記進去；之後刪掉、改名、不再被 main() 跑到、被跳過，`regress_all` 都判 FAIL：`REG_MISSING`、`REG_NOT_IN_SUITE`、`REG_SKIPPED`（selftest 的具名 SKIP 在這裡算失敗）、`REG_FAILED`、`REG_CRASH`、`REG_NO_CHECKS`（跑了但沒有任何檢查）、`REG_NO_COUNTER`（測試檔沒有計數或失敗清單：認 total／checks／TOTAL／CHECKS 和 failures／FAILURES，數不到就不能算過，KI-208）。登記表本身：`REG_SCHEMA`（exit 2）、`REG_FIELD`、`REG_DUPLICATE`；`--only` 寫了沒登記的名字 `REG_UNKNOWN_ONLY`。
-- 每個測試在同一個程序裡、用 selftest 自己的 `guarded` 跑，共用一個新的暫存資料夾。`--check` 只做不用跑的檢查（在不在、main() 有沒有跑、欄位）。
+- 每個測試在同一個程序裡、用 selftest 自己的 `guarded` 跑，各用自己的暫存子資料夾（5.0.0 C2W：兩個測試寫同名檔不會再撞到）。`--check` 只做不用跑的檢查（在不在、main() 有沒有跑、欄位）。
 - 變體層：這份 checkout 有的層用 `--layer` 指定（預設 base）。別層的測試、它的 suite 也不在，印 `~ WARN REG_OTHER_LAYER` 不跑；有指定的層 suite 不在 `REG_SUITE_MISSING`。
 - `--new`：`added` 比 `VERSION` 新的測試，經 `repeat_groups.py` 連跑 `--count` 次（預設 3，每次是新的程序）；最後一行 `REGRESS: PASS|FLAKY|FAIL new= runs=`，FLAKY 照 `docs/07` 的不穩測試規則處理。沒有新測試印 `REGRESS: PASS new=0`。發版後 VERSION 變新，這些測試就不再算新。
 - `--ledger`：已知問題總表每個這一層、狀態完成的列，都要有登記的測試，否則 `REG_DONE_KI_NO_TEST`；登記了總表沒有的 KI 印 `~ WARN REG_KI_UNKNOWN`。
 - 最後一行 `REGRESS: PASS|FAIL tests= run= failed= skipped= other_layer=`（`--check` 是 `mode=check`）；exit 0／1，登記表讀不到或 suite 載入失敗 exit 2。
 - CI（`.github/workflows/selftest.yml`）的 Windows 和 Linux job 都跑 `--check` 和 `--new --count 3`；發版前跑一次不帶選項的全部回歸。
-- 測試：`test_ki_003_registered_test_removed_fails`、`test_ki_003_skip_counts_as_fail`、`test_ki_004_new_test_repeat3`、`test_ki_009_short_path_tmpdir`、`test_ki_011_pid_create_time`（前三項有突變測試；後兩項綁 4.0.1 的 runner 修正和 4.0.0 的 PID 建立時間修正，也各有突變測試）。
+- 測試：`test_ki_003_registered_test_removed_fails`、`test_ki_003_skip_counts_as_fail`、`test_ki_004_new_test_repeat3`、`test_ki_009_short_path_tmpdir`、`test_ki_011_pid_create_time`、`test_pb2_regress_own_tmp_adapter_registry`（前三項和最後一項有突變測試；後兩項綁 4.0.1 的 runner 修正和 4.0.0 的 PID 建立時間修正，也各有突變測試）。
 

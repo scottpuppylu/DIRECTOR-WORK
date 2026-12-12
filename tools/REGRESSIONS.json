@@ -1507,6 +1507,60 @@
       "ki": "KI-228",
       "added": "5.0.0",
       "expect": "總監 2026-12-12 (C2W): an error inside hook_guard's checks ended the hook with exit 1, which the platform runs as allowed (KI-226 read .env that way); now a worker is denied and the Director asked (HOOK_ERROR), with the error and the way out"
+    },
+    {
+      "name": "test_pb2_g40_agents_rule_entry_toml",
+      "ki": ["KI-217", "KI-218"],
+      "added": "5.0.0",
+      "expect": "總監 C2W order step 3 (BASE_PULLBACK_B2): G40 also guards AGENTS.md / AGENTS.override.md at every level (agy and cdx each had a copy); one-rule check entry hook_guard.check_rule, base rule strength hook_guard.rule_strength, and the TOML reader _runtime.toml_key (3.9 fallback) are shared"
+    },
+    {
+      "name": "test_pb2_g54_beginner_config_dir",
+      "ki": ["KI-166"],
+      "added": "5.0.0",
+      "expect": "總監 C2W ruling B (REPORT_C2C question 6): the beginner install gets G54 alone (hook_guard --only G54, setup_project_settings --guard-only G54 --guard-mode block); G54 globs start with {claude_config}, so a CLAUDE_CONFIG_DIR folder's transcripts are covered too"
+    },
+    {
+      "name": "test_pb2_regress_own_tmp_adapter_registry",
+      "ki": ["KI-003"],
+      "added": "5.0.0",
+      "expect": "總監 C2W ruling B (REPORT_C2C question 10, REPORT_C2D question 6): a stand-in suite whose two tests make the same file name passes only when each test has its own temp folder; a stand-in adapters/x suite runs only when adapters/x/REGRESSIONS.json is read; a name in both files is REG_DUPLICATE"
+    },
+    {
+      "name": "test_pb2_seal_git_env_shared",
+      "ki": ["KI-062"],
+      "added": "5.0.0",
+      "expect": "總監 C2W ruling B (REPORT_C2C question 8): git's documented GIT_CONFIG_* variables; a host dict with git -c entries, GLOBAL, SYSTEM and NOSYSTEM comes out as only the selftests' own list with GIT_CONFIG_GLOBAL=os.devnull; one definition, in tools/_runtime.py"
+    },
+    {
+      "name": "test_pb2_hook_quote_shell",
+      "ki": ["KI-205", "KI-206"],
+      "added": "5.0.0",
+      "expect": "總監 C2W ruling B (cld KI-205 pulled into the base, one set with KI-206 hook_words): in a repo under a folder named a$dw the written hook command has the $ words in single quotes and the plain ones in double quotes, the hook shell (Git Bash) finds the pause flag, a hook in the old double quotes is MISSING (hook quoting) and --apply rewrites it, shell_command / plain_command read back (apostrophe and $ reach the shell as written)"
+    },
+    {
+      "name": "test_pb2_must_read_param",
+      "ki": ["KI-066"],
+      "added": "5.0.0",
+      "expect": "總監 C2W ruling B (REPORT_C2D 應放基板): memory_size_check --must-read ROOT [--beginner] gives the same CHAIN line as the listed README / BOOTSTRAP / 每輪必讀 docs / 12a files; only the map's 每輪必讀 rows count; --chain files are added; a README without the map is MISSING; --beginner alone is a usage error"
+    },
+    {
+      "name": "test_pb2_audit_default_log_path",
+      "ki": ["KI-198"],
+      "added": "5.0.0",
+      "expect": "總監 C2W ruling B (REPORT_C2D 追加): audit_log.default_log_path(common_dir) gives <git common dir>/director-audit/{worktree}-{container}.jsonl; setup_project_settings --runtime-guard uses it (no copy of the formula in tools/); the report shows that path"
+    },
+    {
+      "name": "test_pb2_denial_shared",
+      "ki": ["KI-042"],
+      "added": "5.0.0",
+      "expect": "總監 C2W ruling B (REPORT_C2D 應放基板): hook_guard.denial(text, rule, way, decision) gives [RULE] text. Allowed: way (a text with its own Allowed: gets ; or way), decision_output is the only place hook_guard writes the PreToolUse decision JSON, and a real ask has that form"
+    },
+    {
+      "name": "test_pb2_parse_iso_local",
+      "ki": ["KI-100"],
+      "added": "5.0.0",
+      "expect": "總監 C2W ruling B (dsh uses the base parse_iso): _runtime.parse_iso(text, local=True) reads a zone-less time as local time, Z or z is UTC, a long fraction is read, the default stays UTC"
     }
   ]
 }

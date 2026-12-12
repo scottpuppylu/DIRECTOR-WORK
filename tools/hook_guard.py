@@ -1305,6 +1305,35 @@ def rule_decision(rule, profile):
     return rule["decision"][profile]
 
 
+def rule_strength(data, rule_id, profile, default=None):
+    """5.0.0 C2W (base pullback of agy KI-207 _g40_decision and cdx KI-217 mirrored_decision): the decision a base
+    rule gives PROFILE in a loaded rules file, for a variant rule that keeps that rule's strength (agy AG40 and cdx
+    CDX_AGENTS_MD follow G40). DEFAULT, or worker deny / director ask when it is None, when the file has no such rule
+    or the rule no decision for the profile: a rules file that cannot say never opens what the rule guards."""
+    rule = next((r for r in (data or {}).get("rules", []) if isinstance(r, dict) and r.get("id") == rule_id), None)
+    try:
+        found = rule_decision(rule, profile) if rule is not None else None
+    except (KeyError, TypeError):
+        found = None
+    if found in DECISIONS:
+        return found
+    if default is not None:
+        return default
+    return "ask" if base_profile(profile) == "director" else "deny"
+
+
+def check_rule(rule, call, profile="worker", rules_path=None):
+    """5.0.0 C2W (base pullback of cdx KI-217 rules_file_check): what ONE rule says about one tool call, with the same
+    matcher decide uses for the whole rules file (path globs, shell writes, redirects, code written in the line), as
+    the (decision, id, reason) hits of that rule only; [] when it does not apply. A variant guards its own files (for
+    example the Codex project_doc_fallback_filenames names, known only at run time) with a rule built at run time
+    instead of copying the matcher. RULES_PATH: the rules file the call is checked beside (the G00 self-protection of
+    decide is not part of the answer); None: guard_rules.json beside this file."""
+    data = {"schema_version": 1, "rules": [rule]}
+    path = rules_path or pathlib.Path(__file__).with_name("guard_rules.json")
+    return [hit for hit in decide(data, profile, call, path) if hit[1] == rule.get("id")]
+
+
 SESSION_KEYS = {"schema_version", "about", "default", "sessions", "protected"}
 
 
@@ -3302,10 +3331,19 @@ def rule_path(value, cwd):
     return full.replace("\\", "/")
 
 
+CLAUDE_CONFIG = "{claude_config}/"
+
+
 def glob_regex(glob, home):
-    """~/x is under the home folder, **/x at any depth, anything else is a whole absolute path; * stays in one folder."""
+    """~/x is under the home folder, **/x at any depth, anything else is a whole absolute path; * stays in one folder.
+    5.0.0 (C2W): {claude_config}/x is under ~/.claude or under the folder CLAUDE_CONFIG_DIR names (Claude Code keeps
+    its settings and session transcripts there when it is set), so G54 also covers a moved config folder."""
     glob, prefix = glob.replace("\\", "/"), ""
-    if glob.startswith("~/"):
+    if glob.startswith(CLAUDE_CONFIG):
+        moved = os.environ.get("CLAUDE_CONFIG_DIR")
+        roots = [re.escape(home.rstrip("/")) + r"/\.claude"] + ([re.escape(rule_path(moved, None).rstrip("/"))] if moved else [])
+        glob, prefix = glob[len(CLAUDE_CONFIG):], "(?:" + "|".join(roots) + ")/"
+    elif glob.startswith("~/"):
         glob, prefix = glob[2:], re.escape(home.rstrip("/")) + "/"
     out, i = prefix, 0
     while i < len(glob):
@@ -3680,10 +3718,27 @@ def allowed_of(data, rule, text):
 
 
 def with_allowed(data, rule, text):
-    way = allowed_of(data, rule, text)
-    if way and "Allowed:" in text:  # the message already names its own way out (C1A ruling 20, 21): add, not repeat
+    return join_allowed(text, allowed_of(data, rule, text))
+
+
+def join_allowed(text, way):
+    """text ending with its allowed way (C1A ruling 13); a text that already names its own way out (C1A ruling 20, 21)
+    gets `; or <way>`, so the way is added, not repeated."""
+    if way and "Allowed:" in text:
         return f"{text}; or {way}"
     return f"{text}. Allowed: {way}" if way else text
+
+
+def decision_output(decision, reason):
+    """5.0.0 C2W (pulled in from cdx_hook.denial, REPORT_C2D; one form for this hook and every adapter): the PreToolUse
+    JSON of an ask or a deny. reason carries its own [RULE] and Allowed: (denial builds both)."""
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
+                                   "permissionDecisionReason": reason}}
+
+
+def denial(text, rule, way=None, decision="deny"):
+    """5.0.0 C2W: an adapter's own deny (or ask) in hook_guard's form: `[RULE] text. Allowed: way`."""
+    return decision_output(decision, f"[{rule}] {join_allowed(str(text).rstrip(), way)}")
 
 
 def block_type(rule, data=None):
@@ -4055,8 +4110,7 @@ def hook_error(a, seen, error):
             print(text)
             decision = "remind"
         else:
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                     "permissionDecisionReason": text}}))
+            print(json.dumps(decision_output("ask", text)))
             decision = "ask"
         code = 0
     else:
@@ -4101,6 +4155,8 @@ def main():
     ap.add_argument("--hook-format", choices=("exit2", "json"), default="exit2", help="4.0.0 B7: how --hook blocks")
     ap.add_argument("--block-log", help="5.0.0: add one line per deny / ask / remind / pause to FILE (rule id, type, "
                     "decision, tool name; never the command or a path)")
+    ap.add_argument("--only", help="5.0.0 (C2W): comma list of rule ids; only these rules of --rules count and the "
+                    "built-in command checks are off (the beginner install: --only G54 --mode block)")
     a = ap.parse_args()
     seen = {}
     try:
@@ -4136,6 +4192,12 @@ def checked(a, seen):
     if a.rules:
         try:
             data = load_rules(a.rules)
+            if a.only:  # 5.0.0 C2W: only the named rules (the beginner install keeps G54 alone)
+                ids = [w.strip() for w in a.only.split(",") if w.strip()]
+                unknown = [i for i in ids if i not in {r.get("id") for r in data["rules"]}]
+                if unknown or not ids:
+                    raise RulesError(f"--only names no rule of {a.rules}: {', '.join(unknown) or a.only!r}")
+                data = dict(data, rules=[r for r in data["rules"] if r.get("id") in ids])
             if a.pause_flag and "pause" not in data:
                 raise RulesError(f"{a.rules}: --pause-flag needs a pause section")
             sessions = load_sessions(a.sessions) if a.sessions else None
@@ -4143,8 +4205,8 @@ def checked(a, seen):
         except RulesError as error:
             print(f"hook_guard: bad {'sessions' if a.sessions and data else 'rules'} file: {error}", file=sys.stderr)
             return 1
-    elif a.pause_flag:
-        print("hook_guard: --pause-flag needs --rules", file=sys.stderr)
+    elif a.pause_flag or a.only:
+        print(f"hook_guard: {'--pause-flag' if a.pause_flag else '--only'} needs --rules", file=sys.stderr)
         return 1
     if a.review and (data is None or "review" not in data):
         print("hook_guard: --review needs --rules with a review section", file=sys.stderr)
@@ -4175,7 +4237,7 @@ def checked(a, seen):
     if a.protect and call.get("tool_name") in ("Write", "Edit") and isinstance(file_path, str) and file_path:
         cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         why = protected_reason(file_path, cwd, a.protect)
-    elif isinstance(command, str):
+    elif isinstance(command, str) and not a.only:  # 5.0.0 C2W: --only keeps the named rules alone
         why = reason(command, "powershell" if call.get("tool_name") == "PowerShell" else "bash")
     else:
         why = None
@@ -4201,8 +4263,7 @@ def checked(a, seen):
         rule, text = (deny[1], deny[2]) if deny else (label, why) if why else (ask[1], ask[2])
         if a.mode == "ask":
             text = with_allowed(data, rule, text)  # 5.0.0 C1A ruling 13: an ask names its allowed way too
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                     "permissionDecisionReason": f"[{rule}] {text}"}}))
+            print(json.dumps(decision_output("ask", f"[{rule}] {text}")))
         else:
             line = f"hook_guard reminder [{rule}]: {text}"
             print(json.dumps({"systemMessage": line, "hookSpecificOutput": {
@@ -4233,8 +4294,7 @@ def checked(a, seen):
         asked = with_allowed(data, ask[1], ask[2])  # 5.0.0 C1A ruling 13: deny and ask both name the allowed way
         note += "" if not reviewed else (f" (second-model review: no objection: {reviewed[1]})" if reviewed[0] == "no_objection"
                                         else f" (second-model review unavailable: {reviewed[1]})")
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                 "permissionDecisionReason": f"[{ask[1]}] {asked}{note}"}}))
+        print(json.dumps(decision_output("ask", f"[{ask[1]}] {asked}{note}")))
         record(a, data, original, "ask", ask[1] + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""),
                f"[{ask[1]}] {asked}{note}")
         return 0
@@ -4246,8 +4306,7 @@ def checked(a, seen):
         if found:
             rule, text = f"LOOP:{found[0]}", found[1]
             if a.loop_mode == "ask":
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                         "permissionDecisionReason": text}}))
+                print(json.dumps(decision_output("ask", text)))
             else:
                 print(json.dumps({"systemMessage": text, "hookSpecificOutput": {
                     "hookEventName": "PreToolUse", "additionalContext": text}}))
