@@ -26162,8 +26162,8 @@ def test_ki_169_env_value_print_asks(tmp):
         decision, why = ki67_hook(folder, ki67_sh(command, tool), "worker")
         check(f"ki169 `{command}` asks (G57)", decision == "ask" and "[G57]" in why, (decision, why[:160]))
     audit = load_tool_240("audit_log")
-    record = audit.output_record("ok", "TOKEN=abc123secretvalue PATH=/usr/x")
-    check("ki169 the action log keeps no output text", "abc123secretvalue" not in json.dumps(record)
+    record = audit.output_record("ok", "TOKEN=abcsecretvalue PATH=/usr/x")
+    check("ki169 the action log keeps no output text", "abcsecretvalue" not in json.dumps(record)
           and set(record) <= {"status", "sha256", "length"}, record)
 
 
