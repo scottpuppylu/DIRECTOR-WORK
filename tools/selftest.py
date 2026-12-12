@@ -32535,6 +32535,243 @@ def test_ki_184_normal_flow_no_reminder(tmp):
            "--repo", folder / "src", says="CODE_INVENTORY: OK switches=2", lacks="CODE_ONLY")
     expect("ki184 no record readable is NOT_RUN", "check_inventory.py", 2, "handoff", "--director",
            folder / "nowhere", says="NOT_RUN")
+
+C3L5_HINT_NOW = "2026-12-12T15:45:00+08:00"
+
+
+def c3l5_hint_repo(tmp, name, hints=None, language=None, roles=None, files=None):
+    """A small project: director_work.json (runtime.hints / roles, language) and record files."""
+    folder = c3l5_dir(tmp, name)
+    config = {"runtime": {"hints": hints or {}, "roles": roles or {}}}
+    if language:
+        config["language"] = language
+    files = dict(files or {})
+    files["director_work.json"] = json.dumps(config, ensure_ascii=False)
+    for rel, text in files.items():
+        path = folder / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    return folder
+
+
+def c3l5_hint(repo, event, now=C3L5_HINT_NOW, audit=None, **payload):
+    mod = c3l5_mod("rule_hints")
+    payload.setdefault("session_id", "s-1")
+    return mod.for_event(event, payload, repo, state_dir=pathlib.Path(repo) / ".dw_state", audit=audit,
+                         now=datetime.datetime.fromisoformat(now))
+
+
+def c3l5_once(name, repo, rule_id, call, stop=True):
+    """The reminder shows the first time, not the second time in the same round, and again after Stop."""
+    first, second = call(), call()
+    check(f"{name}: shows once", any(rule_id in line for line in first), first)
+    check(f"{name}: not twice in one round", not any(rule_id in line for line in second), second)
+    if stop:
+        c3l5_hint(repo, "Stop")
+        check(f"{name}: shows again in the next round", any(rule_id in line for line in call()))
+
+
+def test_ki_176_config_review_due_reminds(tmp):
+    """5.0.0 KI-176 (docs/02: a setting change that affects results counts as a release; review after 24 h and 7 d):
+    a due CHECK_AT line of the director log with no CHECKED line gives HINT H-176 at Stop, once a round; one not due
+    yet, or already CHECKED, gives nothing. check_at_lines makes the two lines."""
+    mod = c3l5_mod("rule_hints")
+    at = datetime.datetime.fromisoformat("2026-12-10T09:00:00+08:00")
+    lines = mod.check_at_lines("hook_guard.G02", at)
+    check("ki176 check-at makes a 24h and a 7d line", lines == ["CHECK_AT 2026-12-11T09:00+08:00 hook_guard.G02 24h",
+                                                                "CHECK_AT 2026-12-17T09:00+08:00 hook_guard.G02 7d"], lines)
+    repo = c3l5_hint_repo(tmp, "k176", files={"DIRECTOR/DIRECTOR_LOG.md": "\n".join(lines + [
+        "CHECK_AT 2026-12-11T09:00+08:00 runtime.locks 24h", "CHECKED runtime.locks ok"]) + "\n"})
+    out = c3l5_hint(repo, "Stop")
+    check("ki176 the due review is reminded", len(out) == 1 and out[0].startswith("HINT H-176:")
+          and "hook_guard.G02" in out[0], out)
+    check("ki176 the 7d one is not due yet and the CHECKED one is done", "runtime.locks" not in " ".join(out), out)
+    check("ki176 the next Stop the same day: not again (once a day)", c3l5_hint(repo, "Stop") == [])
+    out = c3l5_hint(repo, "Stop", now="2026-12-13T09:30:00+08:00")
+    check("ki176 the next day: again", len(out) == 1 and "H-176" in out[0], out)
+
+
+def test_ki_178_message_count_reminds(tmp):
+    """5.0.0 KI-178 (lesson 11: messages between sessions have a limit; write a file instead): the ninth message sent
+    in one round gives HINT H-178M (default limit 8, runtime.hints.message_limit), once a round; Stop starts a new
+    round with a new count."""
+    repo = c3l5_hint_repo(tmp, "k178m")
+    send = lambda: c3l5_hint(repo, "PostToolUse", tool_name="SendMessage", tool_input={"to": "x", "message": "m"})
+    quiet = [send() for _ in range(8)]
+    check("ki178 eight messages: quiet", quiet == [[]] * 8, quiet)
+    out = send()
+    check("ki178 the ninth message reminds", len(out) == 1 and "H-178M" in out[0] and "9" in out[0], out)
+    check("ki178 the tenth in the same round: not again", send() == [])
+    check("ki178 Stop of that round: already shown, not again", c3l5_hint(repo, "Stop") == [])
+    check("ki178 the next round starts at 0", [send() for _ in range(8)] == [[]] * 8)
+    repo2 = c3l5_hint_repo(tmp, "k178m2", hints={"message_limit": 2})
+    out = [c3l5_hint(repo2, "PostToolUse", tool_name="mcp__ccd_session_mgmt__send_message", tool_input={}) for _ in range(3)]
+    check("ki178 the limit comes from runtime.hints.message_limit", out[:2] == [[], []] and "H-178M" in out[2][0], out)
+
+
+def test_ki_178_start_session_not_po_round_reminds(tmp):
+    """5.0.0 KI-178 (docs/11: start_session only in the round the PO spoke): start_session in a round a session
+    message opened gives HINT H-178S; in a round the PO opened, or where the PO answered a question, nothing."""
+    repo = c3l5_hint_repo(tmp, "k178s")
+    samples = TOOLS / "samples"
+    start = lambda name: c3l5_hint(repo, "PreToolUse", tool_name="mcp__ccd_session__start_session",
+                                   tool_input={"title": "t"}, transcript_path=str(samples / name))
+    check("ki178 the PO opened the round: quiet", start("c3l5_round_po.jsonl") == [])
+    check("ki178 the PO answered a question in the round: quiet", start("c3l5_round_event_answered.jsonl") == [])
+    c3l5_once("ki178 a session event opened the round", repo, "H-178S", lambda: start("c3l5_round_event.jsonl"))
+    mod = c3l5_mod("rule_hints")
+    msgs = mod.read_messages(samples / "c3l5_round_event_answered.jsonl")
+    check("ki178 the small reader gives the S4 shape", set(msgs[0]) == {"role", "content", "timestamp", "kind", "meta"}
+          and [m["kind"] for m in msgs][-1] == "question_answer" and msgs[4]["kind"] == "system"
+          and mod.is_user(msgs[0]) and not mod.is_user(msgs[4]), [m["kind"] for m in msgs])
+
+
+def test_ki_180_edit_without_dispatch_reminds(tmp):
+    """5.0.0 KI-180 (lessons 48, 117): a director session (runtime.roles) that edited files in a round and wrote no
+    DISPATCH gets HINT H-180P at Stop; a DISPATCH line written with no `dispatch_check.py --dup` run in the round gets
+    HINT H-180D. A worker session editing files, a round with a DISPATCH, or a dup check before it: nothing."""
+    repo = c3l5_hint_repo(tmp, "k180", roles={"director_sessions": ["dir-1"]})
+    edit = lambda sid, path="src/a.py", text="x = 1": c3l5_hint(repo, "PostToolUse", session_id=sid, tool_name="Edit",
+                                                               tool_input={"file_path": path, "new_string": text})
+    edit("dir-1")
+    out = c3l5_hint(repo, "Stop", session_id="dir-1")
+    check("ki180 director edited code, no DISPATCH: reminded", len(out) == 1 and "H-180P" in out[0], out)
+    edit("wk-1")
+    check("ki180 a worker editing code: quiet", c3l5_hint(repo, "Stop", session_id="wk-1") == [])
+    dispatch = "DISPATCH WO-007 rev=1 sha=" + "a" * 64 + " | class=dev effort=high"
+    out = edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch)
+    check("ki180 DISPATCH with no dup check: reminded", len(out) == 1 and "H-180D" in out[0], out)
+    edit("dir-1")
+    check("ki180 a round with a DISPATCH: no H-180P", c3l5_hint(repo, "Stop", session_id="dir-1") == [])
+    c3l5_hint(repo, "PostToolUse", session_id="dir-1", tool_name="Bash",
+              tool_input={"command": "python -I -X utf8 tools/dispatch_check.py --dup \"title\""})
+    check("ki180 dup check first: no H-180D", edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch) == [])
+    c3l5_hint(repo, "Stop", session_id="dir-1")
+    c3l5_once("ki180 H-180D", repo, "H-180D", lambda: edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch), stop=False)
+
+
+def test_ki_181_build_without_go_reminds(tmp):
+    """5.0.0 KI-181 (lesson 90: heavy runs wait for GO on the board): a heavy build / capture command (heavy_patterns)
+    with no GO line on the go_board whose window holds now gives HINT H-181, once a round; a live GO, a light
+    command, or a project without a go_board: nothing."""
+    board = "GO wt-l5-full-selftest selftest 2026-12-12T14:00+08:00 30\n"
+    repo = c3l5_hint_repo(tmp, "k181", hints={"go_board": "BOARD.md"}, files={"BOARD.md": board})
+    build = lambda now=C3L5_HINT_NOW: c3l5_hint(repo, "PreToolUse", now=now, tool_name="Bash", tool_input={
+        "command": "Unity.exe -projectPath p -batchmode -executeMethod Build.Run -quit"})
+    c3l5_once("ki181 a build after the GO window", repo, "H-181", build)
+    check("ki181 inside the GO window: quiet", build("2026-12-12T14:10:00+08:00") == [])
+    check("ki181 a light command: quiet", c3l5_hint(repo, "PreToolUse", tool_name="Bash",
+                                                   tool_input={"command": "git status"}) == [])
+    plain = c3l5_hint_repo(tmp, "k181none")
+    check("ki181 no go_board set: quiet", c3l5_hint(plain, "PreToolUse", tool_name="Bash", tool_input={
+        "command": "Unity.exe -batchmode -quit"}) == [])
+
+
+def test_ki_182_agent_without_language_reminds(tmp):
+    """5.0.0 KI-182 (lesson 135: dispatch prompts and subagents carry the language): an Agent / Task prompt that does
+    not state the project's language (language.user) gives HINT H-182, once a round; a prompt with a LANG line or
+    the language's name, or a project with no language block: nothing."""
+    repo = c3l5_hint_repo(tmp, "k182", language={"user": "zh-TW"})
+    agent = lambda prompt: c3l5_hint(repo, "PreToolUse", tool_name="Agent", tool_input={"prompt": prompt})
+    c3l5_once("ki182 no language in the prompt", repo, "H-182", lambda: agent("Review the pack in out/ and list defects."))
+    check("ki182 a LANG line: quiet", agent("LANG = zh-TW\nReview the pack.") == [])
+    check("ki182 the language named: quiet", agent("請用繁體中文回報，檢查這個資料夾。") == [])
+    plain = c3l5_hint_repo(tmp, "k182none")
+    check("ki182 no language block: quiet", c3l5_hint(plain, "PreToolUse", tool_name="Agent",
+                                                     tool_input={"prompt": "Review."}) == [])
+
+
+def test_ki_183_po_pending_in_self_list_warns(tmp):
+    """5.0.0 KI-183 (lesson 137, docs/06b 自決清單): a PO_PENDING line that is one of the Director's own reversible
+    decisions (rounds, choosing a technical option, splitting an order, flaky tests ...) gives HINT H-183 when written
+    and `~ WARN PO_PENDING_SELF file:line` from `rule_hints.py po-pending` (for status_gen). A line about deleting,
+    publishing, paying or user-level settings is the PO's and stays quiet."""
+    repo = c3l5_hint_repo(tmp, "k183", files={"DIRECTOR/PO_PENDING.md": "- 測試不穩要不要重跑？\n"
+                                              "- 要不要刪除舊的證據資料夾？\n- 公開發布 5.0.0？\n"})
+    write = lambda text: c3l5_hint(repo, "PostToolUse", tool_name="Edit", tool_input={
+        "file_path": "DIRECTOR/PO_PENDING.md", "new_string": text})
+    c3l5_once("ki183 a self-decide case in PO_PENDING", repo, "H-183", lambda: write("- 方案 A 還是方案 B？"))
+    check("ki183 a PO-only case: quiet", write("- 要不要刪除舊的證據資料夾？") == [])
+    expect("ki183 po-pending lists the self-decide line", "rule_hints.py", 0, "po-pending",
+           repo / "DIRECTOR" / "PO_PENDING.md", says=["~ WARN PO_PENDING_SELF", "PO_PENDING.md:1 測試不穩",
+                                                      "PO_PENDING_SELF: WARN warnings=1"])
+
+
+def test_ki_185_approval_scope_logged(tmp):
+    """5.0.0 KI-185 (docs/14: one approval, one thing; no generalising; no asking again): record_approval keeps the
+    user's exact words (masked) and scope, with an audit line kind=rule_override; the same action again gives HINT
+    H-185 citing the words instead of asking again; the same kind of action beyond the scope gives H-185 saying the
+    approval does not extend. Other commands, or no approvals kept: nothing."""
+    repo = c3l5_hint_repo(tmp, "k185")
+    state = repo / ".dw_state"
+    log = repo / "audit.jsonl"
+    mod = c3l5_mod("rule_hints")
+    token = "ghp_" + "Z" * 36
+    entry = mod.record_approval(state, "git push github-private  v410-c3l5", f"可以，推 v410-c3l5 到私人備份（{token}）",
+                                "只推 v410-c3l5 到 github-private 一次", "PO 2026-12-12 15:40 訊息", audit=log)
+    check("ki185 the words are kept, the token masked", "可以，推 v410-c3l5" in entry["words"] and token not in entry["words"],
+          entry)
+    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("ki185 one audit line kind=rule_override with scope and words", len(rows) == 1
+          and rows[0]["kind"] == "rule_override" and rows[0]["result"]["status"] == "override"
+          and rows[0]["result"]["scope"].startswith("只推") and token not in json.dumps(rows[0]), rows)
+    expect("ki185 the audit log still verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+    push = lambda cmd: c3l5_hint(repo, "PreToolUse", tool_name="Bash", tool_input={"command": cmd})
+    out = push("git push github-private v410-c3l5")
+    check("ki185 the same action cites the approval", len(out) == 1 and "H-185" in out[0] and "已核准" in out[0], out)
+    out = push("git push origin main")
+    check("ki185 beyond the scope: not generalised (H-185S)", len(out) == 1 and out[0].startswith("HINT H-185S:")
+          and "不推廣" in out[0], out)
+    check("ki185 another command: quiet", push("git status") == [])
+    c3l5_hint(repo, "Stop")
+    c3l5_once("ki185", repo, "H-185", lambda: push("git push github-private v410-c3l5"), stop=False)
+    plain = c3l5_hint_repo(tmp, "k185none")
+    check("ki185 nothing kept: quiet", c3l5_hint(plain, "PreToolUse", tool_name="Bash",
+                                                 tool_input={"command": "git push origin main"}) == [])
+
+
+def test_ki_179_record_write_future_reminds(tmp):
+    """5.0.0 KI-179 as a reminder: writing a record file (RESUME_STATE*, *LOG*.md) with a time later than now gives
+    HINT H-179 once a round, from the written text only (no file is read); other files, or clock times: nothing."""
+    repo = c3l5_hint_repo(tmp, "k179h")
+    write = lambda path, text: c3l5_hint(repo, "PostToolUse", tool_name="Write", tool_input={"file_path": path,
+                                                                                            "content": text})
+    c3l5_once("ki179 a future time in RESUME_STATE", repo, "H-179",
+              lambda: write("v410/C3L5_RESUME_STATE.md", "UPDATED: 2026-12-13 09:00\n"))
+    check("ki179 a clock time: quiet", write("RESUME_STATE.md", "UPDATED: 2026-12-12 15:44\n") == [])
+    check("ki179 not a record file: quiet", write("docs/plan.md", "UPDATED: 2026-12-13 09:00\n") == [])
+
+
+def test_ki_17x_normal_flow_no_reminder(tmp):
+    """5.0.0 L5 counter-example for every reminder: a normal round of a worker in a project with every setting on
+    (language, go_board, roles, director log) gives no line at all, through the hook CLI too (0 output, exit 0), and
+    a call that triggers nothing writes no state file."""
+    repo = c3l5_hint_repo(tmp, "k17x", hints={"go_board": "BOARD.md"}, language={"user": "zh-TW"},
+                          roles={"director_sessions": ["dir-1"]},
+                          files={"BOARD.md": "GO wt full 2026-12-12T15:00+08:00 120\n",
+                                 "DIRECTOR/DIRECTOR_LOG.md": "CHECK_AT 2026-12-20T09:00+08:00 runtime.locks 7d\n"})
+    calls = [("PreToolUse", {"tool_name": "Read", "tool_input": {"file_path": "a.md"}}),
+             ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "git status"}}),
+             ("PreToolUse", {"tool_name": "Agent", "tool_input": {"prompt": "LANG = zh-TW\n看一下這包。"}}),
+             ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "Unity.exe -batchmode -quit"}}),
+             ("PostToolUse", {"tool_name": "Edit", "tool_input": {"file_path": "src/a.py", "new_string": "x"}}),
+             ("PostToolUse", {"tool_name": "Write", "tool_input": {"file_path": "RESUME_STATE.md",
+                                                                   "content": "UPDATED: 2026-12-12 15:40\n"}}),
+             ("PostToolUse", {"tool_name": "SendMessage", "tool_input": {"to": "x", "message": "done"}}),
+             ("Stop", {})]
+    out = [c3l5_hint(repo, event, **payload) for event, payload in calls]
+    check("ki17x normal flow: no reminder at all", out == [[]] * len(calls), out)
+    for event, payload in calls[:2]:
+        payload = dict(payload, session_id="s-2")
+        proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "event", event,
+                               "--repo", str(repo), "--state-dir", str(repo / ".cli_state"),
+                               "--now", C3L5_HINT_NOW], input=json.dumps(payload), capture_output=True,
+                              encoding="utf-8", timeout=60)
+        check(f"ki17x CLI {event} {payload['tool_name']}: 0 output, exit 0", proc.returncode == 0
+              and proc.stdout == "" and proc.stderr == "", proc.stdout + proc.stderr)
+    check("ki17x a call that triggers nothing writes no state", not (repo / ".cli_state").exists())
+    check("ki17x nothing blocks: no block rules", c3l5_mod("rule_hints").BLOCK_RULES == [])
 # ---- C3L5 end ----
 
 
@@ -33001,6 +33238,16 @@ def main():
         guarded(test_p20_future_timestamp_fails, tmp)  # 5.0.0 C3L5
         guarded(test_ki_184_inventory_lists_all, tmp)  # 5.0.0 C3L5
         guarded(test_ki_184_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_176_config_review_due_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_178_message_count_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_178_start_session_not_po_round_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_179_record_write_future_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_180_edit_without_dispatch_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_181_build_without_go_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_182_agent_without_language_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_183_po_pending_in_self_list_warns, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_185_approval_scope_logged, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_17x_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
         # ---- C3L5 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
