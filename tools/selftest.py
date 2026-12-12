@@ -32132,6 +32132,28 @@ def test_ki_252_git_option_starts(tmp):
     if module is not None:
         killed("ki252_no_starts", module.call_facts({"tool_name": "Bash", "tool_input": {"command": "git branch --lis"}},
                                                     [])[3] != [])
+
+def test_ki_249_variant_message_first(tmp):
+    """5.0.0 KI-249: a write to AGENTS.md hits the base G40 and the platform rule that stands in for it (agy AG40, cdx
+    CDX_AGENTS_MD, same strength). first() with the variant's refines map shows the platform hit, in G40's place, so
+    the user reads the platform's reason and allowed way; a lower base rule (G10) still comes first, a stronger base
+    decision (G40 deny against a variant ask) still wins, and without the map the order is the base one."""
+    hg = fb410_hg()
+    g40, ag40 = ("deny", "G40", "base"), ("deny", "AG40", "agy")
+    refines = hg.refines_of([{"id": "AG40", "refines": "G40"}, {"id": "AG53"}, {"id": "X", "refines": 3}, "x"])
+    check("ki249: refines_of keeps entries with a refines id only", refines == {"AG40": "G40"}, refines)
+    for hits, decision, want in (([g40, ag40], "deny", "AG40"), ([ag40, g40], "deny", "AG40"),
+                                 ([g40, ag40, ("deny", "G10", "x")], "deny", "G10"),
+                                 ([g40, ag40, ("deny", "G43", "x")], "deny", "AG40"),
+                                 ([g40, ("ask", "AG40", "a")], "deny", "G40"),
+                                 ([("ask", "INDIRECT", "i"), ("ask", "AG40", "a")], "ask", "AG40")):
+        got = hg.first(hits, decision, refines)
+        check(f"ki249: {[h[1] for h in hits]} {decision} shows {want}", got is not None and got[1] == want, got)
+    check("ki249: without refines the base order stays", hg.first([ag40, g40], "deny")[1] == "G40")
+    module = mutant(TOOLS / "hook_guard.py", [("        base = refines.get(rule_id, rule_id)\n",
+                                               "        base = rule_id\n")], "ki249_base_first")
+    if module is not None:
+        killed("ki249_base_first", module.first([g40, ag40], "deny", {"AG40": "G40"})[1] != "AG40")
 # ---- C3L1 end ----
 
 
@@ -32586,6 +32608,7 @@ def main():
         guarded(test_ki_230_written_once, tmp)  # 5.0.0 C3L1
         guarded(test_ki_236_unseen_recorded, tmp)  # 5.0.0 C3L1
         guarded(test_ki_252_git_option_starts, tmp)  # 5.0.0 C3L1
+        guarded(test_ki_249_variant_message_first, tmp)  # 5.0.0 C3L1
         # ---- C3L1 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

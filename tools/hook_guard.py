@@ -3836,11 +3836,26 @@ def decide(data, profile, call, rules_path, full=None):
     return delete_check(data, hits, commands, cwd, home) if shell_call else mcp_delete_check(data, hits, call, cwd)
 
 
-def first(hits, decision):
-    """The hit with the lowest id among those with this decision, or None."""
-    found = sorted((h for h in hits if h[0] == decision),
-                   key=lambda h: (0, int(h[1][1:])) if h[1][1:].isdigit() else (1, 0))  # G.. first, then INDIRECT
+def first(hits, decision, refines=None):
+    """The hit with the lowest id among those with this decision, or None. 5.0.0 KI-249: REFINES maps a variant rule id
+    to the base rule it stands in for on its platform at the same strength (agy AG40 and cdx CDX_AGENTS_MD for G40; see
+    refines_of): the variant hit takes the base rule's place and is shown before it, so the user reads the platform's
+    own reason and allowed way. Without REFINES the order is the base one (G.. by number, then the others)."""
+    refines = refines or {}
+
+    def place(rule_id):
+        base = refines.get(rule_id, rule_id)
+        return ((0, int(base[1:])) if base[1:].isdigit() else (1, 0)) + (0 if rule_id in refines else 1,)
+    found = sorted((h for h in hits if h[0] == decision), key=lambda h: place(h[1]))  # G.. first, then INDIRECT
     return found[0] if found else None
+
+
+def refines_of(block_rules):
+    """5.0.0 KI-249: {variant rule id: base rule id} from a variant's BLOCK_RULES entries that carry `refines` (the base
+    rule the entry stands in for on its platform), for first(); entries without it, or with a value that is not a
+    rule id string, are left out."""
+    return {r["id"]: r["refines"] for r in block_rules or []
+            if isinstance(r, dict) and isinstance(r.get("id"), str) and isinstance(r.get("refines"), str)}
 
 
 def audit(log, call, decision, rule, message=None):
