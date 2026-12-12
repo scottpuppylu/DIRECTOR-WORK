@@ -76,7 +76,11 @@ reset value, read by the shared R-13 reader tools/reset_time.py (Unix seconds or
 without a zone is this computer's local time). It never infers a reset time: an unreadable value, 0, or a time already
 past (the previous window) gives `RESET_AT: UNKNOWN window=<w>` and `WAKE_AT: <now + 30 min> window=<w> poll=30m`
 (poll every 30 minutes).
---write replaces that window's lines in the wake file.
+--write replaces that window's lines in the wake file. 5.0.0 S3 (KI-238): it also arms a one-time OS task at WAKE_AT
+through tools/wake_os.py (Task Scheduler / cron / launchd; `WAKE_OS: ARMED task=...`; one task per window, a new wake
+replaces it) so the session is woken even when it is closed; `wake_os.py wakes` checks afterwards that it fired. Off:
+runtime.stop_gate.wake_os false, DW_WAKE_OS=off or --no-os-wake; a --now run never arms. No scheduler: `WAKE_OS:
+NOT_RUN ...` and the WAKE_AT line still stands.
 Usage and the stop line come from usage_line.py (runtime.usage, its accounts map included: 4.0.0 B8c); OVER_EXEMPT
 counts as the usage stop line.
 """
@@ -672,6 +676,31 @@ def record_wake(settings, base, window, lines, wake_file, now):
         print(f"~ WARN TIMERS_UNKNOWN {path.name}: {error}; the wake line is written, the timer is not recorded")
 
 
+def os_wake(settings, base, window, lines, a):
+    """5.0.0 S3 (KI-238): wake --write also asks the OS scheduler to run once at WAKE_AT (tools/wake_os.py arm, key =
+    the window, so a new wake replaces this tool's pending one). Off with runtime.stop_gate.wake_os false,
+    DW_WAKE_OS=off or --no-os-wake; never with --now (a pretend clock gets no real task). A wake that cannot be
+    armed prints why and changes nothing else: the WAKE_AT line is written either way."""
+    at = next((line.split()[1] for line in lines if line.startswith("WAKE_AT:")), None)
+    if at is None or a.now:
+        return
+    wo = sibling("wake_os")
+    conf = wo.wake_conf(settings)
+    if not conf.get("arm") or os.environ.get("DW_WAKE_OS", "").lower() in ("0", "off", "no", "false")             or a.no_os_wake:
+        print(f"~ NOTE WAKE_OS off window={window} (runtime.stop_gate.wake_os / DW_WAKE_OS / --no-os-wake): "
+              "nothing wakes the session at WAKE_AT unless it is open")
+        return
+    try:
+        record = wo.record_path(settings, base)
+        audit_file = wo.audit_path(settings, base)
+    except ValueError as error:
+        print(f"WAKE_OS: NOT_RUN {error}")
+        return
+    for line in wo.arm(at, record=record, audit_file=audit_file, reason=f"WAKE_AT window={window}", key=window,
+                       open_target=conf.get("open"))[1]:
+        print(line)
+
+
 def timers_main(a, settings, base, now):
     path = timer_path(settings, base)
     if path is None:
@@ -725,6 +754,7 @@ def main(argv=None):
     ap.add_argument("--usage-file", help="wake --from-usage: the usage JSON (default runtime.usage.file)")
     ap.add_argument("--margin", type=int, default=2, choices=(2, 3), help="minutes after the reset (2 or 3)")
     ap.add_argument("--write", action="store_true", help="wake: replace the window's lines in the wake file")
+    ap.add_argument("--no-os-wake", action="store_true", help="wake --write: do not arm the OS scheduler (wake_os)")
     ap.add_argument("--strict", action="store_true", help="check: a PO instruction cited with no source blocks")
     ap.add_argument("--id", help="timer-add / timer-done: the timer's id")
     ap.add_argument("--at", help="timer-add: when it fires (ISO)")
@@ -778,6 +808,7 @@ def main(argv=None):
                 wake_file = rt.at(base, settings["stop_gate"]["wake_file"])
                 write_wake(wake_file, window, lines)
                 record_wake(settings, base, window, lines, wake_file, now)
+                os_wake(settings, base, window, lines, a)  # 5.0.0 S3 (KI-238)
         return 0
     result = evaluate(a.message, settings, base, now, a.strict)
     for line in result["notes"]:

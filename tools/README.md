@@ -69,6 +69,10 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
 | `regress_all.py`（5.0.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑；`release.py` 發版時也跑，用 `--since <上一版>`） | 只寫暫存資料夾，結束刪除 | 不花 |
 | `rules_purpose_check.py`（5.0.0，KI-156、KI-188） | 不誤擋：`check` 驗每條會擋的規則都有目的、為什麼提醒不夠、3 個以上反例，且反例不被任何檢查擋（正常時不印字）；`replay --calls` 把正常工作紀錄丟給所有檢查一起跑（`FALSE_BLOCK`／`MISSED`）；`corpus` 從對話紀錄（檔案或整個資料夾）做不含內容的紀錄（here-doc 內文、密鑰、email、家目錄都遮掉；`--out` 在 git 工作樹裡就拒絕，C1A 裁定 4）；`overrides` 算擋下後照原樣執行的次數；`latency` 量 hook 時間。說明見 docs/07〈不誤擋〉 |
+| `variant_info.py`（5.0.0，S5） | 讀每個 `adapters/<x>/VARIANT.json` 的同一個欄位：`variant_values(key)` 回傳 `{檔名: 值}` 和讀不到的檔（略過 `.bak-` 備份資料夾）；doctor 讀 `hooks`，rules_purpose_check 讀 `block_rule_modules` | 不寫 | 不花 |
+| `proc_tree.py`（5.0.0，KI-237、KI-177） | 程序樹：`spawn_in_job` 讓子孫跑不出去（Windows Job、POSIX 程序群組）；`snapshot` 記下整棵樹每個 PID 的開始時間；`end_tree` 照快照結束，PID 已被別的程序重用（開始時間不同）就不殺、列 `reused`；`select --worktree` 只挑本專案的程序；`interrupted` 從 RESUME_STATE 的 IN_FLIGHT 找出被打斷的擷取／量測／打包／匯入（要重做），`interrupted_hint()` 給提醒管道一行字 | `snapshot --out` 寫快照檔；`end` 只結束快照裡、開始時間對得上的程序 | 不花 |
+| `wake_os.py`（5.0.0，KI-238） | 一次性的系統排程喚醒：`arm --at <WAKE_AT>` 交給 Windows 工作排程器（cron／launchd 也支援）到時候跑一次，同一個 key 重排只留一個；`list`；`disarm` 只刪自己記錄的排程；`wakes` 事後核對，過時沒觸發的標 missed、exit 1；排程、觸發、刪除、漏掉都寫一行 `kind=wake` 稽核。`stop_gate.py wake --write` 會自動呼叫 | 寫 `<state_dir>/wake_os.json`、稽核檔一行、系統排程一筆 | 不花 |
+| `stop_gate.py`／`pause_ctl.py`／`doctor.py` 新選項（5.0.0，L3） | `stop_gate.py wake --write` 另排系統喚醒（`--no-os-wake`、設定 `runtime.stop_gate.wake_os: false` 或 `DW_WAKE_OS=off` 關掉，`--now` 不排）；`pause_ctl.py stop --snapshot <檔> --worktree <資料夾>` 用 proc_tree 照快照結束、只挑本專案的程序、PID 重用的列 `REUSED`；doctor 依 VARIANT.json 的 `hooks` 查每個 hook 有沒有裝，缺的印 `NOT_ENFORCED install` 和 `重建:` 那一行 | 同各工具 | 不花 |
 
 ## setup_project_settings.py
 

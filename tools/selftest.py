@@ -18271,8 +18271,9 @@ def test_runtime_guards_400(tmp):
                                                   "    return True\n    command")], "n1_any_pid_is_ours")
         if module is not None:
             killed("n1: a process that is not the project's would be stopped", module.ours(1, procs, [], ["dw_sig"]))
-        module = mutant(TOOLS / "pause_ctl.py", [("    if psutil is not None:\n        for member",
-                                                  "    return\n    if psutil is not None:\n        for member")],
+        # 5.0.0 C3L3 (KI-237): stop ends the tree through proc_tree.end_tree; the mutation takes that call out
+        module = mutant(TOOLS / "pause_ctl.py", [("        outcome = pt.end_tree(snap, settle=a.settle)\n",
+                                                  "        outcome = {}\n")],
                         "n1_no_kill")
         if module is not None:
             p2, c2 = rg_tree_400(d, "mut")
@@ -23238,8 +23239,9 @@ def test_git_fail_400b9e(tmp):
         check("b9e stop: a PID the table showed but now held by a newer process is left alone and reported REMAINING",
               survives(p) and code == 1 and f"REMAINING {p.pid}" in out, f"{code} {out[-300:]}")
         p, born = sleeper()
-        module = mutant(TOOLS / "pause_ctl.py", [("kill_tree(pid, [m for m in members[pid] if m != os.getpid()], read_at)",
-                                                  "kill_tree(pid, [m for m in members[pid] if m != os.getpid()])")],
+        # 5.0.0 C3L3 (KI-237): the time the table was read now drops late members from the proc_tree snapshot
+        module = mutant(TOOLS / "pause_ctl.py", [('(row.get("created") or 0) > read_at + 0.01',
+                                                  '(row.get("created") or 0) > float("inf")')],
                         "b9e_stop_no_read_time")
         if module is not None:
             stop_with_clock(module, p, born)
@@ -31919,6 +31921,571 @@ def test_ki_228_hook_error_fails_closed(tmp):
             killed(f"ki228 {what}", ki228_wrong(module, tmp))
 
 
+# ---- C3L3 begin ----
+# 5.0.0 C3L3: process trees (KI-237), OS wake schedule (KI-238), install check from the variant (KI-240), interrupted
+# in-flight work (KI-177). Only processes these tests start are ever ended.
+
+def c3l3_sleeper(tag="c3l3"):
+    """(Popen, start time) of one own sleeping python; waits until its start time can be read."""
+    rt = load_tool_240("_runtime")
+    proc = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(120)", f"dw_{tag}"],
+                            stdin=subprocess.DEVNULL)
+    born, deadline = rt.process_created(proc.pid), time.monotonic() + 20
+    while born is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+        born = rt.process_created(proc.pid)
+    return proc, born
+
+
+def c3l3_gone(pid, born, limit=20):
+    """True once pid is no longer the process that started at born (gone, a zombie, or reused)."""
+    rt, pt = load_tool_240("_runtime"), load_tool_240("proc_tree")
+    deadline = time.monotonic() + limit
+    while time.monotonic() < deadline:
+        now = rt.process_created(pid)
+        if now is None or pt._zombie(pid) or (now and not rt.same_start(born, now)):
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def c3l3_reap(procs, pids=()):
+    """Clean up after a test: own Popen handles, then recorded (pid, start) pairs only while still the same."""
+    for proc in procs:
+        try:
+            proc.kill()
+            proc.wait(timeout=10)
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+    pt = load_tool_240("proc_tree")
+    for pid, born in pids:
+        if pid and born:
+            pt._kill_checked(pid, born)
+
+
+def test_ki_237_end_tree_skips_reused_pid(tmp):
+    """5.0.0 KI-237 (S2): proc_tree.end_tree re-reads every member's start time right before it ends it. A member
+    whose PID now belongs to a process that started at another time (a reused PID) is left alone and listed as
+    reused; the written-down process itself is ended. A live process of this test stands in for the newer process
+    that holds a reused PID: its recorded start is set 5 s before its real start. Mutation: without the start-time
+    check the stand-in is ended."""
+    pt = load_tool_240("proc_tree")
+    procs = []
+    try:
+        proc, born = c3l3_sleeper("reuse")
+        procs.append(proc)
+        snap = {"schema": pt.SCHEMA, "root": proc.pid, "taken_at": born,
+                "members": {str(proc.pid): {"ppid": os.getpid(), "created": born - 5}}}
+        result = pt.end_tree(dict(snap, members=dict(snap["members"])), settle=1)
+        time.sleep(0.5)
+        check("ki-237 end_tree: a PID now held by a process with another start time is not ended",
+              proc.poll() is None and result["reused"] == [proc.pid] and not result["ended"], str(result))
+        result = pt.end_tree({"schema": pt.SCHEMA, "root": proc.pid,
+                              "members": {str(proc.pid): {"ppid": os.getpid(), "created": born}}}, settle=10)
+        check("ki-237 end_tree: the written-down process itself is ended and gone",
+              result["ended"] == [proc.pid] and not result["remaining"] and c3l3_gone(proc.pid, born), str(result))
+        result = pt.end_tree({"schema": pt.SCHEMA, "root": 4242,
+                              "members": {"4242": {"ppid": 1, "created": None}}}, settle=0,
+                             kill=lambda pid, rec: "ended")
+        check("ki-237 end_tree: a member without a recorded start time is never ended (unchecked)",
+              result["unchecked"] == [4242] and not result["ended"], str(result))
+        swaps = ([("            if start is None or not runtime().same_start(recorded, start):",
+                   "            if start is None:")] if os.name == "nt"
+                 else [("    if not _same(recorded, now):\n        return \"reused\"",
+                        "    if False:\n        return \"reused\"")])
+        module = mutant(TOOLS / "proc_tree.py", swaps, "ki237_no_start_check")
+        if module is not None:
+            proc, born = c3l3_sleeper("reuse_mut")
+            procs.append(proc)
+            module.end_tree({"schema": pt.SCHEMA, "root": proc.pid,
+                             "members": {str(proc.pid): {"ppid": os.getpid(), "created": born - 5}}}, settle=5)
+            killed("ki-237: without the start-time check end_tree ends the process now holding the PID",
+                   c3l3_gone(proc.pid, born, 10))
+    finally:
+        c3l3_reap(procs)
+
+
+def test_ki_237_orphan_child_ended_from_snapshot(tmp):
+    """5.0.0 KI-237 (BASE_PULLBACK_B2 C1): a child whose parent ended first was missed (taskkill /T walks from a live
+    root; pause_ctl stop skipped a root that is gone). Now the tree is written down with start times
+    (proc_tree.py snapshot --out F) and pause_ctl stop --snapshot F ends every member still the same process, the
+    orphan included. Before: no --snapshot, and stop --root <gone parent> left the orphan running."""
+    d = tmp / "ki237_orphan"
+    d.mkdir()
+    rt = load_tool_240("_runtime")
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"schema_version": 1, "runtime": {"stop_tree": {
+        "pid_file": "pids.txt", "log": "logs/stop.log", "match": []}}}), encoding="utf-8")
+    (d / "pids.txt").write_text("", encoding="utf-8")
+    started, extra = [], []
+    try:
+        parent, child = rg_tree_400(d, "c3l3orphan")
+        started.append(parent)
+        child_born = rt.process_created(child) if child else None
+        extra.append((child, child_born))
+        code, out = run("proc_tree.py", "snapshot", "--root", parent.pid, "--out", d / "tree.json")
+        check("ki-237 snapshot: the parent and its child are written down with start times",
+              code == 0 and child is not None and str(child) in json.loads((d / "tree.json").read_text(
+                  encoding="utf-8"))["members"], out[-300:])
+        parent.kill()
+        parent.wait(timeout=20)
+        check("ki-237: the child lives on after its parent ended (an orphan)", rt.owner_alive(child, child_born))
+        (d / "pids.txt").write_text(f"{parent.pid}\n", encoding="utf-8")
+        code, out = run("pause_ctl.py", "stop", "--snapshot", d / "tree.json", "--settle", "10", "--config", cfg)
+        check("ki-237 pause_ctl stop --snapshot: the orphan child is stopped and the stop is DONE",
+              code == 0 and f"STOPPED {child}" in out and "STOP: DONE" in out and c3l3_gone(child, child_born),
+              f"{code} {out[-400:]}")
+        code, out = run("pause_ctl.py", "stop", "--snapshot", d / "missing.json", "--config", cfg)
+        check("ki-237 pause_ctl stop --snapshot: an unreadable snapshot is an input error",
+              code == 2 and "STOP: INVALID" in out, out[-300:])
+    finally:
+        rg_cleanup_400(started, rt, extra)
+
+
+def test_ki_237_spawn_in_job_ends_whole_tree(tmp):
+    """5.0.0 KI-237 (S2, from cdx KI-199): spawn_in_job starts a command so that nothing it starts can escape (Windows:
+    suspended, put into a kill-on-close job, then resumed; POSIX: its own session) and end() ends the whole tree,
+    a grandchild included, and nothing else (a sibling sleeper of this test keeps running)."""
+    d = tmp / "ki237_spawn"
+    d.mkdir()
+    pt, rt = load_tool_240("proc_tree"), load_tool_240("_runtime")
+    child_file = d / "child.pid"
+    script = ("import subprocess, sys, time, pathlib\n"
+              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+              f"pathlib.Path({str(child_file)!r}).write_text(str(c.pid))\n"
+              "time.sleep(120)\n")
+    procs, extra = [], []
+    try:
+        other, other_born = c3l3_sleeper("spawn_other")
+        procs.append(other)
+        spawned = pt.spawn_in_job([sys.executable, "-I", "-c", script], stdin=subprocess.DEVNULL)
+        procs.append(spawned.process)
+        deadline = time.monotonic() + 20
+        while not (child_file.is_file() and child_file.read_text().strip()) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        child = int(child_file.read_text().strip()) if child_file.is_file() else None
+        child_born = rt.process_created(child) if child else None
+        extra.append((child, child_born))
+        root_born = rt.process_created(spawned.pid)
+        result = spawned.end(settle=10)
+        check("ki-237 spawn_in_job: the command and the child it started are both ended",
+              child is not None and c3l3_gone(spawned.pid, root_born) and c3l3_gone(child, child_born)
+              and not result["remaining"], f"{child} {result}")
+        check("ki-237 spawn_in_job: a process outside the tree keeps running", other.poll() is None)
+    finally:
+        c3l3_reap(procs, extra)
+
+
+def test_ki_237_select_worktree(tmp):
+    """5.0.0 KI-237 (S2, from dsh_stop): select(worktree) picks the top processes whose command line names the
+    worktree folder - not a longer folder name that starts with it - and never this command or its ancestors.
+    Mutation: without the end-of-name check the neighbour folder's process is picked too."""
+    pt = load_tool_240("proc_tree")
+    work = tmp / "ki237 tree"
+    (tmp / "ki237 tree2").mkdir(parents=True)
+    work.mkdir()
+    w = str(work.resolve())
+    procs = {500: (1, 0.0, "python", f'python "{w}\\run.py"'), 501: (500, 0.0, "python", f"python {w}/child.py"),
+             502: (1, 0.0, "python", f"python {w}2/other.py"), 600: (1, 0.0, "bash", f"bash -c cd {w}"),
+             601: (600, 0.0, "python", "python selector.py"), 700: (1, 0.0, "node", "node server.js")}
+    got = pt.select(work, procs, me=601, cwd_of=lambda pid, folder: pid == 700)
+    check("ki-237 select: the worktree's top process and one working in it; not the neighbour folder, not our own "
+          "ancestor", got == [500, 700], str(got))
+    module = mutant(TOOLS / "proc_tree.py", [("""    return r"(?i)" + r"[\\\\/]+".join(parts) + r"(?=[\\\\/\\"' ]|$)\"""",
+                                              """    return r"(?i)" + r"[\\\\/]+".join(parts)""")], "ki237_select_prefix")
+    if module is not None:
+        killed("ki-237: without the end-of-name check a longer folder name is taken for the worktree",
+               502 in module.select(work, procs, me=601, cwd_of=lambda pid, folder: False))
+C3L3_WAKE_STUB = r'''import json, os, sys, pathlib
+log = pathlib.Path(os.environ["DW_STUB_LOG"])
+args = sys.argv[1:]
+data = sys.stdin.read() if args == ["-"] else None
+with log.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps({"args": args, "stdin": data}) + "\n")
+cron = log.with_suffix(".cron")
+if args == ["-l"]:
+    if cron.is_file():
+        print(cron.read_text(encoding="utf-8"), end="")
+        sys.exit(0)
+    print("no crontab for user")
+    sys.exit(1)
+if args == ["-"]:
+    cron.write_text(data, encoding="utf-8")
+    sys.exit(0)
+if args[:1] == ["/Create"]:
+    xml = pathlib.Path(args[args.index("/XML") + 1]).read_text(encoding="utf-16")
+    (log.parent / (args[args.index("/TN") + 1] + ".xml")).write_text(xml, encoding="utf-8")
+    sys.exit(int(os.environ.get("DW_STUB_FAIL", "0")))
+if args[:1] == ["/Delete"]:
+    f = log.parent / (args[args.index("/TN") + 1] + ".xml")
+    if f.is_file():
+        f.unlink()
+        print("SUCCESS")
+        sys.exit(0)
+    print("ERROR: The system cannot find the file specified.")
+    sys.exit(1)
+sys.exit(0)
+'''
+
+
+class c3l3_env:
+    """Set environment variables for the tools a test runs (inherited by run()), restored afterwards."""
+
+    def __init__(self, **values):
+        self.values, self.old = values, {}
+
+    def __enter__(self):
+        for key, value in self.values.items():
+            self.old[key] = os.environ.get(key)
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = str(value)
+        return self
+
+    def __exit__(self, *exc):
+        for key, value in self.old.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def c3l3_stub(folder, kind="schtasks"):
+    """(env values, stub log path) for a stand-in scheduler in folder: it records every call and never makes a task."""
+    folder.mkdir(parents=True, exist_ok=True)
+    stub = folder / "stub_scheduler.py"
+    stub.write_text(C3L3_WAKE_STUB, encoding="utf-8")
+    log = folder / "calls.jsonl"
+    return {"DW_WAKE_KIND": kind, "DW_WAKE_SCHEDULER": json.dumps([sys.executable, "-I", str(stub)]),
+            "DW_STUB_LOG": str(log), "DW_WAKE_LAUNCHD_DIR": str(folder / "LaunchAgents"), "DW_WAKE_OS": None}, log
+
+
+def c3l3_calls(log):
+    return [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+
+
+def c3l3_audit(path):
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+
+
+def c3l3_future(minutes=90):
+    return (datetime.datetime.now().astimezone() + datetime.timedelta(minutes=minutes)).replace(microsecond=0)
+
+
+def test_ki_238_wake_os_arm_disarm_own_only(tmp):
+    """5.0.0 KI-238 (S3): wake_os.py arm puts one task into the OS scheduler (Windows Task Scheduler, a stand-in here)
+    that runs `wake_os.py fired` at WAKE_AT, records it, and writes a kind=wake audit line (rule N17, status armed,
+    at, task). Re-arming the same key replaces this tool's own pending task. disarm removes only tasks this tool
+    recorded: another name is refused and never reaches the scheduler. A time already past cannot be armed.
+    Mutation: without the own-name check a foreign task is deleted."""
+    d = tmp / "ki238_arm"
+    env, log = c3l3_stub(d)
+    record, aud = d / "wake_os.json", d / "audit.jsonl"
+    first, second = c3l3_future(90), c3l3_future(150)
+    with c3l3_env(**env):
+        code, out = run("wake_os.py", "arm", "--at", first.isoformat(), "--key", "5h", "--record", record,
+                        "--audit", aud)
+        calls = c3l3_calls(log)
+        xml_files = sorted(d.glob("DW-wake-*.xml"))
+        xml = xml_files[0].read_text(encoding="utf-8") if xml_files else ""
+        check("ki-238 arm: one Task Scheduler task that runs wake_os.py fired at WAKE_AT, recorded as armed",
+              code == 0 and "WAKE_OS: ARMED" in out and len(calls) == 1 and calls[0]["args"][0] == "/Create"
+              and first.replace(tzinfo=None).isoformat() in xml and "wake_os.py" in xml and "fired" in xml
+              and json.loads(record.read_text(encoding="utf-8"))["tasks"][0]["status"] == "armed", f"{code} {out[-300:]}")
+        lines = c3l3_audit(aud)
+        check("ki-238 arm: one kind=wake audit line (rule N17, status armed, the time and the task name)",
+              len(lines) == 1 and lines[0]["kind"] == "wake" and lines[0]["rule"] == "N17"
+              and lines[0]["result"]["status"] == "armed" and lines[0]["result"]["task"].startswith("DW-wake-5h-")
+              and lines[0]["reason"] == lines[0]["result"]["task"], str(lines)[:300])
+        code, out = run("wake_os.py", "arm", "--at", second.isoformat(), "--key", "5h", "--record", record,
+                        "--audit", aud)
+        tasks = json.loads(record.read_text(encoding="utf-8"))["tasks"]
+        check("ki-238 arm again for the same key: the old own task is removed, one task stays armed",
+              code == 0 and "REPLACED" in out and [t["status"] for t in tasks] == ["disarmed", "armed"]
+              and len(list(d.glob("DW-wake-*.xml"))) == 1, f"{out[-300:]} {tasks}")
+        before = len(c3l3_calls(log))
+        code, out = run("wake_os.py", "disarm", "--task", "SomeoneElsesTask", "--record", record, "--audit", aud)
+        check("ki-238 disarm: a task this tool did not record is refused and never reaches the scheduler",
+              code == 1 and "not a task this tool recorded" in out and len(c3l3_calls(log)) == before, out[-300:])
+        code, out = run("wake_os.py", "arm", "--at", "2020-01-01T00:00:00Z", "--record", record, "--audit", aud)
+        check("ki-238 arm: a time already past is not armed (NOT_RUN, exit 2)", code == 2 and "NOT_RUN" in out,
+              out[-200:])
+        code, out = run("wake_os.py", "disarm", "--all", "--record", record, "--audit", aud)
+        statuses = [x["result"]["status"] for x in c3l3_audit(aud)]
+        check("ki-238 disarm --all: the own armed task is removed; audit armed, disarmed, armed, disarmed",
+              code == 0 and "WAKE_OS: DISARMED removed=1" in out and not list(d.glob("DW-wake-*.xml"))
+              and statuses == ["armed", "disarmed", "armed", "disarmed"], f"{out[-300:]} {statuses}")
+        with c3l3_env(DW_STUB_FAIL="1"):
+            code, out = run("wake_os.py", "arm", "--at", first.isoformat(), "--record", d / "r2.json", "--no-audit")
+        check("ki-238 arm: a scheduler error is FAIL exit 1 and nothing is recorded as armed",
+              code == 1 and "WAKE_OS: FAIL" in out
+              and not json.loads((d / "r2.json").read_text(encoding="utf-8"))["tasks"], out[-300:])
+    module = mutant(TOOLS / "wake_os.py", [("    if unknown and not every:", "    if False:")], "ki238_disarm_any")
+    if module is not None:
+        rec = d / "mut.json"
+        rec.write_text(json.dumps({"schema": module.SCHEMA, "tasks": [
+            {"name": "Foreign", "status": "armed", "kind": "schtasks", "at": first.isoformat()}]}), encoding="utf-8")
+        with c3l3_env(**env):
+            code = module.disarm(["Other"], record=rec, every=False)[0]
+        killed("ki-238: without the own-name check disarm accepts a name it never recorded", code == 0)
+
+
+def test_ki_238_wake_os_cron_launchd_fired(tmp):
+    """5.0.0 KI-238 (S3): cron and launchd (stand-ins of crontab / launchctl): arm adds one marked crontab line (other
+    lines kept) or one LaunchAgent plist; when the task fires (`wake_os.py fired`, what the OS runs) it is marked
+    fired with an audit line and its own one-time entry is removed, the other crontab lines stay. A name not in the
+    record is refused by fired."""
+    d = tmp / "ki238_cron"
+    env, log = c3l3_stub(d, "cron")
+    record, aud = d / "wake_os.json", d / "audit.jsonl"
+    log.with_suffix(".cron").write_text("0 3 * * * backup.sh\n", encoding="utf-8")
+    at = c3l3_future(60)
+    with c3l3_env(**env):
+        code, out = run("wake_os.py", "arm", "--at", at.isoformat(), "--key", "week", "--record", record,
+                        "--audit", aud)
+        cron = log.with_suffix(".cron").read_text(encoding="utf-8")
+        name = json.loads(record.read_text(encoding="utf-8"))["tasks"][0]["name"]
+        check("ki-238 cron: one line at the wake minute, hour, day and month, marked with the task name; the "
+              "user's own line is kept",
+              code == 0 and "backup.sh" in cron and f"{at.minute} {at.hour} {at.day} {at.month} * " in cron
+              and cron.count("# DW-wake:") == 1 and "fired" in cron, f"{out[-200:]} {cron}")
+        code, out = run("wake_os.py", "fired", "--task", name, "--record", record, "--audit", aud)
+        cron = log.with_suffix(".cron").read_text(encoding="utf-8")
+        check("ki-238 fired (cron): marked fired, audit status fired, its own line removed, the other kept",
+              code == 0 and "WAKE_OS: FIRED" in out and "# DW-wake:" not in cron and "backup.sh" in cron
+              and json.loads(record.read_text(encoding="utf-8"))["tasks"][0]["status"] == "fired"
+              and [x["result"]["status"] for x in c3l3_audit(aud)] == ["armed", "fired"], f"{out[-200:]} {cron}")
+        code, out = run("wake_os.py", "fired", "--task", "DW-wake-not-ours", "--record", record, "--no-audit")
+        check("ki-238 fired: a task name not in the record is refused", code == 1 and "WAKE_OS: FAIL" in out, out)
+    env, log = c3l3_stub(tmp / "ki238_launchd", "launchd")
+    record = tmp / "ki238_launchd" / "wake_os.json"
+    with c3l3_env(**env):
+        code, out = run("wake_os.py", "arm", "--at", at.isoformat(), "--record", record, "--no-audit")
+        plists = list((tmp / "ki238_launchd" / "LaunchAgents").glob("dw.wake.DW-wake-*.plist"))
+        text = plists[0].read_text(encoding="utf-8") if plists else ""
+        check("ki-238 launchd: one LaunchAgent plist at the wake time, loaded with launchctl",
+              code == 0 and len(plists) == 1 and f"<integer>{at.minute}</integer>" in text
+              and any(c["args"][:1] == ["load"] for c in c3l3_calls(log)), f"{out[-200:]}")
+        code, out = run("wake_os.py", "disarm", "--all", "--record", record, "--no-audit")
+        check("ki-238 launchd disarm: unloaded and the plist removed",
+              code == 0 and not plists[0].exists() if plists else False, out[-200:])
+
+
+def test_ki_238_wakes_reports_missed(tmp):
+    """5.0.0 KI-238 (S3): `wake_os.py wakes` is the check afterwards: a task whose time is more than --grace-min
+    minutes past and that never fired is marked missed with one audit line (not again on the next check) and the
+    check exits 1; a fired task and a pending one are listed as such."""
+    d = tmp / "ki238_wakes"
+    d.mkdir()
+    wo = load_tool_240("wake_os")
+    record, aud = d / "wake_os.json", d / "audit.jsonl"
+    past = (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=30)).replace(microsecond=0)
+    record.write_text(json.dumps({"schema": wo.SCHEMA, "tasks": [
+        {"name": "DW-wake-a", "at": past.isoformat(), "status": "armed", "kind": "schtasks"},
+        {"name": "DW-wake-b", "at": past.isoformat(), "status": "fired", "kind": "schtasks", "fired_at": past.isoformat()},
+        {"name": "DW-wake-c", "at": c3l3_future(60).isoformat(), "status": "armed", "kind": "schtasks"}]}),
+        encoding="utf-8")
+    code, out = run("wake_os.py", "wakes", "--record", record, "--audit", aud)
+    check("ki-238 wakes: the past task that never fired is missed (exit 1), the others fired / pending",
+          code == 1 and "WAKE DW-wake-a" in out and "status=missed" in out
+          and "WAKE_OS: WAKES fired=1 missed=1 pending=1" in out, out[-400:])
+    code, out = run("wake_os.py", "wakes", "--record", record, "--audit", aud)
+    statuses = [x["result"]["status"] for x in c3l3_audit(aud)]
+    check("ki-238 wakes: the missed audit line is written once, not on every check", statuses == ["missed"],
+          str(statuses))
+    module = mutant(TOOLS / "wake_os.py", [('        if task.get("status") == "armed" and due is not None and now - due',
+                                            '        if False and due is not None and now - due')], "ki238_no_missed")
+    if module is not None:
+        record.write_text(json.dumps({"schema": wo.SCHEMA, "tasks": [
+            {"name": "DW-wake-a", "at": past.isoformat(), "status": "armed", "kind": "schtasks"}]}), encoding="utf-8")
+        killed("ki-238: without the missed check a wake that never fired passes", module.wakes(record=record)[0] == 0)
+
+
+def test_ki_238_stop_gate_wake_write_arms_os(tmp):
+    """5.0.0 KI-238 (S3, N17): stop_gate.py wake --write now also arms the OS wake (wake_os.arm, key = window): a
+    future reset gives `WAKE_OS: ARMED` and one recorded task in <state_dir>/wake_os.json, with no step by the user.
+    runtime.stop_gate.wake_os false (or --no-os-wake) says it is off and arms nothing; a --now (pretend clock) run
+    never arms. The WAKE_AT line is written in every case. Mutation: without the call nothing is armed."""
+    d = tmp / "ki238_gate"
+    env, log = c3l3_stub(d / "stub")
+    reset = int(time.time()) + 3 * 3600
+    for name, extra, says in [("on", {}, "WAKE_OS: ARMED"), ("off", {"wake_os": False}, "WAKE_OS off")]:
+        folder = d / name
+        folder.mkdir()
+        cfg = folder / "director_work.json"
+        cfg.write_text(json.dumps({"schema_version": 1, "runtime": {"stop_gate": dict({
+            "wake_file": "RESUME_STATE.md", "state_dir": ".dw_state", "wake_os": {"audit": "audit.jsonl"}}, **extra)}}),
+            encoding="utf-8")
+        before = len(c3l3_calls(log))
+        with c3l3_env(**env):
+            code, out = run("stop_gate.py", "wake", "--window", "5h", "--reset", reset, "--write", "--config", cfg)
+        wrote = "WAKE_AT:" in (folder / "RESUME_STATE.md").read_text(encoding="utf-8")
+        if name == "on":
+            tasks = json.loads((folder / ".dw_state" / "wake_os.json").read_text(encoding="utf-8"))["tasks"]
+            check("ki-238 stop_gate wake --write: the WAKE_AT line is written and the OS wake is armed for the window",
+                  code == 0 and says in out and wrote and len(tasks) == 1 and tasks[0]["key"] == "5h"
+                  and len(c3l3_calls(log)) == before + 1, out[-400:])
+        else:
+            check("ki-238 stop_gate wake --write with wake_os false: says it is off, writes WAKE_AT, arms nothing",
+                  code == 0 and says in out and wrote and len(c3l3_calls(log)) == before, out[-400:])
+    cfg = d / "on" / "director_work.json"
+    with c3l3_env(**env):
+        before = len(c3l3_calls(log))
+        code, out = run("stop_gate.py", "wake", "--window", "week", "--reset", reset, "--write", "--config", cfg,
+                        "--now", datetime.datetime.now(datetime.timezone.utc).isoformat())
+    check("ki-238 stop_gate wake --write --now: a pretend clock never arms a real OS task",
+          code == 0 and "WAKE_OS" not in out and len(c3l3_calls(log)) == before, out[-300:])
+    module = mutant(TOOLS / "stop_gate.py", [("                os_wake(settings, base, window, lines, a)  # 5.0.0 S3",
+                                              "                pass  # 5.0.0 S3")], "ki238_gate_no_arm")
+    if module is not None:
+        with c3l3_env(**env):
+            before = len(c3l3_calls(log))
+            import contextlib
+            import io
+            sink = type("Sink", (io.StringIO,), {"reconfigure": lambda self, **kw: None})()
+            with contextlib.redirect_stdout(sink):  # stop_gate.main reconfigures stdout
+                module.main(["wake", "--window", "5h", "--reset", str(reset + 600), "--write", "--config", str(cfg)])
+        killed("ki-238: without the call stop_gate wake --write arms no OS wake", len(c3l3_calls(log)) == before)
+
+
+def test_ki_240_doctor_reads_variant_hooks(tmp):
+    """5.0.0 KI-240 (S5): doctor reads the variant's VARIANT.json "hooks" (tools/variant_info.py) and checks each hook
+    is where it must be: installed_as with {repo} / {director} / {home} filled in, or path in the DW checkout. Missing:
+    NOT_ENFORCED install (counted, exit 1) and a 重建: line with the entry's repair command, placeholders filled in.
+    All there: no line. A broken VARIANT.json or an entry without repair: WARN, not a crash. The base (no adapters):
+    nothing. Mutation: with the existence check out a missing hook passes."""
+    d = tmp / "ki240"
+    dw = d / "dw"
+    tools_dir = dw / "tools"
+    tools_dir.mkdir(parents=True)
+    (dw / "adapters" / "antigravity").mkdir(parents=True)
+    (dw / "adapters" / "antigravity" / "agy_guard.py").write_text("print('ok')\n", encoding="utf-8")
+    hooks = [{"path": "adapters/antigravity/agy_guard.py", "event": "PreToolUse",
+              "installed_as": "{director}/adapters/antigravity/agy_guard.py",
+              "repair": "python -I -X utf8 {director}/tools/install.py install --to {director}/tools --execute"},
+             {"path": "adapters/antigravity/agy_guard.py", "event": "Stop"}]
+    (dw / "adapters" / "antigravity" / "VARIANT.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+    (dw / "adapters" / "broken.bak-1").mkdir()
+    (dw / "adapters" / "broken.bak-1" / "VARIANT.json").write_text("{", encoding="utf-8")
+    (dw / "adapters" / "other").mkdir()
+    (dw / "adapters" / "other" / "VARIANT.json").write_text("[1]", encoding="utf-8")
+    repo = d / "proj"
+    director = repo / "DIRECTOR"
+    doctor = load_tool_240("doctor")
+    gaps = doctor.install_gaps(repo, variant=tools_dir, director=director, home=d / "home")
+    missing = [g for g in gaps if g[0] == "NOT_ENFORCED"]
+    want = f"python -I -X utf8 {director.as_posix()}/tools/install.py install --to {director.as_posix()}/tools --execute"
+    check("ki-240: a variant hook not installed is NOT_ENFORCED with its event, path and the place it must be",
+          len(missing) == 1 and "PreToolUse hook adapters/antigravity/agy_guard.py" in missing[0][1]
+          and f"{director.as_posix()}/adapters/antigravity/agy_guard.py" in missing[0][1], str(gaps))
+    check("ki-240: the repair command comes with it, {director} filled in", missing and missing[0][2] == want,
+          str(missing))
+    warns = [g[1] for g in gaps if g[0] == "WARN"]
+    check("ki-240: an entry without repair and a VARIANT.json that is not an object are WARN; a .bak- folder is skipped",
+          any("hooks #2 has no repair" in w for w in warns) and any("adapters/other/VARIANT.json" in w for w in warns)
+          and not any("broken" in w for w in warns), str(warns))
+    (director / "adapters" / "antigravity").mkdir(parents=True)
+    (director / "adapters" / "antigravity" / "agy_guard.py").write_text("print('ok')\n", encoding="utf-8")
+    gaps = doctor.install_gaps(repo, variant=tools_dir, director=director, home=d / "home")
+    check("ki-240: the hook installed: no NOT_ENFORCED line", not [g for g in gaps if g[0] == "NOT_ENFORCED"], str(gaps))
+    base = d / "base" / "tools"
+    base.mkdir(parents=True)
+    check("ki-240: the base (no adapters folder): no line", doctor.install_gaps(repo, variant=base) == [])
+    repo2 = d7_git_repo(d / "proj2")
+    home = d / "home2"
+    (home / ".claude").mkdir(parents=True)
+    hooks2 = [{"path": "tools/hook_guard.py", "event": "PreToolUse", "installed_as": "{repo}/.agent/hooks/guard.py",
+               "repair": "python -I -X utf8 {repo}/DIRECTOR/tools/install.py install --execute"}]
+    dw2 = d / "dw2"
+    (dw2 / "adapters" / "x").mkdir(parents=True)
+    (dw2 / "adapters" / "x" / "VARIANT.json").write_text(json.dumps({"hooks": hooks2}), encoding="utf-8")
+    code, out = run("doctor.py", "--repo", repo2, "--home", home, "--managed", d / "managed.json", "--variant-tools",
+                    dw2 / "tools")
+    lines = out.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.startswith("NOT_ENFORCED ") and "install: PreToolUse hook "
+               "tools/hook_guard.py" in line), None)
+    check("ki-240 doctor CLI: NOT_ENFORCED install line, then the 重建: line with {repo} filled in, exit 1",
+          at is not None and code == 1 and lines[at + 1].strip()
+          == f"重建: python -I -X utf8 {repo2.as_posix()}/DIRECTOR/tools/install.py install --execute", out[-800:])
+    module = mutant(TOOLS / "doctor.py", [("            if not pathlib.Path(where).exists():",
+                                           "            if False:")], "ki240_no_exists")
+    if module is not None:
+        killed("ki-240: without the existence check a missing variant hook passes",
+               not [g for g in module.install_gaps(d / "proj3", variant=tools_dir, director=d / "proj3" / "DIRECTOR")
+                    if g[0] == "NOT_ENFORCED"])
+
+
+def test_ki_177_interrupted_inflight(tmp):
+    """5.0.0 KI-177 (B#87): resume finds in-flight work that was cut off. An IN_FLIGHT row whose process is gone, or
+    whose PID now has another start time, while its done file is missing, is interrupted; a capture / measurement /
+    pack / import is marked REDO, other work CHECK. Still running with the same start time, a done file there, or
+    `IN_FLIGHT: none` is not. interrupted_hint gives one 繁中 line for the hint channel (hook #4), None when nothing.
+    The CLI on a real own process that ended: REDO line, exit 1. Mutation: without the start-time compare a reused
+    PID counts as still running."""
+    d = tmp / "ki177"
+    d.mkdir()
+    pt = load_tool_240("proc_tree")
+    starts = {101: None, 102: 1765502000.0, 103: 1765503000.0, 104: None}
+    created = starts.get
+    (d / "pack.done").write_text("ok\n", encoding="utf-8")
+    resume = d / "RESUME_STATE.md"
+    resume.write_text(
+        "# RESUME\nNEXT: step 4\n## IN_FLIGHT\n"
+        "- PID 101 started=1765501000 capture frames 0-120 out=cap/ done=cap.done\n"
+        "- PID 102 started=1765501000 benchmark run done=bench.done\n"
+        "- PID 103 started=1765503000 measure lap times done=lap.done\n"
+        "- PID 104 started=1765501000 pack review zip done=pack.done\n"
+        "- PID 105 started=1765501000 write notes\n"
+        "## NEXT_STEP\n- PID 106 started=1765501000 capture (not in IN_FLIGHT)\n", encoding="utf-8")
+    items = pt.interrupted(resume.read_text(encoding="utf-8"), d, created)
+    got = {pid: (redo, reason) for pid, reason, redo, _ in items}
+    check("ki-177: gone (101) and PID reused with another start time (102) are interrupted and marked redo",
+          set(got) == {101, 102, 105} and got[101][0] and got[102][0] and "gone" in got[101][1]
+          and "another process" in got[102][1] and "cap.done is missing" in got[101][1], str(items))
+    check("ki-177: same start time still running (103), a done file there (104), rows outside IN_FLIGHT (106): not",
+          not {103, 104, 106} & set(got), str(sorted(got)))
+    check("ki-177: work that is not a capture / measurement / pack / import is CHECK, not REDO, and says no done file",
+          105 in got and not got[105][0] and "no done file is named" in got[105][1], str(got.get(105)))
+    hint = pt.interrupted_hint(resume, created)
+    check("ki-177: interrupted_hint is one 繁中 line naming the PIDs and asking to redo, not reuse",
+          hint and "\n" not in hint and "IN_FLIGHT 有 3 件被打斷" in hint and "PID 101" in hint and "要重做" in hint,
+          str(hint))
+    quiet = d / "quiet"
+    quiet.mkdir()
+    (quiet / "RESUME_STATE.md").write_text("## IN_FLIGHT\nnone\n", encoding="utf-8")
+    check("ki-177: IN_FLIGHT none: no hint", pt.interrupted_hint(quiet / "RESUME_STATE.md", created) is None)
+    check("ki-177: no RESUME_STATE.md: no hint, no crash", pt.interrupted_hint(d / "missing.md", created) is None)
+    line = pt.inflight_line(103, "measure lap", out="lap/", done="lap.done", created=created)
+    check("ki-177: inflight_line writes PID, start time and done file, and reads back as still running",
+          line.startswith("- PID 103 started=") and "done=lap.done" in line
+          and not pt.interrupted("IN_FLIGHT:\n" + line + "\n", d, created), line)
+    proc, born = c3l3_sleeper("ki177")
+    try:
+        code, out = run("proc_tree.py", "inflight-line", "--pid", proc.pid, "--what", "capture take 3", "--done",
+                        "take3.done")
+        (d / "cli").mkdir()
+        (d / "cli" / "RESUME_STATE.md").write_text("## IN_FLIGHT\n" + out.strip() + "\n", encoding="utf-8")
+        code_alive, out_alive = run("proc_tree.py", "interrupted", "--resume", d / "cli" / "RESUME_STATE.md")
+    finally:
+        c3l3_reap([proc])
+    c3l3_gone(proc.pid, born)
+    code_dead, out_dead = run("proc_tree.py", "interrupted", "--resume", d / "cli" / "RESUME_STATE.md")
+    check("ki-177 CLI: while the own process runs nothing is interrupted (exit 0)",
+          code_alive == 0 and "PROC_TREE: INTERRUPTED 0" in out_alive, out_alive[-300:])
+    check("ki-177 CLI: after it ended: REDO PID line and exit 1",
+          code_dead == 1 and f"REDO PID {proc.pid}:" in out_dead and "PROC_TREE: INTERRUPTED 1" in out_dead,
+          out_dead[-300:])
+    module = mutant(TOOLS / "proc_tree.py", [("        elif recorded and now and not _same(recorded, now):",
+                                              "        elif False:")], "ki177_no_start_compare")
+    if module is not None:
+        killed("ki-177: without the start-time compare a reused PID is taken as still running",
+               102 not in {pid for pid, *_ in module.interrupted(resume.read_text(encoding="utf-8"), d, created)})
+
+
+# ---- C3L3 end ----
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -32363,6 +32930,16 @@ def main():
         guarded(test_pb2_audit_default_log_path, tmp)  # 5.0.0 C2W base pullback (default action log)
         guarded(test_pb2_denial_shared, tmp)  # 5.0.0 C2W base pullback (shared deny / ask form)
         guarded(test_pb2_parse_iso_local, tmp)  # 5.0.0 C2W base pullback (one ISO reader, local option)
+        guarded(test_ki_237_end_tree_skips_reused_pid, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_237_orphan_child_ended_from_snapshot, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_237_spawn_in_job_ends_whole_tree, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_237_select_worktree, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_238_wake_os_arm_disarm_own_only, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_238_wake_os_cron_launchd_fired, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_238_wakes_reports_missed, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_238_stop_gate_wake_write_arms_os, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_240_doctor_reads_variant_hooks, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_177_interrupted_inflight, tmp)  # 5.0.0 C3L3
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
