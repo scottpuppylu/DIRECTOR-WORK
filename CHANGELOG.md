@@ -96,6 +96,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 
 - C4B（第 4 批基板：四條變體線提出的基板要求，v410/C4V_BASE_ASKS.md）：
   - B6：基板 `tools/selftest.py` 加 `--only NAME[,NAME]`（可重複），只跑 main() 裡這幾組，摘要尾端多 `; only=<n> group(s)`；名字打錯、不是 main() 會跑的組、或清單是空的，結束碼 2，不會安靜地跑 0 組算通過（和 `selftest_deepseek.py --only` 同一做法）。
+  - B1：`rules_registry.py` 的目的表也讀各變體 `adapters/<x>/VARIANT.json` 的 `block_rule_modules` 列出的模組（BLOCK_RULES 的 id、`路徑:id`、`模組名:id` 都算），變體可以在自己的 `RULES_REGISTRY.json` 登記自己的 block／ask 列。那份表要完整：目的、為什麼只提醒不夠、合法出口（exit／allowed／way_out）、3 個以上反例（從不擋的除外）；缺一項，該列判 RULE_NO_PURPOSE 並寫出缺什麼。
 
 ### 行為改變
 
@@ -171,6 +172,9 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - `guard_check.py` 多一項 `claims`：docs/14 防護一節多了沒登記的說法、登記的測試不再驗它，就失敗（KI-186）。
   - `rules_registry.py check` 新的失敗：`RULE_ID_COLLISION`（變體用了基板沒定義的 G 編號、登記過的撞號，或基板用了變體前綴）、`RULE_ID_PREFIX`（變體自己的擋下規則編號沒帶前綴）（KI-192）。
   - `rules_registry.py check` 新的失敗：判斷型（judgment）列沒有 `verify` 判 RULE_FIELD（KI-187）。text 列不受影響，仍由 guard_check 列出。
+
+- C4B（第 4 批基板：四條變體線提出的基板要求，v410/C4V_BASE_ASKS.md）：
+  - B1：變體 `RULES_REGISTRY.json` 裡自己規則的 block／ask 列，表完整時不再判 RULE_NO_PURPOSE（以前一律判）；表不完整的，RULE_NO_PURPOSE 的訊息改成寫出缺哪幾項。
 
 ### 從 4.x 升級
 

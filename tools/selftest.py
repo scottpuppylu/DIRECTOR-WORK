@@ -36840,6 +36840,51 @@ def only_groups(argv):
     return wanted
 
 
+C4B_VARIANT_HOOK = '''BLOCK_RULES = [
+    {"id": "CDX_FULL", "purpose": "p", "why_not_remind": "w", "exit": "ask", "negatives": ["a", "b", "c"]},
+    {"id": "CDX_NO_EXIT", "purpose": "p", "why_not_remind": "w", "negatives": ["a", "b"]},
+    {"id": "CDX_NO_PURPOSE", "why_not_remind": "w", "allowed": "ask", "negatives": ["a", "b", "c"]},
+    {"id": "CDX_REMIND", "purpose": "p", "why_not_remind": "never blocks: a reminder", "way_out": "none needed"},
+]
+
+
+def false_block_probe(rule_id, negative):
+    return False
+
+
+def fn():
+    pass
+'''
+
+
+def test_c4b_b1_variant_block_rows_have_purpose(tmp):
+    """C4B B1 (cdx / cld ask): rules_registry's purpose tables also come from the modules a variant lists in its
+    VARIANT.json block_rule_modules, so a variant's block row of its own rule is no longer RULE_NO_PURPOSE. The table
+    still must be whole: purpose, why not only remind, an allowed way out and 3 counter-examples (a check that never
+    blocks needs none); a row of a rule whose table lacks one is RULE_NO_PURPOSE naming what is missing."""
+    repo = c3l5_dir(tmp, "c4b_b1")
+    row = lambda rid, form="block": c3l5_row(rid, form, layer="codex", enforced_by=["adapters/codex/cdx_hook.py:fn"])
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{
+        "tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1")]),
+        "adapters/codex/VARIANT.json": json.dumps({"block_rule_modules": ["adapters/codex/cdx_hook.py"]}),
+        "adapters/codex/cdx_hook.py": C4B_VARIANT_HOOK,
+        "adapters/codex/RULES_REGISTRY.json": c3l5_registry([row("CDX_FULL"), row("CDX_REMIND", "ask"),
+                                                             row("adapters/codex/cdx_hook.py:CDX_FULL")])}))
+    expect("c4b b1 a variant block row of a whole BLOCK_RULES table passes", "rules_registry.py", 0, "check",
+           "--repo", repo, says="RULES_REGISTRY: PASS", lacks="RULE_NO_PURPOSE")
+    for rid, says in (("CDX_NO_EXIT", ["RULE_NO_PURPOSE", "CDX_NO_EXIT", "lacks an allowed way",
+                                       "3 counter-examples (has 2)"]),
+                      ("CDX_NO_PURPOSE", ["RULE_NO_PURPOSE", "CDX_NO_PURPOSE", "lacks purpose"]),
+                      ("CDX_NOT_THERE", ["RULE_NO_PURPOSE", "CDX_NOT_THERE", "in no purpose table"])):
+        c3l5_write(repo, {"adapters/codex/RULES_REGISTRY.json": c3l5_registry([row("CDX_FULL"), row(rid)])})
+        expect(f"c4b b1 {rid} is RULE_NO_PURPOSE", "rules_registry.py", 1, "check", "--repo", repo, says=says,
+               lacks="CDX_FULL:")
+    c3l5_write(repo, {"adapters/codex/VARIANT.json": json.dumps({"block_rule_modules": []}),
+                      "adapters/codex/RULES_REGISTRY.json": c3l5_registry([row("CDX_FULL")])})
+    expect("c4b b1 a module not listed in VARIANT.json gives no purpose", "rules_registry.py", 1, "check", "--repo",
+           repo, says=["RULE_NO_PURPOSE", "CDX_FULL"])
+
+
 def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
@@ -37427,6 +37472,7 @@ def main(argv=None):
         # ---- C4B begin ----
         guarded(test_c4b_b6_only_probe)  # 5.0.0 C4B B6
         guarded(test_c4b_b6_selftest_only)  # 5.0.0 C4B B6
+        guarded(test_c4b_b1_variant_block_rows_have_purpose, tmp)  # 5.0.0 C4B B1
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
