@@ -37110,7 +37110,7 @@ def test_ki_263_variant_settings_replaced(tmp):
     that does its job, relative to that VARIANT.json's folder}. A declared item whose file is there is not missing;
     undeclared, or declared with the file not there: MISSING as before (red). A bad entry is a NOTE and replaces
     nothing; any other line of the setup report (FAIL, a MISSING item nobody replaced) still counts."""
-    wt = "D:/w/proj"
+    wt = "/w/proj"
     report = ("MISSING     " + wt + " (hooks.PostToolUse, hooks.PostToolUseFailure, hooks.PostToolUse inject_scan.py)\n"
               "RESULT 1 worktree(s) need attention\n")
 
@@ -37141,7 +37141,7 @@ def test_ki_263_variant_settings_replaced(tmp):
     expect("c4b b5 only part declared: the rest still MISSING (hooks.PostToolUse does not cover PostToolUseFailure)",
            "guard_check.py", 1, "--rules", dw, "--director", director, "--repo", dw,
            says=["MISSING settings", "hooks.PostToolUseFailure"], lacks="OK      settings")
-    dw, director = checkout("c4b_b5_fail", g3, hook, out=report + "FAIL        D:/w/other (still missing: x)\n")
+    dw, director = checkout("c4b_b5_fail", g3, hook, out=report + "FAIL        /w/other (still missing: x)\n")
     expect("c4b b5 another problem line still counts", "guard_check.py", 1, "--rules", dw, "--director", director,
            "--repo", dw, says=["MISSING settings", "FAIL"], lacks="OK      settings")
     dw, director = checkout("c4b_b5_bad", {"settings_replaced": [{"item": "hooks.PostToolUse"}, "hooks.PostToolUseFailure"]},
