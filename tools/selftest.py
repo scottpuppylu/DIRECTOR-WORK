@@ -31953,6 +31953,65 @@ def test_ki_228_hook_error_fails_closed(tmp):
             killed(f"ki228 {what}", ki228_wrong(module, tmp))
 
 
+# ---- C3L4 begin ----
+def test_ki_256_ensure_gitignore(tmp):
+    """5.0.0 C3L4 (S9, KI-256): _runtime.ensure_gitignore(folder, lines) adds only the lines a .gitignore lacks, at its
+    end, and leaves the rest byte for byte (LF or CRLF, a BOM, a last line without a newline); a negated pattern
+    (`!x`) is not added back; a second call writes nothing. Expected values: the S9 rule in v410/B3_SCOPE.md
+    (keep what is there, add only the missing lines) and the cdx / dsh copies it replaces (KI-095, KI-124)."""
+    rt = load_tool_240("_runtime")
+    base = tmp / "ki256"
+    cases = {"none": None, "lf": b"__pycache__/\n*.pyc\n", "crlf": b"a/\r\nb.txt\r\n", "bom": b"\xef\xbb\xbfa/\n",
+             "no_end": b"a/\n  .DS_Store  ", "negated": b"!Thumbs.db\n"}
+    for name, before in cases.items():
+        folder = base / name
+        folder.mkdir(parents=True)
+        if before is not None:
+            (folder / ".gitignore").write_bytes(before)
+        added = rt.ensure_gitignore(folder, [".DS_Store", "Thumbs.db", "", ".DS_Store"])
+        after = (folder / ".gitignore").read_bytes()
+        lines = [x.strip() for x in after.decode("utf-8-sig").splitlines()]
+        if name == "none":
+            check("ki256 no .gitignore: made with the lines, in order", added == [".DS_Store", "Thumbs.db"]
+                  and after == b".DS_Store\nThumbs.db\n", (added, after))
+            continue
+        check(f"ki256 {name}: the old bytes stay first, unchanged", after.startswith(before), (before, after))
+        check(f"ki256 {name}: each line once", lines.count(".DS_Store") == 1 and lines.count("Thumbs.db") <= 1, after)
+        if name == "crlf":
+            check("ki256 crlf: the added lines use CRLF too", after == before + b".DS_Store\r\nThumbs.db\r\n", after)
+        if name == "bom":
+            check("ki256 bom: the BOM stays, once", after.count(b"\xef\xbb\xbf") == 1, after)
+        if name == "no_end":
+            check("ki256 a line already there (blanks around it) is not added; the last line gets its newline",
+                  added == ["Thumbs.db"] and after == before + b"\nThumbs.db\n", (added, after))
+        if name == "negated":
+            check("ki256 a negated pattern (!Thumbs.db) is someone's choice: not added back",
+                  added == [".DS_Store"] and "Thumbs.db" not in lines, (added, after))
+        again = rt.ensure_gitignore(folder, [".DS_Store", "Thumbs.db"])
+        check(f"ki256 {name}: a second call adds nothing and writes nothing",
+              again == [] and (folder / ".gitignore").read_bytes() == after, again)
+    module = mutant(TOOLS / "_runtime.py", [("        if line not in have and (", "        if (")], "ki256_no_have")
+    if module is not None:
+        folder = base / "mutant"
+        folder.mkdir()
+        (folder / ".gitignore").write_bytes(b".DS_Store\n")
+        killed("ki256 without the have check a line is added twice", module.ensure_gitignore(folder, [".DS_Store"]) != [])
+
+
+def test_ki_257_gitignore_os_junk(tmp):
+    """5.0.0 C3L4 (KI-257, REPORT_C2E item 6 from the dsh variant): the repo's .gitignore ignores the files macOS
+    Finder and Windows Explorer leave behind (.DS_Store, Thumbs.db), the list _runtime.OS_JUNK names. Read as text, so
+    it holds without git."""
+    rt = load_tool_240("_runtime")
+    check("ki257 OS_JUNK names .DS_Store and Thumbs.db", set(getattr(rt, "OS_JUNK", ())) == {".DS_Store", "Thumbs.db"},
+          getattr(rt, "OS_JUNK", None))
+    have = {x.strip() for x in (TOOLS.parent / ".gitignore").read_text(encoding="utf-8-sig").splitlines()}
+    check("ki257 the repo .gitignore has .DS_Store and Thumbs.db", {".DS_Store", "Thumbs.db"} <= have, sorted(have))
+
+
+# ---- C3L4 end ----
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -32397,6 +32456,10 @@ def main():
         guarded(test_pb2_audit_default_log_path, tmp)  # 5.0.0 C2W base pullback (default action log)
         guarded(test_pb2_denial_shared, tmp)  # 5.0.0 C2W base pullback (shared deny / ask form)
         guarded(test_pb2_parse_iso_local, tmp)  # 5.0.0 C2W base pullback (one ISO reader, local option)
+        # ---- C3L4 begin ----
+        guarded(test_ki_256_ensure_gitignore, tmp)  # 5.0.0 C3L4 (S9)
+        guarded(test_ki_257_gitignore_os_junk, tmp)  # 5.0.0 C3L4
+        # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

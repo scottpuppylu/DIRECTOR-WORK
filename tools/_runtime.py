@@ -364,6 +364,39 @@ def suggest_wake(reset, margin_min=2):
     return reset + datetime.timedelta(minutes=margin_min)
 
 
+# ---- .gitignore ----
+
+# 5.0.0 C3L4 (KI-257, from the dsh variant's KI-124): the files macOS Finder and Windows Explorer leave in any folder
+OS_JUNK = (".DS_Store", "Thumbs.db")
+
+
+def ensure_gitignore(folder, lines):
+    """5.0.0 C3L4 (S9, KI-256): make <folder>/.gitignore hold each of `lines`, adding only the ones it lacks at its end.
+    Lines already there are never touched or moved: no rewrite, no reorder, the file's own newline (LF or CRLF) and
+    BOM are kept. A line is "there" when a line of the file is the same after stripping blanks. A pattern the file
+    negates (`!<line>`) is a choice someone made and is not added back. No .gitignore: one is made with the lines.
+    Blank lines and repeats in `lines` are dropped. Returns the lines it added (empty: nothing changed, nothing
+    written). Every install path (install, bootstrap, the variants' setup) calls this one, so they all write the same."""
+    path = pathlib.Path(folder) / ".gitignore"
+    raw = path.read_bytes() if path.is_file() else b""
+    bom = b"\xef\xbb\xbf" if raw.startswith(b"\xef\xbb\xbf") else b""
+    text = raw[len(bom):].decode("utf-8")
+    have = {line.strip() for line in text.splitlines()}
+    wanted, add = [], []
+    for line in (str(x).strip() for x in lines):
+        if line and line not in wanted:
+            wanted.append(line)
+    for line in wanted:
+        if line not in have and ("!" + line) not in have:
+            add.append(line)
+    if not add:
+        return []
+    newline = "\r\n" if "\r\n" in text else "\n"
+    joint = newline if text and not text.endswith(("\n", "\r")) else ""
+    path.write_bytes(bom + (text + joint + newline.join(add) + newline).encode("utf-8"))
+    return add
+
+
 # ---- processes ----
 
 def _psutil():
