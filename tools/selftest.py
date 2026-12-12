@@ -36798,23 +36798,23 @@ def c4b_selftest(*args, timeout=None):
     return done.returncode, done.stdout + done.stderr
 
 
-def test_c4b_b6_only_probe(tmp=None):
+def test_ki_264_only_probe(tmp=None):
     """C4B B6: one cheap check, the target of the --only test below."""
     check("c4b b6 probe", True)
 
 
-def test_c4b_b6_selftest_only(tmp=None):
+def test_ki_264_selftest_only(tmp=None):
     """C4B B6 (cdx / dsh ask): tools/selftest.py --only name[,name] runs only those groups, as selftest_deepseek.py
     --only does; a name main() does not run (a typo, a helper) is an error (exit 2), never a quiet run of 0 groups."""
-    code, out = c4b_selftest("--only", "test_c4b_b6_only_probe")
+    code, out = c4b_selftest("--only", "test_ki_264_only_probe")
     check("c4b b6 one group runs alone", code == 0 and "selftest: 1/1 passed; skipped=0" in out
           and "only=1 group" in out, f"{code}: {out[-300:]}")
-    code, out = c4b_selftest("--only", "test_c4b_b6_only_probe,test_c4b_b6_only_probe", "--only",
-                             "test_c4b_b6_only_probe")
+    code, out = c4b_selftest("--only", "test_ki_264_only_probe,test_ki_264_only_probe", "--only",
+                             "test_ki_264_only_probe")
     check("c4b b6 a comma list and a repeated --only; a name twice runs once",
           code == 0 and "selftest: 1/1 passed" in out, f"{code}: {out[-300:]}")
-    code, out = c4b_selftest("--only", "test_c4b_b6_only_prob")
-    check("c4b b6 a typo is an error, not 0 groups", code == 2 and "no such test group: test_c4b_b6_only_prob" in out
+    code, out = c4b_selftest("--only", "test_ki_264_only_prob")
+    check("c4b b6 a typo is an error, not 0 groups", code == 2 and "no such test group: test_ki_264_only_prob" in out
           and "passed" not in out, f"{code}: {out[-300:]}")
     code, out = c4b_selftest("--only", "c4b_selftest")
     check("c4b b6 a helper that main() does not run is an error", code == 2 and "no such test group" in out,
@@ -36861,7 +36861,7 @@ def fn():
 '''
 
 
-def test_c4b_b1_variant_block_rows_have_purpose(tmp):
+def test_ki_259_variant_block_rows_have_purpose(tmp):
     """C4B B1 (cdx / cld ask): rules_registry's purpose tables also come from the modules a variant lists in its
     VARIANT.json block_rule_modules, so a variant's block row of its own rule is no longer RULE_NO_PURPOSE. The table
     still must be whole: purpose, why not only remind, an allowed way out and 3 counter-examples (a check that never
@@ -36901,7 +36901,7 @@ def c4b_checkout(tmp, name, variants):
     return root
 
 
-def test_c4b_b2_variant_agent_tools(tmp):
+def test_ki_260_variant_agent_tools(tmp):
     """C4B B2 (cdx ask): H-182 (a subagent prompt without the project's language) also reads the subagent tools a
     variant registers in VARIANT.json agent_tools ({"tool", "prompt_field"}: Codex spawn_agent reads `message`);
     Agent / Task reading `prompt` stay the default. Not registered: no reminder for that tool; a bad entry is named
@@ -36938,7 +36938,7 @@ def test_c4b_b2_variant_agent_tools(tmp):
     check("c4b b2 a bad entry is named", any("agent_tools entry" in p and "codex" in p for p in problems), problems)
 
 
-def test_c4b_b3_state_dir_ignores_itself(tmp):
+def test_ki_261_state_dir_ignores_itself(tmp):
     """C4B B3 (cdx ask 3, agy 0231e34): DW's own runtime state folder <project>/.dw_state (rule_hints rounds and
     approvals, hints rounds, wake timers, the wake_os record, loop_guard rings) is written by the hooks themselves, so it
     must never show as work: every writer makes it ignore itself with a `.dw_state/.gitignore` of `*`, written by
@@ -36993,7 +36993,7 @@ def test_c4b_b3_state_dir_ignores_itself(tmp):
           ignore(other))
 
 
-def test_c4b_b9_variant_rule_files(tmp):
+def test_ki_266_variant_rule_files(tmp):
     """C4B B9 (agy ask 3): rule_change.is_project_rule_file also reads the variants' VARIANT.json `rule_files`
     patterns (by path parts, `**` any number of parts, `~/` the home folder), so an edit of Antigravity's
     .agent/rules/*.md is a project rule file (KI-161 ④ logs it); the PROJECT_RULE_NAMES names stay; not registered,
@@ -37057,7 +37057,7 @@ def test_c4b_t3_unittest_method_names(tmp):
            f"cdx={repo}", "--strict", says="KI_EVIDENCE_NOT_FOUND KI-904")
 
 
-def test_c4b_b8_ki219_follows_variant_approval(tmp):
+def test_ki_265_ki219_follows_variant_approval(tmp):
     """C4B B8 (agy ask 2): test_ki_219_brief_history_hashes reads the way out from spec_gate.approval_how, so it
     passes in a checkout whose variant registers its own approval way (VARIANT.json approval_how, as agy does) and
     still names `approve --from-chat` in the base. Runs that test in a copy of this checkout with such a variant."""
@@ -37082,7 +37082,7 @@ def test_c4b_b8_ki219_follows_variant_approval(tmp):
     check("c4b b8 test_ki_219 passes under a variant approval way", code == 0 and "skipped=0" in out, out[-600:])
 
 
-def test_c4b_b7_builtin_allowed_shared_block(tmp):
+def test_ki_254_builtin_allowed_shared_block(tmp):
     """C4B B7 (agy ask 1, KI-254): tools/hook_guard.py marks BUILTIN_ALLOWED as the shared block dw-builtin-allowed
     (# DW-SHARED dw-builtin-allowed ... # /DW-SHARED dw-builtin-allowed), so base_sync_check.py --shared compares the
     agy standalone copy (seatbelt_hook.py) with it: the same text is PASS with two copies and no SHARED_SINGLE, a copy
@@ -37104,7 +37104,7 @@ def test_c4b_b7_builtin_allowed_shared_block(tmp):
           "(the hook stays on)")
 
 
-def test_c4b_b5_variant_settings_replaced(tmp):
+def test_ki_263_variant_settings_replaced(tmp):
     """C4B B5 (cld ask 3): guard_check's settings item reads VARIANT.json settings_replaced, a list of {"item": the
     setup_project_settings MISSING item a variant replaced (also every "ITEM <script>" item under it), "by": the file
     that does its job, relative to that VARIANT.json's folder}. A declared item whose file is there is not missing;
@@ -37154,7 +37154,7 @@ def test_c4b_b5_variant_settings_replaced(tmp):
            says="OK      settings", lacks="MISSING settings")
 
 
-def test_c4b_b4_pretool_json_delivered_once(tmp):
+def test_ki_262_pretool_json_delivered_once(tmp):
     """C4B B4 (cld ask 2): hook_guard --hook pre-tool --hook-format pretool-json answers in the PreToolUse JSON a
     platform that drops a PreToolUse hook's plain stdout reads (Claude Code): a reminder (rule_hints HINT lines) is
     hookSpecificOutput.additionalContext, a block is permissionDecision deny. A rule_hints reminder is marked shown
@@ -37792,16 +37792,16 @@ def main(argv=None):
         guarded(test_ki_148_order_template_keeps_condition, tmp)  # 5.0.0 C3L5B KI-148
         # ---- C3L5B end ----
         # ---- C4B begin ----
-        guarded(test_c4b_b6_only_probe)  # 5.0.0 C4B B6
-        guarded(test_c4b_b6_selftest_only)  # 5.0.0 C4B B6
-        guarded(test_c4b_b1_variant_block_rows_have_purpose, tmp)  # 5.0.0 C4B B1
-        guarded(test_c4b_b2_variant_agent_tools, tmp)  # 5.0.0 C4B B2
-        guarded(test_c4b_b3_state_dir_ignores_itself, tmp)  # 5.0.0 C4B B3
-        guarded(test_c4b_b9_variant_rule_files, tmp)  # 5.0.0 C4B B9
-        guarded(test_c4b_b4_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
-        guarded(test_c4b_b5_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
-        guarded(test_c4b_b7_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
-        guarded(test_c4b_b8_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
+        guarded(test_ki_264_only_probe)  # 5.0.0 C4B B6
+        guarded(test_ki_264_selftest_only)  # 5.0.0 C4B B6
+        guarded(test_ki_259_variant_block_rows_have_purpose, tmp)  # 5.0.0 C4B B1
+        guarded(test_ki_260_variant_agent_tools, tmp)  # 5.0.0 C4B B2
+        guarded(test_ki_261_state_dir_ignores_itself, tmp)  # 5.0.0 C4B B3
+        guarded(test_ki_266_variant_rule_files, tmp)  # 5.0.0 C4B B9
+        guarded(test_ki_262_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
+        guarded(test_ki_263_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
+        guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
+        guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         guarded(test_c4b_t3_unittest_method_names, tmp)  # 5.0.0 C4B T3
         # ---- C4B end ----
     finally:

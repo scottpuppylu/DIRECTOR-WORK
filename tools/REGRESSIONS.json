@@ -2511,6 +2511,78 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.0 KI-148: templates/WORK_ORDER.md has the optional 維持條件 line with its form, says it is optional and that no tool checks it; the registry row is judgment with an R-7 verify; no tool reads the word"
+    },
+    {
+      "name": "test_ki_259_variant_block_rows_have_purpose",
+      "ki": "KI-259",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B1: a variant's own block/ask rows in RULES_REGISTRY.json take their purpose from VARIANT.json block_rule_modules"
+    },
+    {
+      "name": "test_ki_260_variant_agent_tools",
+      "ki": "KI-260",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B2: rule_hints H-182 reads the variant's agent tools (VARIANT.json agent_tools, prompt field)"
+    },
+    {
+      "name": "test_ki_261_state_dir_ignores_itself",
+      "ki": "KI-261",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B3: the .dw_state/ run-state folder ignores itself (STATE_IGNORE_LINE)"
+    },
+    {
+      "name": "test_ki_262_pretool_json_delivered_once",
+      "ki": "KI-262",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B4: hook_guard --hook-format pretool-json answers in Claude Code PreToolUse JSON; a rule hint is marked shown only after delivery"
+    },
+    {
+      "name": "test_ki_263_variant_settings_replaced",
+      "ki": "KI-263",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B5: guard_check's settings item accepts items a variant declares replaced (VARIANT.json settings_replaced) when the replacing file exists"
+    },
+    {
+      "name": "test_ki_264_selftest_only",
+      "ki": "KI-264",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B6: selftest.py --only NAME[,NAME] runs only those main() groups; an unknown name is exit 2"
+    },
+    {
+      "name": "test_ki_254_builtin_allowed_shared_block",
+      "ki": "KI-254",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B7 (KI-254): hook_guard BUILTIN_ALLOWED sits in a DW-SHARED dw-builtin-allowed block"
+    },
+    {
+      "name": "test_ki_265_ki219_follows_variant_approval",
+      "ki": "KI-265",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B8: test_ki_219 follows the checkout's spec_gate.approval_how, so a variant's approval way passes"
+    },
+    {
+      "name": "test_ki_266_variant_rule_files",
+      "ki": "KI-266",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B B9: rule_change.is_project_rule_file also reads VARIANT.json rule_files"
     }
   ]
 }
