@@ -170,6 +170,8 @@ config file stays exit 1 with its own message (a setup error, shown by doctor / 
 loop reminder, which runs after every rule passed the call, is ignored.
 """
 import argparse
+import base64
+import binascii
 import datetime
 import glob
 import importlib.util
@@ -203,7 +205,8 @@ BLOCK_RULES = [
                    ["Bash", "echo \"git push\""], ["Bash", "git log -S push --oneline"], ["Bash", "git clean -n"]]},
     {"id": "INDIRECT", "purpose": "stop a command whose name is only known when it runs ($(...) or backticks as the "
      "command, $'...', $1 / $@ as the command, eval of an expansion, iex of a variable, a (...) or the pipe, text "
-     "piped into bash / sh, powershell -EncodedCommand), 5.0.0 KI-054 / KI-055; a $NAME this line does not set and "
+     "piped into bash / sh, a powershell -EncodedCommand value that does not decode to text: a decoded one is checked "
+     "like any command, 5.0.0 KI-241), 5.0.0 KI-054 / KI-055; a $NAME this line does not set and "
      "that is no known interpreter variable is asked, not denied (C1A ruling 6)",
      "why_not_remind": "no rule can see what such a line runs, so it gets past every other rule, deny ones included",
      "allowed": "write the commands to a script file and run that file (bash x.sh, python x.py, pwsh -File x.ps1); "
@@ -212,7 +215,9 @@ BLOCK_RULES = [
                    ["Bash", "echo \"total: $(ls | wc -l)\""], ["PowerShell", "Invoke-Expression 'Get-Date'"],
                    ["PowerShell", "& 'Git Portable/bin/git.exe' status"], ["Bash", "PY=python; $PY -V"],
                    ["Bash", "$PYTHON tools/selftest.py"], ["PowerShell", "$py = 'python'; & $py -V"],
-                   ["Bash", "echo y | bash scripts/setup.sh"], ["Bash", "eval ls"]]},
+                   ["Bash", "echo y | bash scripts/setup.sh"], ["Bash", "eval ls"],
+                   ["Bash", "powershell -NoProfile -EncodedCommand RwBlAHQALQBEAGEAdABlAA=="],
+                   ["PowerShell", "pwsh -File scripts/run.ps1 -e prod"]]},
     {"id": "HOOK_ERROR", "purpose": "5.0.0 KI-228: a call the checks fail on (an error inside hook_guard) is not let "
      "through unchecked: a worker is denied, the Director is asked",
      "why_not_remind": "no rule looked at such a call, so it may be any call, a secret read or a guarded-file write "
@@ -913,8 +918,8 @@ def string_run(name, args):
         flag = next((k for k, a in enumerate(low) if a in ("/c", "/k", "/r")), None)
         return None if flag is None else (" ".join(args[flag + 1:]), "cmd")
     if name in ("powershell", "pwsh"):
-        flag = next((k for k, a in enumerate(low) if len(a) > 1 and "-command".startswith(a)), None)
-        return None if flag is None else (" ".join(args[flag + 1:]), "powershell")
+        found = powershell_run(args)
+        return None if found is None or found[1] is None else (found[1], "powershell")
     if name == "eval":
         return " ".join(args), "bash"
     if name in ("invoke-expression", "iex"):
@@ -1128,8 +1133,87 @@ def resolve_names(command, shell="bash"):
 
 
 SHELL_NAMES = ("bash", "sh", "zsh", "dash", "ksh")
-ENCODED = re.compile(r"(?i)-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|"
-                     r"encodedcomma|encodedcomman|encodedcommand)")
+# 5.0.0 KI-241: powershell / pwsh options that take a value (their value is never an option of its own); -File ends
+# the options (the rest goes to the script)
+PS_VALUE_OPTS = ("executionpolicy", "workingdirectory", "windowstyle", "outputformat", "inputformat",
+                 "configurationname", "configurationfile", "psconsolefile", "version", "settingsfile", "custompipename",
+                 "encodedarguments")
+PS_VALUE_SHORT = {"ep", "ex", "wd", "w", "o", "of", "if", "inp", "v", "ea", "config"}
+
+
+def ps_option(word):
+    """5.0.0 KI-241: (the long powershell.exe / pwsh option a word names, the value after a colon or None), or None for
+    a word that is no option. -, -- and / start an option; -e / -ec / -en... name -EncodedCommand."""
+    m = re.fullmatch(r"(?:--?|/)([A-Za-z]+)(?::(.*))?", word, re.S)
+    if not m:
+        return None
+    key, value = m.group(1).lower(), m.group(2)
+    if key in ("e", "ec") or len(key) > 1 and "encodedcommand".startswith(key):
+        return "encodedcommand", value
+    if "command".startswith(key):
+        return "command", value
+    if key in ("f", "fi") or len(key) > 2 and "file".startswith(key):
+        return "file", value
+    if key in PS_VALUE_SHORT or len(key) > 2 and any(o.startswith(key) for o in PS_VALUE_OPTS):
+        return "value", value
+    return "flag", value
+
+
+def decode_encoded(value):
+    """5.0.0 KI-241: the text of a -EncodedCommand value (base64 of UTF-16LE), or None when it is not that: not strict
+    base64, an odd byte count, not UTF-16LE, or text with control characters (garbled)."""
+    value = str(value).strip().strip("'\"")
+    try:
+        raw = base64.b64decode(value, validate=True)
+        text = raw.decode("utf-16-le") if raw and len(raw) % 2 == 0 else None
+    except (binascii.Error, ValueError, UnicodeDecodeError):
+        return None
+    text = text.lstrip(chr(0xFEFF)) if text else text
+    if not text or any(not (c.isprintable() or c in "\t\r\n") for c in text):
+        return None
+    return text
+
+
+def powershell_run(args):
+    """5.0.0 KI-241: what a powershell / pwsh call runs from its options: ("command", text) for -Command,
+    ("encoded", decoded text or None when it does not decode) for -EncodedCommand, None for neither (-File, no
+    option). The first of them counts; the value of a value option is skipped."""
+    k = 0
+    while k < len(args):
+        found = ps_option(args[k])
+        if found is None:
+            return None  # a script path or a command without -Command: not text this hook reads
+        kind, value = found
+        if kind == "command":
+            return "command", " ".join(([value] if value else []) + list(args[k + 1:]))
+        if kind == "encodedcommand":
+            if value is not None:
+                texts = [value]
+            elif k + 1 < len(args):
+                texts = [] if getattr(args[k + 1], "unknown", False) else word_alts(args[k + 1])
+            else:
+                return "encoded", ""  # no value: powershell stops with an error, nothing runs
+            decoded = [decode_encoded(t) for t in texts]
+            return "encoded", "\n".join(decoded) if decoded and None not in decoded else None
+        if kind == "file":
+            return None
+        k += 2 if kind == "value" and value is None else 1
+    return None
+
+
+def encoded_commands(line, shell="bash"):
+    """5.0.0 KI-241: the decoded text of every powershell / pwsh -EncodedCommand on a line (also inside bash -c and
+    other wrappers); a value that does not decode gives nothing here (hidden_script stops it)."""
+    out = []
+    for name, rest in simple_commands(line, shell):
+        found = powershell_run(rest) if name in ("powershell", "pwsh") else None
+        if found and found[0] == "encoded" and found[1] is not None:
+            out.append(found[1])
+    return out
+
+
+ENCODED_WAY = ("write the command in plain text (pwsh -Command \"...\") or in a script file run as pwsh -File x.ps1, so "
+               "every rule reads it")
 
 
 def hidden_script(command, shell="bash", depth=0):
@@ -1151,8 +1235,8 @@ def hidden_script(command, shell="bash", depth=0):
             return f"| {name} -"
         if name == "eval" and shell == "bash" and any("$" in a or "`" in a for a in rest):
             return "eval of an expansion"
-        if name in ("powershell", "pwsh") and any(ENCODED.fullmatch(a) for a in rest):
-            return f"{name} -EncodedCommand"
+        if name in ("powershell", "pwsh") and powershell_run(rest) == ("encoded", None):
+            return f"{name} -EncodedCommand"  # 5.0.0 KI-241: only a value that does not decode; a decoded one is checked
         inner = string_run(name, rest)
         found = inner and depth < 8 and hidden_script(*inner, depth + 1)
         if found:
@@ -1163,6 +1247,9 @@ def hidden_script(command, shell="bash", depth=0):
 def reason(command, shell="bash"):
     command = resolve_names(command, shell)[0]
     hidden = hidden_script(command, shell)
+    if hidden and hidden.endswith("-EncodedCommand"):
+        return join_allowed(f"the `{hidden}` value is no readable base64 of UTF-16LE text (or is only known when the "
+                            "line runs), so no rule can read what it runs (5.0.0 KI-241)", ENCODED_WAY)
     if hidden:
         return (f"`{hidden}` runs a script no rule can read; Allowed: write the commands to a script file and run "
                 "that file (bash x.sh, python x.py, pwsh -File x.ps1), so every rule checks it (5.0.0 C1A ruling 6)")
@@ -1749,6 +1836,18 @@ def put_in_targets(targets, commands):
                         out.append(alt)
                     elif text.endswith(">" + target) and ">" in alt:  # >$F, x>>"$F": one word with its >
                         out.append(alt.rsplit(">", 1)[1])
+    return out
+
+
+def script_redirects(commands):
+    """5.0.0 KI-241: the > targets of each script a command of the line runs (bash -c "... > f", pwsh -Command, the
+    decoded text of pwsh -EncodedCommand, cmd /c, eval; commands: simple_commands of the line, which holds the
+    wrappers at every depth). The raw line's own targets (redirect_targets) keep a > inside a quoted script out of
+    sight."""
+    out = []
+    for name, rest in commands:
+        for text, inner in run_scripts(name, rest):
+            out += redirect_targets(text, inner)
     return out
 
 
@@ -3627,6 +3726,7 @@ def decide(data, profile, call, rules_path, full=None):
     # 2>&1 is dropped first: its & would otherwise split the line and leave "2>" looking like a redirect
     commands = list(simple_commands(FD_DUP.sub(" ", command), shell)) if shell_call else []
     line_targets = put_in_targets(redirect_targets(command, shell), commands) if shell_call else []  # 5.0.0 KI-227
+    line_targets += put_in_targets(script_redirects(commands), commands) if shell_call else []  # 5.0.0 KI-241
     value = next((tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]), None)
     target = rule_path(value, cwd) if value else None
     pattern = tool_input.get(PATTERN_FIELDS.get(tool, ""))
@@ -4000,6 +4100,7 @@ def call_facts(call, write_tools):
         commands = list(simple_commands(FD_DUP.sub(" ", text), shell))
         lines = [danger_line(n, r) for n, r in commands]
         written = [t for t in put_in_targets(redirect_targets(text, shell), commands) if t and t.lower() not in NULL_SINKS]
+        written += [t for t in put_in_targets(script_redirects(commands), commands) if t and t.lower() not in NULL_SINKS]
         written += [w for n, r in commands if writes_file(n, r) for w in written_words(n, r, cwd)]
         written += [w for n, r in commands if n in MAKE_DIRS or n == "patch" for w in made_words(n, r)]
         written += [w for w in inline_writes(command, shell, commands, cwd)[0] if w and w.lower() not in NULL_SINKS]
