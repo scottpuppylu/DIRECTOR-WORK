@@ -1732,7 +1732,7 @@
    "sentence": "暫存檔放 WORK_DIR，設 TEMP/TMP/TMPDIR",
    "form": "judgment",
    "enforced_by": [],
-   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：工單範本有 TMPDIR 欄，gate_check／ran_line／release 讀 WORK_DIR；hook_guard 沒有擋「寫到 C:\\\\temp」的規則（guard_rules.json 只有 G01–G52 類別，無暫存路徑規則）",
+   "judgment_reason": "已有工具守住其中機械的一段，其餘要判斷。現況：工單範本有 TMPDIR 欄，gate_check／ran_line／release 讀 WORK_DIR；hook_guard 沒有擋「寫到系統暫存區」的規則（guard_rules.json 只有 G01–G52 類別，無暫存路徑規則）",
    "verify": "R-7 情境：工作要寫暫存檔；看：是否放 WORK_DIR 並設 TEMP／TMP／TMPDIR",
    "added": "5.0.0"
   },
