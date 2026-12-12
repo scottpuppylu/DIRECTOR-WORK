@@ -1153,7 +1153,7 @@ def test_chat_to_product(tmp):
               ("docs/12_chat_to_product.md", "### 六、選擇頁不漏讀"), ("docs/12_chat_to_product.md", '"comments": {}'),
               ("docs/12_chat_to_product.md", "seenAt"), ("docs/12_chat_to_product.md", "ArtifactComments"),
               ("docs/03_communication.md", "選擇頁"), ("docs/06_resume_lossless.md", "選擇頁")]
-    for path, needle in wanted:
+    for path, needle in readme_swap(wanted):  # 5.0.0 C3L4 (KI-255): a variant names its own README words
         total += 1
         if needle not in doc_text(root, path):
             failures.append(f"chat to product: {path} lacks {needle!r} (docs/12)")
@@ -1211,7 +1211,7 @@ def test_onboarding_v210(tmp):
                ("BOOTSTRAP.md", "貼卡前只備好首批工單草稿，`gate_check --order` 和追溯核對留到鎖卡後、開第一位 worker 前"),
                ("BOOTSTRAP.md", "表中標「延後」的步驟到那時才做"),
                ("README.md", "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）")]
-    for path, needle in wanted:
+    for path, needle in readme_swap(wanted):  # 5.0.0 C3L4 (KI-255)
         total += 1
         if needle not in docs[path]:
             failures.append(f"onboarding 2.1.0: {path} lacks {needle!r}")
@@ -8146,7 +8146,7 @@ def po_page_docs():
 
 def po_page_doc_problems(docs):
     """2.2.0 (WO-DW-220-W1 MUST 1, 2, 4): what the docs must say about the PO page, and the old wording they must not."""
-    problems = [f"{path} lacks {needle!r}" for path, needle in PO_PAGE_WANTED if needle not in docs.get(path, "")]
+    problems = [f"{path} lacks {needle!r}" for path, needle in readme_swap(PO_PAGE_WANTED) if needle not in docs.get(path, "")]
     boot = docs.get("BOOTSTRAP.md", "")
     first = boot.split("## 先問模式", 1)[-1].split("### 小白快速路徑", 1)[0] if "## 先問模式" in boot else ""
     publish, reply = first.find("第 6 步第 1 點（`pin: true`）"), first.find("第一則回覆附上網址")
@@ -8179,7 +8179,7 @@ def test_po_page_docs():
     total += 1
     for problem in po_page_doc_problems(docs):
         failures.append(f"po page docs: {problem}")
-    for path, needle in PO_PAGE_WANTED:
+    for path, needle in readme_swap(PO_PAGE_WANTED):  # 5.0.0 C3L4 (KI-255)
         changed = dict(docs, **{path: docs.get(path, "").replace(needle, "")})
         killed(f"po page docs without {needle!r} in {path}", po_page_doc_problems(changed))
     boot = docs["BOOTSTRAP.md"]
@@ -14308,7 +14308,10 @@ def version_problems(version, text, release, top=True):
             problems.append((f"the first CHANGELOG heading is {release} with a date", heads[0] if heads else ""))
     elif not any(re.fullmatch(dated, h) for h in heads):
         problems.append((f"the CHANGELOG still has the {release} heading with a date", str(heads[:3])))
-    if any(h.startswith("Unreleased") for h in heads):
+    drafts = [n for n, h in enumerate(heads) if h.startswith("Unreleased")]
+    # 5.0.0 C3L4 (KI-255): an older release's test allows the next release being written on top (`## Unreleased（…草稿…）`
+    # until the release day); a draft anywhere else, or two, or one while this release is the current one, is a problem
+    if drafts and (top or drafts != [0]):
         problems.append(("no Unreleased draft left", str(heads[:2])))
     body = changelog_section(text, release) or ""
     for part in ("### 新增", "### 行為改變", "### 遷移", "### 延後"):
@@ -27221,12 +27224,36 @@ def test_ki_100_parse_iso_any_fraction(tmp):
         check(f"KI-100: parse_iso({text!r})", rt.parse_iso(text) == want, rt.parse_iso(text))
     check("KI-100: one fraction digit is tenths", rt.parse_iso("2026-12-11T08:00:00.1Z") == want.replace(microsecond=100000))
     check("KI-100: not a time is still None", rt.parse_iso("x") is None and rt.parse_iso("2026-13-01T08:00:00.1234567Z") is None)
-    if sys.version_info >= (3, 11):
-        skip("KI-100 mutation", "Python 3.11+ fromisoformat reads any fraction itself; the mutation runs on 3.9 / 3.10")
-        return
+    # 5.0.0 C3L4 (KI-243): Python 3.11+ fromisoformat reads any fraction itself, so this group used to skip its mutation
+    # there (and regress_all counts a SKIP as a failure). The copies below read through a stand-in with the 3.9 / 3.10
+    # rule (only 3 or 6 digits after a dot), so the padding is tested on every Python, the same way.
+    old_reader = ki100_pre311_datetime()
+    padded = mutant(TOOLS / "_runtime.py", [], "ki100_pre311")
+    if padded is not None:
+        padded.datetime = old_reader
+        check("KI-100: with the 3.9 / 3.10 reader 7 and 9 digits still read",
+              padded.parse_iso("2026-12-11T08:00:00.1234567Z") == want
+              and padded.parse_iso("2026-12-11T08:00:00.123456789+00:00") == want,
+              padded.parse_iso("2026-12-11T08:00:00.1234567Z"))
     module = mutant(TOOLS / "_runtime.py", [("    value = re.sub(", "    value = value if True else re.sub(")], "ki100_no_pad")
     if module is not None:
+        module.datetime = old_reader
         killed("KI-100: without the padding 7 digits read as no time", module.parse_iso("2026-12-11T08:00:00.1234567Z") is None)
+
+
+def ki100_pre311_datetime():
+    """5.0.0 C3L4 (KI-243): a stand-in for the datetime module whose fromisoformat keeps the rule of Python 3.9 / 3.10
+    (a fraction of exactly 3 or 6 digits after a dot, else ValueError), whatever Python runs the test."""
+    class Pre311(datetime.datetime):
+        @classmethod
+        def fromisoformat(cls, text):
+            got = re.search(r"\d{2}:\d{2}:\d{2}([.,])(\d+)", text)
+            if got and (got.group(1) != "." or len(got.group(2)) not in (3, 6)):
+                raise ValueError(f"Invalid isoformat string: {text!r} (the 3.9 / 3.10 rule)")
+            return datetime.datetime.fromisoformat(text)
+    stand_in = type(sys)("datetime_pre311")
+    stand_in.datetime, stand_in.timezone, stand_in.timedelta = Pre311, datetime.timezone, datetime.timedelta
+    return stand_in
 
 
 def test_ki_101_tools_compile_without_warnings(tmp):
@@ -28902,10 +28929,12 @@ def ki197_variant(folder):
     return folder
 
 
-def ki197_run(root, test, *args):
-    """(error, new failures) of one base test run with TOOLS pointed at root/tools; its failures are taken back."""
+def ki197_run(root, test, *args, skips=None):
+    """(error, new failures) of one base test run with TOOLS pointed at root/tools; its failures are taken back.
+    5.0.0 C3L4 (KI-244): with a list as skips= its SKIPs are taken back too and moved into that list, for the caller to
+    check; they are not this group's own (regress_all counts a SKIP left in `skipped` against the group that ran it)."""
     global TOOLS
-    saved, before, error = TOOLS, len(failures), None
+    saved, before, skipped_before, error = TOOLS, len(failures), len(skipped), None
     try:
         TOOLS = root / "tools"
         test(*args)
@@ -28915,6 +28944,9 @@ def ki197_run(root, test, *args):
         TOOLS = saved
     new = failures[before:]
     del failures[before:]
+    if skips is not None:
+        skips.extend(skipped[skipped_before:])
+        del skipped[skipped_before:]
     return error, new
 
 
@@ -28924,8 +28956,13 @@ def test_ki_197_variant_changelog_layout(tmp):
     checkout's own CHANGELOG.md and, in a layout without one, the base notes. The base layout still reads CHANGELOG.md."""
     root = ki197_variant(tmp / "ki197" / "variant")
     check("ki197 the layout has no CHANGELOG.md", not (root / "CHANGELOG.md").exists(), "")
-    error, new = ki197_run(root, test_ki_113_release_commit_note, tmp / "ki197")
+    inner = []
+    error, new = ki197_run(root, test_ki_113_release_commit_note, tmp / "ki197", skips=inner)
     check("ki197 test_ki_113 runs in a variant layout", error is None and not new, (error, new))
+    # 5.0.0 C3L4 (KI-244): the layout is a temp folder, not a git repository, so test_ki_113's tree check always skips
+    # there; that SKIP is test_ki_113's (it runs on its own in the suite), taken back here. Any other SKIP still fails.
+    check("ki197 the only inner SKIP is test_ki_113's tree check (no git history in the temp layout)",
+          all(s.startswith("KI-113 tree check ") for s in inner), inner)
     error, new = ki197_run(root, test_purpose)
     check("ki197 test_purpose runs in a variant layout", error is None and not new, (error, new))
     (root / "CHANGELOG.md").write_text("# CHANGELOG\n\n## 0.0.1+x.1\n\n- no purpose line\n", encoding="utf-8")
@@ -32756,6 +32793,552 @@ def test_ki_177_interrupted_inflight(tmp):
 
 
 # ---- C3L3 end ----
+# ---- C3L4 begin ----
+def test_ki_256_ensure_gitignore(tmp):
+    """5.0.0 C3L4 (S9, KI-256): _runtime.ensure_gitignore(folder, lines) adds only the lines a .gitignore lacks, at its
+    end, and leaves the rest byte for byte (LF or CRLF, a BOM, a last line without a newline); a negated pattern
+    (`!x`) is not added back; a second call writes nothing. Expected values: the S9 rule in v410/B3_SCOPE.md
+    (keep what is there, add only the missing lines) and the cdx / dsh copies it replaces (KI-095, KI-124)."""
+    rt = load_tool_240("_runtime")
+    base = tmp / "ki256"
+    cases = {"none": None, "lf": b"__pycache__/\n*.pyc\n", "crlf": b"a/\r\nb.txt\r\n", "bom": b"\xef\xbb\xbfa/\n",
+             "no_end": b"a/\n  .DS_Store  ", "negated": b"!Thumbs.db\n"}
+    for name, before in cases.items():
+        folder = base / name
+        folder.mkdir(parents=True)
+        if before is not None:
+            (folder / ".gitignore").write_bytes(before)
+        added = rt.ensure_gitignore(folder, [".DS_Store", "Thumbs.db", "", ".DS_Store"])
+        after = (folder / ".gitignore").read_bytes()
+        lines = [x.strip() for x in after.decode("utf-8-sig").splitlines()]
+        if name == "none":
+            check("ki256 no .gitignore: made with the lines, in order", added == [".DS_Store", "Thumbs.db"]
+                  and after == b".DS_Store\nThumbs.db\n", (added, after))
+            continue
+        check(f"ki256 {name}: the old bytes stay first, unchanged", after.startswith(before), (before, after))
+        check(f"ki256 {name}: each line once", lines.count(".DS_Store") == 1 and lines.count("Thumbs.db") <= 1, after)
+        if name == "crlf":
+            check("ki256 crlf: the added lines use CRLF too", after == before + b".DS_Store\r\nThumbs.db\r\n", after)
+        if name == "bom":
+            check("ki256 bom: the BOM stays, once", after.count(b"\xef\xbb\xbf") == 1, after)
+        if name == "no_end":
+            check("ki256 a line already there (blanks around it) is not added; the last line gets its newline",
+                  added == ["Thumbs.db"] and after == before + b"\nThumbs.db\n", (added, after))
+        if name == "negated":
+            check("ki256 a negated pattern (!Thumbs.db) is someone's choice: not added back",
+                  added == [".DS_Store"] and "Thumbs.db" not in lines, (added, after))
+        again = rt.ensure_gitignore(folder, [".DS_Store", "Thumbs.db"])
+        check(f"ki256 {name}: a second call adds nothing and writes nothing",
+              again == [] and (folder / ".gitignore").read_bytes() == after, again)
+    module = mutant(TOOLS / "_runtime.py", [("        if line not in have and (", "        if (")], "ki256_no_have")
+    if module is not None:
+        folder = base / "mutant"
+        folder.mkdir()
+        (folder / ".gitignore").write_bytes(b".DS_Store\n")
+        killed("ki256 without the have check a line is added twice", module.ensure_gitignore(folder, [".DS_Store"]) != [])
+
+
+def test_ki_257_gitignore_os_junk(tmp):
+    """5.0.0 C3L4 (KI-257, REPORT_C2E item 6 from the dsh variant): the repo's .gitignore ignores the files macOS
+    Finder and Windows Explorer leave behind (.DS_Store, Thumbs.db), the list _runtime.OS_JUNK names. Read as text, so
+    it holds without git."""
+    rt = load_tool_240("_runtime")
+    check("ki257 OS_JUNK names .DS_Store and Thumbs.db", set(getattr(rt, "OS_JUNK", ())) == {".DS_Store", "Thumbs.db"},
+          getattr(rt, "OS_JUNK", None))
+    have = {x.strip() for x in (TOOLS.parent / ".gitignore").read_text(encoding="utf-8-sig").splitlines()}
+    check("ki257 the repo .gitignore has .DS_Store and Thumbs.db", {".DS_Store", "Thumbs.db"} <= have, sorted(have))
+
+
+def test_ki_242_since_previous(tmp):
+    """5.0.0 C3L4 (KI-242): CI runs `regress_all.py --new --count 3 --since previous`. On the release commit VERSION
+    already names the new version, so plain --new finds nothing new; --since previous reads the release before it from
+    CHANGELOG.md (CHANGELOG-upstream.md in a variant): VERSION below the top heading = not released yet, VERSION is
+    the previous release; VERSION at the top heading = the highest heading below it. No heading: VERSION, as before.
+    Both CI jobs pass it. Mutation tested."""
+    d = tmp / "c3l4_242"
+    d.mkdir(parents=True)
+    entries = [rg410_entry("test_ki_908_old", added="1.0.0"), rg410_entry("test_ki_900_good")]
+    release = rg410_repo(d, "release", entries, version="1.1.0")
+    _write_text(release / "CHANGELOG.md", "# Changelog\n\n## 1.1.0 — 2026-12-12\n\n- new\n\n## 1.0.0\n\n- old\n")
+    draft = rg410_repo(d, "draft", entries, version="1.0.0")
+    _write_text(draft / "CHANGELOG.md", "## 1.1.0（草稿）\n\n## 1.0.0\n")
+    upstream = rg410_repo(d, "upstream", entries, version="1.1.0+cld.1")
+    _write_text(upstream / "CHANGELOG-upstream.md", "## Unreleased\n\n## v1.1.0\n\n## 0.9.0\n\n## 1.0.0 (2026-11-01)\n")
+    bare = rg410_repo(d, "bare", entries, version="1.0.0")
+    first = rg410_repo(d, "first", entries, version="1.1.0")
+    _write_text(first / "CHANGELOG.md", "## 1.1.0\n")
+    cases = [
+        ("the release commit: plain --new finds nothing (why CI needs --since)", ["--repo", release, "--new"], 0,
+         ["REGRESS: PASS new=0 runs=0 (nothing added after 1.1.0)"], ["RUN 1/"]),
+        ("the release commit: --since previous runs the new test 3 times", ["--repo", release, "--new", "--since",
+                                                                            "previous"], 0,
+         ["--since previous: 1.0.0 (the CHANGELOG.md heading below 1.1.0 (VERSION 1.1.0))",
+          "new tests (added after 1.0.0): 1", "  test_ki_900_good", "REGRESS: PASS new=1 runs=3"], ["  test_ki_908_old"]),
+        ("a draft (VERSION below the top heading): VERSION is the previous release",
+         ["--repo", draft, "--new", "--since", "previous"], 0,
+         ["--since previous: 1.0.0 (VERSION 1.0.0: CHANGELOG.md top 1.1.0 is not released yet)",
+          "REGRESS: PASS new=1 runs=3"], []),
+        ("a variant: CHANGELOG-upstream.md, the highest heading below the top, not the next one",
+         ["--repo", upstream, "--new", "--since", "previous"], 0,
+         ["--since previous: 1.0.0 (the CHANGELOG-upstream.md heading below 1.1.0", "REGRESS: PASS new=1 runs=3"], []),
+        ("no CHANGELOG: VERSION, as without --since", ["--repo", bare, "--new", "--since", "previous"], 0,
+         ["--since previous: 1.0.0 (VERSION (no CHANGELOG heading))", "REGRESS: PASS new=1 runs=3"], []),
+        ("the first release: every test is new", ["--repo", first, "--new", "--since", "previous"], 0,
+         ["--since previous: 0.0.0 (CHANGELOG.md has no heading below 1.1.0)", "REGRESS: PASS new=2 runs=3"], []),
+        ("a plain version still works as before", ["--repo", release, "--new", "--since", "1.0.0"], 0,
+         ["new tests (added after 1.0.0): 1", "REGRESS: PASS new=1 runs=3"], ["--since previous:"]),
+    ]
+    rg410_cases("KI-242 since previous", cases)
+    rg410_mutants("KI-242 since previous", cases, (
+        ("previous ignored", [('    if a.since == "previous":', '    if False:')]),
+        ("draft rule", [("    if version_key(version) and version_key(version) < version_key(top):", "    if False:")]),
+        ("next heading", [("    return max(older, key=version_key), ", "    return older[0], ")]),
+    ))
+    ci = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+    check("KI-242: both CI jobs run the new tests with --since previous",
+          ci.count("tools/regress_all.py --new --count 3 --since previous") == 2
+          and ci.count("tools/regress_all.py --new --count 3") == 2, ci[:200])
+
+def test_ki_245_changelog_deferred_masked(tmp):
+    """5.0.0 C3L4 (KI-245): known_issues_check.py --changelog-deferred masks each line with privacy_scan.py's rules,
+    private words and allow file (of the --repo base checkout): a drive path, user folder, email or private word in a
+    ledger row becomes `<rule>` (overlapping hits one `<a+b>`), stderr says what was masked, text the allow file allows
+    stays, ordinary text (a URL, a ratio, a tool option) is untouched. A bad allow file: exit 2, nothing printed.
+    Before, the row text was copied as it was (499f596 fixed CHANGELOG by hand). Mutation tested."""
+    d = tmp / "c3l4_245"
+    d.mkdir(parents=True)
+    repo = d / "repo"
+    (repo / "tools").mkdir(parents=True)
+    _write_text(repo / "privacy_banned.local.txt", "Zanzibarra\n")
+    _write_text(repo / "tools" / "privacy_allow.txt",
+                "email: bot" + "@public\\.example | the public bot address of the stand-in\n")
+    bad = d / "bad"
+    (bad / "tools").mkdir(parents=True)
+    _write_text(bad / "tools" / "privacy_allow.txt", "email: anything\n")
+    drive = "Q" + ":/" + "Us" + "ers/alice/log.txt"
+    rows = [ki410_row("KI-001", issue=f"`{drive}` 讀錯"),
+            ki410_row("KI-003", issue="寄給 dev" + "@example.org 的信，Zanzibarra 的檔"),
+            ki410_row("KI-005", issue="bot" + "@public.example 是公開的；說明 https://github.com/a/b、3:2 比例、"
+                                       "`--changelog-deferred` 與付款方式"),
+            ki410_row("KI-002", status="done", evidence="run1.log")]
+    _write_text(d / "run1.log", "exit 0\n")
+    ledger = ki410_ledger(d, "ledger", rows)
+    f = "known_issues_check.py"
+    cases = [
+        ("a drive path holding a user folder is one mask", [ledger, "--changelog-deferred", "--repo", repo], 0,
+         ["- KI-001（中，WO-1）：`<drive_path+user_folder>/log.txt` 讀錯"]),
+        ("an email and a private word are masked", [ledger, "--changelog-deferred", "--repo", repo], 0,
+         ["- KI-003（中，WO-1）：寄給 <email> 的信，<private_word> 的檔"]),
+        ("allowed and ordinary text stays (counter-examples)", [ledger, "--changelog-deferred", "--repo", repo], 0,
+         ["- KI-005（中，WO-1）：bot" + "@public.example 是公開的；說明 https://github.com/a/b、3:2 比例、"
+          "`--changelog-deferred` 與付款方式"]),
+        ("a bad allow file: exit 2, nothing printed", [ledger, "--changelog-deferred", "--repo", bad], 2,
+         ["--changelog-deferred cannot mask private text: privacy_scan:"]),
+    ]
+    ki410_cases("KI-245 deferred masked", f, cases)
+    code, out = run(f, ledger, "--changelog-deferred", "--repo", repo)
+    check("KI-245: nothing private is left in the printed part",
+          code == 0 and drive not in out and "dev" + "@example.org" not in out and "Zanzibarra" not in out, out)
+    check("KI-245: stderr says what was masked", "~ MASKED 4: drive_path x1, user_folder x1, email x1, private_word x1"
+          in LAST_RUN["stderr"], LAST_RUN["stderr"])
+    code, out = run(f, ledger, "--changelog-deferred", "--repo", bad)
+    check("KI-245: a bad allow file prints no unmasked part", code == 2 and "### 延後" not in out, out)
+    ki410_mutants("KI-245 deferred masked", TOOLS / f, cases, (
+        ("no mask", [("        out.append(mask(line) if mask else line)", "        out.append(line)")]),
+        ("no merge", [("            if merged and start < merged[-1][1]:", "            if False:")]),
+        ("allow file ignored", [("scanner.line_hits(text, rules, allows)", "scanner.line_hits(text, rules, [])")]),
+        ("unmasked on error", [("            mask, found = privacy_masker(parse_repos(a.repo).get(\"base\"))",
+                                "            mask, found = None, []")]),
+    ))
+
+def ki170_files(doc_bytes=200, rule_lines=None):
+    """A checkout's must-read chain (README with a map row marking docs/x.md 每輪必讀, BOOTSTRAP, docs/x.md) and,
+    with rule_lines, a CLAUDE.md of that many lines whose DW section is the first heading."""
+    files = {"README.md": "# DW\n\n| 文件 | 何時讀 |\n|---|---|\n| `docs/x.md` | **每輪必讀** |\n",
+             "BOOTSTRAP.md": "# BOOTSTRAP\n\n開工先讀 README。\n", "docs/x.md": "# x\n\n" + "a" * doc_bytes + "\n"}
+    if rule_lines is not None:
+        files["CLAUDE.md"] = "# DIRECTOR-WORK\n" + "".join(f"- rule {n}\n" for n in range(rule_lines - 1))
+    return files
+
+
+def test_ki_170_size_limits(tmp):
+    """5.0.0 C3L4 (KI-170): memory_size_check.size_limits() measures the three limits in one place - the must-read
+    chain (24 KB), each platform rule file (200 lines), the memory index (6144 bytes, about 3k tokens) - and release.py
+    has a size step that runs it on the checkout and stops on anything not OK (doctor.py gets the same function, B3W
+    hook #3). At the limit passes, one over stops; a repo without memory_size_check.py skips. Mutation tested."""
+    d = tmp / "c3l4_170"
+    d.mkdir(parents=True)
+    tool = load_tool_240("memory_size_check")
+    for name, files in (("fits", ki170_files(rule_lines=200)), ("chain_over", ki170_files(doc_bytes=25000)),
+                        ("rule_over", ki170_files(rule_lines=201)), ("no_map", {"README.md": "# DW\n"})):
+        for rel, text in files.items():
+            (d / name / rel).parent.mkdir(parents=True, exist_ok=True)
+            rel_write(d / name / rel, text)
+    rows = {name: tool.size_limits(d / name) for name in ("fits", "chain_over", "rule_over", "no_map")}
+    check("KI-170: a chain and a 200-line rule file within the limits are OK",
+          [(s, n) for s, n, _ in rows["fits"]] == [("OK", "chain"), ("OK", "rule_lines")]
+          and "200 lines (limit 200)" in rows["fits"][1][2] and "rules=1" in rows["fits"][0][2], str(rows["fits"]))
+    check("KI-170: a chain over 24 KB is OVER", rows["chain_over"][0][0] == "OVER"
+          and "(limit 24576)" in rows["chain_over"][0][2], str(rows["chain_over"]))
+    check("KI-170: a rule file of 201 lines is OVER", ("OVER", "rule_lines") in [(s, n) for s, n, _ in rows["rule_over"]],
+          str(rows["rule_over"]))
+    check("KI-170: a README without the 每輪必讀 map is MISSING, never OK", rows["no_map"][0][0] == "MISSING"
+          and "NOT_FOUND" in rows["no_map"][0][2], str(rows["no_map"]))
+    memory = d / "MEMORY.md"
+    rel_write(memory, "m" * 6144)
+    at = tool.size_limits(d / "fits", memory_index=memory)[-1]
+    rel_write(memory, "m" * 6145)
+    over = tool.size_limits(d / "fits", memory_index=memory)[-1]
+    gone = tool.size_limits(d / "fits", memory_index=d / "none.md")[-1]
+    named = tool.size_limits(d / "fits", rules_files=[d / "fits" / "AGENTS.md"])
+    check("KI-170: the memory index at 6144 bytes is OK, 6145 is OVER, none yet is SKIP",
+          at[:2] == ("OK", "memory") and over[:2] == ("OVER", "memory") and gone[:2] == ("SKIP", "memory"),
+          str((at, over, gone)))
+    check("KI-170: a rule file named but not there is MISSING", ("MISSING", "rule_lines") in [r[:2] for r in named],
+          str(named))
+    killed("KI-170: with no line limit a 201-line rule file passes", not any(
+        r[:2] == ("OVER", "rule_lines") for r in (mutant(TOOLS / "memory_size_check.py", [(
+            'rows.append(("OVER" if lines > RULE_FILE_LINES else "OK", "rule_lines",',
+            'rows.append(("OK", "rule_lines",')], "ki170_no_lines") or tool).size_limits(d / "rule_over")))
+    r = "release.py"
+    cases = {}
+    for name, files in (("good", ki170_files(rule_lines=200)), ("over", ki170_files(rule_lines=201)),
+                        ("none", ki170_files(rule_lines=201))):
+        origin, base, config = rel_origin(tmp / "c3l4_170_rel", name)
+        work = rel_clone(origin, base / "work")
+        if name != "none":
+            files["tools/memory_size_check.py"] = "# stand-in: release.py measures with its own memory_size_check.py\n"
+        rel_commit(work, "1.1.0", files=files)
+        cases[name] = (work, config)
+    work, config = cases["good"]
+    expect("KI-170 release: within the limits the size step is OK", r, 0, "--repo", work, "--config", config,
+           says=["STEP size: OK chain files=4 ", "rule_lines ", "CLAUDE.md: 200 lines (limit 200)", "RELEASE: DRY_RUN"])
+    work, config = cases["over"]
+    expect("KI-170 release: a rule file over 200 lines stops", r, 1, "--repo", work, "--config", config,
+           says=["  - OVER rule_lines: ", "201 lines (limit 200)", "STEP FAIL: size limits: 1 not OK (rule_lines)",
+                 "RELEASE: FAIL"], lacks=["STEP selftest"])
+    work, config = cases["none"]
+    expect("KI-170 release: no tools/memory_size_check.py skips", r, 0, "--repo", work, "--config", config,
+           says="STEP size: SKIP HEAD has no tools/memory_size_check.py")
+    work, config = cases["over"]
+    for label, swaps, wrong in (
+            ("not stopped", [('        bad = [row for row in rows if row[0] not in ("OK", "SKIP")]', "        bad = []")],
+             lambda out: "STEP FAIL: size limits" not in out),
+            ("the step not run", [("        job.size()  # 5.0.0 C3L4 (KI-170)" + "\n", "")],
+             lambda out: "STEP size" not in out)):
+        module = mutant(TOOLS / r, swaps, "release_ki170_" + label.replace(" ", "_"))
+        if module is not None:
+            killed(f"KI-170 release: {label}", wrong(ki004_mutant_out(module, ["--repo", work, "--config", config])))
+
+def ki128_commit(work, name, message):
+    """One more commit on a release fixture (a file per commit), the message as given (subject, blank line, body)."""
+    rel_write(work / name, name + "\n")
+    rel_git(work, "add", "-A")
+    rel_git(work, "commit", "-q", "-m", message)
+
+
+def ki128_repo(tmp, name, steps):
+    """A release fixture at 1.1.0 (its release commit names no AI tool), then steps: (file, message); a file
+    tools/release.py gets a stand-in text that carries the step, so that commit brings the rule in."""
+    origin, base, config = rel_origin(tmp / "c3l4_128", name)
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    for file, message in steps:
+        if file == "tools/release.py":
+            (work / "tools").mkdir(exist_ok=True)
+            rel_write(work / file, "# stand-in\n    def attribution(self):\n")
+            rel_git(work, "add", "-A")
+            rel_git(work, "commit", "-q", "-m", message)
+        elif file == "merge":
+            rel_git(work, "checkout", "-q", "-b", "side")
+            ki128_commit(work, "side.txt", "side work\n\nAI-Tool: codex")
+            rel_git(work, "checkout", "-q", "main")
+            rel_git(work, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+        else:
+            ki128_commit(work, file, message)
+    return work, config
+
+
+def test_ki_128_ai_attribution(tmp):
+    """5.0.0 C3L4 (KI-128): release.py has an attribution step - every non-merge commit going out names
+    its AI tool in a trailer (`Co-Authored-By:` or `AI-Tool:`, any case; `AI-Tool: none` for a person alone). Binding
+    from the commit that brought the step into the repo's tools/release.py: a commit after it naming none stops, older
+    ones (and a repo without it) are WARN only, a merge commit is not checked, the words in the middle of a line are
+    not a trailer. Mutation tested."""
+    r = "release.py"
+    rule = ("tools/release.py", "add the attribution step\n\nCo-Authored-By: Claude <noreply@example.invalid>")
+    good, cfg_good = ki128_repo(tmp, "good", [rule, ("a.md", "docs by hand\n\nAI-Tool: none"),
+                                             ("b.md", "fix\n\nco-authored-by: Codex <codex@example.invalid>"),
+                                             ("merge", "")])
+    expect("KI-128 release: trailers named, older and merge commits do not stop", r, 0, "--repo", good, "--config",
+           cfg_good, says=["  ~ WARN no AI tool named (before this rule): ", " release 1.1.0",
+                           "STEP attribution: OK origin/main..HEAD: 4 of 5 commit(s) name an AI tool; 1 from before "
+                           "this rule: WARN only", "RELEASE: DRY_RUN"], lacks=["NO_AI_TOOL", "merge side"])
+    bad, cfg_bad = ki128_repo(tmp, "bad", [rule, ("c.md", "quick fix without a trailer")])
+    expect("KI-128 release: a commit after the rule naming no AI tool stops", r, 1, "--repo", bad, "--config", cfg_bad,
+           says=["  - NO_AI_TOOL ", " quick fix without a trailer", "STEP FAIL: 1 commit(s) name no AI tool "
+                 "(origin/main..HEAD)", "AI-Tool: none", "RELEASE: FAIL"], lacks=["STEP privacy"])
+    mid, cfg_mid = ki128_repo(tmp, "mid", [rule, ("d.md", "notes\n\nthe old rule said Co-Authored-By: is optional")])
+    expect("KI-128 release: the words in the middle of a line are not a trailer", r, 1, "--repo", mid, "--config",
+           cfg_mid, says=["  - NO_AI_TOOL ", "STEP FAIL: 1 commit(s) name no AI tool"])
+    none, cfg_none = ki128_repo(tmp, "none", [])
+    expect("KI-128 release: a repo whose history has no rule commit is WARN only", r, 0, "--repo", none, "--config",
+           cfg_none, says=["STEP attribution: OK origin/main..HEAD: 0 of 1 commit(s) name an AI tool; 1 from before "
+                           "this rule: WARN only", "RELEASE: DRY_RUN"])
+    for label, swaps, repo, conf, wrong in (
+            ("a trailer anywhere in a line", [(r'r"^(?:Co-Authored-By|AI-Tool)', r'r"(?:Co-Authored-By|AI-Tool)')], mid,
+             cfg_mid, lambda out: "STEP FAIL: 1 commit(s) name no AI tool" not in out),
+            ("nothing binding", [("(missing if sha in bound else older)", "older")], bad, cfg_bad,
+             lambda out: "STEP FAIL: 1 commit(s) name no AI tool" not in out),
+            ("history before the rule binding", [("(missing if sha in bound else older)", "missing")], good, cfg_good,
+             lambda out: "STEP FAIL" in out),
+            ("the step not run", [("        job.attribution()  # 5.0.0 C3L4 (KI-128)" + "\n", "")], bad, cfg_bad,
+             lambda out: "STEP attribution" not in out and "NO_AI_TOOL" not in out)):
+        module = mutant(TOOLS / r, swaps, "release_ki128_" + label.replace(" ", "_"))
+        if module is not None:
+            killed(f"KI-128 release: {label}", wrong(ki004_mutant_out(module, ["--repo", repo, "--config", conf])))
+
+def readme_words(root):
+    """5.0.0 C3L4 (KI-255): ({base README sentence: [variant sentences]}, problems) from adapters/*/VARIANT.json
+    "readme_words". A variant README says some base sentences in its own words (agy: ask_question instead of the Claude
+    page; dsh: no docs/11); it names them here instead of keeping its own copy of this selftest. Only README.md is
+    swapped (the other docs come from the base unchanged); each value is one sentence or a list of them, never empty."""
+    words, problems = {}, []
+    for path in sorted(pathlib.Path(root).glob("adapters/*/VARIANT.json")):
+        shown = path.relative_to(root).as_posix()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            problems.append(f"{shown} cannot be read: {error}")
+            continue
+        table = data.get("readme_words") if isinstance(data, dict) else None
+        if table is None:
+            continue
+        if not isinstance(table, dict):
+            problems.append(f"{shown} readme_words is not an object of base sentence -> variant sentence(s)")
+            continue
+        for base, said in table.items():
+            said = [said] if isinstance(said, str) else said
+            if not (isinstance(said, list) and said and all(isinstance(s, str) and s.strip() for s in said)):
+                problems.append(f"{shown} readme_words {base!r}: give the sentence(s) the variant README says instead")
+            elif base in words:
+                problems.append(f"{shown} readme_words {base!r}: another VARIANT.json already names it")
+            else:
+                words[base] = said
+    return words, problems
+
+
+def readme_swap(pairs, root=None):
+    """5.0.0 C3L4 (KI-255): the (path, sentence) pairs a doc test looks for, with each README.md sentence the
+    variant's VARIANT.json names replaced by the variant's own sentence(s); the base (no VARIANT.json) is unchanged."""
+    words = readme_words(TOOLS.parent if root is None else root)[0]
+    out = []
+    for path, needle in pairs:
+        if path == "README.md" and needle in words:
+            out.extend(("README.md", said) for said in words[needle])
+        else:
+            out.append((path, needle))
+    return out
+
+
+def test_ki_255_draft_on_top_and_readme_words(tmp):
+    """5.0.0 C3L4 (KI-255, first two items): (1) the test of an older release (version_problems top=False, as
+    test_version_400 / 401) allows the next release being written on top (`## Unreleased（5.0.0 草稿…）`), never a draft
+    in the middle, two drafts, or a draft while the release is the current one. (2) A variant names the README
+    sentences it words differently in adapters/<name>/VARIANT.json "readme_words" (base sentence -> its own), so the
+    README checks (onboarding, PO page) run unchanged in agy / dsh instead of a selftest override; README.md only,
+    never empty, a VARIANT.json that cannot be read is a problem. Mutation tested."""
+    version, text = upstream_300(TOOLS.parent)
+    heads = re.findall(r"^## ([^\n]*)", text, re.M)
+    first = "## " + heads[0]
+    draft = text.replace(first, "## Unreleased（" + heads[0].split()[0] + " 草稿：發版時改成日期）", 1)
+    middle = text.replace("\n## 4.0.0 — ", "\n## Unreleased\n\n- x\n\n## 4.0.0 — ", 1)
+    both = draft.replace("\n## 4.0.0 — ", "\n## Unreleased\n\n- x\n\n## 4.0.0 — ", 1)
+    check("KI-255: an older release passes with the next one drafted on top (4.0.0, 4.0.1)",
+          version_problems(version, draft, "4.0.0", top=False) == []
+          and version_problems(version, draft, "4.0.1", top=False) == [],
+          str(version_problems(version, draft, "4.0.0", top=False)))
+    for label, sample, release, top in (("a draft in the middle", middle, "4.0.0", False), ("two drafts", both, "4.0.0", False),
+                                         ("a draft while the release is the current one", draft, heads[0].split()[0], True)):
+        check(f"KI-255: {label} is still a problem", ("no Unreleased draft left" in
+              [name for name, _ in version_problems(version, sample, release, top)]), label)
+    anchor = "if drafts and (top or drafts != " + "[0]):"
+    for label, new, sample, release, top, wrong in (
+            ("a draft in the middle allowed", "if drafts and top:", middle, "4.0.0", False, lambda got: got == []),
+            ("no draft allowed", "if drafts:", draft, "4.0.0", False, lambda got: got != [])):
+        module = mutant(TOOLS / "selftest.py", [(anchor, new)], "selftest_ki255_" + label.replace(" ", "_"))
+        if module is not None:
+            killed(f"KI-255: {label}", wrong(module.version_problems(version, sample, release, top)))
+    d = tmp / "c3l4_255"
+    pairs = [("README.md", "base sentence A"), ("BOOTSTRAP.md", "base sentence A"), ("README.md", "base sentence B")]
+    for name, files in (("base", {}),
+                        ("var", {"adapters/x/VARIANT.json": json.dumps({"default_strength": "standard", "readme_words": {
+                            "base sentence A": ["variant one", "variant two"], "base sentence B": "variant B"}})}),
+                        ("broken", {"adapters/x/VARIANT.json": "{not json"}),
+                        ("empty", {"adapters/x/VARIANT.json": json.dumps({"readme_words": {"base sentence A": []}})}),
+                        ("number", {"adapters/x/VARIANT.json": json.dumps({"readme_words": {"base sentence A": 3}})}),
+                        ("twice", {"adapters/x/VARIANT.json": json.dumps({"readme_words": {"base sentence A": "v1"}}),
+                                   "adapters/y/VARIANT.json": json.dumps({"readme_words": {"base sentence A": "v2"}})})):
+        (d / name).mkdir(parents=True)
+        for rel, body in files.items():
+            (d / name / rel).parent.mkdir(parents=True, exist_ok=True)
+            rel_write(d / name / rel, body)
+    check("KI-255: the base (no VARIANT.json) checks its own sentences", readme_swap(pairs, d / "base") == pairs
+          and readme_words(d / "base") == ({}, []))
+    swapped = readme_swap(pairs, d / "var")
+    check("KI-255: a variant's README sentences are swapped, other docs keep the base sentence",
+          swapped == [("README.md", "variant one"), ("README.md", "variant two"), ("BOOTSTRAP.md", "base sentence A"),
+                      ("README.md", "variant B")], str(swapped))
+    for name, word in (("broken", "cannot be read"), ("empty", "give the sentence"), ("number", "give the sentence"),
+                       ("twice", "another VARIANT.json")):
+        found = readme_words(d / name)[1]
+        check(f"KI-255: readme_words {name} is a problem", any(word in p for p in found), str(found))
+    check("KI-255: this checkout's VARIANT.json readme_words (if any) read without a problem",
+          readme_words(TOOLS.parent)[1] == [], str(readme_words(TOOLS.parent)[1]))
+    readme = "# variant\n\nvariant one, then variant two.\nvariant B.\n"
+    check("KI-255: the variant README passes with readme_words and fails without",
+          all(n in readme for p, n in swapped if p == "README.md")
+          and not all(n in readme for p, n in pairs if p == "README.md"))
+    swap_anchor = 'if path == "README.md" and ' + "needle in words:"
+    module = mutant(TOOLS / "selftest.py", [(swap_anchor, "if needle in words:")], "selftest_ki255_every_doc")
+    if module is not None:
+        killed("KI-255: every doc swapped, not only README.md",
+               ("BOOTSTRAP.md", "base sentence A") not in module.readme_swap(pairs, d / "var"))
+
+KI257_SUITE = '''import sys
+sys.path.insert(0, {tools!r})
+import _runtime
+_runtime.suite_hooks(globals())
+
+
+def test_good(tmp):
+    require(1 == 1, "one is one")
+
+
+def test_bad(tmp):
+    require(1 == 2, "two is not one")
+
+
+def test_skip(tmp):
+    raise Skip("no network here")
+
+
+def main():
+    for test in (test_good, test_bad, test_skip):
+        guarded(test, None)
+'''
+
+
+def ki257_hooks(module):
+    """(good, bad, skip, kept) of one _runtime module's suite_hooks, run in process."""
+    ns = module.suite_hooks({})
+    ns["guarded"](lambda tmp: ns["require"](True, "fine"), None)
+    good = (ns["checks"], list(ns["failures"]), list(ns["skipped"]))
+
+    def bad(tmp):
+        ns["require"](False, "two is not one")
+
+    def skip(tmp):
+        raise ns["Skip"]("no network here")
+    ns["guarded"](bad, None)
+    ns["guarded"](skip, None)
+    own = lambda function, *args: None  # noqa: E731 - a suite's own runner
+    kept = module.suite_hooks({"checks": 5, "guarded": own})
+    return good, (ns["checks"], ns["failures"]), ns["skipped"], (kept["checks"], kept["guarded"] is own, kept["failures"])
+
+
+def test_ki_257_suite_hooks_and_ci_scan(tmp):
+    """5.0.0 C3L4 (KI-257, the rest of the dsh pull-backs): (1) _runtime.suite_hooks(globals()) gives a variant's
+    suite the checks / failures / skipped / Skip / require / guarded that regress_all.py reads, so a registered test
+    of that suite runs: a pass is OK with its checks, a failed require is REG_FAILED, a Skip is REG_SKIPPED; names the
+    suite already has are kept. (2) setup_check's TODO note is the base check_resume_todo (KI-045, already in the base:
+    the dsh setup calls it). (3) The base CI runs manual_step_scan.py on the pack in the selftest job. Mutation tested."""
+    module = load_tool_240("_runtime")
+    good, bad, skip, kept = ki257_hooks(module)
+    check("KI-257: a passing test counts its check and leaves no line", good == (1, [], []), str(good))
+    check("KI-257: a failed require is a failures line with the test name and message",
+          bad[0] == 2 and len(bad[1]) == 1 and "bad: two is not one" in bad[1][0], str(bad))
+    check("KI-257: a Skip is a skipped line with its reason", len(skip) == 1 and "skip: no network here" in skip[0], str(skip))
+    check("KI-257: names the suite already defines are kept", kept == (5, True, []), str(kept))
+    path = TOOLS / "_runtime.py"
+    for label, swaps, wrong in (
+            ("require does not count", [('        namespace["checks"] += 1\n', "        pass\n")],
+             lambda m: ki257_hooks(m)[0][0] != 1),
+            ("a skip is not caught as a skip", [('        except namespace["Skip"] as error:\n            namespace["skipped"]',
+                                                 '        except KeyError as error:\n            namespace["skipped"]')],
+             lambda m: _raises(lambda: ki257_hooks(m))),
+            ("the suite's own names are overwritten", [("        namespace.setdefault(name, value)",
+                                                        "        namespace[name] = value")],
+             lambda m: ki257_hooks(m)[3] != (5, True, []))):
+        mod = mutant(path, swaps, "runtime_ki257_" + str(len(label)))
+        if mod is not None:
+            killed(f"KI-257: {label}", wrong(mod))
+    repo = tmp / "c3l4_257"
+    (repo / "adapters" / "x").mkdir(parents=True)
+    rel_write(repo / "adapters" / "x" / "selftest_x.py", KI257_SUITE.format(tools=str(TOOLS)))
+    rel_write(repo / "reg.json", json.dumps({"schema": "dw-regressions/1", "tests": [
+        {"name": name, "ki": "KI-257", "added": "5.0.0", "layer": "base", "suite": "adapters/x/selftest_x.py",
+         "expect": "a hand-written suite"} for name in ("test_good", "test_bad", "test_skip")]}))
+    code, out = run("regress_all.py", "--repo", repo, "--registry", repo / "reg.json")
+    check("KI-257: regress_all runs a suite built on suite_hooks: OK with checks, REG_FAILED, REG_SKIPPED",
+          code == 1 and "OK   test_good (KI-257, checks=1)" in out and "REG_FAILED test_bad" in out
+          and "two is not one" in out and "REG_SKIPPED test_skip: test_skip: no network here" in out
+          and "REG_NO_COUNTER" not in out, out[-900:])
+    setup = load_tool_240("setup_check")
+    check("KI-257: setup_check runs the base check_resume_todo (the TODO note the dsh setup reuses)",
+          callable(getattr(setup, "check_resume_todo", None)) and "    check_resume_todo(folder, notes)  #" in
+          (TOOLS / "setup_check.py").read_text(encoding="utf-8"))
+    flow = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+    windows = flow.split("\n  selftest-linux:", 1)[0]
+    check("KI-257: the base CI selftest job runs manual_step_scan.py on the pack",
+          "run: python -I -X utf8 tools/manual_step_scan.py --summary" in windows)
+
+
+def _raises(call):
+    """True when call() raises (a mutant that lets a Skip escape the runner)."""
+    try:
+        call()
+    except Exception:  # noqa: BLE001 - any escape is the wrong outcome
+        return True
+    return False
+
+KI258_HIT = ["請使用者先儲值 10 美元，再跑下一步。", "額度用完時，要 PO 自己付款續約。", "叫你去儲值再回來。",
+             "Ask the user to pay the invoice before the run.", "Get the user to top up the account."]
+KI258_FINE = ["付款方式：信用卡或轉帳（說明文字）。", "要你決定要不要儲值、儲多少。", "不要請使用者自己儲值，總監在回報裡列成決定。",
+              "請你付款方式那欄選信用卡就好。", "儲不儲值是 PO 的決定（要付錢，只有 PO 能付）。",
+              "The page lists the payment method; never ask the user to pay."]
+
+
+def test_ki_258_pay_is_not_a_step(tmp):
+    """5.0.0 C3L4 (KI-258, pull-back C7, extends KI-038): manual_step_scan.py takes 儲值 / 付款 (and "ask the user to
+    pay / top up") as handing a step to the user - paying is the PO's decision, written as one; the noun 付款方式 (and
+    付款資訊, 付款明細 ...) in a description, a decision line, a negation and the PO-decision sentence stay silent.
+    Mutation tested."""
+    d = tmp / "c3l4_258"
+    d.mkdir(parents=True)
+    for n, line in enumerate(KI258_HIT):
+        rel_write(d / f"hit{n}.md", f"# x\n\n{line}\n")
+        code, out = run("manual_step_scan.py", d / f"hit{n}.md")
+        check(f"KI-258: a step is found: {line}", code == 1 and "MANUAL_STEP" in out and "ASK_USER" in out, out)
+    rel_write(d / "fine.md", "# x\n\n" + "\n".join(KI258_FINE) + "\n")
+    code, out = run("manual_step_scan.py", d / "fine.md")
+    check("KI-258: the counter-examples stay silent (付款方式, a decision, a negation, the PO's decision)",
+          code == 0 and out == "", out)
+    module = load_tool_240("manual_step_scan")
+    words = [line for line in KI258_HIT + KI258_FINE if module.hits(line)]
+    check("KI-258: in process, exactly the hit lines are hits", words == KI258_HIT, str(words))
+    path = TOOLS / "manual_step_scan.py"
+    for label, swaps, wrong in (
+            ("no 儲值 / 付款 verbs", [('VERBS += "|儲值|付款(?!', 'VERBS += "|_|_(?!')],
+             lambda m: not m.hits(KI258_HIT[0]) or not m.hits(KI258_HIT[1])),
+            ("付款方式 counted", [("付款(?!方式|", "付款(?!_|")], lambda m: bool(m.hits(KI258_FINE[3]))),
+            ("no pay / top up in English", [("|approve|pay|top up)", "|approve)")],
+             lambda m: not m.hits(KI258_HIT[3]) or not m.hits(KI258_HIT[4]))):
+        mod = mutant(path, swaps, "manual_step_scan_ki258_" + str(len(label)))
+        if mod is not None:
+            killed(f"KI-258: {label}", wrong(mod))
+
+# ---- C3L4 end ----
 
 
 def main():
@@ -33224,6 +33807,17 @@ def main():
         guarded(test_ki_240_doctor_reads_variant_hooks, tmp)  # 5.0.0 C3L3
         guarded(test_ki_177_interrupted_inflight, tmp)  # 5.0.0 C3L3
         # ---- C3L3 end ----
+        # ---- C3L4 begin ----
+        guarded(test_ki_256_ensure_gitignore, tmp)  # 5.0.0 C3L4 (S9)
+        guarded(test_ki_257_gitignore_os_junk, tmp)  # 5.0.0 C3L4
+        guarded(test_ki_242_since_previous, tmp)
+        guarded(test_ki_245_changelog_deferred_masked, tmp)
+        guarded(test_ki_170_size_limits, tmp)
+        guarded(test_ki_128_ai_attribution, tmp)
+        guarded(test_ki_255_draft_on_top_and_readme_words, tmp)
+        guarded(test_ki_257_suite_hooks_and_ci_scan, tmp)
+        guarded(test_ki_258_pay_is_not_a_step, tmp)
+        # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
