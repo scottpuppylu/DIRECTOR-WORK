@@ -32185,6 +32185,51 @@ def test_s8_prior_art_split(tmp):
         module = mutant(source, swaps, f"c3l6_{what.replace(' ', '_')}")
         if module is not None:
             killed(f"s8 {what}", wrong(module))
+def test_ki_160_order_template_has_test_plan(tmp):
+    """KI-160 (WO-410-64): the order template has the 測試計畫 field and docs/06b the test principle, with the project's
+    own policy first."""
+    order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    doc = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    check("ki160: WORK_ORDER has 測試計畫", "- 測試計畫（5.0.0，KI-160）：" in order, "")
+    check("ki160: docs/06b has the test principle", "**測試原則（5.0.0，KI-160；專案有自己的測試原則就照專案）**" in doc
+          and "全部做完，才跑一次全套" in doc, "")
+
+
+def test_ki_189_order_template_marks_program_or_ai(tmp):
+    """KI-189 (WO-410-64): the order template has the 程式／AI field and docs/06b the program-first rule."""
+    order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    doc = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    check("ki189: WORK_ORDER has 程式／AI", "- 程式／AI（5.0.0，KI-189）：" in order, "")
+    check("ki189: docs/06b has 程式先、AI 後", "**程式先、AI 後（5.0.0，KI-189）**" in doc, "")
+
+
+def test_ki_159_scope_covers_research_products_projects(tmp):
+    """KI-159 / KI-155 (PO 2026-12-11): the docs and both templates say 現成 covers research, products and projects,
+    the outside-source rule, the two legal outs and the three cases not to block; a PRIOR_ART file copied from the
+    template and filled in passes (the template's own words are not read as `C0: NONE_FOUND`)."""
+    doc = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    art = (TEMPLATES / "PRIOR_ART.md").read_text(encoding="utf-8")
+    for word in ("成熟的研究、論文、成品、別人的專案", "`C0: NONE_FOUND`", "`C0: N/A <理由>`", "不該擋的三種情況",
+                 "add-header", "DW4_GRACE_END", "prior_art_check.py lookup"):
+        check(f"ki159: docs/06b says {word}", word in doc, "")
+    for name, text in (("WORK_ORDER", order), ("PRIOR_ART", art)):
+        check(f"ki155: {name} says the outside source", "http(s) 網址" in text and "專案內的檔案不算" in text, "")
+    check("ki148: WORK_ORDER has the optional 維持條件", "維持條件：當 <情況>，系統應繼續 <原本的行為>" in order, "")
+    d = tmp / "ki159_tpl"
+    d.mkdir()
+    filled = art
+    for n in range(3):
+        filled = filled.replace("| <名稱> | <網址> | <授權> | <YYYY-MM-DD> | <數字> | <是／否> | <是／否> | <低／中／高與原因> | <判定> |"
+                                " <為什麼；落選也寫原因> |",
+                                f"| tool-{n} | https://example.invalid/{n} | MIT | 2026-10-01 | 10 | 是 | 是 | 低 | "
+                                f"{('推薦', '觀察', '不採用')[n]} | fits |", 1)
+    (d / "PRIOR_ART.md").write_text(filled, encoding="utf-8")
+    order_path = c3l6_order(d, "order", pa400_order(c0=False, extra="PRIOR_ART      = PRIOR_ART.md\n"))
+    expect("ki159: the filled template passes", "prior_art_check.py", 0, "check", order_path, says="OK",
+           lacks=["NONE_FOUND", "✗"])
+
+
 # ---- C3L6 end ----
 
 
@@ -32647,6 +32692,9 @@ def main():
         guarded(test_ki_129_grace_end_blocks, tmp)  # 5.0.0 C3L6
         guarded(test_ki_145_lookup_offline, tmp)  # 5.0.0 C3L6
         guarded(test_s8_prior_art_split, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_160_order_template_has_test_plan, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_189_order_template_marks_program_or_ai, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_159_scope_covers_research_products_projects, tmp)  # 5.0.0 C3L6
         # ---- C3L6 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

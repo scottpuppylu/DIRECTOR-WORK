@@ -84,6 +84,7 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 | rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` [本機實測 2026-12-12：rulesync 46.0.0，MIT；`--version`、`--help` exit 0] |
 | copier | MIT | 從範本建專案，之後跟著範本升級 | 選用；版號排序照 PEP 440，DW 變體 4.0.0 起用 `+cld.N`（合 PEP 440；舊的 `-cld.N` 不合）；評估結論見 `docs/15_upgrading.md`〈copier 評估〉 | `pipx install copier` 或 `uv tool install copier` [本機實測 2026-12-12：copier 9.19.1，MIT；`--version`、`--help` exit 0] |
 | ccusage | MIT | 讀本機對話紀錄算用量 | 額度提醒的備援來源（標「推算」） | `npx ccusage@latest`（不必全域安裝）[本機實測 2026-12-12：ccusage 20.1.3，MIT；只跑 `--version`、`--help`，沒有讀用量資料] |
+| ruff | MIT | Python 的檢查（lint）和排版，一支工具取代多支 | 選用：使用者專案寫 Python 時用；DW 自己不依賴、CI 不跑（5.0.0 L0，KI-146） | `uv tool install ruff@latest`、`pip install ruff` 或 `pipx install ruff` [官方核對 2026-12-12：ruff 0.17.7，MIT；本機沒裝] |
 
 **ruler 和 rulesync**（2026-12-12 本機裝過：下表的指令名和選項在 `--help` 裡都有；寫檔的行為沒有在真專案上跑過，照官方 README）
 
@@ -113,11 +114,46 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 - 工單檔頭寫 `RESEARCH_CLASS`。`ROUTINE` 只限短清單：改錯字、改設定值、重跑既有流程、照已核准的設計做小修。其他都是 `NEEDS_RESEARCH`，沒寫也當成 `NEEDS_RESEARCH`。
 - `NEEDS_RESEARCH` 的工單開工前交 C0：工單的「## C0」節，或檔頭 `PRIOR_ART = <路徑>` 指向照 `templates/PRIOR_ART.md` 寫的檔。交了才准開第 1 輪。
 - C0 至少 3 個候選，每個寫：連結、授權、最後更新日、星數或使用量、有沒有人維護、Windows 能不能用、安裝風險、判定（直接採用 / 推薦 / 觀察 / 不採用）、理由。查不到寫「未找到」，不編。
+- 「現成」不只程式套件（5.0.0，KI-155／159）：成熟的研究、論文、成品、別人的專案、官方範例、素材都算候選；看過但不適用的也算，「理由」寫為什麼不用。授權只有判定「直接採用／推薦」的候選要填。
+- 至少 1 個候選在專案外面（5.0.0，KI-155）：「連結」是 http(s) 網址。專案裡的檔案、`localhost`、本機路徑不算「找過」。
+- 兩個合法出口（5.0.0，KI-155）：真的找不到外部做法，寫 `C0: NONE_FOUND`，下面附搜尋紀錄 `搜尋工具:`（至少兩種）、`關鍵字:`、`最接近:`（看過最接近的是什麼、差在哪）；只做驗收、重跑、閱讀的工單寫 `C0: N/A <理由>`，理由寫在同一行。
 - 判定原則：成熟、有人維護、授權相容就採用，自己只寫串接的程式加推薦清單。安全限制只影響「怎麼採用」（例如改成列推薦、讓使用者自己裝），不影響「要不要採用」。「零相依」不是拒絕的理由。最後自己寫的話，「理由」欄寫每個候選為什麼落選，`BORROWED_FROM:` 寫借用了誰的做法。
 - 研究不為了省額度打折：多輪搜尋、至少兩種搜尋工具，讀 README、授權、提交紀錄和 issue，不只看搜尋摘要。
-- 工具：`gate_check.py --order` 缺 C0 印 `✗ NO_PRIOR_ART`，少於 3 個候選印 `✗ PRIOR_ART_TOO_THIN`，都擋下；欄位空白、判定不在清單、自己寫卻沒寫 `BORROWED_FROM:` 印 WARN。寫 `ROUTINE` 但內容碰到觸發詞（`tools/vocabulary.json` 的 `research_triggers`）印 `~ WARN RESEARCH_CLASS_SUSPECT`。`round_check.py` 在第 2 組開始前找不到 C0 印 `~ WARN NO_PRIOR_ART_BEFORE_SET2`。
-- 寬限：檔頭沒有 `DW_RULES = 4.0.0` 的舊單（升級前開的），缺 C0 和候選太少只印 WARN，不擋；加 `--strict` 照擋。已經在跑的工單不追溯，4.0.0 之後新開的工單一律適用。
+- 工具（5.0.0 S8 起在 `tools/prior_art_check.py`，`gate_check.py --order` 也照跑）：缺 C0 印 `✗ NO_PRIOR_ART`，少於 3 個候選印 `✗ PRIOR_ART_TOO_THIN`，沒有外部候選印 `✗ C0_NO_EXTERNAL`，`NONE_FOUND` 沒附搜尋紀錄印 `✗ C0_NONE_FOUND_NO_LOG`，`N/A` 沒寫理由印 `✗ C0_NA_NO_REASON`，都擋下；`ROUTINE` 工單有 C0 但沒有外部候選只印 WARN（B3 裁定 10）；欄位空白、判定不在清單、自己寫卻沒寫 `BORROWED_FROM:` 印 WARN。寫 `ROUTINE` 但內容碰到觸發詞（`tools/vocabulary.json` 的 `research_triggers`）印 `~ WARN RESEARCH_CLASS_SUSPECT`。`round_check.py` 在第 2 組開始前找不到 C0 印 `~ WARN NO_PRIOR_ART_BEFORE_SET2`。
+- 寬限：檔頭沒有 `DW_RULES = 4.0.0` 的舊單（升級前開的），C0 的問題只印 WARN，不擋；加 `--strict` 照擋。已經在跑的工單不追溯，4.0.0 之後新開的工單一律適用。
+- 寬限結束（5.0.0，KI-129）：寬限從升級那天到下一個里程碑，最多 14 天。到期時總監在 `DIRECTOR_LOG.md` 寫一行 `DW4_GRACE_END`（可以前面加日期，例如 `2026-12-20 10:00 | DW4_GRACE_END`）。工具在工單所在資料夾和往上兩層找這個檔；找到以後，沒有 `DW_RULES`（或版本低於 4.0.0）的工單印 `✗ DW_RULES_MISSING`，C0 也照新單擋。
+- 舊工單升級（5.0.0，KI-137）：看到 `DW_RULES_MISSING` 時，代理自己跑 `python tools/prior_art_check.py add-header <工單>`，它補上 `DW_RULES = <目前版本>`；沒有 `RESEARCH_CLASS` 的也補成 `NEEDS_RESEARCH`。接著跑 `gate_check.py --order <工單>`，把它列的其他缺欄補齊。使用者不用動手。
+- 查候選的數字（5.0.0，KI-145，選用）：`python tools/prior_art_check.py lookup <工單或 PRIOR_ART 檔>` 對 github.com 的候選讀公開的 deps.dev 資料，印出星數、授權、OpenSSF Scorecard 分數，讓你填表；只有這個指令會連網，不檢查也不寫檔，查不到就說查不到。
+- 套用 DW 的專案也一樣（5.0.0，KI-159）：把 `tools/prior_art_check.py` 和 `tools/vocabulary.json` 一起放進專案的 `tools/`，就能單獨跑 `python tools/prior_art_check.py check <工單>`，不需要 DW 其他工具。
 - 回報「做不到」或 GAP 時，TASK REPORT 的 `REFERENCES_TRIED:` 必填；`RESEARCH:` 寫 C0 的位置，ROUTINE 寫 N/A。
+
+**先找現成：例子和不該擋的情況（5.0.0，KI-159）**
+
+例子：要做「計畫表孤兒列檢查」。C0 列三個候選：markdownlint（https://github.com/DavidAnson/markdownlint ，只管格式，不採用）、GitHub Spec Kit 的任務清單（https://github.com/github/spec-kit ，觀察：有任務編號但不檢查狀態）、本專案的 `stop_gate.py`（推薦：在這裡加一步就好）。三個裡有兩個在外面，判定有推薦，可以開工。
+
+不該擋的三種情況（寫 `ROUTINE` 或 `C0: N/A`，工具不擋）：
+
+1. 改錯字、改一個設定值：`RESEARCH_CLASS = ROUTINE`，不用 C0。
+2. 只重跑既有的驗收測試、收證據：`C0: N/A 只重跑驗收，不寫新東西`。
+3. 照已核准的設計做小修：`ROUTINE`；如果改到一半發現要新寫模組，改成 `NEEDS_RESEARCH` 再交 C0。
+
+**測試原則（5.0.0，KI-160；專案有自己的測試原則就照專案）**
+
+- 同一張工單、同一批能一起做的改動全部做完，才跑一次全套。
+- 開發中只跑跟改動有關的單支測試。修正前的失敗證據，用單支測試在修正前的 commit 上跑。
+- 只有在要找出「哪一個改動弄壞的」時，才在中途跑全套。
+- 專案的 `CLAUDE.md`、`AGENTS.md` 或專案自己的文件寫了別的測試原則，照專案的；DW 的這條只是預設。工單的「測試計畫」欄寫這張單要跑哪些測試、什麼時候跑全套。
+
+**程式先、AI 後（5.0.0，KI-189）**
+
+- 能用程式解決的就寫程式或跑現成工具，不交給 AI：跑測試、收證據、計數、比對、格式檢查、搬檔。
+- 需要判斷的才交給 AI，而且交給能用的最強模型：設計、審查、找根因、寫給人看的說明。
+- 工單的「程式／AI」欄寫這張單哪些步驟由程式做、哪些由 AI 做；機械性的步驟寫成指令，讓代理照跑。
+
+**專案規則優先，改規則要留紀錄（5.0.0，KI-161；原則從 v1 和 v0.10.0 就有）**
+
+- 專案特有的規則永遠優先，DW 的規則只是預設。專案規則和 DW 衝突時照專案，並在工單或 TASK REPORT 寫一句「照專案規則 <哪一條>」。
+- 改規則（DW 的或專案的）先答 PURPOSE 五題，答案寫進 CHANGELOG 該版的「對齊初衷」段。檢查和自動紀錄由 `rule_change` 工具做（5.0.0 S6）；這裡只寫原則。
 
 ### 機制要能重建（guard check）
 
