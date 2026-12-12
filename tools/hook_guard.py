@@ -3215,6 +3215,13 @@ def memory_backup(call, now=None):
     return f" (kept: {', '.join(kept)})" if kept else ""
 
 
+# 5.0.0 KI-212: a block of a read of the .ssh folder names the way to read only the public keys (the KI-212 forms
+# that hand the whole folder to a reading command stay blocked; 總監 2026-12-12 asked the message to give the rewrite)
+SSH_FOLDER = re.compile(r"(?i)(?<![\w.-])\.ssh(?![\w.-])")
+SSH_WAYS = (". Allowed: name the public keys: cat ~/.ssh/*.pub; PowerShell Get-ChildItem ~/.ssh -Filter *.pub | "
+            "Get-Content; find ~/.ssh -name '*.pub' -exec cat {} + (one -name, no -o); ls ~/.ssh lists the names")
+
+
 def decide(data, profile, call, rules_path, full=None):
     """All (decision, id, reason) the rules give for one hook input; empty when none applies. full: the command as
     sent, here-document bodies included, when call holds it without them (main strips them for every other check);
@@ -3273,6 +3280,10 @@ def decide(data, profile, call, rules_path, full=None):
                          for w in guessed if shell_write_match(m, [], [w], cwd, home)), None)
             if word is not None:
                 hits.append((decision, rule["id"], rule["reason"] + inline_guess_note(word)))
+    if shell_call and SSH_FOLDER.search(command):
+        files = {r.get("id") for r in data["rules"] if r.get("category") == "secret"
+                 and any(m.get("path_args") for m in as_list(r["match"]))}
+        hits = [(d, i, r + SSH_WAYS) if i in files else (d, i, r) for d, i, r in hits]
     dropped = {o for r in data["rules"] if any(h[1] == r.get("id") for h in hits) for o in r.get("overrides", [])}
     hits = [h for h in hits if h[1] not in dropped]
     if unresolved:

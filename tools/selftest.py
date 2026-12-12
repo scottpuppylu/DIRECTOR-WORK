@@ -30576,6 +30576,69 @@ def test_ki_219_brief_history_hashes(tmp):
         killed(f"ki219 history hashes {name}", [k for k, v in KI219_WANT.items() if got.get(k) != v])
 
 
+KI212M_FOLDER = [  # (tool, command): a read of a credential folder; the message must name the public-key rewrite
+    ("Bash", "ls ~/.ssh | xargs cat"),
+    ("PowerShell", "Get-ChildItem ~/.ssh | Get-Content"),
+    ("PowerShell", "Get-ChildItem $HOME\\.ssh | ForEach-Object { Get-Content $_.FullName }"),
+    ("Bash", "find ~/.ssh -name '*.pub' -o -name config -exec cat {} +"),
+    ("Bash", "cat ~/.ssh/id_rsa"),
+]
+KI212M_EXIT = [  # (tool, command): the rewrites the message names; each passes
+    ("Bash", "cat ~/.ssh/*.pub"),
+    ("PowerShell", "Get-ChildItem ~/.ssh -Filter *.pub | Get-Content"),
+    ("Bash", "find ~/.ssh -name '*.pub' -exec cat {} +"),
+    ("Bash", "ls ~/.ssh"),
+]
+KI212M_PLAIN = [  # (tool, command, rule): blocks that name no .ssh folder, or are no secret rule, get no such note
+    ("Bash", "cat .env", "G50"),
+    ("Bash", "cat ~/.aws/credentials", "G50"),
+    ("Bash", "echo x > CLAUDE.md && ls ~/.ssh", "G40"),
+]
+KI212M_WAYS = ("cat ~/.ssh/*.pub", "-Filter *.pub", "find ~/.ssh -name '*.pub' -exec cat {} +", "ls ~/.ssh")
+
+
+def ki212m_message(module, command, tool="Bash", profile="worker"):
+    """The reason of the first deny decide() of a hook_guard module (a mutant) gives, or '' when none."""
+    rules = TOOLS / "guard_rules.json"
+    hits = module.decide(module.load_rules(rules), profile, {"tool_name": tool, "tool_input": {"command": command}}, rules)
+    return next((h[2] for h in hits if h[0] == "deny"), "")
+
+
+def test_ki_212_secret_folder_exit(tmp):
+    """5.0.0 KI-212 message (總監 2026-12-12, C2A3): KI-212 blocks three forms an older rule let through: the names of
+    the whole ~/.ssh folder handed to a reading command (ls ~/.ssh | xargs cat), the PowerShell form
+    (Get-ChildItem ~/.ssh | Get-Content) and find ~/.ssh with -o (the -o does not narrow what -exec reads). 總監
+    accepted the stricter verdict and asked the block to say how to rewrite it. Root cause: the G50 message named only
+    example files, so a worker that wanted the public keys had no way out written down. Now a G50 block of a line that
+    names a .ssh folder adds: cat ~/.ssh/*.pub, Get-ChildItem ~/.ssh -Filter *.pub | Get-Content, find ~/.ssh -name
+    '*.pub' -exec cat {} + (one -name, no -o) and ls ~/.ssh for the names; each of those passes. A block of another
+    credential, or of another rule, gets no such note."""
+    for tool, command in KI212M_FOLDER:
+        for profile in ("worker", "director"):
+            verdict, message = ki219_hook(command, tool, profile)
+            check(f"ki212m {profile} folder read blocked: {command}", verdict == "deny" and "[G50]" in message,
+                  f"{verdict} {message[:300]}")
+            missing = [w for w in KI212M_WAYS if w not in message]
+            check(f"ki212m {profile} block names the rewrite: {command}", not missing, f"{missing} {message[:500]}")
+    for tool, command in KI212M_EXIT:
+        for profile in ("worker", "director"):
+            verdict, message = ki219_hook(command, tool, profile)
+            check(f"ki212m {profile} rewrite passes: {command}", verdict == "silent", f"{verdict} {message[:300]}")
+    for tool, command, rule in KI212M_PLAIN:
+        verdict, message = ki219_hook(command, tool)
+        check(f"ki212m other block: {command}", verdict == "deny" and f"[{rule}]" in message, f"{verdict} {message[:300]}")
+        check(f"ki212m other block has no .ssh note: {command}", "*.pub" not in message, message[:500])
+    source = TOOLS / "hook_guard.py"
+    module = mutant(source, [("    if shell_call and SSH_FOLDER.search(command):", "    if False:")], "ki212m_no_note")
+    if module is not None:
+        killed("ki212m folder block without the rewrite",
+               [c for t, c in KI212M_FOLDER if "*.pub" not in ki212m_message(module, c, t)])
+    module = mutant(source, [("if i in files else (d, i, r)", "if True else (d, i, r)")], "ki212m_any_rule")
+    if module is not None:
+        killed("ki212m note on a block of another rule",
+               [c for t, c, r in KI212M_PLAIN if "*.pub" in ki212m_message(module, c, t)])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -31002,6 +31065,7 @@ def main():
         guarded(test_ki_223_locked_card_latest_yes_only, tmp)  # 5.0.0 C2A2
         guarded(test_ki_219_inline_code_writes, tmp)  # 5.0.0 C2A2
         guarded(test_ki_219_brief_history_hashes, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_212_secret_folder_exit, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

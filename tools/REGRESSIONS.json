@@ -1471,6 +1471,12 @@
       "ki": "KI-219",
       "added": "5.0.0",
       "expect": "總監 2026-12-12 (C2A3): a script file is not read; brief-history/HASHES.json written by approve and gate_check --snapshot lets spec_gate check find a changed, missing or stray file afterwards (APPROVAL_BROKEN)"
+    },
+    {
+      "name": "test_ki_212_secret_folder_exit",
+      "ki": "KI-212",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12 (C2A3): the three stricter KI-212 blocks (ls ~/.ssh | xargs cat, Get-ChildItem ~/.ssh | Get-Content, find ~/.ssh with -o) are kept; the block message names the rewrite (cat ~/.ssh/*.pub, -Filter *.pub, one find -name) as the allowed way, and that rewrite passes"
     }
   ]
 }
