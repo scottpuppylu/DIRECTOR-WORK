@@ -34199,6 +34199,908 @@ def test_ki_258_pay_is_not_a_step(tmp):
             killed(f"KI-258: {label}", wrong(mod))
 
 # ---- C3L4 end ----
+# ---- C3L5 begin ----
+def c3l5_mod(name, tools=None):
+    """A fresh copy of a tool module (5.0.0 C3L5 tests)."""
+    folder = pathlib.Path(tools or TOOLS)
+    spec = importlib.util.spec_from_file_location(f"c3l5_{name}_{total}_{len(failures)}", folder / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def c3l5_git(repo, *args):
+    """git in a C3L5 fixture checkout; a failing fixture command raises (the test is broken, not the tool)."""
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.autocrlf=false",
+                           "-C", str(repo), *map(str, args)], capture_output=True, encoding="utf-8", errors="replace")
+    if done.returncode:
+        raise RuntimeError(f"fixture git {' '.join(map(str, args))}: {(done.stderr or done.stdout).strip()[-300:]}")
+    return done.stdout.strip()
+
+
+def c3l5_write(root, files):
+    for name, text in files.items():
+        path = pathlib.Path(root) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:  # Path.write_text(newline=) needs 3.10
+            fh.write(text)
+
+
+def c3l5_repo(root, files):
+    """A fixture checkout with FILES committed; returns the commit."""
+    root = pathlib.Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    c3l5_git(root, "init", "-q")
+    c3l5_write(root, files)
+    c3l5_git(root, "add", "-A")
+    c3l5_git(root, "commit", "-q", "--allow-empty", "-m", "base")
+    return c3l5_git(root, "rev-parse", "HEAD")
+
+
+def c3l5_commit(root, files, message="next"):
+    c3l5_write(root, files)
+    c3l5_git(root, "add", "-A")
+    c3l5_git(root, "commit", "-q", "--allow-empty", "-m", message)
+    return c3l5_git(root, "rev-parse", "HEAD")
+
+
+def c3l5_dir(tmp, name):
+    path = pathlib.Path(tmp) / name
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def c3l5_registry(rows):
+    return json.dumps({"schema": "dw-rules-registry/1", "about": "fixture", "rules": rows}, ensure_ascii=False)
+
+
+C3L5_PURPOSE_FILES = {
+    "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}]}),
+    "tools/rules_purpose_check.py": 'MODULES = ("mod_a",)\n',
+    "tools/mod_a.py": 'BLOCK_RULES = [\n    {"id": "FB_X", "purpose": "p"},\n]\n\n\ndef fn():\n    pass\n',
+    "tools/selftest.py": "def test_x():\n    pass\n",
+}
+
+
+def c3l5_row(rid, form="check", **extra):
+    row = {"id": rid, "layer": "base", "source": "docs/07.md#A", "sentence": f"{rid} sentence", "form": form,
+           "enforced_by": ["tools/mod_a.py:fn"], "added": "5.0.0"}
+    row.update({"check": {"purpose": "p", "severity": "FAIL"}, "hint": {"purpose": "p", "trigger": "t"},
+                "remind": {"purpose": "p", "trigger": "t"}, "judgment": {"judgment_reason": "why", "enforced_by": []},
+                "text": {"judgment_reason": "why", "enforced_by": []}}.get(form, {}))
+    row.update(extra)
+    return row
+
+
+def test_s7_rules_registry_rows(tmp):
+    """5.0.0 S7: every registry row has its fields; a block / ask row names an id with a purpose table; enforced_by
+    names a real function or test; ids are unique over the base and the variants. Judgment / text rows may have no
+    enforced_by (not every rule should be machine-checked)."""
+    repo = pathlib.Path(tmp) / "s7rows"
+    good = [c3l5_row("R-1"), c3l5_row("R-2", "check", severity="WARN"), c3l5_row("G01", "block", enforced_by=["test_x"]),
+            c3l5_row("FB_X", "ask"), c3l5_row("mod_a:FB_X", "block"), c3l5_row("J-1", "judgment"), c3l5_row("T-1", "text"),
+            c3l5_row("H-1", "hint"), c3l5_row("M-1", "remind"), c3l5_row("S-1", "test", enforced_by=["test_x"]),
+            c3l5_row("C-1", changed="5.0.1")]
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry(good)}))
+    expect("s7 good rows pass, judgment / text need no tool", "rules_registry.py", 0, "check", "--repo", repo, lacks="RULE_")
+    bad = [
+        ("hint without trigger", [c3l5_row("H-2", "hint", trigger="")], "needs trigger"),
+        ("check without severity", [c3l5_row("C-2", severity=None)], "needs severity"),
+        ("severity other", [c3l5_row("C-3", severity="INFO")], "is not FAIL or WARN"),
+        ("judgment without reason", [c3l5_row("J-2", "judgment", judgment_reason=" ")], "needs judgment_reason"),
+        ("duplicate id", [c3l5_row("D-1"), c3l5_row("D-1")], "RULE_DUPLICATE D-1"),
+        ("block id without purpose", [c3l5_row("G99", "block")], "RULE_NO_PURPOSE"),
+        ("missing function", [c3l5_row("F-1", enforced_by=["tools/mod_a.py:nofn"])], "not found in the checkout"),
+        ("missing test", [c3l5_row("F-2", enforced_by=["test_missing"])], "is not a test of any self-test suite"),
+        ("odd enforced_by", [c3l5_row("F-3", enforced_by=["someone checks"])], "neither file:function nor test_name"),
+        ("empty enforced_by on a check", [c3l5_row("F-4", enforced_by=[])], "enforced_by is empty"),
+        ("unknown form", [c3l5_row("F-5", "maybe")], "is not one of"),
+        ("variant layer in base", [c3l5_row("L-1", layer="cld")], "in the base registry"),
+        ("source without anchor", [c3l5_row("L-2", source="docs/07.md")], "is not file#anchor"),
+        ("added not a version", [c3l5_row("L-3", added="soon")], "is not a version"),
+        ("no sentence", [{k: v for k, v in c3l5_row("L-4").items() if k != "sentence"}], "no sentence"),
+    ]
+    for what, rows, says in bad:
+        c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good[:1] + rows)})
+        expect(f"s7 {what}", "rules_registry.py", 1, "check", "--repo", repo, says=says)
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": json.dumps({"schema": "other", "rules": []})})
+    expect("s7 wrong schema", "rules_registry.py", 1, "check", "--repo", repo, says="RULE_SCHEMA tools/RULES_REGISTRY.json")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good[:1]),
+                      "adapters/cld/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1", layer="cld"),
+                                                                         c3l5_row("CLD-1", layer="cld"),
+                                                                         c3l5_row("CLD-2", layer="base")])})
+    expect("s7 a variant row repeats a base id", "rules_registry.py", 1, "check", "--repo", repo,
+           says=["RULE_DUPLICATE R-1", "CLD-2: layer 'base' in a variant registry"], lacks="CLD-1:")
+    (repo / "tools" / "RULES_REGISTRY.json").unlink()
+    (repo / "adapters" / "cld" / "RULES_REGISTRY.json").unlink()
+    expect("s7 no registry cannot run", "rules_registry.py", 2, "check", "--repo", repo, says="NOT_RUN")
+    expect("s7 the base registry itself is in order", "rules_registry.py", 0, "check", "--repo", TOOLS.parent,
+           lacks="RULE_")
+    registry = c3l5_mod("rules_registry")
+    check("s7 library check() of the base is empty", registry.check(TOOLS.parent) == [], str(registry.check(TOOLS.parent)))
+
+
+def test_s7_unregistered_rule_sentence(tmp):
+    """5.0.0 S7 + S6: --changed-since lists each new or changed rule sentence no row covers (RULE_UNREGISTERED). Not a
+    rule: plain text, code blocks, a sentence ending in 「（說明）」 (the legal exit), a removed sentence."""
+    repo = pathlib.Path(tmp) / "s7new"
+    base = c3l5_repo(repo, dict(C3L5_PURPOSE_FILES, **{
+        "tools/RULES_REGISTRY.json": c3l5_registry([]),
+        "docs/07.md": "# 品質\n\n## 規則登記\n\n舊的一般說明文字。\n\n## 刪檔\n\n刪檔前必須先列清單。\n"}))
+    c3l5_write(repo, {"docs/07.md": "# 品質\n\n## 規則登記\n\n舊的一般說明文字。\n每條規範句都必須登記。\n"
+                                    "這段只是舉例，不能直接當規則（說明）\n\n```text\nyou must never do this\n```\n"
+                                    "這是新的一般文字。\n"})
+    expect("s7 a new rule sentence is unregistered", "rules_registry.py", 1, "check", "--repo", repo,
+           "--changed-since", base, says="RULE_UNREGISTERED docs/07.md#規則登記",
+           lacks=["舉例", "never", "一般文字", "刪檔前"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-9", source="docs/07.md#規則登記")])})
+    expect("s7 a row on the same anchor registers it", "rules_registry.py", 0, "check", "--repo", repo,
+           "--changed-since", base, lacks="RULE_")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-9", source="docs/07.md#別段",
+                                                                           sentence="每條規範句都必須登記")])})
+    expect("s7 a row holding the sentence registers it", "rules_registry.py", 0, "check", "--repo", repo,
+           "--changed-since", base, lacks="RULE_")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-9", source="docs/08.md#規則登記")])})
+    expect("s7 a row on another file does not", "rules_registry.py", 1, "check", "--repo", repo, "--changed-since", base,
+           says="RULE_UNREGISTERED")
+    expect("s7 unknown revision cannot run", "rules_registry.py", 2, "check", "--repo", repo, "--changed-since",
+           "no-such-rev", says="NOT_RUN")
+    expect("s7 an option-like revision is refused", "rules_registry.py", 2, "check", "--repo", repo,
+           "--changed-since=--output=x", says="NOT_RUN")
+
+
+def test_s6_rule_change_diff(tmp):
+    """5.0.0 S6: rule_change.py names each added / changed / removed rule sentence (with its anchor), guard rule and
+    result-affecting setting between two points; code, plain text and explanations are not rules; other files are
+    not listed. It only reports (exit 0)."""
+    repo = pathlib.Path(tmp) / "s6"
+    base = c3l5_repo(repo, {
+        "docs/08_safety_rules.md": "# 安全\n\n## 刪檔\n\n刪檔前必須先列出清單給使用者看。\n不准 push 到公開遠端。\n一般說明。\n",
+        "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}, {"id": "G02", "message": "b"}]}),
+        "director_work.json": json.dumps({"language": "zh-TW"}), "src/app.py": "x = 1\n"})
+    c3l5_write(repo, {
+        "docs/08_safety_rules.md": "# 安全\n\n## 刪檔\n\n刪檔前必須先列出完整清單給使用者看。\n一般說明，改了字。\n\n"
+                                   "## 新段\n\n- 永遠先備份。\n- 例子不能照抄（說明）\n\n```\nmust never\n```\n",
+        "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a2"}, {"id": "G02", "message": "b"},
+                                                        {"id": "G03", "message": "c"}]}),
+        "director_work.json": json.dumps({"language": "en"}), "src/app.py": "x = 2\n"})
+    change = c3l5_mod("rule_change")
+    found = {(c["kind"], c["status"], c["file"], c["anchor"]) for c in change.changes(repo, base)}
+    want = {("rule", "changed", "docs/08_safety_rules.md", "刪檔"), ("rule", "removed", "docs/08_safety_rules.md", "刪檔"),
+            ("rule", "added", "docs/08_safety_rules.md", "新段"), ("guard", "changed", "tools/guard_rules.json", "G01"),
+            ("guard", "added", "tools/guard_rules.json", "G03"), ("setting", "changed", "director_work.json", "-"),
+            ("setting", "changed", "tools/guard_rules.json", "-")}
+    check("s6 working tree changes", found == want, f"{sorted(found ^ want)}")
+    lines = ["RULE changed docs/08_safety_rules.md#刪檔", "RULE removed docs/08_safety_rules.md#刪檔: 不准 push",
+             "RULE added docs/08_safety_rules.md#新段: 永遠先備份", "GUARD changed tools/guard_rules.json#G01",
+             "GUARD added tools/guard_rules.json#G03", "SETTING changed director_work.json"]
+    expect("s6 diff lists rules, guards and settings", "rule_change.py", 0, "diff", "--repo", repo, "--since", base,
+           says=lines, lacks=["app.py", "例子", "must never", "一般說明", "G02"])
+    head = c3l5_commit(repo, {})
+    expect("s6 diff between two commits", "rule_change.py", 0, "diff", "--repo", repo, "--since", base, "--until", head,
+           says=lines, lacks="app.py")
+    expect("s6 nothing changed prints nothing", "rule_change.py", 0, "diff", "--repo", repo, "--since", head, "--until",
+           head)
+    check("s6 nothing changed is an empty list", change.changes(repo, head, head) == [])
+    expect("s6 unknown revision cannot run", "rule_change.py", 2, "diff", "--repo", repo, "--since", "nope",
+           says="NOT_RUN")
+    rules = [s for _, s in change.normative("# A\n\nNever push.\nUse `must` here only.\nThe word stays（說明）\n"
+                                            "必須先看。\n```\n不准\n```\n| 欄 | 一律寫日期 |\n")]
+    check("s6 normative sentences", rules == ["Never push.", "必須先看。", "一律寫日期"], str(rules))
+    check("s6 setting files", change.is_setting("director_work.json") and change.is_setting(".claude/settings.json")
+          and change.is_setting("adapters/cld/VARIANT.json") and not change.is_setting("src/app.py"))
+
+
+def test_s10_hint_once_per_round(tmp):
+    """5.0.0 S10: hint() gives one line `HINT <id>: <text>` (first line, at most 200 characters), once per rule a round;
+    a broken or unwritable state file still gives the line; an audit log gets one kind=hint line per shown hint."""
+    hints = c3l5_mod("hints")
+    state = pathlib.Path(tmp) / "s10state"
+    check("s10 first in the round", hints.hint("H-1", "先看一下", round_key="s:1", state_dir=state) == "HINT H-1: 先看一下")
+    check("s10 second in the same round is quiet", hints.hint("H-1", "先看一下", round_key="s:1", state_dir=state) is None)
+    check("s10 another rule in the round", hints.hint("H-2", "另一件", round_key="s:1", state_dir=state) == "HINT H-2: 另一件")
+    check("s10 the next round shows it again", hints.hint("H-1", "先看一下", round_key="s:2", state_dir=state) is not None)
+    check("s10 no round key: every call", hints.hint("H-1", "x", state_dir=state) == hints.hint("H-1", "x", state_dir=state)
+          == "HINT H-1: x")
+    check("s10 first line only", hints.hint("H-3", "一行\n第二行") == "HINT H-3: 一行")
+    long = hints.hint("H-4", "字" * 400)
+    check("s10 at most 200 characters", len(long) == 200 and long.endswith("…"), long[-5:])
+    for n in range(60):
+        hints.hint("H-5", "x", round_key=f"s:{100 + n}", state_dir=state)
+    kept = json.loads((state / "hints_seen.json").read_text(encoding="utf-8"))
+    check("s10 keeps the latest 50 rounds", len(kept) == 50 and "s:159" in kept and "s:1" not in kept, str(len(kept)))
+    (state / "hints_seen.json").write_text("{broken", encoding="utf-8")
+    check("s10 a broken state file still reminds", hints.hint("H-1", "y", round_key="s:1", state_dir=state) is not None)
+    blocker = pathlib.Path(tmp) / "s10file"
+    blocker.write_text("not a folder", encoding="utf-8")
+    shown = [hints.hint("H-1", "z", round_key="s:1", state_dir=blocker / "sub") for _ in range(2)]
+    check("s10 an unwritable state folder still reminds", shown == ["HINT H-1: z"] * 2, str(shown))
+    log = pathlib.Path(tmp) / "s10audit.jsonl"
+    hints.hint("H-6", "push token ghp_" + "abcdefghijklmnopqrstuvwxyz0123456789", round_key="sess9:3", state_dir=state,
+               audit=log)
+    hints.hint("H-6", "again", round_key="sess9:3", state_dir=state, audit=log)
+    entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("s10 one audit line per shown hint", len(entries) == 1 and entries[0]["kind"] == "hint"
+          and entries[0]["rule"] == "H-6" and entries[0]["result"] == {"status": "shown"}
+          and entries[0]["session_id"] == "sess9" and "ghp_" not in entries[0]["reason"], str(entries)[:300])
+    expect("s10 the audit chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+    check("s10 an unwritable audit log still reminds",
+          hints.hint("H-7", "w", state_dir=state, audit=c3l5_dir(tmp, "s10dir")) == "HINT H-7: w")
+    expect("s10 cli shows the line", "hints.py", 0, "show", "H-8", "文字", "--round-key", "r:1", "--state-dir", state,
+           says="HINT H-8: 文字")
+    got, out = run("hints.py", "show", "H-8", "文字", "--round-key", "r:1", "--state-dir", state)
+    check("s10 cli second time prints nothing", got == 0 and out.strip() == "", out)
+
+
+def test_s10_audit_event_kinds(tmp):
+    """5.0.0 S10 (DISPATCH_BATCH3 3.3): audit_log has the event kinds hint / rule_override / rule_change / wake; their
+    lines verify like any other; reason is masked and at most 500 characters; another kind is refused."""
+    log_mod = c3l5_mod("audit_log")
+    check("s10 four event kinds", log_mod.EVENT_KINDS == {"hint", "rule_override", "rule_change", "wake"})
+    log = pathlib.Path(tmp) / "s10events.jsonl"
+    log_mod.append_entry(log, log_mod.hook_entry({"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                                  "tool_input": {"command": "ls"}, "tool_response": "ok"}))
+    for kind, result in (("hint", {"status": "shown"}), ("rule_override", {"status": "override", "scope": "tests"}),
+                         ("rule_change", {"status": "changed", "file": "CLAUDE.md", "anchor": "-"}),
+                         ("wake", {"status": "set", "at": "2026-12-12T18:00:00+08:00", "task": "t"})):
+        log_mod.append_event(log, kind, "R-1", "password=hunter2xyz " + "字" * 600, result, "s1")
+    expect("s10 event lines verify", "audit_log.py", 0, "verify", "--log", log, says=["entries=5", "OK"])
+    entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("s10 event reason masked and cut", all("hunter2" not in e.get("reason", "") and len(e.get("reason", "")) <= 500
+                                                 for e in entries), str(entries[1])[:200])
+    try:
+        log_mod.event_entry("decision", "R", "x", {})
+        refused = False
+    except ValueError:
+        refused = True
+    check("s10 another kind is refused", refused)
+
+
+C3L5_RULE_DOC = "# 安全\n\n## 刪檔\n\n刪檔前必須先列出清單給使用者看。\n一般說明。\n"
+C3L5_PROJECT = "# 專案\n\n## 測試原則\n\n每改一支就跑全套。\n\n## 刪檔\n\n可以刪 build 資料夾。\n"
+
+
+def c3l5_append(log, call):
+    """audit_log.py append for one hook call (stdin); returns the log's entries."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
+                          input=json.dumps(call, ensure_ascii=False), capture_output=True, encoding="utf-8")
+    if done.returncode:
+        failures.append(f"c3l5 append exit {done.returncode}: {(done.stderr or done.stdout)[-300:]}")
+    path = pathlib.Path(log)
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+
+
+def c3l5_edit(path, tool="Edit", event="PostToolUse", **extra):
+    data = {"file_path": path, "old_string": "a", "new_string": "密碼是 hunter2xyz"}
+    data.update(extra)
+    return {"hook_event_name": event, "tool_name": tool, "session_id": "s161", "tool_input": data,
+            "tool_response": {"type": "update"}}
+
+
+def test_ki_161_project_rule_overrides_default(tmp):
+    """5.0.0 KI-161 ①: the project's own rule file wins over DW's default for the same topic; no project rule, DW's
+    default holds. Rule files: CLAUDE.md, AGENTS.md, GEMINI.md, TESTING.md ... (also under .github/ and .claude/)."""
+    change = c3l5_mod("rule_change")
+    own = c3l5_dir(tmp, "k161own")
+    c3l5_write(own, {"CLAUDE.md": C3L5_PROJECT})
+    check("ki161 the project's rule wins", change.prefer_project(own, r"測試原則", "DW-TEST-BATCH")
+          == ("project", ("CLAUDE.md", 3, "## 測試原則")), str(change.prefer_project(own, r"測試原則", "DW-TEST-BATCH")))
+    plain = c3l5_dir(tmp, "k161plain")
+    c3l5_write(plain, {"README.md": "## 測試原則\n\n不是規則檔。\n", "src/CLAUDE.txt": "測試原則\n"})
+    check("ki161 no project rule: DW's default", change.prefer_project(plain, r"測試原則", "DW-TEST-BATCH") == ("dw", None))
+    other = c3l5_dir(tmp, "k161testing")
+    c3l5_write(other, {".github/TESTING.md": "# Testing\n\n## 測試原則\n\n只跑單支。\n"})
+    check("ki161 TESTING.md under .github counts", change.project_rule(other, r"測試原則")
+          == (".github/TESTING.md", 3, "## 測試原則"), str(change.project_rule(other, r"測試原則")))
+    expect("ki161 cli finds the project rule", "rule_change.py", 0, "project-rule", "--project", own, "--topic", "測試原則",
+           says="PROJECT_RULE CLAUDE.md:3 ## 測試原則")
+    expect("ki161 cli: none, DW's default", "rule_change.py", 1, "project-rule", "--project", plain, "--topic", "測試原則",
+           lacks="PROJECT_RULE")
+    expect("ki161 cli: a broken topic cannot run", "rule_change.py", 2, "project-rule", "--project", own, "--topic", "(",
+           says="NOT_RUN")
+
+
+def test_ki_161_override_logged_in_audit(tmp):
+    """5.0.0 KI-161 ②: when the project's rule wins, one kind=rule_override line names DW's rule and the project's
+    file:line; the chain still verifies; doctor's list shows it. DW's default holding writes nothing."""
+    change = c3l5_mod("rule_change")
+    own = c3l5_dir(tmp, "k161o")
+    c3l5_write(own, {"CLAUDE.md": C3L5_PROJECT})
+    log = pathlib.Path(tmp) / "k161o.jsonl"
+    change.prefer_project(own, r"測試原則", "DW-TEST-BATCH", audit=log, session_id="s161")
+    entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("ki161 one rule_override line", len(entries) == 1 and entries[0]["kind"] == "rule_override"
+          and entries[0]["rule"] == "DW-TEST-BATCH" and entries[0]["reason"] == "CLAUDE.md:3"
+          and entries[0]["result"] == {"status": "override", "scope": "測試原則"} and entries[0]["session_id"] == "s161",
+          str(entries)[:300])
+    expect("ki161 the chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+    expect("ki161 doctor's list shows it", "rule_change.py", 0, "overrides", "--log", log,
+           says="RULE_OVERRIDE DW-TEST-BATCH source=CLAUDE.md:3 scope=測試原則", lacks="SAFETY")
+    plain = c3l5_dir(tmp, "k161o2")
+    quiet = pathlib.Path(tmp) / "k161o2.jsonl"
+    change.prefer_project(plain, r"測試原則", "DW-TEST-BATCH", audit=quiet)
+    check("ki161 DW's default writes nothing", not quiet.exists())
+    cli = pathlib.Path(tmp) / "k161o3.jsonl"
+    expect("ki161 cli with --dw-rule --audit", "rule_change.py", 0, "project-rule", "--project", own, "--topic", "測試原則",
+           "--dw-rule", "DW-TEST-BATCH", "--audit", cli, says="PROJECT_RULE CLAUDE.md:3")
+    expect("ki161 cli wrote the line", "rule_change.py", 0, "overrides", "--log", cli, says="RULE_OVERRIDE DW-TEST-BATCH")
+    expect("ki161 no log: an empty list", "rule_change.py", 0, "overrides", "--log", pathlib.Path(tmp) / "none.jsonl",
+           lacks="RULE_OVERRIDE")
+
+
+def test_ki_161_safety_override_flagged_not_blocked(tmp):
+    """5.0.0 KI-161 ②⑤: a safety rule (delete, secret, push, publish, pay) also gives way to the project's rule, but its
+    rule_override line says safety: true and doctor's list marks it SAFETY. Nothing is blocked; an unwritable log does
+    not bring DW's default back."""
+    change = c3l5_mod("rule_change")
+    own = c3l5_dir(tmp, "k161s")
+    c3l5_write(own, {"CLAUDE.md": C3L5_PROJECT})
+    log = pathlib.Path(tmp) / "k161s.jsonl"
+    got = change.prefer_project(own, r"刪檔", "G10-delete", audit=log, scope="刪 build 資料夾")
+    check("ki161 safety: the project's rule still holds", got == ("project", ("CLAUDE.md", 7, "## 刪檔")), str(got))
+    change.log_override(log, "D01-push", "使用者 2026-12-12 10:00 的話", "push 到私人備份")
+    change.log_override(log, "H-178M", "CLAUDE.md:3", "測試原則")
+    found = change.overrides(log)
+    check("ki161 safety marked, others not", [(x["rule"], x["safety"]) for x in found]
+          == [("G10-delete", True), ("D01-push", True), ("H-178M", False)], str(found))
+    expect("ki161 doctor's list marks SAFETY", "rule_change.py", 0, "overrides", "--log", log,
+           says=["RULE_OVERRIDE G10-delete source=CLAUDE.md:7 scope=刪 build 資料夾 SAFETY", "D01-push", "SAFETY"])
+    expect("ki161 the chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+    blocked = c3l5_dir(tmp, "k161sdir")
+    check("ki161 unwritable log: the project's rule still holds",
+          change.prefer_project(own, r"刪檔", "G10-delete", audit=blocked)[0] == "project")
+
+
+def test_ki_161_rule_file_change_without_changelog_fails(tmp):
+    """5.0.0 KI-161 ③: DW's own rule file changed (a docs/ rule sentence, a guard_rules.json rule) but the version's
+    CHANGELOG section does not name it, or has no 對齊初衷 line: CHANGELOG_MISSING / CHANGELOG_NO_PURPOSE, exit 1.
+    A change outside DW's rule files needs nothing."""
+    repo = pathlib.Path(tmp) / "k161c"
+    base = c3l5_repo(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC, "CHANGELOG.md": "# Changelog\n\n## 5.0.0\n\n- 其他修正。\n",
+                            "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}]}),
+                            "src/app.py": "x = 1\n"})
+    c3l5_write(repo, {"src/app.py": "x = 2\n", "docs/08_safety_rules.md": C3L5_RULE_DOC.replace("一般說明。", "一般說明改了。")})
+    expect("ki161 only code and plain text changed: in order", "rule_change.py", 0, "changelog", "--repo", repo,
+           "--since", base, lacks="CHANGELOG_")
+    c3l5_write(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC.replace("必須先列出清單", "必須先列出完整清單"),
+                      "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"},
+                                                                      {"id": "G03", "message": "c"}]})})
+    expect("ki161 rule changed, CHANGELOG silent", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
+           says=["CHANGELOG_MISSING docs/08_safety_rules.md#刪檔", "CHANGELOG_MISSING tools/guard_rules.json#G03",
+                 "CHANGELOG_NO_PURPOSE 5.0.0"])
+    expect("ki161 no section for the version", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
+           "--version", "9.9.9", says="CHANGELOG_MISSING 9.9.9")
+    (repo / "CHANGELOG.md").unlink()
+    expect("ki161 no CHANGELOG.md", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
+           says="CHANGELOG_MISSING CHANGELOG.md")
+    expect("ki161 unknown revision cannot run", "rule_change.py", 2, "changelog", "--repo", repo, "--since", "nope",
+           says="NOT_RUN")
+
+
+def test_ki_161_user_rule_edit_auto_logged(tmp):
+    """5.0.0 KI-161 ④: the PostToolUse audit hook (audit_log.py append) adds one kind=rule_change line when a call wrote
+    one of the project's rule files: no manual step. The line has the file and a digest, not the new text."""
+    log = pathlib.Path(tmp) / "k161u.jsonl"
+    entries = c3l5_append(log, c3l5_edit("D" + ":/proj/CLAUDE.md"))
+    check("ki161 the call's line and a rule_change line", [e["kind"] for e in entries] == ["result", "rule_change"]
+          and entries[1]["result"] == {"status": "changed", "file": "D" + ":/proj/CLAUDE.md", "anchor": "-"}
+          and entries[1]["session_id"] == "s161" and entries[1]["reason"].startswith("Edit CLAUDE.md input_sha256="),
+          str(entries)[-400:])
+    check("ki161 the rule_change line keeps no new text", "hunter2" not in json.dumps(entries[1], ensure_ascii=False))
+    entries = c3l5_append(log, dict(c3l5_edit("sub\\AGENTS.md", tool="Write"), tool_response={"type": "create"}))
+    check("ki161 a new AGENTS.md is added", entries[-1]["kind"] == "rule_change"
+          and entries[-1]["result"]["status"] == "added" and entries[-1]["result"]["file"] == "sub/AGENTS.md",
+          str(entries[-1]))
+    for name, call in (("MultiEdit GEMINI.md", c3l5_edit("GEMINI.md", tool="MultiEdit")),
+                       ("TESTING.md", c3l5_edit("/p/TESTING.md")),
+                       ("lower-case claude.md (Windows names ignore case)", c3l5_edit("C" + ":/p/claude.md"))):
+        entries = c3l5_append(log, call)
+        check(f"ki161 {name} logged", entries[-1]["kind"] == "rule_change", str(entries[-1])[:200])
+    expect("ki161 the chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+
+
+def test_ki_161_non_rule_file_edit_not_logged(tmp):
+    """5.0.0 KI-161 ④ counter-examples: an edit of any other file, a read of CLAUDE.md, a shell command that names it,
+    a failed edit: only the call's own line, no rule_change line."""
+    log = pathlib.Path(tmp) / "k161n.jsonl"
+    calls = [("edit of src/app.py", c3l5_edit("src/app.py")),
+             ("edit of CLAUDE.md.bak", c3l5_edit("CLAUDE.md.bak")),
+             ("edit of docs/claude_notes.md", c3l5_edit("docs/claude_notes.md")),
+             ("read of CLAUDE.md", {"hook_event_name": "PostToolUse", "tool_name": "Read",
+                                    "tool_input": {"file_path": "CLAUDE.md"}, "tool_response": "x"}),
+             ("bash naming CLAUDE.md", {"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                        "tool_input": {"command": "cat CLAUDE.md"}, "tool_response": "x"})]
+    for name, call in calls:
+        entries = c3l5_append(log, call)
+        check(f"ki161 {name}: no rule_change line", entries[-1]["kind"] == "result", str(entries[-1])[:200])
+    entries = c3l5_append(log, c3l5_edit("CLAUDE.md", event="PostToolUseFailure"))
+    check("ki161 failed edit: no rule_change line", entries[-1]["kind"] == "failure", str(entries[-1])[:200])
+    check("ki161 one line per call", len(entries) == len(calls) + 1, str(len(entries)))
+    change = c3l5_mod("rule_change")
+    check("ki161 library: not a dict, no path", change.user_rule_edit("x") is None
+          and change.user_rule_edit({"tool_name": "Edit", "tool_input": {}}) is None)
+
+
+def test_ki_161_typo_fix_with_changelog_passes(tmp):
+    """5.0.0 KI-161 ③ legal exit: a rule change (even a typo fix) named in the version's CHANGELOG section (path, file
+    name, docs/NN or the rule id) with a 對齊初衷 line passes."""
+    repo = pathlib.Path(tmp) / "k161t"
+    base = c3l5_repo(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC, "CHANGELOG.md": "# Changelog\n\n## 5.0.0\n\n- 其他。\n",
+                            "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}]})})
+    c3l5_write(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC.replace("給使用者看", "給使用者過目"),
+                      "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"},
+                                                                      {"id": "G03", "message": "c"}]}),
+                      "CHANGELOG.md": "# Changelog\n\n## 5.0.0\n\n- docs/08：刪檔那句錯字修正。\n- G03：新規則。\n"
+                                      "- 對齊初衷：只改字，不改意思。\n\n## 4.0.0\n\n- 舊的。\n"})
+    expect("ki161 typo fix named with 對齊初衷", "rule_change.py", 0, "changelog", "--repo", repo, "--since", base,
+           lacks="CHANGELOG_")
+    expect("ki161 the version's own section", "rule_change.py", 0, "changelog", "--repo", repo, "--since", base,
+           "--version", "5.0.0", lacks="CHANGELOG_")
+    expect("ki161 an older section does not count", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
+           "--version", "4.0.0", says="CHANGELOG_NO_PURPOSE 4.0.0")
+
+def test_ki_171_two_writers_detected(tmp):
+    """5.0.0 KI-171 (docs/01 Single Writer: one file, one writer at a time): tests only, no tool changed. (1) the audit
+    log: while another writer holds its lock, a second append waits and then gives up with AuditError, nothing written;
+    (2) two processes appending to one log at once never mix their lines: every seq once, the chain verifies; (3) the
+    run lock: while a live owner holds PERF, a second PERF or a FUNC acquire answers BUSY; freed, the next one gets it."""
+    log_mod = c3l5_mod("audit_log")
+    log_mod.LOCK_WAIT_S = 0.3
+    log = pathlib.Path(tmp) / "k171.jsonl"
+    log_mod.append_entry(log, log_mod.event_entry("hint", "H-1", "first", {"status": "shown"}))
+    holder = pathlib.Path(f"{log}.lock")
+    holder.write_text("", encoding="utf-8")
+    try:
+        log_mod.append_entry(log, log_mod.event_entry("hint", "H-2", "second", {"status": "shown"}))
+        caught = ""
+    except log_mod.AuditError as error:
+        caught = str(error)
+    finally:
+        holder.unlink()
+    check("ki171 a held lock stops the second writer", "still held" in caught, caught)
+    check("ki171 nothing written by the second writer", len(log.read_text(encoding="utf-8").splitlines()) == 1)
+    writer = ("import sys, importlib.util\n"
+              "spec = importlib.util.spec_from_file_location('k171w', sys.argv[1])\n"
+              "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
+              "for n in range(25):\n"
+              "    m.append_event(sys.argv[2], 'hint', sys.argv[3], str(n), {'status': 'shown'})\n")
+    both = pathlib.Path(tmp) / "k171both.jsonl"
+    procs = [subprocess.Popen([sys.executable, "-I", "-c", writer, str(TOOLS / "audit_log.py"), str(both), who],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8") for who in ("W-A", "W-B")]
+    errs = [p.communicate(timeout=120)[1].strip() for p in procs]
+    entries = [json.loads(x) for x in both.read_text(encoding="utf-8").splitlines()]
+    check("ki171 two writers at once: every line kept, in one chain", not any(errs) and len(entries) == 50
+          and [e["seq"] for e in entries] == list(range(1, 51))
+          and sorted(e["rule"] for e in entries) == ["W-A"] * 25 + ["W-B"] * 25, f"{errs} {len(entries)}")
+    expect("ki171 the shared log verifies", "audit_log.py", 0, "verify", "--log", both, says=["entries=50", "OK"])
+    folder = c3l5_dir(tmp, "k171locks")
+    cfg = folder / "cfg.json"
+    cfg.write_text(json.dumps({"runtime": {"locks": {"dir": "locks"}}}), encoding="utf-8")
+    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    try:
+        expect("ki171 the first PERF writer gets the lock", "dwlock.py", 0, "acquire", "--class", "PERF", "--purpose",
+               "w1", "--pid", owner.pid, "--config", cfg, says="ACQUIRED perf.lock")
+        got, out = run("dwlock.py", "acquire", "--class", "PERF", "--purpose", "w2", "--pid", owner.pid, "--config", cfg)
+        check("ki171 a second PERF writer is told BUSY", got != 0 and "BUSY" in out and "ACQUIRED" not in out, out[-200:])
+        got, out = run("dwlock.py", "acquire", "--class", "FUNC", "--purpose", "w3", "--pid", owner.pid, "--config", cfg)
+        check("ki171 a FUNC writer waits for PERF too", got != 0 and "BUSY" in out, out[-200:])
+        expect("ki171 the first writer frees it", "dwlock.py", 0, "release", "--slot", "perf.lock", "--pid", owner.pid,
+               "--config", cfg)
+        expect("ki171 then the next writer gets it", "dwlock.py", 0, "acquire", "--class", "PERF", "--purpose", "w2",
+               "--pid", owner.pid, "--config", cfg, says="ACQUIRED perf.lock")
+    finally:
+        owner.kill()
+        owner.wait()
+
+C3L5_NOW = "2026-12-12T15:45:00+08:00"
+
+
+def c3l5_future_files(tmp, name, text):
+    folder = c3l5_dir(tmp, name)
+    path = folder / "RESUME_STATE.md"
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    return path
+
+
+def test_ki_179_future_timestamp_reported(tmp):
+    """5.0.0 KI-179 (lessons 16, 93, 120: times come from the clock): a record time later than now in RESUME_STATE /
+    LOG is reported as FUTURE_TIMESTAMP <file>:<line> (line start, table row, heading, UPDATED: / ts: keys; a time
+    with Z or an offset is compared in its own zone). Counter-examples, all quiet: a time within the slack, a plan
+    line (預計 / wake / until / deadline / （未來）), a time in the middle of a sentence, a code block, a past time."""
+    path = c3l5_future_files(tmp, "k179", "UPDATED: 2026-12-12 15:40\n"
+                             "- 2026-12-12 15:50 within ten minutes\n"
+                             "| 2026-12-13 09:00 | wrote the gate |\n"
+                             "## 2026-12-14\n"
+                             "ts: 2026-12-12T09:00:00Z\n"
+                             "- 2026-12-20 預計完成\n"
+                             "- 2026-12-20 10:00 deadline for review\n"
+                             "- 2026-12-20 10:00 （未來）排定的檢查\n"
+                             "NEXT: wake at 2026-12-20 10:00\n"
+                             "the commit of 2026-12-20 10:00 is in the sentence\n"
+                             "```\n2026-12-20 10:00 in code\n```\n"
+                             "- 2026-12-01 08:00 old record\n")
+    got, out = run("check_future_time.py", "scan", path, "--now", C3L5_NOW, "--tz", "+08:00")
+    warned = sorted(int(m) for m in re.findall(r"FUTURE_TIMESTAMP \S+:(\d+) ", out))
+    check("ki179 the record times later than now are reported by line", warned == [3, 4, 5], out[-400:])
+    check("ki179 the last line counts them", "FUTURE_TIME: WARN files=1" in out and "future=3" in out, out[-200:])
+    mod = c3l5_mod("check_future_time")
+    now = datetime.datetime.fromisoformat(C3L5_NOW)
+    clean = "UPDATED: 2026-12-12 15:40\n- 2026-12-12 15:20 done\n"
+    check("ki179 library: a clean file has no future times", mod.future_stamps(clean, now) == [])
+    check("ki179 nothing blocks: no block rules", mod.BLOCK_RULES == [])
+
+
+def test_ki_179_normal_flow_no_reminder(tmp):
+    """5.0.0 KI-179 counter-example: a normal RESUME_STATE (times from the clock, plans marked as plans) prints only
+    the last line OK and exits 0; a missing file is skipped, not an error, when another file can be read."""
+    path = c3l5_future_files(tmp, "k179ok", "UPDATED: 2026-12-12 15:44\n- 2026-12-12 14:00 S7 done\n"
+                             "NEXT: 2026-12-13 預計交 L5\n")
+    got, out = run("check_future_time.py", "scan", path, pathlib.Path(tmp) / "none.md", "--now", C3L5_NOW,
+                   "--tz", "+08:00")
+    check("ki179 normal flow: exit 0, no FUTURE line", got == 0 and "FUTURE_TIMESTAMP" not in out
+          and "FUTURE_TIME: OK files=1" in out, out[-300:])
+    check("ki179 a missing file is a SKIP line", "~ SKIP " in out, out[-300:])
+
+
+def test_p20_future_timestamp_fails(tmp):
+    """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record time later than now,
+    so a gate that runs it can stop on it; a file nobody can read is an input error (2), not a pass."""
+    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\n| 2027-01-01 08:00 | 寫成未來的時間 |\n")
+    expect("p20 a future record time fails", "check_future_time.py", 1, "scan", path, "--now", C3L5_NOW,
+           "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
+    expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
+           pathlib.Path(tmp) / "none.md", says="FUTURE_TIME: NOT_RUN")
+
+def c3l5_inventory_files(tmp, name, record, plan="", code=None, config=None):
+    folder = c3l5_dir(tmp, name)
+    files = {"DIRECTOR/RESUME_STATE.md": record, "PLAN.md": plan}
+    files.update(code or {})
+    if config is not None:
+        files["director_work.json"] = json.dumps(config)
+    for rel, text in files.items():
+        path = folder / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    return folder
+
+
+def test_ki_184_inventory_lists_all(tmp):
+    """5.0.0 KI-184 (lessons 146, 154): one entry point for the handover inventory. handoff: the four checks
+    (secrets, visibility, deploy cache, frozen list) are each listed, recorded with file:line or INVENTORY_MISSING
+    with how to check; a line that says 未查 / TODO is not a record. code: the switches of the code (env lookups,
+    FEATURE_* / *_ENABLED constants, booleans and *_enabled keys of the config) that the plan never names are listed
+    as CODE_ONLY; a switch the plan names (any case, _ as - or space) is not. Both only report: exit 0."""
+    folder = c3l5_inventory_files(tmp, "k184", "- 秘密：privacy_scan CLEAN\n- 凍結清單：未查\n- 可見性：私人 repo\n",
+                                  plan="# plan\n- night mode switch (night-mode)\n",
+                                  code={"src/app.py": "import os\nFEATURE_NIGHT_MODE = True\n"
+                                        "beta = os.environ.get('BETA_UI')\nUSE_CACHE = 1\n",
+                                        "src/game.cs": "const bool REPLAY_ENABLED = false;\n"},
+                                  config={"runtime": {"night_mode": True, "telemetry_enabled": False,
+                                                      "hint": {"max_lines": 1}}})
+    got, out = run("check_inventory.py", "handoff", "--director", folder / "DIRECTOR")
+    check("ki184 handoff lists all four items", all(f" {item} " in out or f" {item}:" in out
+                                                    for item in ("secrets", "visibility", "deploy_cache", "frozen")), out)
+    check("ki184 recorded ones point to file:line", "INVENTORY secrets recorded" in out and "RESUME_STATE.md:1" in out
+          and "INVENTORY visibility recorded" in out, out)
+    check("ki184 未查 is not a record; missing ones say how to check", "INVENTORY_MISSING frozen" in out
+          and "frozen_check.py" in out and "INVENTORY_MISSING deploy_cache" in out, out)
+    check("ki184 handoff only reports: exit 0, WARN on the last line", got == 0
+          and "INVENTORY: WARN items=4 recorded=2 missing=2" in out, out[-200:])
+    got, out = run("check_inventory.py", "code", "--plan", folder / "PLAN.md", "--repo", folder / "src",
+                   "--config", folder / "director_work.json")
+    only = sorted(re.findall(r"~ CODE_ONLY (\S+) ", out))
+    check("ki184 code switches the plan never names are listed", only == sorted(
+        ["BETA_UI", "USE_CACHE", "REPLAY_ENABLED", "runtime.telemetry_enabled"]), out)
+    check("ki184 named in the plan (night_mode as night-mode / NIGHT_MODE) is not code-only",
+          "FEATURE_NIGHT_MODE" not in " ".join(only) and "runtime.night_mode" not in only, out)
+    check("ki184 code: last line and exit 0", got == 0 and "CODE_INVENTORY: WARN switches=6 in_plan=2 code_only=4"
+          in out, out[-200:])
+    expect("ki184 --strict turns a missing item into exit 1", "check_inventory.py", 1, "handoff", "--director",
+           folder / "DIRECTOR", "--strict", says="INVENTORY_MISSING")
+    check("ki184 nothing blocks: no block rules", c3l5_mod("check_inventory").BLOCK_RULES == [])
+
+
+def test_ki_184_normal_flow_no_reminder(tmp):
+    """5.0.0 KI-184 counter-example: a handover record with all four checks and a plan that names every switch print
+    no WARN; no record at all is NOT_RUN (exit 2), never OK."""
+    folder = c3l5_inventory_files(tmp, "k184ok", "- 秘密 privacy_scan CLEAN\n- visibility: private\n"
+                                  "- 部署快取已清（gh-pages）\n- frozen list: frozen_check PASS\n",
+                                  plan="BETA_UI flag; use cache\n",
+                                  code={"src/a.py": "import os\nx = os.getenv('BETA_UI')\nUSE_CACHE = True\n"})
+    expect("ki184 all four recorded: OK", "check_inventory.py", 0, "handoff", "--director", folder / "DIRECTOR",
+           says="INVENTORY: OK items=4 recorded=4 missing=0", lacks="WARN")
+    expect("ki184 every switch in the plan: OK", "check_inventory.py", 0, "code", "--plan", folder / "PLAN.md",
+           "--repo", folder / "src", says="CODE_INVENTORY: OK switches=2", lacks="CODE_ONLY")
+    expect("ki184 no record readable is NOT_RUN", "check_inventory.py", 2, "handoff", "--director",
+           folder / "nowhere", says="NOT_RUN")
+
+C3L5_HINT_NOW = "2026-12-12T15:45:00+08:00"
+
+
+def c3l5_hint_repo(tmp, name, hints=None, language=None, roles=None, files=None):
+    """A small project: director_work.json (runtime.hints / roles, language) and record files."""
+    folder = c3l5_dir(tmp, name)
+    config = {"runtime": {"hints": hints or {}, "roles": roles or {}}}
+    if language:
+        config["language"] = language
+    files = dict(files or {})
+    files["director_work.json"] = json.dumps(config, ensure_ascii=False)
+    for rel, text in files.items():
+        path = folder / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    return folder
+
+
+def c3l5_hint(repo, event, now=C3L5_HINT_NOW, audit=None, **payload):
+    mod = c3l5_mod("rule_hints")
+    payload.setdefault("session_id", "s-1")
+    return mod.for_event(event, payload, repo, state_dir=pathlib.Path(repo) / ".dw_state", audit=audit,
+                         now=datetime.datetime.fromisoformat(now))
+
+
+def c3l5_once(name, repo, rule_id, call, stop=True):
+    """The reminder shows the first time, not the second time in the same round, and again after Stop."""
+    first, second = call(), call()
+    check(f"{name}: shows once", any(rule_id in line for line in first), first)
+    check(f"{name}: not twice in one round", not any(rule_id in line for line in second), second)
+    if stop:
+        c3l5_hint(repo, "Stop")
+        check(f"{name}: shows again in the next round", any(rule_id in line for line in call()))
+
+
+def test_ki_176_config_review_due_reminds(tmp):
+    """5.0.0 KI-176 (docs/02: a setting change that affects results counts as a release; review after 24 h and 7 d):
+    a due CHECK_AT line of the director log with no CHECKED line gives HINT H-176 at Stop, once a round; one not due
+    yet, or already CHECKED, gives nothing. check_at_lines makes the two lines."""
+    mod = c3l5_mod("rule_hints")
+    at = datetime.datetime.fromisoformat("2026-12-10T09:00:00+08:00")
+    lines = mod.check_at_lines("hook_guard.G02", at)
+    check("ki176 check-at makes a 24h and a 7d line", lines == ["CHECK_AT 2026-12-11T09:00+08:00 hook_guard.G02 24h",
+                                                                "CHECK_AT 2026-12-17T09:00+08:00 hook_guard.G02 7d"], lines)
+    repo = c3l5_hint_repo(tmp, "k176", files={"DIRECTOR/DIRECTOR_LOG.md": "\n".join(lines + [
+        "CHECK_AT 2026-12-11T09:00+08:00 runtime.locks 24h", "CHECKED runtime.locks ok"]) + "\n"})
+    out = c3l5_hint(repo, "Stop")
+    check("ki176 the due review is reminded", len(out) == 1 and out[0].startswith("HINT H-176:")
+          and "hook_guard.G02" in out[0], out)
+    check("ki176 the 7d one is not due yet and the CHECKED one is done", "runtime.locks" not in " ".join(out), out)
+    check("ki176 the next Stop the same day: not again (once a day)", c3l5_hint(repo, "Stop") == [])
+    out = c3l5_hint(repo, "Stop", now="2026-12-13T09:30:00+08:00")
+    check("ki176 the next day: again", len(out) == 1 and "H-176" in out[0], out)
+
+
+def test_ki_178_message_count_reminds(tmp):
+    """5.0.0 KI-178 (lesson 11: messages between sessions have a limit; write a file instead): the ninth message sent
+    in one round gives HINT H-178M (default limit 8, runtime.hints.message_limit), once a round; Stop starts a new
+    round with a new count."""
+    repo = c3l5_hint_repo(tmp, "k178m")
+    send = lambda: c3l5_hint(repo, "PostToolUse", tool_name="SendMessage", tool_input={"to": "x", "message": "m"})
+    quiet = [send() for _ in range(8)]
+    check("ki178 eight messages: quiet", quiet == [[]] * 8, quiet)
+    out = send()
+    check("ki178 the ninth message reminds", len(out) == 1 and "H-178M" in out[0] and "9" in out[0], out)
+    check("ki178 the tenth in the same round: not again", send() == [])
+    check("ki178 Stop of that round: already shown, not again", c3l5_hint(repo, "Stop") == [])
+    check("ki178 the next round starts at 0", [send() for _ in range(8)] == [[]] * 8)
+    repo2 = c3l5_hint_repo(tmp, "k178m2", hints={"message_limit": 2})
+    out = [c3l5_hint(repo2, "PostToolUse", tool_name="mcp__ccd_session_mgmt__send_message", tool_input={}) for _ in range(3)]
+    check("ki178 the limit comes from runtime.hints.message_limit", out[:2] == [[], []] and "H-178M" in out[2][0], out)
+
+
+def test_ki_178_start_session_not_po_round_reminds(tmp):
+    """5.0.0 KI-178 (docs/11: start_session only in the round the PO spoke): start_session in a round a session
+    message opened gives HINT H-178S; in a round the PO opened, or where the PO answered a question, nothing."""
+    repo = c3l5_hint_repo(tmp, "k178s")
+    samples = TOOLS / "samples"
+    start = lambda name: c3l5_hint(repo, "PreToolUse", tool_name="mcp__ccd_session__start_session",
+                                   tool_input={"title": "t"}, transcript_path=str(samples / name))
+    check("ki178 the PO opened the round: quiet", start("c3l5_round_po.jsonl") == [])
+    check("ki178 the PO answered a question in the round: quiet", start("c3l5_round_event_answered.jsonl") == [])
+    c3l5_once("ki178 a session event opened the round", repo, "H-178S", lambda: start("c3l5_round_event.jsonl"))
+    mod = c3l5_mod("rule_hints")
+    msgs = mod.read_messages(samples / "c3l5_round_event_answered.jsonl")
+    check("ki178 the small reader gives the S4 shape", set(msgs[0]) == {"role", "content", "timestamp", "kind", "meta"}
+          and [m["kind"] for m in msgs][-1] == "question_answer" and msgs[4]["kind"] == "system"
+          and mod.is_user(msgs[0]) and not mod.is_user(msgs[4]), [m["kind"] for m in msgs])
+
+
+def test_ki_180_edit_without_dispatch_reminds(tmp):
+    """5.0.0 KI-180 (lessons 48, 117): a director session (runtime.roles) that edited files in a round and wrote no
+    DISPATCH gets HINT H-180P at Stop; a DISPATCH line written with no `dispatch_check.py --dup` run in the round gets
+    HINT H-180D. A worker session editing files, a round with a DISPATCH, or a dup check before it: nothing."""
+    repo = c3l5_hint_repo(tmp, "k180", roles={"director_sessions": ["dir-1"]})
+    edit = lambda sid, path="src/a.py", text="x = 1": c3l5_hint(repo, "PostToolUse", session_id=sid, tool_name="Edit",
+                                                               tool_input={"file_path": path, "new_string": text})
+    edit("dir-1")
+    out = c3l5_hint(repo, "Stop", session_id="dir-1")
+    check("ki180 director edited code, no DISPATCH: reminded", len(out) == 1 and "H-180P" in out[0], out)
+    edit("wk-1")
+    check("ki180 a worker editing code: quiet", c3l5_hint(repo, "Stop", session_id="wk-1") == [])
+    dispatch = "DISPATCH WO-007 rev=1 sha=" + "a" * 64 + " | class=dev effort=high"
+    out = edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch)
+    check("ki180 DISPATCH with no dup check: reminded", len(out) == 1 and "H-180D" in out[0], out)
+    edit("dir-1")
+    check("ki180 a round with a DISPATCH: no H-180P", c3l5_hint(repo, "Stop", session_id="dir-1") == [])
+    c3l5_hint(repo, "PostToolUse", session_id="dir-1", tool_name="Bash",
+              tool_input={"command": "python -I -X utf8 tools/dispatch_check.py --dup \"title\""})
+    check("ki180 dup check first: no H-180D", edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch) == [])
+    c3l5_hint(repo, "Stop", session_id="dir-1")
+    c3l5_once("ki180 H-180D", repo, "H-180D", lambda: edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch), stop=False)
+
+
+def test_ki_181_build_without_go_reminds(tmp):
+    """5.0.0 KI-181 (lesson 90: heavy runs wait for GO on the board): a heavy build / capture command (heavy_patterns)
+    with no GO line on the go_board whose window holds now gives HINT H-181, once a round; a live GO, a light
+    command, or a project without a go_board: nothing."""
+    board = "GO wt-l5-full-selftest selftest 2026-12-12T14:00+08:00 30\n"
+    repo = c3l5_hint_repo(tmp, "k181", hints={"go_board": "BOARD.md"}, files={"BOARD.md": board})
+    build = lambda now=C3L5_HINT_NOW: c3l5_hint(repo, "PreToolUse", now=now, tool_name="Bash", tool_input={
+        "command": "Unity.exe -projectPath p -batchmode -executeMethod Build.Run -quit"})
+    c3l5_once("ki181 a build after the GO window", repo, "H-181", build)
+    check("ki181 inside the GO window: quiet", build("2026-12-12T14:10:00+08:00") == [])
+    check("ki181 a light command: quiet", c3l5_hint(repo, "PreToolUse", tool_name="Bash",
+                                                   tool_input={"command": "git status"}) == [])
+    plain = c3l5_hint_repo(tmp, "k181none")
+    check("ki181 no go_board set: quiet", c3l5_hint(plain, "PreToolUse", tool_name="Bash", tool_input={
+        "command": "Unity.exe -batchmode -quit"}) == [])
+
+
+def test_ki_182_agent_without_language_reminds(tmp):
+    """5.0.0 KI-182 (lesson 135: dispatch prompts and subagents carry the language): an Agent / Task prompt that does
+    not state the project's language (language.user) gives HINT H-182, once a round; a prompt with a LANG line or
+    the language's name, or a project with no language block: nothing."""
+    repo = c3l5_hint_repo(tmp, "k182", language={"user": "zh-TW"})
+    agent = lambda prompt: c3l5_hint(repo, "PreToolUse", tool_name="Agent", tool_input={"prompt": prompt})
+    c3l5_once("ki182 no language in the prompt", repo, "H-182", lambda: agent("Review the pack in out/ and list defects."))
+    check("ki182 a LANG line: quiet", agent("LANG = zh-TW\nReview the pack.") == [])
+    check("ki182 the language named: quiet", agent("請用繁體中文回報，檢查這個資料夾。") == [])
+    plain = c3l5_hint_repo(tmp, "k182none")
+    check("ki182 no language block: quiet", c3l5_hint(plain, "PreToolUse", tool_name="Agent",
+                                                     tool_input={"prompt": "Review."}) == [])
+
+
+def test_ki_183_po_pending_in_self_list_warns(tmp):
+    """5.0.0 KI-183 (lesson 137, docs/06b 自決清單): a PO_PENDING line that is one of the Director's own reversible
+    decisions (rounds, choosing a technical option, splitting an order, flaky tests ...) gives HINT H-183 when written
+    and `~ WARN PO_PENDING_SELF file:line` from `rule_hints.py po-pending` (for status_gen). A line about deleting,
+    publishing, paying or user-level settings is the PO's and stays quiet."""
+    repo = c3l5_hint_repo(tmp, "k183", files={"DIRECTOR/PO_PENDING.md": "- 測試不穩要不要重跑？\n"
+                                              "- 要不要刪除舊的證據資料夾？\n- 公開發布 5.0.0？\n"})
+    write = lambda text: c3l5_hint(repo, "PostToolUse", tool_name="Edit", tool_input={
+        "file_path": "DIRECTOR/PO_PENDING.md", "new_string": text})
+    c3l5_once("ki183 a self-decide case in PO_PENDING", repo, "H-183", lambda: write("- 方案 A 還是方案 B？"))
+    check("ki183 a PO-only case: quiet", write("- 要不要刪除舊的證據資料夾？") == [])
+    expect("ki183 po-pending lists the self-decide line", "rule_hints.py", 0, "po-pending",
+           repo / "DIRECTOR" / "PO_PENDING.md", says=["~ WARN PO_PENDING_SELF", "PO_PENDING.md:1 測試不穩",
+                                                      "PO_PENDING_SELF: WARN warnings=1"])
+
+
+def test_ki_185_approval_scope_logged(tmp):
+    """5.0.0 KI-185 (docs/14: one approval, one thing; no generalising; no asking again): record_approval keeps the
+    user's exact words (masked) and scope, with an audit line kind=rule_override; the same action again gives HINT
+    H-185 citing the words instead of asking again; the same kind of action beyond the scope gives H-185 saying the
+    approval does not extend. Other commands, or no approvals kept: nothing."""
+    repo = c3l5_hint_repo(tmp, "k185")
+    state = repo / ".dw_state"
+    log = repo / "audit.jsonl"
+    mod = c3l5_mod("rule_hints")
+    token = "ghp_" + "Z" * 36
+    entry = mod.record_approval(state, "git push github-private  v410-c3l5", f"可以，推 v410-c3l5 到私人備份（{token}）",
+                                "只推 v410-c3l5 到 github-private 一次", "PO 2026-12-12 15:40 訊息", audit=log)
+    check("ki185 the words are kept, the token masked", "可以，推 v410-c3l5" in entry["words"] and token not in entry["words"],
+          entry)
+    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("ki185 one audit line kind=rule_override with scope and words", len(rows) == 1
+          and rows[0]["kind"] == "rule_override" and rows[0]["result"]["status"] == "override"
+          and rows[0]["result"]["scope"].startswith("只推") and token not in json.dumps(rows[0]), rows)
+    expect("ki185 the audit log still verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+    push = lambda cmd: c3l5_hint(repo, "PreToolUse", tool_name="Bash", tool_input={"command": cmd})
+    out = push("git push github-private v410-c3l5")
+    check("ki185 the same action cites the approval", len(out) == 1 and "H-185" in out[0] and "已核准" in out[0], out)
+    out = push("git push origin main")
+    check("ki185 beyond the scope: not generalised (H-185S)", len(out) == 1 and out[0].startswith("HINT H-185S:")
+          and "不推廣" in out[0], out)
+    check("ki185 another command: quiet", push("git status") == [])
+    c3l5_hint(repo, "Stop")
+    c3l5_once("ki185", repo, "H-185", lambda: push("git push github-private v410-c3l5"), stop=False)
+    plain = c3l5_hint_repo(tmp, "k185none")
+    check("ki185 nothing kept: quiet", c3l5_hint(plain, "PreToolUse", tool_name="Bash",
+                                                 tool_input={"command": "git push origin main"}) == [])
+
+
+def test_ki_179_record_write_future_reminds(tmp):
+    """5.0.0 KI-179 as a reminder: writing a record file (RESUME_STATE*, *LOG*.md) with a time later than now gives
+    HINT H-179 once a round, from the written text only (no file is read); other files, or clock times: nothing."""
+    repo = c3l5_hint_repo(tmp, "k179h")
+    write = lambda path, text: c3l5_hint(repo, "PostToolUse", tool_name="Write", tool_input={"file_path": path,
+                                                                                            "content": text})
+    c3l5_once("ki179 a future time in RESUME_STATE", repo, "H-179",
+              lambda: write("v410/C3L5_RESUME_STATE.md", "UPDATED: 2026-12-13 09:00\n"))
+    check("ki179 a clock time: quiet", write("RESUME_STATE.md", "UPDATED: 2026-12-12 15:44\n") == [])
+    check("ki179 not a record file: quiet", write("docs/plan.md", "UPDATED: 2026-12-13 09:00\n") == [])
+
+
+def test_ki_17x_normal_flow_no_reminder(tmp):
+    """5.0.0 L5 counter-example for every reminder: a normal round of a worker in a project with every setting on
+    (language, go_board, roles, director log) gives no line at all, through the hook CLI too (0 output, exit 0), and
+    a call that triggers nothing writes no state file."""
+    repo = c3l5_hint_repo(tmp, "k17x", hints={"go_board": "BOARD.md"}, language={"user": "zh-TW"},
+                          roles={"director_sessions": ["dir-1"]},
+                          files={"BOARD.md": "GO wt full 2026-12-12T15:00+08:00 120\n",
+                                 "DIRECTOR/DIRECTOR_LOG.md": "CHECK_AT 2026-12-20T09:00+08:00 runtime.locks 7d\n"})
+    calls = [("PreToolUse", {"tool_name": "Read", "tool_input": {"file_path": "a.md"}}),
+             ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "git status"}}),
+             ("PreToolUse", {"tool_name": "Agent", "tool_input": {"prompt": "LANG = zh-TW\n看一下這包。"}}),
+             ("PreToolUse", {"tool_name": "Bash", "tool_input": {"command": "Unity.exe -batchmode -quit"}}),
+             ("PostToolUse", {"tool_name": "Edit", "tool_input": {"file_path": "src/a.py", "new_string": "x"}}),
+             ("PostToolUse", {"tool_name": "Write", "tool_input": {"file_path": "RESUME_STATE.md",
+                                                                   "content": "UPDATED: 2026-12-12 15:40\n"}}),
+             ("PostToolUse", {"tool_name": "SendMessage", "tool_input": {"to": "x", "message": "done"}}),
+             ("Stop", {})]
+    out = [c3l5_hint(repo, event, **payload) for event, payload in calls]
+    check("ki17x normal flow: no reminder at all", out == [[]] * len(calls), out)
+    for event, payload in calls[:2]:
+        payload = dict(payload, session_id="s-2")
+        proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "event", event,
+                               "--repo", str(repo), "--state-dir", str(repo / ".cli_state"),
+                               "--now", C3L5_HINT_NOW], input=json.dumps(payload), capture_output=True,
+                              encoding="utf-8", timeout=60)
+        check(f"ki17x CLI {event} {payload['tool_name']}: 0 output, exit 0", proc.returncode == 0
+              and proc.stdout == "" and proc.stderr == "", proc.stdout + proc.stderr)
+    check("ki17x a call that triggers nothing writes no state", not (repo / ".cli_state").exists())
+    check("ki17x nothing blocks: no block rules", c3l5_mod("rule_hints").BLOCK_RULES == [])
+
+def test_ki_257_audit_surrogate_reported(tmp):
+    """5.0.0 KI-257 (REPORT_C2E, from the DSH variant): text holding a lone surrogate (\ud83e, half of a cut emoji)
+    could not be written (the hook line was lost: written=no) and a hand-made line holding one stopped verify with a
+    traceback. Now the writer joins a pair and turns a lone surrogate into U+FFFD, and verify / recover treat such a
+    line as a break: `BROKEN seq=n: ... lone surrogate`, exit 1, no traceback. Normal text keeps the same hash."""
+    audit = c3l5_mod("audit_log")
+    folder = c3l5_dir(tmp, "k257")
+    log = folder / "audit.jsonl"
+    first = audit.append_event(log, "hint", "H-1", "plain 😀 text", {"status": "shown"})
+    check("ki257 normal text: same line and hash as before", first["reason"] == "plain 😀 text"
+          and first["hash"] == audit.digest(first))
+    lone, pair = "cut " + chr(0xD83E), "pair " + chr(0xD83D) + chr(0xDE00)
+    second = audit.append_event(log, "hint", "H-2", lone + " / " + pair, {"status": "shown", lone: 1})
+    check("ki257 a lone surrogate is written as U+FFFD, a pair joined", second["reason"] == "cut \ufffd / pair 😀"
+          and "cut \ufffd" in second["result"], second)
+    kept = audit.encodable({"a" + chr(0xD800): 1, "a\ufffd": 2, "b": [chr(0xDC00)]})
+    check("ki257 keys that become the same all stay", kept == {"a\ufffd": 2, "a\ufffd\ufffd": 1, "b": ["\ufffd"]}, kept)
+    payload = ('{"session_id":"s","tool_name":"Bash","tool_input":{"command":"echo cut ' + chr(92) + 'ud83e"},'
+               '"tool_response":"ok"}')  # the JSON escape of a lone surrogate, as a hook may send it
+    proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
+                          input=payload, capture_output=True, encoding="utf-8", timeout=60)
+    check("ki257 the hook writes a call holding a cut emoji", proc.returncode == 0 and "written=no" not in proc.stderr
+          and len(log.read_text(encoding="utf-8").splitlines()) == 3, proc.stderr)
+    expect("ki257 the log written that way verifies", "audit_log.py", 0, "verify", "--log", log, says="entries=3",
+           lacks="BROKEN")
+    rows = log.read_text(encoding="utf-8").splitlines()
+    bad = json.loads(rows[-1])
+    bad.update(seq=4, prev=bad["hash"], reason="x")
+    bad["hash"] = "0" * 64
+    with open(log, "ab") as fh:
+        fh.write((json.dumps(bad).replace('"x"', '"' + chr(92) + 'ud800"') + "\n").encode("ascii"))
+    expect("ki257 a hand-made line with a lone surrogate is a break, not a traceback", "audit_log.py", 1, "verify",
+           "--log", log, says=["BROKEN seq=4: holds text that is not valid UTF-8 (a lone surrogate)", "entries=3"],
+           lacks="Traceback")
+    expect("ki257 head reports the break too", "audit_log.py", 1, "head", "--log", log, says="BROKEN seq=4",
+           lacks="Traceback")
+    try:
+        audit.append_event(log, "hint", "H-3", "after", {"status": "shown"})
+        refused = None
+    except audit.AuditError as error:
+        refused = str(error)
+    check("ki257 writing after it is refused like any broken last line", refused and "does not check out" in refused,
+          refused)
+    expect("ki257 recover cuts the line", "audit_log.py", 0, "recover", "--log", log, says="took out 1 lines",
+           lacks="Traceback")
+    expect("ki257 after recover the chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK",
+           lacks="BROKEN")
+# ---- C3L5 end ----
 # ---- C3L6 begin ----
 # 5.0.0 batch 3 line L6: 先找現成 (tools/prior_art_check.py, S8), the outside-source rule (KI-155), the end of the
 # 4.0.0 grace (KI-129 + KI-137), the plan-table orphan rows (KI-152) and the order template fields (KI-159/160/189).
@@ -35076,6 +35978,37 @@ def main():
         guarded(test_ki_257_suite_hooks_and_ci_scan, tmp)
         guarded(test_ki_258_pay_is_not_a_step, tmp)
         # ---- C3L4 end ----
+        # ---- C3L5 begin ----
+        guarded(test_s7_rules_registry_rows, tmp)  # 5.0.0 C3L5
+        guarded(test_s7_unregistered_rule_sentence, tmp)  # 5.0.0 C3L5
+        guarded(test_s6_rule_change_diff, tmp)  # 5.0.0 C3L5
+        guarded(test_s10_hint_once_per_round, tmp)  # 5.0.0 C3L5
+        guarded(test_s10_audit_event_kinds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_project_rule_overrides_default, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_override_logged_in_audit, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_safety_override_flagged_not_blocked, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_rule_file_change_without_changelog_fails, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_user_rule_edit_auto_logged, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_non_rule_file_edit_not_logged, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_typo_fix_with_changelog_passes, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_171_two_writers_detected, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_179_future_timestamp_reported, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_179_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
+        guarded(test_p20_future_timestamp_fails, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_184_inventory_lists_all, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_184_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_176_config_review_due_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_178_message_count_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_178_start_session_not_po_round_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_179_record_write_future_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_180_edit_without_dispatch_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_181_build_without_go_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_182_agent_without_language_reminds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_183_po_pending_in_self_list_warns, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_185_approval_scope_logged, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_17x_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_257_audit_surrogate_reported, tmp)  # 5.0.0 C3L5
+        # ---- C3L5 end ----
         # ---- C3L6 begin ----
         guarded(test_ki_155_c0_needs_external_url, tmp)  # 5.0.0 C3L6
         guarded(test_ki_155_project_files_not_counted, tmp)  # 5.0.0 C3L6
