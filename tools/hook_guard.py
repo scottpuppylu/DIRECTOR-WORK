@@ -57,8 +57,11 @@ Write / Edit of the rules file in use, of guard_rules.json beside this script or
 worker and asked for a Director, and so is a shell command that writes one of them (named by file name, in any
 word): a > whose target names it, or sed / perl -i, tee, cp, mv, rm, Set-Content, Out-File, git checkout / restore,
 [IO.File]::WriteAllText and the like with the name among their words. Reading them (cat, git diff, running the hook,
-git log -p ... > elsewhere) passes. A name kept in a variable, or a file written by code that a command runs
-(python -c, a script), is not seen.
+git log -p ... > elsewhere) passes. 5.0.0 KI-219: code written in the command (python -c, python - <<EOF, a
+here-string or a pipe into python, node -e, perl -e, ruby -e, php -r) is read too: open(..., 'w'), write_text,
+os.remove, shutil.copy / move, fs.writeFileSync ... of a guarded name is the same write; when the code computes the
+path it writes, a guarded name anywhere in that code or its arguments counts (the message says so). A name kept in a
+variable of the shell, or a file written by a script file the command runs (python x.py), is not seen.
 With --pause-flag FILE (needs --rules; tools/pause_ctl.py on|off) every tool call is first checked against the
 flag: while FILE exists, a call is denied (exit 2, "PAUSED by WHO at TIME: REASON; ..." on stderr) unless the rules
 file's "pause" section lets it through: its allow_tools, read-only MCP actions, the internal report channel, Write /
@@ -135,7 +138,9 @@ DW6 counts only git forms that change something (config / update-ref / notes / g
 read forms pass (branch / tag listing, stash list / show, worktree list, config --get / --list, notes list / show,
 show-ref ...). mkdir / md and patch count as writes, and roles.write_tools entries may be fnmatch patterns (default:
 common MCP write tools). A call with a non-empty agent_id (the platform's subagent field) is not the director.
-Not covered: an interpreter that writes (python -c, node -e), a script file, curl -o, tar / unzip, git aliases.
+5.0.0 KI-219: what code written in the command writes (python -c, a heredoc into python, node -e ...) with a
+literal path counts for DW6 as written (a computed path is not guessed here). Not covered: a script file, curl -o,
+tar / unzip, git aliases.
 A rule with a bad regex is skipped and reported as `~ WARN DANGER_RULES_INVALID` (the others still apply); a config
 that cannot be read leaves the defaults in force and says so. Without --hook the options above are unchanged.
 
@@ -178,7 +183,10 @@ BLOCK_RULES = [
     {"id": "G00", "purpose": "keep a guarded session from editing the guard rules or this hook",
      "why_not_remind": "a session that rewrites its own guard can turn every other rule off",
      "negatives": [["Bash", "cat tools/guard_rules.json"], ["Bash", "git diff tools/hook_guard.py"],
-                   ["Bash", "python tools/hook_guard.py --help"]]},
+                   ["Bash", "python tools/hook_guard.py --help"],
+                   ["Bash", "python -c \"print(open('tools/guard_rules.json').read())\""],
+                   ["Bash", "python -c \"import json; open('out.json','w').write(open('tools/guard_rules.json').read())\""],
+                   ["Bash", "node -e \"console.log(require('fs').readFileSync('tools/hook_guard.py','utf8'))\""]]},
     {"id": "builtin", "purpose": "stop git push, history rewrites, bare stash, deleting worktrees / branches / tags and "
      "ending processes by name, which lose other people's work",
      "why_not_remind": "these cannot be undone once they run; a reminder comes after the loss",
@@ -1693,6 +1701,703 @@ def shell_write_match(m, commands, targets, cwd, home, line=""):
     return any(writes_file(n, r) and any(hit(w) for w in written_words(n, r, cwd)) for n, r in commands)
 
 
+# 5.0.0 KI-219 (總監 2026-12-12, C2A3): code written in the command itself is read as text. python -c CODE,
+# python - <<EOF, python <<< CODE, ... | python, node -e / -p, bun -e, deno eval, perl -e, ruby -e, php -r (also through
+# uv run / poetry run / conda run ...): a write call in that code (open with w / a / x / +, write_text, write_bytes,
+# shutil.copy / move (the destination), os.remove / unlink, rename, fs.writeFileSync, File.write, perl unlink ...) whose
+# path is a literal, or is built only from literals and the home folder (Path.home() / '.claude', os.path.join(...)),
+# is a write of that path, as if the shell wrote it: every rule that stops a shell write gives the same verdict, and a
+# director's DW6 counts it. A write whose path the code computes (a variable, sys.argv[1]) counts, for the block rules
+# only, as a write of each path the code or its arguments name; the message says so, and the way out is to write the
+# path as a quoted literal. A script file (python x.py) is not read: what it does to brief-history is found afterwards
+# by spec_gate.py check (brief-history/HASHES.json); its other writes, and what code runs (subprocess, os.system),
+# stay unseen.
+INTERPRETERS = (("py", re.compile(r"pyw?|pythonw?[0-9.]*|pypy[0-9.]*")), ("js", re.compile(r"node(?:js)?|bun")),
+                ("deno", re.compile(r"deno")), ("perl", re.compile(r"perl[0-9.]*")),
+                ("ruby", re.compile(r"ruby[0-9.]*|jruby")), ("php", re.compile(r"php[0-9.]*")))
+RUNNERS = {"uv", "poetry", "pipenv", "conda", "mamba", "micromamba", "pdm", "hatch", "rye", "pixi"}
+RUNNER_VALUE_OPTS = {"--python", "-p", "--with", "--with-requirements", "--with-editable", "--env-file", "--directory",
+                     "--project", "--package", "-n", "--name", "--prefix", "--extra", "--group", "--index",
+                     "--index-url", "-e", "--environment", "--cwd"}
+# kind: (letters that give the code, letters whose value is the rest of the word or the next word, letters whose value
+# is only the rest of the word, letters followed by digits, letters that run a module or a file instead)
+SHORT_OPTS = {"py": ("c", "XW", "", "", "m"), "perl": ("eE", "", "IMmdDixF", "l0C", ""),
+              "ruby": ("e", "rICE", "FxTKW", "0", ""), "php": ("rBRE", "dcz", "", "", "fF")}
+LONG_VALUE_OPTS = {"py": {"--check-hash-based-pycs"}, "ruby": {"--encoding", "--external-encoding", "--internal-encoding"}}
+JS_CODE = {"-e", "--eval", "-p", "--print", "-pe", "-ep"}
+JS_VALUE = {"-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--env-file",
+            "--input-type", "--title", "--stack-size", "--inspect-port"}
+REDIRECT_OP = re.compile(r"[0-9&*]*(<<<|<<-?|<|>>|>\||>)(.*)", re.S)
+CODE_HOME = re.compile(r"(?:pathlib\.)?Path\.home\(\)|os\.homedir\(\)|Dir\.home|"
+                       r"(?:os\.environ|process\.env|ENV|\$ENV|\$_SERVER|\$_ENV)(?:\[\s*['\"](?:HOME|USERPROFILE)['\"]\s*\]|"
+                       r"\{\s*['\"]?(?:HOME|USERPROFILE)['\"]?\s*\}|\.(?:HOME|USERPROFILE))|"
+                       r"(?:os\.environ\.get|os\.getenv|getenv|ENV\.fetch|Deno\.env\.get)\(\s*['\"](?:HOME|USERPROFILE)['\"]\s*\)|"
+                       r"os\.path\.expanduser\(\s*['\"]~['\"]\s*\)")
+JOIN_CALLS = re.compile(r"(?:pathlib\.)?(?:Pure(?:Posix|Windows)?)?Path|os\.path\.join|path\.(?:posix\.|win32\.)?(?:join|resolve)|"
+                        r"File\.join|Pathname\.new|Pathname")
+SAME_CALLS = re.compile(r"str|String|os\.fspath|os\.path\.(?:abspath|realpath|normpath|expanduser)|path\.(?:normalize|posix\.normalize)|"
+                        r"File\.(?:expand_path|absolute_path)|realpath|fs\.realpathSync")
+SAME_SUFFIX = re.compile(r"\.(?:resolve|absolute|expanduser|as_posix|toString|to_s|to_path|cleanpath|expand_path)(?:\(\s*\))?$")
+MODULE_RECEIVER = re.compile(r"(?:[\w$]+\.)*(?:os|shutil|fs|fsp|fse|promises|io|pathlib|codecs|gzip|bz2|lzma|tarfile|zipfile|"
+                             r"File|FileUtils|Dir|IO|Deno|Bun)")
+PATH_RECEIVER = re.compile(r"\(*\s*(?:pathlib\.)?(?:Pure(?:Posix|Windows)?)?Path\b")
+PATH_STEPS = {"Path", "PurePath", "PosixPath", "WindowsPath", "PurePosixPath", "PureWindowsPath", "home", "cwd", "parent",
+              "with_name", "with_suffix", "with_stem", "joinpath", "resolve", "absolute", "expanduser"}
+# a name the code also binds some other way than one plain name = value: its value is not known from the text
+OTHER_BINDINGS = (r"\bfor\s*\(?\s*(?:(?:const|let|var|my|our)\s+)?([^;\n]*?)\s+(?:in|of)\b", r"\bforeach\s*\(?\s*(?:my\s+)?([^;\n{]*)",
+                  r"\bas\s+([^:;\n)]*)", r"\b(?:def|function|sub)\b[^(\n]*\(([^)]*)\)", r"\blambda\b([^:\n]*):",
+                  r"\(([^()]*)\)\s*=>", r"([A-Za-z_$][\w$]*)\s*=>", r"\|([^|\n]*)\|", r"\bimport\b([^;\n]*)",
+                  r"\bcatch\s*\(([^)]*)\)", r"\b(?:my|our|local|list)\s*\(([^)]*)\)",
+                  r"(?:^|[;\n{])\s*(?:(?:const|let|var)\s*)?[\[{(]?\s*([$@]?[A-Za-z_$][\w$]*(?:\s*,\s*[*$@]?[A-Za-z_$][\w$]*)+)\s*[\]})]?\s*=(?![=~>])",
+                  r"(?:const|let|var)\s*[\[{]([^=]*?)[\]}]\s*=",
+                  r"([$@]?[A-Za-z_$][\w$]*)\s*(?:\*\*|//|<<|>>|\|\||&&|\?\?|[-+*/%|&^.@])=(?!=)",
+                  r"([$@]?[A-Za-z_$][\w$]*)\s*(?::=|\+\+|--)", r"(?:\+\+|--)\s*([$@]?[A-Za-z_$][\w$]*)")
+OPEN_CALL = (r"(?<![\w$.])(?:(?:fs\.)?promises\.|(?:io|codecs|builtins|os|gzip|bz2|lzma|tarfile|fs|fsp|File|Kernel|IO|Deno)\.)?"
+             r"(?:openSync|open|fopen)|(?<![\w$.])File\.new")
+FROM_SHUTIL, FROM_OS = r"\bfrom\s+shutil\s+import\b", r"\bfrom\s+os\s+import\b"
+# (interpreters, the call, what it writes, a word the code must also hold): "open" the path when the mode writes,
+# "perl-open" perl's open, "copy" the destination (and the source's name in it when it is a folder), "self" the
+# expression before the dot, "path-self+0" that and the first argument and "path-open" that when the mode writes,
+# both only when the expression is a Path(...) (str.replace is no write), a tuple the arguments at these places,
+# "all" every argument
+CODE_WRITES = [(kinds.split(), re.compile(call), what, need and re.compile(need)) for kinds, call, what, need in (
+    ("py js ruby php deno", OPEN_CALL, "open", None),
+    ("perl", r"(?<![\w$&>:])open", "perl-open", None),
+    ("py", r"\.(?:write_text|write_bytes|unlink|touch|rmdir|symlink_to|hardlink_to)", "self", None),
+    ("py", r"\.(?:rename|replace)", "path-self+0", None),
+    ("py", r"\.open", "path-open", None),
+    ("py", r"(?<![\w$.])shutil\.(?:copyfile|copytree|copy2|copy)", "copy", None),
+    ("py", r"(?<![\w$.])(?:copyfile|copytree|copy2|copy)", "copy", FROM_SHUTIL),
+    ("py", r"(?<![\w$.])shutil\.move", (0, 1), None),
+    ("py", r"(?<![\w$.])move", (0, 1), FROM_SHUTIL),
+    ("py", r"(?<![\w$.])shutil\.rmtree", (0,), None),
+    ("py", r"(?<![\w$.])rmtree", (0,), FROM_SHUTIL),
+    ("py", r"(?<![\w$.])os\.(?:removedirs|remove|unlink|rmdir|truncate)", (0,), None),
+    ("py", r"(?<![\w$.])(?:removedirs|remove|unlink|rmdir|truncate)", (0,), FROM_OS),
+    ("py", r"(?<![\w$.])os\.(?:renames|rename|replace)", (0, 1), None),
+    ("py", r"(?<![\w$.])(?:renames|rename|replace)", (0, 1), FROM_OS),
+    ("py", r"(?<![\w$.])os\.(?:symlink|link)", (1,), None),
+    ("js", r"(?<![\w$])(?:(?:writeFile|appendFile|outputFile|outputJson|writeJson)(?:Sync)?|createWriteStream|"
+           r"(?:truncate|unlink|rmdir|rm|remove|emptyDir)Sync)", (0,), None),
+    ("js", r"(?<![\w$])(?:fs|fsp|fse|promises)\.(?:unlink|rmdir|rm|truncate|remove|emptyDir)", (0,), None),
+    ("js", r"(?<![\w$])(?:copyFile|cp|copy)Sync|(?<![\w$])copyFile|(?<![\w$])(?:fs|fsp|fse|promises)\.(?:cp|copy)", "copy", None),
+    ("js", r"(?<![\w$])(?:rename|move)Sync|(?<![\w$])(?:fs|fsp|fse|promises)\.(?:rename|move)", (0, 1), None),
+    ("js", r"(?<![\w$])Bun\.write", (0,), None),
+    ("deno", r"(?<![\w$])Deno\.(?:writeTextFile|writeFile|remove|truncate|create)(?:Sync)?", (0,), None),
+    ("deno", r"(?<![\w$])Deno\.rename(?:Sync)?", (0, 1), None),
+    ("deno", r"(?<![\w$])Deno\.copyFile(?:Sync)?", "copy", None),
+    ("ruby", r"(?<![\w$])(?:File|IO)\.(?:binwrite|write)", (0,), None),
+    ("ruby", r"(?<![\w$])File\.(?:delete|unlink)", "all", None),
+    ("ruby", r"(?<![\w$])File\.rename", (0, 1), None),
+    ("ruby", r"(?<![\w$])FileUtils\.(?:rm_rf|rm_r|rm_f|rm|remove_file|remove_dir|remove|touch|rmdir)", (0,), None),
+    ("ruby", r"(?<![\w$])FileUtils\.(?:mv|move)", (0, 1), None),
+    ("ruby", r"(?<![\w$])FileUtils\.(?:cp_r|cp|copy_file|copy|install|ln_sf|ln_s|ln)", "copy", None),
+    ("perl", r"(?<![\w$&>:])unlink", "all", None),
+    ("perl", r"(?<![\w$&>:])rename", (0, 1), None),
+    ("perl", r"(?<![\w$&>:])(?:File::Copy::)?(?:copy|cp)", "copy", r"File::Copy"),
+    ("perl", r"(?<![\w$&>:])(?:File::Copy::)?(?:move|mv)", (0, 1), r"File::Copy"),
+    ("php", r"(?<![\w$>:])(?:file_put_contents|unlink|touch|rmdir)", (0,), None),
+    ("php", r"(?<![\w$>:])rename", (0, 1), None),
+    ("php", r"(?<![\w$>:])copy", "copy", None))]
+WRITE_FLAGS = re.compile(r"(?:O_|::)?(?:WRONLY|RDWR|CREAT|APPEND|TRUNC)\b|\b(?:write|append|create|truncate|createNew)\s*:\s*true")
+MODE_LITERAL = re.compile(r"""(['"])[rbtU]{0,2}(?:[wax][bt+]{0,2}|\+[bt]?)\1""")
+STATEMENT_END = re.compile(r"[;\n}]|\s(?:or|and|if|unless|do|rescue|while|until)\b|\s(?:\|\||&&|\{)")
+COMPUTED = "_computed_"
+
+
+def interpreter(name, rest):
+    """(kind, its words) of a call that runs an interpreter, also through a runner (uv run python ...); (None, rest)
+    for any other command."""
+    if name in RUNNERS and rest[:1] == ["run"]:
+        k = 1
+        while k < len(rest) and rest[k].startswith("-"):
+            if rest[k] == "--":
+                k += 1
+                break
+            k += 2 if rest[k] in RUNNER_VALUE_OPTS else 1
+        if k >= len(rest):
+            return None, rest
+        name, rest = command_name(rest[k]), list(rest[k + 1:])
+    return next((kind for kind, pattern in INTERPRETERS if pattern.fullmatch(name)), None), rest
+
+
+def inline_code(kind, rest):
+    """(how, code words, words after the code) of an interpreter call. how: "code" when the code is a word of the
+    command (-c CODE, -e CODE, <<< CODE), "stdin" when it reads its code from stdin (a here-document, a pipe), None
+    for a script file, a module or a file sent to stdin."""
+    words, herestrings, from_file, k = [], [], False, 0
+    while k < len(rest):
+        w = rest[k]
+        op = None if getattr(w, "quoted", False) else REDIRECT_OP.fullmatch(w)
+        if op is None:
+            words.append(w)
+        else:
+            value = op.group(2)
+            if not value and k + 1 < len(rest):
+                k += 1
+                value = rest[k]
+            if op.group(1) == "<<<":
+                herestrings.append(value)
+            elif op.group(1) == "<":
+                from_file = True
+        k += 1
+    codes, k = [], 0
+    if kind == "js":
+        while k < len(words) and not codes:
+            w = words[k]
+            if w in JS_CODE and k + 1 < len(words):
+                codes, k = [words[k + 1]], k + 2
+            elif w.startswith(("--eval=", "--print=")):
+                codes, k = [w.split("=", 1)[1]], k + 1
+            elif w == "-" or not w.startswith("-"):
+                break
+            else:
+                k += 2 if w in JS_VALUE else 1
+    elif kind == "deno":
+        if words[:1] != ["eval"]:
+            return ("stdin" if words[:1] == ["run"] and "-" in words else None), [], []
+        k = 1
+        while k < len(words) and words[k].startswith("-"):
+            k += 1
+        codes, k = list(words[k:k + 1]), k + 1
+    else:
+        code_l, value_l, glued_l, digit_l, end_l = SHORT_OPTS[kind]
+        while k < len(words) and not (codes and kind == "py"):
+            w = words[k]
+            if w == "--":
+                k += 1
+                break
+            if w == "-" or not w.startswith("-"):
+                break
+            if w.startswith("--"):
+                k += 2 if w in LONG_VALUE_OPTS.get(kind, ()) else 1
+                continue
+            j, step = 1, 1
+            while j < len(w):
+                c = w[j]
+                if c in code_l:
+                    if j + 1 < len(w):
+                        codes.append(w[j + 1:])
+                    elif k + 1 < len(words):
+                        codes.append(words[k + 1])
+                        step = 2
+                    break
+                if c in end_l:
+                    return None, [], []
+                if c in value_l:
+                    step = 2 if j + 1 == len(w) else 1
+                    break
+                if c in glued_l:
+                    break
+                j += 1
+                while c in digit_l and j < len(w) and w[j] in "0123456789abcdefABCDEFx":
+                    j += 1
+            k += step
+    if codes:
+        return "code", codes, list(words[k:])
+    if k < len(words) and words[k] != "-":
+        return None, [], []
+    if herestrings:
+        return "code", herestrings, list(words[k + 1:])
+    return (None if from_file else "stdin"), [], list(words[k + 1:])
+
+
+def line_segments(command, shell="bash"):
+    """(text, here-document bodies) of each piece of a line, split at ; && || & and new lines outside quotes, (...)
+    and backticks; not at | (a pipe feeds the next command, so it stays in the piece). A PowerShell here-string
+    (@'...'@) stays in its piece, as text."""
+    seps = ("&&", "||", ";", "\n", "&") if shell == "bash" else ("&&", "||", ";", "\n")
+    esc = "\\" if shell == "bash" else "`"
+    out, bodies, pending, start, quote, depth, i, n = [], [], [], 0, None, 0, 0, len(command)
+    while i < n:
+        c = command[i]
+        if quote:
+            if c == esc and quote == '"':
+                i += 2
+                continue
+            if c == quote:
+                if command.startswith(quote * 2, i):
+                    i += 2
+                    continue
+                quote = None
+            i += 1
+            continue
+        if shell == "powershell" and command.startswith(("@'", '@"'), i) and command[i + 2:i + 3] in ("\n", "\r"):
+            end = command.find("\n" + command[i + 1] + "@", i)
+            bodies.append(command[command.find("\n", i) + 1:n if end < 0 else end])
+            i = n if end < 0 else end + 3
+            continue
+        if c == esc:
+            i += 2
+            continue
+        if c == "`" and shell == "bash":
+            i = matching_end(command, i)
+            continue
+        if c in "'\"":
+            quote, i = c, i + 1
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth = max(depth - 1, 0)
+        elif shell == "bash" and command.startswith("<<", i) and not command.startswith("<<<", i) and command[i - 1:i] != "<":
+            m = HEREDOC.match(command, i)
+            if m:
+                pending.append((next(g for g in m.groups()[1:] if g is not None), m.group(1) == "-"))
+                i = m.end()
+                continue
+        if c == "\n" and pending:
+            at = i + 1
+            for delim, tabs in pending:
+                found = heredoc_end(command, at, delim, tabs)
+                if found is None:
+                    bodies.append(command[at:])
+                    at = n
+                    break
+                bodies.append(command[at:found[0]])
+                at = found[1]
+            pending = []
+            if depth == 0:
+                out.append((command[start:i], bodies))
+                bodies, start = [], at
+            i = at
+            continue
+        sep = next((s for s in seps if command.startswith(s, i)), None) if depth == 0 else None
+        if sep == "&" and (command[i + 1:i + 2] == ">" or command[i - 1:i] in ("<", ">")):
+            sep = None  # &> and >& send output, they do not end a command
+        if sep:
+            out.append((command[start:i], bodies))
+            bodies, start = [], i + len(sep)
+            i = start
+            continue
+        i += 1
+    out.append((command[start:], bodies))
+    return out
+
+
+def code_quotes(kind):
+    return "'\"" if kind == "py" else "'\"`"
+
+
+def string_end(code, i, kind):
+    """Index just past the string literal that starts at code[i] (a quote)."""
+    q = code[i:i + 3] if kind == "py" and code[i:i + 3] in ("'''", '"""') else code[i]
+    j = i + len(q)
+    while j < len(code):
+        if code[j] == "\\":
+            j += 2
+            continue
+        if code.startswith(q, j):
+            return j + len(q)
+        j += 1
+    return len(code)
+
+
+def code_views(code, kind):
+    """(the code with its comments blanked, the same with the inside of each string blanked too): same length, so a
+    place in one is the same place in the other; calls are looked for in the second, their arguments read in the first."""
+    quotes, text, mask, i, n = code_quotes(kind), list(code), list(code), 0, len(code)
+    while i < n:
+        c = code[i]
+        if c in quotes:
+            end = string_end(code, i, kind)
+            q = 3 if kind == "py" and code[i:i + 3] in ("'''", '"""') else 1
+            for j in range(i + q, max(end - q, i + q)):
+                mask[j] = "\n" if code[j] == "\n" else " "
+            i = end
+            continue
+        if (c == "#" and kind in ("py", "ruby", "perl", "php") or code.startswith("//", i) and kind in ("js", "deno", "php")) \
+                and (i == 0 or code[i - 1] in " \t\r\n;{"):
+            nl = code.find("\n", i)
+            nl = n if nl < 0 else nl
+            for j in range(i, nl):
+                text[j] = mask[j] = " "
+            i = nl
+            continue
+        i += 1
+    return "".join(text), "".join(mask)
+
+
+def close_of(text, j, kind):
+    """Index of the bracket that closes the one at text[j] (strings skipped); len(text) when none does."""
+    depth, i, quotes = 0, j, code_quotes(kind)
+    while i < len(text):
+        c = text[i]
+        if c in quotes:
+            i = string_end(text, i, kind)
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return len(text)
+
+
+def top_split(text, sep, kind):
+    """text cut at each sep outside strings and brackets."""
+    parts, depth, start, i, quotes = [], 0, 0, 0, code_quotes(kind)
+    while i < len(text):
+        c = text[i]
+        if c in quotes:
+            i = string_end(text, i, kind)
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif depth == 0 and c == sep and not (sep in "/." and text[i + 1:i + 2] == sep):
+            parts.append(text[start:i])
+            start = i + 1
+        i += 1
+    return parts + [text[start:]]
+
+
+def literal(text, kind):
+    """The value of a plain string literal (quotes and escapes taken away), or None: no literal, or one that puts
+    values in (f'{x}', `${x}`, "#{x}", "$x")."""
+    text = text.strip()
+    m = re.match(r"(?i)[rbuf]{0,2}(?=['\"])", text) if kind == "py" else None
+    start = m.end() if m else 0
+    if start >= len(text) or text[start] not in code_quotes(kind) or string_end(text, start, kind) != len(text):
+        return None
+    q = 3 if kind == "py" and text[start:start + 3] in ("'''", '"""') else 1
+    prefix, quote, body = text[:start].lower(), text[start], text[start + q:len(text) - q]
+    if "f" in prefix and "{" in body or quote == "`" and (kind in ("ruby", "perl", "php") or "${" in body) \
+            or quote == '"' and (kind == "ruby" and "#{" in body or kind in ("perl", "php") and re.search(r"[$@][\w{]", body)):
+        return None
+    if "r" in prefix:
+        return body
+    if quote == "'" and kind in ("ruby", "perl", "php"):
+        return re.sub(r"\\([\\'])", r"\1", body)
+    return re.sub(r"\\([\\'\"`])", r"\1", body)
+
+
+def code_names(text, mask, kind):
+    """The variables a piece of code sets once, with one plain name = value: name -> the value's code. A name it also
+    binds another way (a second =, +=, a for / foreach / as / with target, a parameter, a list of targets, an import)
+    is left out: its value is not known from the text."""
+    ident = r"\$[A-Za-z_]\w*" if kind in ("perl", "php") else r"[A-Za-z_$][\w$]*" if kind in ("js", "deno") else r"[A-Za-z_]\w*"
+    sets, other = {}, set()
+    for m in re.finditer(rf"(?:^|(?<=[;\n{{]))[ \t]*(?:(?:const|let|var|my|our|local)\s+)?({ident})[ \t]*=(?![=~>])", mask):
+        start, depth, i = m.end(), 0, m.end()
+        while i < len(text):
+            c = text[i]
+            if c in code_quotes(kind):
+                i = string_end(text, i, kind)
+                continue
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                depth -= 1
+                if depth < 0:
+                    break
+            elif depth == 0 and (c == ";" or c == "\n" and text[i - 1:i] != "\\"):
+                break
+            i += 1
+        if m.group(1) in sets:
+            other.add(m.group(1))
+        sets[m.group(1)] = text[start:i]
+    for pattern in OTHER_BINDINGS:
+        for m in re.finditer(pattern, mask):
+            other.update(re.findall(r"[$@]?[A-Za-z_$][\w$]*", m.group(1)))
+    seen = re.findall(r"(?<![\w$.])([$@]?[A-Za-z_$][\w$]*)\s*=(?![=~>])", mask)  # also p = 'x' after if c:, f(p='x')
+    other.update(name for name in sets if seen.count(name) > 1)
+    return {name: value for name, value in sets.items() if name not in other and value.strip()}
+
+
+def path_expr(text, kind, depth=0, env=None):
+    """(path, complete) a piece of code stands for when it is built from string literals and the home folder
+    (Path('a') / 'b', os.path.join(Path.home(), '.claude'), '~/' + x, $ENV{HOME} . '/x'), also through a name env
+    (code_names) gives; a part it computes is _computed_ and makes it incomplete. None when no part is known."""
+    t = text.strip()
+    while t.startswith("(") and close_of(t, 0, kind) == len(t) - 1:
+        t = t[1:-1].strip()
+    if not t or depth > 8:
+        return None
+    value = literal(t, kind)
+    if value is not None:
+        return value, True
+    if CODE_HOME.fullmatch(t):
+        return "~", True
+    if env and t in env:
+        return path_expr(env[t], kind, depth + 1, env)
+    for sep in ("+", ".") if kind in ("perl", "php") else ("+", "/") if kind == "py" else ("+",):
+        parts = top_split(t, sep, kind)
+        if len(parts) > 1 and all(p.strip() for p in parts):
+            return join_parts(parts, kind, depth, "" if sep in "+." else "/", env)
+    suffix = SAME_SUFFIX.search(t)
+    if suffix:
+        return path_expr(t[:suffix.start()], kind, depth + 1, env)
+    if t.endswith(")"):
+        opener = next((k for k in range(len(t)) if t[k] == "(" and close_of(t, k, kind) == len(t) - 1), None)
+        if opener:
+            name, inner = t[:opener].strip(), t[opener + 1:-1]
+            args = [a for a in top_split(inner, ",", kind) if a.strip()]
+            if name.endswith((".joinpath", ".join")) and not JOIN_CALLS.fullmatch(name):
+                return join_parts([name.rsplit(".", 1)[0]] + args, kind, depth, "/", env)
+            if JOIN_CALLS.fullmatch(name) and args:
+                return join_parts(args, kind, depth, "/", env)
+            if SAME_CALLS.fullmatch(name) and args:
+                return path_expr(args[0], kind, depth + 1, env)
+    return None
+
+
+def path_receiver(rec, kind, env=None, depth=0):
+    """True when an expression is a pathlib Path: Path(...), Path.home(), a / join or a path step (.parent,
+    .with_suffix(...)) of one, or a name set once to one. b'..'.replace, s.replace, Path(x).read_bytes().replace: no."""
+    t = rec.strip()
+    while t.startswith("(") and close_of(t, 0, kind) == len(t) - 1:
+        t = t[1:-1].strip()
+    if env and t in env and depth < 8:
+        return path_receiver(env[t], kind, env, depth + 1)
+    parts = top_split(t, "/", kind)
+    if len(parts) > 1:
+        return path_receiver(parts[0], kind, env, depth + 1)
+    if not PATH_RECEIVER.match(t):
+        return False
+    level, steps = 0, []
+    for m in re.finditer(r"[()\[\]{}]|\.\s*([A-Za-z_]\w*)", code_views(t, kind)[1]):
+        if m.group(0) in "([{":
+            level += 1
+        elif m.group(0) in ")]}":
+            level -= 1
+        elif level == 0:
+            steps.append(m.group(1))
+    return all(step in PATH_STEPS for step in steps)
+
+
+def join_parts(parts, kind, depth, sep, env=None):
+    got = [path_expr(p, kind, depth + 1, env) for p in parts]
+    if all(g is None for g in got):
+        return None
+    texts = [g[0] if g else COMPUTED for g in got]
+    if sep:
+        out = ""
+        for x in texts:
+            out = x if not out or re.match(r"~|[A-Za-z]:[\\/]", x) or kind == "py" and x.startswith(("/", "\\")) \
+                else out.rstrip("/\\") + "/" + x.lstrip("/\\")
+    else:
+        out = "".join(texts)
+    return out, all(g and g[1] for g in got)
+
+
+def call_args(text, i, kind):
+    """(arguments, keyword arguments) of the call whose name ends at text[i]: inside (...), or for ruby / perl without
+    them up to the end of the statement; None when no call follows."""
+    j = i
+    while j < len(text) and text[j] in " \t":
+        j += 1
+    if j < len(text) and text[j] == "(":
+        inner = text[j + 1:close_of(text, j, kind)]
+    elif kind in ("ruby", "perl") and i < j < len(text) and re.match(r"""['"$:@\w]""", text[j]):
+        end, k, quotes = len(text), j, code_quotes(kind)
+        while k < len(text):
+            if text[k] in quotes:
+                k = string_end(text, k, kind)
+                continue
+            if STATEMENT_END.match(text, k):
+                end = k
+                break
+            k += 1
+        inner = text[j:end]
+    else:
+        return None
+    args, kw = [], {}
+    for part in top_split(inner, ",", kind):
+        part = part.strip()
+        m = re.match(r"([A-Za-z_]\w*)\s*(?:=(?![=>])|:(?!:))\s*", part) if kind in ("py", "ruby") else None
+        if m:
+            kw[m.group(1)] = part[m.end():]
+        elif part:
+            args.append(part)
+    return args, kw
+
+
+def receiver(mask, text, k):
+    """The expression just before text[k] (the dot of a method call): a name, a call, an index or a string, with
+    the calls and attributes it is made of."""
+    j = k
+    while j > 0:
+        c = mask[j - 1]
+        if c in ")]}":
+            depth, j = 0, j - 1
+            while j >= 0:
+                depth += {")": 1, "]": 1, "}": 1, "(": -1, "[": -1, "{": -1}.get(mask[j], 0)
+                if depth == 0:
+                    break
+                j -= 1
+            j = max(j, 0)
+        elif c in "'\"`":
+            j = max(mask.rfind(c, 0, j - 1), 0)
+        elif c.isalnum() or c in "_$.":
+            j -= 1
+        else:
+            break
+    return text[j:k].strip()
+
+
+def writes_mode(mode, text, kind):
+    """True when an open mode / flags argument writes: a literal with w / a / x / + (php also c), O_WRONLY / CREAT /
+    ..., write: true; a name when the code holds a write mode literal."""
+    if mode is None:
+        return False
+    value = literal(mode, kind)
+    if value is not None:
+        return bool(re.search(r"[wax+c]" if kind == "php" else r"[wax+]", value.split(":")[0]))
+    if WRITE_FLAGS.search(mode):
+        return True
+    return bool(re.fullmatch(r"\s*[A-Za-z_$][\w$]*\s*", mode)) and bool(MODE_LITERAL.search(text))
+
+
+def code_writes(code, kind, cwd=None):
+    """(paths, partly known paths, a path unknown) the write calls of a piece of interpreter code name."""
+    text, mask = code_views(code, kind)
+    exact, partial, unknown, env = [], [], False, code_names(text, mask, kind)
+
+    def put(expr):
+        nonlocal unknown
+        got = path_expr(expr, kind, env=env) if expr else None
+        if got is None:
+            unknown = True
+        else:
+            (exact if got[1] else partial).append(got[0])
+        return got
+
+    for kinds, call, what, need in CODE_WRITES:
+        if kind not in kinds or need and not need.search(text):
+            continue
+        for m in call.finditer(mask):
+            found = call_args(text, m.end(), kind)
+            if found is None:
+                continue
+            args, kw = found
+            if what == "open":
+                if writes_mode(kw.get("mode", kw.get("flags", kw.get("flag", args[1] if len(args) > 1 else None))), text, kind):
+                    put(kw.get("file", args[0] if args else None))
+            elif what == "perl-open":
+                mode = args[1] if len(args) > 1 else ""
+                value = literal(mode, kind)
+                write = re.match(r"\s*(?:\+?>|\+<)", value if value is not None else mode.lstrip("\"'"))
+                if not write or "|" in mode:
+                    continue
+                if len(args) > 2:
+                    put(args[2])
+                elif value is not None:
+                    exact.append(value[write.end():].lstrip(">").strip())
+                else:
+                    unknown = True
+            elif what == "copy":
+                if len(args) < 2:
+                    continue
+                dest, src = put(args[1]), path_expr(args[0], kind, env=env)
+                if dest and src and (dest[0].endswith(("/", "\\")) or os.path.isdir(arg_path(dest[0], cwd))):
+                    joined = dest[0].rstrip("/\\") + "/" + re.split(r"[/\\]", src[0].rstrip("/\\"))[-1]
+                    (exact if dest[1] and src[1] else partial).append(joined)
+            elif what in ("self", "path-self+0", "path-open"):
+                rec = receiver(mask, text, m.start())
+                if not rec or MODULE_RECEIVER.fullmatch(rec) or what != "self" and not path_receiver(rec, kind, env):
+                    continue
+                if what == "path-open":
+                    if writes_mode(kw.get("mode", args[0] if args else None), text, kind):
+                        put(rec)
+                    continue
+                put(rec)
+                if what == "path-self+0" and args:
+                    put(args[0])
+            else:
+                for k, arg in enumerate(args):
+                    if what == "all" or k in what:
+                        put(arg)
+    return exact, partial, unknown
+
+
+def code_guesses(code, kind):
+    """Every path a piece of code names, for a write whose path it computes: its string literals, the literals a /
+    chain joins (python) and what each Path / join call builds."""
+    text, _ = code_views(code, kind)
+    out, i, quotes = [], 0, code_quotes(kind)
+    while i < len(text):
+        if text[i] in quotes:
+            end = string_end(text, i, kind)
+            q = 3 if kind == "py" and text[i:i + 3] in ("'''", '"""') else 1
+            body = text[i + q:end - q]
+            if body and "\n" not in body and "://" not in body:
+                out.append(body)
+            i = end
+            continue
+        i += 1
+    if kind == "py":
+        for m in re.finditer(r"""(?:'[^'\n]*'|"[^"\n]*")(?:\s*/\s*(?:'[^'\n]*'|"[^"\n]*"))+""", text):
+            out.append("/".join(a or b for a, b in re.findall(r"""'([^'\n]*)'|"([^"\n]*)\"""", m.group(0))))
+    for m in re.finditer(r"(?<![\w$.])(?:(?:pathlib\.)?(?:Pure\w*)?Path|os\.path\.join|path\.(?:join|resolve)|File\.join|"
+                         r"Pathname\.new)\s*\(", text):
+        got = path_expr(text[m.start():close_of(text, m.end() - 1, kind) + 1], kind)
+        if got:
+            out.append(got[0])
+    return out
+
+
+def inline_writes(command, shell="bash", commands=None, cwd=None):
+    """(paths, guesses) of the code a shell line runs in an interpreter (KI-219): the paths its write calls name, and,
+    when a write's path is computed or only partly known, every path the code and its arguments name (guesses, for the
+    block rules only). Code this reader trips over counts as a computed write: every word of the line is a guess."""
+    commands = list(simple_commands(FD_DUP.sub(" ", command), shell)) if commands is None else commands
+    try:
+        exact, guessed = read_inline(command, shell, commands, cwd)
+    except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):
+        exact, guessed = [], [str(a) for n, r in commands if interpreter(n, r)[0] for w in r for a in word_alts(w)]
+    return [p for p in exact if p], [p for p in guessed if p]
+
+
+def read_inline(command, shell, commands, cwd):
+    exact, guessed, stdin, dynamic = [], [], {}, {}
+
+    def scan(kind, code, args):
+        paths, partial, unknown = code_writes(code, kind, cwd)
+        exact.extend(paths)
+        guessed.extend(partial)
+        if unknown or partial:
+            guessed.extend(code_guesses(code, kind) + [a for a in args if a and not a.startswith("-")])
+
+    def plain(text):
+        return text.replace("'\\''", "'").replace('\\"', '"') if shell == "bash" else text.replace('`"', '"')
+
+    for name, rest in commands:
+        kind, words = interpreter(name, rest)
+        if kind is None:
+            continue
+        how, codes, args = inline_code(kind, words)
+        args = [str(a) for w in args for a in word_alts(w)]
+        for code in codes:
+            for alt in word_alts(code):
+                scan(kind, str(alt), args)
+        if how == "stdin":
+            stdin.setdefault(kind, []).extend(args)
+        if any(getattr(c, "dynamic", False) for c in codes):
+            dynamic.setdefault(kind, []).extend(args)
+    if stdin:  # the code comes from a here-document, a here-string or a pipe (echo CODE | python) of the same piece
+        for text, bodies in line_segments(command, shell):
+            inner = strip_heredocs(text) if shell == "bash" else text
+            parts = list(simple_commands(FD_DUP.sub(" ", inner), shell))
+            kinds = {k for n, r in parts for k in [interpreter(n, r)[0]] if k in stdin}
+            words = [str(a) for n, r in parts for w in r if "(" in w for a in word_alts(w)] if kinds else []
+            for kind in kinds:
+                for code in bodies + words + [plain(text)]:
+                    scan(kind, code, stdin[kind])
+    for kind, args in dynamic.items():  # -c "$(...)": the code may be anywhere on the line
+        scan(kind, plain(command), args)
+    return exact, guessed
+
+
+def inline_guess_note(word):
+    return (f" (the code this line runs in an interpreter writes to a path it computes, and it names {word!r}, so that "
+            "counts as a write of it. Allowed: put the path it writes in the code as a quoted literal, such as "
+            "open('out.txt', 'w'))")
+
+
 CHANGE_DIR = {"cd", "chdir", "set-location", "sl", "pushd", "popd", "push-location", "pop-location"}
 
 
@@ -2510,8 +3215,10 @@ def memory_backup(call, now=None):
     return f" (kept: {', '.join(kept)})" if kept else ""
 
 
-def decide(data, profile, call, rules_path):
-    """All (decision, id, reason) the rules give for one hook input; empty when none applies."""
+def decide(data, profile, call, rules_path, full=None):
+    """All (decision, id, reason) the rules give for one hook input; empty when none applies. full: the command as
+    sent, here-document bodies included, when call holds it without them (main strips them for every other check);
+    the code python - <<EOF reads is read from it (5.0.0 KI-219)."""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
     if tool in data.get("internal_report_tools", []):
         return []
@@ -2539,8 +3246,14 @@ def decide(data, profile, call, rules_path):
     own = pathlib.Path(__file__)
     guarded = {rule_path(str(rules_path), None), rule_path(str(own), None), rule_path(str(own.with_name("guard_rules.json")), None)}
     names = {pathlib.Path(str(rules_path)).name.lower(), "guard_rules.json", own.name.lower()}
-    if tool in WRITE_TOOLS and target in guarded or self_write(commands, names, line_targets):
+    # 5.0.0 KI-219: what code written in the command writes is a write of the line; a computed path is a guess
+    source = resolve_names(full, shell)[0] if shell_call and isinstance(full, str) else command
+    inline, guessed = inline_writes(source, shell, None if source != command else commands, cwd) if shell_call else ([], [])
+    if tool in WRITE_TOOLS and target in guarded or self_write(commands, names, line_targets + inline):
         hits.append((SELF_RULE["decision"][base_profile(profile)], "G00", SELF_RULE["reason"]))
+    elif guessed and self_write([], names, guessed):
+        word = next(w for w in guessed if self_write([], names, [w]))
+        hits.append((SELF_RULE["decision"][base_profile(profile)], "G00", SELF_RULE["reason"] + inline_guess_note(word)))
     for rule in data["rules"]:
         decision = rule_decision(rule, profile)
         if decision == "none":
@@ -2551,10 +3264,15 @@ def decide(data, profile, call, rules_path):
         for m in as_list(rule["match"]):
             if (m["kind"] == "shell" and any(shell_match(m, n, r, cwd, home) for n, r in commands)
                     or m["kind"] == "path" and path_match(m, tool, targets, home)
-                    or m["kind"] == "path" and m.get("shell_write") and shell_write_match(m, commands, line_targets, cwd, home, command if shell_call else "")
+                    or m["kind"] == "path" and m.get("shell_write") and shell_write_match(m, commands, line_targets + inline, cwd, home, command if shell_call else "")
                     or m["kind"] == "mcp" and mcp_match(m, action, read_only)):
                 hits.append((decision, rule["id"], rule["reason"]))
                 break
+        else:
+            word = next((w for m in as_list(rule["match"]) if m["kind"] == "path" and m.get("shell_write")
+                         for w in guessed if shell_write_match(m, [], [w], cwd, home)), None)
+            if word is not None:
+                hits.append((decision, rule["id"], rule["reason"] + inline_guess_note(word)))
     dropped = {o for r in data["rules"] if any(h[1] == r.get("id") for h in hits) for o in r.get("overrides", [])}
     hits = [h for h in hits if h[1] not in dropped]
     if unresolved:
@@ -2864,6 +3582,7 @@ def call_facts(call, write_tools):
         written = [t for t in redirect_targets(text, shell) if t and t.lower() not in NULL_SINKS]
         written += [w for n, r in commands if writes_file(n, r) for w in written_words(n, r, cwd)]
         written += [w for n, r in commands if n in MAKE_DIRS or n == "patch" for w in made_words(n, r)]
+        written += [w for w in inline_writes(command, shell, commands, cwd)[0] if w and w.lower() not in NULL_SINKS]
         gits = [git_split(r)[0] for n, r in commands if n == "git" and git_change(*git_split(r))]
     if tool_is_write(tool, write_tools):
         written += [tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]]
@@ -3032,7 +3751,8 @@ def main():
         cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         why = protected_delete(data, list(simple_commands(FD_DUP.sub(" ", command), shell)), cwd, sessions.get("protected", []))
         label = "protected" if why else label
-    hits = decide(data, a.profile, call, a.rules) if data is not None else []
+    full = original["tool_input"].get("command") if isinstance(original.get("tool_input"), dict) else None
+    hits = decide(data, a.profile, call, a.rules, full) if data is not None else []  # KI-219: full keeps the heredocs
     deny, ask = first(hits, "deny"), first(hits, "ask")
     if a.mode != "block" and data is not None:
         kinds = {r.get("id"): r.get("category") for r in data["rules"]}

@@ -201,7 +201,10 @@
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "cat CLAUDE.md"}},
                         {"tool_name": "Write", "tool_input": {"file_path": "~/.claude/projects/p/memory/note.md", "content": "x"}},
                         {"tool_name": "Write", "tool_input": {"file_path": "~/.claude/plans/plan.md", "content": "x"}},
-                        {"tool_name": "Edit", "tool_input": {"file_path": "docs/settings.md", "old_string": "a", "new_string": "b"}}],
+                        {"tool_name": "Edit", "tool_input": {"file_path": "docs/settings.md", "old_string": "a", "new_string": "b"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "python -c \"print(open('CLAUDE.md').read())\""}},
+                        {"tool_name": "Bash", "tool_input": {"command": "python -c \"open('out.txt','w').write(open('CLAUDE.md').read())\""}},
+                        {"tool_name": "Bash", "tool_input": {"command": "node -e \"console.log(require('fs').readFileSync('CLAUDE.md','utf8'))\""}}],
       "permissions": ["Edit(~/.claude/settings*.json)", "Edit(//**/.claude/settings*.json)", "Edit(//**/managed-settings.json)",
                       "Edit(//**/CLAUDE.md)", "Edit(//**/CLAUDE.local.md)", "Edit(~/.claude.json)", "Edit(//**/.mcp.json)"]
     },
@@ -273,14 +276,16 @@
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/brief-history/**"], "shell_write": true},
       "example_block": [
         {"tool_name": "Write", "tool_input": {"file_path": "DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json", "content": "{}"}},
-        {"tool_name": "Bash", "tool_input": {"command": "cp DIRECTOR/BRIEF.md DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md"}}
+        {"tool_name": "Bash", "tool_input": {"command": "cp DIRECTOR/BRIEF.md DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"import shutil; shutil.copy('DIRECTOR/BRIEF.md', 'DIRECTOR/brief-history/3-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md')\""}}
       ],
       "example_allow": [
         {"tool_name": "Read", "tool_input": {"file_path": "DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json"}},
         {"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/spec_gate.py approve --from-chat --transcript chat.jsonl"}},
         {"tool_name": "Bash", "tool_input": {"command": "python tools/gate_check.py --brief DIRECTOR/BRIEF.md --snapshot DIRECTOR/brief-history"}},
         {"tool_name": "Bash", "tool_input": {"command": "cp DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.md out/old_brief.md"}},
-        {"tool_name": "Write", "tool_input": {"file_path": "DIRECTOR/BRIEF.md", "content": "x"}}
+        {"tool_name": "Write", "tool_input": {"file_path": "DIRECTOR/BRIEF.md", "content": "x"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"import json; print(json.load(open('DIRECTOR/brief-history/1-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.approval.json')))\""}}
       ]
     },
     {
@@ -435,12 +440,14 @@
       "why_not_remind": "an agent that rewrites the purpose changes what every later work order is checked against",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/PURPOSE.md"], "shell_write": true},
       "example_block": [
-        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "a", "new_string": "b"}}
+        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "a", "new_string": "b"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"open('PURPOSE.md','w').write('x')\""}}
       ],
       "example_allow": [
         {"tool_name": "Read", "tool_input": {"file_path": "PURPOSE.md"}},
         {"tool_name": "Edit", "tool_input": {"file_path": "docs/PURPOSE_NOTES.md", "old_string": "a", "new_string": "b"}},
-        {"tool_name": "Bash", "tool_input": {"command": "grep -n goal PURPOSE.md"}}
+        {"tool_name": "Bash", "tool_input": {"command": "grep -n goal PURPOSE.md"}},
+        {"tool_name": "Bash", "tool_input": {"command": "python -c \"print(open('PURPOSE.md').read())\""}}
       ]
     },
     {

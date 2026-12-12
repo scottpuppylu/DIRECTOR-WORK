@@ -118,7 +118,8 @@ evidence and the product is still the Director's job (docs/02, docs/07).
   --snapshot DIR
              with --brief (狀態 LOCKED, 版次 a number): write DIR/<版次>-<sha>.md atomically (temp file in DIR, fsync,
              rename; an identical file is kept) and print the BRIEF_LOCKED line to log. With --hash ORDER: keep the order
-             as DIR/<WO-ID>-rev<n>-<sha>.md for --order-history.
+             as DIR/<WO-ID>-rev<n>-<sha>.md for --order-history. 5.0.0 KI-219: the brief's snapshot also goes into
+             DIR/HASHES.json, and nothing is written while spec_gate check would say APPROVAL_BROKEN for DIR.
   --order-history DIR
              with --match: evidence carried over by EVIDENCE_EQUIVALENT is compared with the fingerprints the old order
              (found in DIR by its hash) pinned; a changed condition is `~ BRIEF_STALE`, no old order `~ BRIEF_UNCONFIRMED`.
@@ -900,6 +901,8 @@ def print_brief(path, folder=None):
     if folder:
         target, written = write_snapshot(data, folder, f"{revision}-{sha}.md")
         print(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
+        if not load_spec_gate().record_hashes(folder, [target.name]):  # 5.0.0 KI-219: brief-history/HASHES.json
+            print("  ~ HASHES.json 讀不出來，這次寫的快照沒有記進去；spec_gate check 會判 APPROVAL_BROKEN")
         print(f"  BRIEF_LOCKED rev={revision} sha={sha} snapshot={pathlib.Path(folder).name}/{target.name}")
     return False
 
@@ -3669,6 +3672,10 @@ def main():
         stale = load_spec_gate().reapprove_problem(pathlib.Path(a.brief).read_bytes(), a.snapshot)  # review P1-1
         if stale:
             ap.error("--brief with --snapshot: " + stale)
+        blocked = load_spec_gate().approve_blocked(a.snapshot, brief_revision(brief_text),  # 5.0.0 KI-219
+                                                   order_hash(pathlib.Path(a.brief).read_bytes()))
+        if blocked:
+            ap.error("--brief with --snapshot: " + blocked)
     if a.order_history and not a.match:
         ap.error("--order-history works with --match")
     if a.order_history and not pathlib.Path(a.order_history).is_dir():

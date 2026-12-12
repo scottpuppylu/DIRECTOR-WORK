@@ -1459,6 +1459,18 @@
       "ki": "KI-223",
       "added": "5.0.0",
       "expect": "總監 2026-12-12 (C2A3 ruling 1): a card first written already LOCKED is spared only the 'after the spec' rule; only the yes in the user's latest message before that write counts; a transcript that cannot be read is recorded UNVERIFIED, no block"
+    },
+    {
+      "name": "test_ki_219_inline_code_writes",
+      "ki": "KI-219",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12 (C2A3): code written in the command (python -c, python - <<EOF, a pipe or here-string into python, node -e, perl -e, ruby -e) that writes a guarded path gets the same verdict as a shell write of it"
+    },
+    {
+      "name": "test_ki_219_brief_history_hashes",
+      "ki": "KI-219",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12 (C2A3): a script file is not read; brief-history/HASHES.json written by approve and gate_check --snapshot lets spec_gate check find a changed, missing or stray file afterwards (APPROVAL_BROKEN)"
     }
   ]
 }

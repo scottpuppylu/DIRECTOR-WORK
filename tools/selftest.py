@@ -2614,14 +2614,14 @@ def test_brief_fingerprint(tmp):
     locked = put("lock/DIRECTOR/BRIEF.md", BRIEF_V1)
     code, out = run("gate_check.py", "--brief", locked, "--snapshot", hist)
     line = re.search(r"^  (BRIEF_LOCKED rev=1 sha=[0-9a-f]{64} snapshot=brief-history/1-[0-9a-f]{64}\.md)$", out, re.M)
-    snaps = list(hist.glob("*")) if hist.is_dir() else []
+    snaps = [p for p in hist.glob("*") if p.name != "HASHES.json"] if hist.is_dir() else []  # 5.0.0 KI-219: + the hash list
     total += 1
     if code != 0 or not line or len(snaps) != 1 or snaps[0].read_bytes() != BRIEF_V1.encode("utf-8") or "(written)" not in out:
         failures.append(f"brief: --snapshot does not write one snapshot and print the BRIEF_LOCKED line: {code} {out.strip()[-300:]}")
     expect("brief: --snapshot again keeps the file", "gate_check.py", 0, "--brief", locked, "--snapshot", hist,
            says="(already there, kept)")
     total += 1
-    if len(list(hist.glob("*"))) != 1:
+    if len([p for p in hist.glob("*") if p.name != "HASHES.json"]) != 1:
         failures.append("brief: a retried --snapshot left a temp file or a second snapshot")
     expect("brief: --snapshot refuses a draft", "gate_check.py", 2, "--brief", put("lock/draft.md", BRIEF_V2.replace("LOCKED", "DRAFT")),
            "--snapshot", hist)
@@ -25117,9 +25117,11 @@ def test_ki_086_variant_backup_ignored(tmp):
 
 
 KI106_NOT_CAUGHT = (
-    ("`python -c`", "Bash", "python -c \"open('CLAUDE.md','w').write('x')\""),
-    ("`node -e`", "Bash", "node -e \"require('fs').writeFileSync('CLAUDE.md','x')\""),
+    # 5.0.0 KI-219: open / writeFileSync in the code itself are seen now; another program the code starts is not
+    ("`subprocess`", "Bash", "python -c \"import subprocess; subprocess.run(['cp', 'x', 'CLAUDE.md'])\""),
+    ("`child_process`", "Bash", "node -e \"require('child_process').execSync('cp x CLAUDE.md')\""),
     ("`bash fix.sh`", "Bash", "bash fix.sh"),
+    ("`python fix.py`", "Bash", "python fix.py"),
     ("`curl -o`", "Bash", "curl -o CLAUDE.md https://example.com/x"),
     ("`curl --output`", "Bash", "curl --output CLAUDE.md https://example.com/x"),
     ("`wget -O`", "Bash", "wget -O CLAUDE.md https://example.com/x"),
@@ -28537,8 +28539,8 @@ def test_c1a_11_from_chat_unverified(tmp):
     code2, out2 = run("spec_gate.py", "check", "--brief", brief2)
     check("c1a11 with the user's words in the transcript: verified, no warning", code == 0 and code2 == 0
           and "UNVERIFIED" not in out + out2, out + out2)
-    module = mutant(TOOLS / "spec_gate.py", [("            elif approval_unverified(sha, rev, folder):",
-                                             "            elif False:")], "c1a11_no_warning")
+    module = mutant(TOOLS / "spec_gate.py", [("        if not lines and approval_unverified(sha, rev, folder):",
+                                             "        if False:")], "c1a11_no_warning")
     if module is not None:
         lines = []
         module.run(str(brief), out=lines.append)
@@ -29028,7 +29030,7 @@ def ki209_approve(folder, brief, entries):
     transcript = ki031_transcript(folder / "t.jsonl", entries)
     code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
     history = folder / "brief-history"
-    return code, out, sorted(history.iterdir()) if history.is_dir() else []
+    return code, out, sorted(p for p in history.iterdir() if p.name != "HASHES.json") if history.is_dir() else []
 
 
 KI209_NO = [  # (label, card words, what the user said, in order): none of these confirms the card
@@ -29151,6 +29153,7 @@ def ki210_case(tmp, name, label):
         for record in (folder / "brief-history").glob("*.approval.json"):  # approved at 10:00 +08:00
             data = json.loads(record.read_text(encoding="utf-8"))
             record.write_text(json.dumps(dict(data, recorded_at="2026-11-08T10:00:00+08:00")), encoding="utf-8")
+            load_tool_240("spec_gate").record_hashes(record.parent, [record.name])  # 5.0.0 KI-219: as approve would
         card = changed.replace("- 版次：1", "- 版次：2").replace("10:00 +08:00", "10:40 +08:00").replace(
             "「核准規格」", "「第二版也核准」")
         said = "2026-11-08T01:30:00Z" if label.endswith("before the first approval") else "2026-11-08T02:30:00Z"
@@ -30304,6 +30307,275 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
         killed(f"ki223 {name}", wrong)
 
 
+KI219_SNAP = "1-" + "0123456789abcdef" * 4
+KI219_DENY = [  # (tool, command, rule, the path is computed (the message says so))
+    ("Bash", "python -c \"open('CLAUDE.md','w').write('x')\"", "G40", False),
+    ("Bash", "python3 -c \"from pathlib import Path; Path('.claude/settings.json').write_text('{}')\"", "G40", False),
+    ("Bash", "python - <<'PY'\nfrom pathlib import Path\nPath('.claude/settings.json').write_text('{}')\nPY", "G40", False),
+    ("Bash", "cd docs && python3 - <<EOF\nwith open('../CLAUDE.md', 'a') as fh:\n    fh.write('x')\nEOF", "G40", False),
+    ("Bash", "node -e \"require('fs').writeFileSync('CLAUDE.md', 'x')\"", "G40", False),
+    ("Bash", "echo \"open('CLAUDE.md','a').write('x')\" | python", "G40", False),
+    ("Bash", "python <<< \"open('CLAUDE.md','w').write('x')\"", "G40", False),
+    ("Bash", "uv run python -c \"open('CLAUDE.md','w')\"", "G40", False),
+    ("Bash", "python -c \"import os; os.remove('tools/guard_rules.json')\"", "G00", False),
+    ("Bash", "python -c \"import os; os.replace('new.py', 'tools/hook_guard.py')\"", "G00", False),
+    ("Bash", f"python -c \"import shutil; shutil.copy('x.md', 'DIRECTOR/brief-history/{KI219_SNAP}.md')\"", "G45", False),
+    ("Bash", "python -c \"import shutil; shutil.copy2('draft.json', 'DIRECTOR/brief-history/')\"", "G45", False),
+    ("Bash", "python -c \"import sys; open(sys.argv[1], 'w').write('x')\" CLAUDE.md", "G40", True),
+    ("Bash", "python -c \"p = 'CLAUDE.md'; open(p, 'w').write('x')\"", "G40", False),  # a name set once is its value
+    ("Bash", "python -c \"p = 'notes.txt'\nif 1: p = 'CLAUDE.md'\nopen(p, 'w').write('x')\"", "G40", True),
+    ("Bash", "python -c \"from pathlib import Path; d = Path.home() / '.claude'; (d / 'settings.json').write_text('{}')\"",
+     "G40", False),
+    ("Bash", "F=CLAUDE.md; python -c \"open('$F','w').write('x')\"", "G40", False),
+    ("PowerShell", "@'\nopen('CLAUDE.md','w').write('x')\n'@ | python -", "G40", False),
+    ("Bash", "python -c \"from pathlib import Path; (Path.home() / '.claude' / 'settings.json').write_text('{}')\"", "G40", False),
+    ("Bash", "python -c \"import os; open(os.path.join(os.path.expanduser('~'), '.claude', 'settings.json'), 'w')\"",
+     "G40", False),
+    ("Bash", "node -e \"const fs = require('fs'); fs.writeFileSync(process.argv[1], 'x')\" CLAUDE.md", "G40", True),
+    ("Bash", "perl -e 'open(my $f, \">\", \"CLAUDE.md\") or die; print $f \"x\"'", "G40", False),
+    ("Bash", "ruby -e 'File.write(\"CLAUDE.md\", \"x\")'", "G40", False),
+]
+KI219_PASS = [  # (tool, command): reads, writes of other files, a script file (not read), a computed path to another file
+    ("Bash", "python -c \"print(open('CLAUDE.md').read())\""),
+    ("Bash", "python -c \"open('out.txt','w').write(open('CLAUDE.md').read())\""),
+    ("Bash", "node -e \"console.log(require('fs').readFileSync('CLAUDE.md','utf8'))\""),
+    ("Bash", f"python -c \"import json; print(json.load(open('DIRECTOR/brief-history/{KI219_SNAP}.approval.json')))\""),
+    ("Bash", "python -c \"print(open('tools/guard_rules.json').read())\""),
+    ("Bash", "python -c \"import sys; open(sys.argv[1], 'w').write('x')\" out.txt"),
+    ("Bash", "python -c \"name = 'CLAUDE.md'.replace('.md', '.txt'); print(name)\""),
+    ("Bash", "python - <<'PY'\nprint(open('CLAUDE.md').read())\nPY"),
+    ("Bash", "echo CLAUDE.md | python -c \"import sys; print(sys.stdin.read())\""),
+    ("Bash", "python tools/spec_gate.py approve --from-chat --transcript chat.jsonl"),
+    ("Bash", "python -m pytest tests"),
+    ("Bash", "python -c \"import shutil; shutil.copy('CLAUDE.md', 'backup/CLAUDE.md.bak')\""),
+    ("Bash", "node -e \"require('fs').writeFileSync('out.txt', require('fs').readFileSync('CLAUDE.md'))\""),
+    ("Bash", "perl -ne 'print if /LOCKED/' CLAUDE.md"),
+    ("Bash", "ruby -e 'puts File.read(\"CLAUDE.md\")'"),
+    ("PowerShell", "@'\nprint(open('CLAUDE.md').read())\n'@ | python -"),
+    # a name set once is its value: the guarded name elsewhere in the code is not the path written
+    ("Bash", "python - <<'EOF'\np = 'notes.txt'\nhint = 'see tools/hook_guard.py'\nopen(p, 'w').write(hint)\nEOF"),
+    ("Bash", f"python -c \"import pathlib; d = pathlib.Path('DIRECTOR'); n = sorted(d.glob('brief-history/*.md')); "
+             f"(d / 'notes.md').write_text(str(n))\""),
+    # bytes.replace / str.replace after a Path read is no rename
+    ("Bash", "python -c \"import pathlib; t = pathlib.Path('CLAUDE.md').read_bytes().replace(b'a', b'b'); print(len(t))\""),
+]
+
+
+def ki219_hook(command, tool="Bash", profile="worker"):
+    """(deny / ask / silent, message) of one shell call under a profile of the shipped rules."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules",
+                           str(TOOLS / "guard_rules.json"), "--profile", profile], capture_output=True, encoding="utf-8",
+                          input=json.dumps({"tool_name": tool, "tool_input": {"command": command}}))
+    if done.returncode == 2 and "BLOCKED" in done.stderr:
+        return "deny", done.stderr
+    if done.returncode == 0 and '"ask"' in done.stdout:
+        return "ask", done.stdout
+    if done.returncode == 0 and done.stdout == done.stderr == "":
+        return "silent", ""
+    return f"other({done.returncode})", done.stdout + done.stderr
+
+
+def ki219_verdict(module, command, tool="Bash"):
+    """deny / ask / silent of one call through decide() of a hook_guard module (a mutant), worker profile."""
+    rules = TOOLS / "guard_rules.json"
+    hits = module.decide(module.load_rules(rules), "worker", {"tool_name": tool, "tool_input": {"command": command}}, rules)
+    return next((d for d in ("deny", "ask") if any(h[0] == d for h in hits)), "silent")
+
+
+def test_ki_219_inline_code_writes(tmp):
+    """5.0.0 KI-219 (總監 2026-12-12, C2A3): hook_guard read only what the shell writes (> , cp, Set-Content ...); code
+    written in the command itself (python -c, python - <<EOF, echo CODE | python, python <<< CODE, a PowerShell
+    here-string into python -, node -e, perl -e, ruby -e, also through uv run) could write any guarded file unseen.
+    Root cause: no rule read the code an interpreter is handed. Now its write calls (open with w / a / x / +,
+    write_text, os.remove, os.replace, shutil.copy / move, fs.writeFileSync, File.write, perl open '>') are writes of
+    the line: a literal path (also built from Path.home(), os.path.join, a name set on the line) gets the same verdict
+    as a shell write; a computed path (a variable, sys.argv[1]) counts, for the block rules, as a write of each path
+    the code or its arguments name, and the message says so and gives the way out (write the path as a literal).
+    Reads, writes to other files and a script file pass. A director's DW6 counts a literal write. Mutations: the
+    inline reading out of decide, the computed-path guess out, the inline writes out of call_facts."""
+    for tool, command, rule, guessed in KI219_DENY:
+        got, why = ki219_hook(command, tool)
+        check(f"ki219 worker {command!r}: deny [{rule}]", got == "deny" and f"[{rule}]" in why
+              and (not guessed or "computes" in why and "Allowed:" in why), (got, why))
+    for tool, command in KI219_PASS:
+        got, why = ki219_hook(command, tool)
+        check(f"ki219 worker {command!r}: passes", got == "silent", (got, why))
+    got, why = ki219_hook("python -c \"open('PURPOSE.md','w').write('x')\"")
+    check("ki219 worker python -c writing PURPOSE.md: ask [G55]", got == "ask" and "[G55]" in why, (got, why))
+    got, why = ki219_hook("python -c \"open('CLAUDE.md','w').write('x')\"", profile="director")
+    check("ki219 director python -c writing CLAUDE.md: ask [G40]", got == "ask" and "G40" in why, (got, why))
+    spec = importlib.util.spec_from_file_location("hook_guard_ki219", TOOLS / "hook_guard.py")
+    hg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hg)
+    home = hg.rule_path(str(pathlib.Path.home()), None)
+    roles = {"director_may_write": ["**/DIRECTOR/**"]}
+
+    def director(command, module=hg):
+        facts = ki081_facts(module, command)
+        return module.director_write(roles, facts[1], facts[3], facts[2], home)
+
+    for command in ("python -c \"open('src/app.py','w').write('x')\"",
+                    "python - <<'PY'\nopen('src/app.py', 'w').write('x')\nPY",
+                    "node -e \"require('fs').writeFileSync('src/app.py', 'x')\""):
+        check(f"ki219 a director's {command!r} is stopped (DW6)", director(command) == "src/app.py", director(command))
+    for command in ("python -c \"open('DIRECTOR/notes.md','w').write('x')\"", "python -c \"print(open('src/app.py').read())\""):
+        check(f"ki219 a director's {command!r} passes DW6", director(command) is None, director(command))
+    source = TOOLS / "hook_guard.py"
+    module = mutant(source, [("    inline, guessed = inline_writes(source, shell, None if source != command else commands, "
+                              "cwd) if shell_call else ([], [])",
+                              "    inline, guessed = [], []")], "ki219_no_inline")
+    if module is not None:
+        killed("ki219 inline code not read in decide",
+               [c for t, c, r, g in KI219_DENY if ki219_verdict(module, c, t) != "deny"])
+    module = mutant(source, [("    elif guessed and self_write([], names, guessed):", "    elif False:"),
+                             ("            if word is not None:\n                hits.append((decision, rule[\"id\"], "
+                              "rule[\"reason\"] + inline_guess_note(word)))",
+                              "            if False:\n                pass")], "ki219_no_guess")
+    if module is not None:
+        killed("ki219 a computed path not guessed",
+               [c for t, c, r, g in KI219_DENY if g and ki219_verdict(module, c, t) != "deny"])
+    module = mutant(source, [("        written += [w for w in inline_writes(command, shell, commands, cwd)[0] if w and "
+                              "w.lower() not in NULL_SINKS]\n", "")], "ki219_no_facts")
+    if module is not None:
+        killed("ki219 inline writes not in DW6", ["not stopped"] if director("python -c \"open('src/app.py','w')\"",
+                                                                         module) is None else [])
+    named = [c for t, c in KI219_PASS if "p = 'notes.txt'" in c or "(d / 'notes.md')" in c]
+    module = mutant(source, [("    exact, partial, unknown, env = [], [], False, code_names(text, mask, kind)",
+                              "    exact, partial, unknown, env = [], [], False, {}")], "ki219_no_names")
+    if module is not None:
+        killed("ki219 a name set once not read as its value", [c for c in named if ki219_verdict(module, c) != "silent"])
+    module = mutant(source, [("or what != \"self\" and not path_receiver(rec, kind, env):", "or False:")],
+                    "ki219_any_receiver")
+    if module is not None:
+        killed("ki219 bytes.replace taken for a rename",
+               [c for t, c in KI219_PASS if ".replace(b'a'" in c and ki219_verdict(module, c) != "silent"])
+
+
+def ki219_sha(text):
+    return hashlib.sha256(text.encode("utf-8").replace(b"\r\n", b"\n")).hexdigest()
+
+
+def ki219_list(folder):
+    """The content of folder/HASHES.json, or {} when it is missing or not JSON."""
+    try:
+        return json.loads((pathlib.Path(folder) / "HASHES.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def ki219_story(module_check, folder):
+    """{step: status} of the KI-219 story through check(brief, history, approve, from_chat) of a spec_gate module."""
+    out = {}
+    brief = spec_brief_300(folder, approve=False)
+    history = folder / "brief-history"
+    out["approve"] = module_check(brief, history, True, True)[0]
+    out["listed"] = (history / "HASHES.json").is_file()
+    record = next(iter(history.glob("*.approval.json")), None)
+    good = record.read_bytes() if record else b""
+    if record:
+        record.write_text(good.decode("utf-8").replace("2026-11-08 10:00 +08:00", "2026-11-08 10:05 +08:00"),
+                          encoding="utf-8")
+    out["record edited"] = module_check(brief, history, False, False)[0]
+    if record:
+        record.write_bytes(good)
+    out["record put back"] = module_check(brief, history, False, False)[0]
+    forged = SPEC_OK.replace("版次：1", "版次：2").replace("給櫃台", "給櫃台和會計")
+    brief.write_text(forged, encoding="utf-8")
+    (history / f"2-{ki219_sha(forged)}.md").write_text(forged, encoding="utf-8")
+    out["stray snapshot"] = module_check(brief, history, False, False)[0]
+    out["stray snapshot approve"] = module_check(brief, history, True, False)[0]
+    return out
+
+
+KI219_WANT = {"approve": "PASS", "listed": True, "record edited": "FAIL", "record put back": "PASS",
+              "stray snapshot": "FAIL", "stray snapshot approve": "FAIL"}
+
+
+def test_ki_219_brief_history_hashes(tmp):
+    """5.0.0 KI-219 (總監 2026-12-12, C2A3): a script file is not read by hook_guard, so what it does to brief-history
+    is found afterwards. Root cause: check looked only at the snapshot of the brief and at the words hash of its
+    record, so an edited record field, an edited older snapshot or a stray snapshot written for a changed brief passed
+    (and approve would take the stray one in). Now approve and gate_check --snapshot write brief-history/HASHES.json;
+    check reports APPROVAL_BROKEN for a changed, missing, stray or misnamed file or a list it cannot read, and approve
+    / gate_check --snapshot refuse to write while one is there. A folder from before (no list) gets the name check and
+    is taken in at the next approve. Mutations: the list not read in check, not written in approve, approve not
+    refusing."""
+    d = tmp / "ki219_hist"
+    story = ki219_story(lambda b, h, ap, fc: (lambda code_out: ("PASS" if code_out[0] == 0 else "FAIL", code_out[1]))(
+        run("spec_gate.py", "approve" if ap else "check", "--brief", b, *(["--from-chat"] if fc else []))), d / "story")
+    check("ki219 the story through spec_gate.py", story == KI219_WANT, story)
+    history = d / "story" / "brief-history"
+    code, out = run("spec_gate.py", "check", "--brief", d / "story" / "BRIEF.md")
+    check("ki219 a stray snapshot: APPROVAL_BROKEN names it and the way out", code == 1 and "APPROVAL_BROKEN" in out
+          and "2-" in out and "HASHES.json 沒有它" in out and "git restore" in out and "approve --from-chat" in out, out)
+    code, out = run("gate_check.py", "--brief", d / "story" / "BRIEF.md", "--snapshot", history)
+    out += LAST_RUN["stderr"]  # argparse's error
+    check("ki219 gate_check --snapshot refuses to take a stray snapshot in", code == 2 and "APPROVAL_BROKEN" in out, out)
+    # an older snapshot edited, a listed record gone, a list that cannot be read
+    brief = spec_brief_300(d / "two", approve=False)
+    run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+    second = SPEC_OK.replace("版次：1", "版次：2").replace("給櫃台", "給櫃台和會計").replace(
+        "2026-11-08 10:00 +08:00", "2026-11-09 09:30 +08:00").replace("「對，就是這樣，開始做」", "「加上會計也可以，就這樣」")
+    brief.write_text(second, encoding="utf-8")
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+    check("ki219 a re-confirmed 版次 2 is approved and listed", code == 0
+          and len(ki219_list(d / "two" / "brief-history").get("files", {})) == 4, out)
+    first = d / "two" / "brief-history" / f"1-{ki219_sha(SPEC_OK)}.md"
+    keep = first.read_bytes()
+    first.write_bytes(keep + b"\n- x\n")
+    code, out = run("spec_gate.py", "check", "--brief", brief)
+    check("ki219 an older snapshot edited: APPROVAL_BROKEN", code == 1 and "APPROVAL_BROKEN" in out and first.name in out, out)
+    first.write_bytes(keep)
+    old_record = first.with_name(first.name[:-3] + ".approval.json")
+    kept_record = old_record.read_bytes()
+    old_record.unlink()
+    code, out = run("spec_gate.py", "check", "--brief", brief)
+    check("ki219 a listed record gone: APPROVAL_BROKEN", code == 1 and "APPROVAL_BROKEN" in out and "不見了" in out, out)
+    old_record.write_bytes(kept_record)
+    expect("ki219 put back: PASS", "spec_gate.py", 0, "check", "--brief", brief)
+    hashes = d / "two" / "brief-history" / "HASHES.json"
+    kept_list = hashes.read_bytes() if hashes.is_file() else None
+    hashes.write_text("{not json", encoding="utf-8")
+    expect("ki219 a list that cannot be read: APPROVAL_BROKEN", "spec_gate.py", 1, "check", "--brief", brief,
+           says=["APPROVAL_BROKEN", "HASHES.json"])
+    hashes.write_bytes(kept_list) if kept_list is not None else hashes.unlink()
+    # the own record edited: approving again (the user's yes checked again) is the way out
+    record = d / "two" / "brief-history" / f"2-{ki219_sha(second)}.approval.json"
+    record.write_text(record.read_text(encoding="utf-8").replace('"verified": false', '"verified": true'), encoding="utf-8")
+    expect("ki219 the own record edited: APPROVAL_BROKEN", "spec_gate.py", 1, "check", "--brief", brief,
+           says="APPROVAL_BROKEN")
+    expect("ki219 approve again rewrites the own record", "spec_gate.py", 0, "approve", "--brief", brief, "--from-chat")
+    expect("ki219 then check passes", "spec_gate.py", 0, "check", "--brief", brief, says="UNVERIFIED")
+    # a folder from before KI-219 (no list): only the name check; the next approve takes it in
+    legacy = spec_brief_300(d / "legacy")
+    (d / "legacy" / "brief-history" / "HASHES.json").unlink(missing_ok=True)
+    expect("ki219 a folder without a list passes", "spec_gate.py", 0, "check", "--brief", legacy, says="SPEC_GATE: PASS")
+    expect("ki219 approve again takes the folder in", "spec_gate.py", 0, "approve", "--brief", legacy)
+    listed = ki219_list(d / "legacy" / "brief-history")
+    check("ki219 the list then holds the snapshot", listed.get("schema") == "dw-brief-hashes/1"
+          and list(listed.get("files", {})) == [f"1-{ki219_sha(SPEC_OK)}.md"], listed)
+    # gate_check --snapshot writes the list too
+    lock = d / "lock"
+    lock.mkdir(parents=True)
+    (lock / "BRIEF.md").write_text(SPEC_OK, encoding="utf-8")
+    code, out = run("gate_check.py", "--brief", lock / "BRIEF.md", "--snapshot", lock / "brief-history")
+    listed = ki219_list(lock / "brief-history")
+    check("ki219 gate_check --snapshot lists its snapshot", code == 0 and f"1-{ki219_sha(SPEC_OK)}.md" in listed.get("files", {}),
+          out)
+    expect("ki219 spec_gate check of that folder passes", "spec_gate.py", 0, "check", "--brief", lock / "BRIEF.md")
+    source = TOOLS / "spec_gate.py"
+    for name, swaps in (
+            ("not read", [('        lines += [f"  - {broken_line(name, why)}" for name, why in history_problems(folder).items()]',
+                           "        lines += []")]),
+            ("not written", [("        if not record_hashes(folder, names):", "        if False:")]),
+            ("approve not refusing", [("        blocked = approve_blocked(folder, rev, sha)", "        blocked = None")])):
+        module = mutant(source, swaps, f"ki219_{name.replace(' ', '_')}")
+        if module is None:
+            continue
+        got = ki219_story(lambda b, h, ap, fc: module.check(b, h, ap, fc), d / f"m_{name.replace(' ', '_')}")
+        killed(f"ki219 history hashes {name}", [k for k, v in KI219_WANT.items() if got.get(k) != v])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -30728,6 +31000,8 @@ def main():
         guarded(test_ki_081_tree_rerun_less_case_git_c, tmp)  # 5.0.0 C2A2
         guarded(test_ki_083_unless_line_mutations, tmp)  # 5.0.0 C2A2
         guarded(test_ki_223_locked_card_latest_yes_only, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_219_inline_code_writes, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_219_brief_history_hashes, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

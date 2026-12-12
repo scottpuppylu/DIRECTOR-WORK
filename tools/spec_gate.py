@@ -32,6 +32,16 @@ approve runs the same content checks and the REAPPROVE check; when they pass it 
 `gate_check.py --brief --snapshot` writes; an identical file is kept) and prints the BRIEF_LOCKED line for
 DIRECTOR_LOG.md. The sha256 reads CRLF as LF. These two are the only writers of the snapshot folder (5.0.0 KI-211):
 hook_guard rule G45 stops every other write there (worker deny, Director ask).
+5.0.0 KI-219 (總監 2026-12-12): a write G45 cannot see (a script file that writes there) is found afterwards. approve
+and gate_check --snapshot also write <DIR>/HASHES.json (schema dw-brief-hashes/1: the sha256 of each snapshot and
+approval record they wrote; a folder without the list takes in the snapshots and records already there the first
+time). check reads it: APPROVAL_BROKEN when a listed file changed or is gone, a <版次>-<sha256>.md /
+.approval.json is not listed (something else wrote it), a snapshot's content is not its name's hash, or the list
+cannot be read. approve and gate_check --snapshot refuse to write while one is there, so they cannot take a stray
+file in; only the snapshot and the record of the brief being approved may be written anew. The way out: put the
+folder back as it was approved (git restore, a stray file moved out; G45 asks the user), then the user confirms
+again and it is approved again. A folder with no list (written before 5.0.0) gets only the name check. Not seen: a
+script that also rewrites HASHES.json.
 
 5.0.0 (KI-031) approve --from-chat: the user says yes in the chat, the agent runs approve; nobody pastes a command.
 The approval is still the user's: the tool checks the evidence before it writes anything.
@@ -138,6 +148,9 @@ def revision(text):
 
 
 SNAPSHOT_NAME = re.compile(r"(\d+)-([0-9a-f]{64})\.md")
+HISTORY_NAME = re.compile(r"\d+-[0-9a-f]{64}(?:\.md|\.approval\.json)")  # 5.0.0 KI-219: what approve writes
+HASH_LIST = "HASHES.json"
+UNLISTED = "HASHES.json 沒有它：不是 spec_gate approve／gate_check --snapshot 寫的"
 
 
 def snapshots(folder):
@@ -540,6 +553,96 @@ def approval_problem(text, sha, rev, folder):
     return None
 
 
+def history_files(folder):
+    """5.0.0 KI-219: the names of the snapshots and approval records in folder."""
+    folder = pathlib.Path(folder)
+    return sorted(p.name for p in folder.iterdir() if HISTORY_NAME.fullmatch(p.name) and p.is_file()) if folder.is_dir() else []
+
+
+def file_sha(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def read_hash_list(folder):
+    """5.0.0 KI-219: {name: sha256} of folder/HASHES.json; {} when there is none; None when it cannot be read (not
+    JSON, another schema, a name that is no snapshot or record, a value that is no sha256)."""
+    target = pathlib.Path(folder) / HASH_LIST
+    if not target.exists():
+        return {}
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    files = data.get("files") if isinstance(data, dict) and data.get("schema") == "dw-brief-hashes/1" else None
+    if not isinstance(files, dict) or not all(isinstance(name, str) and HISTORY_NAME.fullmatch(name) and isinstance(sha, str)
+                                              and re.fullmatch(r"[0-9a-f]{64}", sha) for name, sha in files.items()):
+        return None
+    return files
+
+
+def record_hashes(folder, names):
+    """5.0.0 KI-219: put these files of folder (with no list yet: every snapshot and record there too) with their
+    sha256 into folder/HASHES.json, atomically. False, and nothing written, when the list cannot be read."""
+    folder = pathlib.Path(folder)
+    listed = read_hash_list(folder)
+    if listed is None:
+        return False
+    files = dict(listed)
+    for name in (list(names) if (folder / HASH_LIST).exists() else history_files(folder) + list(names)):
+        if (folder / name).is_file():
+            files[name] = file_sha(folder / name)
+    body = json.dumps({"schema": "dw-brief-hashes/1", "files": dict(sorted(files.items()))}, ensure_ascii=False, indent=2)
+    load_common().write_bytes_atomic(folder / HASH_LIST, (body + "\n").encode("utf-8"))
+    return True
+
+
+def history_problems(folder):
+    """5.0.0 KI-219: {name: why} of what in folder was changed by anything but approve / gate_check --snapshot."""
+    folder, found = pathlib.Path(folder), {}
+    for name in history_files(folder):
+        m = SNAPSHOT_NAME.fullmatch(name)
+        try:
+            if m and brief_hash((folder / name).read_bytes()) != m.group(2):
+                found[name] = "內容不是檔名裡的雜湊"
+        except OSError as error:
+            found[name] = f"讀不出來（{type(error).__name__}）"
+    if not (folder / HASH_LIST).exists():
+        return found  # written before 5.0.0 KI-219: only the name check
+    listed = read_hash_list(folder)
+    if listed is None:
+        found[HASH_LIST] = "讀不出來"
+        return found
+    for name, sha in sorted(listed.items()):
+        try:
+            if not (folder / name).is_file():
+                found.setdefault(name, "HASHES.json 列了它，檔案卻不見了")
+            elif file_sha(folder / name) != sha:
+                found.setdefault(name, "內容和寫入時記下的雜湊不同")
+        except OSError as error:
+            found.setdefault(name, f"讀不出來（{type(error).__name__}）")
+    for name in history_files(folder):
+        if name not in listed:
+            found.setdefault(name, UNLISTED)
+    return found
+
+
+def broken_line(name, why):
+    return (f"APPROVAL_BROKEN: brief-history 被動過：{name}（{why}）；只有 spec_gate approve 和 gate_check --snapshot "
+            "能寫這裡。請使用者決定：把它改回核准時的樣子（git restore，多出來的檔案移走），再重新確認、重新核准（核准方法："
+            f"{approval_how('approve')}）")
+
+
+def approve_blocked(folder, rev, sha):
+    """5.0.0 KI-219: why approve / gate_check --snapshot may not write into folder now, or None. Allowed: the record of
+    this brief (written anew) and its snapshot unless something else put it there (an unlisted snapshot would be
+    taken in)."""
+    for name, why in history_problems(folder).items():
+        if name == f"{rev}-{sha}.approval.json" or name == f"{rev}-{sha}.md" and why != UNLISTED:
+            continue
+        return broken_line(name, why)
+    return None
+
+
 def unverified_line(name):
     return (f"UNVERIFIED: 核准紀錄 {name} 沒有對過對話紀錄（source=brief），只記下卡上寫的原話；"
             f"補驗：{approval_how('verify')}")
@@ -573,6 +676,9 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
         stale = reapprove_problem(data, folder)
         if stale:
             return "FAIL", [f"  - {stale}"]
+        blocked = approve_blocked(folder, rev, sha)  # 5.0.0 KI-219: a folder changed by something else is not taken in
+        if blocked:
+            return "FAIL", [f"  - {blocked}"]
         evidence, unread = None, None
         if from_chat:  # 5.0.0 KI-031: check the user's words before anything is written
             if transcript:
@@ -587,10 +693,15 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
                 evidence = {"source": "brief", "verified": False, "status": "UNVERIFIED"}
         target, written = write_snapshot(data, folder, f"{rev}-{sha}.md")
         lines.append(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
+        names = [target.name]
         if evidence is not None:
             record = pathlib.Path(folder) / f"{rev}-{sha}.approval.json"
             body = json.dumps(approval_record(text, sha, rev, evidence), ensure_ascii=False, indent=2) + "\n"
             load_common().write_bytes_atomic(record, body.encode("utf-8"))
+            names.append(record.name)
+        if not record_hashes(folder, names):  # 5.0.0 KI-219
+            lines.append(f"  ~ {HASH_LIST} 讀不出來，這次寫的檔案沒有記進去；check 會判 APPROVAL_BROKEN")
+        if evidence is not None:
             lines.append(f"  APPROVAL {record} source={evidence['source']} verified={str(evidence['verified']).lower()}"
                          + ("" if evidence["verified"] else " UNVERIFIED"))
             if unread:
@@ -615,8 +726,9 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
             broken = approval_problem(text, sha, rev, folder)
             if broken:
                 lines.append(f"  - {broken}")
-            elif approval_unverified(sha, rev, folder):  # C1A ruling 11: a warning, never a failure
-                return "PASS", [f"  ~ {unverified_line(f'{rev}-{sha}.approval.json')}"]
+        lines += [f"  - {broken_line(name, why)}" for name, why in history_problems(folder).items()]  # 5.0.0 KI-219
+        if not lines and approval_unverified(sha, rev, folder):  # C1A ruling 11: a warning, never a failure
+            return "PASS", [f"  ~ {unverified_line(f'{rev}-{sha}.approval.json')}"]
     return ("FAIL" if lines else "PASS"), lines
 
 
