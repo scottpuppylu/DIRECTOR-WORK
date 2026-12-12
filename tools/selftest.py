@@ -37027,6 +37027,36 @@ def test_c4b_b9_variant_rule_files(tmp):
     check("c4b b9 a bad entry is named", any("rule_files entry 7" in p and "claude" in p for p in problems), problems)
 
 
+def test_c4b_t3_unittest_method_names(tmp):
+    """C4B T3 (B3W_TODO line 13): known_issues_check.test_names also reads unittest methods (an indented
+    `def test_...(self)` in a class, also `async def`) of tools/selftest.py and adapters/*/selftest*.py, so a variant
+    whose self-test is a unittest suite (cdx selftest_cdx.py: KI-198 / 199 / 218) is not KI_EVIDENCE_NOT_FOUND.
+    A name that is only in a string or a comment still is not a test."""
+    repo = c3l5_dir(tmp, "c4b_t3_cdx")
+    (repo / "adapters" / "codex").mkdir(parents=True)
+    (repo / "adapters" / "codex" / "selftest_cdx.py").write_text("\n".join([
+        "import unittest", "", "", "class Cdx(unittest.TestCase):", "    def test_ki_901_indented(self):",
+        "        pass", "", "    async def test_ki_902_async(self):", "        pass", "", "",
+        "def test_ki_903_top(tmp):", "    pass", "", "NOTE = 'def test_ki_904_in_a_string(self):'",
+        "# def test_ki_905_comment(self):", ""]), encoding="utf-8")
+    mod = c3l5_mod("known_issues_check")
+    names, given = mod.test_names(None, [repo])
+    check("c4b t3 indented, async and top-level test methods are names",
+          given and {"test_ki_901_indented", "test_ki_902_async", "test_ki_903_top"} <= names, sorted(names))
+    check("c4b t3 a name in a string or a comment is not", not {"test_ki_904_in_a_string", "test_ki_905_comment"} & names,
+          sorted(names))
+    ledger = c3l5_dir(tmp, "c4b_t3") / "KI.md"
+    ledger.write_text(c3l5b_ledger([("KI-901", "done-with-evidence", "`test_ki_901_indented`", "AR-001"),
+                                    ("KI-902", "done-with-evidence", "`test_ki_902_async`", "AR-001")]).replace(
+        "| base |", "| cdx |"), encoding="utf-8")
+    expect("c4b t3 strict with the cdx repo: the unittest names are found", "known_issues_check.py", 0, ledger,
+           "--repo", f"cdx={repo}", "--strict", lacks=["KI_EVIDENCE_NOT_FOUND", "KI_TEST_UNVERIFIED"])
+    ledger.write_text(c3l5b_ledger([("KI-904", "done-with-evidence", "`test_ki_904_in_a_string`", "AR-001")]).replace(
+        "| base |", "| cdx |"), encoding="utf-8")
+    expect("c4b t3 a name only in a string: still NOT_FOUND", "known_issues_check.py", 1, ledger, "--repo",
+           f"cdx={repo}", "--strict", says="KI_EVIDENCE_NOT_FOUND KI-904")
+
+
 def test_c4b_b8_ki219_follows_variant_approval(tmp):
     """C4B B8 (agy ask 2): test_ki_219_brief_history_hashes reads the way out from spec_gate.approval_how, so it
     passes in a checkout whose variant registers its own approval way (VARIANT.json approval_how, as agy does) and
@@ -37772,6 +37802,7 @@ def main(argv=None):
         guarded(test_c4b_b5_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
         guarded(test_c4b_b7_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         guarded(test_c4b_b8_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
+        guarded(test_c4b_t3_unittest_method_names, tmp)  # 5.0.0 C4B T3
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

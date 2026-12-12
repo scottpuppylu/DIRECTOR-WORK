@@ -21,7 +21,8 @@ is a note: `open（waiting for a decision）` is open.
                 the repo of the row's layer (--repo DIR for the base layer, --repo LAYER=DIR for others; layer base,
                 基板, 全部 or all is the base repo). No repo for the layer: counted, `~ WARN KI_COMMIT_UNVERIFIED`.
               a test name `test_...`: it must be in --registry (REGRESSIONS.json) or defined in a repo's
-                tools/selftest.py or adapters/*/selftest*.py; with neither given it is counted with
+                tools/selftest.py or adapters/*/selftest*.py (5.0.0 C4B T3: also an indented unittest method
+                `def test_...(self)` or `async def`); with neither given it is counted with
                 `~ WARN KI_TEST_UNVERIFIED`.
                 All digits (5354888) is tried as a commit too (5.0.0, KI-224): found in a repo of the layer it counts
                 and is compared like any commit; a number that is no commit there (a date, a count) is skipped, and
@@ -306,6 +307,10 @@ def plan_files(text):
     return found
 
 
+# 5.0.0 C4B T3: a test function or a unittest method (indented, `async def` too) at the start of a line
+TEST_DEF = re.compile(r"^[ \t]*(?:async[ \t]+)?def (test_\w+)\(", re.M)
+
+
 def test_names(registry, repos):
     """(set of known test names, whether any source was given). Sources: the registry and the repos' self-tests."""
     names, given = set(), False
@@ -318,7 +323,7 @@ def test_names(registry, repos):
         for path in files:
             if path.is_file():
                 given = True
-                names |= set(re.findall(r"^def (test_\w+)\(", path.read_text(encoding="utf-8", errors="replace"), re.M))
+                names |= set(TEST_DEF.findall(path.read_text(encoding="utf-8", errors="replace")))
     return names, given
 
 
