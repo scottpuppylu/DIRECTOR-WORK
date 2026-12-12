@@ -36312,6 +36312,89 @@ def test_c3w_deferred_mention_not_listed(tmp):
 # ---- C3W end ----
 
 
+# ---- 5.0.0 C3L5B (KI-162, KI-186, KI-187, KI-192) ----
+C3L5B_LEDGER_HEAD = ("| ID | 問題 | 變體層 | 來源 | 嚴重度 | 負責工單 | 狀態 | 證據 | 相關防重犯條目 |\n"
+                     "|---|---|---|---|---|---|---|---|---|\n")
+
+
+def c3l5b_ledger(rows):
+    """A known-issues ledger: rows are (id, status, evidence, ar cell)."""
+    return "# 已知問題\n\n" + C3L5B_LEDGER_HEAD + "".join(
+        f"| {i} | 問題 | base | 稽核 | P2 | WO-1 | {st} | {ev} | {ar} |\n" for i, st, ev, ar in rows)
+
+
+def test_ki_162_guard_check_rules(tmp):
+    """5.0.0 KI-162 (P0) + R-6: tools/guard_check.py is the one guard check (docs/13 step 11 had none). It runs
+    rules_registry.check, lists every rule still only written down (form text: R-6 says delete -> check -> standard ->
+    judgment), and with a ledger asks a lesson that came back (an AR entry two rows cite) for a regression test.
+    Not blocked: a judgment row (the legal exit), a standard row on a real file, an AR cited once, a repeat whose rows
+    are all still open (NOTE), a repeat with a test in REGRESSIONS.json, in the evidence or in a registry row's ar."""
+    repo = c3l5_dir(tmp, "k162")
+    good = [c3l5_row("R-1"), c3l5_row("J-1", "judgment"),
+            c3l5_row("S-1", "standard", standard="templates/WORK_ORDER.md#E", enforced_by=[])]
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry(good),
+                                                 "templates/WORK_ORDER.md": "# 工單\n\n## E\n",
+                                                 "tools/REGRESSIONS.json": json.dumps({"tests": [
+                                                     {"name": "test_x", "ki": "KI-31"}]})}))
+    expect("ki162 judgment and standard rows pass, no ledger is a NOTE", "guard_check.py", 0, "--rules", repo,
+           says=["OK      registry (rows=3)", "OK      text_only", "NOTE    ar_repeat: no known-issues ledger",
+                 "GUARD_CHECK: PASS items=2 missing=0"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("T-1", "text")])})
+    expect("ki162 a text-only rule is reported with the R-6 order", "guard_check.py", 1, "--rules", repo,
+           says=["MISSING text_only (1 row(s) only written down: T-1)", "先考慮：刪除 → 檢查", "GUARD_CHECK: FAIL"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [
+        c3l5_row("S-2", "standard", standard="templates/NONE.md", enforced_by=[])])})
+    expect("ki162 a standard row names a file that is not there", "guard_check.py", 1, "--rules", repo,
+           says=["MISSING registry", "standard 'templates/NONE.md' is not a file of the checkout"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("R-1")])})
+    expect("ki162 a registry problem is a missing item", "guard_check.py", 1, "--rules", repo,
+           says=["MISSING registry", "RULE_DUPLICATE R-1", "rules_registry.py check"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good)})
+    ledger = repo / "KI.md"
+    cases = [
+        ("a lesson back, one row done without a test", [("KI-1", "done", "commit abc1234", "AR-500"),
+                                                       ("KI-2", "open", "", "AR-500、AR-501")], 1,
+         ["MISSING ar_repeat (AR-500 cited by KI-1, KI-2, no regression test)", "REGRESSIONS.json `ki`"], ["AR-501"]),
+        ("an entry cited once", [("KI-1", "done", "commit abc1234", "AR-500")], 0, ["OK      ar_repeat (0 repeated"], []),
+        ("a repeat all open is a NOTE", [("KI-1", "open", "", "AR-500"), ("KI-2", "open", "", "AR-500")], 0,
+         ["NOTE    ar_repeat AR-500: cited by KI-1, KI-2, all still open", "OK      ar_repeat"], ["MISSING"]),
+        ("a repeat with a test in the evidence", [("KI-1", "done", "test_a_fix", "AR-500"),
+                                                  ("KI-2", "done", "commit abc1234", "AR-500")], 0,
+         ["OK      ar_repeat (1 repeated entry, each with a regression test)"], []),
+        ("a repeat with a REGRESSIONS.json test", [("KI-31", "done", "commit abc1234", "AR-500"),
+                                                   ("KI-2", "done", "commit abc1234", "AR-500")], 0,
+         ["OK      ar_repeat"], ["MISSING"]),
+        ("the AR column names other words", [("KI-1", "done", "x", "見 AR-500"), ("KI-2", "done", "x", "XAR-500")], 0,
+         ["OK      ar_repeat (0 repeated"], []),
+    ]
+    for what, rows, code, says, lacks in cases:
+        ledger.write_text(c3l5b_ledger(rows), encoding="utf-8")
+        expect(f"ki162 ar_repeat: {what}", "guard_check.py", code, "--rules", repo, "--ledger", ledger, says=says,
+               lacks=lacks)
+    ledger.write_text(c3l5b_ledger([("KI-1", "done", "x", "AR-500"), ("KI-2", "done", "x", "AR-500")]), encoding="utf-8")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("J-2", "judgment", ar=["AR-500"])])})
+    expect("ki162 a judgment row naming the entry is the legal exit", "guard_check.py", 0, "--rules", repo,
+           "--ledger", ledger, says="OK      ar_repeat")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("T-2", "text", ar=["AR-500"])])})
+    expect("ki162 a text row naming the entry is not an upgrade", "guard_check.py", 1, "--rules", repo,
+           "--ledger", ledger, says=["MISSING ar_repeat (AR-500", "MISSING text_only"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good)})
+    director = c3l5_dir(tmp, "k162p") / "DIRECTOR"
+    director.mkdir()
+    (director / "GUARDS.md").write_text("| 機制 | 擁有者 | 中斷會怎樣 | 怎麼檢查 | 重建指令 |\n|---|---|---|---|---|\n"
+                                        "| 計時器 | 總監 | 停 | `run: python -c \"print(1)\"` | 重開 |\n"
+                                        "| 排程 | 總監 | 停 | 看一眼 | 重開 |\n", encoding="utf-8")
+    expect("ki162 project items and GUARDS.md rows (all)", "guard_check.py", 1, "all", "--rules", repo,
+           "--director", director, says=["MISSING setup", "MISSING ignored", "OK      guard 計時器",
+                                         "NOTE    guard 排程: no `run:` command"])
+    expect("ki162 fixed does not run GUARDS.md", "guard_check.py", 1, "--rules", repo, "--director", director,
+           lacks="guard 計時器")
+    expect("ki162 a director that is not a folder cannot run", "guard_check.py", 2, "--rules", repo, "--director",
+           director / "none", says="GUARD_CHECK: FAIL (cannot run)")
+    expect("ki162 no registry cannot run", "guard_check.py", 2, "--rules", c3l5_dir(tmp, "k162e"),
+           says="GUARD_CHECK: FAIL (cannot run)")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -36884,6 +36967,9 @@ def main():
         guarded(test_c3w_r10_shared_parity, tmp)
         guarded(test_c3w_deferred_mention_not_listed, tmp)
         # ---- C3W end ----
+        # ---- C3L5B begin ----
+        guarded(test_ki_162_guard_check_rules, tmp)  # 5.0.0 C3L5B KI-162
+        # ---- C3L5B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -11,10 +11,13 @@ The base keeps tools/RULES_REGISTRY.json, each variant adapters/<x>/RULES_REGIST
 
 Every row: id (unique over the base and every variant), layer (base in the base file, the variant's code in an
 adapter file), source (file#anchor), sentence, form, enforced_by (`file:function` or a test name; at least one, except
-for judgment and text), added (a version). form is one of block / ask (stops or asks), remind (a hook reminder), hint
-(an S10 reminder), check (a tool's FAIL or WARN), test (only a test keeps it), text (written down only), judgment (not
-machine-checked on purpose). hint and remind add purpose and trigger; check adds purpose and severity (FAIL / WARN);
-judgment and text add judgment_reason. changed (optional) is the version that last changed it.
+for standard, judgment and text), added (a version). form is one of block / ask (stops or asks), remind (a hook
+reminder), hint (an S10 reminder), check (a tool's FAIL or WARN), test (only a test keeps it), standard (5.0.0 KI-162:
+kept by a template or schema file the work is written into; adds `standard`, a file of the checkout, #anchor allowed),
+text (written down only; guard_check.py reports it), judgment (not machine-checked on purpose). hint and remind add
+purpose and trigger; check adds purpose and severity (FAIL / WARN); judgment and text add judgment_reason. changed
+(optional) is the version that last changed it. R-6 order for a new rule: delete it if nothing needs it, else a check,
+else a standard, else judgment; text is what is left over, and guard_check.py lists it.
 
 A block / ask row keeps its purpose, why-not-only-remind, three counter-examples and legal exit where they already are
 (guard_rules.json, a module's BLOCK_RULES); the row only names the same id, and that id must be found there
@@ -39,10 +42,11 @@ import sys
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 SCHEMA = "dw-rules-registry/1"
-FORMS = ("block", "ask", "remind", "hint", "check", "test", "text", "judgment")
+FORMS = ("block", "ask", "remind", "hint", "check", "test", "standard", "text", "judgment")
 REQUIRED = ("id", "layer", "source", "sentence", "form", "enforced_by", "added")
 EXTRA = {"hint": ("purpose", "trigger"), "remind": ("purpose", "trigger"), "check": ("purpose", "severity"),
-         "judgment": ("judgment_reason",), "text": ("judgment_reason",)}
+         "standard": ("standard",), "judgment": ("judgment_reason",), "text": ("judgment_reason",)}
+NO_TOOL = ("standard", "text", "judgment")  # forms that may have an empty enforced_by
 VERSION = re.compile(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$")
 FUNC_REF = re.compile(r"^(?P<file>[^:\s]+\.(py|ps1|sh|js|ts)):(?P<func>[A-Za-z_][A-Za-z0-9_.]*)$")
 TEST_NAME = re.compile(r"^test_[A-Za-z0-9_]+$")
@@ -180,8 +184,8 @@ def row_problems(row, repo, purposes, tests):
     if "enforced_by" in row:
         if not isinstance(enforced, list) or not all(_text(x) for x in enforced):
             out.append(f"RULE_FIELD {where}: enforced_by is not a list of names")
-        elif not enforced and form not in ("judgment", "text"):
-            out.append(f"RULE_FIELD {where}: enforced_by is empty (only judgment and text may have none)")
+        elif not enforced and form not in NO_TOOL:
+            out.append(f"RULE_FIELD {where}: enforced_by is empty (only standard, judgment and text may have none)")
         else:
             for ref in enforced:
                 func = FUNC_REF.match(ref)
@@ -196,6 +200,10 @@ def row_problems(row, repo, purposes, tests):
     for key in EXTRA.get(form, ()):
         if not _text(row.get(key)):
             out.append(f"RULE_FIELD {where}: form {form} needs {key}")
+    if form == "standard" and _text(row.get("standard")):  # 5.0.0 KI-162 R-6: the standard file must exist
+        rel = str(row["standard"]).partition("#")[0].strip()
+        if not rel or not (pathlib.Path(repo) / rel).is_file():
+            out.append(f"RULE_FIELD {where}: standard {row['standard']!r} is not a file of the checkout")
     if form == "check" and _text(row.get("severity")) and row["severity"] not in ("FAIL", "WARN"):
         out.append(f"RULE_FIELD {where}: severity {row['severity']!r} is not FAIL or WARN")
     if form in ("block", "ask") and _text(rid) and rid not in purposes:

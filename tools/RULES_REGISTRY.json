@@ -1097,6 +1097,62 @@
    ],
    "judgment_reason": "題數是建議（KI-194，L7），同 J-194b",
    "added": "5.0.0"
+  },
+  {
+   "id": "C-162a",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "只寫成文字（form text）的規則，guard_check.py 會列成 MISSING；改登記成檢查、標準或判斷就過",
+   "form": "check",
+   "enforced_by": [
+    "tools/guard_check.py:text_rows",
+    "test_ki_162_guard_check_rules"
+   ],
+   "purpose": "R-6：規則要有落實方式，文字只是沒決定的剩下的",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-162b",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "同一個防重犯條目被兩列以上引用，至少一列要有回歸測試；程式看不到的教訓寫一列 judgment",
+   "form": "check",
+   "enforced_by": [
+    "tools/guard_check.py:ar_repeats",
+    "test_ki_162_guard_check_rules"
+   ],
+   "purpose": "教訓第二次出事就升級成回歸測試，不再只靠文字",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-162c",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "新規則照順序選落實方式：能刪就刪、檢查、標準（form standard 要寫出檔案）、判斷",
+   "form": "check",
+   "enforced_by": [
+    "tools/rules_registry.py:row_problems",
+    "test_ki_162_guard_check_rules"
+   ],
+   "purpose": "標準列指的範本或格式檔要真的在 checkout 裡",
+   "severity": "FAIL",
+   "added": "5.0.0"
+  },
+  {
+   "id": "C-162d",
+   "layer": "base",
+   "source": "docs/13_bootstrap_details.md#11. 機制清單（給續航用）",
+   "sentence": "檢查用 DW 的 tools/guard_check.py：登記表、只寫成文字的規則、回頭的教訓、專案設定、check-ignore、setup_check、round_check 和 GUARDS.md 的 run: 列",
+   "form": "check",
+   "enforced_by": [
+    "tools/guard_check.py:main",
+    "test_ki_162_guard_check_rules"
+   ],
+   "purpose": "機制清單有通用檢查，不再要每個專案自己寫",
+   "severity": "FAIL",
+   "added": "5.0.0"
   }
  ]
 }

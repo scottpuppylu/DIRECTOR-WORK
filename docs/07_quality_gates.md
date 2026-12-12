@@ -224,8 +224,13 @@
 ## 規則登記與提醒（5.0.0）
 
 - 每條新加或改過的規範句，都要在 `tools/RULES_REGISTRY.json` 登記它怎麼落實。
-  - 登記的方式分成 block、ask、remind、hint、check、test、text、judgment 幾種。
+  - 登記的方式分成 block、ask、remind、hint、check、test、standard、text、judgment 幾種。
   - 檢查指令：`rules_registry.py check`。
+- 新規則照這個順序選落實方式（R-6）：能刪就刪 → 檢查（工具或測試）→ 標準（範本或格式檔，form standard 要寫出檔案）→ 判斷（judgment，寫理由和驗證方法）。
+  - 只寫成文字（form text）的規則，`guard_check.py` 會列成 MISSING；改登記成上面任一種就過。
+- 同一條教訓第二次出事，就要升級成回歸測試。
+  - 已知問題總表裡，同一個防重犯條目（AR）被兩列以上引用，至少一列要有回歸測試；`guard_check.py --ledger` 檢查。
+  - 程式看不到的教訓，在登記表寫一列 judgment，`ar` 列出那個條目，寫明理由。
 - 規則改動要留紀錄：
   - `rule_change.py diff --since <版>` 會列出改了哪幾句、哪條防護、哪個設定。
   - DW 自己的規則檔改了，這版的 CHANGELOG 段要寫到它，也要寫一行「對齊初衷」。發版時由 `rule_change.py changelog` 檢查。

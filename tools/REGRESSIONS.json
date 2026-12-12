@@ -2447,6 +2447,14 @@
       "expect": "5.0.0 C3W: --check-changelog lists a row by its bullet head only; an ID named in another row's text is not stale, so the generated 延後 part passes",
       "layer": "base",
       "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_162_guard_check_rules",
+      "ki": "KI-162",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-162 + R-6: tools/guard_check.py runs rules_registry.check, lists form-text rows with the R-6 order, asks a repeated AR entry for a regression test (legal exits: judgment row with ar, test in evidence or REGRESSIONS.json); project items and GUARDS.md run: rows; form standard needs a real file"
     }
   ]
 }
