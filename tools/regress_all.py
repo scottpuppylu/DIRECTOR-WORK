@@ -23,6 +23,8 @@ suite's own runner (`guarded` when the suite has it), with a fresh temp folder:
   FAIL REG_FAILED         one of its checks failed (the first FAIL lines follow)
   FAIL REG_CRASH          it raised an exception
   FAIL REG_NO_CHECKS      it ran but made no check
+  FAIL REG_NO_COUNTER     the suite has no check counter (total / checks / TOTAL / CHECKS) or no failure list
+                          (failures / FAILURES): a run that cannot be counted is not a pass (5.0.0 KI-208)
   FAIL REG_SUITE_MISSING  the suite file of a held layer is not there
 Registry problems: REG_SCHEMA (not dw-regressions/1, no tests list), REG_FIELD (a required field missing or malformed),
 REG_DUPLICATE (a name listed twice), REG_UNKNOWN_ONLY (--only names a test the registry does not have). A test of a
@@ -116,21 +118,38 @@ def load_suite(path):
     return module
 
 
-def counter(module):
-    """How many checks the suite has made so far (selftest: total; adapter suites: checks)."""
-    for name in ("total", "checks"):
+# 5.0.0 KI-208: the names a suite counts in (selftest: total / failures / skipped; adapter suites: checks; the agy
+# suite: CHECKS / FAILURES). The first one the suite has is used.
+COUNTER_NAMES = ("total", "checks", "TOTAL", "CHECKS")
+FAILURE_NAMES = ("failures", "FAILURES")
+SKIP_NAMES = ("skipped", "SKIPPED")
+
+
+def suite_value(module, names, kind):
+    for name in names:
         value = getattr(module, name, None)
-        if isinstance(value, int):
+        if isinstance(value, kind) and not isinstance(value, bool):
             return value
     return None
 
 
+def counter(module):
+    """How many checks the suite has made so far, or None when it has no counter of a known name."""
+    return suite_value(module, COUNTER_NAMES, int)
+
+
 def run_one(module, fn, tmp):
     """(problems, checks made) for one test group run through the suite's runner."""
-    failures = getattr(module, "failures", None)
-    skipped = getattr(module, "skipped", None)
-    before = (counter(module), len(failures) if isinstance(failures, list) else 0,
-              len(skipped) if isinstance(skipped, list) else 0)
+    missing = [what for what, names, kind in (("check counter", COUNTER_NAMES, int), ("failure list", FAILURE_NAMES, list))
+               if suite_value(module, names, kind) is None]
+    if missing:  # KI-208: without them a failed or empty run looks like a pass (PASS checks=0)
+        return [f"REG_NO_COUNTER {fn.__name__}: the suite has no {' and no '.join(missing)} ("
+                + "; ".join(" / ".join(n) for w, n in (("check counter", COUNTER_NAMES), ("failure list", FAILURE_NAMES))
+                            if w in missing)
+                + "), so a failed or empty run cannot be told from a pass; give the suite one"], None
+    failures = suite_value(module, FAILURE_NAMES, list)
+    skipped = suite_value(module, SKIP_NAMES, list)
+    before = (counter(module), len(failures), len(skipped) if isinstance(skipped, list) else 0)
     args = (tmp,) if inspect.signature(fn).parameters else ()
     try:
         runner = getattr(module, "guarded", None)
@@ -140,11 +159,12 @@ def run_one(module, fn, tmp):
     problems = []
     made = (counter(module) or 0) - (before[0] or 0)
     if isinstance(skipped, list) and len(skipped) > before[2]:
-        problems.append(f"REG_SKIPPED {fn.__name__}: {'; '.join(skipped[before[2]:])[:300]}")
-    if isinstance(failures, list) and len(failures) > before[1]:
-        new = failures[before[1]:]
-        problems.append(f"REG_FAILED {fn.__name__}: {len(new)} check(s) failed: " + " | ".join(f[:200] for f in new[:3]))
-    if not problems and counter(module) is not None and made <= 0:
+        problems.append(f"REG_SKIPPED {fn.__name__}: {'; '.join(map(str, skipped[before[2]:]))[:300]}")
+    if len(failures) > before[1]:
+        new = failures[before[1]:]  # strings, or (name, detail) pairs in the agy suite
+        problems.append(f"REG_FAILED {fn.__name__}: {len(new)} check(s) failed: "
+                        + " | ".join((": ".join(map(str, f)) if isinstance(f, tuple) else str(f))[:200] for f in new[:3]))
+    if not problems and made <= 0:
         problems.append(f"REG_NO_CHECKS {fn.__name__}: ran but made no check")
     return problems, made
 

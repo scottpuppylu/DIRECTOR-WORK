@@ -2,6 +2,9 @@
 
 Writes only <worktree>/.claude/settings.local.json of the chosen repo's worktrees. Never touches user-level
 settings (~/.claude/...). Without --apply it only reports.
+5.0.0 (C1C ruling 4): it also runs ci_timeout.py on the --repo worktree: the project's "ci": {"timeout_minutes"} goes
+into every job of .github/workflows (CI_TIMEOUT lines; no workflows = no lines; not set = DW default 90 for a job
+that has none, and a NOTE that the number can be tuned).
 
 Per worktree it prints one of:
   OK           already set
@@ -88,7 +91,8 @@ project settings of each worktree, both running lang_check.py --config <that dir
 Missing ones show MISSING (hooks.Stop lang_check.py / hooks.UserPromptSubmit lang_check.py); both are test-run on a
 sample input and must exit 0. --lang-hook-user (5.0.0 KI-035) merges the two entries into the user settings file
 (~/.claude/settings.json) with --apply: the hooks already there are kept, an older lang_check entry is replaced, a copy
-of the old file is kept beside it (settings.json.bak-dw-<time>); without --apply it prints what it would merge.
+of the old file is kept beside it (settings.json.bak-dw-<time>); without --apply it prints what it would merge and
+the one line to run (C1A ruling 9: the agent prints it, the user runs --apply).
 --no-guard-review (5.0.0 KI-033) takes an installed --review off (config guard_review: false); without either flag
 an installed one is kept. --apply also sets core.longpaths=true in each repository's own git config when it is not
 set yet (5.0.0 KI-034: paths over 260 characters on Windows), one LONGPATHS line; the global git config is not touched.
@@ -310,9 +314,17 @@ def install_permissions(data, perms, ours=None):
         have[name] = current + [p for p in items if p not in current]
 
 
-def merge_user_lang_hook(cfg_path, apply):
+def user_lang_hook_command(repo, cfg_path):
+    """5.0.0 C1A ruling 9: the one line the user runs to merge it (the agent prints it, the user runs --apply)."""
+    q = lambda p: '"' + str(p).replace("\\", "/") + '"'
+    return (f"{q(sys.executable)} -I -X utf8 {q(pathlib.Path(__file__).resolve())} --repo {q(repo)} "
+            f"--config {q(pathlib.Path(cfg_path).resolve())} --lang-hook-user --apply")
+
+
+def merge_user_lang_hook(cfg_path, apply, repo="."):
     """5.0.0 KI-035: merge the two lang_check entries into the user settings file. Hooks already there stay; an
-    older lang_check.py entry of the same event is replaced. Exit 0 merged / already there / report, 1 bad file."""
+    older lang_check.py entry of the same event is replaced. Exit 0 merged / already there / report, 1 bad file.
+    C1A ruling 9: without --apply it prints the ready-to-run command; the user runs --apply."""
     user_file = pathlib.Path.home() / ".claude" / "settings.json"
     try:
         raw = user_file.read_bytes() if user_file.exists() else None
@@ -336,8 +348,9 @@ def merge_user_lang_hook(cfg_path, apply):
         print(f"LANG_HOOK_USER: OK {user_file.as_posix()} (already there)")
         return 0
     if not apply:
-        print(f"LANG_HOOK_USER: REPORT would merge {', '.join(changed)} into {user_file.as_posix()}; --apply writes "
-              "it (the hooks already there are kept, the old file is copied beside it)")
+        print(f"LANG_HOOK_USER: REPORT would merge {', '.join(changed)} into {user_file.as_posix()}; the user runs this "
+              "line to write it (the hooks already there are kept, the old file is copied beside it):")
+        print(f"  {user_lang_hook_command(repo, cfg_path)}")
         return 0
     common = load_tool("_common")
     if raw is not None:
@@ -389,48 +402,72 @@ def has_hook(data):
     return bool(guard_entries(data))
 
 
+def hook_words(command):
+    """5.0.0 (KI-206): the words of a hook command as the hook shell reads them (sh; Git Bash on Windows too):
+    "double", 'single' and '\\'' quoting alike. The cld variant writes a path holding $, ` or a backslash in single
+    quotes (KI-205), which the old double-quote patterns did not read. None when it is no text or does not parse."""
+    if not isinstance(command, str):
+        return None
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return None
+
+
+def hook_option(command, option, old=None):
+    """5.0.0 (KI-206): the word after the first `option` of a hook command (hook_words); None without one. A
+    command that does not parse is read with the old pattern (default: option "value")."""
+    words = hook_words(command)
+    if words is None:  # KI-206: what shlex cannot read keeps the old reading
+        found = re.search(old or re.escape(option) + r' "([^"]*)"', str(command))
+        return found.group(1) if found else None
+    return next((words[at + 1] for at, word in enumerate(words[:-1]) if word == option), None)
+
+
+def hook_flag(command, option):
+    """5.0.0 (KI-206): whether a hook command has the bare word `option` (hook_words; the old pattern when the
+    command does not parse)."""
+    words = hook_words(command)
+    if words is None:
+        return bool(re.search(r"(?:^| )" + re.escape(option) + r"(?= |$)", str(command)))
+    return option in words
+
+
 def protect_arg(command):
-    found = re.search(r'--protect "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--protect")
 
 
 def pause_arg(command):
-    found = re.search(r'--pause-flag "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--pause-flag")
 
 
 def audit_arg(command):
-    found = re.search(r'--audit "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--audit")
 
 
 def review_arg(command):
-    return bool(re.search(r"(?:^| )--review(?= |$)", command))
+    return hook_flag(command, "--review")
 
 
 def profile_arg(command):
-    found = re.search(r"--profile (\w+)", command)
-    return found.group(1) if found else None
+    return hook_option(command, "--profile", r"--profile (\w+)")
 
 
 def mode_arg(command):
     """The --mode of a hook_guard command; remind when it has none (the hook's default)."""
-    found = re.search(r"--mode (\w+)", command)
-    return found.group(1) if found else "remind"
+    return hook_option(command, "--mode", r"--mode (\w+)") or "remind"
 
 
 def sessions_arg(command):
-    found = re.search(r'--sessions "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--sessions")
 
 
 def loop_arg(command):
-    return bool(re.search(r"(?:^| )--loop-guard(?= |$)", command))
+    return hook_flag(command, "--loop-guard")
 
 
 def loop_config_arg(command):
-    found = re.search(r'--loop-config "([^"]*)"', command)
-    return found.group(1) if found else None
+    return hook_option(command, "--loop-config")
 
 
 def guard_hook(entry):
@@ -452,13 +489,21 @@ PY_HEAD = re.compile(r'^"([^"]+)"( -I -X utf8 "[^"]+".*)$', re.S)
 def same_command(installed, wanted):
     """5.0.0 (KI-105): the same hook command, except the Python that runs it. A check run by another Python (py -3.9,
     a venv) read every installed hook as MISSING; the rest (script path, arguments) must still match word for word,
-    and the installed Python must still be a python file (a Python that is gone stays MISSING)."""
+    and the installed Python must still be a python file (a Python that is gone stays MISSING). 5.0.0 (KI-206): when
+    the double-quote form does not match, the words are compared as the hook shell reads them (hook_words), so a word
+    in 'single' quotes (the cld variant, KI-205) is the same word."""
     if installed == wanted:
         return True
     have, want = PY_HEAD.match(str(installed or "")), PY_HEAD.match(str(wanted or ""))
-    if not (have and want and have.group(2) == want.group(2)):
-        return False
-    path = pathlib.Path(have.group(1))
+    if have and want and have.group(2) == want.group(2):
+        python = have.group(1)
+    else:
+        words = hook_words(installed), hook_words(wanted)  # KI-206
+        if not (all(words) and len(words[0]) > 4 and words[0][1:4] == ["-I", "-X", "utf8"]
+                and words[0][1:] == words[1][1:]):
+            return False
+        python = words[0][0]
+    path = pathlib.Path(python)
     return path.is_file() and re.match(r"(?i)^py(thon)?[\d.]*w?(\.exe)?$", path.name) is not None
 
 
@@ -779,7 +824,7 @@ def main():
             sys.exit(f"{cfg_path}: " + ("; ".join(lang_problems) or "no language block; add one "
                                         "(director_work.example.json shows it)"))
     if a.lang_hook_user:  # 5.0.0 KI-035: the tool merges, nobody pastes by hand
-        return merge_user_lang_hook(cfg_path, a.apply)
+        return merge_user_lang_hook(cfg_path, a.apply, repo)
     hooks =a.hooks or cfg.get("hooks") is True or protect is not None or profile is not None or bool(audit) or loop
 
     if a.backup_dir or cfg.get("backup_dir"):
@@ -908,6 +953,8 @@ def main():
             problems += 1
         else:
             problems += tested(wt, "SET", want if hooks else None, extra)
+    # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes into this worktree's workflows (tracked files: --repo only)
+    problems += load_tool("ci_timeout").run(repo, cfg_path, a.apply)
     print("RESULT", "OK" if not problems else f"{problems} worktree(s) need attention")
     return 1 if problems else 0
 
