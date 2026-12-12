@@ -160,6 +160,43 @@ def digest(entry):
     return hashlib.sha256(canonical({k: v for k, v in entry.items() if k != "hash"}).encode("utf-8")).hexdigest()
 
 
+SURROGATE = "holds text that is not valid UTF-8 (a lone surrogate); DW writes none since 5.0.0"
+
+
+def has_surrogate(entry):
+    """5.0.0 KI-257: True when ENTRY holds a lone surrogate (\\ud83e: half of a cut emoji), which UTF-8 cannot encode,
+    so the line cannot be hashed: verify reports it as a break instead of stopping with a traceback."""
+    try:
+        canonical(entry).encode("utf-8")
+        return False
+    except UnicodeEncodeError:
+        return True
+
+
+def encodable(value):
+    """5.0.0 KI-257: VALUE with every string encodable as UTF-8, so a hook input that holds a cut emoji is still
+    written: a surrogate pair is joined into its character, a lone surrogate becomes U+FFFD; other text is unchanged.
+    Dict keys too; a changed key that is already taken gets one more U+FFFD, so no value is lost."""
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+            return value
+        except UnicodeEncodeError:
+            return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, dict):
+        out = {key: encodable(item) for key, item in value.items() if encodable(key) == key}  # unchanged keys first
+        for key, item in value.items():
+            new = encodable(key)
+            if new != key:
+                while new in out:
+                    new += "\ufffd"
+                out[new] = encodable(item)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [encodable(item) for item in value]
+    return value
+
+
 def text_of(value):
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True)
 
@@ -276,7 +313,8 @@ def last_entry(path):
         entry = json.loads(tail.rstrip(b"\n").rsplit(b"\n", 1)[-1].decode("utf-8"))
     except ValueError:
         raise AuditError("the last line is not JSON; run verify, then recover") from None
-    if not isinstance(entry, dict) or type(entry.get("seq")) is not int or entry.get("hash") != digest(entry):
+    if (not isinstance(entry, dict) or type(entry.get("seq")) is not int or has_surrogate(entry)
+            or entry.get("hash") != digest(entry)):
         raise AuditError("the last line does not check out; run verify, then recover")
     return entry
 
@@ -287,7 +325,7 @@ def append_entry(path, fields):
     path.parent.mkdir(parents=True, exist_ok=True)
     with locked(path):
         last = last_entry(path)
-        entry = {k: v for k, v in fields.items() if k != "hash"}
+        entry = encodable({k: v for k, v in fields.items() if k != "hash"})  # KI-257: a cut emoji is still written
         entry.update(seq=last["seq"] + 1 if last else 1, prev=last["hash"] if last else GENESIS,
                      ts=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds"))
         entry["hash"] = digest(entry)
@@ -310,7 +348,7 @@ def good_prefix(raw):
         except ValueError:
             return pos, last, count
         if (not isinstance(entry, dict) or type(entry.get("seq")) is not int or entry["seq"] != (last["seq"] if last else 0) + 1
-                or entry.get("prev") != (last["hash"] if last else GENESIS) or entry.get("hash") != digest(entry)):
+                or has_surrogate(entry) or entry.get("prev") != (last["hash"] if last else GENESIS) or entry.get("hash") != digest(entry)):
             return pos, last, count
         pos, last, count = end + 1, entry, count + 1
 
@@ -390,6 +428,9 @@ def load(path):
                 return entries, f"line={no}: not JSON"
             if not isinstance(entry, dict):
                 return entries, f"line={no}: not a JSON object"
+            if has_surrogate(entry):  # KI-257: cannot be hashed; a break, not a traceback
+                seq = entry.get("seq")
+                return entries, f"{f'seq={seq}' if type(seq) is int else f'line={no}'}: {SURROGATE}"
             entries.append((no, entry))
     return entries, None
 
@@ -401,6 +442,8 @@ def chain_problem(entries, low=None, high=None):
         seq = entry.get("seq")
         if type(seq) is not int:
             return f"line={no}: no seq"
+        if has_surrogate(entry):
+            return f"seq={seq}: {SURROGATE}"
         if (low is None or seq >= low) and (high is None or seq <= high):
             if seq != prev_seq + 1:
                 return f"seq={seq}: comes after seq={prev_seq}"
@@ -619,7 +662,7 @@ def main():
     p = sub.add_parser("recover", help="keep a copy of a broken log and go on with a recovery line")
     p.add_argument("--log", required=True)
     a = ap.parse_args()
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")  # KI-257: odd text never stops the report
     try:
         if a.log and a.cmd != "append":  # append expands it itself, so a masked output still goes back
             a.log = expand(a.log)

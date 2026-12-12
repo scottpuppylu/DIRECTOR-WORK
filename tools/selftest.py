@@ -32772,6 +32772,54 @@ def test_ki_17x_normal_flow_no_reminder(tmp):
               and proc.stdout == "" and proc.stderr == "", proc.stdout + proc.stderr)
     check("ki17x a call that triggers nothing writes no state", not (repo / ".cli_state").exists())
     check("ki17x nothing blocks: no block rules", c3l5_mod("rule_hints").BLOCK_RULES == [])
+
+def test_ki_257_audit_surrogate_reported(tmp):
+    """5.0.0 KI-257 (REPORT_C2E, from the DSH variant): text holding a lone surrogate (\ud83e, half of a cut emoji)
+    could not be written (the hook line was lost: written=no) and a hand-made line holding one stopped verify with a
+    traceback. Now the writer joins a pair and turns a lone surrogate into U+FFFD, and verify / recover treat such a
+    line as a break: `BROKEN seq=n: ... lone surrogate`, exit 1, no traceback. Normal text keeps the same hash."""
+    audit = c3l5_mod("audit_log")
+    folder = c3l5_dir(tmp, "k257")
+    log = folder / "audit.jsonl"
+    first = audit.append_event(log, "hint", "H-1", "plain 😀 text", {"status": "shown"})
+    check("ki257 normal text: same line and hash as before", first["reason"] == "plain 😀 text"
+          and first["hash"] == audit.digest(first))
+    lone, pair = "cut " + chr(0xD83E), "pair " + chr(0xD83D) + chr(0xDE00)
+    second = audit.append_event(log, "hint", "H-2", lone + " / " + pair, {"status": "shown", lone: 1})
+    check("ki257 a lone surrogate is written as U+FFFD, a pair joined", second["reason"] == "cut \ufffd / pair 😀"
+          and "cut \ufffd" in second["result"], second)
+    kept = audit.encodable({"a" + chr(0xD800): 1, "a\ufffd": 2, "b": [chr(0xDC00)]})
+    check("ki257 keys that become the same all stay", kept == {"a\ufffd": 2, "a\ufffd\ufffd": 1, "b": ["\ufffd"]}, kept)
+    payload = ('{"session_id":"s","tool_name":"Bash","tool_input":{"command":"echo cut ' + chr(92) + 'ud83e"},'
+               '"tool_response":"ok"}')  # the JSON escape of a lone surrogate, as a hook may send it
+    proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
+                          input=payload, capture_output=True, encoding="utf-8", timeout=60)
+    check("ki257 the hook writes a call holding a cut emoji", proc.returncode == 0 and "written=no" not in proc.stderr
+          and len(log.read_text(encoding="utf-8").splitlines()) == 3, proc.stderr)
+    expect("ki257 the log written that way verifies", "audit_log.py", 0, "verify", "--log", log, says="entries=3",
+           lacks="BROKEN")
+    rows = log.read_text(encoding="utf-8").splitlines()
+    bad = json.loads(rows[-1])
+    bad.update(seq=4, prev=bad["hash"], reason="x")
+    bad["hash"] = "0" * 64
+    with open(log, "ab") as fh:
+        fh.write((json.dumps(bad).replace('"x"', '"' + chr(92) + 'ud800"') + "\n").encode("ascii"))
+    expect("ki257 a hand-made line with a lone surrogate is a break, not a traceback", "audit_log.py", 1, "verify",
+           "--log", log, says=["BROKEN seq=4: holds text that is not valid UTF-8 (a lone surrogate)", "entries=3"],
+           lacks="Traceback")
+    expect("ki257 head reports the break too", "audit_log.py", 1, "head", "--log", log, says="BROKEN seq=4",
+           lacks="Traceback")
+    try:
+        audit.append_event(log, "hint", "H-3", "after", {"status": "shown"})
+        refused = None
+    except audit.AuditError as error:
+        refused = str(error)
+    check("ki257 writing after it is refused like any broken last line", refused and "does not check out" in refused,
+          refused)
+    expect("ki257 recover cuts the line", "audit_log.py", 0, "recover", "--log", log, says="took out 1 lines",
+           lacks="Traceback")
+    expect("ki257 after recover the chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK",
+           lacks="BROKEN")
 # ---- C3L5 end ----
 
 
@@ -33248,6 +33296,7 @@ def main():
         guarded(test_ki_183_po_pending_in_self_list_warns, tmp)  # 5.0.0 C3L5
         guarded(test_ki_185_approval_scope_logged, tmp)  # 5.0.0 C3L5
         guarded(test_ki_17x_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_257_audit_surrogate_reported, tmp)  # 5.0.0 C3L5
         # ---- C3L5 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
