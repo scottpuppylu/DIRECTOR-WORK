@@ -37460,7 +37460,9 @@ def test_ki_275_config_keys_tools_read(tmp):
     without strength / safety."""
     import inspect
     import re as _re
-    sc, fc = c3l5_mod("setup_check"), c3l5_mod("format_check")
+    clean = c3l5_dir(tmp, "ki275_base")  # the base rules alone: a variant tree (dsh) declares loop_guard itself
+    shutil.copytree(TOOLS, clean / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    sc, fc = c3l5_mod("setup_check", clean / "tools"), c3l5_mod("format_check")
     schema = json.loads((TOOLS / "schemas" / "director_work.schema.json").read_text(encoding="utf-8"))
     read = set(_re.findall(r'\bcfg\.get\("([a-z_]+)"', (TOOLS / "setup_project_settings.py").read_text(encoding="utf-8")))
     read |= set(_re.findall(r'\bdata\.get\("([a-z_]+)"', inspect.getsource(c3l5_mod("safety_gate").from_data)))
