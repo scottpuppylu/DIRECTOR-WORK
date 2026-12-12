@@ -2608,14 +2608,14 @@ def test_brief_fingerprint(tmp):
     locked = put("lock/DIRECTOR/BRIEF.md", BRIEF_V1)
     code, out = run("gate_check.py", "--brief", locked, "--snapshot", hist)
     line = re.search(r"^  (BRIEF_LOCKED rev=1 sha=[0-9a-f]{64} snapshot=brief-history/1-[0-9a-f]{64}\.md)$", out, re.M)
-    snaps = [p for p in hist.glob("*") if p.name != "HASHES.json"] if hist.is_dir() else []  # 5.0.0 KI-219: + the hash list
+    snaps = [p for p in hist.glob("*") if p.name not in ("HASHES.json", "HASHES")] if hist.is_dir() else []  # 5.0.0 KI-219: + the hash list
     total += 1
     if code != 0 or not line or len(snaps) != 1 or snaps[0].read_bytes() != BRIEF_V1.encode("utf-8") or "(written)" not in out:
         failures.append(f"brief: --snapshot does not write one snapshot and print the BRIEF_LOCKED line: {code} {out.strip()[-300:]}")
     expect("brief: --snapshot again keeps the file", "gate_check.py", 0, "--brief", locked, "--snapshot", hist,
            says="(already there, kept)")
     total += 1
-    if len([p for p in hist.glob("*") if p.name != "HASHES.json"]) != 1:
+    if len([p for p in hist.glob("*") if p.name not in ("HASHES.json", "HASHES")]) != 1:
         failures.append("brief: a retried --snapshot left a temp file or a second snapshot")
     expect("brief: --snapshot refuses a draft", "gate_check.py", 2, "--brief", put("lock/draft.md", BRIEF_V2.replace("LOCKED", "DRAFT")),
            "--snapshot", hist)
@@ -14826,8 +14826,8 @@ def test_spec_reapprove_300(tmp):
     check("reapprove: gate_check wrote no snapshot", len(list((d / "c" / "brief-history").glob("*.md"))) == 1)
 
     # mutation: with the re-approve check taken out, the changed brief is approved and passes again
-    module = mutant(TOOLS / "spec_gate.py", [("        if stale:\n            return \"FAIL\", [f\"  - {stale}\"]",
-                                              "        if False:\n            return \"FAIL\", [f\"  - {stale}\"]")],
+    module = mutant(TOOLS / "spec_gate.py", [("    if stale:\n        return \"FAIL\", [f\"  - {stale}\"]",
+                                              "    if False:\n        return \"FAIL\", [f\"  - {stale}\"]")],
                     "p1_1_reapprove")
     if module is not None:
         m = spec_brief_300(d / "m")
@@ -29166,7 +29166,7 @@ def ki209_approve(folder, brief, entries):
     transcript = ki031_transcript(folder / "t.jsonl", entries)
     code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
     history = folder / "brief-history"
-    return code, out, sorted(p for p in history.iterdir() if p.name != "HASHES.json") if history.is_dir() else []
+    return code, out, sorted(p for p in history.iterdir() if p.name not in ("HASHES.json", "HASHES")) if history.is_dir() else []
 
 
 KI209_NO = [  # (label, card words, what the user said, in order): none of these confirms the card
@@ -30598,11 +30598,12 @@ def ki219_sha(text):
 
 
 def ki219_list(folder):
-    """The content of folder/HASHES.json, or {} when it is missing or not JSON."""
-    try:
-        return json.loads((pathlib.Path(folder) / "HASHES.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    """{"schema", "files": {name: sha256}} of folder/HASHES/<name>.sha256 (5.0.0 KI-233), or {} when there is none."""
+    own = pathlib.Path(folder) / "HASHES"
+    if not own.is_dir():
         return {}
+    return {"schema": "dw-brief-hashes/1", "files": {p.name[:-len(".sha256")]: p.read_text(encoding="ascii").strip()
+                                                     for p in sorted(own.glob("*.sha256"))}}
 
 
 def ki219_story(module_check, folder):
@@ -30611,7 +30612,7 @@ def ki219_story(module_check, folder):
     brief = spec_brief_300(folder, approve=False)
     history = folder / "brief-history"
     out["approve"] = module_check(brief, history, True, True)[0]
-    out["listed"] = (history / "HASHES.json").is_file()
+    out["listed"] = (history / "HASHES").is_dir()  # 5.0.0 KI-233: one file per hash
     record = next(iter(history.glob("*.approval.json")), None)
     good = record.read_bytes() if record else b""
     if record:
@@ -30649,7 +30650,7 @@ def test_ki_219_brief_history_hashes(tmp):
     history = d / "story" / "brief-history"
     code, out = run("spec_gate.py", "check", "--brief", d / "story" / "BRIEF.md")
     check("ki219 a stray snapshot: APPROVAL_BROKEN names it and the way out", code == 1 and "APPROVAL_BROKEN" in out
-          and "2-" in out and "HASHES.json 沒有它" in out and "git restore" in out and "approve --from-chat" in out, out)
+          and "2-" in out and "HASHES/ 沒有它" in out and "git restore" in out and "approve --from-chat" in out, out)
     code, out = run("gate_check.py", "--brief", d / "story" / "BRIEF.md", "--snapshot", history)
     out += LAST_RUN["stderr"]  # argparse's error
     check("ki219 gate_check --snapshot refuses to take a stray snapshot in", code == 2 and "APPROVAL_BROKEN" in out, out)
@@ -30679,7 +30680,7 @@ def test_ki_219_brief_history_hashes(tmp):
     kept_list = hashes.read_bytes() if hashes.is_file() else None
     hashes.write_text("{not json", encoding="utf-8")
     expect("ki219 a list that cannot be read: APPROVAL_BROKEN", "spec_gate.py", 1, "check", "--brief", brief,
-           says=["APPROVAL_BROKEN", "HASHES.json"])
+           says=["APPROVAL_BROKEN", "HASHES"])
     hashes.write_bytes(kept_list) if kept_list is not None else hashes.unlink()
     # the own record edited: approving again (the user's yes checked again) is the way out
     record = d / "two" / "brief-history" / f"2-{ki219_sha(second)}.approval.json"
@@ -30690,7 +30691,7 @@ def test_ki_219_brief_history_hashes(tmp):
     expect("ki219 then check passes", "spec_gate.py", 0, "check", "--brief", brief, says="UNVERIFIED")
     # a folder from before KI-219 (no list): only the name check; the next approve takes it in
     legacy = spec_brief_300(d / "legacy")
-    (d / "legacy" / "brief-history" / "HASHES.json").unlink(missing_ok=True)
+    shutil.rmtree(d / "legacy" / "brief-history" / "HASHES", ignore_errors=True)  # 5.0.0 KI-233: the list is a folder
     expect("ki219 a folder without a list passes", "spec_gate.py", 0, "check", "--brief", legacy, says="SPEC_GATE: PASS")
     expect("ki219 approve again takes the folder in", "spec_gate.py", 0, "approve", "--brief", legacy)
     listed = ki219_list(d / "legacy" / "brief-history")
@@ -30709,8 +30710,8 @@ def test_ki_219_brief_history_hashes(tmp):
     for name, swaps in (
             ("not read", [('        lines += [f"  - {broken_line(name, why)}" for name, why in history_problems(folder).items()]',
                            "        lines += []")]),
-            ("not written", [("        if not record_hashes(folder, names):", "        if False:")]),
-            ("approve not refusing", [("        blocked = approve_blocked(folder, rev, sha)", "        blocked = None")])):
+            ("not written", [("    if not record_hashes(folder, names, notes):", "    if False:")]),
+            ("approve not refusing", [("    blocked = approve_blocked(folder, rev, sha)", "    blocked = None")])):
         module = mutant(source, swaps, f"ki219_{name.replace(' ', '_')}")
         if module is None:
             continue
@@ -32200,7 +32201,7 @@ def c3l2_approve(brief, transcript, *extra):
     """(exit code, output, record or {}, files in brief-history but HASHES.json)."""
     code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript, *extra)
     history = pathlib.Path(brief).parent / "brief-history"
-    written = sorted(p.name for p in history.iterdir() if p.name != "HASHES.json") if history.is_dir() else []
+    written = sorted(p.name for p in history.iterdir() if p.name not in ("HASHES.json", "HASHES")) if history.is_dir() else []
     record = next(iter(history.glob("*.approval.json")), None) if history.is_dir() else None
     return code, out, json.loads(record.read_text(encoding="utf-8")) if record else {}, written
 
@@ -32326,6 +32327,308 @@ def test_ki_253_option_pick_scope(tmp):
             status, _ = module.check(brief, brief.parent / "brief-history-m", True, True, transcript, str(reader))
             wrong += [name] if (status == "PASS") != ok_ else []
         killed("ki253 the reader's path fields ignored", wrong)
+
+
+C3L2_V2 = SPEC_OK.replace("版次：1", "版次：2").replace("給櫃台", "給櫃台和會計").replace(
+    "2026-11-08 10:00 +08:00", "2026-11-09 09:30 +08:00").replace("「對，就是這樣，開始做」", "「加上會計也可以，就這樣」")
+C3L2_V2B = SPEC_OK.replace("版次：1", "版次：2").replace("給櫃台", "給櫃台和倉庫").replace(
+    "2026-11-08 10:00 +08:00", "2026-11-09 11:00 +08:00").replace("「對，就是這樣，開始做」", "「加上倉庫也可以，就這樣」")
+
+
+def c3l2_git(repo, *argv):
+    """(exit code, stdout + stderr) of git in repo, committing as the selftest user."""
+    done = subprocess.run(["git", "-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid",
+                           "-c", "commit.gpgsign=false", *argv], cwd=repo, capture_output=True, encoding="utf-8",
+                          errors="replace")
+    return done.returncode, done.stdout + done.stderr
+
+
+def c3l2_repo(folder):
+    repo = git_fixture(folder)
+    c3l2_git(repo, "config", "core.autocrlf", "false")
+    return repo
+
+
+def c3l2_spec_check(module):
+    """check(brief, history, approve, from_chat) through spec_gate.py, or through MODULE in this process."""
+    if module is not None:
+        return lambda b, h, ap, fc: module.check(b, h, ap, fc)
+    return lambda b, h, ap, fc: (lambda r: ("PASS" if r[0] == 0 else "INVALID" if r[0] == 2 else "FAIL",
+                                             r[1].splitlines()))(
+        run("spec_gate.py", "approve" if ap else "check", "--brief", b, *(["--from-chat"] if fc else [])))
+
+
+def c3l2_lock_story(module, folder):
+    """{step: status} of approve while the history lock of the folder is held (KI-232), in this process."""
+    real = c3l2_load("spec_gate")
+    brief = spec_brief_300(folder, approve=False)
+    history = folder / "brief-history"
+    out = {}
+    with real.history_lock(history):
+        out["approve while held"] = c3l2_spec_check(module)(brief, history, True, True)[0]
+        out["nothing written"] = not any(history.glob("*.md")) if history.is_dir() else True
+    out["approve after"] = c3l2_spec_check(module)(brief, history, True, True)[0]
+    out["guard gone"] = not (folder / "brief-history.guard").exists()
+    return out
+
+
+C3L2_LOCK_WANT = {"approve while held": "INVALID", "nothing written": True, "approve after": "PASS", "guard gone": True}
+
+
+def test_ki_232_history_lock(tmp):
+    """5.0.0 KI-232 (DISPATCH_BATCH3 S12): approve looked at brief-history, then wrote into it, with nothing between
+    two approvals: two at once could both pass the look, and the hash list written last lost the other's files. Now the
+    look and every write are one step under dwlock's guard <folder>.guard (L0 verdict: dwlock stays, no filelock);
+    another approval waits up to 5 s, then stops INVALID HISTORY_BUSY with nothing written; a guard left by a crash
+    (older than 30 s) is taken over; the same process may take the lock again (record_hashes inside approve).
+    Mutation: history_lock not taking the guard."""
+    d = tmp / "c3l2_ki232"
+    story = c3l2_lock_story(None, d / "story")
+    check("ki232 approve while another holds the lock: HISTORY_BUSY, nothing written, then it goes through",
+          story == C3L2_LOCK_WANT, story)
+    brief = spec_brief_300(d / "busy", approve=False)
+    real = c3l2_load("spec_gate")
+    with real.history_lock(d / "busy" / "brief-history"):
+        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+        with real.history_lock(d / "busy" / "brief-history"):  # the same process takes it again
+            inner = True
+    check("ki232 HISTORY_BUSY names the folder and the way out", code == 2 and "HISTORY_BUSY" in out
+          and "等它寫完再跑一次" in out and "SPEC_GATE: INVALID" in out, out)
+    check("ki232 the same process takes the lock again", inner, inner)
+    stale = d / "stale"
+    brief = spec_brief_300(stale, approve=False)
+    guard = stale / "brief-history.guard"
+    guard.write_text("", encoding="utf-8")
+    os.utime(guard, (time.time() - 120, time.time() - 120))
+    expect("ki232 a guard left by a crash (older than 30 s) is taken over", "spec_gate.py", 0, "approve", "--brief",
+           brief, "--from-chat", says="BRIEF_LOCKED")
+    check("ki232 the stale guard is gone after", not guard.exists(), sorted(p.name for p in stale.iterdir()))
+    module = mutant(TOOLS / "spec_gate.py", [('    with load_sibling("dwlock").RegistryGuard(folder):',
+                                              "    with contextlib.nullcontext():")], "c3l2_ki232_no_guard")
+    if module is not None:
+        got = c3l2_lock_story(module, d / "m_no_guard")
+        killed("ki232 history_lock without the guard", [k for k, v in C3L2_LOCK_WANT.items() if got.get(k) != v])
+
+
+def test_ki_233_hashes_merge(tmp):
+    """5.0.0 KI-233 (DISPATCH_BATCH3 S12): brief-history/HASHES.json was one list every approval rewrote, so two
+    branches that each approved a brief conflicted in it on merge. Now each snapshot and record has its own
+    HASHES/<name>.sha256 (two branches never write the same file); a HASHES.json from a 5.0.0 build before this is
+    still read (HASHES/ wins) and never written. A file in HASHES/ that is not <file>.sha256 or holds no sha256 makes the
+    list unreadable: APPROVAL_BROKEN. Line ends do not count, so a core.autocrlf checkout is not a change."""
+    d = tmp / "c3l2_ki233"
+    repo = c3l2_repo(d / "repo")
+    spec = repo / "spec"
+    brief = spec_brief_300(spec, approve=False)
+    history = spec / "brief-history"
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+    sha1 = ki219_sha(SPEC_OK)
+    check("ki233 approve writes one HASHES/<file>.sha256 per file, no HASHES.json", code == 0
+          and sorted(p.name for p in (history / "HASHES").iterdir()) == [f"1-{sha1}.approval.json.sha256",
+                                                                         f"1-{sha1}.md.sha256"]
+          and not (history / "HASHES.json").exists(), out)
+    main = c3l2_git(repo, "rev-parse", "--abbrev-ref", "HEAD")[1].strip()
+    c3l2_git(repo, "add", "spec/brief-history")
+    c3l2_git(repo, "commit", "-q", "-m", "v1")
+    for branch, text in (("a", C3L2_V2), ("b", C3L2_V2B)):
+        c3l2_git(repo, "checkout", "-q", "-b", branch, main)
+        brief.write_text(text, encoding="utf-8")
+        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+        c3l2_git(repo, "add", "spec/brief-history")
+        c3l2_git(repo, "commit", "-q", "-m", branch)
+        check(f"ki233 branch {branch} approves its 版次 2", code == 0, out)
+    code, out = c3l2_git(repo, "merge", "-q", "--no-edit", "a")
+    check("ki233 two branches that each approved merge without a conflict", code == 0, out)
+    real = c3l2_load("spec_gate")
+    check("ki233 after the merge every file is listed and none is broken", code == 0
+          and real.history_problems(history) == {} and len(real.read_hash_list(history)) == 6,
+          (real.history_problems(history), real.read_hash_list(history)))
+    snap = history / f"1-{sha1}.md"
+    snap.write_bytes(snap.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    check("ki233 a CRLF checkout of a listed file is no change", real.history_problems(history) == {},
+          real.history_problems(history))
+    # a list from before KI-233 is read; HASHES/ is what approve writes
+    legacy = spec_brief_300(d / "legacy", approve=False)
+    lhist = d / "legacy" / "brief-history"
+    run("spec_gate.py", "approve", "--brief", legacy, "--from-chat")
+    listed = {p.name[:-len(".sha256")]: p.read_text(encoding="ascii").strip() for p in (lhist / "HASHES").iterdir()}
+    shutil.rmtree(lhist / "HASHES")
+    (lhist / "HASHES.json").write_text(json.dumps({"schema": "dw-brief-hashes/1", "files": listed}), encoding="utf-8")
+    expect("ki233 a HASHES.json from before is still read", "spec_gate.py", 0, "check", "--brief", legacy)
+    record = lhist / f"1-{sha1}.approval.json"
+    keep = record.read_bytes()
+    record.write_bytes(keep.replace(b'"verified": false', b'"verified": true'))
+    expect("ki233 a file the old list holds, edited: APPROVAL_BROKEN", "spec_gate.py", 1, "check", "--brief", legacy,
+           says=["APPROVAL_BROKEN", record.name])
+    record.write_bytes(keep)
+    for label, name, body in (("a file that is no <file>.sha256", "notes.txt", "x\n"),
+                              ("a value that is no sha256", f"1-{sha1}.md.sha256", "abc\n")):
+        (lhist / "HASHES").mkdir(exist_ok=True)
+        (lhist / "HASHES" / name).write_text(body, encoding="utf-8")
+        expect(f"ki233 {label} in HASHES/: APPROVAL_BROKEN", "spec_gate.py", 1, "check", "--brief", legacy,
+               says=["APPROVAL_BROKEN", "HASHES（讀不出來）"])
+        shutil.rmtree(lhist / "HASHES")
+    expect("ki233 approve again writes HASHES/ beside the old list", "spec_gate.py", 0, "approve", "--brief", legacy,
+           "--from-chat")
+    check("ki233 HASHES.json is left as it was", (lhist / "HASHES").is_dir()
+          and json.loads((lhist / "HASHES.json").read_text(encoding="utf-8"))["files"] == listed,
+          sorted(p.name for p in lhist.iterdir()))
+
+
+def c3l2_intake_story(module, folder):
+    """{case: status} of approving 版次 2 into an old folder (no hash list) whose 版次 1 record was changed (KI-234)."""
+    sha1, out = ki219_sha(SPEC_OK), {}
+    cases = (("clean", None), ("record not JSON", lambda r, s: r.write_text("{x", encoding="utf-8")),
+             ("record 版次 not its name", lambda r, s: r.write_text(r.read_text(encoding="utf-8").replace(
+                 '"rev": 1', '"rev": 7'), encoding="utf-8")),
+             ("record without its snapshot", lambda r, s: s.unlink()))
+    for label, change in cases:
+        base = folder / label.replace(" ", "_").replace("版次", "rev")
+        brief = spec_brief_300(base, approve=False)
+        history = base / "brief-history"
+        c3l2_spec_check(None)(brief, history, True, True)
+        shutil.rmtree(history / "HASHES", ignore_errors=True)  # a folder from before KI-219
+        if change:
+            change(history / f"1-{sha1}.approval.json", history / f"1-{sha1}.md")
+        brief.write_text(C3L2_V2, encoding="utf-8")
+        status, lines = c3l2_spec_check(module)(brief, history, True, True)
+        out[label] = status + (" INTAKE" if "INTAKE" in str(lines) else "") + (
+            " named" if f"1-{sha1}" in str(lines) and "舊" in str(lines) else "")
+    return out
+
+
+C3L2_INTAKE_WANT = {"clean": "PASS INTAKE", "record not JSON": "FAIL named", "record 版次 not its name": "FAIL named",
+                    "record without its snapshot": "FAIL named"}
+
+
+def test_ki_234_legacy_intake(tmp):
+    """5.0.0 KI-234 (DISPATCH_BATCH3 S12): a brief-history from before KI-219 has no hash list; the first approve took
+    every file there in without a look past the snapshot names, so an approval record edited before then became
+    "approved". Now approve (and gate_check --snapshot) first checks each old record: JSON of dw-approval/1, the 版次
+    and sha256 of its name, its snapshot beside it; one that fails is APPROVAL_BROKEN, nothing is written; a clean
+    folder is taken in with an INTAKE line. Mutation: the intake check not run."""
+    d = tmp / "c3l2_ki234"
+    story = c3l2_intake_story(None, d / "story")
+    check("ki234 an old folder is checked before it is taken in", story == C3L2_INTAKE_WANT, story)
+    code, out = run("spec_gate.py", "check", "--brief", d / "story" / "record_not_JSON" / "BRIEF.md")
+    check("ki234 nothing was written for a refused intake", not (d / "story" / "record_not_JSON" / "brief-history"
+                                                                 / "HASHES").exists(), out)
+    module = mutant(TOOLS / "spec_gate.py", [(
+        "        problems.update({name: why for name, why in intake_problems(folder).items() if name not in problems})",
+        "        pass")], "c3l2_ki234_no_intake")
+    if module is not None:
+        got = c3l2_intake_story(module, d / "m_no_intake")
+        killed("ki234 intake not checked", [k for k, v in C3L2_INTAKE_WANT.items() if got.get(k) != v])
+
+
+def c3l2_audit_story(module, folder):
+    """{step: result} of the KI-235 story in a git repository: approve, then HASHES/ (and a record) deleted."""
+    repo = c3l2_repo(folder)
+    brief = spec_brief_300(repo / "spec", approve=False)
+    history = repo / "spec" / "brief-history"
+    sha1, out = ki219_sha(SPEC_OK), {}
+    status, lines = c3l2_spec_check(None)(brief, history, True, True)
+    log = repo / ".git" / "director-audit" / "brief-history.jsonl"
+    entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    out["approve"] = status
+    out["audit line"] = [(e.get("kind"), sorted(e.get("result", {}).get("files", {}))) for e in entries]
+    shutil.rmtree(history / "HASHES")
+    (history / f"1-{sha1}.approval.json").unlink()
+    status, lines = c3l2_spec_check(module)(brief, history, False, False)
+    text = "\n".join(lines)
+    out["check after HASHES deleted"] = status
+    out["gaps named"] = sorted(n for n in (f"1-{sha1}.md", f"1-{sha1}.approval.json") if f"AUDIT_GAP: {n}" in text)
+    main = c3l2_git(repo, "rev-parse", "--abbrev-ref", "HEAD")[1].strip()
+    c3l2_git(repo, "checkout", "-q", "-b", "other")
+    out["other branch"] = "AUDIT_GAP" in "\n".join(c3l2_spec_check(module)(brief, history, False, False)[1])
+    c3l2_git(repo, "checkout", "-q", main)
+    return out
+
+
+def c3l2_audit_want(sha1):
+    names = sorted([f"1-{sha1}.md", f"1-{sha1}.approval.json"])
+    return {"approve": "PASS", "audit line": [("approval", names)], "check after HASHES deleted": "PASS",
+            "gaps named": names, "other branch": False}
+
+
+def test_ki_235_audit_hashes(tmp):
+    """5.0.0 KI-235 (DISPATCH_BATCH3 S12, ruling 8: found, not blocked): the hash list lives in brief-history, so
+    deleting it with the files it holds left nothing to compare. Now approve also writes one kind=approval line with
+    every listed hash, the folder and the branch to <git common dir>/director-audit/brief-history.jsonl (audit_log's
+    hash chain, outside the working tree); check warns AUDIT_GAP (exit 0) for each file the last line of this folder
+    and branch lists that HASHES/ does not. An audit line that cannot be written is a warning, never a stop; outside
+    git there is no line. Mutations: no audit line written, the gap not compared."""
+    d = tmp / "c3l2_ki235"
+    sha1 = ki219_sha(SPEC_OK)
+    story = c3l2_audit_story(None, d / "story")
+    check("ki235 approve writes the audit line; HASHES/ deleted: check warns AUDIT_GAP, no block; another branch "
+          "does not", story == c3l2_audit_want(sha1), story)
+    log = d / "story" / ".git" / "director-audit" / "brief-history.jsonl"
+    entries, broken = c3l2_load("audit_log").load(str(log))
+    check("ki235 the audit line is on an unbroken hash chain", broken is None and entries
+          and c3l2_load("audit_log").chain_problem(entries) is None and entries[-1][1]["result"]["branch"], entries)
+    code, out = run("spec_gate.py", "check", "--brief", d / "story" / "spec" / "BRIEF.md")
+    check("ki235 the AUDIT_GAP line names the way to look", "git log --" in out and "git restore" in out
+          and "不擋" in out, out)
+    repo = c3l2_repo(d / "nowrite")
+    (repo / ".git" / "director-audit").write_text("not a folder", encoding="utf-8")
+    brief = spec_brief_300(repo / "spec", approve=False)
+    expect("ki235 an audit line that cannot be written is a warning, the approval goes through", "spec_gate.py", 0,
+           "approve", "--brief", brief, "--from-chat", says=["AUDIT_NOT_WRITTEN", "BRIEF_LOCKED"])
+    outside = spec_brief_300(d / "outside", approve=False)
+    code, out = run("spec_gate.py", "approve", "--brief", outside, "--from-chat")
+    check("ki235 outside git: approved, no audit line, no warning", code == 0 and "AUDIT" not in out, out)
+    source = TOOLS / "spec_gate.py"
+    for name, swaps in (("not written", [("    if log is None:\n        return None\n    try:",
+                                          "    if True:\n        return None\n    try:")]),
+                        ("not compared", [("for name in sorted(audited) if name not in listed]",
+                                           "for name in sorted(audited) if False]")])):
+        module = mutant(source, swaps, f"c3l2_ki235_{name.replace(' ', '_')}")
+        if module is None:
+            continue
+        if name == "not written":  # approve itself runs in this process too
+            got = {}
+            repo = c3l2_repo(d / "m_not_written")
+            brief = spec_brief_300(repo / "spec", approve=False)
+            module.check(brief, repo / "spec" / "brief-history", True, True)
+            got["audit line"] = (repo / ".git" / "director-audit" / "brief-history.jsonl").is_file()
+            killed("ki235 audit line not written", ["audit line"] if not got["audit line"] else [])
+            continue
+        got = c3l2_audit_story(module, d / f"m_{name.replace(' ', '_')}")
+        want = c3l2_audit_want(sha1)
+        killed(f"ki235 audit gap {name}", [k for k, v in want.items() if got.get(k) != v])
+
+
+def test_ki_247_history_writers(tmp):
+    """5.0.0 KI-247 (DISPATCH_BATCH3 S12): APPROVAL_BROKEN said only spec_gate approve and gate_check --snapshot may
+    write brief-history, which is wrong on an install whose own approval tool writes it (and is the way out the same
+    line gives). Now the line names every writer: the base two, the HISTORY_WRITERS a variant module sets, and the
+    "history_writers" list of adapters/*/VARIANT.json (a backup folder, a bad file or value gives nothing), and still
+    the install's approval way. Mutation: VARIANT.json not read."""
+    d = tmp / "c3l2_ki247"
+    kit = d / "kit"
+    (kit / "tools").mkdir(parents=True)
+    for folder, body in (("cdx", {"history_writers": ["cdx_approval.py", " ", 3]}),
+                         ("cdx.bak-1", {"history_writers": ["old_tool.py"]}), ("bad", None)):
+        (kit / "adapters" / folder).mkdir(parents=True)
+        (kit / "adapters" / folder / "VARIANT.json").write_text(json.dumps(body) if body else "{x",
+                                                                 encoding="utf-8")
+    real = c3l2_load("spec_gate")
+    want = ["spec_gate approve", "gate_check --snapshot", "cdx_approval.py"]
+    got = real.history_writers(kit / "tools")
+    check("ki247 the writers: base two + the variant's list (backup, bad file, bad values skipped)", got == want, got)
+    real.HISTORY_WRITERS = ["spec_gate_hook (cld)"]
+    got = real.history_writers(kit / "tools")
+    check("ki247 HISTORY_WRITERS set by variant code is added", got == want[:2] + ["spec_gate_hook (cld)",
+                                                                                   "cdx_approval.py"], got)
+    real.HISTORY_WRITERS = None
+    line = real.broken_line("x.md", "why")
+    check("ki247 APPROVAL_BROKEN names every writer and the approval way", "spec_gate approve、gate_check --snapshot"
+          in line and real.approval_how("approve") in line and "只有這幾個工具能寫這裡" in line, line)
+    module = mutant(TOOLS / "spec_gate.py", [("        extra += value if isinstance(value, list) else []",
+                                              "        pass")], "c3l2_ki247_no_variant")
+    if module is not None:
+        killed("ki247 VARIANT.json writers not read", [] if module.history_writers(kit / "tools") == want else ["list"])
 # ---- C3L2 end ----
 
 
@@ -32778,6 +33081,11 @@ def main():
         guarded(test_ki_239_blind_platform_reader, tmp)  # 5.0.0 C3L2
         guarded(test_ki_253_agent_option_not_approval, tmp)  # 5.0.0 C3L2 KI-253
         guarded(test_ki_253_option_pick_scope, tmp)  # 5.0.0 C3L2 KI-253
+        guarded(test_ki_232_history_lock, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_233_hashes_merge, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_234_legacy_intake, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_235_audit_hashes, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_247_history_writers, tmp)  # 5.0.0 C3L2 S12
         # ---- C3L2 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
