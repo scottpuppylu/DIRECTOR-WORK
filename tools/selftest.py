@@ -37029,7 +37029,7 @@ def test_ki_266_variant_rule_files(tmp):
     check("c4b b9 a bad entry is named", any("rule_files entry 7" in p and "claude" in p for p in problems), problems)
 
 
-def test_c4b_t3_unittest_method_names(tmp):
+def test_ki_269_unittest_method_names(tmp):
     """C4B T3 (B3W_TODO line 13): known_issues_check.test_names also reads unittest methods (an indented
     `def test_...(self)` in a class, also `async def`) of tools/selftest.py and adapters/*/selftest*.py, so a variant
     whose self-test is a unittest suite (cdx selftest_cdx.py: KI-198 / 199 / 218) is not KI_EVIDENCE_NOT_FOUND.
@@ -37909,7 +37909,7 @@ def main(argv=None):
         guarded(test_ki_263_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
         guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
-        guarded(test_c4b_t3_unittest_method_names, tmp)  # 5.0.0 C4B T3
+        guarded(test_ki_269_unittest_method_names, tmp)  # 5.0.0 C4B T3 (KI-269)
         guarded(test_ki_267_require_clear_decisions, tmp)  # 5.0.0 C4B T1 (KI-267)
         # ---- C4B end ----
     finally:

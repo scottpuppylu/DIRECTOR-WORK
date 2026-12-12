@@ -2591,6 +2591,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.0 C4B T1 (總監 12-12 18:21): --require-clear's legal exit: 不做 / 延後 with a decision ID that is 有效 in the decision table (RULING_410_PLAN.md) passes; unregistered, revoked or no decision ID still stops; known_issues_check --decisions and release.py --decisions / config decisions"
+    },
+    {
+      "name": "test_ki_269_unittest_method_names",
+      "ki": "KI-269",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B T3: known_issues_check test_names reads indented unittest methods (def test_...(self) in a class) of tools/selftest.py and adapters/*/selftest*.py, so a variant's unittest test named in a ledger row is found, not KI_EVIDENCE_NOT_FOUND"
     }
   ]
 }
