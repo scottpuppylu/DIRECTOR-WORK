@@ -1334,8 +1334,8 @@ python -I -X utf8 tools/known_issues_check.py KNOWN_ISSUES.md --check-changelog 
 - 一份總表放一個版本所有已知問題，一列一個問題（格式見 `templates/KNOWN_ISSUES.md`）。欄位依表頭名稱找（中文或英文），沒有 ID、負責工單、狀態三欄的表格不讀。
 - 負責工單每一項都要是工單編號（預設 `WO-<數字>`，`--owner-pattern` 改）；寫人名、「之後」、空白：`KI_UNOWNED`／`KI_OWNER_NOT_WO`。
 - 狀態：`open`、`done`（或 `done-with-evidence`）、`reset-to-open`（標過完成但沒證據，仍算未結）。不做、等資料、延後本身不算結案，證據欄要有決定編號（預設 `DD-<數字>`），沒有 `KI_CLOSED_NO_DECISION`。
-- 完成列的證據至少一項找得到：commit 要在該層的 repo 裡（`--repo DIR` 是基板，`--repo 層=DIR` 是變體；沒給 repo 印 WARN）、測試名要在 `--registry` 或 repo 的 selftest 裡、檔案要存在（相對總表資料夾或 `--root`）。寫了找不到 `KI_EVIDENCE_NOT_FOUND`；一項都沒有 `KI_DONE_NO_EVIDENCE`，這列要改回 `reset-to-open`。完成列沒有測試名印 `~ WARN KI_DONE_NO_TEST`（`--strict` 判 FAIL）。
-- 證據 commit 要改到這列相關的檔：列裡寫到的路徑，或（有 `--plan`）負責工單「可能動到的檔」欄。沒交集 `KI_EVIDENCE_OFF_TARGET`。
+- 完成列的證據至少一項找得到：commit 要在該層的 repo 裡（`--repo DIR` 是基板，`--repo 層=DIR` 是變體；沒給 repo 印 WARN）、測試名要在 `--registry` 或 repo 的 selftest 裡、檔案要存在（相對總表資料夾或 `--root`）。全是數字的短 commit（例如 `5354888`）也拿去 repo 找（KI-224）：找到就當 commit 核對，找不到（日期、數量）就略過；沒給 repo 時要前面寫 `commit` 才算。檔名的大括號寫法先照 shell 展開再逐一核對（KI-224）：`X_{red,green}.log` 是 `X_red.log` 和 `X_green.log` 兩個檔，少一個就 `KI_EVIDENCE_NOT_FOUND`。寫了找不到 `KI_EVIDENCE_NOT_FOUND`；一項都沒有 `KI_DONE_NO_EVIDENCE`，這列要改回 `reset-to-open`。完成列沒有測試名印 `~ WARN KI_DONE_NO_TEST`（`--strict` 判 FAIL）。
+- 證據 commit 要改到這列相關的檔：列裡寫到的路徑，或（有 `--plan`）負責工單「可能動到的檔」欄。列裡寫的是函式名或測試名（`chat_evidence`、`test_ki_104`）時，commit 新增或刪掉的行裡有這個名字也算相關（KI-224）。沒交集 `KI_EVIDENCE_OFF_TARGET`。
 - 最後一行 `KNOWN_ISSUES: PASS|FAIL rows= open= done= reset= closed=`；exit 0／1，總表讀不到 exit 2。只讀。
 - CHANGELOG「延後」段由總表產生，不能手寫「沒有」：`--changelog-deferred` 印出 `### 延後` 段（每個未結列一行）；`--check-changelog` 比對版本段的延後段和總表（`CHANGELOG_DEFERRED_MISSING`、`_NONE_WITH_OPEN_KI`、`_MISSING_KI`、`_STALE`）。
 - `--require-clear`（發版規則：已知問題不帶過版本）：除了上面的檢查，每個不是完成的列（open、reset-to-open、不做、等資料、延後，有決定編號也一樣）各印一行 `KI_NOT_CLEAR <ID>: <狀態>, owner <工單>`，判 FAIL。只有全部列都完成且有證據才 PASS。

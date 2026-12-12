@@ -1420,6 +1420,12 @@
       "ki": "KI-212",
       "added": "5.0.0",
       "expect": "REPORT_C2B 2026-12-12: G50 (reading a credential file) was bypassed through the way a line was cut into commands and words, not through a missing pattern: ${HOME} split at its brace, xargs options and the files a pipe or find -exec hands on, a name set earlier on the same line, shell keywords (then / do / !) at the head; and the pattern of grep -e / --include / Select-String -Pattern was taken as a file. One parser fix, every form blocked, search text and the KI-191 *.json forms pass"
+    },
+    {
+      "name": "test_ki_224_brace_files_and_digit_commits",
+      "ki": "KI-224",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12: known_issues_check did not see X_{red,green}.log (a shell brace list) as two evidence files, and skipped an all-digit short commit (5354888) unless the word commit was in front of it, so neither was checked to exist"
     }
   ]
 }

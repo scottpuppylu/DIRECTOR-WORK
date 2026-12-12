@@ -23413,9 +23413,10 @@ def test_ki_001_evidence_off_target(tmp):
     ]
     ki410_cases("ki 5.0.0 target", f, cases)
     ki410_mutants("ki 5.0.0 target", TOOLS / f, cases, (
-        ("off target accepted", [("            elif not any(touches(c, related) for c in changed):", "            elif False:")]),
-        ("a missing commit accepted", [("            if changed is None:\n                problems.append(",
-                                        "            if changed is None:\n                changed = []\n                str(")]),
+        ("off target accepted", [("            elif not any(touches(c, related) for c in changed) and \\\n",
+                                  "            elif False and \\\n")]),  # 5.0.0 KI-224: code names too
+        ("a missing commit accepted", [("                    continue\n                problems.append(f\"KI_EVIDENCE_NOT_FOUND {ident}: commit",
+                                        "                    continue\n                changed = []\n                str(f\"KI_EVIDENCE_NOT_FOUND {ident}: commit")]),
         ("the plan's files ignored", [("        related += files_of.get(owner, [])", "        related += []")]),
         ("the layer's repo ignored", [("        layer_repos = [repos[l] for l in sorted(layers) if l in repos]",
                                        "        layer_repos = list(repos.values())")])))
@@ -29847,6 +29848,95 @@ def test_ki_212_g50_parse_root_cause(tmp):
             killed(f"ki212: without {name}, {what}", ki212_wrong(module, cwd, [], [("Bash", "grep -e .env docs")]) != [])
 
 
+def ki224_digit_repo(folder):
+    """5.0.0 KI-224: a repo whose one commit (it adds tools/parse_rows.py, which defines parse_count) has an
+    all-digit short name. Fixed names, dates and file bytes and a counter in the message, so the same commit comes
+    back on every run. The full name, or None when no counter up to 400 gives one (the check that uses it fails)."""
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def git(*argv, **kw):
+        return subprocess.run(["git", *argv], cwd=folder, check=True, capture_output=True, **kw).stdout.decode().strip()
+    git("init", "-q")
+    blob = git("hash-object", "-w", "--stdin", input=b"def parse_count(rows):\n    return len(rows)\n")
+    git("update-index", "--add", "--cacheinfo", f"100644,{blob},tools/parse_rows.py")
+    tree = git("write-tree")
+    when = "2026-12-01T00:00:00+0000"
+    env = dict(os.environ, GIT_AUTHOR_NAME="selftest", GIT_AUTHOR_EMAIL="selftest@example.invalid",
+               GIT_AUTHOR_DATE=when, GIT_COMMITTER_NAME="selftest", GIT_COMMITTER_EMAIL="selftest@example.invalid",
+               GIT_COMMITTER_DATE=when)
+    for n in range(400):
+        sha = git("-c", "commit.gpgsign=false", "commit-tree", "--no-gpg-sign", tree, "-m", f"fix {n}", env=env)
+        if sha[:7].isdigit():
+            git("update-ref", "HEAD", sha)
+            return sha
+    return None
+
+
+def test_ki_224_brace_files_and_digit_commits(tmp):
+    """5.0.0 KI-224 (總監 2026-12-12): the evidence cell of a done row is read the way people write it. A brace list
+    in a file name is expanded the way a shell does (`KI-1_{red,green}.log` is KI-1_red.log and KI-1_green.log, two
+    groups give four names) and each file must exist; before, the word was not seen as a file at all. An all-digit
+    short commit (5354888) is tried in the layer's repo: found, it counts and is compared with the row's files like
+    any commit; a number that is no commit (a date, a count) is skipped, and so is one with no repo. A row that names
+    a function (parse_count) is on target when the commit adds or removes a line with it: the newly checked commits
+    of the real ledger named the function or the test, not its file. Mutations: no expansion, all digits skipped
+    again, function names never matched, a number that is no commit failing the row."""
+    d = tmp / "ki224"
+    d.mkdir(parents=True)
+    for name in ("KI-1_red.log", "KI-1_green.log", "logs/run_a_1.log", "logs/run_a_2.log", "logs/run_b_1.log",
+                 "logs/run_b_2.log", "note.log"):
+        (d / name).parent.mkdir(parents=True, exist_ok=True)
+        _write_text(d / name, "exit 0\n")
+    sha = ki224_digit_repo(d / "repo")
+    check("ki224 the fixture repo has a commit with an all-digit short name", sha is not None, sha)
+    short = (sha or "0000000")[:7]
+    repo = d / "repo"
+
+    def ledger(name, evidence, issue=None):
+        return ki410_ledger(d, name, [ki410_row("KI-001", status="done", evidence=evidence,
+                                                issue=issue or "`tools/parse_rows.py` 讀錯")])
+    f = "known_issues_check.py"
+    cases = [
+        ("a brace list names two files that exist", [ledger("brace_ok", "`KI-1_{red,green}.log`")], 0,
+         ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("a brace list with one missing file fails on it", [ledger("brace_one", "`KI-1_{red,blue}.log`")], 1,
+         ["KI_EVIDENCE_NOT_FOUND KI-001: file KI-1_blue.log does not exist", "KNOWN_ISSUES: FAIL"]),
+        ("two groups and a folder name four files", [ledger("brace_two", "logs/run_{a,b}_{1,2}.log（紅→綠）")], 0,
+         ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("two groups with one file missing", [ledger("brace_two_miss", "logs/run_{a,b,c}_{1,2}.log")], 1,
+         ["KI_EVIDENCE_NOT_FOUND KI-001: file logs/run_c_1.log does not exist"]),
+        ("braces in a note are no file", [ledger("brace_note", "`note.log`；紅綠見 {red,green} 兩份")], 0,
+         ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("an all-digit short commit in the repo counts", [ledger("digits", f"v410-c2a {short}；紅→綠"), "--repo", repo],
+         0, ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("an all-digit commit is compared with the row's files", [ledger("digits_off", f"{short}", "`tools/other.py` 讀錯"),
+                                                                  "--repo", repo], 1,
+         [f"KI_EVIDENCE_OFF_TARGET KI-001: commit {short}"]),
+        ("a function the commit changes is on target", [ledger("digits_name", f"{short}", "parse_count 漏算一列"),
+                                                         "--repo", repo], 0, ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("a function the commit does not change is off target", [ledger("digits_name_off", f"{short}",
+                                                                        "read_count 漏算一列"), "--repo", repo], 1,
+         [f"KI_EVIDENCE_OFF_TARGET KI-001: commit {short}"]),
+        ("a number that is no commit is skipped", [ledger("number", "`note.log`；4921492 呼叫、20261212"), "--repo", repo],
+         0, ["KNOWN_ISSUES: PASS rows=1 open=0 done=1"]),
+        ("a number alone is still no evidence", [ledger("number_only", "4921492 呼叫"), "--repo", repo], 1,
+         ["KI_DONE_NO_EVIDENCE KI-001"]),
+        ("all digits with no repo is skipped", [ledger("digits_norepo", f"{short}")], 1, ["KI_DONE_NO_EVIDENCE KI-001"]),
+    ]
+    ki410_cases("ki224", f, cases)
+    expect("ki224 a number that is no commit names no missing commit", f, 0,
+           ledger("number2", "`note.log`；4921492 呼叫"), "--repo", repo, lacks="KI_EVIDENCE_NOT_FOUND")
+    ki410_mutants("ki224", TOOLS / f, cases, (
+        ("the brace list not expanded", [("FILE_TOKEN.findall(expand_brace_paths(ev))", "FILE_TOKEN.findall(ev)")]),
+        ("all digits skipped again", [("            if number and not layer_repos:\n",
+                                       "            if number:\n")]),
+        ("a function name never matches a changed line", [
+            ("not commit_names(repo, sha, [r for r in set(related) if CODE_NAME.fullmatch(r)])", "True")]),
+        ("a number that is no commit fails the row", [("                if number:  # a date, a count",
+                                                       "                if False:  # a date, a count")]),
+    ))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -30265,6 +30355,7 @@ def main():
         guarded(test_ki_213_one_pause_verdict, tmp)  # 5.0.0 C2A2
         guarded(test_ki_211_brief_history_spec_gate_only, tmp)  # 5.0.0 C2A2
         guarded(test_ki_212_g50_parse_root_cause, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_224_brace_files_and_digit_commits, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
