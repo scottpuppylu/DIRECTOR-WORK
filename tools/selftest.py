@@ -37023,6 +37023,56 @@ def test_c4b_b9_variant_rule_files(tmp):
     check("c4b b9 a bad entry is named", any("rule_files entry 7" in p and "claude" in p for p in problems), problems)
 
 
+def test_c4b_b5_variant_settings_replaced(tmp):
+    """C4B B5 (cld ask 3): guard_check's settings item reads VARIANT.json settings_replaced, a list of {"item": the
+    setup_project_settings MISSING item a variant replaced (also every "ITEM <script>" item under it), "by": the file
+    that does its job, relative to that VARIANT.json's folder}. A declared item whose file is there is not missing;
+    undeclared, or declared with the file not there: MISSING as before (red). A bad entry is a NOTE and replaces
+    nothing; any other line of the setup report (FAIL, a MISSING item nobody replaced) still counts."""
+    wt = "D:/w/proj"
+    report = ("MISSING     " + wt + " (hooks.PostToolUse, hooks.PostToolUseFailure, hooks.PostToolUse inject_scan.py)\n"
+              "RESULT 1 worktree(s) need attention\n")
+
+    def checkout(name, variant, files=None, out=report, code=1):
+        dw = c4b_checkout(tmp, name, {"claude": variant} if variant is not None else {})
+        c3l5_write(dw, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1")])},
+                            **(files or {})))
+        (dw / "tools" / "setup_project_settings.py").write_text(
+            "import sys\nsys.stdout.write(" + repr(out) + ")\nsys.exit(" + str(code) + ")\n", encoding="utf-8")
+        director = dw / "DIRECTOR"
+        director.mkdir(exist_ok=True)
+        return dw, director
+
+    g3 = {"settings_replaced": [{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"},
+                                {"item": "hooks.PostToolUseFailure", "by": "post_tool_hook.py"}]}
+    hook = {"adapters/claude/post_tool_hook.py": "# the cld G3 post dispatcher\n"}
+    dw, director = checkout("c4b_b5_ok", g3, hook)
+    expect("c4b b5 declared and the file is there: not missing", "guard_check.py", 1, "--rules", dw, "--director",
+           director, "--repo", dw, says=["OK      settings", "hooks.PostToolUse"], lacks="MISSING settings")
+    dw, director = checkout("c4b_b5_nofile", g3)
+    expect("c4b b5 declared, the file is not there: MISSING", "guard_check.py", 1, "--rules", dw, "--director",
+           director, "--repo", dw, says=["MISSING settings", "post_tool_hook.py"], lacks="OK      settings")
+    dw, director = checkout("c4b_b5_none", None, hook)
+    expect("c4b b5 undeclared: MISSING as before", "guard_check.py", 1, "--rules", dw, "--director", director,
+           "--repo", dw, says="MISSING settings", lacks="OK      settings")
+    dw, director = checkout("c4b_b5_part", {"settings_replaced": [{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"}]},
+                            hook)
+    expect("c4b b5 only part declared: the rest still MISSING (hooks.PostToolUse does not cover PostToolUseFailure)",
+           "guard_check.py", 1, "--rules", dw, "--director", director, "--repo", dw,
+           says=["MISSING settings", "hooks.PostToolUseFailure"], lacks="OK      settings")
+    dw, director = checkout("c4b_b5_fail", g3, hook, out=report + "FAIL        D:/w/other (still missing: x)\n")
+    expect("c4b b5 another problem line still counts", "guard_check.py", 1, "--rules", dw, "--director", director,
+           "--repo", dw, says=["MISSING settings", "FAIL"], lacks="OK      settings")
+    dw, director = checkout("c4b_b5_bad", {"settings_replaced": [{"item": "hooks.PostToolUse"}, "hooks.PostToolUseFailure"]},
+                            hook)
+    expect("c4b b5 a bad entry is a NOTE and replaces nothing", "guard_check.py", 1, "--rules", dw, "--director",
+           director, "--repo", dw, says=["NOTE    settings: adapters/claude/VARIANT.json settings_replaced entry",
+                                         "MISSING settings"], lacks="OK      settings")
+    dw, director = checkout("c4b_b5_clean", g3, hook, out="OK          " + wt + "\nRESULT OK\n", code=0)
+    expect("c4b b5 a clean report stays OK", "guard_check.py", 1, "--rules", dw, "--director", director, "--repo", dw,
+           says="OK      settings", lacks="MISSING settings")
+
+
 def test_c4b_b4_pretool_json_delivered_once(tmp):
     """C4B B4 (cld ask 2): hook_guard --hook pre-tool --hook-format pretool-json answers in the PreToolUse JSON a
     platform that drops a PreToolUse hook's plain stdout reads (Claude Code): a reminder (rule_hints HINT lines) is
@@ -37668,6 +37718,7 @@ def main(argv=None):
         guarded(test_c4b_b3_state_dir_ignores_itself, tmp)  # 5.0.0 C4B B3
         guarded(test_c4b_b9_variant_rule_files, tmp)  # 5.0.0 C4B B9
         guarded(test_c4b_b4_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
+        guarded(test_c4b_b5_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

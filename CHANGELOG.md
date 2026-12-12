@@ -99,6 +99,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - B1：`rules_registry.py` 的目的表也讀各變體 `adapters/<x>/VARIANT.json` 的 `block_rule_modules` 列出的模組（BLOCK_RULES 的 id、`路徑:id`、`模組名:id` 都算），變體可以在自己的 `RULES_REGISTRY.json` 登記自己的 block／ask 列。那份表要完整：目的、為什麼只提醒不夠、合法出口（exit／allowed／way_out）、3 個以上反例（從不擋的除外）；缺一項，該列判 RULE_NO_PURPOSE 並寫出缺什麼。
   - B2：`rule_hints.py` 的 H-182（子代理提示詞沒寫專案語言）可由變體登記自己的子代理工具：`adapters/<x>/VARIANT.json` 的 `agent_tools`，每筆 `{"tool": 工具名, "prompt_field": 欄位或欄位清單}`（例如 Codex 的 `spawn_agent` 讀 `message`）。預設照舊是 `Agent`／`Task` 讀 `prompt`；格式不對的條目不採用，`agent_tools(problems)` 會列出來。
   - B9：`rule_change.is_project_rule_file` 除了原本的檔名清單（PROJECT_RULE_NAMES），也讀變體在 `adapters/<x>/VARIANT.json` 的 `rule_files` 路徑樣式（依路徑段比對、不分大小寫；`**` 可跨任意層，也可以是 0 層；`~/` 是使用者家目錄）。Antigravity 的 `.agent/rules/*.md`、`.agents/rules/*.md` 等改了也會記成 rule_change（KI-161 ④）。新函式 `rule_files(problems)`、`rule_file_match(path, pattern)`；格式不對的條目不採用並列出。
+  - C4B B5：`guard_check.py` 的 settings 項讀變體 VARIANT.json `settings_replaced`（`[{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"}]`；item 也涵蓋「ITEM <腳本>」項，by 相對於該 VARIANT.json 所在資料夾）。宣告了且檔案在：不判缺；沒宣告、或檔案不在：照舊 MISSING。格式錯的項目印 NOTE、不取代任何東西；設定報告其他問題行照算。
 
 ### 行為改變
 
