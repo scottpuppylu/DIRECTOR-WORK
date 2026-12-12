@@ -32471,6 +32471,70 @@ def test_p20_future_timestamp_fails(tmp):
            "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
     expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
            pathlib.Path(tmp) / "none.md", says="FUTURE_TIME: NOT_RUN")
+
+def c3l5_inventory_files(tmp, name, record, plan="", code=None, config=None):
+    folder = c3l5_dir(tmp, name)
+    files = {"DIRECTOR/RESUME_STATE.md": record, "PLAN.md": plan}
+    files.update(code or {})
+    if config is not None:
+        files["director_work.json"] = json.dumps(config)
+    for rel, text in files.items():
+        path = folder / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    return folder
+
+
+def test_ki_184_inventory_lists_all(tmp):
+    """5.0.0 KI-184 (lessons 146, 154): one entry point for the handover inventory. handoff: the four checks
+    (secrets, visibility, deploy cache, frozen list) are each listed, recorded with file:line or INVENTORY_MISSING
+    with how to check; a line that says 未查 / TODO is not a record. code: the switches of the code (env lookups,
+    FEATURE_* / *_ENABLED constants, booleans and *_enabled keys of the config) that the plan never names are listed
+    as CODE_ONLY; a switch the plan names (any case, _ as - or space) is not. Both only report: exit 0."""
+    folder = c3l5_inventory_files(tmp, "k184", "- 秘密：privacy_scan CLEAN\n- 凍結清單：未查\n- 可見性：私人 repo\n",
+                                  plan="# plan\n- night mode switch (night-mode)\n",
+                                  code={"src/app.py": "import os\nFEATURE_NIGHT_MODE = True\n"
+                                        "beta = os.environ.get('BETA_UI')\nUSE_CACHE = 1\n",
+                                        "src/game.cs": "const bool REPLAY_ENABLED = false;\n"},
+                                  config={"runtime": {"night_mode": True, "telemetry_enabled": False,
+                                                      "hint": {"max_lines": 1}}})
+    got, out = run("check_inventory.py", "handoff", "--director", folder / "DIRECTOR")
+    check("ki184 handoff lists all four items", all(f" {item} " in out or f" {item}:" in out
+                                                    for item in ("secrets", "visibility", "deploy_cache", "frozen")), out)
+    check("ki184 recorded ones point to file:line", "INVENTORY secrets recorded" in out and "RESUME_STATE.md:1" in out
+          and "INVENTORY visibility recorded" in out, out)
+    check("ki184 未查 is not a record; missing ones say how to check", "INVENTORY_MISSING frozen" in out
+          and "frozen_check.py" in out and "INVENTORY_MISSING deploy_cache" in out, out)
+    check("ki184 handoff only reports: exit 0, WARN on the last line", got == 0
+          and "INVENTORY: WARN items=4 recorded=2 missing=2" in out, out[-200:])
+    got, out = run("check_inventory.py", "code", "--plan", folder / "PLAN.md", "--repo", folder / "src",
+                   "--config", folder / "director_work.json")
+    only = sorted(re.findall(r"~ CODE_ONLY (\S+) ", out))
+    check("ki184 code switches the plan never names are listed", only == sorted(
+        ["BETA_UI", "USE_CACHE", "REPLAY_ENABLED", "runtime.telemetry_enabled"]), out)
+    check("ki184 named in the plan (night_mode as night-mode / NIGHT_MODE) is not code-only",
+          "FEATURE_NIGHT_MODE" not in " ".join(only) and "runtime.night_mode" not in only, out)
+    check("ki184 code: last line and exit 0", got == 0 and "CODE_INVENTORY: WARN switches=6 in_plan=2 code_only=4"
+          in out, out[-200:])
+    expect("ki184 --strict turns a missing item into exit 1", "check_inventory.py", 1, "handoff", "--director",
+           folder / "DIRECTOR", "--strict", says="INVENTORY_MISSING")
+    check("ki184 nothing blocks: no block rules", c3l5_mod("check_inventory").BLOCK_RULES == [])
+
+
+def test_ki_184_normal_flow_no_reminder(tmp):
+    """5.0.0 KI-184 counter-example: a handover record with all four checks and a plan that names every switch print
+    no WARN; no record at all is NOT_RUN (exit 2), never OK."""
+    folder = c3l5_inventory_files(tmp, "k184ok", "- 秘密 privacy_scan CLEAN\n- visibility: private\n"
+                                  "- 部署快取已清（gh-pages）\n- frozen list: frozen_check PASS\n",
+                                  plan="BETA_UI flag; use cache\n",
+                                  code={"src/a.py": "import os\nx = os.getenv('BETA_UI')\nUSE_CACHE = True\n"})
+    expect("ki184 all four recorded: OK", "check_inventory.py", 0, "handoff", "--director", folder / "DIRECTOR",
+           says="INVENTORY: OK items=4 recorded=4 missing=0", lacks="WARN")
+    expect("ki184 every switch in the plan: OK", "check_inventory.py", 0, "code", "--plan", folder / "PLAN.md",
+           "--repo", folder / "src", says="CODE_INVENTORY: OK switches=2", lacks="CODE_ONLY")
+    expect("ki184 no record readable is NOT_RUN", "check_inventory.py", 2, "handoff", "--director",
+           folder / "nowhere", says="NOT_RUN")
 # ---- C3L5 end ----
 
 
@@ -32935,6 +32999,8 @@ def main():
         guarded(test_ki_179_future_timestamp_reported, tmp)  # 5.0.0 C3L5
         guarded(test_ki_179_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
         guarded(test_p20_future_timestamp_fails, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_184_inventory_lists_all, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_184_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
         # ---- C3L5 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
