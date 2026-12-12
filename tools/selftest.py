@@ -36934,6 +36934,61 @@ def test_c4b_b2_variant_agent_tools(tmp):
     check("c4b b2 a bad entry is named", any("agent_tools entry" in p and "codex" in p for p in problems), problems)
 
 
+def test_c4b_b3_state_dir_ignores_itself(tmp):
+    """C4B B3 (cdx ask 3, agy 0231e34): DW's own runtime state folder <project>/.dw_state (rule_hints rounds and
+    approvals, hints rounds, wake timers, the wake_os record, loop_guard rings) is written by the hooks themselves, so it
+    must never show as work: every writer makes it ignore itself with a `.dw_state/.gitignore` of `*`, written by
+    _runtime.ensure_gitignore (the one .gitignore writer). Then git status, worktree.uncommitted, handoff and
+    scope_check (all of them read git) see a clean checkout. A state folder with another name is left alone; a
+    .gitignore already there keeps its lines."""
+    repo = git_fixture(c3l5_hint_repo(tmp, "c4b_b3", language={"user": "zh-TW"}))
+    state = repo / ".dw_state"
+    status = lambda: subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=repo,
+                                    capture_output=True, encoding="utf-8").stdout
+    ignore = lambda folder=state: (folder / ".gitignore").read_text(encoding="utf-8") \
+        if (folder / ".gitignore").is_file() else None
+    rt = c3l5_mod("_runtime")
+    check("c4b b3 _runtime.ready_state_dir exists", callable(getattr(rt, "ready_state_dir", None)))
+    c3l5_hint(repo, "PreToolUse", tool_name="Agent", tool_input={"prompt": "Review the pack."})
+    check("c4b b3 rule_hints wrote its state", state.is_dir() and any(state.glob("*.json")), sorted(os.listdir(repo)))
+    check("c4b b3 rule_hints: .dw_state/.gitignore is `*`", ignore() == "*\n", ignore())
+    check("c4b b3 rule_hints: git status is clean", status() == "", status())
+    worktree = c3l5_mod("worktree")
+    check("c4b b3 worktree.uncommitted sees no work", worktree.uncommitted(repo) == [], worktree.uncommitted(repo))
+    writers = {
+        "record_approval": lambda d: c3l5_mod("rule_hints").record_approval(d, "push", "可以 push", "push", "chat"),
+        "hints.first_in_round": lambda d: c3l5_mod("hints").first_in_round("H-1", "round-1", d),
+        "stop_gate.set_timer": lambda d: c3l5_mod("stop_gate").set_timer(d / "wake_timers.json", "t1",
+                                                                          lambda old: {"id": "t1"}),
+        "wake_os.write_record": lambda d: c3l5_mod("wake_os").write_record(d / "wake_os.json", {"tasks": []}),
+    }
+    for name, write in writers.items():
+        folder = c3l5_dir(tmp, f"c4b_b3_{name}") / ".dw_state"
+        try:
+            write(folder)
+        except Exception as error:  # noqa: BLE001 - the check names it
+            check(f"c4b b3 {name} writes", False, f"{type(error).__name__}: {error}")
+            continue
+        check(f"c4b b3 {name}: the state folder ignores itself", ignore(folder) == "*\n", ignore(folder))
+    loop = c3l5_dir(tmp, "c4b_b3_loop")
+    cfg = loop / "director_work.json"
+    cfg.write_text(json.dumps({"schema_version": 1}), encoding="utf-8")
+    rg_hook_400("loop_guard.py", ["hook", "--config", cfg, "--now", 1000],
+                {"session_id": "c4b-b3", "tool_name": "Read", "tool_input": {"file_path": str(cfg)}, "cwd": str(loop)})
+    check("c4b b3 loop_guard: the state folder ignores itself", ignore(loop / ".dw_state") == "*\n",
+          sorted(os.listdir(loop)))
+    own = c3l5_dir(tmp, "c4b_b3_own") / ".dw_state"
+    own.mkdir()
+    (own / ".gitignore").write_text("keep.json\n", encoding="utf-8")
+    c3l5_mod("hints").first_in_round("H-1", "round-1", own)
+    check("c4b b3 a .gitignore already there keeps its lines (and gets `*`)",
+          (ignore(own) or "").splitlines() == ["keep.json", "*"], ignore(own))
+    other = c3l5_dir(tmp, "c4b_b3_other") / "state"
+    c3l5_mod("hints").first_in_round("H-1", "round-1", other)
+    check("c4b b3 a state folder with another name is left alone", ignore(other) is None and other.is_dir(),
+          ignore(other))
+
+
 def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
@@ -37523,6 +37578,7 @@ def main(argv=None):
         guarded(test_c4b_b6_selftest_only)  # 5.0.0 C4B B6
         guarded(test_c4b_b1_variant_block_rows_have_purpose, tmp)  # 5.0.0 C4B B1
         guarded(test_c4b_b2_variant_agent_tools, tmp)  # 5.0.0 C4B B2
+        guarded(test_c4b_b3_state_dir_ignores_itself, tmp)  # 5.0.0 C4B B3
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

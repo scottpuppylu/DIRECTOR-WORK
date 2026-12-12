@@ -165,6 +165,23 @@ def _load(name):
     return module
 
 
+def _ready_state_dir(folder):
+    """5.0.0 C4B B3: _runtime.ready_state_dir (a .dw_state folder ignores itself); a .gitignore there that already
+    holds `*` (or `!*`) needs no _runtime load (hooks run this on every write)."""
+    folder = pathlib.Path(folder)
+    try:
+        lines = {x.strip() for x in (folder / ".gitignore").read_text(encoding="utf-8-sig").splitlines()}
+    except (OSError, UnicodeDecodeError):
+        lines = set()
+    if folder.name == ".dw_state" and not lines & {"*", "!*"}:
+        try:
+            _load("_runtime").ready_state_dir(folder)
+            return
+        except Exception:  # noqa: BLE001 - the state write goes on; only the folder is needed
+            pass
+    folder.mkdir(parents=True, exist_ok=True)
+
+
 # ---- settings, state -------------------------------------------------------------------------------------------
 
 def _config_path(repo):
@@ -202,7 +219,7 @@ def _read_json(path, default):
 def _write_json(path, data):
     try:
         path = pathlib.Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        _ready_state_dir(path.parent)  # 5.0.0 C4B B3
         temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         with open(temp, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(data, ensure_ascii=False))

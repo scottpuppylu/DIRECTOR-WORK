@@ -397,6 +397,30 @@ def ensure_gitignore(folder, lines):
     return add
 
 
+# 5.0.0 C4B B3 (cdx ask 3, agy 0231e34): DW's own runtime state folder (stop_gate.state_dir and loop_guard.state_dir
+# default) and the line a project .gitignore uses for it
+STATE_DIR_NAME = ".dw_state"
+STATE_IGNORE_LINE = ".dw_state/"
+
+
+def ready_state_dir(folder):
+    """5.0.0 C4B B3: make the state folder (mkdir -p) before a state file is written into it. A folder named .dw_state
+    (DW's own runtime state: rule_hints rounds and approvals, hints rounds, wake timers, the wake_os record, loop_guard
+    rings) also ignores itself: ensure_gitignore(folder, ["*"]) adds `*` to its .gitignore (lines already there are
+    kept; a `!*` there is someone's choice and stays). So git status, worktree.uncommitted, handoff and scope_check
+    never count the hooks' own writes as work, in every worktree and after a fresh clone, with no install step. A state
+    folder with another name (a project's own state_dir setting) is only made. Returns the folder; an OSError while
+    making the folder is raised, one while writing the .gitignore is not (the state write goes on)."""
+    folder = pathlib.Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    if folder.name == STATE_DIR_NAME:
+        try:
+            ensure_gitignore(folder, ["*"])
+        except (OSError, UnicodeDecodeError):
+            pass
+    return folder
+
+
 # ---- a variant's self-test suite ----
 
 class SuiteSkip(Exception):

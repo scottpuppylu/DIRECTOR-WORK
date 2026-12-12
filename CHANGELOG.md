@@ -176,6 +176,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 
 - C4B（第 4 批基板：四條變體線提出的基板要求，v410/C4V_BASE_ASKS.md）：
   - B1：變體 `RULES_REGISTRY.json` 裡自己規則的 block／ask 列，表完整時不再判 RULE_NO_PURPOSE（以前一律判）；表不完整的，RULE_NO_PURPOSE 的訊息改成寫出缺哪幾項。
+  - B3：DW 自己的執行狀態資料夾 `<專案>/.dw_state/`（rule_hints 每輪狀態與核准紀錄、hints 每輪狀態、喚醒計時、wake_os 紀錄、loop_guard）現在會自己忽略自己：寫狀態的地方都先經 `_runtime.ready_state_dir`，它用 `_runtime.ensure_gitignore` 在 `.dw_state/.gitignore` 加一行 `*`。所以 `git status`、`worktree.uncommitted`、`handoff`、`scope_check` 不再把 Hook 自己寫的狀態算成工作檔，不必另外安裝，每個 worktree、重新 clone 後都一樣。原本就有的 `.gitignore` 行保留；名稱不是 `.dw_state` 的狀態資料夾（專案自己設定的 state_dir）不動。新常數 `_runtime.STATE_IGNORE_LINE`（`.dw_state/`）給變體的 setup 寫進專案 .gitignore 用。
 
 ### 從 4.x 升級
 
