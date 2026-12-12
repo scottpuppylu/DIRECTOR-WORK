@@ -184,7 +184,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 
 ### 延後
 
-由 `known_issues_check.py --changelog-deferred` 從已知問題總表產生：未結 31 列。
+由 `known_issues_check.py --changelog-deferred` 從已知問題總表產生：未結 27 列。
 
 - KI-027（P0，WO-410-19）：cdx 真實 Codex Desktop 沒驗：hook 自動信任、真實對話、Stop hook 路徑、hook 逾時 12→40 秒後要不要重新信任、workspace-write 沙箱會不會擋寫 config；目前只用合成輸入驗過
 - KI-041（P0，WO-410-18）：發版前沒有真實狀態的零手動實跑（全新安裝→初衷卡→核准→開工；agy Plan Mode 開著、cdx hook 未信任）
@@ -192,12 +192,8 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 - KI-075（P1，WO-410-38）：C6 跨平台整合實跑延後兩次
 - KI-076（P2，WO-410-38）：真實跨平台交接沒跑過
 - KI-130（P2，WO-410-62）：37 列「部分涵蓋」的追溯項沒逐條結案
-- KI-131（P2，WO-410-62）：SDD 路線圖 R3：`trace_report --impact`
 - KI-138（P2，WO-410-61）：子代理照全域規則把交件送到別的總監；子代理在 worktree 用相對路徑跑到 main 的程式
 - KI-140（P2，WO-410-63）：Codex resets_at 沒實測
-- KI-144（P2，WO-410-70）：OTel gen_ai 欄位
-- KI-146（P2，WO-410-70）：json_repair／Pydantic／ruff／filelock 評估
-- KI-147（P2，WO-410-70）：ruler／rulesync 評估（只有 ruler_check，結論沒落地）
 - KI-148（P2，WO-410-70）：SDD 路線圖 R4
 - KI-149（P2，WO-410-71）：BR 同步 4.0.x 只做一部分（N10 只提案、BRIEF 還是 DRAFT）
 - KI-150（P2，WO-410-71）：DD-046(2) 容器登入、小工單實測只做一部分
