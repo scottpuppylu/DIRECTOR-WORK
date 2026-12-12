@@ -1511,6 +1511,13 @@ OUTPUT_OPTIONS = {"tree": {"short": {"-o"}, "long": {}},
 # 5.0.0 (KI-081 round 2): tree's short options that take the next word as their value, also inside a group (-oL f 2),
 # and its long options that take the next word when they have no =
 TREE_VALUE_SHORT = set("LPIHTo")
+# 5.0.0 KI-225: the short options of less / sort read one by one inside a group (sort -ro FILE, less -NoFILE,
+# less -x4oFILE). out: the letters whose value is a file the command writes; free: the other letters that take a
+# value (the rest of the word, else the next word; the group ends there: sort -to FILE sorts FILE on the field
+# separator o, less -po FILE searches for o); number: less's letters that read a number (or a number list) and go
+# on with the group (less -x4oFILE; less -x 4 takes the next word)
+SHORT_GROUPS = {"less": {"out": "oO", "free": "kpPtT\"", "number": "bhjxyz#D"},
+                "sort": {"out": "o", "free": "kStTy", "number": ""}}
 TREE_VALUE_LONG = {"--charset", "--filelimit", "--timefmt", "--sort", "--gitfile", "--infofile", "--hintro", "--houtro",
                    "--scheme", "--authority"}
 
@@ -1541,17 +1548,46 @@ def tree_outputs(rest):
     return out
 
 
+def short_outputs(name, rest):
+    """5.0.0 KI-225: the files that an output letter inside a short-option group of less / sort names (SHORT_GROUPS):
+    sort -ro FILE, sort -roFILE, less -NoFILE, less -NOFILE, less -x4o FILE. -- ends the options."""
+    spec, out, k = SHORT_GROUPS.get(name), [], 0
+    while spec and k < len(rest):
+        word, k = rest[k], k + 1
+        if word == "--":
+            break
+        if len(word) < 2 or word[0] != "-" or word[1] == "-":
+            continue
+        j = 1
+        while j < len(word):
+            letter, j = word[j], j + 1
+            if letter in spec["out"] or letter in spec["free"]:
+                value = word[j:]
+                if not value and k < len(rest):
+                    value, k = rest[k], k + 1
+                if letter in spec["out"] and value:
+                    out.append(value)
+                break
+            if letter in spec["number"]:
+                if j == len(word):
+                    k += 1  # less -x 4: the next word is the number
+                j += len(word[j:]) - len(word[j:].lstrip("0123456789.,+-"))
+    return out
+
+
 def option_outputs(name, rest):
     """The files that an output option of tree / less / sort names (-o FILE, -oFILE, --log-file=FILE, --log-f FILE),
-    with tree -R's 00Tree.html (tree_outputs)."""
+    with tree -R's 00Tree.html (tree_outputs) and the output letter of a less / sort group (short_outputs)."""
     spec = OUTPUT_OPTIONS.get(name)
     if not spec:
         return []
-    out = tree_outputs(rest) if name == "tree" else []
+    out = tree_outputs(rest) if name == "tree" else short_outputs(name, rest)
     fold = (lambda s: s.lower()) if spec.get("nocase") else (lambda s: s)
     for k, word in enumerate(rest):
         value = None
-        if word in spec["short"]:
+        if name in SHORT_GROUPS and not word.startswith("--"):
+            pass  # short_outputs read the short options
+        elif word in spec["short"]:
             value = rest[k + 1] if k + 1 < len(rest) else None
         elif any(word.startswith(s) and len(word) > len(s) for s in spec["short"]):
             value = word[2:]

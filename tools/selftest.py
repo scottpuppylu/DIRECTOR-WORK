@@ -30639,6 +30639,79 @@ def test_ki_212_secret_folder_exit(tmp):
                [c for t, c, r in KI212M_PLAIN if "*.pub" in ki212m_message(module, c, t)])
 
 
+KI225_WRITE = [  # (command, rule): an output letter inside a short-option group; the worker is denied
+    ("sort -ro CLAUDE.md x", "G40"),
+    ("sort -roCLAUDE.md x", "G40"),
+    ("sort -suo .claude/settings.json x", "G40"),
+    ("sort -ro tools/guard_rules.json x", "G00"),
+    ("less -NoCLAUDE.md x", "G40"),
+    ("less -No CLAUDE.md x", "G40"),
+    ("less -NOCLAUDE.md", "G40"),
+    ("less -x4oCLAUDE.md x", "G40"),
+    ("less -x 4 -NoCLAUDE.md x", "G40"),
+]
+KI225_STILL = [  # (command, rule): the forms caught before KI-225 stay caught
+    ("sort -o CLAUDE.md x", "G40"),
+    ("sort -oCLAUDE.md x", "G40"),
+    ("sort --output=CLAUDE.md x", "G40"),
+    ("less -o CLAUDE.md", "G40"),
+    ("less --log-f=CLAUDE.md x", "G40"),
+    ("tree -no CLAUDE.md .", "G40"),
+]
+KI225_READ = [  # reads, or a value letter that is not an output; both profiles pass them
+    "sort -r CLAUDE.md",
+    "sort -to CLAUDE.md",
+    "sort -k2 -t, CLAUDE.md",
+    "sort -ro out.txt CLAUDE.md",
+    "sort -- -roCLAUDE.md",
+    "sort -- -oCLAUDE.md",  # after -- a word is a file name, also one that starts with -o
+    "less -N CLAUDE.md",
+    "less -po CLAUDE.md",
+    "less -Po CLAUDE.md",
+    "less -x 4 CLAUDE.md",
+]
+
+
+def test_ki_225_short_option_groups(tmp):
+    """5.0.0 KI-225 (總監 2026-12-12): option_outputs saw -o only alone or at the start of a word (-o FILE, -oFILE), so
+    the output option inside a group of short options was missed: sort -ro CLAUDE.md x and less -NoCLAUDE.md x write
+    CLAUDE.md (sort -ro really writes; less -o logs its input there), and G40 / G00 let them through. Root cause: the
+    short options of a group were not read one by one. Now short_outputs walks each group: an output letter (sort o;
+    less o, O) takes the rest of the word or the next word; another letter that takes a value (sort k S t T y; less k
+    p P t T ") ends the group with its value, so sort -to FILE (separator o) and less -po FILE (search for o) are
+    reads; less's number letters (b h j x y z # D) read their number and go on (less -x4oFILE). -- ends the options."""
+    for command, rule in KI225_WRITE + KI225_STILL:
+        verdict, message = ki219_hook(command)
+        check(f"ki225 worker denied: {command}", verdict == "deny" and f"[{rule}]" in message, f"{verdict} {message[:300]}")
+        verdict, message = ki219_hook(command, profile="director")
+        check(f"ki225 director not silent: {command}", verdict != "silent", f"{verdict} {message[:300]}")
+    for command in KI225_READ:
+        for profile in ("worker", "director"):
+            verdict, message = ki219_hook(command, profile=profile)
+            check(f"ki225 {profile} read passes: {command}", verdict == "silent", f"{verdict} {message[:300]}")
+    source = TOOLS / "hook_guard.py"
+    module = mutant(source, [("        while j < len(word):\n            letter, j = word[j], j + 1\n",
+                              "        while j < 2:\n            letter, j = word[j], j + 1\n")], "ki225_first_letter")
+    if module is not None:
+        killed("ki225 only the first letter of a group is read",
+               [c for c, r in KI225_WRITE if ki219_verdict(module, c) != "deny"])
+    module = mutant(source, [("                j += len(word[j:]) - len(word[j:].lstrip(\"0123456789.,+-\"))\n",
+                              "                j = len(word)\n")], "ki225_number_ends")
+    if module is not None:
+        killed("ki225 a less number letter ends the group",
+               [c for c, r in KI225_WRITE if ki219_verdict(module, c) != "deny"])
+    module = mutant(source, [("            if letter in spec[\"out\"] or letter in spec[\"free\"]:\n",
+                              "            if letter in spec[\"out\"]:\n")], "ki225_value_letter_goes_on")
+    if module is not None:
+        killed("ki225 a value letter does not end the group",
+               [c for c in KI225_READ if ki219_verdict(module, c) != "silent"])
+    module = mutant(source, [("        if name in SHORT_GROUPS and not word.startswith(\"--\"):\n            pass",
+                              "        if False:\n            pass")], "ki225_old_prefix_check")
+    if module is not None:
+        killed("ki225 the old -o prefix check also reads the words",
+               [c for c in KI225_READ if ki219_verdict(module, c) != "silent"])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -31066,6 +31139,7 @@ def main():
         guarded(test_ki_219_inline_code_writes, tmp)  # 5.0.0 C2A2
         guarded(test_ki_219_brief_history_hashes, tmp)  # 5.0.0 C2A2
         guarded(test_ki_212_secret_folder_exit, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_225_short_option_groups, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -1477,6 +1477,12 @@
       "ki": "KI-212",
       "added": "5.0.0",
       "expect": "總監 2026-12-12 (C2A3): the three stricter KI-212 blocks (ls ~/.ssh | xargs cat, Get-ChildItem ~/.ssh | Get-Content, find ~/.ssh with -o) are kept; the block message names the rewrite (cat ~/.ssh/*.pub, -Filter *.pub, one find -name) as the allowed way, and that rewrite passes"
+    },
+    {
+      "name": "test_ki_225_short_option_groups",
+      "ki": "KI-225",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12: the output option of sort / less inside a short-option group (sort -ro FILE, less -NoFILE) was not read, so G40 / G00 let such a write of CLAUDE.md, the settings or the guard files through"
     }
   ]
 }
