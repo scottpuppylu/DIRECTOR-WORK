@@ -886,7 +886,8 @@
    "sentence": "修錯或改行為時可寫維持條件：當 <情況>，系統應繼續 <原本的行為>（選用）",
    "form": "judgment",
    "enforced_by": [
-    "test_ki_159_scope_covers_research_products_projects"
+    "test_ki_159_scope_covers_research_products_projects",
+    "test_ki_148_order_template_keeps_condition"
    ],
    "judgment_reason": "選用的寫法，寫不寫由總監判斷，工具不檢查",
    "verify": "R-7 情境：修錯或改行為的工單；看：需要時是否寫了維持條件",

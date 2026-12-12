@@ -35463,6 +35463,27 @@ def test_ki_189_order_template_marks_program_or_ai(tmp):
     check("ki189: docs/06b has 程式先、AI 後", "**程式先、AI 後（5.0.0，KI-189）**" in doc, "")
 
 
+def test_ki_148_order_template_keeps_condition(tmp):
+    """5.0.0 KI-148 (SDD roadmap R4): templates/WORK_ORDER.md has the optional 維持條件 line (a fix or a behaviour
+    change says which old behaviour must not change: 「維持條件：當 <情況>，系統應繼續 <原本的行為>」). It is optional
+    and no tool checks it, so the docs say so, the registry row is a judgment row with its R-7 verify, and no tool
+    reads the word (an order without it is never blocked)."""
+    order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    line = next((l for l in order.split("\n") if "「維持條件」" in l), "")
+    check("ki148 WORK_ORDER has the 維持條件 line with its form",
+          "維持條件：當 <情況>，系統應繼續 <原本的行為>" in line and "修錯或改行為時" in line, line[:200])
+    check("ki148 the line says it is optional and no tool checks it",
+          "選用" in line and "不寫也照樣通過" in line and "工具不檢查" in line, line[:200])
+    rows = [r for r in json.loads((TOOLS / "RULES_REGISTRY.json").read_text(encoding="utf-8"))["rules"]
+            if "維持條件" in (r.get("sentence") or "")]
+    check("ki148 the rule is registered as judgment with an R-7 verify",
+          len(rows) == 1 and rows[0].get("form") == "judgment" and (rows[0].get("verify") or "").startswith("R-7")
+          and rows[0].get("judgment_reason"), rows)
+    readers = [p.name for p in sorted(TOOLS.glob("*.py")) if p.name != "selftest.py"
+               and "維持條件" in p.read_text(encoding="utf-8", errors="replace")]
+    check("ki148 no tool reads 維持條件 (an order without it is not blocked)", not readers, readers)
+
+
 def test_ki_159_scope_covers_research_products_projects(tmp):
     """KI-159 / KI-155 (PO 2026-12-11): the docs and both templates say 現成 covers research, products and projects,
     the outside-source rule, the two legal outs and the three cases not to block; a PRIOR_ART file copied from the
@@ -37328,6 +37349,7 @@ def main():
         guarded(test_ki_130_run_folder_and_usage_floor, tmp)  # 5.0.0 C3L5B KI-130
         guarded(test_ki_162_ar_repeat_variant_rows, tmp)  # 5.0.0 C3L5B AR-074
         guarded(test_ki_186_claims_say_what_code_does, tmp)  # 5.0.0 C3L5B KI-186 gap
+        guarded(test_ki_148_order_template_keeps_condition, tmp)  # 5.0.0 C3L5B KI-148
         # ---- C3L5B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

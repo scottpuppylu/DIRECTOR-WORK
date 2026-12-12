@@ -90,6 +90,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - KI-130 兩列沒人負責的追溯項（DD-4112）寫進文件並加回歸測試：之一「一個 run 一個資料夾，資料夾已存在就報錯，附狀態檔」寫進 docs/07 第 4 節；之二「開工門檻和安全底線分開，已開始的工作不會被門檻中斷」寫進 docs/04〈週額度收尾〉。兩條都寫了目的、3 個反例和合法出口，鎖住的是既有行為（`evidence_record.py` 從不覆寫；`usage_line.py` 到停止線只擋新的重工作，到豁免上限才擋其他），沒有新增擋下規則。
   - docs/14 防護一節原本 7 條說法沒有能觸發的行為（GC-01、07、13、14、35、36、39），逐條處理：GC-01（安全帶不是剎車）、GC-07（不是安全邊界）對到既有測試（讀機密被擋、標出的指令照跑附提醒、doctor 報 OS 隔離 NOT_ENFORCED）；其餘 5 條在 docs/14 改成照實的寫法（判斷型、沒有這項防護），`GUARD_CLAIMS.json` 標 `rewritten` 並用 `doc_says` 鎖住這些字。沒有為了讓說法成立而新寫防護工具。`guard_claims.py` 的 UNMAPPED 行會標出已改寫的條目。
   - `guard_check.py` 的 ar_repeat（AR-074）：在沒有 `adapters/*/REGRESSIONS.json` 的 checkout 裡看不到變體的測試，原本會把「已完成的列都是變體列」的條目誤判 MISSING；現在列成 NOTE（說明要在含變體的 checkout 用 `--rules` 判），基板或全部層的已完成列照舊要回歸測試。
+  - KI-148：工單範本選用的「維持條件」一行補回歸測試 `test_ki_148_order_template_keeps_condition`（這一行在、寫明選用且工具不檢查、登記成判斷型、沒有工具讀它）。
 
 - 第 1 批補記（C3W 對 `rule_change.py changelog --since v4.0.1` 時發現漏記）：`tools/guard_rules.json` 每條規則加上 `purpose` 目的句，G01、G02、G10、G12、G20、G21、G30、G41、G42、G51、G52 是既有規則補目的；新增 G55（專案初衷只由 PO 定，不由代理改，KI-167）、G56（記憶檔封存不刪，錯的那份使用者同意後仍可刪，KI-167）。`docs/11_claude_desktop.md`「開 worker 的限制」改成「開不開由 PO 決定」，「結束工作線」說明確認視窗是使用者自己選的權限模式，不是 DW 加的步驟（KI-036）。
 

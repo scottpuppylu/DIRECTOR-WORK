@@ -2503,6 +2503,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.0 C3L5B AR-074: in a checkout with no adapters/*/REGRESSIONS.json an AR entry whose done rows are all variant rows is a NOTE (not judged, with how to judge it), not MISSING; a done base or 全部 row is still judged; with the variant registry present a tested entry is OK and an untested one MISSING"
+    },
+    {
+      "name": "test_ki_148_order_template_keeps_condition",
+      "ki": "KI-148",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 KI-148: templates/WORK_ORDER.md has the optional 維持條件 line with its form, says it is optional and that no tool checks it; the registry row is judgment with an R-7 verify; no tool reads the word"
     }
   ]
 }
