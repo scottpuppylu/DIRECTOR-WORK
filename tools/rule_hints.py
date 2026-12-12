@@ -23,6 +23,9 @@ state_dir defaults to <repo>/.dw_state.
   H-181   181   a heavy build / capture command (heavy_patterns) with no live GO line on the go_board      PreToolUse
   H-182   182   an Agent / Task prompt without the project's language (language.user of director_work.json)
                                                                                                      PreToolUse
+                (5.0.0 C4B B2: a variant adds its own subagent tools in adapters/<x>/VARIANT.json `agent_tools`, a
+                list of {"tool": NAME, "prompt_field": FIELD or [FIELD, ...]}, e.g. Codex spawn_agent reads
+                `message`; Agent / Task reading `prompt` always count; agent_tools(problems) lists bad entries)
   H-183   183   a PO_PENDING*.md line just written that the Director may decide alone (docs/06b list)      PostToolUse
   H-185   185   an action that was approved before (approvals.json): cite the approval; the same kind of action
                 beyond its scope: H-185S, the approval does not extend                                 PreToolUse
@@ -92,7 +95,9 @@ DEFAULTS = {
 }
 SEND_TOOLS = re.compile(r"^(?:SendMessage|mcp__.*send_message)$")
 START_TOOLS = re.compile(r"^(?:mcp__.*start_session)$")
-AGENT_TOOLS = re.compile(r"^(?:Agent|Task)$")
+AGENT_TOOLS = re.compile(r"^(?:Agent|Task)$")  # the default subagent tools; agent_tools() adds the variants' own
+AGENT_PROMPT_FIELD = "prompt"
+_AGENT_TABLE = {}  # tools folder -> {tool name: (prompt fields)}, read once a process
 WRITE_TOOLS = re.compile(r"^(?:Write|Edit|MultiEdit|NotebookEdit|apply_patch|mcp__.*(?:write|edit|create_file)\w*)$")
 RECORD_FILE = re.compile(r"(?:^|/)[^/]*(?:RESUME|(?<![a-z])LOG)[^/]*\.md$", re.I)  # not CHANGELOG / BLOG
 PO_PENDING = re.compile(r"(?:^|/)PO_PENDING[^/]*\.md$", re.I)
@@ -107,6 +112,50 @@ LANG_WORDS = {"zh-tw": ["繁體中文", "繁中", "正體中文", "traditional c
               "zh-hant": ["繁體中文", "繁中", "traditional chinese", "zh-hant"],
               "zh-cn": ["简体中文", "簡體中文", "simplified chinese", "zh-cn"],
               "en": ["english", "in english"], "ja": ["日本語", "japanese"], "ko": ["한국어", "korean"]}
+
+
+def agent_tools(problems=None, tools_dir=None):
+    """5.0.0 C4B B2: {tool name: (prompt fields)} of the subagent tools H-182 reads: Agent and Task (field prompt) and
+    every {"tool", "prompt_field"} entry of adapters/<x>/VARIANT.json `agent_tools` beside the tools folder (read with
+    variant_info.variant_values). An entry that is not that shape is left out and, with problems (a list), named
+    there; a variant entry for Agent / Task adds its fields to prompt."""
+    folder = pathlib.Path(tools_dir) if tools_dir else TOOLS
+    key = str(folder)
+    if key in _AGENT_TABLE and problems is None:
+        return _AGENT_TABLE[key]
+    table = {"Agent": (AGENT_PROMPT_FIELD,), "Task": (AGENT_PROMPT_FIELD,)}
+    notes = []
+    try:
+        spec = importlib.util.spec_from_file_location("dw_rule_hints_variant_info", folder / "variant_info.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        values, notes = module.variant_values("agent_tools", folder)
+    except (OSError, ImportError, SyntaxError) as error:
+        values, notes = {}, [f"variant_info.py cannot be read ({type(error).__name__})"]
+    for name, entries in sorted(values.items()):
+        for entry in entries if isinstance(entries, list) else [entries]:
+            tool = entry.get("tool") if isinstance(entry, dict) else None
+            fields = entry.get("prompt_field") if isinstance(entry, dict) else None
+            fields = [fields] if isinstance(fields, str) else fields
+            if not (isinstance(tool, str) and tool.strip() and isinstance(fields, list) and fields
+                    and all(isinstance(f, str) and f.strip() for f in fields)):
+                notes.append(f"{name}: agent_tools entry {entry!r} is not {{\"tool\": NAME, \"prompt_field\": FIELD "
+                             "or [FIELD, ...]}")
+                continue
+            table[tool] = tuple(dict.fromkeys(table.get(tool, ()) + tuple(fields)))
+    _AGENT_TABLE[key] = table
+    if problems is not None:
+        problems.extend(notes)
+    return table
+
+
+def agent_prompt(tool, tool_input):
+    """The prompt text of a subagent call (the fields agent_tools names, joined), or None when tool is no subagent
+    tool."""
+    fields = agent_tools().get(tool)
+    if not fields:
+        return None
+    return "\n".join(str(tool_input.get(field)) for field in fields if tool_input.get(field))
 
 
 def _load(name):
@@ -449,7 +498,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None):
     command = str(tool_input.get("command") or "") if tool in ("Bash", "PowerShell") else ""
     is_write = bool(WRITE_TOOLS.match(tool))
     # cheap gate: most calls trigger nothing and must not even read the settings
-    if event == "PreToolUse" and not (START_TOOLS.match(tool) or AGENT_TOOLS.match(tool) or command):
+    if event == "PreToolUse" and not (START_TOOLS.match(tool) or tool in agent_tools() or command):
         return []
     if event == "PostToolUse" and not (SEND_TOOLS.match(tool) or is_write or (command and DUP_RUN.search(command))):
         return []
@@ -466,8 +515,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None):
             if opened is False:
                 found.append(("H-178S", "這一輪不是 PO 開口的（由其他 session 的訊息或事件開始）：start_session 只在 PO "
                                          "說話那輪開，先改成提議或等 PO"))
-        if AGENT_TOOLS.match(tool) and language.get("user"):
-            prompt = str(tool_input.get("prompt") or "")
+        prompt = agent_prompt(tool, tool_input)  # 5.0.0 C4B B2: Agent / Task and the variants' subagent tools
+        if prompt is not None and language.get("user"):
             if not language_named(prompt, language):
                 found.append(("H-182", f"這個子代理提示詞沒寫語言要求（專案語言 {language['user']}）：子代理不會繼承"
                                        f"對話語言，請加一行 LANG = {language['user']}"))

@@ -36885,6 +36885,55 @@ def test_c4b_b1_variant_block_rows_have_purpose(tmp):
            repo, says=["RULE_NO_PURPOSE", "CDX_FULL"])
 
 
+def c4b_checkout(tmp, name, variants):
+    """A DW checkout copy: tools/*.py of this one and adapters/<x>/VARIANT.json from variants {folder: {key: value}}."""
+    root = c3l5_dir(tmp, name)
+    (root / "tools").mkdir(exist_ok=True)
+    for path in TOOLS.glob("*.py"):
+        shutil.copyfile(path, root / "tools" / path.name)
+    for folder, data in variants.items():
+        (root / "adapters" / folder).mkdir(parents=True, exist_ok=True)
+        (root / "adapters" / folder / "VARIANT.json").write_text(json.dumps(data), encoding="utf-8")
+    return root
+
+
+def test_c4b_b2_variant_agent_tools(tmp):
+    """C4B B2 (cdx ask): H-182 (a subagent prompt without the project's language) also reads the subagent tools a
+    variant registers in VARIANT.json agent_tools ({"tool", "prompt_field"}: Codex spawn_agent reads `message`);
+    Agent / Task reading `prompt` stay the default. Not registered: no reminder for that tool; a bad entry is named
+    by agent_tools(problems)."""
+    dw = c4b_checkout(tmp, "c4b_b2_dw", {"codex": {"agent_tools": [{"tool": "spawn_agent", "prompt_field": "message"},
+                                                                  {"tool": "", "prompt_field": "x"}]}})
+    repo = c3l5_hint_repo(tmp, "c4b_b2", language={"user": "zh-TW"})
+    mod = c3l5_mod("rule_hints", dw / "tools")
+    state = pathlib.Path(repo) / ".dw_state"
+    now = datetime.datetime.fromisoformat(C3L5_HINT_NOW)
+    hint = lambda event, **payload: mod.for_event(event, dict(payload, session_id="s-1"), repo, state_dir=state,
+                                                  now=now)
+    spawn = lambda message: hint("PreToolUse", tool_name="spawn_agent", tool_input={"message": message, "items": []})
+    first, second = spawn("Review the pack in out/ and list defects."), spawn("Review again.")
+    check("c4b b2 spawn_agent message without language reminds", any("H-182" in x for x in first), first)
+    check("c4b b2 once a round", not any("H-182" in x for x in second), second)
+    hint("Stop")
+    check("c4b b2 spawn_agent message with LANG: quiet", spawn("LANG = zh-TW\nReview the pack.") == [])
+    check("c4b b2 spawn_agent message naming the language: quiet", spawn("請用繁體中文回報。") == [])
+    out = hint("PreToolUse", tool_name="Agent", tool_input={"prompt": "Review the pack."})
+    check("c4b b2 Agent prompt is still the default", any("H-182" in x for x in out), out)
+    hint("Stop")
+    out = hint("PreToolUse", tool_name="Agent", tool_input={"message": "LANG = zh-TW", "prompt": "Review."})
+    check("c4b b2 Agent reads prompt, not message", any("H-182" in x for x in out), out)
+    hint("Stop")
+    plain = c3l5_mod("rule_hints", c4b_checkout(tmp, "c4b_b2_plain", {"codex": {}}) / "tools")
+    out = plain.for_event("PreToolUse", {"session_id": "s-2", "tool_name": "spawn_agent",
+                                         "tool_input": {"message": "Review."}}, repo, state_dir=state, now=now)
+    check("c4b b2 spawn_agent not registered: no reminder", out == [], out)
+    problems = []
+    table = mod.agent_tools(problems) if callable(getattr(mod, "agent_tools", None)) else {}
+    check("c4b b2 the table: Agent, Task, spawn_agent",
+          table.get("spawn_agent") == ("message",) and table.get("Agent") == ("prompt",), table)
+    check("c4b b2 a bad entry is named", any("agent_tools entry" in p and "codex" in p for p in problems), problems)
+
+
 def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
@@ -37473,6 +37522,7 @@ def main(argv=None):
         guarded(test_c4b_b6_only_probe)  # 5.0.0 C4B B6
         guarded(test_c4b_b6_selftest_only)  # 5.0.0 C4B B6
         guarded(test_c4b_b1_variant_block_rows_have_purpose, tmp)  # 5.0.0 C4B B1
+        guarded(test_c4b_b2_variant_agent_tools, tmp)  # 5.0.0 C4B B2
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
