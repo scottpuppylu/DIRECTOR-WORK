@@ -34199,6 +34199,392 @@ def test_ki_258_pay_is_not_a_step(tmp):
             killed(f"KI-258: {label}", wrong(mod))
 
 # ---- C3L4 end ----
+# ---- C3L6 begin ----
+# 5.0.0 batch 3 line L6: 先找現成 (tools/prior_art_check.py, S8), the outside-source rule (KI-155), the end of the
+# 4.0.0 grace (KI-129 + KI-137), the plan-table orphan rows (KI-152) and the order template fields (KI-159/160/189).
+# Expected values come from WO-410-06 (KI-155), B3 rulings 9 and 10, DW400_CHANGE_PLAN (DW4_GRACE_END) and WO-410-05.
+C3L6_LOCAL_ROW = "| {name} | `tools/{name}.py` | MIT | 2026-10-01 | 本專案 | yes | yes | low | {verdict} | {why} |\n"
+
+
+def c3l6_order(d, name, text):
+    path = d / f"{name}.md"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def c3l6_c0(rows):
+    """A C0 section of (name, link, license, verdict) rows, the other cells filled."""
+    return "\n## C0. 既有做法調查\n" + PA400_TABLE + "".join(
+        f"| {n} | {link} | {lic} | 2026-10-01 | 1200 stars | yes | yes | low | {verdict} | looked at |\n"
+        for n, link, lic, verdict in rows)
+
+
+def c3l6_local_order(rules="4.0.0", kind="NEEDS_RESEARCH"):
+    """A whole order whose three C0 candidates are all project files (no outside source)."""
+    text = pa400_order(rules=rules, kind=kind, c0=False)
+    return text + "\n## C0. 既有做法調查\n" + PA400_TABLE + "".join(
+        C3L6_LOCAL_ROW.format(name=f"local-{n}", verdict=v, why="fits") for n, v in enumerate(("推薦", "觀察", "不採用")))
+
+
+def test_ki_155_c0_needs_external_url(tmp):
+    """KI-155 (WO-410-06, B3 ruling 10): a NEEDS_RESEARCH order's C0 needs one candidate with an http(s) link; three
+    project files are not a search (C0_NO_EXTERNAL fails it). One outside candidate is enough, and it may be one
+    looked at and not used. An order still in the 4.0.0 grace only gets the WARN."""
+    d = tmp / "ki155_ext"
+    d.mkdir()
+    g, p = "gate_check.py", "prior_art_check.py"
+    local = c3l6_order(d, "local", c3l6_local_order())
+    expect("ki155: three project files fail (--order)", g, 1, "--order", local, says="✗ C0_NO_EXTERNAL")
+    expect("ki155: three project files fail (prior_art_check)", p, 1, "check", local, says=["FAIL", "✗ C0_NO_EXTERNAL"])
+    one = c3l6_local_order().replace("| local-2 | `tools/local-2.py` |", "| local-2 | https://example.invalid/x |")
+    one_out = c3l6_order(d, "one_out", one.replace("| 不採用 | fits |", "| 不採用 | does not fit: Linux only |"))
+    expect("ki155: one outside candidate not used is enough", p, 0, "check", one_out, says="OK", lacks="C0_NO_EXTERNAL")
+    legacy = c3l6_order(d, "legacy", c3l6_local_order(rules=None))
+    expect("ki155: an order in the grace only gets the WARN", p, 0, "check", legacy,
+           says="~ WARN C0_NO_EXTERNAL", lacks="✗")
+
+
+def test_ki_155_project_files_not_counted(tmp):
+    """KI-155: localhost, 127.0.0.1, file paths and repo paths are not outside sources; a real host is."""
+    d = tmp / "ki155_local"
+    d.mkdir()
+    for n, link in enumerate(("http://localhost:8080/tool", "http://127.0.0.1/x", "file:///srv/tools/a.py",
+                              "../tools/a.py", "`tools/b.py`")):
+        text = pa400_order(c0=False) + c3l6_c0([("a", link, "MIT", "推薦"), ("b", "`tools/b.py`", "MIT", "觀察"),
+                                                 ("c", "`docs/c.md`", "MIT", "不採用")])
+        expect(f"ki155: {link} is not outside", "prior_art_check.py", 1, "check", c3l6_order(d, f"l{n}", text),
+               says="✗ C0_NO_EXTERNAL")
+    text = pa400_order(c0=False) + c3l6_c0([("a", "https://pypi.org/project/a/", "MIT", "推薦"),
+                                             ("b", "`tools/b.py`", "MIT", "觀察"), ("c", "`docs/c.md`", "MIT", "不採用")])
+    expect("ki155: a pypi.org page is outside", "prior_art_check.py", 0, "check", c3l6_order(d, "pypi", text), says="OK")
+
+
+def test_ki_155_research_and_product_count_as_candidates(tmp):
+    """KI-155 (PO 2026-12-11): 現成 is not only a package: a paper, a product and an official sample count, and so
+    does a candidate looked at and not used, with its reason."""
+    d = tmp / "ki155_kinds"
+    d.mkdir()
+    text = pa400_order(c0=False) + c3l6_c0([("paper: Kiro bugfix spec", "https://kiro.dev/docs/specs/", "未找到", "觀察"),
+                                             ("product: GitHub Spec Kit", "https://github.com/github/spec-kit", "MIT", "推薦"),
+                                             ("official sample", "https://example.invalid/sample", "未找到", "不採用")])
+    expect("ki155: research, product and sample count", "prior_art_check.py", 0, "check", c3l6_order(d, "kinds", text),
+           says="OK", lacks=["✗", "PRIOR_ART_TOO_THIN"])
+
+
+def test_ki_155_license_only_needed_when_adopted(tmp):
+    """KI-155: 授權 is needed for a candidate that is taken (直接採用 / 推薦), not for research read or a product
+    looked at and not used; --strict shows it."""
+    d = tmp / "ki155_lic"
+    d.mkdir()
+    rows = [("a", "https://example.invalid/a", "MIT", "推薦"), ("b", "https://example.invalid/b", "", "觀察"),
+            ("c", "https://example.invalid/c", "", "不採用")]
+    ok = c3l6_order(d, "ok", pa400_order(c0=False) + c3l6_c0(rows))
+    expect("ki155: no license on 觀察 / 不採用 is fine", "prior_art_check.py", 0, "check", "--strict", ok, says="OK",
+           lacks="授權")
+    rows[0] = ("a", "https://example.invalid/a", "", "推薦")
+    bad = c3l6_order(d, "bad", pa400_order(c0=False) + c3l6_c0(rows))
+    expect("ki155: no license on 推薦 is held (--strict)", "prior_art_check.py", 1, "check", "--strict", bad,
+           says="授權 empty")
+    expect("ki155: no license on 推薦 is a note without --strict", "prior_art_check.py", 0, "check", bad,
+           says="~ WARN PRIOR_ART_FIELDS")
+
+
+def test_ki_155_none_found_needs_search_log(tmp):
+    """KI-155 (WO-410-06): `C0: NONE_FOUND` is the legal out when nothing outside exists, with its search log: two
+    search tools or more, the keywords, the closest items seen. Without the log it fails."""
+    d = tmp / "ki155_none"
+    d.mkdir()
+    log = ("\n## C0. 既有做法調查\nC0: NONE_FOUND\n搜尋工具: GitHub 搜尋、PyPI、Google\n關鍵字: plan table orphan row lint\n"
+           "最接近: markdownlint (only style), mdformat (formatting)\n")
+    expect("ki155: NONE_FOUND with the log passes", "prior_art_check.py", 0, "check",
+           c3l6_order(d, "logged", pa400_order(c0=False) + log), says="OK", lacks="✗")
+    one_tool = log.replace("GitHub 搜尋、PyPI、Google", "Google")
+    expect("ki155: one search tool is not a log", "prior_art_check.py", 1, "check",
+           c3l6_order(d, "one", pa400_order(c0=False) + one_tool), says=["C0_NONE_FOUND_NO_LOG", "two or more"])
+    bare = "\n## C0. 既有做法調查\nC0: NONE_FOUND\n"
+    expect("ki155: a bare NONE_FOUND fails", "prior_art_check.py", 1, "check",
+           c3l6_order(d, "bare", pa400_order(c0=False) + bare), says=["C0_NONE_FOUND_NO_LOG", "關鍵字:", "最接近:"])
+
+
+def test_ki_155_c0_na_needs_reason(tmp):
+    """KI-155: `C0: N/A <reason>` is the out for an order that only verifies; without the reason it fails."""
+    d = tmp / "ki155_na"
+    d.mkdir()
+    expect("ki155: N/A with the reason passes", "prior_art_check.py", 0, "check",
+           c3l6_order(d, "na", pa400_order(c0=False) + "\nC0: N/A 只重跑既有的驗收測試，不寫新東西\n"), says="OK")
+    expect("ki155: N/A without a reason fails", "prior_art_check.py", 1, "check",
+           c3l6_order(d, "na_bare", pa400_order(c0=False) + "\nC0: N/A\n"), says="✗ C0_NA_NO_REASON")
+
+
+def test_ki_155_routine_order_checked(tmp):
+    """KI-155, B3 ruling 10: a ROUTINE order is not held: a C0 it has without an outside source only gets a WARN, and a
+    ROUTINE order without C0 (a typo, a setting) gets nothing new."""
+    d = tmp / "ki155_routine"
+    d.mkdir()
+    routine = c3l6_order(d, "routine", c3l6_local_order(kind="ROUTINE"))
+    expect("ki155: ROUTINE with project-only C0 is warned", "gate_check.py", 0, "--order", routine,
+           says=["OK", "~ WARN C0_NO_EXTERNAL", "ROUTINE: a warning only"], lacks="✗")
+    plain = c3l6_order(d, "plain", pa400_order(kind="ROUTINE", c0=False))
+    expect("ki155: ROUTINE without C0 gets nothing new", "gate_check.py", 0, "--order", plain, says="OK",
+           lacks=["C0_NO_EXTERNAL", "NO_PRIOR_ART"])
+
+
+def test_ki_159_user_order_without_c0_blocked(tmp):
+    """KI-159 (WO-410-49): a project using DW gets the same reuse-first check: prior_art_check.py copied alone (with
+    vocabulary.json) into the project's tools folder blocks a NEEDS_RESEARCH order without C0, and passes one with it."""
+    proj = tmp / "ki159_user"
+    (proj / "tools").mkdir(parents=True)
+    for name in ("prior_art_check.py", "vocabulary.json"):
+        shutil.copy2(TOOLS / name, proj / "tools" / name)
+    (proj / "orders").mkdir()
+    bad = c3l6_order(proj / "orders", "no_c0", pa400_order(c0=False))
+    good = c3l6_order(proj / "orders", "with_c0", pa400_order())
+    for path, code, says in ((bad, 1, "✗ NO_PRIOR_ART"), (good, 0, "OK")):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(proj / "tools" / "prior_art_check.py"),
+                               "check", str(path)], capture_output=True, encoding="utf-8", cwd=proj)
+        check(f"ki159: the copied tool on {path.name}", done.returncode == code and says in done.stdout,
+              f"exit {done.returncode}: {done.stdout[-300:]} {done.stderr[-300:]}")
+
+
+def test_ki_159_verify_only_na_passes(tmp):
+    """KI-159: an order that only verifies passes with `C0: N/A <reason>` (gate_check --order too)."""
+    d = tmp / "ki159_na"
+    d.mkdir()
+    path = c3l6_order(d, "verify", pa400_order(c0=False) + "\nC0: N/A 只驗收，不寫新程式\n")
+    expect("ki159: verify-only N/A passes --order", "gate_check.py", 0, "--order", path, says="OK",
+           lacks=["NO_PRIOR_ART", "✗"])
+
+
+def test_ki_159_small_edit_not_blocked(tmp):
+    """KI-159 negative: a typo fix written ROUTINE is not blocked and gets no C0 note."""
+    d = tmp / "ki159_small"
+    d.mkdir()
+    path = c3l6_order(d, "typo", pa400_order(kind="ROUTINE", c0=False))
+    expect("ki159: a ROUTINE typo order passes", "prior_art_check.py", 0, "check", path, says="OK", lacks="~ ")
+
+
+def test_ki_159_config_change_not_blocked(tmp):
+    """KI-159 negative: a setting change written ROUTINE passes --order without C0."""
+    d = tmp / "ki159_cfg"
+    d.mkdir()
+    path = c3l6_order(d, "cfg", pa400_order(kind="ROUTINE", c0=False))
+    expect("ki159: a ROUTINE setting order passes --order", "gate_check.py", 0, "--order", path, says="OK",
+           lacks=["NO_PRIOR_ART", "C0_NO_EXTERNAL"])
+
+
+def test_ki_129_grace_end_blocks(tmp):
+    """KI-129 + KI-137, B3 ruling 9: once DIRECTOR_LOG.md has a DW4_GRACE_END line, an order without DW_RULES fails
+    DW_RULES_MISSING naming the one command that fixes it; without the line it is still only warned. add-header
+    writes the header (keeping CRLF), a second run changes nothing, and the order is then held like a 4.0.0 order."""
+    d = tmp / "ki129" / "orders"
+    d.mkdir(parents=True)
+    p = "prior_art_check.py"
+    old = c3l6_order(d, "old", pa400_order(rules=None, kind=None))
+    expect("ki129: in the grace an old order passes with WARN", p, 0, "check", old, says="~ WARN", lacks="DW_RULES_MISSING")
+    (tmp / "ki129" / "DIRECTOR_LOG.md").write_text("# log\n2026-12-20 10:00 | DW4_GRACE_END\n", encoding="utf-8")
+    expect("ki129: after DW4_GRACE_END it fails", p, 1, "check", old,
+           says=["✗ DW_RULES_MISSING", "add-header old.md"])
+    expect("ki129: --order fails the same way", "gate_check.py", 1, "--order", old, says="✗ DW_RULES_MISSING")
+    older = c3l6_order(d, "older", pa400_order(rules="3.2.0"))
+    expect("ki129: DW_RULES older than 4.0.0 fails too", p, 1, "check", older, says="older than 4.0.0")
+    crlf = d / "crlf.md"
+    crlf.write_bytes(pa400_order(rules=None, kind=None).replace("\n", "\r\n").encode("utf-8"))
+    expect("ki137: add-header writes the header", p, 0, "add-header", crlf, says=["added DW_RULES", "RESEARCH_CLASS",
+                                                                                   "gate_check.py --order"])
+    raw = crlf.read_bytes()
+    check("ki137: add-header keeps CRLF", b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b""), repr(raw[:200]))
+    check("ki137: the header lands after GOVERNANCE",
+          re.search(rb"GOVERNANCE[^\r\n]*\r\nDW_RULES += \d+\.\d+\.\d+", raw) is not None, repr(raw[:300]))
+    expect("ki137: a second add-header changes nothing", p, 0, "add-header", crlf, says="already has")
+    expect("ki129: after add-header the order is held like a 4.0.0 one", p, 0, "check", crlf, says="OK",
+           lacks="DW_RULES_MISSING")
+    expect("ki137: add-header replaces an older DW_RULES", p, 0, "add-header", older, says="added DW_RULES")
+    expect("ki137: the replaced order passes", p, 0, "check", older, says="OK")
+    (tmp / "ki129" / "DIRECTOR_LOG.md").write_text("# log\nwe talked about DW4_GRACE_END later\n", encoding="utf-8")
+    expect("ki129: a sentence naming the word is not the line", p, 0, "check", old, lacks="DW_RULES_MISSING")
+
+
+def test_ki_145_lookup_offline(tmp):
+    """KI-145 (L0 verdict): `lookup` reads stars, license and Scorecard of github.com candidates from deps.dev; here
+    through a fake fetcher (no network in the self-test). A failed lookup says so; a non-GitHub link is skipped."""
+    pa = load_tool_240("prior_art_check")
+    source = c3l6_c0([("spec-kit", "https://github.com/github/spec-kit", "MIT", "推薦"),
+                      ("kiro", "https://kiro.dev/docs/specs/", "未找到", "觀察"),
+                      ("broken", "https://github.com/nobody/missing.git", "", "不採用")])
+    asked = []
+
+    def fake(url):
+        asked.append(url)
+        if "missing" in url:
+            raise OSError("404")
+        return {"starsCount": 1234, "license": "MIT", "scorecard": {"overallScore": 6.1, "date": "2026-12-01T00:00:00Z"}}
+
+    records = pa.lookup(source, fake)
+    check("ki145: two github candidates looked up", [r["project"] for r in records] ==
+          ["github.com/github/spec-kit", "github.com/nobody/missing"], repr(records))
+    check("ki145: the deps.dev v3 project address", asked and asked[0] ==
+          "https://api.deps.dev/v3/projects/github.com%2Fgithub%2Fspec-kit", repr(asked))
+    check("ki145: stars, license, scorecard read", records and records[0].get("stars") == 1234
+          and records[0].get("scorecard") == 6.1 and records[0].get("scorecard_date") == "2026-12-01", repr(records))
+    check("ki145: a failed lookup says so", len(records) > 1 and "404" in records[1].get("error", ""), repr(records))
+
+
+def test_s8_prior_art_split(tmp):
+    """S8: gate_check --order and prior_art_check check give the same C0 lines for one order, and the C0 checks of
+    prior_art_check.py are mutation tested (outside source, grace end, search log, license only when taken)."""
+    d = tmp / "s8"
+    d.mkdir()
+    orders = {"local": c3l6_local_order(), "legacy": c3l6_local_order(rules=None),
+              "none": pa400_order(c0=False) + "\nC0: NONE_FOUND\n", "thin": pa400_order(rows=2)}
+    for name, text in orders.items():
+        path = c3l6_order(d, name, text)
+        _, g_out = run("gate_check.py", "--order", path)
+        _, p_out = run("prior_art_check.py", "check", path)
+        pick = lambda out: sorted(re.sub(r"^[-\s]+", "", l) for l in out.splitlines()
+                                  if re.search(r"C0_|PRIOR_ART|RESEARCH_CLASS|DW_RULES", l))
+        check(f"s8: same C0 lines for {name}", pick(g_out) and pick(g_out) == pick(p_out),
+              f"gate {pick(g_out)} / prior_art_check {pick(p_out)}")
+    source = TOOLS / "prior_art_check.py"
+    log_dir = d / "graced"
+    log_dir.mkdir()
+    (log_dir / "DIRECTOR_LOG.md").write_text("DW4_GRACE_END\n", encoding="utf-8")
+    cases = {
+        "outside source": ([("    elif not external_count(source):\n", "    elif False:\n")],
+                           lambda m: not m.check(c3l6_local_order(), d / "local.md")[0]),
+        "grace end": ([("            if log.is_file() and GRACE_END.search(", "            if False and GRACE_END.search(")],
+                      lambda m: not m.check(pa400_order(rules=None, kind=None), log_dir / "x.md")[0]),
+        "search log": ([("        if lacks:\n", "        if False:\n")],
+                       lambda m: not m.check(pa400_order(c0=False) + "\nC0: NONE_FOUND\n", d / "none.md")[0]),
+        "license when taken": ([("and not (f == \"授權\" and verdict not in PRIOR_ART_ADOPTED)]", "]")],
+                               lambda m: bool(m.check(pa400_order(c0=False) + c3l6_c0(
+                                   [("a", "https://example.invalid/a", "MIT", "推薦"),
+                                    ("b", "https://example.invalid/b", "", "觀察"),
+                                    ("c", "https://example.invalid/c", "", "不採用")]), d / "lic.md", True)[0])),
+    }
+    for what, (swaps, wrong) in cases.items():
+        module = mutant(source, swaps, f"c3l6_{what.replace(' ', '_')}")
+        if module is not None:
+            killed(f"s8 {what}", wrong(module))
+C3L6_PLAN_HEAD = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
+
+
+def test_ki_152_plan_orphan_row_fails(tmp):
+    """KI-152 (WO-410-05): a plan row that says ❓ / 狀態不明 / 沒工單 / 沒人追 with no work order, decision or evidence
+    on the same row fails PLAN_ORPHAN_ROW. Mutation tested: the stop words or the destination check taken out."""
+    d = tmp / "ki152_orphan"
+    d.mkdir()
+    for n, word in enumerate(("❓", "狀態不明", "沒工單", "沒人追")):
+        plan = d / f"p{n}.md"
+        plan.write_text(C3L6_PLAN_HEAD + f"| 暫停路徑統一 | {word} | — |\n", encoding="utf-8")
+        expect(f"ki152: {word} alone fails", "plan_rows_check.py", 1, plan, says=["FAIL", "✗ PLAN_ORPHAN_ROW", ":3:"])
+    two = d / "two.md"
+    two.write_text("# 總表\n\nMASTER = PLAN.md\n", encoding="utf-8")
+    plan = d / "PLAN.md"
+    plan.write_text(C3L6_PLAN_HEAD + "| a | done | WO-410-01 |\n", encoding="utf-8")
+    other = d / "STATUS.md"
+    other.write_text(C3L6_PLAN_HEAD + "| a | done | WO-410-01 |\n", encoding="utf-8")
+    expect("ki152: a second plan without its master fails", "plan_rows_check.py", 1, plan, other,
+           says="✗ PLAN_NOT_ONE STATUS.md")
+    other.write_text("以 PLAN.md 為準\n\n" + C3L6_PLAN_HEAD + "| a | done | WO-410-01 |\n", encoding="utf-8")
+    expect("ki152: a second plan naming its master passes", "plan_rows_check.py", 0, plan, other, lacks="✗")
+    source = TOOLS / "plan_rows_check.py"
+    text = C3L6_PLAN_HEAD + "| 暫停路徑統一 | 沒工單 | — |\n| 帳號 | 等 PO | — |\n"
+    stop_line = r'STOP = re.compile(r"❓|狀態不明|沒工單|沒人追|(?<!乾)等待?[ \t]*PO(?![A-Za-z])")'
+    for what, swaps in (("stop words", [(stop_line, 'STOP = re.compile(r"(?!x)x")')]),
+                        ("destination", [("        if other and not WHERE.search(", "        if other and False and WHERE.search(")]),
+                        ("wait owner", [("        if WAIT_OWNER.search(said) and not", "        if False and not")])):
+        module = mutant(source, swaps, f"c3l6_plan_{what.replace(' ', '_')}")
+        if module is not None:
+            probe = {"stop words": text, "destination": text,
+                     "wait owner": C3L6_PLAN_HEAD + "| 寫測試 | 等 PO | WO-410-05 |\n"}[what]
+            killed(f"ki152 {what}", not module.problems(probe, "plan.md"))
+
+
+def test_ki_152_wait_owner_needs_reason(tmp):
+    """KI-152 (WO-410-05): 等 PO is only for what the user alone can give (identity, account, key, payment, a taste
+    call); any other 等 PO row needs `自驗: <how>`, even with a work order on the row."""
+    d = tmp / "ki152_owner"
+    d.mkdir()
+    cases = (("| 跑測試 | 等 PO | WO-410-05 |", 1), ("| 登入帳號 | 等 PO（要 PO 的帳號） | WO-410-05 |", 0),
+             ("| 美術驗收 | 等 PO 品味決定 | DD-4110 |", 0), ("| 跑測試 | 等 PO | 自驗: 跑 selftest --group x |", 0),
+             ("| 設金鑰 | 等PO 給金鑰 | — |", 0))
+    for n, (row, code) in enumerate(cases):
+        plan = d / f"o{n}.md"
+        plan.write_text(C3L6_PLAN_HEAD + row + "\n", encoding="utf-8")
+        if code:
+            expect(f"ki152: {row} needs a reason", "plan_rows_check.py", 1, plan, says="✗ PLAN_WAIT_OWNER_NO_REASON")
+        else:
+            expect(f"ki152: {row} passes", "plan_rows_check.py", 0, plan, says="OK", lacks="✗")
+
+
+def test_ki_152_row_with_wo_passes(tmp):
+    """KI-152 negatives (不誤擋): a row with its work order, decision or evidence passes; the words in prose, in the
+    header row, inside a ``` block or quoted (「沒工單」, a rule naming them) are not a row's status; a config without
+    plan_table is NOT_CONFIGURED, not a failure; --config reads the table it names."""
+    d = tmp / "ki152_ok"
+    d.mkdir()
+    plan = d / "plan.md"
+    plan.write_text("# 計畫\n\n先寫：沒工單的事不能放著。\n\n| ❓ 項目 | 狀態 | 去處 |\n|---|---|---|\n"
+                    "| a | 沒工單 → 開 | WO-410-05 |\n| b | 狀態不明 | DD-4110 |\n| c | ❓ | evidence/run1.log |\n"
+                    "| d | 沒人追 | https://example.invalid/issue/1 |\n| e | 規則：表裡不能停在「沒工單」 | — |\n\n"
+                    "```text\n| x | 沒工單 | — |\n```\n", encoding="utf-8")
+    expect("ki152: rows with a destination pass", "plan_rows_check.py", 0, plan, says="OK", lacks="✗")
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"language": {"user": "zh-TW"}}), encoding="utf-8")
+    expect("ki152: no plan_table is NOT_CONFIGURED", "plan_rows_check.py", 0, "--config", cfg, says="NOT_CONFIGURED")
+    cfg.write_text(json.dumps({"plan_table": "plan.md"}), encoding="utf-8")
+    expect("ki152: --config checks the named table", "plan_rows_check.py", 0, "--config", cfg, says="OK")
+    pr = load_tool_240("plan_rows_check")
+    check("ki152: problems() is callable for stop_gate", pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")
+          and pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")[0].startswith("✗ PLAN_ORPHAN_ROW"), "")
+
+
+def test_ki_160_order_template_has_test_plan(tmp):
+    """KI-160 (WO-410-64): the order template has the 測試計畫 field and docs/06b the test principle, with the project's
+    own policy first."""
+    order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    doc = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    check("ki160: WORK_ORDER has 測試計畫", "- 測試計畫（5.0.0，KI-160）：" in order, "")
+    check("ki160: docs/06b has the test principle", "**測試原則（5.0.0，KI-160；專案有自己的測試原則就照專案）**" in doc
+          and "全部做完，才跑一次全套" in doc, "")
+
+
+def test_ki_189_order_template_marks_program_or_ai(tmp):
+    """KI-189 (WO-410-64): the order template has the 程式／AI field and docs/06b the program-first rule."""
+    order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    doc = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    check("ki189: WORK_ORDER has 程式／AI", "- 程式／AI（5.0.0，KI-189）：" in order, "")
+    check("ki189: docs/06b has 程式先、AI 後", "**程式先、AI 後（5.0.0，KI-189）**" in doc, "")
+
+
+def test_ki_159_scope_covers_research_products_projects(tmp):
+    """KI-159 / KI-155 (PO 2026-12-11): the docs and both templates say 現成 covers research, products and projects,
+    the outside-source rule, the two legal outs and the three cases not to block; a PRIOR_ART file copied from the
+    template and filled in passes (the template's own words are not read as `C0: NONE_FOUND`)."""
+    doc = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    art = (TEMPLATES / "PRIOR_ART.md").read_text(encoding="utf-8")
+    for word in ("成熟的研究、論文、成品、別人的專案", "`C0: NONE_FOUND`", "`C0: N/A <理由>`", "不該擋的三種情況",
+                 "add-header", "DW4_GRACE_END", "prior_art_check.py lookup"):
+        check(f"ki159: docs/06b says {word}", word in doc, "")
+    for name, text in (("WORK_ORDER", order), ("PRIOR_ART", art)):
+        check(f"ki155: {name} says the outside source", "http(s) 網址" in text and "專案內的檔案不算" in text, "")
+    check("ki148: WORK_ORDER has the optional 維持條件", "維持條件：當 <情況>，系統應繼續 <原本的行為>" in order, "")
+    d = tmp / "ki159_tpl"
+    d.mkdir()
+    filled = art
+    for n in range(3):
+        filled = filled.replace("| <名稱> | <網址> | <授權> | <YYYY-MM-DD> | <數字> | <是／否> | <是／否> | <低／中／高與原因> | <判定> |"
+                                " <為什麼；落選也寫原因> |",
+                                f"| tool-{n} | https://example.invalid/{n} | MIT | 2026-10-01 | 10 | 是 | 是 | 低 | "
+                                f"{('推薦', '觀察', '不採用')[n]} | fits |", 1)
+    (d / "PRIOR_ART.md").write_text(filled, encoding="utf-8")
+    order_path = c3l6_order(d, "order", pa400_order(c0=False, extra="PRIOR_ART      = PRIOR_ART.md\n"))
+    expect("ki159: the filled template passes", "prior_art_check.py", 0, "check", order_path, says="OK",
+           lacks=["NONE_FOUND", "✗"])
+
+
+# ---- C3L6 end ----
 
 
 def main():
@@ -34690,6 +35076,28 @@ def main():
         guarded(test_ki_257_suite_hooks_and_ci_scan, tmp)
         guarded(test_ki_258_pay_is_not_a_step, tmp)
         # ---- C3L4 end ----
+        # ---- C3L6 begin ----
+        guarded(test_ki_155_c0_needs_external_url, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_155_project_files_not_counted, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_155_research_and_product_count_as_candidates, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_155_license_only_needed_when_adopted, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_155_none_found_needs_search_log, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_155_c0_na_needs_reason, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_155_routine_order_checked, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_159_user_order_without_c0_blocked, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_159_verify_only_na_passes, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_159_small_edit_not_blocked, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_159_config_change_not_blocked, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_129_grace_end_blocks, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_145_lookup_offline, tmp)  # 5.0.0 C3L6
+        guarded(test_s8_prior_art_split, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_152_plan_orphan_row_fails, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_152_wait_owner_needs_reason, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_152_row_with_wo_passes, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_160_order_template_has_test_plan, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_189_order_template_marks_program_or_ai, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_159_scope_covers_research_products_projects, tmp)  # 5.0.0 C3L6
+        # ---- C3L6 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
