@@ -2471,6 +2471,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.0 C3L5B KI-186: every guard claim of docs/14 (防護 section) and lesson 80 maps in tools/GUARD_CLAIMS.json to selftest checks that assert it; guard_claims.py fails on an unmapped row or bold line, a stale entry, a missing / uncalled test or a check name not asserted (a comment does not count), a doc_says phrase gone (L-079), bad entries; unmapped statements are listed, not failing; init_firewall opens 443 only to resolved IPv4 addresses; guard_check runs the claims item"
+    },
+    {
+      "name": "test_ki_187_judgment_rows_verified",
+      "ki": "KI-187",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-187 + R-7: the 135 audit rows (text only or half done) are registered: 9 as check / test on an existing tool and test, the rest as judgment with judgment_reason and an R-7 verify scenario; rules_registry check fails a judgment row without verify (a text row needs none; guard_check lists it); no base row is text, so guard_check passes on the base; docs/07 writes the R-7 method (no-rule control group, at least 5 runs per wording, the variance, not run in 5.0.0)"
     }
   ]
 }

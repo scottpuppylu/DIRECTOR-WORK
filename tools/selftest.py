@@ -34269,7 +34269,7 @@ def c3l5_row(rid, form="check", **extra):
     row = {"id": rid, "layer": "base", "source": "docs/07.md#A", "sentence": f"{rid} sentence", "form": form,
            "enforced_by": ["tools/mod_a.py:fn"], "added": "5.0.0"}
     row.update({"check": {"purpose": "p", "severity": "FAIL"}, "hint": {"purpose": "p", "trigger": "t"},
-                "remind": {"purpose": "p", "trigger": "t"}, "judgment": {"judgment_reason": "why", "enforced_by": []},
+                "remind": {"purpose": "p", "trigger": "t"}, "judgment": {"judgment_reason": "why", "verify": "R-7 情境：x；看：y", "enforced_by": []},
                 "text": {"judgment_reason": "why", "enforced_by": []}}.get(form, {}))
     row.update(extra)
     return row
@@ -36393,6 +36393,50 @@ def test_ki_192_rule_id_registry(tmp):
           str(real)[:300])
 
 
+def test_ki_187_judgment_rows_verified(tmp):
+    """5.0.0 C3L5B KI-187 + R-7: each of the 135 audit rows that were text only or half done is registered as a check /
+    test (an existing tool and test keep it) or as judgment with a reason and a verify scenario; a judgment row with no
+    verify fails rules_registry check; no base row is left as text, so guard_check's text_only item is OK; docs/07
+    writes the R-7 method (no-rule control group, at least 5 runs per wording, the variance)."""
+    root = TOOLS.parent
+    rows = json.loads((root / "tools" / "RULES_REGISTRY.json").read_text(encoding="utf-8"))["rules"]
+    audit = [r for r in rows if str(r.get("id", "")).startswith("K187-")]
+    forms = {}
+    for r in audit:
+        forms[r["form"]] = forms.get(r["form"], 0) + 1
+    check("ki187 all 135 audit rows are registered", len(audit) == 135, f"{len(audit)} K187-* rows")
+    check("ki187 each audit row is check, test or judgment", set(forms) <= {"check", "test", "judgment"}, str(forms))
+    unverified = [r["id"] for r in rows if r.get("form") == "judgment"
+                  and not str(r.get("verify", "")).startswith("R-7 情境：")]
+    check("ki187 every base judgment row has an R-7 verify scenario", not unverified, str(unverified[:5]))
+    text_rows = [r["id"] for r in rows if r.get("form") == "text"]
+    check("ki187 no base row is left as text", not text_rows, str(text_rows))
+    tools_set = [r for r in audit if r["form"] != "judgment"]
+    check("ki187 the check / test rows name an existing tool or test",
+          all(r.get("enforced_by") for r in tools_set) and len(tools_set) == 9, str([r["id"] for r in tools_set]))
+    expect("ki187 the base registry passes with verify required", "rules_registry.py", 0, "check", "--repo", root,
+           lacks="RULE_")
+    expect("ki187 guard_check passes on the base (text_only OK)", "guard_check.py", 0, "--rules", root,
+           says=["OK      text_only", "GUARD_CHECK: PASS"])
+    repo = c3l5_dir(tmp, "ki187")
+    good = [c3l5_row("R-1"), c3l5_row("J-1", "judgment")]
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry(good)}))
+    expect("ki187 a judgment row with reason and verify passes", "rules_registry.py", 0, "check", "--repo", repo,
+           lacks="RULE_")
+    for what, row in (("no verify", c3l5_row("J-2", "judgment", verify=None)),
+                      ("an empty verify", c3l5_row("J-3", "judgment", verify="  "))):
+        c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [row])})
+        expect(f"ki187 a judgment row with {what} fails", "rules_registry.py", 1, "check", "--repo", repo,
+               says="form judgment needs verify")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("T-1", "text")])})
+    expect("ki187 a text row needs no verify (guard_check lists it instead)", "rules_registry.py", 0, "check",
+           "--repo", repo, lacks="RULE_")
+    doc = (root / "docs" / "07_quality_gates.md").read_text(encoding="utf-8")
+    sec = doc.split("- 判斷型規則（5.0.0 KI-187，R-7）：", 1)[-1].split("\n- ", 1)[0]
+    check("ki187 docs/07 writes the R-7 method",
+          all(w in sec for w in ("`verify`", "對照組", "至少 5 次", "變異", "不實跑")), sec[:200])
+
+
 def test_ki_186_guard_claims_mapped(tmp):
     """5.0.0 KI-186 (P1): every guard the docs promise (docs/14 防護 section, docs/10 lesson 80) maps in
     tools/GUARD_CLAIMS.json to selftest checks that assert it; guard_claims.py fails on a row with no entry, a stale
@@ -37118,6 +37162,7 @@ def main():
         guarded(test_ki_162_guard_check_rules, tmp)  # 5.0.0 C3L5B KI-162
         guarded(test_ki_192_rule_id_registry, tmp)  # 5.0.0 C3L5B KI-192
         guarded(test_ki_186_guard_claims_mapped, tmp)  # 5.0.0 C3L5B KI-186
+        guarded(test_ki_187_judgment_rows_verified, tmp)  # 5.0.0 C3L5B KI-187
         # ---- C3L5B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -15,7 +15,8 @@ for standard, judgment and text), added (a version). form is one of block / ask 
 reminder), hint (an S10 reminder), check (a tool's FAIL or WARN), test (only a test keeps it), standard (5.0.0 KI-162:
 kept by a template or schema file the work is written into; adds `standard`, a file of the checkout, #anchor allowed),
 text (written down only; guard_check.py reports it), judgment (not machine-checked on purpose). hint and remind add
-purpose and trigger; check adds purpose and severity (FAIL / WARN); judgment and text add judgment_reason. changed
+purpose and trigger; check adds purpose and severity (FAIL / WARN); judgment and text add judgment_reason, judgment
+also verify (5.0.0 KI-187, R-7: the situation to run with and without the rule and what to look at). changed
 (optional) is the version that last changed it. R-6 order for a new rule: delete it if nothing needs it, else a check,
 else a standard, else judgment; text is what is left over, and guard_check.py lists it.
 
@@ -57,7 +58,7 @@ SCHEMA = "dw-rules-registry/1"
 FORMS = ("block", "ask", "remind", "hint", "check", "test", "standard", "text", "judgment")
 REQUIRED = ("id", "layer", "source", "sentence", "form", "enforced_by", "added")
 EXTRA = {"hint": ("purpose", "trigger"), "remind": ("purpose", "trigger"), "check": ("purpose", "severity"),
-         "standard": ("standard",), "judgment": ("judgment_reason",), "text": ("judgment_reason",)}
+         "standard": ("standard",), "judgment": ("judgment_reason", "verify"), "text": ("judgment_reason",)}
 NO_TOOL = ("standard", "text", "judgment")  # forms that may have an empty enforced_by
 VERSION = re.compile(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$")
 FUNC_REF = re.compile(r"^(?P<file>[^:\s]+\.(py|ps1|sh|js|ts)):(?P<func>[A-Za-z_][A-Za-z0-9_.]*)$")
