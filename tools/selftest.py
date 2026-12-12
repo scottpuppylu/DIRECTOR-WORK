@@ -37451,6 +37451,47 @@ def test_ki_274_config_keys_match_schema(tmp):
     check("ki274 schema ci.timeout_minutes is checked as a block", fc.validate({"ci": "x"}, schema) != [])
 
 
+def test_ki_275_config_keys_tools_read(tmp):
+    """KI-275 (C4S cld): every top-level director_work.json key a tool reads is a key setup_check knows. The test
+    reads the tools themselves: each cfg.get("<key>") in setup_project_settings.py, each data.get("<key>") in
+    safety_gate.from_data and plan_rows_check.configured must be in CONFIG_KEYS and in the schema, so a key a tool
+    reads is never told "keys no tool reads ... (a typo?)". Also: release.py's own release keys (director, ledger,
+    decisions, ledger_repos, ledger_registry) are not refused, and order_limits / protected_tests are checked even
+    without strength / safety."""
+    import inspect
+    import re as _re
+    sc, fc = c3l5_mod("setup_check"), c3l5_mod("format_check")
+    schema = json.loads((TOOLS / "schemas" / "director_work.schema.json").read_text(encoding="utf-8"))
+    read = set(_re.findall(r'\bcfg\.get\("([a-z_]+)"', (TOOLS / "setup_project_settings.py").read_text(encoding="utf-8")))
+    read |= set(_re.findall(r'\bdata\.get\("([a-z_]+)"', inspect.getsource(c3l5_mod("safety_gate").from_data)))
+    read |= set(_re.findall(r'\bdata\.get\("([a-z_]+)"', inspect.getsource(c3l5_mod("plan_rows_check").configured)))
+    check("ki275 the scan found the tools' reads", {"guard_only", "protected_tests", "plan_table"} <= read, sorted(read))
+    check("ki275 every key the tools read is in CONFIG_KEYS", read <= set(sc.CONFIG_KEYS),
+          sorted(read - set(sc.CONFIG_KEYS)))
+    check("ki275 every key the tools read is in the schema", read <= set(schema["properties"]),
+          sorted(read - set(schema["properties"])))
+    good = {"guard_only": ["G54"], "inject_scan": False, "loop_guard": True, "loop_config": "loop.json",
+            "resume_inject": "RESUME_STATE.md", "resume_max_bytes": 4000, "order_limits": {"max_files_per_order": 20},
+            "protected_tests": ["tests/*.py"], "plan_table": ["PLAN.md"],
+            "release": {"ledger": "KNOWN_ISSUES.md", "director": "DIRECTOR", "decisions": ["DECISIONS.md"],
+                        "ledger_repos": {"cld": "../cld"}, "ledger_registry": "REGISTRY.json"}}
+    notes = []
+    problems = sc.check_config(json.dumps(good), notes)
+    check("ki275 a config with the keys tools read has no problem and no typo note",
+          problems == [] and not [n for n in notes if "no tool reads" in n], (problems, notes))
+    check("ki275 the schema takes the good config", fc.validate(good, schema) == [], str(fc.validate(good, schema)))
+    for bad, word in (({"guard_only": 3}, "guard_only"), ({"loop_guard": "yes"}, "loop_guard"),
+                      ({"resume_max_bytes": 50}, "resume_max_bytes"), ({"plan_table": [1]}, "plan_table"),
+                      ({"order_limits": {"max_files_per_order": -1}}, "order_limits"),
+                      ({"protected_tests": "tests"}, "protected_tests"),
+                      ({"release": {"decisions": "x"}}, "release.decisions"),
+                      ({"release": {"ledger_repos": ["x"]}}, "release.ledger_repos")):
+        found = sc.check_config(json.dumps(bad), [])
+        check(f"ki275 a wrong {word} is a problem", any(word in p for p in found), found)
+    check("ki275 schema types resume_max_bytes and plan_table",
+          fc.validate({"resume_max_bytes": "x"}, schema) != [] and fc.validate({"plan_table": 3}, schema) != [])
+
+
 def test_ki_262_pretool_json_delivered_once(tmp):
     """C4B B4 (cld ask 2): hook_guard --hook pre-tool --hook-format pretool-json answers in the PreToolUse JSON a
     platform that drops a PreToolUse hook's plain stdout reads (Claude Code): a reminder (rule_hints HINT lines) is
@@ -38101,6 +38142,7 @@ def main(argv=None):
         guarded(test_ki_272_registry_unittest_method_names, tmp)  # 5.0.0 C4S (KI-272)
         guarded(test_ki_273_variant_config_keys, tmp)  # 5.0.0 C4S (KI-273)
         guarded(test_ki_274_config_keys_match_schema, tmp)  # 5.0.0 C4S (KI-274)
+        guarded(test_ki_275_config_keys_tools_read, tmp)  # 5.0.0 C4S (KI-275)
         guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         guarded(test_ki_269_unittest_method_names, tmp)  # 5.0.0 C4B T3 (KI-269)
