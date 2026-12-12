@@ -184,88 +184,39 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 
 ### 延後
 
-由 `known_issues_check.py --changelog-deferred` 從已知問題總表產生：未結 80 列。
+由 `known_issues_check.py --changelog-deferred` 從已知問題總表產生：未結 31 列。
 
-- KI-013（P2，WO-410-63）：舊草稿 `WO_DW410_CI_RUNNER_FIX_DRAFT` 已被 4.0.1 取代但沒結案
 - KI-027（P0，WO-410-19）：cdx 真實 Codex Desktop 沒驗：hook 自動信任、真實對話、Stop hook 路徑、hook 逾時 12→40 秒後要不要重新信任、workspace-write 沙箱會不會擋寫 config；目前只用合成輸入驗過
 - KI-041（P0，WO-410-18）：發版前沒有真實狀態的零手動實跑（全新安裝→初衷卡→核准→開工；agy Plan Mode 開著、cdx hook 未信任）
 - KI-064（P2，WO-410-33）：selftest worker_clone import 偶發失敗，根因沒證明
 - KI-075（P1，WO-410-38）：C6 跨平台整合實跑延後兩次
 - KI-076（P2，WO-410-38）：真實跨平台交接沒跑過
-- KI-128（P2，WO-410-62）：commit 要標 AI 工具署名（G-20／<lesson_code>），4.0.0 延後後沒列
-- KI-129（P2，WO-410-62）：DW4_GRACE_END 寬限期到期沒改擋
 - KI-130（P2，WO-410-62）：37 列「部分涵蓋」的追溯項沒逐條結案
 - KI-131（P2，WO-410-62）：SDD 路線圖 R3：`trace_report --impact`
-- KI-132（P2，WO-410-61）：L-087、L-088、L-093、L-094 規則文字沒進 docs/10（還標 NEW）
-- KI-133（P2，WO-410-61）：L-089～L-092 沒收進 DW
-- KI-134（P2，WO-410-61）：常駐服務要經看門狗或排程啟動（不從代理 shell 帶起）；部署清單逐一列服務；watchdog 自動重啟只做一部分
-- KI-135（P2，WO-410-61）：時間寫「上午／下午」格式
-- KI-136（P2，WO-410-61）：工具分工表、先 API 後 GUI、依工作內容暫停
-- KI-137（P2，WO-410-61）：舊工單格式沒處理
 - KI-138（P2，WO-410-61）：子代理照全域規則把交件送到別的總監；子代理在 worktree 用相對路徑跑到 main 的程式
-- KI-139（P2，WO-410-61）：兩條總監線並行合併同一個 main，沒有「一個 repo 一個合併者」
 - KI-140（P2，WO-410-63）：Codex resets_at 沒實測
-- KI-141（P2，WO-410-63）：審查歸屬那一行（舊 <lesson_code>）在 B8b 被刪，只部分涵蓋
-- KI-142（P2，WO-410-63）：清理待辦（tmp.*、/tmp/agy400r-*、cdx15 沙箱等）沒有清理工單
-- KI-143（P2，WO-410-70）：發版後成本統計
 - KI-144（P2，WO-410-70）：OTel gen_ai 欄位
-- KI-145（P2，WO-410-70）：Scorecard／deps.dev
 - KI-146（P2，WO-410-70）：json_repair／Pydantic／ruff／filelock 評估
 - KI-147（P2，WO-410-70）：ruler／rulesync 評估（只有 ruler_check，結論沒落地）
 - KI-148（P2，WO-410-70）：SDD 路線圖 R4
 - KI-149（P2，WO-410-71）：BR 同步 4.0.x 只做一部分（N10 只提案、BRIEF 還是 DRAFT）
 - KI-150（P2，WO-410-71）：DD-046(2) 容器登入、小工單實測只做一部分
 - KI-151（P2，WO-410-71）：「BR 不裝 DW hooks（PO 11-07）」被當規則引用，但找不到這條 PO 決定，還和 DD-050 衝突
-- KI-152（P1，WO-410-05）：計畫表／狀態表的列可以停在「❓ 狀態不明／沒工單／沒人追／等 PO」當終點，沒有去處；兩份計畫表各說各話；收尾檢查只看 TODO 不掃計畫表
-- KI-155（P1，WO-410-06）：「先找現成」只要求 C0 至少 3 個候選，沒規定要有外部來源（專案內檔案也算「找過」）；只有 NEEDS_RESEARCH 工單才檢查，一般工單派工前沒有機器檢查；已上線的自寫模組沒人回頭補研究；PO 2026-12-11 補充：「現成」包含成熟的研究、成品、專案等等，不只程式套件
 - KI-159（P1，WO-410-49）：「有現成參考或可直接抄就不從零做」只寫在 DW 自己的開發流程，沒做成 DW 給使用者專案的功能（變體規則包、派工檢查、使用說明都沒有）；PO 2026-12-11 補充：「現成」包含成熟的研究、成品、專案等等，不只程式套件
 - KI-160（P1，WO-410-64）：DW 沒有給使用者的測試原則：代理常每改一點就跑一次全套，卡時間又讓前面的結果作廢；也沒有「專案有自己的測試原則就照專案」的判斷
 - KI-161（P1，WO-410-65）：早期原則只寫成文字沒落實：「專案特有規則永遠優先」（v1 2026-11-03，README:26、docs/14:767）與「改規則寫進 CHANGELOG 對齊初衷（PURPOSE 五題）」（v0.10.0 2026-11-04）沒有任何機器檢查或自動紀錄；5.0.0 規劃時總監又在 WO-49／64 各寫一次「專案優先」、還提議新開 RULES_CHANGELOG，沒先查既有原則（教訓 24 同型）
 - KI-162（P0，WO-410-66）：規則只寫成文字的根因：DW 文件 388 條規範句中，只寫成文字 63 條、只做一半 148 條；沒有「規則→落實方式」對照表，docs/13 第 11 步說的 `GUARDS.md`／`guard_check.py` 根本不存在（A#93）
-- KI-170（P1，WO-410-69）：大小上限沒人量：必讀鏈各 ≤24KB、CLAUDE.md ≤200 行、記憶索引 <3k token，量測工具 release／doctor 都沒呼叫（A#7、#39）
-- KI-171（P1，WO-410-69）：同一檔同時只一個寫入者（Single Writer）沒有測試（A#20）
-- KI-176（P1，WO-410-69）：影響結果的設定改動算發版，24 小時／7 天複查沒有提醒（B#32）
-- KI-177（P1，WO-410-69）：恢復時被打斷的擷取／量測／打包／匯入要重做，工具只看 PID 與完成檔（B#87）
 - KI-178（P1，WO-410-69）：開新 session 只在 PO 說話那一輪、跨 session 訊息有上限，都沒有檢查（B#124；C 教訓11）
-- KI-179（P1，WO-410-69）：時間一律讀時鐘：沒有檢查紀錄裡寫成未來的時間（C 教訓16、93、120）
-- KI-180（P1，WO-410-69）：總監派工規劃與派工前查重（dispatch_check --dup）都沒強制（C 教訓48、117）
-- KI-181（P1，WO-410-69）：重度寫入先送 TEST REQUEST、拿到 GO 才跑：只驗申請格式，不查實際執行（C 教訓90）
-- KI-182（P1，WO-410-69）：派工提示詞、subagent、壓縮後摘要都要帶語言要求，沒人查（C 教訓135）
-- KI-183（P1，WO-410-69）：總監自決清單、PO 要回答的事經總監用 PO_REPLY_NEEDED，只有文字（C 教訓137；A#28）
-- KI-184（P1，WO-410-69）：接手 repo 盤點沒有統一入口；程式裡有、計畫沒寫的決定抓不到（C 教訓146、154）
-- KI-185（P1，WO-410-69）：核准一次一件、不推廣、已核准不重問：沒有紀錄也沒有比對（C docs/14 核准規則）
 - KI-186（P1，WO-410-66）：文件宣稱的防護和程式實際行為沒有自動對照（C 教訓80、docs/14 防護說明）
 - KI-187（P2，WO-410-66）：其餘 133 條只寫成文字或只做一半的 P2 規則（A 39、B 39、C 55，含稽核建議維持文字的 6 條），逐條落實或登記為判斷型並寫理由
 - KI-189（P1，WO-410-64）：「能用程式解決就不用 AI、需要智慧才用最強 AI」沒寫進 DW：DW 自己派工與給使用者的規則包都沒有，派工單也沒標「程式／AI」，機械性工作（跑測試、收證據、計數、比對）常交給 AI 做，浪費額度
 - KI-190（P1，WO-410-64）：DW 沒有「額度去向報告」：使用者看不到額度花在哪（哪個專案、主對話或子代理、哪個模型、每次呼叫上下文多大、多少呼叫是在跑測試或等待），只能憑感覺省；總監實測一週子代理占約 75%、每個子代理起始上下文約 7.5 萬 token
 - KI-192（P2，WO-410-66）：規則編號撞號：基板 5.0.0 把 G53 給 tag，agy 原有 OAuth 憑證規則也叫 G53（agy 已改名 AG53）；基板與變體規則編號沒有共用登記，日後還會撞
 - KI-194（P1，WO-410-69）：總監發想會碰到的硬規定（閘門 14 ②，PO 2026-12-12）：dsh_dispatch 前 spec_gate 強制 BRIEF 格式與固定步驟順序、基板 docs/12、12a 與 DSH_OPERATIONS 第 37 行「一次問一到三題」、DSH_OPERATIONS 第 4 步規定開工提示內容、PO_PENDING 必填欄位（只檢查有填、不得限選項數）；另含基板 BOOTSTRAP 第 3 行「照順序做。每一步做完才做下一步。」與基板 README 開工提示的固定順序和標題（REPORT_C2D）
-- KI-229（P2，WO-410-48）：put_in_targets 用文字配對，同一行重設同名變數時用到前一個值而多擋（只多擋）
-- KI-230（P2，WO-410-48）：call_facts 寫入字清單重複列同一路徑（DW6 判定不變）
-- KI-231（P2，WO-410-48）：call_facts 沒代入未加引號 heredoc 裡的 $SP
-- KI-236（P2，WO-410-48）：DW6 只看得到寫成字面的內嵌寫入目標；直譯器內 subprocess／os.system 看不到
-- KI-237（P2，WO-410-48）：C1 程序樹工具只在變體各寫一份（cdx_rpc 暫停啟動→Job→放行、dsh_stop 依 worktree 挑程序）；要做成基板共用工具，4 版共用
-- KI-238（P2，WO-410-48）：C3 OS 一次性喚醒排程＋`wakes` 事後查證只有 dsh 有；基板 stop_gate wake 只算時間、不排程也不查證
-- KI-239（P2，WO-410-48）：C4 transcript_audit blind 只認 Claude 紀錄格式；要收 `--reader <模組>`，agy 不再自己寫一份
-- KI-240（P2，WO-410-48）：C5 doctor.install_gaps 寫死 hook 檔清單與 Claude settings 形狀；要改成由變體提供清單
-- KI-241（P1，WO-410-48）：C6 PowerShell `-EncodedCommand`／`-e`／`-ec` 的內容基板 hook_guard 看不到（可繞過 G40／G50 等規則）；cld 另有 glob_regex 副本；要做成基板共用解碼器與 glob_regex
-- KI-242（P1，WO-410-48）：CI 的 `regress_all --new` 依 VERSION 判斷新測試；D22 把 VERSION 升到 5.0.0 後會算成 0 個，「新測試連跑 3 次」在 CI 失效（發版步驟已改用 `--since`）
-- KI-243（P1，WO-410-48）：test_ki_100 在 Python 3.11 以上一定 SKIP，regress 把 SKIP 算失敗，3.11 全套永遠不到 0；發版機器若是 3.11 以上，發版的 regress 步驟會一直擋。要讓測試在 3.11 真的跑，SKIP 算失敗的規則不改
-- KI-244（P1，WO-410-48）：test_ki_197 在暫存的非 git 版面跑 test_ki_113，內層「KI-113 tree check」的 SKIP 漏進 regress 的 SKIP 清單，兩版 Python 都失敗；SKIP 算失敗的規則不改，修測試本身
-- KI-245（P1，WO-410-48）：known_issues_check `--changelog-deferred` 照抄總表標題，沒做隱私遮蔽；這次是手動改寫 CHANGELOG 繞過
 - KI-246（P2，WO-410-48）：cdx selftest 沒用 seal_git_env（KI-062 在 cdx 的缺口）
-- KI-247（P2，WO-410-48）：APPROVAL_BROKEN 訊息只寫出 spec_gate 和 gate_check 兩個寫入者，沒列其他合法寫入者
 - KI-248（P2，WO-410-48）：cdx 的擋下訊息格式已改成基板格式（和 4.x 不同），CHANGELOG 5.0.0「行為改變」段要寫
-- KI-249（P2，WO-410-48）：G40 先回 AGENTS.md 的基板訊息，排在 AG40／CDX_AGENTS_MD 平台專屬訊息前面；要確認使用者看到的出口是對的
 - KI-250（P1，WO-410-48）：dsh `--beginner` 必讀鏈超過上限：files=8、約 11576 tok、margin 1282 < 2048
-- KI-251（P2，WO-410-48）：rules_purpose_check 沒讀變體的 BLOCK_RULES（C2B (5)(21)）
-- KI-252（P2，WO-410-48）：唯讀腳本的選項與 git 選項縮寫被誤擋（C2B (10)(11)(12)，和 KI-081 同類）
-- KI-253（P2，WO-410-48）：ask_question 的回答算不算使用者原話沒定義（C2B (27)，和 KI-031 一起做）
 - KI-254（P2，WO-410-48）：`Allowed:` 句子在基板、agy、seatbelt 各一份，要拉回基板（C2B (28)）
-- KI-255（P2，WO-410-48）：REPORT_C2C 建議：test_version_400 容許草稿的處理、變體 README 用字檢查、基板 README 地圖
-- KI-256（P2，WO-410-48）：寫 .gitignore 的共用函式；BOOTSTRAP 第 3 行和 README 開工提示一致（REPORT_C2D）
-- KI-257（P2，WO-410-48）：REPORT_C2E 6 項：checks／failures／skipped／guarded 掛鉤、setup_check 用 check_resume_todo、變體 workflow 跑 manual_step_scan、audit verify 的 surrogate 修正、執行時組出的路徑記 unseen、.gitignore 加 .DS_Store／Thumbs.db
-- KI-258（P2，WO-410-48）：manual_step_scan 沒抓「儲值」「付款」這類把使用者決定寫成手動操作的動詞（第 2 批拉回項 C7，KI-038 的延伸）
 
 對齊初衷：初衷 5（成品要真的對：每條防護都有修前失敗、修後通過的證據）；不誤擋（每條擋下都有合法出口）；第 3 批：規則有人執行、改動留紀錄、專案規則最大、提醒只提醒不擋（PO 12-11、12-12），每條擋下都有出口和反例，檢查要寫出讀了多少、讀到 0 不算通過。
 
