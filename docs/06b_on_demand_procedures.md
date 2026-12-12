@@ -159,9 +159,9 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 ### 機制要能重建（guard check）
 
 - 每個排程和防護機制（壓縮設定、喚醒計時器、排程任務、閒置監看、快照）都不能只活在 session 記憶裡。每一項要有：**檔案紀錄、檢查方法、重建指令**，寫在 `DIRECTOR/GUARDS.md`。
-- 寫一支只讀的檢查腳本（原專案叫 `guard_check`），逐項印 `OK / MISSING` 和重建指令，缺任何一項 exit 1。在每輪第一步跑它（上面「每輪第一步」）；重建由總監在自己的 session 背景執行（背景程序要屬於總監，才能叫醒總監）。
-- 新增任何機制時，同一步就要加進 GUARDS 表和檢查腳本，否則不算完成。
-- guard_check 也對每個 worktree 跑 `round_check.py`；工單有 `CONTINUES_ROUNDS_OF` 時跑 `round_check.py --across 舊 新…`（前一張工單的 RESUME_STATE 在前），輪數跨工單累加，換工單不歸零（4.0.0，R-05）。
+- 檢查用 `tools/guard_check.py`（5.0.0 起有通用版，`docs/13` 第 11 步；只讀），逐項印 `OK / MISSING` 和重建指令，缺任何一項 exit 1；專案自己的機制寫在 GUARDS.md「怎麼檢查」欄的 `` `run: 指令` ``，`all` 逐列跑。在每輪第一步跑它（上面「每輪第一步」）；重建由總監在自己的 session 背景執行（背景程序要屬於總監，才能叫醒總監）。
+- 新增任何機制時，同一步就要加進 GUARDS 表（含 `run:` 檢查指令），否則不算完成。
+- guard_check 也對每個 worktree 跑 `round_check.py`；工單有 `CONTINUES_ROUNDS_OF` 時在 GUARDS.md 加一列 `run: round_check.py --across 舊 新…`（前一張工單的 RESUME_STATE 在前），輪數跨工單累加，換工單不歸零（4.0.0，R-05）。
 - 閒置監看把「GO 後逾寬限仍沒有 ACK」列成獨立狀態 `NO_ACK` 並觸發，不套用執行時限的豁免。監看的測試至少三案：GO 逾寬限沒有 ACK 會觸發；GO 還在寬限內不觸發；GO 後有 ACK 不觸發。監看程序有沒有在跑，列進 GUARDS 表，每輪自查和恢復時都檢查。
 
 ### 狀態腳本和防護的對象（1.3.0）

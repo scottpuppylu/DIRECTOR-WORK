@@ -80,6 +80,18 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - `templates/DECISION_REGISTER.md` 加「錯了的代價」欄（R-3）。
   - 停或不停的對照表：只能停的三種、不准停的理由，寫進 docs（R-5）；把程式判斷改成 AI 判斷前，要先用同一批案例對照，放行不能比標準答案寬、人工關卡不能漏（R-8）。
 
+- C3L5B（規則落實，說明見 `docs/07`〈規則登記與提醒（5.0.0）〉）：
+  - 新增 `guard_check.py`（基板）：BOOTSTRAP 第 11 步說的防護檢查，不必再由各專案自己寫；項目有 registry、text_only、ar_repeat、claims，加 `--director` 再查設定、check-ignore、setup_check、round_check 和 GUARDS.md 的 `run:` 列（KI-162）。
+  - 規則登記多一種落實方式 `standard`：寫出範本或格式檔；新規則照 R-6 的順序選：能刪就刪 → 檢查 → 標準 → 判斷（KI-162、R-6）。
+  - 新增 `tools/RULE_IDS.json`：基板和變體共用的規則編號登記，G 加數字歸基板，變體用自己的前綴；`rules_registry.py check --ids FILE` 可換一份（KI-192）。
+  - 新增 `guard_claims.py`、`tools/GUARD_CLAIMS.json`：docs/14 防護一節的每條說法對到真的驗它的測試（54 條：49 條有測試；5 條沒有可觸發的行為，docs/14 已改寫成照實的說法：兩條核准規則標成判斷型，三列落差寫明「沒有這項防護」）（KI-186）。
+  - 稽核列出的 135 條只寫成文字或只做一半的規則全部登記：9 條接到既有的檢查或測試，126 條登記成判斷型，寫理由和驗證情境；基板原本 7 條 text 列改成判斷型（KI-187）。
+  - 判斷型規則的驗證方法（R-7）寫進 docs/07：一組照常給規則、一組完全不給（對照組），每種寫法每組至少 5 次，看做到的比例和變異。5.0.0 只寫方法，不實跑。
+  - KI-130 兩列沒人負責的追溯項（DD-4112）寫進文件並加回歸測試：之一「一個 run 一個資料夾，資料夾已存在就報錯，附狀態檔」寫進 docs/07 第 4 節；之二「開工門檻和安全底線分開，已開始的工作不會被門檻中斷」寫進 docs/04〈週額度收尾〉。兩條都寫了目的、3 個反例和合法出口，鎖住的是既有行為（`evidence_record.py` 從不覆寫；`usage_line.py` 到停止線只擋新的重工作，到豁免上限才擋其他），沒有新增擋下規則。
+  - docs/14 防護一節原本 7 條說法沒有能觸發的行為（GC-01、07、13、14、35、36、39），逐條處理：GC-01（安全帶不是剎車）、GC-07（不是安全邊界）對到既有測試（讀機密被擋、標出的指令照跑附提醒、doctor 報 OS 隔離 NOT_ENFORCED）；其餘 5 條在 docs/14 改成照實的寫法（判斷型、沒有這項防護），`GUARD_CLAIMS.json` 標 `rewritten` 並用 `doc_says` 鎖住這些字。沒有為了讓說法成立而新寫防護工具。`guard_claims.py` 的 UNMAPPED 行會標出已改寫的條目。
+  - `guard_check.py` 的 ar_repeat（AR-074）：在沒有 `adapters/*/REGRESSIONS.json` 的 checkout 裡看不到變體的測試，原本會把「已完成的列都是變體列」的條目誤判 MISSING；現在列成 NOTE（說明要在含變體的 checkout 用 `--rules` 判），基板或全部層的已完成列照舊要回歸測試。
+  - KI-148：工單範本選用的「維持條件」一行補回歸測試 `test_ki_148_order_template_keeps_condition`（這一行在、寫明選用且工具不檢查、登記成判斷型、沒有工具讀它）。
+
 - 第 1 批補記（C3W 對 `rule_change.py changelog --since v4.0.1` 時發現漏記）：`tools/guard_rules.json` 每條規則加上 `purpose` 目的句，G01、G02、G10、G12、G20、G21、G30、G41、G42、G51、G52 是既有規則補目的；新增 G55（專案初衷只由 PO 定，不由代理改，KI-167）、G56（記憶檔封存不刪，錯的那份使用者同意後仍可刪，KI-167）。`docs/11_claude_desktop.md`「開 worker 的限制」改成「開不開由 PO 決定」，「結束工作線」說明確認視窗是使用者自己選的權限模式，不是 DW 加的步驟（KI-036）。
 
 ### 行為改變
@@ -150,6 +162,13 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - WAKE_MISSED
   - 所有 `HINT` 行（`--strict` 時 BORROW_TABLE_MISSING 會算失敗）
 
+- C3L5B：
+  - `guard_check.py` 改用基板這份。專案自己寫過一份的，以基板為準（KI-162）。
+  - `guard_check.py` 遇到只寫成文字（form text）的規則列，列成 MISSING，結束碼 1（KI-162）。基板自己已沒有 text 列。
+  - `guard_check.py` 多一項 `claims`：docs/14 防護一節多了沒登記的說法、登記的測試不再驗它，就失敗（KI-186）。
+  - `rules_registry.py check` 新的失敗：`RULE_ID_COLLISION`（變體用了基板沒定義的 G 編號、登記過的撞號，或基板用了變體前綴）、`RULE_ID_PREFIX`（變體自己的擋下規則編號沒帶前綴）（KI-192）。
+  - `rules_registry.py check` 新的失敗：判斷型（judgment）列沒有 `verify` 判 RULE_FIELD（KI-187）。text 列不受影響，仍由 guard_check 列出。
+
 ### 從 4.x 升級
 
 - **install 第一次裝到已有檔案的資料夾**：第 2 批起不用加旗標。資料夾是空的或只有 DW 自己的檔，就直接裝；有專案自己的檔時，`--execute` 先把整個資料夾備份，再把那些檔收編成專案自己的（之後 `install check` 顯示 `~ LOCAL`），最後一行印出備份資料夾的位置。不想收編就加 `--clean-stale`：舊檔不放進新資料夾，備份照樣保留，不會刪。`--adopt` 和 `--clean-stale` 同時給才會 FAIL，而且什麼都不改。
@@ -165,6 +184,11 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 - **舊工單的 DW_RULES 檔頭（第 3 批）**：寬限期結束時，總監在 DIRECTOR_LOG 寫一行 `DW4_GRACE_END`。在這之前，先用 `prior_art_check.py add-header` 補上舊工單的檔頭。
 - **commit 的 AI 工具尾行（第 3 批）**：從規則進 repo 那次 commit 起，每個 commit 都要有 `Co-Authored-By:` 或 `AI-Tool:` 尾行，人自己寫的寫 `AI-Tool: none`。沒寫的話，release.py 的 attribution 步驟會停下。
 
+- **規則登記表（C3L5B）**：
+  - 專案或變體自己的 `RULES_REGISTRY.json` 裡，每個 judgment 列補一個 `verify`：寫會用到這條規則的情境，和要看什麼（寫法見 docs/07 R-7）。症狀：`rules_registry.py check` 報 `form judgment needs verify`。
+  - form text 的列改登記成檢查、standard 或判斷型。症狀：`guard_check.py` 報 `MISSING text_only`。
+  - 變體自己的規則編號改用自己的前綴（AG／CDX_／DSH_／CLD_）。症狀：`RULE_ID_COLLISION`／`RULE_ID_PREFIX`，訊息寫出改名建議。
+
 ### 遷移
 
 照上面「從 4.x 升級」逐條做；升級的一般步驟（怎麼升級、升級後檢查、變體跟上基板）在 `docs/15_upgrading.md`。
@@ -178,43 +202,36 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 
 ### 已知限制
 
+- 容器的 443「只放行 IPv4 目的 IP」只有靜態檢查（selftest 讀 `init_firewall.sh` 的規則），沒有做網路實測（KI-186，總監裁定接受）。
 - KI-144（不做，DD-4110，決定編號 L0-144）：`audit_log` 的欄位不改成 OpenTelemetry `gen_ai.*` 命名，因為沒有工具讀這些欄位。要遙測，請直接用平台內建的 OpenTelemetry 匯出。
 - KI-131（不做，DD-4110，決定編號 L0-131）：`trace_report.py` 不加 `--impact`，因為實際工單沒有填追溯編號，沒有東西可列。決定被推翻時，用 `rule_copies.py` 找出所有要跟著改的地方。
 - 第 4 批的 D07～D09（KI-149～151）延到下週（WO-410-71，RULING 12-12）。這三項仍列在下面的「延後」。
 
 ### 延後
 
-由 `known_issues_check.py --changelog-deferred` 從已知問題總表產生：未結 27 列。
+由 `known_issues_check.py --changelog-deferred` 從已知問題總表產生：未結 21 列。
 
 - KI-027（P0，WO-410-19）：cdx 真實 Codex Desktop 沒驗：hook 自動信任、真實對話、Stop hook 路徑、hook 逾時 12→40 秒後要不要重新信任、workspace-write 沙箱會不會擋寫 config；目前只用合成輸入驗過
 - KI-041（P0，WO-410-18）：發版前沒有真實狀態的零手動實跑（全新安裝→初衷卡→核准→開工；agy Plan Mode 開著、cdx hook 未信任）
 - KI-064（P2，WO-410-33）：selftest worker_clone import 偶發失敗，根因沒證明
 - KI-075（P1，WO-410-38）：C6 跨平台整合實跑延後兩次
 - KI-076（P2，WO-410-38）：真實跨平台交接沒跑過
-- KI-130（P2，WO-410-62）：37 列「部分涵蓋」的追溯項沒逐條結案
 - KI-138（P2，WO-410-61）：子代理照全域規則把交件送到別的總監；子代理在 worktree 用相對路徑跑到 main 的程式
 - KI-140（P2，WO-410-63）：Codex resets_at 沒實測
-- KI-148（P2，WO-410-70）：SDD 路線圖 R4
 - KI-149（P2，WO-410-71）：BR 同步 4.0.x 只做一部分（N10 只提案、BRIEF 還是 DRAFT）
 - KI-150（P2，WO-410-71）：DD-046(2) 容器登入、小工單實測只做一部分
 - KI-151（P2，WO-410-71）：「BR 不裝 DW hooks（PO 11-07）」被當規則引用，但找不到這條 PO 決定，還和 DD-050 衝突
 - KI-159（P1，WO-410-49）：「有現成參考或可直接抄就不從零做」只寫在 DW 自己的開發流程，沒做成 DW 給使用者專案的功能（變體規則包、派工檢查、使用說明都沒有）；PO 2026-12-11 補充：「現成」包含成熟的研究、成品、專案等等，不只程式套件
 - KI-160（P1，WO-410-64）：DW 沒有給使用者的測試原則：代理常每改一點就跑一次全套，卡時間又讓前面的結果作廢；也沒有「專案有自己的測試原則就照專案」的判斷
 - KI-161（P1，WO-410-65）：早期原則只寫成文字沒落實：「專案特有規則永遠優先」（v1 2026-11-03，README:26、docs/14:767）與「改規則寫進 CHANGELOG 對齊初衷（PURPOSE 五題）」（v0.10.0 2026-11-04）沒有任何機器檢查或自動紀錄；5.0.0 規劃時總監又在 WO-49／64 各寫一次「專案優先」、還提議新開 RULES_CHANGELOG，沒先查既有原則（教訓 24 同型）
-- KI-162（P0，WO-410-66）：規則只寫成文字的根因：DW 文件 388 條規範句中，只寫成文字 63 條、只做一半 148 條；沒有「規則→落實方式」對照表，docs/13 第 11 步說的 `GUARDS.md`／`guard_check.py` 根本不存在（A#93）
 - KI-178（P1，WO-410-69）：開新 session 只在 PO 說話那一輪、跨 session 訊息有上限，都沒有檢查（B#124；C 教訓11）
-- KI-186（P1，WO-410-66）：文件宣稱的防護和程式實際行為沒有自動對照（C 教訓80、docs/14 防護說明）
-- KI-187（P2，WO-410-66）：其餘 133 條只寫成文字或只做一半的 P2 規則（A 39、B 39、C 55，含稽核建議維持文字的 6 條），逐條落實或登記為判斷型並寫理由
 - KI-189（P1，WO-410-64）：「能用程式解決就不用 AI、需要智慧才用最強 AI」沒寫進 DW：DW 自己派工與給使用者的規則包都沒有，派工單也沒標「程式／AI」，機械性工作（跑測試、收證據、計數、比對）常交給 AI 做，浪費額度
 - KI-190（P1，WO-410-64）：DW 沒有「額度去向報告」：使用者看不到額度花在哪（哪個專案、主對話或子代理、哪個模型、每次呼叫上下文多大、多少呼叫是在跑測試或等待），只能憑感覺省；總監實測一週子代理占約 75%、每個子代理起始上下文約 7.5 萬 token
-- KI-192（P2，WO-410-66）：規則編號撞號：基板 5.0.0 把 G53 給 tag，agy 原有 OAuth 憑證規則也叫 G53（agy 已改名 AG53）；基板與變體規則編號沒有共用登記，日後還會撞
 - KI-194（P1，WO-410-69）：總監發想會碰到的硬規定（閘門 14 ②，PO 2026-12-12）：dsh_dispatch 前 spec_gate 強制 BRIEF 格式與固定步驟順序、基板 docs/12、12a 與 DSH_OPERATIONS 第 37 行「一次問一到三題」、DSH_OPERATIONS 第 4 步規定開工提示內容、PO_PENDING 必填欄位（只檢查有填、不得限選項數）；另含基板 BOOTSTRAP 第 3 行「照順序做。每一步做完才做下一步。」與基板 README 開工提示的固定順序和標題（REPORT_C2D）
 - KI-246（P2，WO-410-48）：cdx selftest 沒用 seal_git_env（KI-062 在 cdx 的缺口）
 - KI-248（P2，WO-410-48）：cdx 的擋下訊息格式已改成基板格式（和 4.x 不同），CHANGELOG 5.0.0「行為改變」段要寫
 - KI-250（P1，WO-410-48）：dsh `--beginner` 必讀鏈超過上限：files=8、約 11576 tok、margin 1282 < 2048
 - KI-254（P2，WO-410-48）：`Allowed:` 句子在基板、agy、seatbelt 各一份，要拉回基板（C2B (28)）
-
-對齊初衷：初衷 5（成品要真的對：每條防護都有修前失敗、修後通過的證據）；不誤擋（每條擋下都有合法出口）；第 3 批：規則有人執行、改動留紀錄、專案規則最大、提醒只提醒不擋（PO 12-11、12-12），每條擋下都有出口和反例，檢查要寫出讀了多少、讀到 0 不算通過。
 
 ## 4.0.1 — 2026-12-05
 

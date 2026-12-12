@@ -34269,7 +34269,7 @@ def c3l5_row(rid, form="check", **extra):
     row = {"id": rid, "layer": "base", "source": "docs/07.md#A", "sentence": f"{rid} sentence", "form": form,
            "enforced_by": ["tools/mod_a.py:fn"], "added": "5.0.0"}
     row.update({"check": {"purpose": "p", "severity": "FAIL"}, "hint": {"purpose": "p", "trigger": "t"},
-                "remind": {"purpose": "p", "trigger": "t"}, "judgment": {"judgment_reason": "why", "enforced_by": []},
+                "remind": {"purpose": "p", "trigger": "t"}, "judgment": {"judgment_reason": "why", "verify": "R-7 情境：x；看：y", "enforced_by": []},
                 "text": {"judgment_reason": "why", "enforced_by": []}}.get(form, {}))
     row.update(extra)
     return row
@@ -35463,6 +35463,27 @@ def test_ki_189_order_template_marks_program_or_ai(tmp):
     check("ki189: docs/06b has 程式先、AI 後", "**程式先、AI 後（5.0.0，KI-189）**" in doc, "")
 
 
+def test_ki_148_order_template_keeps_condition(tmp):
+    """5.0.0 KI-148 (SDD roadmap R4): templates/WORK_ORDER.md has the optional 維持條件 line (a fix or a behaviour
+    change says which old behaviour must not change: 「維持條件：當 <情況>，系統應繼續 <原本的行為>」). It is optional
+    and no tool checks it, so the docs say so, the registry row is a judgment row with its R-7 verify, and no tool
+    reads the word (an order without it is never blocked)."""
+    order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
+    line = next((l for l in order.split("\n") if "「維持條件」" in l), "")
+    check("ki148 WORK_ORDER has the 維持條件 line with its form",
+          "維持條件：當 <情況>，系統應繼續 <原本的行為>" in line and "修錯或改行為時" in line, line[:200])
+    check("ki148 the line says it is optional and no tool checks it",
+          "選用" in line and "不寫也照樣通過" in line and "工具不檢查" in line, line[:200])
+    rows = [r for r in json.loads((TOOLS / "RULES_REGISTRY.json").read_text(encoding="utf-8"))["rules"]
+            if "維持條件" in (r.get("sentence") or "")]
+    check("ki148 the rule is registered as judgment with an R-7 verify",
+          len(rows) == 1 and rows[0].get("form") == "judgment" and (rows[0].get("verify") or "").startswith("R-7")
+          and rows[0].get("judgment_reason"), rows)
+    readers = [p.name for p in sorted(TOOLS.glob("*.py")) if p.name != "selftest.py"
+               and "維持條件" in p.read_text(encoding="utf-8", errors="replace")]
+    check("ki148 no tool reads 維持條件 (an order without it is not blocked)", not readers, readers)
+
+
 def test_ki_159_scope_covers_research_products_projects(tmp):
     """KI-159 / KI-155 (PO 2026-12-11): the docs and both templates say 現成 covers research, products and projects,
     the outside-source rule, the two legal outs and the three cases not to block; a PRIOR_ART file copied from the
@@ -36312,6 +36333,442 @@ def test_c3w_deferred_mention_not_listed(tmp):
 # ---- C3W end ----
 
 
+# ---- 5.0.0 C3L5B (KI-162, KI-186, KI-187, KI-192) ----
+C3L5B_LEDGER_HEAD = ("| ID | 問題 | 變體層 | 來源 | 嚴重度 | 負責工單 | 狀態 | 證據 | 相關防重犯條目 |\n"
+                     "|---|---|---|---|---|---|---|---|---|\n")
+
+
+def c3l5b_ledger(rows):
+    """A known-issues ledger: rows are (id, status, evidence, ar cell)."""
+    return "# 已知問題\n\n" + C3L5B_LEDGER_HEAD + "".join(
+        f"| {i} | 問題 | base | 稽核 | P2 | WO-1 | {st} | {ev} | {ar} |\n" for i, st, ev, ar in rows)
+
+
+def test_ki_192_rule_id_registry(tmp):
+    """5.0.0 KI-192 (P2): one rule-id registry (tools/RULE_IDS.json) for the base and every variant; a collision fails
+    rules_registry.py check. G-numbers belong to the base; a variant's own rules take its prefix. Not blocked: a
+    variant using a base G-number for the same base rule, ids in a variant's self-tests, a new adapter that only
+    reuses base ids, the base checkout itself."""
+    repo = c3l5_dir(tmp, "k192")
+    ids = {"schema": "dw-rule-ids/1", "base": {"pattern": "^G\\d{2,3}$"},
+           "variants": {"antigravity": {"prefix": "AG"}, "codex": {"prefix": "CDX_"}, "deepseek": {"prefix": "DSH_"}},
+           "collisions": [{"id": "G12", "variant": "deepseek", "base_rule": "no disk wipe",
+                           "variant_rule": "no kill by name", "rename_to": "DSH_KILL_BY_NAME"},
+                          {"id": "G53", "variant": "antigravity", "base_rule": "tags", "variant_rule": "sign-in files",
+                           "rename_to": "AG53"}]}
+    base = dict(C3L5_PURPOSE_FILES, **{
+        "tools/guard_rules.json": json.dumps({"rules": [{"id": i, "message": "m"} for i in ("G01", "G12", "G53")]}),
+        "tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1")]),
+        "tools/RULE_IDS.json": json.dumps(ids),
+        "adapters/codex/cdx_hook.py": 'BLOCK_RULES = [\n    {"id": "CDX_A", "purpose": "p"},\n]\nUSE = "G01"\n',
+        "adapters/codex/selftest_cdx.py": 'X = "G99"\nBLOCK_RULES = [\n    {"id": "ODD", "purpose": "p"},\n]\n'})
+    c3l5_write(repo, base)
+    expect("ki192 own prefix, a reused base G-number and self-test ids pass", "rules_registry.py", 0, "check",
+           "--repo", repo, says=["RULES_REGISTRY: PASS"], lacks=["RULE_ID_"])
+
+    def case(name, files, says, lacks=(), extra=()):
+        folder = c3l5_dir(tmp, "k192_" + re.sub(r"\W+", "_", name))
+        c3l5_write(folder, dict(base, **files))
+        expect(f"ki192 {name}", "rules_registry.py", 1, "check", "--repo", folder, *extra,
+               says=list(says) + ["RULES_REGISTRY: FAIL"], lacks=list(lacks))
+
+    case("variant takes an unused G-number", {"adapters/antigravity/agy_guard.py":
+         'BLOCK_RULES = [\n    {"id": "G43", "purpose": "p"},\n    {"id": "AG40", "purpose": "p"},\n]\n'},
+         ["RULE_ID_COLLISION adapters/antigravity G43: a G-number the base does not define", "rename it to AG43"],
+         lacks=["AG40:"])
+    case("variant G-number literal outside BLOCK_RULES", {"adapters/deepseek/dsh_guard.py":
+         'def rule():\n    return "G03", "reset --hard"\n'},
+         ["RULE_ID_COLLISION adapters/deepseek G03", "DSH_03"])
+    case("known collision of meaning", {"adapters/deepseek/dsh_guard.py": 'KILL = ("deny", "G12", "kill")\n'},
+         ["RULE_ID_COLLISION adapters/deepseek G12: means another rule there (no kill by name)",
+          "rename it to DSH_KILL_BY_NAME"])
+    case("renamed id comes back", {"adapters/antigravity/agy_guard.py": 'IDS = {"G53"}\n'},
+         ["RULE_ID_COLLISION adapters/antigravity G53", "AG53"])
+    case("own rule without the prefix", {"adapters/antigravity/spec_gate_hook.py":
+         'BLOCK_RULES = [\n    {"id": "SG-HOST-LOG", "purpose": "p"},\n]\n'},
+         ["RULE_ID_PREFIX adapters/antigravity SG-HOST-LOG", "AG_SG-HOST-LOG"])
+    case("new adapter declares its own id", {"adapters/newvar/nv_guard.py":
+         'BLOCK_RULES = [\n    {"id": "NV_1", "purpose": "p"},\n]\n'},
+         ["RULE_ID_PREFIX adapters/newvar NV_1: the folder has no prefix"])
+    case("base id in a variant prefix", {"tools/mod_a.py":
+         'BLOCK_RULES = [\n    {"id": "AG01", "purpose": "p"},\n]\n\n\ndef fn():\n    pass\n'},
+         ["RULE_ID_COLLISION base AG01: starts with the antigravity prefix"])
+    case("prefixes overlap", {"tools/RULE_IDS.json": json.dumps(dict(ids, variants=dict(
+         ids["variants"], claude={"prefix": "CDX"})))}, ["RULE_ID_PREFIX claude/codex"])
+    case("broken id registry", {"tools/RULE_IDS.json": json.dumps({"schema": "dw-rule-ids/1"})},
+         ["RULE_ID_SCHEMA tools/RULE_IDS.json"])
+    case("--ids names a missing file", {}, ["RULE_ID_SCHEMA", "no such file"],
+         extra=("--ids", str(pathlib.Path(tmp) / "k192_none.json")))
+    folder = c3l5_dir(tmp, "k192_reuse_only")
+    c3l5_write(folder, dict(base, **{"adapters/newvar/nv.py": 'USE = ("G01", "G12")\n'}))
+    expect("ki192 a new adapter that only reuses base rules passes", "rules_registry.py", 0, "check",
+           "--repo", folder, says=["RULES_REGISTRY: PASS"])
+    real_file = TOOLS / "RULE_IDS.json"
+    real = json.loads(real_file.read_text(encoding="utf-8")) if real_file.is_file() else {}
+    rr = c3l5_mod("rules_registry")
+    found = rr.id_problems(TOOLS.parent) if hasattr(rr, "id_problems") else ["no id_problems in rules_registry"]
+    check("ki192 the base checkout has no id problem", found == [], str(found)[:300])
+    check("ki192 the real registry keeps G53 (agy, now AG53) and G12 (dsh)",
+          {(c["id"], c["variant"]) for c in real.get("collisions", [])} >= {("G53", "antigravity"), ("G12", "deepseek")}
+          and {v["prefix"] for v in real.get("variants", {}).values()} >= {"AG", "CDX_", "DSH_", "CLD_"},
+          str(real)[:300])
+
+
+def test_ki_130_run_folder_and_usage_floor(tmp):
+    """5.0.0 C3L5B KI-130 (DD-4112): two traced rows without an owner. Item 1: one run, one folder; an existing one is
+    an error, never overwritten; a status file with it. docs/07 writes the rule with its purpose, counterexamples and
+    legal exit; DW's own evidence_record writes a new record on every run (two runs with one label in one folder keep
+    both, the first unchanged) and the record carries exit code, times and git state. Item 2: the start threshold and the
+    safety floor are apart and started work is not cut off. docs/04 writes it; usage_line at the stop line blocks only
+    new heavy calls (light wrap-up passes), only the exemption cap blocks the rest; usage_line never stops a process."""
+    root = TOOLS.parent
+    d = tmp / "ki_130"
+    d.mkdir()
+    rows = {r.get("id"): r for r in json.loads((root / "tools" / "RULES_REGISTRY.json").read_text(
+        encoding="utf-8"))["rules"]}
+    for rid, test in (("K130-RUNDIR", "test_ki_130_run_folder_and_usage_floor"),
+                      ("K130-FLOOR", "test_ki_130_run_folder_and_usage_floor")):
+        row = rows.get(rid) or {}
+        check(f"ki130 {rid} is registered as a test on this check", row.get("form") == "test"
+              and test in row.get("enforced_by", []), str(row)[:200])
+
+    # ---- item 1: one run, one folder ----
+    q = (root / "docs" / "07_quality_gates.md").read_text(encoding="utf-8")
+    at = q.find("KI-130 之一")
+    part = q[q.rfind("\n", 0, at) + 1:q.find("\n", at)] if at >= 0 else ""
+    check("ki130 run folder: docs/07 writes the rule with purpose, 3 counterexamples and a legal exit",
+          all(w in part for w in ("一個 run 一個資料夾", "已存在", "狀態檔", "目的", "①", "②", "③", "合法出口")),
+          part[:120] or "no KI-130 之一 line")
+    out = d / "runs"
+    for n in (1, 2):
+        expect(f"ki130 run folder: evidence run {n} with the same label", "evidence_record.py", 0, "run", "--out-dir", out,
+               "--label", "RUN-1", "--", sys.executable, "-c", f"print({n})", says="exit=0")
+    records = sorted(out.glob("*RUN-1*.json"))
+    tails = {p.name: json.loads(p.read_text(encoding="utf-8")).get("output_tail") for p in records}
+    first = next((json.loads(p.read_text(encoding="utf-8")) for p in records if tails[p.name] == ["1"]), {})
+    check("ki130 run folder: two runs with one label keep two records, the first one unchanged",
+          len(records) == 2 and sorted(map(str, tails.values())) == ["['1']", "['2']"], str(tails))
+    check("ki130 run folder: the record is the run's status (exit code, start and end time, git state)",
+          all(k in first for k in ("exit_code", "started", "finished", "git")), str(sorted(first)))
+
+    # ---- item 2: start threshold apart from the safety floor ----
+    w = (root / "docs" / "04_quota_efficiency.md").read_text(encoding="utf-8")
+    at = w.find("KI-130 之二")
+    part = w[w.rfind("\n", 0, at) + 1:w.find("\n", at)] if at >= 0 else ""
+    check("ki130 floor: docs/04 writes the threshold / floor split with purpose, 3 counterexamples and a legal exit",
+          all(x in part for x in ("開工門檻", "安全底線", "不會被門檻中斷", "目的", "①", "②", "③", "合法出口")),
+          part[:120] or "no KI-130 之二 line")
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"schema_version": 1, "runtime": {"usage": {"file": "usage.json", "exempt_pct": 5}}}),
+                   encoding="utf-8")
+
+    def at_pct(pct):
+        (d / "usage.json").write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": pct},
+                                                                  "seven_day": {"used_percentage": 10}}}),
+                                      encoding="utf-8")
+
+    heavy = {"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/selftest.py"}}
+    light = {"tool_name": "Bash", "tool_input": {"command": "git commit -m wip"}}
+    at_pct(87)
+    code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], heavy)
+    check("ki130 floor: at the stop line a new heavy call is blocked and told to finish what is running",
+          code == 2 and "USAGE_STOP" in se and "finish what is running" in se, f"{code} {so} {se}")
+    code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], light)
+    check("ki130 floor: at the stop line light wrap-up work is reminded, not blocked",
+          code == 0 and "USAGE_WRAP_UP" in so, f"{code} {so} {se}")
+    at_pct(90)
+    code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], light)
+    check("ki130 floor: only the safety floor (stop + exempt) blocks light work too",
+          code == 2 and "USAGE_EXEMPT_SPENT" in se, f"{code} {so} {se}")
+    code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg],
+                               {"tool_name": "Read", "tool_input": {"file_path": "x.md"}})
+    check("ki130 floor: past the floor reading still passes", code == 0, f"{code} {so} {se}")
+    src = (TOOLS / "usage_line.py").read_text(encoding="utf-8")
+    stops = [w for w in (".kill(", ".terminate(", "taskkill", "os.kill", "pause_ctl") if w in src]
+    check("ki130 floor: usage_line never stops a running process (started work finishes)", not stops, str(stops))
+
+
+def test_ki_187_judgment_rows_verified(tmp):
+    """5.0.0 C3L5B KI-187 + R-7: each of the 135 audit rows that were text only or half done is registered as a check /
+    test (an existing tool and test keep it) or as judgment with a reason and a verify scenario; a judgment row with no
+    verify fails rules_registry check; no base row is left as text, so guard_check's text_only item is OK; docs/07
+    writes the R-7 method (no-rule control group, at least 5 runs per wording, the variance)."""
+    root = TOOLS.parent
+    rows = json.loads((root / "tools" / "RULES_REGISTRY.json").read_text(encoding="utf-8"))["rules"]
+    audit = [r for r in rows if str(r.get("id", "")).startswith("K187-")]
+    forms = {}
+    for r in audit:
+        forms[r["form"]] = forms.get(r["form"], 0) + 1
+    check("ki187 all 135 audit rows are registered", len(audit) == 135, f"{len(audit)} K187-* rows")
+    check("ki187 each audit row is check, test or judgment", set(forms) <= {"check", "test", "judgment"}, str(forms))
+    unverified = [r["id"] for r in rows if r.get("form") == "judgment"
+                  and not str(r.get("verify", "")).startswith("R-7 情境：")]
+    check("ki187 every base judgment row has an R-7 verify scenario", not unverified, str(unverified[:5]))
+    text_rows = [r["id"] for r in rows if r.get("form") == "text"]
+    check("ki187 no base row is left as text", not text_rows, str(text_rows))
+    tools_set = [r for r in audit if r["form"] != "judgment"]
+    check("ki187 the check / test rows name an existing tool or test",
+          all(r.get("enforced_by") for r in tools_set) and len(tools_set) == 9, str([r["id"] for r in tools_set]))
+    expect("ki187 the base registry passes with verify required", "rules_registry.py", 0, "check", "--repo", root,
+           lacks="RULE_")
+    expect("ki187 guard_check passes on the base (text_only OK)", "guard_check.py", 0, "--rules", root,
+           says=["OK      text_only", "GUARD_CHECK: PASS"])
+    repo = c3l5_dir(tmp, "ki187")
+    good = [c3l5_row("R-1"), c3l5_row("J-1", "judgment")]
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry(good)}))
+    expect("ki187 a judgment row with reason and verify passes", "rules_registry.py", 0, "check", "--repo", repo,
+           lacks="RULE_")
+    for what, row in (("no verify", c3l5_row("J-2", "judgment", verify=None)),
+                      ("an empty verify", c3l5_row("J-3", "judgment", verify="  "))):
+        c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [row])})
+        expect(f"ki187 a judgment row with {what} fails", "rules_registry.py", 1, "check", "--repo", repo,
+               says="form judgment needs verify")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("T-1", "text")])})
+    expect("ki187 a text row needs no verify (guard_check lists it instead)", "rules_registry.py", 0, "check",
+           "--repo", repo, lacks="RULE_")
+    doc = (root / "docs" / "07_quality_gates.md").read_text(encoding="utf-8")
+    sec = doc.split("- 判斷型規則（5.0.0 KI-187，R-7）：", 1)[-1].split("\n- ", 1)[0]
+    check("ki187 docs/07 writes the R-7 method",
+          all(w in sec for w in ("`verify`", "對照組", "至少 5 次", "變異", "不實跑")), sec[:200])
+
+
+def test_ki_186_claims_say_what_code_does(tmp):
+    """5.0.0 C3L5B (KI-186 gap): docs/14 had 7 guard claims with no behaviour a test triggers (GC-01, 07, 13, 14, 35,
+    36, 39). Each is now (a) mapped to the checks that trigger it (GC-01: a secret read is denied and a flagged command
+    runs with a reminder; GC-07: doctor reports OS isolation NOT_ENFORCED) or (b) rewritten in docs/14 to say there is
+    no guard (judgment rule / no such guard) and marked `rewritten` with the words in doc_says. No guard tool was
+    added for them. A rewritten entry with no doc_says is CLAIM_ENTRY; words removed later are CLAIM_SAYS."""
+    data = json.loads((TOOLS / "GUARD_CLAIMS.json").read_text(encoding="utf-8"))
+    by_id = {c.get("id"): c for c in data["claims"]}
+    tested = {"GC-01": {"test_hook_rules", "test_guard_modes"}, "GC-07": {"test_doctor"}}
+    for cid, names in tested.items():
+        c = by_id.get(cid) or {}
+        check(f"claims {cid} is mapped to the checks that trigger it",
+              not c.get("unmapped") and {t.get("test") for t in c.get("tests") or []} == names, c)
+    rewritten = ("GC-13", "GC-14", "GC-35", "GC-36", "GC-39")
+    d14 = (TOOLS.parent / "docs" / "14_user_guide.md").read_text(encoding="utf-8")
+    for cid in rewritten:
+        c = by_id.get(cid) or {}
+        key = c.get("text") or "| " + (c.get("row") or "|").split("|", 1)[1] + " |"
+        line = next((l for l in d14.split("\n") if key and key in l), "")
+        check(f"claims {cid} is rewritten and docs/14 says there is no guard",
+              c.get("unmapped") and c.get("rewritten") and c.get("doc_says")
+              and all(w in line for w in c["doc_says"]) and ("判斷型" in line or "沒有這項防護" in line
+                                                              or "沒有用它做防護" in line), (c, line[:200]))
+    left = [c.get("id") for c in data["claims"] if c.get("unmapped") and not c.get("rewritten")]
+    check("claims every unmapped docs/14 claim now says so in the docs (none left only registered)", not left, left)
+    expect("claims guard_claims lists the rewritten claims as such", "guard_claims.py", 0, "--repo", TOOLS.parent,
+           says=["UNMAPPED GC-13 ", "[rewritten: the docs say so]", "unmapped=5 problems=0"], lacks=["CLAIM_"])
+    doc = "# G\n\n## 防護\n\n| 落差 | 現況 |\n|---|---|\n| 甲 | **沒有這項防護**：不做 |\n"
+    claim = {"id": "C1", "file": "docs/g.md", "row": "落差|甲", "unmapped": "not built", "rewritten": "docs say so",
+             "doc_says": ["**沒有這項防護**"]}
+    for name, edit, page, code, says in (
+            ("a rewritten entry whose words are in the docs passes", {}, doc, 0,
+             ["UNMAPPED C1 落差|甲: not built [rewritten: the docs say so]", "GUARD_CLAIMS: PASS"]),
+            ("a rewritten entry with no doc_says is an entry problem", {"doc_says": []}, doc, 1,
+             ["CLAIM_ENTRY C1: rewritten needs doc_says"]),
+            ("the docs dropping the no-guard words is CLAIM_SAYS", {}, doc.replace("**沒有這項防護**：", ""), 1,
+             ["CLAIM_SAYS C1: '**沒有這項防護**' is not in the claim any more"]),
+            ("an unmapped entry not rewritten still passes (listed)", {"rewritten": None, "doc_says": []}, doc, 0,
+             ["UNMAPPED C1 落差|甲: not built\n", "GUARD_CLAIMS: PASS"])):
+        repo = c3l5_dir(tmp, "gc_" + re.sub(r"\W+", "_", name)[:40])
+        c3l5_write(repo, {"docs/g.md": page, "tools/selftest.py": "def main():\n    pass\n",
+                          "tools/GUARD_CLAIMS.json": json.dumps({"schema": "dw-guard-claims/1",
+                                                                 "sections": [{"file": "docs/g.md", "heading": "## 防護"}],
+                                                                 "claims": [dict(claim, **edit)]}, ensure_ascii=False)})
+        expect(f"claims {name}", "guard_claims.py", code, "--repo", repo, says=says)
+
+
+def test_ki_186_guard_claims_mapped(tmp):
+    """5.0.0 KI-186 (P1): every guard the docs promise (docs/14 防護 section, docs/10 lesson 80) maps in
+    tools/GUARD_CLAIMS.json to selftest checks that assert it; guard_claims.py fails on a row with no entry, a stale
+    entry, a test that does not assert the claim, or a claim whose words drifted from what the code does. Not blocked:
+    a statement or a decision not to build something, entered as unmapped with its reason (listed, not failing)."""
+    expect("ki186 the real docs and tests: every guard claim is mapped", "guard_claims.py", 0, "--repo", TOOLS.parent,
+           says=["GUARD_CLAIMS: PASS", "UNMAPPED GC-35"], lacks=["CLAIM_"])
+    firewall = (TOOLS / "container" / "init_firewall.sh").read_text(encoding="utf-8")
+    https = firewall.split("  https)", 1)[-1].split("\n  *) die", 1)[0]
+    accepts = [line.strip() for line in https.splitlines() if "-j ACCEPT" in line]
+    check("ki186 init_firewall https opens 443 only by IPv4 address (getent ahostsv4, -d address, no name match)",
+          'getent ahostsv4 "$name"' in https and accepts == ['iptables -A OUTPUT -p tcp -d "$addr" --dport 443 -j ACCEPT']
+          and "-m string" not in firewall and "ip6tables -A OUTPUT -p tcp" not in firewall, https[-400:])
+    ran = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "guard_check.py"), "--rules", str(TOOLS.parent)],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    check("ki186 guard_check runs the claims item", "OK      claims (" in ran.stdout, ran.stdout[-600:])
+
+    doc = ("# Guide\n\n## 防護：哪些真的擋、哪些只提醒\n\n**一定擋**讀機密。\n\n| 項目 | 等級 |\n|---|---|\n"
+           "| 機密讀取 | **擋** |\n| 容器 | 443 只放行 IPv4 目的 IP |\n\n```\n| 不是表格 | x |\n```\n\n## 下一節\n\n| 項目 | z |\n|---|---|\n| 別節 | z |\n")
+    test_src = ('def test_a(tmp):\n    check("a: secret read is denied", True)\n    # check("a: only in a comment"\n\n'
+                'def test_b(tmp):\n    expect("b: container opens 443 by address", "x.py", 0)\n\n'
+                'def test_c(tmp):\n    check("c: never called", True)\n\n'
+                'def main():\n    guarded(test_a, tmp)\n    guarded(test_b, tmp)\n')
+    claims = {"schema": "dw-guard-claims/1",
+              "sections": [{"file": "docs/g.md", "heading": "## 防護：哪些真的擋、哪些只提醒"}],
+              "claims": [{"id": "C1", "file": "docs/g.md", "text": "**一定擋**讀機密", "unmapped": "summary"},
+                         {"id": "C2", "file": "docs/g.md", "row": "項目|機密讀取",
+                          "tests": [{"test": "test_a", "check": "secret read is denied"}]},
+                         {"id": "C3", "file": "docs/g.md", "row": "項目|容器", "doc_says": ["IPv4 目的 IP"],
+                          "tests": [{"test": "test_b", "check": "opens 443 by address"}]}]}
+    base = {"docs/g.md": doc, "tools/selftest.py": test_src, "tools/GUARD_CLAIMS.json": json.dumps(claims, ensure_ascii=False)}
+    repo = c3l5_dir(tmp, "k186")
+    c3l5_write(repo, base)
+    expect("ki186 a mapped section, a fenced table and another section pass", "guard_claims.py", 0, "--repo", repo,
+           says=["GUARD_CLAIMS: PASS claims=3 tested=2 unmapped=1", "UNMAPPED C1"], lacks=["CLAIM_"])
+
+    def case(name, says, docs=None, tests=None, edit=None, code=1):
+        data = json.loads(json.dumps(claims))
+        if edit:
+            edit(data["claims"])
+        files = dict(base, **{"tools/GUARD_CLAIMS.json": json.dumps(data, ensure_ascii=False)})
+        if docs:
+            files["docs/g.md"] = docs(doc)
+        if tests:
+            files["tools/selftest.py"] = tests(test_src)
+        folder = c3l5_dir(tmp, "k186_" + re.sub(r"\W+", "_", name))
+        c3l5_write(folder, files)
+        expect(f"ki186 {name}", "guard_claims.py", code, "--repo", folder, says=list(says))
+
+    case("a new guard row with no entry", ["CLAIM_ROW_UNMAPPED docs/g.md:", "項目|稽核", "GUARD_CLAIMS: FAIL"],
+         docs=lambda d: d.replace("| 容器 |", "| 稽核 | **擋** |\n| 容器 |"))
+    case("a new bold claim line with no entry", ["CLAIM_ROW_UNMAPPED docs/g.md:", "**只提醒**"],
+         docs=lambda d: d.replace("| 項目 | 等級 |", "打轉時**只提醒**。\n\n| 項目 | 等級 |"))
+    case("a reworded row leaves its entry stale", ["CLAIM_STALE C2: row '項目|機密讀取' not found"],
+         docs=lambda d: d.replace("| 機密讀取 |", "| 讀機密 |"))
+    case("a renamed check", ["CLAIM_TEST C2: test_a has no check named 'secret read is denied'"],
+         tests=lambda t: t.replace("secret read is denied", "secret read is reminded"))
+    case("a check only in a comment is not an assertion", ["CLAIM_TEST C2: test_a has no check named 'only in a comment'"],
+         edit=lambda c: c[1]["tests"].__setitem__(0, {"test": "test_a", "check": "only in a comment"}))
+    case("a test not called in main()", ["CLAIM_TEST C2: test_c is not called in main()"],
+         edit=lambda c: c[1]["tests"].__setitem__(0, {"test": "test_c", "check": "never called"}))
+    case("a test that does not exist", ["CLAIM_TEST C2: test_gone is not in tools/selftest.py"],
+         edit=lambda c: c[1]["tests"].__setitem__(0, {"test": "test_gone", "check": "x"}))
+    case("L-079 the docs drift from what the code does", ["CLAIM_SAYS C3: 'IPv4 目的 IP' is not in the claim any more"],
+         docs=lambda d: d.replace("443 只放行 IPv4 目的 IP", "443 只放行白名單"))
+    case("an entry with tests and unmapped", ["CLAIM_ENTRY C2: give either tests or unmapped (a reason), not both"],
+         edit=lambda c: c[1].__setitem__("unmapped", "x"))
+    case("an entry with neither", ["CLAIM_ENTRY C1: give either tests or unmapped (a reason), not neither"],
+         edit=lambda c: c[0].pop("unmapped"))
+    case("a duplicate id", ["CLAIM_ENTRY C2: duplicate id"], edit=lambda c: c[2].__setitem__("id", "C2"))
+    case("a moved section heading cannot run", ["heading", "GUARD_CLAIMS: FAIL (cannot run)"], code=2,
+         docs=lambda d: d.replace("## 防護：", "## 防護改名："))
+    empty = c3l5_dir(tmp, "k186_none")
+    c3l5_write(empty, {"docs/g.md": doc})
+    expect("ki186 no claims file cannot run", "guard_claims.py", 2, "--repo", empty, says=["GUARD_CLAIMS: FAIL (cannot run)"])
+
+
+def test_ki_162_ar_repeat_variant_rows(tmp):
+    """5.0.0 C3L5B AR-074: ar_repeat in a checkout with no adapters/*/REGRESSIONS.json cannot see a variant's tests.
+    AR-074 was MISSING in the base checkout although its done row (KI-026, cdx) has test_ki_026_no_review_hooks_text
+    in adapters/codex/REGRESSIONS.json. Now an entry whose done rows are all variant rows is a NOTE there (not judged,
+    with the way to judge it); a base or 全部 row is still judged; with the variants' registries in the checkout the
+    entry is judged (tested -> OK, not tested -> MISSING)."""
+    repo = c3l5_dir(tmp, "ar074")
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1")]),
+                                                 "tools/REGRESSIONS.json": json.dumps({"tests": []})}))
+    ledger = repo / "KI.md"
+
+    def write(rows):
+        ledger.write_text("# 已知問題\n\n" + C3L5B_LEDGER_HEAD + "".join(
+            f"| {i} | 問題 | {layer} | 稽核 | P1 | WO-1 | {st} | {ev} | AR-600 |\n" for i, layer, st, ev in rows),
+            encoding="utf-8")
+
+    write([("KI-1", "cdx", "done", "red.log、green.log"), ("KI-2", "cdx", "open", "")])
+    expect("ar074 a variant-only repeat in a base checkout is a NOTE, not MISSING", "guard_check.py", 0, "--rules",
+           repo, "--ledger", ledger, says=["NOTE    ar_repeat AR-600: cited by KI-1, KI-2; the done rows are variant rows (cdx)",
+                                           "--rules a checkout that holds the variants",
+                                           "1 more cited only by variant rows, not judged in this checkout"],
+           lacks=["MISSING ar_repeat"])
+    for layer in ("base", "全部"):
+        write([("KI-1", layer, "done", "red.log"), ("KI-2", "cdx", "open", "")])
+        expect(f"ar074 a done {layer} row is still judged in a base checkout", "guard_check.py", 1, "--rules", repo,
+               "--ledger", ledger, says="MISSING ar_repeat (AR-600 cited by KI-1, KI-2, no regression test)")
+    write([("KI-1", "cdx", "done", "red.log"), ("KI-2", "base", "done", "commit abc1234")])
+    expect("ar074 a base done row among variant rows is judged", "guard_check.py", 1, "--rules", repo,
+           "--ledger", ledger, says="MISSING ar_repeat (AR-600")
+    write([("KI-1", "cdx", "done", "red.log、green.log"), ("KI-2", "cdx", "open", "")])
+    c3l5_write(repo, {"adapters/codex/REGRESSIONS.json": json.dumps({"tests": [
+        {"name": "test_ki_1_fix", "ki": "KI-1", "layer": "cdx"}]})})
+    expect("ar074 with the variant registry in the checkout the test is found", "guard_check.py", 0, "--rules", repo,
+           "--ledger", ledger, says="OK      ar_repeat (1 repeated entry, each with a regression test)",
+           lacks=["not judged"])
+    c3l5_write(repo, {"adapters/codex/REGRESSIONS.json": json.dumps({"tests": [
+        {"name": "test_other", "ki": "KI-9", "layer": "cdx"}]})})
+    expect("ar074 with the variant registry in the checkout a missing test is MISSING", "guard_check.py", 1,
+           "--rules", repo, "--ledger", ledger, says="MISSING ar_repeat (AR-600 cited by KI-1, KI-2")
+
+
+def test_ki_162_guard_check_rules(tmp):
+    """5.0.0 KI-162 (P0) + R-6: tools/guard_check.py is the one guard check (docs/13 step 11 had none). It runs
+    rules_registry.check, lists every rule still only written down (form text: R-6 says delete -> check -> standard ->
+    judgment), and with a ledger asks a lesson that came back (an AR entry two rows cite) for a regression test.
+    Not blocked: a judgment row (the legal exit), a standard row on a real file, an AR cited once, a repeat whose rows
+    are all still open (NOTE), a repeat with a test in REGRESSIONS.json, in the evidence or in a registry row's ar."""
+    repo = c3l5_dir(tmp, "k162")
+    good = [c3l5_row("R-1"), c3l5_row("J-1", "judgment"),
+            c3l5_row("S-1", "standard", standard="templates/WORK_ORDER.md#E", enforced_by=[])]
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry(good),
+                                                 "templates/WORK_ORDER.md": "# 工單\n\n## E\n",
+                                                 "tools/REGRESSIONS.json": json.dumps({"tests": [
+                                                     {"name": "test_x", "ki": "KI-31"}]})}))
+    expect("ki162 judgment and standard rows pass, no ledger is a NOTE", "guard_check.py", 0, "--rules", repo,
+           says=["OK      registry (rows=3)", "OK      text_only", "NOTE    ar_repeat: no known-issues ledger",
+                 "GUARD_CHECK: PASS items=2 missing=0"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("T-1", "text")])})
+    expect("ki162 a text-only rule is reported with the R-6 order", "guard_check.py", 1, "--rules", repo,
+           says=["MISSING text_only (1 row(s) only written down: T-1)", "先考慮：刪除 → 檢查", "GUARD_CHECK: FAIL"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [
+        c3l5_row("S-2", "standard", standard="templates/NONE.md", enforced_by=[])])})
+    expect("ki162 a standard row names a file that is not there", "guard_check.py", 1, "--rules", repo,
+           says=["MISSING registry", "standard 'templates/NONE.md' is not a file of the checkout"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("R-1")])})
+    expect("ki162 a registry problem is a missing item", "guard_check.py", 1, "--rules", repo,
+           says=["MISSING registry", "RULE_DUPLICATE R-1", "rules_registry.py check"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good)})
+    ledger = repo / "KI.md"
+    cases = [
+        ("a lesson back, one row done without a test", [("KI-1", "done", "commit abc1234", "AR-500"),
+                                                       ("KI-2", "open", "", "AR-500、AR-501")], 1,
+         ["MISSING ar_repeat (AR-500 cited by KI-1, KI-2, no regression test)", "REGRESSIONS.json `ki`"], ["AR-501"]),
+        ("an entry cited once", [("KI-1", "done", "commit abc1234", "AR-500")], 0, ["OK      ar_repeat (0 repeated"], []),
+        ("a repeat all open is a NOTE", [("KI-1", "open", "", "AR-500"), ("KI-2", "open", "", "AR-500")], 0,
+         ["NOTE    ar_repeat AR-500: cited by KI-1, KI-2, all still open", "OK      ar_repeat"], ["MISSING"]),
+        ("a repeat with a test in the evidence", [("KI-1", "done", "test_a_fix", "AR-500"),
+                                                  ("KI-2", "done", "commit abc1234", "AR-500")], 0,
+         ["OK      ar_repeat (1 repeated entry, each with a regression test)"], []),
+        ("a repeat with a REGRESSIONS.json test", [("KI-31", "done", "commit abc1234", "AR-500"),
+                                                   ("KI-2", "done", "commit abc1234", "AR-500")], 0,
+         ["OK      ar_repeat"], ["MISSING"]),
+        ("the AR column names other words", [("KI-1", "done", "x", "見 AR-500"), ("KI-2", "done", "x", "XAR-500")], 0,
+         ["OK      ar_repeat (0 repeated"], []),
+    ]
+    for what, rows, code, says, lacks in cases:
+        ledger.write_text(c3l5b_ledger(rows), encoding="utf-8")
+        expect(f"ki162 ar_repeat: {what}", "guard_check.py", code, "--rules", repo, "--ledger", ledger, says=says,
+               lacks=lacks)
+    ledger.write_text(c3l5b_ledger([("KI-1", "done", "x", "AR-500"), ("KI-2", "done", "x", "AR-500")]), encoding="utf-8")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("J-2", "judgment", ar=["AR-500"])])})
+    expect("ki162 a judgment row naming the entry is the legal exit", "guard_check.py", 0, "--rules", repo,
+           "--ledger", ledger, says="OK      ar_repeat")
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("T-2", "text", ar=["AR-500"])])})
+    expect("ki162 a text row naming the entry is not an upgrade", "guard_check.py", 1, "--rules", repo,
+           "--ledger", ledger, says=["MISSING ar_repeat (AR-500", "MISSING text_only"])
+    c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good)})
+    director = c3l5_dir(tmp, "k162p") / "DIRECTOR"
+    director.mkdir()
+    (director / "GUARDS.md").write_text("| 機制 | 擁有者 | 中斷會怎樣 | 怎麼檢查 | 重建指令 |\n|---|---|---|---|---|\n"
+                                        "| 計時器 | 總監 | 停 | `run: python -c \"print(1)\"` | 重開 |\n"
+                                        "| 排程 | 總監 | 停 | 看一眼 | 重開 |\n", encoding="utf-8")
+    expect("ki162 project items and GUARDS.md rows (all)", "guard_check.py", 1, "all", "--rules", repo,
+           "--director", director, says=["MISSING setup", "MISSING ignored", "OK      guard 計時器",
+                                         "NOTE    guard 排程: no `run:` command"])
+    expect("ki162 fixed does not run GUARDS.md", "guard_check.py", 1, "--rules", repo, "--director", director,
+           lacks="guard 計時器")
+    expect("ki162 a director that is not a folder cannot run", "guard_check.py", 2, "--rules", repo, "--director",
+           director / "none", says="GUARD_CHECK: FAIL (cannot run)")
+    expect("ki162 no registry cannot run", "guard_check.py", 2, "--rules", c3l5_dir(tmp, "k162e"),
+           says="GUARD_CHECK: FAIL (cannot run)")
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -36884,6 +37341,16 @@ def main():
         guarded(test_c3w_r10_shared_parity, tmp)
         guarded(test_c3w_deferred_mention_not_listed, tmp)
         # ---- C3W end ----
+        # ---- C3L5B begin ----
+        guarded(test_ki_162_guard_check_rules, tmp)  # 5.0.0 C3L5B KI-162
+        guarded(test_ki_192_rule_id_registry, tmp)  # 5.0.0 C3L5B KI-192
+        guarded(test_ki_186_guard_claims_mapped, tmp)  # 5.0.0 C3L5B KI-186
+        guarded(test_ki_187_judgment_rows_verified, tmp)  # 5.0.0 C3L5B KI-187
+        guarded(test_ki_130_run_folder_and_usage_floor, tmp)  # 5.0.0 C3L5B KI-130
+        guarded(test_ki_162_ar_repeat_variant_rows, tmp)  # 5.0.0 C3L5B AR-074
+        guarded(test_ki_186_claims_say_what_code_does, tmp)  # 5.0.0 C3L5B KI-186 gap
+        guarded(test_ki_148_order_template_keeps_condition, tmp)  # 5.0.0 C3L5B KI-148
+        # ---- C3L5B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
