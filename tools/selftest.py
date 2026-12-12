@@ -32059,6 +32059,58 @@ def test_ki_242_since_previous(tmp):
           ci.count("tools/regress_all.py --new --count 3 --since previous") == 2
           and ci.count("tools/regress_all.py --new --count 3") == 2, ci[:200])
 
+def test_ki_245_changelog_deferred_masked(tmp):
+    """5.0.0 C3L4 (KI-245): known_issues_check.py --changelog-deferred masks each line with privacy_scan.py's rules,
+    private words and allow file (of the --repo base checkout): a drive path, user folder, email or private word in a
+    ledger row becomes `<rule>` (overlapping hits one `<a+b>`), stderr says what was masked, text the allow file allows
+    stays, ordinary text (a URL, a ratio, a tool option) is untouched. A bad allow file: exit 2, nothing printed.
+    Before, the row text was copied as it was (499f596 fixed CHANGELOG by hand). Mutation tested."""
+    d = tmp / "c3l4_245"
+    d.mkdir(parents=True)
+    repo = d / "repo"
+    (repo / "tools").mkdir(parents=True)
+    _write_text(repo / "privacy_banned.local.txt", "Zanzibarra\n")
+    _write_text(repo / "tools" / "privacy_allow.txt",
+                "email: bot" + "@public\\.example | the public bot address of the stand-in\n")
+    bad = d / "bad"
+    (bad / "tools").mkdir(parents=True)
+    _write_text(bad / "tools" / "privacy_allow.txt", "email: anything\n")
+    drive = "Q" + ":/" + "Us" + "ers/alice/log.txt"
+    rows = [ki410_row("KI-001", issue=f"`{drive}` 讀錯"),
+            ki410_row("KI-003", issue="寄給 dev" + "@example.org 的信，Zanzibarra 的檔"),
+            ki410_row("KI-005", issue="bot" + "@public.example 是公開的；說明 https://github.com/a/b、3:2 比例、"
+                                       "`--changelog-deferred` 與付款方式"),
+            ki410_row("KI-002", status="done", evidence="run1.log")]
+    _write_text(d / "run1.log", "exit 0\n")
+    ledger = ki410_ledger(d, "ledger", rows)
+    f = "known_issues_check.py"
+    cases = [
+        ("a drive path holding a user folder is one mask", [ledger, "--changelog-deferred", "--repo", repo], 0,
+         ["- KI-001（中，WO-1）：`<drive_path+user_folder>/log.txt` 讀錯"]),
+        ("an email and a private word are masked", [ledger, "--changelog-deferred", "--repo", repo], 0,
+         ["- KI-003（中，WO-1）：寄給 <email> 的信，<private_word> 的檔"]),
+        ("allowed and ordinary text stays (counter-examples)", [ledger, "--changelog-deferred", "--repo", repo], 0,
+         ["- KI-005（中，WO-1）：bot" + "@public.example 是公開的；說明 https://github.com/a/b、3:2 比例、"
+          "`--changelog-deferred` 與付款方式"]),
+        ("a bad allow file: exit 2, nothing printed", [ledger, "--changelog-deferred", "--repo", bad], 2,
+         ["--changelog-deferred cannot mask private text: privacy_scan:"]),
+    ]
+    ki410_cases("KI-245 deferred masked", f, cases)
+    code, out = run(f, ledger, "--changelog-deferred", "--repo", repo)
+    check("KI-245: nothing private is left in the printed part",
+          code == 0 and drive not in out and "dev" + "@example.org" not in out and "Zanzibarra" not in out, out)
+    check("KI-245: stderr says what was masked", "~ MASKED 4: drive_path x1, user_folder x1, email x1, private_word x1"
+          in LAST_RUN["stderr"], LAST_RUN["stderr"])
+    code, out = run(f, ledger, "--changelog-deferred", "--repo", bad)
+    check("KI-245: a bad allow file prints no unmasked part", code == 2 and "### 延後" not in out, out)
+    ki410_mutants("KI-245 deferred masked", TOOLS / f, cases, (
+        ("no mask", [("        out.append(mask(line) if mask else line)", "        out.append(line)")]),
+        ("no merge", [("            if merged and start < merged[-1][1]:", "            if False:")]),
+        ("allow file ignored", [("scanner.line_hits(text, rules, allows)", "scanner.line_hits(text, rules, [])")]),
+        ("unmasked on error", [("            mask, found = privacy_masker(parse_repos(a.repo).get(\"base\"))",
+                                "            mask, found = None, []")]),
+    ))
+
 # ---- C3L4 end ----
 
 
@@ -32510,6 +32562,7 @@ def main():
         guarded(test_ki_256_ensure_gitignore, tmp)  # 5.0.0 C3L4 (S9)
         guarded(test_ki_257_gitignore_os_junk, tmp)  # 5.0.0 C3L4
         guarded(test_ki_242_since_previous, tmp)
+        guarded(test_ki_245_changelog_deferred_masked, tmp)
         # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
