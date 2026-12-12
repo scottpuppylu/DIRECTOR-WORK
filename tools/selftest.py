@@ -32416,6 +32416,73 @@ def test_ki_240_doctor_reads_variant_hooks(tmp):
                     if g[0] == "NOT_ENFORCED"])
 
 
+def test_ki_177_interrupted_inflight(tmp):
+    """5.0.0 KI-177 (B#87): resume finds in-flight work that was cut off. An IN_FLIGHT row whose process is gone, or
+    whose PID now has another start time, while its done file is missing, is interrupted; a capture / measurement /
+    pack / import is marked REDO, other work CHECK. Still running with the same start time, a done file there, or
+    `IN_FLIGHT: none` is not. interrupted_hint gives one 繁中 line for the hint channel (hook #4), None when nothing.
+    The CLI on a real own process that ended: REDO line, exit 1. Mutation: without the start-time compare a reused
+    PID counts as still running."""
+    d = tmp / "ki177"
+    d.mkdir()
+    pt = load_tool_240("proc_tree")
+    starts = {101: None, 102: 1765502000.0, 103: 1765503000.0, 104: None}
+    created = starts.get
+    (d / "pack.done").write_text("ok\n", encoding="utf-8")
+    resume = d / "RESUME_STATE.md"
+    resume.write_text(
+        "# RESUME\nNEXT: step 4\n## IN_FLIGHT\n"
+        "- PID 101 started=1765501000 capture frames 0-120 out=cap/ done=cap.done\n"
+        "- PID 102 started=1765501000 benchmark run done=bench.done\n"
+        "- PID 103 started=1765503000 measure lap times done=lap.done\n"
+        "- PID 104 started=1765501000 pack review zip done=pack.done\n"
+        "- PID 105 started=1765501000 write notes\n"
+        "## NEXT_STEP\n- PID 106 started=1765501000 capture (not in IN_FLIGHT)\n", encoding="utf-8")
+    items = pt.interrupted(resume.read_text(encoding="utf-8"), d, created)
+    got = {pid: (redo, reason) for pid, reason, redo, _ in items}
+    check("ki-177: gone (101) and PID reused with another start time (102) are interrupted and marked redo",
+          set(got) == {101, 102, 105} and got[101][0] and got[102][0] and "gone" in got[101][1]
+          and "another process" in got[102][1] and "cap.done is missing" in got[101][1], str(items))
+    check("ki-177: same start time still running (103), a done file there (104), rows outside IN_FLIGHT (106): not",
+          not {103, 104, 106} & set(got), str(sorted(got)))
+    check("ki-177: work that is not a capture / measurement / pack / import is CHECK, not REDO, and says no done file",
+          105 in got and not got[105][0] and "no done file is named" in got[105][1], str(got.get(105)))
+    hint = pt.interrupted_hint(resume, created)
+    check("ki-177: interrupted_hint is one 繁中 line naming the PIDs and asking to redo, not reuse",
+          hint and "\n" not in hint and "IN_FLIGHT 有 3 件被打斷" in hint and "PID 101" in hint and "要重做" in hint,
+          str(hint))
+    quiet = d / "quiet"
+    quiet.mkdir()
+    (quiet / "RESUME_STATE.md").write_text("## IN_FLIGHT\nnone\n", encoding="utf-8")
+    check("ki-177: IN_FLIGHT none: no hint", pt.interrupted_hint(quiet / "RESUME_STATE.md", created) is None)
+    check("ki-177: no RESUME_STATE.md: no hint, no crash", pt.interrupted_hint(d / "missing.md", created) is None)
+    line = pt.inflight_line(103, "measure lap", out="lap/", done="lap.done", created=created)
+    check("ki-177: inflight_line writes PID, start time and done file, and reads back as still running",
+          line.startswith("- PID 103 started=") and "done=lap.done" in line
+          and not pt.interrupted("IN_FLIGHT:\n" + line + "\n", d, created), line)
+    proc, born = c3l3_sleeper("ki177")
+    try:
+        code, out = run("proc_tree.py", "inflight-line", "--pid", proc.pid, "--what", "capture take 3", "--done",
+                        "take3.done")
+        (d / "cli").mkdir()
+        (d / "cli" / "RESUME_STATE.md").write_text("## IN_FLIGHT\n" + out.strip() + "\n", encoding="utf-8")
+        code_alive, out_alive = run("proc_tree.py", "interrupted", "--resume", d / "cli" / "RESUME_STATE.md")
+    finally:
+        c3l3_reap([proc])
+    c3l3_gone(proc.pid, born)
+    code_dead, out_dead = run("proc_tree.py", "interrupted", "--resume", d / "cli" / "RESUME_STATE.md")
+    check("ki-177 CLI: while the own process runs nothing is interrupted (exit 0)",
+          code_alive == 0 and "PROC_TREE: INTERRUPTED 0" in out_alive, out_alive[-300:])
+    check("ki-177 CLI: after it ended: REDO PID line and exit 1",
+          code_dead == 1 and f"REDO PID {proc.pid}:" in out_dead and "PROC_TREE: INTERRUPTED 1" in out_dead,
+          out_dead[-300:])
+    module = mutant(TOOLS / "proc_tree.py", [("        elif recorded and now and not _same(recorded, now):",
+                                              "        elif False:")], "ki177_no_start_compare")
+    if module is not None:
+        killed("ki-177: without the start-time compare a reused PID is taken as still running",
+               102 not in {pid for pid, *_ in module.interrupted(resume.read_text(encoding="utf-8"), d, created)})
+
+
 # ---- C3L3 end ----
 
 
@@ -32872,6 +32939,7 @@ def main():
         guarded(test_ki_238_wakes_reports_missed, tmp)  # 5.0.0 C3L3
         guarded(test_ki_238_stop_gate_wake_write_arms_os, tmp)  # 5.0.0 C3L3
         guarded(test_ki_240_doctor_reads_variant_hooks, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_177_interrupted_inflight, tmp)  # 5.0.0 C3L3
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
