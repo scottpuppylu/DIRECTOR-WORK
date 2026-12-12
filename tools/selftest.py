@@ -32154,6 +32154,42 @@ def test_ki_249_variant_message_first(tmp):
                                                "        base = rule_id\n")], "ki249_base_first")
     if module is not None:
         killed("ki249_base_first", module.first([g40, ag40], "deny", {"AG40": "G40"})[1] != "AG40")
+
+def test_ki_251_variant_block_rules(tmp):
+    """5.0.0 KI-251 (DISPATCH_BATCH3 3.1 S5): rules_purpose_check check also reads the modules a variant lists in
+    adapters/<x>/VARIANT.json `block_rule_modules` (variant_info.variant_values). Each needs BLOCK_RULES with purpose,
+    why_not_remind, an allowed way, 3+ negatives its own false_block_probe lets through, and a known `refines`;
+    a missing probe, module, field or a bad VARIANT.json is a FAIL. Reinstall backups and variants without the key
+    are not read; the shipped tree has no adapters/ and stays silent. Data: tools/samples/c3l1_variants."""
+    import contextlib
+    import io
+    f = "rules_purpose_check.py"
+    fake = TOOLS / "samples" / "c3l1_variants"
+    expect("ki251: the fake variants fail with one line per problem", f, 1, "check", "--tools-dir", fake / "tools",
+           says=["FAIL VARIANT adapters/junk/VARIANT.json cannot be read (JSONDecodeError)",
+                 "FAIL adapters/bad/VARIANT.json: block_rule_modules 'adapters/bad/missing.py' not found",
+                 "FAIL adapters/bad/VARIANT.json: block_rule_modules '../outside.py' is not a .py file inside the repo",
+                 "FAIL adapters/notlist/VARIANT.json: block_rule_modules must be a list",
+                 "FAIL adapters/bad/bad_rules.py: no false_block_probe(rule_id, negative)",
+                 "FAIL adapters/bad/bad_rules.py:BAD1: no purpose", "FAIL adapters/bad/bad_rules.py:BAD1: 1 negatives",
+                 "FAIL adapters/bad/bad_rules.py:BAD2: no allowed way",
+                 "FAIL adapters/bad/bad_rules.py:BAD2: refines 'G999' is not a rule of the rules file",
+                 "FAIL adapters/bad/bad_rules.py: a BLOCK_RULES entry is not an object",
+                 "FAIL adapters/bad/probe_rules.py:STOP1: negative 'write_to_file RULES.md' is stopped by STOP1",
+                 "FAIL adapters/bad/probe_rules.py:BOOM: false_block_probe failed (KeyError)",
+                 "FAIL adapters/bad/broken.py: cannot be loaded (RuntimeError)"],
+           lacks=["good_rules", "old.bak-1", "plain"])
+    good = tmp / "ki251_good"
+    shutil.copytree(fake / "adapters" / "good", good / "adapters" / "good")
+    expect("ki251: a variant whose module is complete passes silently", f, 0, "check", "--tools-dir", good / "tools")
+    code, out = run(f, "check")
+    check("ki251: the shipped tree (no adapters/) passes silently", code == 0 and out.strip() == "", out[-300:])
+    module = mutant(TOOLS / f, [("    problems += variant_problems(hook.data[\"rules\"], tools_dir)  # 5.0.0 KI-251\n",
+                                 "    problems += []\n")], "ki251_no_variants")
+    if module is not None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            got = module.check(TOOLS / "guard_rules.json", fake / "tools")
+        killed("ki251_no_variants", got == 0)
 # ---- C3L1 end ----
 
 
@@ -32609,6 +32645,7 @@ def main():
         guarded(test_ki_236_unseen_recorded, tmp)  # 5.0.0 C3L1
         guarded(test_ki_252_git_option_starts, tmp)  # 5.0.0 C3L1
         guarded(test_ki_249_variant_message_first, tmp)  # 5.0.0 C3L1
+        guarded(test_ki_251_variant_block_rules, tmp)  # 5.0.0 C3L1
         # ---- C3L1 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
