@@ -35487,6 +35487,223 @@ def test_ki_159_scope_covers_research_products_projects(tmp):
 
 
 # ---- C3L6 end ----
+# ---- C3L7 begin ----
+def c3l7_read(*parts):
+    """5.0.0 C3L7: read a rule-pack file of this checkout (empty text when it is missing, so the check fails, not crashes)."""
+    path = TOOLS.parent.joinpath(*parts)
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def c3l7_section(text, heading):
+    """The text under one markdown heading, up to the next heading of the same or a higher level ("" when absent)."""
+    level = len(heading) - len(heading.lstrip("#"))
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith(heading):
+            body = []
+            for nxt in lines[i + 1:]:
+                if nxt.startswith("#") and len(nxt) - len(nxt.lstrip("#")) <= level:
+                    break
+                body.append(nxt)
+            return "\n".join(body)
+    return ""
+
+
+def c3l7_inbox_entries(lessons, inbox_id):
+    """docs/10 numbered entries whose bold title cites one inbox lesson (`收件匣 L-087`): a lesson counts as taken in only
+    when it owns an entry of its own, not when another entry mentions it in passing."""
+    found = []
+    for line in lessons.splitlines():
+        m = re.match(r"^(\d+)\. \*\*(.+?)\*\*(.*)$", line)
+        if m and re.search(rf"收件匣 {re.escape(inbox_id)}(?!\d)", m.group(2)):
+            found.append((int(m.group(1)), m.group(3)))
+    return found
+
+
+# Expected values: the inbox lessons' own rules (the DW inbox L-087 / L-088 / L-093 / L-094, the project inbox L-089 ..
+# L-092), one phrase each that carries the rule, not words copied from the new docs text.
+C3L7_INBOX_RULES = {
+    "L-087": ("全解析度", "情境"),
+    "L-088": ("唯一", "連發兩次"),
+    "L-093": ("背景子代理", "證據"),
+    "L-094": ("現成方案", "推薦工具"),
+    "L-089": ("事件通知", "備援"),
+    "L-090": ("鎖", "結束通知"),
+    "L-091": ("解除條件", "繞路"),
+    "L-092": ("多視圖", "已知會失敗"),
+}
+
+
+def c3l7_inbox_check(ids, ki):
+    lessons = c3l7_read("docs", "10_lessons_learned.md")
+    for inbox_id in ids:
+        entries = c3l7_inbox_entries(lessons, inbox_id)
+        check(f"{ki}: docs/10 has one entry of its own for inbox {inbox_id}", len(entries) == 1, entries)
+        body = entries[0][1] if entries else ""
+        missing = [word for word in C3L7_INBOX_RULES[inbox_id] if word not in body]
+        check(f"{ki}: docs/10 entry for {inbox_id} carries its rule", not missing, missing)
+
+
+def test_ki_132_lessons_not_new():
+    """5.0.0 C3L7 KI-132: L-087, L-088, L-093, L-094 are lessons of docs/10, each with an entry of its own (L-093 had
+    none; L-087 and L-088 were only pointer clauses inside entries 147 and 20)."""
+    c3l7_inbox_check(("L-087", "L-088", "L-093", "L-094"), "KI-132")
+
+
+def test_ki_133_inbox_089_092():
+    """5.0.0 C3L7 KI-133: the project inbox lessons L-089 .. L-092 are taken into docs/10."""
+    c3l7_inbox_check(("L-089", "L-090", "L-091", "L-092"), "KI-133")
+
+
+def test_ki_134_service_restart():
+    """5.0.0 C3L7 KI-134 (proposal P-16): resident services start through a watchdog or the scheduler, a restart waits
+    for idle, a deploy list names every service and a missed one is a WARN."""
+    part = c3l7_section(c3l7_read("docs", "02_work_orders_gates.md"), "### 常駐服務")
+    missing = [w for w in ("看門狗", "排程", "閒置", "正在輸入", "部署清單", "WARN") if w not in part]
+    check("KI-134: docs/02 has a 常駐服務 section with watchdog start, idle restart and the deploy list", not missing, missing)
+
+
+def test_ki_135_time_ampm():
+    """5.0.0 C3L7 KI-135: a time told to the PO carries 上午／下午 and, for a coming event, how long from now."""
+    text = c3l7_read("templates", "PO_MESSAGE.md")
+    missing = [w for w in ("上午", "下午", "分鐘後", "時鐘") if w not in text]
+    check("KI-135: PO_MESSAGE template says how to write a time (上午／下午, how long from now, read the clock)",
+          not missing, missing)
+
+
+def test_ki_136_tool_roles():
+    """5.0.0 C3L7 KI-136: the project's tool role table is read before candidates, an app with a program interface is
+    driven through it before the GUI, and a pause names work by its content, not by line names."""
+    text = c3l7_read("docs", "02_work_orders_gates.md")
+    for word, what in (("工具分工表", "tool role table"), ("程式介面", "API before GUI"), ("依工作內容", "pause by content")):
+        check(f"KI-136: docs/02 has the {what} rule", word in text)
+
+
+def test_ki_138_brief_reply_only():
+    """5.0.0 C3L7 KI-138 (proposal P-13): a subagent's brief says it delivers through its final reply only, never a
+    cross-session message, and gives absolute paths when it works in a worktree."""
+    text = c3l7_read("docs", "05_models_effort.md")
+    missing = [w for w in ("最後一則回覆", "跨工作階段", "絕對路徑", "worktree") if w not in text]
+    check("KI-138: docs/05 dispatch rules say final reply only and absolute paths in a worktree", not missing, missing)
+
+
+def test_ki_139_single_merger():
+    """5.0.0 C3L7 KI-139 (proposal P-12): one repo has one merger; other director lines hand over branches."""
+    part = c3l7_section(c3l7_read("docs", "02_work_orders_gates.md"), "### 合併")
+    missing = [w for w in ("一個合併者", "分支", "審查") if w not in part]
+    check("KI-139: docs/02 has a 合併 section naming one merger per repo", not missing, missing)
+
+
+def test_ki_141_review_owner_line():
+    """5.0.0 C3L7 KI-141: the user guide's hand-over-to-acceptance section says the director's own work is reviewed
+    too, by someone the director does not direct (the line removed in B8b; rule in docs/07 section 5b)."""
+    part = c3l7_section(c3l7_read("docs", "14_user_guide.md"), "### 一件事從交辦到驗收")
+    ok = "總監自己的成品也要送審" in part and "第 5b 節" in part
+    check("KI-141: docs/14 交辦到驗收 says the director's own work is reviewed (docs/07 section 5b)", ok)
+    check("KI-141: docs/07 section 5b still holds the rule it points to",
+          "### 5b. 協調者自己的成品也送審" in c3l7_read("docs", "07_quality_gates.md"))
+def c3l7_prompt_block(readme):
+    """The start prompt of the base README: the first ```text fenced block ("" when absent)."""
+    m = re.search(r"```text\n(.*?)\n```", readme.replace("\r\n", "\n"), re.S)
+    return m.group(1) if m else ""
+
+
+# Phrases that told the director how to think (PLAN 14 (2), KI-194): a fixed step order, a fixed question count, a hard
+# option limit, a fixed report length. Expected values come from the KI-194 ledger row and REPORT_C2D / C2E, not from
+# the new text.
+C3L7_KI194_GONE = (
+    ("BOOTSTRAP.md", "一步做完才做下一步"),
+    ("README.md", "依序讀"),
+    ("docs/12_chat_to_product.md", "選項最多四個"),
+    ("docs/13_bootstrap_details.md", "20 行左右"),
+)
+
+
+def test_ki_194_relaxed_to_hints():
+    """5.0.0 C3L7 KI-194 (PLAN 14 (2)): rules the director meets while thinking only guard dangerous acts. The fixed step
+    order, the question count, the option limit and the first report's fixed length are hints now; the PO gates they
+    sat next to (ask the mode first, agree the brief before work, setup_check before the report) are still there."""
+    for rel, phrase in C3L7_KI194_GONE:
+        check(f"KI-194: {rel} no longer says {phrase!r}", phrase not in c3l7_read(*rel.split("/")), rel)
+    for rel in ("docs/12_chat_to_product.md", "docs/12a_before_brief.md"):
+        text = c3l7_read(*rel.split("/"))
+        bare = [m.start() for m in re.finditer("一到三題", text) if "建議" not in text[max(0, m.start() - 12):m.start()]]
+        check(f"KI-194: {rel} gives one to three questions as a hint (建議), not a rule", "一到三題" in text and not bare, bare)
+    report = c3l7_section(c3l7_read("docs", "13_bootstrap_details.md"), "## 13. 第一份回報給 PO")
+    check("KI-194: docs/13 step 13 lists what the first report covers, order, titles and length the director's",
+          "順序、標題和長短自己定" in report and "setup_check.py" in report, "docs/13")
+    prompt = c3l7_prompt_block(c3l7_read("README.md"))
+    kept = [w for w in ("我選了再開始", "開工前先跟我談需求", "一律先列清單問我") if w not in prompt]
+    check("KI-194: the README start prompt keeps the PO gates (mode first, brief before work, ask before outside acts)",
+          not kept, kept)
+
+
+def test_ki_256_bootstrap_readme_agree():
+    """5.0.0 C3L7 KI-256 (REPORT_C2D): BOOTSTRAP's opening and the README start prompt say the same about order - steps
+    that depend on each other keep their order, the rest is the director's call - and both still name the read chain."""
+    head = "\n".join(c3l7_read("BOOTSTRAP.md").splitlines()[:6])
+    prompt = c3l7_prompt_block(c3l7_read("README.md"))
+    for name, text in (("BOOTSTRAP opening", head), ("README start prompt", prompt)):
+        fixed = [w for w in ("依序", "一步做完", "照順序做") if w in text]
+        check(f"KI-256: the {name} has no fixed step order", not fixed, fixed)
+    check("KI-256: BOOTSTRAP keeps the order only where steps depend on each other", "有依賴的步驟照順序" in head)
+    check("KI-256: the README start prompt still names the every-round chain", "docs/01、03、06、08" in prompt)
+
+
+def c3l7_map_problems(root):
+    """KI-255: the base README file map names every docs file, PURPOSE and BOOTSTRAP (as a `path` or a link, several
+    files may share a row), and every file a row names exists. Only table rows count; the first cell's `paths` and
+    every link target are checked for existence."""
+    root = pathlib.Path(root)
+    readme = (root / "README.md").read_text(encoding="utf-8")
+    part = c3l7_section(readme, "## 檔案地圖")
+    named, must_exist = set(), set()
+    for line in part.splitlines():
+        if not line.startswith("|"):
+            continue
+        links = {m.split("#")[0] for m in re.findall(r"\]\(([^)\s]+)\)", line) if not m.startswith(("http", "#"))}
+        first = set(re.findall(r"`([^`\s]+)`", line.split("|")[1]))
+        named |= links | first | set(re.findall(r"`([^`\s]+)`", line))
+        must_exist |= links | first
+    problems = [f"map names a missing file: {n}" for n in sorted(must_exist) if not (root / n.rstrip("/")).exists()]
+    want = ["PURPOSE.md", "BOOTSTRAP.md"] + sorted(f"docs/{p.name}" for p in (root / "docs").glob("*.md"))
+    problems += [f"not in the map: {w}" for w in want if w not in named]
+    return problems
+
+
+def test_ki_255_readme_map(tmp):
+    """5.0.0 C3L7 KI-255 (REPORT_C2C): the base README file map names every docs file, PURPOSE and BOOTSTRAP, and every
+    file it names exists. Several files may share one row (director 2026-12-12: a merged row is a fair way to write it),
+    so only a file missing from the map, or a named file that is gone, is caught."""
+    problems = c3l7_map_problems(TOOLS.parent)
+    check("KI-255: the README file map names every docs file, PURPOSE and BOOTSTRAP, and all named files exist",
+          not problems, problems)
+    copy = tmp / "ki255"
+    (copy / "docs").mkdir(parents=True)
+    for p in (TOOLS.parent / "docs").glob("*.md"):
+        (copy / "docs" / p.name).write_text("x", encoding="utf-8")
+    for n in ("PURPOSE.md", "BOOTSTRAP.md", "CHANGELOG.md", "VERSION", "director_work.example.json"):
+        (copy / n).write_text("x", encoding="utf-8")
+    for d in ("templates", "tools", "adapters"):
+        (copy / d).mkdir(exist_ok=True)
+    readme = c3l7_read("README.md").replace("\r\n", "\n")
+    row15 = re.search(r"(?m)^\| `docs/15_upgrading\.md` \|.*\n?", readme)
+    check("KI-255: the base map has a docs/15 row to mutate", bool(row15), "mutation setup")
+    if not row15:
+        return
+    dropped = readme.replace(row15.group(0), "")
+    (copy / "README.md").write_text(dropped, encoding="utf-8")
+    check("KI-255: a README map without docs/15 is caught",
+          "not in the map: docs/15_upgrading.md" in c3l7_map_problems(copy), "mutation drop")
+    merged = re.sub(r"(?m)^\| `docs/14_user_guide\.md` \|", "| `docs/14_user_guide.md`、`docs/15_upgrading.md` |", dropped)
+    (copy / "README.md").write_text(merged, encoding="utf-8")
+    check("KI-255: docs/15 sharing the docs/14 row is not blocked", not c3l7_map_problems(copy),
+          c3l7_map_problems(copy))
+    (copy / "docs" / "15_upgrading.md").unlink()
+    check("KI-255: a named file that is gone is caught",
+          "map names a missing file: docs/15_upgrading.md" in c3l7_map_problems(copy), "mutation gone")
+
+# ---- C3L7 end ----
 
 
 def main():
@@ -36031,6 +36248,19 @@ def main():
         guarded(test_ki_189_order_template_marks_program_or_ai, tmp)  # 5.0.0 C3L6
         guarded(test_ki_159_scope_covers_research_products_projects, tmp)  # 5.0.0 C3L6
         # ---- C3L6 end ----
+        # ---- C3L7 begin ----
+        guarded(test_ki_132_lessons_not_new)  # 5.0.0 C3L7 KI-132
+        guarded(test_ki_133_inbox_089_092)  # 5.0.0 C3L7 KI-133
+        guarded(test_ki_134_service_restart)  # 5.0.0 C3L7 KI-134
+        guarded(test_ki_135_time_ampm)  # 5.0.0 C3L7 KI-135
+        guarded(test_ki_136_tool_roles)  # 5.0.0 C3L7 KI-136
+        guarded(test_ki_138_brief_reply_only)  # 5.0.0 C3L7 KI-138
+        guarded(test_ki_139_single_merger)  # 5.0.0 C3L7 KI-139
+        guarded(test_ki_141_review_owner_line)  # 5.0.0 C3L7 KI-141
+        guarded(test_ki_194_relaxed_to_hints)  # 5.0.0 C3L7 KI-194
+        guarded(test_ki_256_bootstrap_readme_agree)  # 5.0.0 C3L7 KI-256
+        guarded(test_ki_255_readme_map, tmp)  # 5.0.0 C3L7 KI-255
+        # ---- C3L7 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
