@@ -32185,6 +32185,80 @@ def test_s8_prior_art_split(tmp):
         module = mutant(source, swaps, f"c3l6_{what.replace(' ', '_')}")
         if module is not None:
             killed(f"s8 {what}", wrong(module))
+C3L6_PLAN_HEAD = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
+
+
+def test_ki_152_plan_orphan_row_fails(tmp):
+    """KI-152 (WO-410-05): a plan row that says ❓ / 狀態不明 / 沒工單 / 沒人追 with no work order, decision or evidence
+    on the same row fails PLAN_ORPHAN_ROW. Mutation tested: the stop words or the destination check taken out."""
+    d = tmp / "ki152_orphan"
+    d.mkdir()
+    for n, word in enumerate(("❓", "狀態不明", "沒工單", "沒人追")):
+        plan = d / f"p{n}.md"
+        plan.write_text(C3L6_PLAN_HEAD + f"| 暫停路徑統一 | {word} | — |\n", encoding="utf-8")
+        expect(f"ki152: {word} alone fails", "plan_rows_check.py", 1, plan, says=["FAIL", "✗ PLAN_ORPHAN_ROW", ":3:"])
+    two = d / "two.md"
+    two.write_text("# 總表\n\nMASTER = PLAN.md\n", encoding="utf-8")
+    plan = d / "PLAN.md"
+    plan.write_text(C3L6_PLAN_HEAD + "| a | done | WO-410-01 |\n", encoding="utf-8")
+    other = d / "STATUS.md"
+    other.write_text(C3L6_PLAN_HEAD + "| a | done | WO-410-01 |\n", encoding="utf-8")
+    expect("ki152: a second plan without its master fails", "plan_rows_check.py", 1, plan, other,
+           says="✗ PLAN_NOT_ONE STATUS.md")
+    other.write_text("以 PLAN.md 為準\n\n" + C3L6_PLAN_HEAD + "| a | done | WO-410-01 |\n", encoding="utf-8")
+    expect("ki152: a second plan naming its master passes", "plan_rows_check.py", 0, plan, other, lacks="✗")
+    source = TOOLS / "plan_rows_check.py"
+    text = C3L6_PLAN_HEAD + "| 暫停路徑統一 | 沒工單 | — |\n| 帳號 | 等 PO | — |\n"
+    stop_line = r'STOP = re.compile(r"❓|狀態不明|沒工單|沒人追|(?<!乾)等待?[ \t]*PO(?![A-Za-z])")'
+    for what, swaps in (("stop words", [(stop_line, 'STOP = re.compile(r"(?!x)x")')]),
+                        ("destination", [("        if other and not WHERE.search(", "        if other and False and WHERE.search(")]),
+                        ("wait owner", [("        if WAIT_OWNER.search(said) and not", "        if False and not")])):
+        module = mutant(source, swaps, f"c3l6_plan_{what.replace(' ', '_')}")
+        if module is not None:
+            probe = {"stop words": text, "destination": text,
+                     "wait owner": C3L6_PLAN_HEAD + "| 寫測試 | 等 PO | WO-410-05 |\n"}[what]
+            killed(f"ki152 {what}", not module.problems(probe, "plan.md"))
+
+
+def test_ki_152_wait_owner_needs_reason(tmp):
+    """KI-152 (WO-410-05): 等 PO is only for what the user alone can give (identity, account, key, payment, a taste
+    call); any other 等 PO row needs `自驗: <how>`, even with a work order on the row."""
+    d = tmp / "ki152_owner"
+    d.mkdir()
+    cases = (("| 跑測試 | 等 PO | WO-410-05 |", 1), ("| 登入帳號 | 等 PO（要 PO 的帳號） | WO-410-05 |", 0),
+             ("| 美術驗收 | 等 PO 品味決定 | DD-4110 |", 0), ("| 跑測試 | 等 PO | 自驗: 跑 selftest --group x |", 0),
+             ("| 設金鑰 | 等PO 給金鑰 | — |", 0))
+    for n, (row, code) in enumerate(cases):
+        plan = d / f"o{n}.md"
+        plan.write_text(C3L6_PLAN_HEAD + row + "\n", encoding="utf-8")
+        if code:
+            expect(f"ki152: {row} needs a reason", "plan_rows_check.py", 1, plan, says="✗ PLAN_WAIT_OWNER_NO_REASON")
+        else:
+            expect(f"ki152: {row} passes", "plan_rows_check.py", 0, plan, says="OK", lacks="✗")
+
+
+def test_ki_152_row_with_wo_passes(tmp):
+    """KI-152 negatives (不誤擋): a row with its work order, decision or evidence passes; the words in prose, in the
+    header row, inside a ``` block or quoted (「沒工單」, a rule naming them) are not a row's status; a config without
+    plan_table is NOT_CONFIGURED, not a failure; --config reads the table it names."""
+    d = tmp / "ki152_ok"
+    d.mkdir()
+    plan = d / "plan.md"
+    plan.write_text("# 計畫\n\n先寫：沒工單的事不能放著。\n\n| ❓ 項目 | 狀態 | 去處 |\n|---|---|---|\n"
+                    "| a | 沒工單 → 開 | WO-410-05 |\n| b | 狀態不明 | DD-4110 |\n| c | ❓ | evidence/run1.log |\n"
+                    "| d | 沒人追 | https://example.invalid/issue/1 |\n| e | 規則：表裡不能停在「沒工單」 | — |\n\n"
+                    "```text\n| x | 沒工單 | — |\n```\n", encoding="utf-8")
+    expect("ki152: rows with a destination pass", "plan_rows_check.py", 0, plan, says="OK", lacks="✗")
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"language": {"user": "zh-TW"}}), encoding="utf-8")
+    expect("ki152: no plan_table is NOT_CONFIGURED", "plan_rows_check.py", 0, "--config", cfg, says="NOT_CONFIGURED")
+    cfg.write_text(json.dumps({"plan_table": "plan.md"}), encoding="utf-8")
+    expect("ki152: --config checks the named table", "plan_rows_check.py", 0, "--config", cfg, says="OK")
+    pr = load_tool_240("plan_rows_check")
+    check("ki152: problems() is callable for stop_gate", pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")
+          and pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")[0].startswith("✗ PLAN_ORPHAN_ROW"), "")
+
+
 def test_ki_160_order_template_has_test_plan(tmp):
     """KI-160 (WO-410-64): the order template has the 測試計畫 field and docs/06b the test principle, with the project's
     own policy first."""
@@ -32692,6 +32766,9 @@ def main():
         guarded(test_ki_129_grace_end_blocks, tmp)  # 5.0.0 C3L6
         guarded(test_ki_145_lookup_offline, tmp)  # 5.0.0 C3L6
         guarded(test_s8_prior_art_split, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_152_plan_orphan_row_fails, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_152_wait_owner_needs_reason, tmp)  # 5.0.0 C3L6
+        guarded(test_ki_152_row_with_wo_passes, tmp)  # 5.0.0 C3L6
         guarded(test_ki_160_order_template_has_test_plan, tmp)  # 5.0.0 C3L6
         guarded(test_ki_189_order_template_marks_program_or_ai, tmp)  # 5.0.0 C3L6
         guarded(test_ki_159_scope_covers_research_products_projects, tmp)  # 5.0.0 C3L6

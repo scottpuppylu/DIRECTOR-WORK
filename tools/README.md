@@ -70,6 +70,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `regress_all.py`（5.0.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑；`release.py` 發版時也跑，用 `--since <上一版>`） | 只寫暫存資料夾，結束刪除 | 不花 |
 | `rules_purpose_check.py`（5.0.0，KI-156、KI-188） | 不誤擋：`check` 驗每條會擋的規則都有目的、為什麼提醒不夠、3 個以上反例，且反例不被任何檢查擋（正常時不印字）；`replay --calls` 把正常工作紀錄丟給所有檢查一起跑（`FALSE_BLOCK`／`MISSED`）；`corpus` 從對話紀錄（檔案或整個資料夾）做不含內容的紀錄（here-doc 內文、密鑰、email、家目錄都遮掉；`--out` 在 git 工作樹裡就拒絕，C1A 裁定 4）；`overrides` 算擋下後照原樣執行的次數；`latency` 量 hook 時間。說明見 docs/07〈不誤擋〉 |
 | `prior_art_check.py`（5.0.0，S8／KI-155／KI-129／KI-145） | 先找現成：工單 C0 的檢查從 `gate_check.py` 拆出來（`--order` 照舊跑它，訊息一樣），使用者專案也能單獨帶走（連同 `vocabulary.json`）。`check 工單`：至少 1 個候選在專案外面（http(s)）`✗ C0_NO_EXTERNAL`，`C0: NONE_FOUND` 要附搜尋紀錄、`C0: N/A` 要理由，授權只有採用／推薦的要填；ROUTINE 工單有 C0 沒外部連結只印 `~ WARN`。`DIRECTOR_LOG.md` 有 `DW4_GRACE_END` 那行後，沒有 `DW_RULES` 的舊工單 `✗ DW_RULES_MISSING`；`add-header 工單` 補上 `DW_RULES` 和 `RESEARCH_CLASS`（保留原換行）。`lookup PRIOR_ART.md [--json]`：讀 github.com 候選的星數、授權、Scorecard（deps.dev 公開 API，會連網，選用） | 只有 `add-header` 改那張工單 | 不花 |
+| `plan_rows_check.py`（5.0.0，KI-152） | 計畫表孤兒列：表格列寫 ❓／狀態不明／沒工單／沒人追，同一列沒有工單編號（WO-）、決定編號（DD-／PO-）或證據檔／網址 `✗ PLAN_ORPHAN_ROW`；「等 PO」只准用在使用者身分、帳號、金鑰、付款、品味決定，其餘要寫 `自驗: <方法>`，否則 `✗ PLAN_WAIT_OWNER_NO_REASON`；兩份以上計畫表時，後面的要寫「以 <總表> 為準」`✗ PLAN_NOT_ONE`。引號「」和程式碼裡的字、表頭、``` 區塊不算。`--config director_work.json` 讀 `plan_table`（沒設印 `NOT_CONFIGURED`，exit 0）；`problems()`／`check_files()` 給 `stop_gate` 呼叫 | 不寫 | 不花 |
 
 ## setup_project_settings.py
 
