@@ -36511,6 +36511,53 @@ def test_ki_187_judgment_rows_verified(tmp):
           all(w in sec for w in ("`verify`", "對照組", "至少 5 次", "變異", "不實跑")), sec[:200])
 
 
+def test_ki_186_claims_say_what_code_does(tmp):
+    """5.0.0 C3L5B (KI-186 gap): docs/14 had 7 guard claims with no behaviour a test triggers (GC-01, 07, 13, 14, 35,
+    36, 39). Each is now (a) mapped to the checks that trigger it (GC-01: a secret read is denied and a flagged command
+    runs with a reminder; GC-07: doctor reports OS isolation NOT_ENFORCED) or (b) rewritten in docs/14 to say there is
+    no guard (judgment rule / no such guard) and marked `rewritten` with the words in doc_says. No guard tool was
+    added for them. A rewritten entry with no doc_says is CLAIM_ENTRY; words removed later are CLAIM_SAYS."""
+    data = json.loads((TOOLS / "GUARD_CLAIMS.json").read_text(encoding="utf-8"))
+    by_id = {c.get("id"): c for c in data["claims"]}
+    tested = {"GC-01": {"test_hook_rules", "test_guard_modes"}, "GC-07": {"test_doctor"}}
+    for cid, names in tested.items():
+        c = by_id.get(cid) or {}
+        check(f"claims {cid} is mapped to the checks that trigger it",
+              not c.get("unmapped") and {t.get("test") for t in c.get("tests") or []} == names, c)
+    rewritten = ("GC-13", "GC-14", "GC-35", "GC-36", "GC-39")
+    d14 = (TOOLS.parent / "docs" / "14_user_guide.md").read_text(encoding="utf-8")
+    for cid in rewritten:
+        c = by_id.get(cid) or {}
+        key = c.get("text") or "| " + (c.get("row") or "|").split("|", 1)[1] + " |"
+        line = next((l for l in d14.split("\n") if key and key in l), "")
+        check(f"claims {cid} is rewritten and docs/14 says there is no guard",
+              c.get("unmapped") and c.get("rewritten") and c.get("doc_says")
+              and all(w in line for w in c["doc_says"]) and ("判斷型" in line or "沒有這項防護" in line
+                                                              or "沒有用它做防護" in line), (c, line[:200]))
+    left = [c.get("id") for c in data["claims"] if c.get("unmapped") and not c.get("rewritten")]
+    check("claims every unmapped docs/14 claim now says so in the docs (none left only registered)", not left, left)
+    expect("claims guard_claims lists the rewritten claims as such", "guard_claims.py", 0, "--repo", TOOLS.parent,
+           says=["UNMAPPED GC-13 ", "[rewritten: the docs say so]", "unmapped=5 problems=0"], lacks=["CLAIM_"])
+    doc = "# G\n\n## 防護\n\n| 落差 | 現況 |\n|---|---|\n| 甲 | **沒有這項防護**：不做 |\n"
+    claim = {"id": "C1", "file": "docs/g.md", "row": "落差|甲", "unmapped": "not built", "rewritten": "docs say so",
+             "doc_says": ["**沒有這項防護**"]}
+    for name, edit, page, code, says in (
+            ("a rewritten entry whose words are in the docs passes", {}, doc, 0,
+             ["UNMAPPED C1 落差|甲: not built [rewritten: the docs say so]", "GUARD_CLAIMS: PASS"]),
+            ("a rewritten entry with no doc_says is an entry problem", {"doc_says": []}, doc, 1,
+             ["CLAIM_ENTRY C1: rewritten needs doc_says"]),
+            ("the docs dropping the no-guard words is CLAIM_SAYS", {}, doc.replace("**沒有這項防護**：", ""), 1,
+             ["CLAIM_SAYS C1: '**沒有這項防護**' is not in the claim any more"]),
+            ("an unmapped entry not rewritten still passes (listed)", {"rewritten": None, "doc_says": []}, doc, 0,
+             ["UNMAPPED C1 落差|甲: not built\n", "GUARD_CLAIMS: PASS"])):
+        repo = c3l5_dir(tmp, "gc_" + re.sub(r"\W+", "_", name)[:40])
+        c3l5_write(repo, {"docs/g.md": page, "tools/selftest.py": "def main():\n    pass\n",
+                          "tools/GUARD_CLAIMS.json": json.dumps({"schema": "dw-guard-claims/1",
+                                                                 "sections": [{"file": "docs/g.md", "heading": "## 防護"}],
+                                                                 "claims": [dict(claim, **edit)]}, ensure_ascii=False)})
+        expect(f"claims {name}", "guard_claims.py", code, "--repo", repo, says=says)
+
+
 def test_ki_186_guard_claims_mapped(tmp):
     """5.0.0 KI-186 (P1): every guard the docs promise (docs/14 防護 section, docs/10 lesson 80) maps in
     tools/GUARD_CLAIMS.json to selftest checks that assert it; guard_claims.py fails on a row with no entry, a stale
@@ -36586,6 +36633,47 @@ def test_ki_186_guard_claims_mapped(tmp):
     empty = c3l5_dir(tmp, "k186_none")
     c3l5_write(empty, {"docs/g.md": doc})
     expect("ki186 no claims file cannot run", "guard_claims.py", 2, "--repo", empty, says=["GUARD_CLAIMS: FAIL (cannot run)"])
+
+
+def test_ki_162_ar_repeat_variant_rows(tmp):
+    """5.0.0 C3L5B AR-074: ar_repeat in a checkout with no adapters/*/REGRESSIONS.json cannot see a variant's tests.
+    AR-074 was MISSING in the base checkout although its done row (KI-026, cdx) has test_ki_026_no_review_hooks_text
+    in adapters/codex/REGRESSIONS.json. Now an entry whose done rows are all variant rows is a NOTE there (not judged,
+    with the way to judge it); a base or 全部 row is still judged; with the variants' registries in the checkout the
+    entry is judged (tested -> OK, not tested -> MISSING)."""
+    repo = c3l5_dir(tmp, "ar074")
+    c3l5_write(repo, dict(C3L5_PURPOSE_FILES, **{"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1")]),
+                                                 "tools/REGRESSIONS.json": json.dumps({"tests": []})}))
+    ledger = repo / "KI.md"
+
+    def write(rows):
+        ledger.write_text("# 已知問題\n\n" + C3L5B_LEDGER_HEAD + "".join(
+            f"| {i} | 問題 | {layer} | 稽核 | P1 | WO-1 | {st} | {ev} | AR-600 |\n" for i, layer, st, ev in rows),
+            encoding="utf-8")
+
+    write([("KI-1", "cdx", "done", "red.log、green.log"), ("KI-2", "cdx", "open", "")])
+    expect("ar074 a variant-only repeat in a base checkout is a NOTE, not MISSING", "guard_check.py", 0, "--rules",
+           repo, "--ledger", ledger, says=["NOTE    ar_repeat AR-600: cited by KI-1, KI-2; the done rows are variant rows (cdx)",
+                                           "--rules a checkout that holds the variants",
+                                           "1 more cited only by variant rows, not judged in this checkout"],
+           lacks=["MISSING ar_repeat"])
+    for layer in ("base", "全部"):
+        write([("KI-1", layer, "done", "red.log"), ("KI-2", "cdx", "open", "")])
+        expect(f"ar074 a done {layer} row is still judged in a base checkout", "guard_check.py", 1, "--rules", repo,
+               "--ledger", ledger, says="MISSING ar_repeat (AR-600 cited by KI-1, KI-2, no regression test)")
+    write([("KI-1", "cdx", "done", "red.log"), ("KI-2", "base", "done", "commit abc1234")])
+    expect("ar074 a base done row among variant rows is judged", "guard_check.py", 1, "--rules", repo,
+           "--ledger", ledger, says="MISSING ar_repeat (AR-600")
+    write([("KI-1", "cdx", "done", "red.log、green.log"), ("KI-2", "cdx", "open", "")])
+    c3l5_write(repo, {"adapters/codex/REGRESSIONS.json": json.dumps({"tests": [
+        {"name": "test_ki_1_fix", "ki": "KI-1", "layer": "cdx"}]})})
+    expect("ar074 with the variant registry in the checkout the test is found", "guard_check.py", 0, "--rules", repo,
+           "--ledger", ledger, says="OK      ar_repeat (1 repeated entry, each with a regression test)",
+           lacks=["not judged"])
+    c3l5_write(repo, {"adapters/codex/REGRESSIONS.json": json.dumps({"tests": [
+        {"name": "test_other", "ki": "KI-9", "layer": "cdx"}]})})
+    expect("ar074 with the variant registry in the checkout a missing test is MISSING", "guard_check.py", 1,
+           "--rules", repo, "--ledger", ledger, says="MISSING ar_repeat (AR-600 cited by KI-1, KI-2")
 
 
 def test_ki_162_guard_check_rules(tmp):
@@ -37238,6 +37326,8 @@ def main():
         guarded(test_ki_186_guard_claims_mapped, tmp)  # 5.0.0 C3L5B KI-186
         guarded(test_ki_187_judgment_rows_verified, tmp)  # 5.0.0 C3L5B KI-187
         guarded(test_ki_130_run_folder_and_usage_floor, tmp)  # 5.0.0 C3L5B KI-130
+        guarded(test_ki_162_ar_repeat_variant_rows, tmp)  # 5.0.0 C3L5B AR-074
+        guarded(test_ki_186_claims_say_what_code_does, tmp)  # 5.0.0 C3L5B KI-186 gap
         # ---- C3L5B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

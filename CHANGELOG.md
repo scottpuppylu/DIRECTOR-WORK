@@ -84,10 +84,12 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
   - 新增 `guard_check.py`（基板）：BOOTSTRAP 第 11 步說的防護檢查，不必再由各專案自己寫；項目有 registry、text_only、ar_repeat、claims，加 `--director` 再查設定、check-ignore、setup_check、round_check 和 GUARDS.md 的 `run:` 列（KI-162）。
   - 規則登記多一種落實方式 `standard`：寫出範本或格式檔；新規則照 R-6 的順序選：能刪就刪 → 檢查 → 標準 → 判斷（KI-162、R-6）。
   - 新增 `tools/RULE_IDS.json`：基板和變體共用的規則編號登記，G 加數字歸基板，變體用自己的前綴；`rules_registry.py check --ids FILE` 可換一份（KI-192）。
-  - 新增 `guard_claims.py`、`tools/GUARD_CLAIMS.json`：docs/14 防護一節的每條說法對到真的驗它的測試（54 條：47 條有測試，7 條沒有可觸發的行為，寫明理由）（KI-186）。
+  - 新增 `guard_claims.py`、`tools/GUARD_CLAIMS.json`：docs/14 防護一節的每條說法對到真的驗它的測試（54 條：49 條有測試；5 條沒有可觸發的行為，docs/14 已改寫成照實的說法：兩條核准規則標成判斷型，三列落差寫明「沒有這項防護」）（KI-186）。
   - 稽核列出的 135 條只寫成文字或只做一半的規則全部登記：9 條接到既有的檢查或測試，126 條登記成判斷型，寫理由和驗證情境；基板原本 7 條 text 列改成判斷型（KI-187）。
   - 判斷型規則的驗證方法（R-7）寫進 docs/07：一組照常給規則、一組完全不給（對照組），每種寫法每組至少 5 次，看做到的比例和變異。5.0.0 只寫方法，不實跑。
   - KI-130 兩列沒人負責的追溯項（DD-4112）寫進文件並加回歸測試：之一「一個 run 一個資料夾，資料夾已存在就報錯，附狀態檔」寫進 docs/07 第 4 節；之二「開工門檻和安全底線分開，已開始的工作不會被門檻中斷」寫進 docs/04〈週額度收尾〉。兩條都寫了目的、3 個反例和合法出口，鎖住的是既有行為（`evidence_record.py` 從不覆寫；`usage_line.py` 到停止線只擋新的重工作，到豁免上限才擋其他），沒有新增擋下規則。
+  - docs/14 防護一節原本 7 條說法沒有能觸發的行為（GC-01、07、13、14、35、36、39），逐條處理：GC-01（安全帶不是剎車）、GC-07（不是安全邊界）對到既有測試（讀機密被擋、標出的指令照跑附提醒、doctor 報 OS 隔離 NOT_ENFORCED）；其餘 5 條在 docs/14 改成照實的寫法（判斷型、沒有這項防護），`GUARD_CLAIMS.json` 標 `rewritten` 並用 `doc_says` 鎖住這些字。沒有為了讓說法成立而新寫防護工具。`guard_claims.py` 的 UNMAPPED 行會標出已改寫的條目。
+  - `guard_check.py` 的 ar_repeat（AR-074）：在沒有 `adapters/*/REGRESSIONS.json` 的 checkout 裡看不到變體的測試，原本會把「已完成的列都是變體列」的條目誤判 MISSING；現在列成 NOTE（說明要在含變體的 checkout 用 `--rules` 判），基板或全部層的已完成列照舊要回歸測試。
 
 - 第 1 批補記（C3W 對 `rule_change.py changelog --since v4.0.1` 時發現漏記）：`tools/guard_rules.json` 每條規則加上 `purpose` 目的句，G01、G02、G10、G12、G20、G21、G30、G41、G42、G51、G52 是既有規則補目的；新增 G55（專案初衷只由 PO 定，不由代理改，KI-167）、G56（記憶檔封存不刪，錯的那份使用者同意後仍可刪，KI-167）。`docs/11_claude_desktop.md`「開 worker 的限制」改成「開不開由 PO 決定」，「結束工作線」說明確認視窗是使用者自己選的權限模式，不是 DW 加的步驟（KI-036）。
 
@@ -199,6 +201,7 @@ MAJOR：部分舊設定和舊工單會變成不通過，見「遷移」和「從
 
 ### 已知限制
 
+- 容器的 443「只放行 IPv4 目的 IP」只有靜態檢查（selftest 讀 `init_firewall.sh` 的規則），沒有做網路實測（KI-186，總監裁定接受）。
 - KI-144（不做，DD-4110，決定編號 L0-144）：`audit_log` 的欄位不改成 OpenTelemetry `gen_ai.*` 命名，因為沒有工具讀這些欄位。要遙測，請直接用平台內建的 OpenTelemetry 匯出。
 - KI-131（不做，DD-4110，決定編號 L0-131）：`trace_report.py` 不加 `--impact`，因為實際工單沒有填追溯編號，沒有東西可列。決定被推翻時，用 `rule_copies.py` 找出所有要跟著改的地方。
 - 第 4 批的 D07～D09（KI-149～151）延到下週（WO-410-71，RULING 12-12）。這三項仍列在下面的「延後」。

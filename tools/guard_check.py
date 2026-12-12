@@ -23,6 +23,9 @@ Rule items (always):
               (tools/ or adapters/*/) for its KI, or a registry row whose `ar` lists the entry (form test / check,
               or judgment with its reason: the legal exit for a lesson no program can see). MISSING only when one
               of the citing rows is done (a fix without a test); while all are open it is a NOTE (the fix is coming).
+              5.0.0 (AR-074): a checkout with no adapters/*/REGRESSIONS.json cannot see the variants' tests, so an
+              entry whose done rows are all variant rows (變體層 not base / 全部) is a NOTE there, not MISSING;
+              run it with --rules on a checkout that holds the variants to judge it.
 Project items (only with --director D; REPO defaults to the folder above D):
   settings    setup_project_settings.py --repo REPO report mode exit 0
   ignored     git -C REPO check-ignore -q .claude/settings.local.json
@@ -80,7 +83,7 @@ def _kis(value):
 
 
 def ar_repeats(ledger_text, regressions, rows, test_token):
-    """[(ar, citing ids, kinds, tested)] for every AR entry two or more ledger rows cite."""
+    """[(ar, citing ids, kinds, tested, layers of the done rows)] for every AR entry two or more ledger rows cite."""
     kis = set()
     for test in regressions:
         if isinstance(test, dict):
@@ -99,7 +102,8 @@ def ar_repeats(ledger_text, regressions, rows, test_token):
         if len(citing) < 2:
             continue
         tested = ar in upgraded or any(r["id"] in kis or test_token.search(r.get("evidence") or "") for r in citing)
-        out.append((ar, [r["id"] for r in citing], [r.get("kind") for r in citing], tested))
+        out.append((ar, [r["id"] for r in citing], [r.get("kind") for r in citing], tested,
+                    [r.get("layer") for r in citing if r.get("kind") == "done"]))
     return out
 
 
@@ -175,19 +179,30 @@ def main(argv=None):
         print(f"NOTE    ar_repeat: no known-issues ledger{' at ' + ledger.as_posix() if ledger else ''} (--ledger), not checked")
     else:
         regressions = []
-        for path in [rules / "tools" / "REGRESSIONS.json"] + sorted((rules / "adapters").glob("*/REGRESSIONS.json")):
+        variant_files = sorted((rules / "adapters").glob("*/REGRESSIONS.json"))
+        for path in [rules / "tools" / "REGRESSIONS.json"] + variant_files:
             try:
                 regressions += json.loads(path.read_text(encoding="utf-8-sig")).get("tests", [])
             except (OSError, ValueError, AttributeError, TypeError):
                 pass
         repeats = ar_repeats(ledger.read_text(encoding="utf-8-sig"), regressions, rows,
                              _load("known_issues_check", tools).TEST_TOKEN)
-        bad = [r for r in repeats if not r[3] and "done" in r[2]]
-        for ar, ids, kinds, tested in repeats:
+        unseen = set()
+        if not variant_files:
+            unseen = {r[0] for r in repeats if not r[3] and r[4]
+                      and all(str(x or "").strip().lower() not in ("", "base", "全部", "all") for x in r[4])}
+        bad = [r for r in repeats if not r[3] and "done" in r[2] and r[0] not in unseen]
+        for ar, ids, kinds, tested, layers in repeats:
             if not tested and "done" not in kinds:
                 print(f"NOTE    ar_repeat {ar}: cited by {', '.join(ids)}, all still open; the fix needs a regression test")
-        item("ar_repeat", not bad, "; ".join(f"{ar} cited by {', '.join(ids)}, no regression test" for ar, ids, _, _ in bad)[:400]
-             or f"{len(repeats)} repeated entr{'y' if len(repeats) == 1 else 'ies'}, each with a regression test",
+            elif ar in unseen:
+                print(f"NOTE    ar_repeat {ar}: cited by {', '.join(ids)}; the done rows are variant rows "
+                      f"({', '.join(sorted(set(map(str, layers))))}) and this checkout has no adapters/*/REGRESSIONS.json, "
+                      "not judged here (--rules a checkout that holds the variants)")
+        item("ar_repeat", not bad, "; ".join(f"{ar} cited by {', '.join(ids)}, no regression test" for ar, ids, *_ in bad)[:400]
+             or f"{len(repeats) - len(unseen)} repeated entr{'y' if len(repeats) - len(unseen) == 1 else 'ies'}, "
+             "each with a regression test"
+             + (f"; {len(unseen)} more cited only by variant rows, not judged in this checkout" if unseen else ""),
              "add a regression test for one citing row (REGRESSIONS.json `ki`, or its test_ name in the 證據 cell); "
              "a lesson no program can see: a registry row of form judgment whose `ar` lists the entry")
 

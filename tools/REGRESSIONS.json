@@ -2487,6 +2487,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.0 C3L5B KI-130 (DD-4112) items 1 + 2: docs/07 writes one run one folder (an existing folder is an error, a status file with it) with purpose, 3 counterexamples and a legal exit; evidence_record keeps two records for two runs with one label, the first unchanged, with exit code, times and git state; docs/04 writes the start threshold apart from the safety floor (started work is not cut off) with purpose, 3 counterexamples and a legal exit; usage_line at the stop line blocks only a new heavy call, light work passes, only stop + exempt blocks it, reading still passes; usage_line never stops a process; both rows registered as test"
+    },
+    {
+      "name": "test_ki_186_claims_say_what_code_does",
+      "ki": "KI-186",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-186 gap: of the 7 docs/14 guard claims with no triggered behaviour, GC-01 and GC-07 map to the checks that trigger them; GC-13, 14, 35, 36, 39 are rewritten in docs/14 to say there is no guard and marked rewritten with doc_says; no unmapped claim is left unrewritten; a rewritten entry without doc_says is CLAIM_ENTRY, dropped words are CLAIM_SAYS"
+    },
+    {
+      "name": "test_ki_162_ar_repeat_variant_rows",
+      "ki": "KI-162",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B AR-074: in a checkout with no adapters/*/REGRESSIONS.json an AR entry whose done rows are all variant rows is a NOTE (not judged, with how to judge it), not MISSING; a done base or 全部 row is still judged; with the variant registry present a tested entry is OK and an untested one MISSING"
     }
   ]
 }

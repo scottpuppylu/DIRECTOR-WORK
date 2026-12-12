@@ -17,7 +17,8 @@ Problems (exit 1):
   CLAIM_STALE         an entry's row or text is no longer in its file (the docs changed: update the entry)
   CLAIM_TEST          a named test is not in tools/selftest.py, is not called in main(), or has no check( / expect(
                       whose name holds the `check` text (the claim must be asserted, not only mentioned)
-  CLAIM_ENTRY         an entry with no id, a duplicate id, neither tests nor unmapped, or both
+  CLAIM_ENTRY         an entry with no id, a duplicate id, neither tests nor unmapped, or both; a `rewritten` entry
+                      (5.0.0 C3L5B: the docs were changed to say there is no guard) with no doc_says words
   CLAIM_SAYS          a doc_says phrase is missing from the claim's row or line (L-079: the docs say what the code does)
 Entries with `unmapped` are listed as UNMAPPED lines (reported, not failing): a statement or a decision not to build
 something has no behaviour a test can trigger. Last line `GUARD_CLAIMS: PASS|FAIL claims=N tested=T unmapped=U
@@ -136,6 +137,8 @@ def check(repo, claims_path=None, selftest=None):
         if not cid or cid in seen:
             problems.append(f"CLAIM_ENTRY {cid or '(no id)'}: {'duplicate id' if cid else 'no id'}")
         seen.add(cid)
+        if c.get("rewritten") and not c.get("doc_says"):
+            problems.append(f"CLAIM_ENTRY {cid}: rewritten needs doc_says (the words that say there is no guard)")
         if bool(c.get("tests")) == bool(c.get("unmapped")):
             problems.append(f"CLAIM_ENTRY {cid}: give either tests or unmapped (a reason), not {'both' if c.get('tests') else 'neither'}")
         file = c.get("file") or ""
@@ -191,7 +194,8 @@ def check(repo, claims_path=None, selftest=None):
             elif not words or not asserted(bodies[name], words):
                 problems.append(f"CLAIM_TEST {cid}: {name} has no check named {words[:60]!r}")
         if c.get("unmapped"):
-            unmapped.append(f"UNMAPPED {cid} {(c.get('row') or c.get('text') or '')[:60]}: {c['unmapped']}")
+            unmapped.append(f"UNMAPPED {cid} {(c.get('row') or c.get('text') or '')[:60]}: {c['unmapped']}"
+                            + (" [rewritten: the docs say so]" if c.get("rewritten") else ""))
     for file, units in units_by_file.items():
         mine = [c for c in claims if (c.get("file") or "") == file]
         rows = {c.get("row") for c in mine if c.get("row")}
