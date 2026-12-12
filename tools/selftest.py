@@ -36393,6 +36393,83 @@ def test_ki_192_rule_id_registry(tmp):
           str(real)[:300])
 
 
+def test_ki_186_guard_claims_mapped(tmp):
+    """5.0.0 KI-186 (P1): every guard the docs promise (docs/14 防護 section, docs/10 lesson 80) maps in
+    tools/GUARD_CLAIMS.json to selftest checks that assert it; guard_claims.py fails on a row with no entry, a stale
+    entry, a test that does not assert the claim, or a claim whose words drifted from what the code does. Not blocked:
+    a statement or a decision not to build something, entered as unmapped with its reason (listed, not failing)."""
+    expect("ki186 the real docs and tests: every guard claim is mapped", "guard_claims.py", 0, "--repo", TOOLS.parent,
+           says=["GUARD_CLAIMS: PASS", "UNMAPPED GC-35"], lacks=["CLAIM_"])
+    firewall = (TOOLS / "container" / "init_firewall.sh").read_text(encoding="utf-8")
+    https = firewall.split("  https)", 1)[-1].split("\n  *) die", 1)[0]
+    accepts = [line.strip() for line in https.splitlines() if "-j ACCEPT" in line]
+    check("ki186 init_firewall https opens 443 only by IPv4 address (getent ahostsv4, -d address, no name match)",
+          'getent ahostsv4 "$name"' in https and accepts == ['iptables -A OUTPUT -p tcp -d "$addr" --dport 443 -j ACCEPT']
+          and "-m string" not in firewall and "ip6tables -A OUTPUT -p tcp" not in firewall, https[-400:])
+    ran = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "guard_check.py"), "--rules", str(TOOLS.parent)],
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    check("ki186 guard_check runs the claims item", "OK      claims (" in ran.stdout, ran.stdout[-600:])
+
+    doc = ("# Guide\n\n## 防護：哪些真的擋、哪些只提醒\n\n**一定擋**讀機密。\n\n| 項目 | 等級 |\n|---|---|\n"
+           "| 機密讀取 | **擋** |\n| 容器 | 443 只放行 IPv4 目的 IP |\n\n```\n| 不是表格 | x |\n```\n\n## 下一節\n\n| 項目 | z |\n|---|---|\n| 別節 | z |\n")
+    test_src = ('def test_a(tmp):\n    check("a: secret read is denied", True)\n    # check("a: only in a comment"\n\n'
+                'def test_b(tmp):\n    expect("b: container opens 443 by address", "x.py", 0)\n\n'
+                'def test_c(tmp):\n    check("c: never called", True)\n\n'
+                'def main():\n    guarded(test_a, tmp)\n    guarded(test_b, tmp)\n')
+    claims = {"schema": "dw-guard-claims/1",
+              "sections": [{"file": "docs/g.md", "heading": "## 防護：哪些真的擋、哪些只提醒"}],
+              "claims": [{"id": "C1", "file": "docs/g.md", "text": "**一定擋**讀機密", "unmapped": "summary"},
+                         {"id": "C2", "file": "docs/g.md", "row": "項目|機密讀取",
+                          "tests": [{"test": "test_a", "check": "secret read is denied"}]},
+                         {"id": "C3", "file": "docs/g.md", "row": "項目|容器", "doc_says": ["IPv4 目的 IP"],
+                          "tests": [{"test": "test_b", "check": "opens 443 by address"}]}]}
+    base = {"docs/g.md": doc, "tools/selftest.py": test_src, "tools/GUARD_CLAIMS.json": json.dumps(claims, ensure_ascii=False)}
+    repo = c3l5_dir(tmp, "k186")
+    c3l5_write(repo, base)
+    expect("ki186 a mapped section, a fenced table and another section pass", "guard_claims.py", 0, "--repo", repo,
+           says=["GUARD_CLAIMS: PASS claims=3 tested=2 unmapped=1", "UNMAPPED C1"], lacks=["CLAIM_"])
+
+    def case(name, says, docs=None, tests=None, edit=None, code=1):
+        data = json.loads(json.dumps(claims))
+        if edit:
+            edit(data["claims"])
+        files = dict(base, **{"tools/GUARD_CLAIMS.json": json.dumps(data, ensure_ascii=False)})
+        if docs:
+            files["docs/g.md"] = docs(doc)
+        if tests:
+            files["tools/selftest.py"] = tests(test_src)
+        folder = c3l5_dir(tmp, "k186_" + re.sub(r"\W+", "_", name))
+        c3l5_write(folder, files)
+        expect(f"ki186 {name}", "guard_claims.py", code, "--repo", folder, says=list(says))
+
+    case("a new guard row with no entry", ["CLAIM_ROW_UNMAPPED docs/g.md:", "項目|稽核", "GUARD_CLAIMS: FAIL"],
+         docs=lambda d: d.replace("| 容器 |", "| 稽核 | **擋** |\n| 容器 |"))
+    case("a new bold claim line with no entry", ["CLAIM_ROW_UNMAPPED docs/g.md:", "**只提醒**"],
+         docs=lambda d: d.replace("| 項目 | 等級 |", "打轉時**只提醒**。\n\n| 項目 | 等級 |"))
+    case("a reworded row leaves its entry stale", ["CLAIM_STALE C2: row '項目|機密讀取' not found"],
+         docs=lambda d: d.replace("| 機密讀取 |", "| 讀機密 |"))
+    case("a renamed check", ["CLAIM_TEST C2: test_a has no check named 'secret read is denied'"],
+         tests=lambda t: t.replace("secret read is denied", "secret read is reminded"))
+    case("a check only in a comment is not an assertion", ["CLAIM_TEST C2: test_a has no check named 'only in a comment'"],
+         edit=lambda c: c[1]["tests"].__setitem__(0, {"test": "test_a", "check": "only in a comment"}))
+    case("a test not called in main()", ["CLAIM_TEST C2: test_c is not called in main()"],
+         edit=lambda c: c[1]["tests"].__setitem__(0, {"test": "test_c", "check": "never called"}))
+    case("a test that does not exist", ["CLAIM_TEST C2: test_gone is not in tools/selftest.py"],
+         edit=lambda c: c[1]["tests"].__setitem__(0, {"test": "test_gone", "check": "x"}))
+    case("L-079 the docs drift from what the code does", ["CLAIM_SAYS C3: 'IPv4 目的 IP' is not in the claim any more"],
+         docs=lambda d: d.replace("443 只放行 IPv4 目的 IP", "443 只放行白名單"))
+    case("an entry with tests and unmapped", ["CLAIM_ENTRY C2: give either tests or unmapped (a reason), not both"],
+         edit=lambda c: c[1].__setitem__("unmapped", "x"))
+    case("an entry with neither", ["CLAIM_ENTRY C1: give either tests or unmapped (a reason), not neither"],
+         edit=lambda c: c[0].pop("unmapped"))
+    case("a duplicate id", ["CLAIM_ENTRY C2: duplicate id"], edit=lambda c: c[2].__setitem__("id", "C2"))
+    case("a moved section heading cannot run", ["heading", "GUARD_CLAIMS: FAIL (cannot run)"], code=2,
+         docs=lambda d: d.replace("## 防護：", "## 防護改名："))
+    empty = c3l5_dir(tmp, "k186_none")
+    c3l5_write(empty, {"docs/g.md": doc})
+    expect("ki186 no claims file cannot run", "guard_claims.py", 2, "--repo", empty, says=["GUARD_CLAIMS: FAIL (cannot run)"])
+
+
 def test_ki_162_guard_check_rules(tmp):
     """5.0.0 KI-162 (P0) + R-6: tools/guard_check.py is the one guard check (docs/13 step 11 had none). It runs
     rules_registry.check, lists every rule still only written down (form text: R-6 says delete -> check -> standard ->
@@ -37040,6 +37117,7 @@ def main():
         # ---- C3L5B begin ----
         guarded(test_ki_162_guard_check_rules, tmp)  # 5.0.0 C3L5B KI-162
         guarded(test_ki_192_rule_id_registry, tmp)  # 5.0.0 C3L5B KI-192
+        guarded(test_ki_186_guard_claims_mapped, tmp)  # 5.0.0 C3L5B KI-186
         # ---- C3L5B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

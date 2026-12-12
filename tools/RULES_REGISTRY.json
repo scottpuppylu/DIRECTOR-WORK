@@ -1167,6 +1167,20 @@
    "purpose": "基板和變體的規則編號不再撞號（G53 曾同時指 tag 和 agy 的登入檔）",
    "severity": "FAIL",
    "added": "5.0.0"
+  },
+  {
+   "id": "C-186",
+   "layer": "base",
+   "source": "docs/14_user_guide.md#防護：哪些真的擋、哪些只提醒",
+   "sentence": "這一節的每一條說法都登記在 tools/GUARD_CLAIMS.json，對到會實際觸發它的測試檢查；guard_claims.py 比對，新加或改了字卻沒更新登記就失敗",
+   "form": "check",
+   "enforced_by": [
+    "tools/guard_claims.py:check",
+    "test_ki_186_guard_claims_mapped"
+   ],
+   "purpose": "文件宣稱的防護和程式實際行為是同一句話（教訓 80／L-079），不讓使用者多信",
+   "severity": "FAIL",
+   "added": "5.0.0"
   }
  ]
 }

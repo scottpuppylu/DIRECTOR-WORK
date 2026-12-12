@@ -15,6 +15,8 @@ Rule items (always):
               delete it if nothing needs it -> a check (tool or test) -> a standard (a template or schema file the
               work is written into) -> judgment (written down on purpose, with judgment_reason and verify). Legal
               exit: register it as one of those; a `text` row is MISSING until then.
+  claims      (KI-186) with tools/GUARD_CLAIMS.json and tools/selftest.py in the rules checkout: guard_claims.check,
+              every guard the docs promise maps to selftest checks that assert it (a NOTE when the files are not there)
   ar_repeat   with a known-issues ledger (--ledger, else <D>/KNOWN_ISSUES.md): an anti-repeat entry (AR-nnn in the
               「相關防重犯條目」 column) that two or more ledger rows cite is a lesson that came back. At least one
               of those rows must have a regression test: a test_ name in its evidence, a REGRESSIONS.json entry
@@ -156,6 +158,17 @@ def main(argv=None):
     texts = text_rows(rows)
     item("text_only", not texts, f"{len(texts)} row(s) only written down: {', '.join(texts[:12])}" if texts
          else "no rule is only written down", f"{R6}；改登記表那一列的 form")
+    if not (rules / "tools" / "GUARD_CLAIMS.json").is_file() or not (rules / "tools" / "selftest.py").is_file():
+        print("NOTE    claims: no tools/GUARD_CLAIMS.json with tools/selftest.py in the rules checkout, not checked")
+    else:
+        claims = _load("guard_claims", tools)
+        rebuild = f"fix what `python -I -X utf8 {tools.as_posix()}/guard_claims.py --repo {rules.as_posix()}` lists"
+        try:
+            found, _, n = claims.check(rules)
+            item("claims", not found, f"claims={n['claims']} tested={n['tested']} unmapped={n['unmapped']}"
+                 + (f"; {'; '.join(found[:3])}"[:400] if found else ""), rebuild)
+        except claims.CannotRun as error:
+            item("claims", False, str(error)[:400], rebuild)
 
     ledger = pathlib.Path(a.ledger) if a.ledger else (director / "KNOWN_ISSUES.md" if director else None)
     if ledger is None or not ledger.is_file():

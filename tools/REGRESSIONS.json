@@ -2463,6 +2463,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.0 C3L5B KI-192: tools/RULE_IDS.json is the one rule-id registry of base and variants; rules_registry.check fails a variant on a G-number the base does not define, on a listed collision (G12 dsh, G53 agy) and on an own id without its prefix; a base id in a variant prefix and overlapping prefixes fail too; reuse of a base rule, self-test ids and the base checkout pass"
+    },
+    {
+      "name": "test_ki_186_guard_claims_mapped",
+      "ki": "KI-186",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C3L5B KI-186: every guard claim of docs/14 (防護 section) and lesson 80 maps in tools/GUARD_CLAIMS.json to selftest checks that assert it; guard_claims.py fails on an unmapped row or bold line, a stale entry, a missing / uncalled test or a check name not asserted (a comment does not count), a doc_says phrase gone (L-079), bad entries; unmapped statements are listed, not failing; init_firewall opens 443 only to resolved IPv4 addresses; guard_check runs the claims item"
     }
   ]
 }
