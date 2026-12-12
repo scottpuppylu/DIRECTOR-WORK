@@ -76,7 +76,14 @@ class Hook:
         self.home = self.hg.rule_path(str(pathlib.Path.home()), None)
 
     def stops(self, call, profile="worker"):
-        """The ids of every check that would stop CALL (deny or ask), in a stable order."""
+        """The ids of every check that would stop CALL (deny or ask), in a stable order. 5.0.0 KI-228: an error inside
+        the checks stops the call in the hook (HOOK_ERROR), so it counts as a stop here too."""
+        try:
+            return self._stops(call, profile)
+        except Exception:  # noqa: BLE001 - the hook denies or asks on it (hook_guard.hook_error)
+            return ["HOOK_ERROR"]
+
+    def _stops(self, call, profile):
         hg, out = self.hg, []
         out += [rid for decision, rid, _ in hg.decide(self.data, profile, call, self.rules_path) if decision in ("deny", "ask")]
         tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}

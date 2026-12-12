@@ -162,6 +162,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 - 結論：有 deny 就 exit 2，stderr 是 `BLOCKED by hook_guard [ID]: 原因`；原本的檢查（stash、`reset --hard`、`--protect` 等）擋下時用原本的訊息；有 ask 就 exit 0，stdout 只有一行 `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "[ID] 原因"}}`；其他 exit 0、什麼都不印。**永遠不回 allow**：不出聲就是照 Claude Code 自己的權限流程，hook 只會讓結果更嚴。
 - 多條規則同時命中：deny 優先於 ask，同一種結論取編號最小的。結果只看輸入和規則檔，規則的先後順序不影響結果。
 - 規則檔讀不到或格式錯：exit 1，stderr `hook_guard: bad rules file: ...`。配合 setup 寫的 `"onFailure": "block"`，等於擋下所有工具呼叫，直到規則檔修好。
+- hook_guard 自己出錯（5.0.0 KI-228）：檢查途中丟出例外，不再是 traceback 加 exit 1（平台會照常執行那個呼叫）。worker、cleaner 一律 deny（exit 2，`BLOCKED by hook_guard [HOOK_ERROR]: ...`，remind、ask 模式也一樣；`--hook-format json` 是 `{"decision": "block"}`），總監是 ask（`--hook pre-tool` 沒有 ask，給提醒文字）。角色照 sessions 檔，沒有就用 `--profile`。訊息寫出錯誤種類和 hook_guard.py 的行號，和出口：拆成簡單的寫法（一個呼叫一個指令，或寫成腳本檔再執行），或把錯誤那行回報總監修 hook_guard；不要關掉 hook。block log 記 `HOOK_ERROR`、type `error`。選項、規則檔、sessions 檔、loop 設定錯仍是原本的 exit 1 訊息；只有 loop 提醒本身出錯時略過提醒（規則都已看過）。`rules_purpose_check.py` 把這種錯誤算成擋下，replay 會看得到。
 - 預設規則（`guard_rules.json`）：
 
 | ID | 類別 | worker | director | 擋什麼 |

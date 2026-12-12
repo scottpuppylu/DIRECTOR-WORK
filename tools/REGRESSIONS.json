@@ -1501,6 +1501,12 @@
       "ki": "KI-227",
       "added": "5.0.0",
       "expect": "總監 2026-12-12: a > target written as a name the line set before (F=CLAUDE.md; echo x > $F) was read as the text $F, so the write of CLAUDE.md (G40) or of the guard files (G00) went unseen"
+    },
+    {
+      "name": "test_ki_228_hook_error_fails_closed",
+      "ki": "KI-228",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12 (C2W): an error inside hook_guard's checks ended the hook with exit 1, which the platform runs as allowed (KI-226 read .env that way); now a worker is denied and the Director asked (HOOK_ERROR), with the error and the way out"
     }
   ]
 }

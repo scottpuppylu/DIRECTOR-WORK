@@ -31010,6 +31010,161 @@ def test_ki_227_redirect_to_a_name(tmp):
             killed(f"ki227 {what}", ki227_wrong(module))
 
 
+KI228_CALL = {"tool_name": "Bash", "tool_input": {"command": "cat notes.txt"}, "session_id": "s-other"}
+
+
+def ki228_run(module, func, args, call=None, fault=True):
+    """(exit code, stdout, stderr) of module.main() with module.FUNC made to raise (fault) for one hook input."""
+    import contextlib
+    import io
+    saved = (sys.argv, sys.stdin, getattr(module, func))
+
+    def boom(*_a, **_k):
+        raise IndexError("list index out of range")
+
+    if fault:
+        setattr(module, func, boom)
+    out, err = io.StringIO(), io.StringIO()
+    sys.argv, sys.stdin = ["hook_guard.py"] + list(args), io.StringIO(json.dumps(call or KI228_CALL))
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = module.main()
+    except Exception as error:  # noqa: BLE001 - the unfixed hook: the error leaves main (exit 1 in a process)
+        code = f"raised {type(error).__name__}"
+    finally:
+        sys.argv, sys.stdin = saved[0], saved[1]
+        setattr(module, func, saved[2])
+    return code, out.getvalue(), err.getvalue()
+
+
+def ki228_cases(tmp):
+    """(name, func, args, call, want): want is deny (exit 2, BLOCKED [HOOK_ERROR] with the error and Allowed: on
+    stderr), ask (exit 0, an ask JSON naming HOOK_ERROR), remind (exit 0, the text on stdout, no block), json_block
+    (exit 0, {"decision": "block"} naming HOOK_ERROR) or silent (exit 0, no output: a call with no fault)."""
+    rules = str(TOOLS / "guard_rules.json")
+    sessions = tmp / "ki228_sessions.json"
+    sessions.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": {"s-dir": "director"}}),
+                        encoding="utf-8")
+    config = tmp / "ki228_director_work.json"
+    config.write_text(json.dumps({"runtime": {"roles": {"director_sessions": ["s-dir"]}}}), encoding="utf-8")
+    director_call = dict(KI228_CALL, session_id="s-dir")
+    r = ["--rules", rules]
+    return [
+        ("worker block mode, error in decide", "decide", r + ["--mode", "block"], None, "deny"),
+        ("worker remind mode (default), error in reason", "reason", r, None, "deny"),
+        ("worker ask mode, error in decide", "decide", r + ["--mode", "ask"], None, "deny"),
+        ("worker without --rules, error in reason", "reason", [], None, "deny"),
+        ("cleaner profile, error in decide", "decide", r + ["--profile", "cleaner"], None, "deny"),
+        ("director profile, error in decide", "decide", r + ["--profile", "director"], None, "ask"),
+        ("director by the sessions file, error in decide", "decide", r + ["--sessions", str(sessions)], director_call, "ask"),
+        ("director by the sessions file, error before main sets the role", "strip_heredocs",
+         r + ["--sessions", str(sessions)], director_call, "ask"),
+        ("worker by the sessions file default, error in decide", "decide", r + ["--sessions", str(sessions), "--profile",
+                                                                              "director"], None, "deny"),
+        ("sessions lookup itself fails, --profile director", "session_profile", r + ["--sessions", str(sessions),
+                                                                                    "--profile", "director"], None, "ask"),
+        ("sessions lookup itself fails, --profile worker", "session_profile", r + ["--sessions", str(sessions)], None, "deny"),
+        ("pre-tool hook worker, error in call_facts", "call_facts", ["--hook", "pre-tool", "--config", str(config)], None, "deny"),
+        ("pre-tool hook json format", "call_facts", ["--hook", "pre-tool", "--config", str(config), "--hook-format", "json"],
+         None, "json_block"),
+        ("pre-tool hook director, error in call_facts", "call_facts", ["--hook", "pre-tool", "--config", str(config)],
+         director_call, "remind"),
+        ("no fault: a normal call stays silent", "decide", r + ["--mode", "block"], None, "silent"),
+    ]
+
+
+def ki228_got(code, out, err):
+    if code == 2 and "BLOCKED by hook_guard [HOOK_ERROR]" in err and "IndexError" in err and "Allowed:" in err:
+        return "deny"
+    if code == 0 and '"ask"' in out and "[HOOK_ERROR]" in out and "Allowed:" in out:
+        return "ask"
+    if code == 0 and '"decision": "block"' in out and "HOOK_ERROR" in out:
+        return "json_block"
+    if code == 0 and out.startswith("[HOOK_ERROR]") and "you decide" in out and not err:
+        return "remind"
+    if code == 0 and not out and not err:
+        return "silent"
+    return f"other({code}) {out[:120]} {err[:200]}"
+
+
+def ki228_wrong(module, tmp):
+    """The cases a hook_guard module gets wrong."""
+    wrong = []
+    for name, func, args, call, want in ki228_cases(tmp):
+        got = ki228_got(*ki228_run(module, func, args, call, fault=want != "silent"))
+        if got != want:
+            wrong.append(f"{name}: want {want}, got {got}")
+    return wrong
+
+
+def test_ki_228_hook_error_fails_closed(tmp):
+    """5.0.0 KI-228 (總監 2026-12-12, C2W): hook_guard had no outermost exception handling, so an error inside the
+    checks ended the hook with a traceback and exit 1, and the platform runs a call whose hook exited 1: KI-226
+    (X="a b"; f=$X; cat .env) read a secret file that way with no rule looking. Root cause: main let every exception
+    out. Now main runs the checks under one handler: an error ends as HOOK_ERROR, a worker or cleaner is denied (also
+    in remind and ask mode, and with --hook pre-tool, json format too), the Director is asked (pre-tool: a reminder,
+    that hook has no ask); the role comes from the sessions file, else --profile; the message names the error and the
+    way out, and the block log records it. rules_purpose_check counts such an error as a stop (replay shows it)."""
+    tmp = tmp / "ki228"
+    tmp.mkdir(parents=True, exist_ok=True)
+    source = TOOLS / "hook_guard.py"
+    shipped = mutant(source, [], "ki228_shipped")
+    check("ki228 the shipped module gets every case right", not ki228_wrong(shipped, tmp), str(ki228_wrong(shipped, tmp)))
+    # the block log and the audit log say HOOK_ERROR, with no content in the block log
+    blocks, audit = tmp / "blocks.jsonl", tmp / "audit.jsonl"
+    code, _, _ = ki228_run(shipped, "decide", ["--rules", str(TOOLS / "guard_rules.json"), "--block-log", str(blocks),
+                                              "--audit", str(audit)])
+    line = json.loads(blocks.read_text(encoding="utf-8").splitlines()[-1]) if blocks.exists() else {}
+    check("ki228 block log: rule HOOK_ERROR, type error, decision deny", code == 2 and line.get("rule") == "HOOK_ERROR"
+          and line.get("type") == "error" and line.get("decision") == "deny" and "cat notes" not in json.dumps(line), line)
+    check("ki228 audit log has the HOOK_ERROR line", audit.exists() and "HOOK_ERROR" in audit.read_text(encoding="utf-8"))
+    # a real hook process: exit 2 and the message, no traceback (the platform shows stderr to the model)
+    runner = tmp / "ki228_runner.py"
+    runner.write_text("import importlib.util, sys\n"
+                      "spec = importlib.util.spec_from_file_location('hook_guard', sys.argv[1])\n"
+                      "hg = importlib.util.module_from_spec(spec); spec.loader.exec_module(hg)\n"
+                      "def boom(*a, **k):\n    raise IndexError('list index out of range')\n"
+                      "hg.decide = boom\nsys.argv = [sys.argv[1]] + sys.argv[2:]\nsys.exit(hg.main())\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(runner), str(source), "--rules",
+                           str(TOOLS / "guard_rules.json")], input=json.dumps(KI228_CALL), capture_output=True,
+                          encoding="utf-8")
+    check("ki228 hook process: exit 2, HOOK_ERROR, no traceback", done.returncode == 2 and "[HOOK_ERROR]" in done.stderr
+          and "Traceback" not in done.stderr, (done.returncode, done.stderr[-300:]))
+    # rules_purpose_check replay counts the error as a stop
+    spec = importlib.util.spec_from_file_location("rpc_ki228", TOOLS / "rules_purpose_check.py")
+    rpc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rpc)
+    hook = rpc.Hook(TOOLS / "guard_rules.json")
+    real = hook.hg.decide
+    hook.hg.decide = lambda *a, **k: (_ for _ in ()).throw(IndexError("x"))
+    try:
+        stopped = hook.stops({"tool_name": "Bash", "tool_input": {"command": "ls"}})
+    except Exception as error:  # noqa: BLE001 - the unfixed probe: the error leaves stops()
+        stopped = f"raised {type(error).__name__}"
+    finally:
+        hook.hg.decide = real
+    check("ki228 rules_purpose_check counts a hook error as a stop", stopped == ["HOOK_ERROR"], stopped)
+    for name, what, swaps in [
+        ("ki228_no_handler", "main lets the error out again",
+         [("        return checked(a, seen)\n    except Exception as error:  # noqa: BLE001 - 5.0.0 KI-228: fail closed, "
+           "see hook_error\n        return hook_error(a, seen, error)",
+           "        return checked(a, seen)\n    finally:\n        pass")]),
+        ("ki228_director_denied", "the Director is denied like a worker",
+         [("    what = error_text(error)\n    if director:", "    what = error_text(error)\n    if False:")]),
+        ("ki228_no_session_role", "the sessions file's role is not used",
+         [("                profile = session_profile(seen[\"sessions\"], call, a.profile)\n",
+           "                pass\n")]),
+        ("ki228_session_error_escapes", "an error in the sessions lookup is let out (no --profile fallback)",
+         [("            except Exception:  # noqa: BLE001 - the --profile fallback stands\n                pass",
+           "            finally:\n                pass")]),
+        ("ki228_pretool_role", "the pre-tool hook does not record the director",
+         [('    seen["director"] = is_director(call, roles)\n', "")]),
+    ]:
+        module = mutant(source, swaps, name)
+        if module is not None:
+            killed(f"ki228 {what}", ki228_wrong(module, tmp))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -31441,6 +31596,7 @@ def main():
         guarded(test_ki_220_substitutions_and_unknown_reads, tmp)  # 5.0.0 C2A2
         guarded(test_ki_226_value_without_equals, tmp)  # 5.0.0 C2A2
         guarded(test_ki_227_redirect_to_a_name, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_228_hook_error_fails_closed, tmp)  # 5.0.0 C2W
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

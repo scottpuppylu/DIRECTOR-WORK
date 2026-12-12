@@ -161,6 +161,13 @@ rule of guard_rules.json in "purpose"); rules_purpose_check.py runs their near-b
   any case less itself takes: --LoG-F=), sort -o / --output=FILE; tree -R with -L writes 00Tree.html in the folders it
   lists (KI-081 round 2: <folder>/00Tree.html is the written word).
   While paused, cd / Set-Location / pushd / popd beside allowed commands pass (KI-079: cd x && git status).
+5.0.0 KI-228 (fail closed): an error inside the checks (a line the parser cannot handle, a bug) used to end the hook
+with a traceback and exit 1, and the platform runs a call whose hook exited 1, so no rule had looked at it. Now any
+such error ends as HOOK_ERROR, in every --mode and with --hook pre-tool too: a worker (and a cleaner) is denied (exit
+2, or the json block), the Director is asked (with --hook pre-tool, which has no ask, the Director gets the same text
+as a reminder and the call runs). The message names the error and the way out. A bad option, rules, sessions or loop
+config file stays exit 1 with its own message (a setup error, shown by doctor / guard_check), and an error of the
+loop reminder, which runs after every rule passed the call, is ignored.
 """
 import argparse
 import datetime
@@ -174,6 +181,7 @@ import re
 import shutil
 import subprocess
 import sys
+import traceback
 
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 
@@ -205,6 +213,17 @@ BLOCK_RULES = [
                    ["PowerShell", "& 'Git Portable/bin/git.exe' status"], ["Bash", "PY=python; $PY -V"],
                    ["Bash", "$PYTHON tools/selftest.py"], ["PowerShell", "$py = 'python'; & $py -V"],
                    ["Bash", "echo y | bash scripts/setup.sh"], ["Bash", "eval ls"]]},
+    {"id": "HOOK_ERROR", "purpose": "5.0.0 KI-228: a call the checks fail on (an error inside hook_guard) is not let "
+     "through unchecked: a worker is denied, the Director is asked",
+     "why_not_remind": "no rule looked at such a call, so it may be any call, a secret read or a guarded-file write "
+     "included (those are denied in every mode); a crashed hook used to exit 1, which the platform runs as if allowed",
+     "allowed": "run the step in a simpler form (one command per call, or the commands in a script file run as bash "
+                "x.sh / python x.py), or report the error line to the Director so hook_guard gets fixed; never turn the "
+                "hook off",
+     "negatives": [["Bash", "X=\"a b\"; f=$X; echo $f"], ["Bash", "cat $(ls notes/*.md) | wc -l"],
+                   ["Bash", "for f in a b; do echo \"$f\" > /dev/null; done"],
+                   ["Bash", "echo ${HOME:-/tmp} `date` $'a\\tb'"], ["PowerShell", "$f = 'a.md'; Get-Content $f | Select-Object -First 3"],
+                   ["Bash", "sort -ro out.txt in.txt"]]},
     {"id": "protected", "purpose": "stop a delete or move of a path the sessions file protects",
      "why_not_remind": "the protected files are other lines' inputs; deleting them breaks work that is not visible here",
      "negatives": [["Bash", "cp notes/a.txt notes/b.txt"], ["Bash", "mv a.txt b.txt"], ["Bash", "ls DIRECTOR"]]},
@@ -3676,6 +3695,8 @@ def block_type(rule, data=None):
         return "loop"
     if head in ("builtin", "protected"):
         return head
+    if head == "HOOK_ERROR":
+        return "error"
     if head == "G00":
         return "self"
     if head == "DW6":
@@ -3968,8 +3989,10 @@ def director_write(roles, written, gits, cwd, home):
     return next((f"git {g}" for g in gits), None)
 
 
-def pre_tool_hook(config, fmt, block_path=None):
-    """--hook pre-tool: block a dangerous command (runtime.danger) and any write by a director session (DW6)."""
+def pre_tool_hook(config, fmt, block_path=None, seen=None):
+    """--hook pre-tool: block a dangerous command (runtime.danger) and any write by a director session (DW6).
+    seen: what is known so far (call, director), for hook_error when a check fails (5.0.0 KI-228)."""
+    seen = {} if seen is None else seen
     rt = load_runtime()
     note = ""
     try:
@@ -3977,11 +4000,13 @@ def pre_tool_hook(config, fmt, block_path=None):
     except ValueError as error:
         settings, note = rt.load_runtime(None)[0], f"~ WARN DANGER_CONFIG_UNREADABLE {error}; the default rules apply"
     call = rt.read_hook_input()
+    seen["call"] = call
     rules, problems = danger_rules(settings.get("danger") or {})
     roles = settings.get("roles") or {}
+    seen["director"] = is_director(call, roles)
     lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [])
     home = rule_path(str(pathlib.Path.home()), None)
-    if is_director(call, roles):
+    if seen["director"]:
         what = director_write(roles, written, gits, cwd, home)
         if what:
             block_log(block_path, call, "deny", "DW6")
@@ -3994,6 +4019,61 @@ def pre_tool_hook(config, fmt, block_path=None):
     warn = [note] if note else []
     warn += [f"~ WARN DANGER_RULES_INVALID {p}; this rule is not checked" for p in problems]
     return rt.hook_remind("\n".join(warn)) if warn else 0
+
+
+HOOK_ERROR_ALLOWED = next(r["allowed"] for r in BLOCK_RULES if r["id"] == "HOOK_ERROR")
+
+
+def error_text(error):
+    """One line about an error inside the checks: its type, its text (ASCII, so any console can print it) and the
+    hook_guard line it came from."""
+    frames = [f for f in traceback.extract_tb(error.__traceback__) if pathlib.Path(f.filename).name == "hook_guard.py"]
+    where = f" at hook_guard.py line {frames[-1].lineno}" if frames else ""
+    detail = " ".join(str(error).split())[:160].encode("ascii", "backslashreplace").decode("ascii")
+    return f"{type(error).__name__}: {detail}{where}" if detail else f"{type(error).__name__}{where}"
+
+
+def hook_error(a, seen, error):
+    """5.0.0 KI-228: an error inside the checks never lets the call run unchecked (a crashed hook exits 1, which the
+    platform treats as allowed). A worker or cleaner is denied, the Director is asked; the role is the sessions file's, else
+    --profile (with --hook pre-tool: runtime.roles). Logged as HOOK_ERROR."""
+    call = seen.get("call") if isinstance(seen.get("call"), dict) else {}
+    director = seen.get("director")
+    if director is None:
+        profile = a.profile
+        if seen.get("sessions") is not None:
+            try:
+                profile = session_profile(seen["sessions"], call, a.profile)
+            except Exception:  # noqa: BLE001 - the --profile fallback stands
+                pass
+        director = profile == "director"
+    what = error_text(error)
+    if director:
+        text = (f"[HOOK_ERROR] hook_guard could not check this call ({what}), so no rule looked at it; you decide "
+                f"whether it runs. Allowed: {HOOK_ERROR_ALLOWED}")
+        if a.hook:  # the platform-neutral hook has no ask: the Director sees the text and the call runs
+            print(text)
+            decision = "remind"
+        else:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                     "permissionDecisionReason": text}}))
+            decision = "ask"
+        code = 0
+    else:
+        text = (f"BLOCKED by hook_guard [HOOK_ERROR]: hook_guard could not check this call ({what}), and a call no "
+                f"rule looked at is not run. Allowed: {HOOK_ERROR_ALLOWED}")
+        decision = "deny"
+        if a.hook and a.hook_format == "json":
+            print(json.dumps({"decision": "block", "reason": text}))
+            code = 0
+        else:
+            sys.stderr.write(text + "\n")
+            code = 2
+    try:
+        record(a, seen.get("data"), call, decision, "HOOK_ERROR", text)
+    except Exception:  # noqa: BLE001 - a record, never a reason to change the decision
+        pass
+    return code
 
 
 def main():
@@ -4022,8 +4102,17 @@ def main():
     ap.add_argument("--block-log", help="5.0.0: add one line per deny / ask / remind / pause to FILE (rule id, type, "
                     "decision, tool name; never the command or a path)")
     a = ap.parse_args()
+    seen = {}
+    try:
+        return checked(a, seen)
+    except Exception as error:  # noqa: BLE001 - 5.0.0 KI-228: fail closed, see hook_error
+        return hook_error(a, seen, error)
+
+
+def checked(a, seen):
+    """main after the options: every check of one call. seen collects what hook_error needs (5.0.0 KI-228)."""
     if a.hook:
-        return pre_tool_hook(a.config, a.hook_format, a.block_log)
+        return pre_tool_hook(a.config, a.hook_format, a.block_log, seen)
     loop = None
     if (a.loop_config or a.loop_mode != "remind") and not a.loop_guard:
         print("hook_guard: --loop-config / --loop-mode need --loop-guard", file=sys.stderr)
@@ -4050,6 +4139,7 @@ def main():
             if a.pause_flag and "pause" not in data:
                 raise RulesError(f"{a.rules}: --pause-flag needs a pause section")
             sessions = load_sessions(a.sessions) if a.sessions else None
+            seen["data"], seen["sessions"] = data, sessions
         except RulesError as error:
             print(f"hook_guard: bad {'sessions' if a.sessions and data else 'rules'} file: {error}", file=sys.stderr)
             return 1
@@ -4065,7 +4155,7 @@ def main():
         return 0
     if not isinstance(call, dict):
         return 0
-    original = call
+    seen["call"] = original = call
     if (call.get("tool_name") in ("Bash", "Monitor") and isinstance(call.get("tool_input"), dict)
             and isinstance(call["tool_input"].get("command"), str)):
         # a here-document body is data: every check below sees the line without it; the log keeps the call as sent
@@ -4149,7 +4239,10 @@ def main():
                f"[{ask[1]}] {asked}{note}")
         return 0
     if loop is not None:
-        found = loop.hook_reminder(original, a.audit, loop_conf, a.loop_mode)  # 5.0.0 KI-213: an ask names Allowed:
+        try:  # 5.0.0 KI-228: every rule passed this call already; a loop-reminder error only loses the reminder
+            found = loop.hook_reminder(original, a.audit, loop_conf, a.loop_mode)  # 5.0.0 KI-213: an ask names Allowed:
+        except Exception:  # noqa: BLE001
+            found = None
         if found:
             rule, text = f"LOOP:{found[0]}", found[1]
             if a.loop_mode == "ask":
