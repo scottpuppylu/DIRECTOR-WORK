@@ -27219,12 +27219,36 @@ def test_ki_100_parse_iso_any_fraction(tmp):
         check(f"KI-100: parse_iso({text!r})", rt.parse_iso(text) == want, rt.parse_iso(text))
     check("KI-100: one fraction digit is tenths", rt.parse_iso("2026-12-11T08:00:00.1Z") == want.replace(microsecond=100000))
     check("KI-100: not a time is still None", rt.parse_iso("x") is None and rt.parse_iso("2026-13-01T08:00:00.1234567Z") is None)
-    if sys.version_info >= (3, 11):
-        skip("KI-100 mutation", "Python 3.11+ fromisoformat reads any fraction itself; the mutation runs on 3.9 / 3.10")
-        return
+    # 5.0.0 C3L4 (KI-243): Python 3.11+ fromisoformat reads any fraction itself, so this group used to skip its mutation
+    # there (and regress_all counts a SKIP as a failure). The copies below read through a stand-in with the 3.9 / 3.10
+    # rule (only 3 or 6 digits after a dot), so the padding is tested on every Python, the same way.
+    old_reader = ki100_pre311_datetime()
+    padded = mutant(TOOLS / "_runtime.py", [], "ki100_pre311")
+    if padded is not None:
+        padded.datetime = old_reader
+        check("KI-100: with the 3.9 / 3.10 reader 7 and 9 digits still read",
+              padded.parse_iso("2026-12-11T08:00:00.1234567Z") == want
+              and padded.parse_iso("2026-12-11T08:00:00.123456789+00:00") == want,
+              padded.parse_iso("2026-12-11T08:00:00.1234567Z"))
     module = mutant(TOOLS / "_runtime.py", [("    value = re.sub(", "    value = value if True else re.sub(")], "ki100_no_pad")
     if module is not None:
+        module.datetime = old_reader
         killed("KI-100: without the padding 7 digits read as no time", module.parse_iso("2026-12-11T08:00:00.1234567Z") is None)
+
+
+def ki100_pre311_datetime():
+    """5.0.0 C3L4 (KI-243): a stand-in for the datetime module whose fromisoformat keeps the rule of Python 3.9 / 3.10
+    (a fraction of exactly 3 or 6 digits after a dot, else ValueError), whatever Python runs the test."""
+    class Pre311(datetime.datetime):
+        @classmethod
+        def fromisoformat(cls, text):
+            got = re.search(r"\d{2}:\d{2}:\d{2}([.,])(\d+)", text)
+            if got and (got.group(1) != "." or len(got.group(2)) not in (3, 6)):
+                raise ValueError(f"Invalid isoformat string: {text!r} (the 3.9 / 3.10 rule)")
+            return datetime.datetime.fromisoformat(text)
+    stand_in = type(sys)("datetime_pre311")
+    stand_in.datetime, stand_in.timezone, stand_in.timedelta = Pre311, datetime.timezone, datetime.timedelta
+    return stand_in
 
 
 def test_ki_101_tools_compile_without_warnings(tmp):
@@ -28898,10 +28922,12 @@ def ki197_variant(folder):
     return folder
 
 
-def ki197_run(root, test, *args):
-    """(error, new failures) of one base test run with TOOLS pointed at root/tools; its failures are taken back."""
+def ki197_run(root, test, *args, skips=None):
+    """(error, new failures) of one base test run with TOOLS pointed at root/tools; its failures are taken back.
+    5.0.0 C3L4 (KI-244): with a list as skips= its SKIPs are taken back too and moved into that list, for the caller to
+    check; they are not this group's own (regress_all counts a SKIP left in `skipped` against the group that ran it)."""
     global TOOLS
-    saved, before, error = TOOLS, len(failures), None
+    saved, before, skipped_before, error = TOOLS, len(failures), len(skipped), None
     try:
         TOOLS = root / "tools"
         test(*args)
@@ -28911,6 +28937,9 @@ def ki197_run(root, test, *args):
         TOOLS = saved
     new = failures[before:]
     del failures[before:]
+    if skips is not None:
+        skips.extend(skipped[skipped_before:])
+        del skipped[skipped_before:]
     return error, new
 
 
@@ -28920,8 +28949,13 @@ def test_ki_197_variant_changelog_layout(tmp):
     checkout's own CHANGELOG.md and, in a layout without one, the base notes. The base layout still reads CHANGELOG.md."""
     root = ki197_variant(tmp / "ki197" / "variant")
     check("ki197 the layout has no CHANGELOG.md", not (root / "CHANGELOG.md").exists(), "")
-    error, new = ki197_run(root, test_ki_113_release_commit_note, tmp / "ki197")
+    inner = []
+    error, new = ki197_run(root, test_ki_113_release_commit_note, tmp / "ki197", skips=inner)
     check("ki197 test_ki_113 runs in a variant layout", error is None and not new, (error, new))
+    # 5.0.0 C3L4 (KI-244): the layout is a temp folder, not a git repository, so test_ki_113's tree check always skips
+    # there; that SKIP is test_ki_113's (it runs on its own in the suite), taken back here. Any other SKIP still fails.
+    check("ki197 the only inner SKIP is test_ki_113's tree check (no git history in the temp layout)",
+          all(s.startswith("KI-113 tree check ") for s in inner), inner)
     error, new = ki197_run(root, test_purpose)
     check("ki197 test_purpose runs in a variant layout", error is None and not new, (error, new))
     (root / "CHANGELOG.md").write_text("# CHANGELOG\n\n## 0.0.1+x.1\n\n- no purpose line\n", encoding="utf-8")
