@@ -8482,11 +8482,11 @@ def test_setup_check_221(tmp):
             ("config: no plugin name check", [('            elif "@" not in name:\n', "            elif False:\n")]),
             ("config: no profile / mode values", [("        if data.get(key) is not None and data[key] not in allowed:\n",
                                                    "        if False:\n")]),
-            ("config: no path type check", [("        if data.get(key) is not None and not isinstance(data[key], str):\n",
+            ("config: no path type check", [("        if key not in own and data.get(key) is not None and not isinstance(data[key], str):\n",
                                              "        if False:\n")]),
-            ("config: no list type check", [("        if key in data and not (isinstance(data[key], list)",
+            ("config: no list type check", [("        if key in data and key not in own and not (isinstance(data[key], list)",
                                              "        if False and (isinstance(data[key], list)")]),
-            ("config: no bool type check", [("        if key in data and not isinstance(data[key], bool):\n",
+            ("config: no bool type check", [("        if key in data and key not in own and not isinstance(data[key], bool):\n",
                                              "        if False:\n")]),
             ("config: no regex check", [("        if data.get(key) is not None and pattern_problem(key, data[key]):\n",
                                          "        if False:\n")])]:
@@ -37490,6 +37490,17 @@ def test_ki_275_config_keys_tools_read(tmp):
         check(f"ki275 a wrong {word} is a problem", any(word in p for p in found), found)
     check("ki275 schema types resume_max_bytes and plan_table",
           fc.validate({"resume_max_bytes": "x"}, schema) != [] and fc.validate({"plan_table": 3}, schema) != [])
+    dw = c3l5_dir(tmp, "ki275")  # a key a variant declares (dsh: loop_guard is its settings object) is the variant's
+    shutil.copytree(TOOLS, dw / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    (dw / "adapters" / "x").mkdir(parents=True)
+    own = json.dumps({"schema_version": 1, "loop_guard": {"warn": 3}})
+    plain = sc.check_config(own, [])
+    (dw / "adapters" / "x" / "VARIANT.json").write_text(json.dumps({"config_keys": ["loop_guard"]}), encoding="utf-8")
+    owned = c3l5_mod("setup_check", dw / "tools").check_config(own, [])
+    check("ki275 a key a variant declares is typed by the variant, not by the base",
+          any("loop_guard" in p for p in plain) and owned == [], (plain, owned))
+    check("ki275 schema leaves loop_guard open to a variant's settings object",
+          fc.validate({"loop_guard": {"warn": 3}}, schema) == [] and fc.validate({"loop_guard": "x"}, schema) != [])
 
 
 def test_ki_262_pretool_json_delivered_once(tmp):

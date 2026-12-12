@@ -284,6 +284,7 @@ def check_config(text, notes):
     def say(message):
         problems.append(f"director_work.json: {message}")
 
+    own = variant_config_keys(notes)  # 5.0.0 KI-275: a key a variant declares is typed by the variant's own check
     version = data.get("schema_version", settings.CONFIG_VERSION)
     if version != settings.CONFIG_VERSION or isinstance(version, bool):
         say(f"schema_version {version!r} is not {settings.CONFIG_VERSION}; the tools refuse it (see CHANGELOG.md)")
@@ -305,24 +306,24 @@ def check_config(text, notes):
         if data.get(key) is not None and data[key] not in allowed:
             say(f"{key}: one of {' / '.join(allowed)} or null, got {data[key]!r}")
     for key in CONFIG_STRINGS:
-        if data.get(key) is not None and not isinstance(data[key], str):
+        if key not in own and data.get(key) is not None and not isinstance(data[key], str):
             say(f"{key}: a path string or null, got {type(data[key]).__name__}")
     if data.get("trunk") is not None and not (isinstance(data["trunk"], str) and data["trunk"].strip()):
         say(f"trunk: a branch name or null, got {data['trunk']!r}")  # 5.0.0 KI-274
     for key in CONFIG_LISTS:
-        if key in data and not (isinstance(data[key], list) and all(isinstance(x, str) for x in data[key])):
+        if key in data and key not in own and not (isinstance(data[key], list) and all(isinstance(x, str) for x in data[key])):
             say(f"{key}: a list of strings")
-    only = data.get("guard_only")  # 5.0.0 KI-275: setup_project_settings takes a list or a comma list of rule ids
+    only = None if "guard_only" in own else data.get("guard_only")  # 5.0.0 KI-275: setup_project_settings takes a list or a comma list of rule ids
     if only is not None and not (isinstance(only, str) or (isinstance(only, list) and all(isinstance(x, str) for x in only))):
         say(f"guard_only: a list of rule ids or a comma list, got {only!r}")
-    cap = data.get("resume_max_bytes")  # 5.0.0 KI-275: the same range setup_project_settings exits on
+    cap = None if "resume_max_bytes" in own else data.get("resume_max_bytes")  # 5.0.0 KI-275: the same range setup_project_settings exits on
     if cap is not None and not (isinstance(cap, int) and not isinstance(cap, bool) and 256 <= cap <= 10000):
         say(f"resume_max_bytes: a whole number 256-10000 or null, got {cap!r}")
-    table = data.get("plan_table")  # 5.0.0 KI-275: plan_rows_check takes one path or a list of paths
+    table = None if "plan_table" in own else data.get("plan_table")  # 5.0.0 KI-275: plan_rows_check takes one path or a list of paths
     if table is not None and not (isinstance(table, str) or (isinstance(table, list) and all(isinstance(x, str) for x in table))):
         say(f"plan_table: a path or a list of paths, got {table!r}")
     for key in CONFIG_BOOLS:
-        if key in data and not isinstance(data[key], bool):
+        if key in data and key not in own and not isinstance(data[key], bool):
             say(f"{key}: true or false, got {data[key]!r}")
     for key in CONFIG_PATTERNS:
         if data.get(key) is not None and pattern_problem(key, data[key]):
@@ -382,7 +383,6 @@ def check_config(text, notes):
     if "language" in data:  # 4.0.0 (P-LANG): lang_check.py holds the rule
         for message in neighbour("lang_check").settings_from(data)[1]:
             say(message)
-    own = variant_config_keys(notes)
     unknown = sorted(k for k in data if k not in CONFIG_KEYS and k not in own and not k.startswith("_"))
     if unknown:
         notes.append(f"director_work.json: keys no tool reads: {', '.join(unknown)} (a typo?)")

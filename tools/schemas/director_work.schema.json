@@ -28,7 +28,7 @@
     "trunk": {"type": ["string", "null"]},
     "guard_only": {"type": ["array", "string", "null"], "items": {"type": "string"}},
     "inject_scan": {"type": "boolean"},
-    "loop_guard": {"type": "boolean"},
+    "loop_guard": {"type": ["boolean", "object"]},
     "loop_config": {"type": ["string", "null"]},
     "resume_inject": {"type": ["string", "null"]},
     "resume_max_bytes": {"type": ["integer", "null"], "minimum": 256, "maximum": 10000},
