@@ -51,12 +51,19 @@ The approval is still the user's: the tool checks the evidence before it writes 
                      table / 限制 (or writes a card without these words) is a spec change. Filling in LOCKED / 版次 /
                      time / words, 未決事項 settled by the user's answer, and the other sections are not. The words
                      must also be newer than the latest approval record of another card (recorded_at), when the
-                     message has a time. Words only before that: STALE_WORDS, nothing written. Not seen: a card
-                     written by a shell command, and a card first written already LOCKED with these words (the yes
-                     to a card shown in the chat), which is taken as the record of that yes.
+                     message has a time. Words only before that: STALE_WORDS, nothing written.
+                     KI-223 (總監 2026-12-12): a card first written already LOCKED with these words (the yes to a
+                     card shown in the chat) is the record of that yes, not a spec change: it is spared only the
+                     "after the spec" rule. Only the yes in the user's most recent message before that write counts
+                     (a message the user typed: tool output, host blocks such as <system-reminder> or
+                     <task-notification> and "[Request interrupted by user]" are none), or the words said after the
+                     write; an older yes is STALE_WORDS, nothing written. Not seen: a card written by a shell command.
   without it         the honest record: the words written on the card count, marked source=brief verified=false
                      status=UNVERIFIED (C1A ruling 11; the variant hooks give the transcript; base has none):
                      approve and check print a `~ UNVERIFIED` warning line, gate_check a WARN line; never a FAIL.
+  unreadable         a --transcript that cannot be read (missing, locked, not UTF-8) is the same honest record, not a
+                     block (KI-223, 總監 2026-12-12): a `~ NO_TRANSCRIPT` warning line and why=NO_TRANSCRIPT in the
+                     record (the key the Antigravity hook writes), then the UNVERIFIED warning as above.
 It writes <DIR>/<版次>-<sha256>.approval.json (schema dw-approval/1: brief sha256, sha256 of the words, confirm time,
 source, verified, transcript path and sha256, message time, recorded_at from the clock) and prints an APPROVAL line.
 check then also reads that record: APPROVAL_MISMATCH when its words hash is not the card's, APPROVAL_BROKEN when it
@@ -295,6 +302,18 @@ def message_texts(entry):
     return role, text, entry.get("timestamp")
 
 
+# 5.0.0 KI-223: what the host puts in a user line that the user did not type
+HOST_BLOCKS = re.compile(r"<(task-notification|command-name|command-message|command-args|local-command-stdout|"
+                         r"local-command-stderr|local-command-caveat)>.*?</\1>|\[Request interrupted by user[^\]]*\]",
+                         re.S)
+
+
+def user_spoke(entry):
+    """5.0.0 KI-223: True when a transcript line is a message the user typed (message_texts, then host blocks out)."""
+    found = message_texts(entry)
+    return bool(found and found[0] == "user" and HOST_BLOCKS.sub(" ", found[1]).strip())
+
+
 # 5.0.0 KI-209: a no right before the words (the no, then only words like 要 / 先 / 再 / 有 up to them), in Chinese or
 # English (the text is squashed, so English words run together: "don'tapprove")
 NEGATION = re.compile(r"(?:[不別别沒没未勿莫甭][要用准能可以必需想先再急著着會会太去來来幫帮給给就直接馬上马現在现立刻有]{0,6}"
@@ -387,7 +406,9 @@ def redo(text, edits, back=False):
 
 
 def spec_written_at(entries, brief, want):
-    """5.0.0 KI-210: the transcript line index of the agent's last write of the spec part of this card, or -1."""
+    """5.0.0 KI-210: (cut, locked). cut: the transcript line index of the agent's last write of the spec part of this
+    card, or -1. KI-223 locked: the index of a write of a whole card already holding these words over no card the
+    record showed (the card first written LOCKED), or -1; only when no spec change came after it."""
     steps = brief_steps(entries, brief)
     try:
         card = pathlib.Path(brief).read_bytes().decode("utf-8-sig")
@@ -398,7 +419,7 @@ def spec_written_at(entries, brief, want):
         before = None if content is not None else redo(card, edits, back=True)
         known.insert(0, (before, card))
         card = before
-    state, cut = None, -1
+    state, cut, locked = None, -1, -1
     for (index, content, edits), (back_before, back_after) in zip(steps, known):
         before = state if state is not None else back_before
         after = content if content is not None else redo(before, edits) if before is not None else None
@@ -407,19 +428,21 @@ def spec_written_at(entries, brief, want):
             changed = spec_core(before) != spec_core(after)
         elif after is not None:  # a card written over one this record never showed: holds the yes, or is the spec
             changed = squash(field(strip_comments(after), "使用者確認原話")) != want
+            locked = -1 if changed else index
         else:  # an edit with no known card around it: judged by its own text, lock lines left out
             changed = any(squash(LOCK_LINE.sub("", old)) != squash(LOCK_LINE.sub("", new)) for old, new, _ in edits)
         if changed:
             cut = index
         state = after
-    return cut
+    return cut, (locked if locked > cut else -1)
 
 
 def chat_evidence(words, transcript, brief=None, since=None):
     """5.0.0 KI-031: (evidence dict, None) when the user's own words are in a user message of the host transcript,
     else (None, problem line). The agent's own messages and tool output never count. KI-209: the user's last mention
     decides and must not be a no or a question. KI-210: with brief, only words after the agent last wrote the spec
-    part of that card count; with since, only words said after that time (when the message has a time)."""
+    part of that card count; with since, only words said after that time (when the message has a time). KI-223: a
+    card first written LOCKED takes only the yes of the user's latest message before that write, or one after it."""
     want = squash(words)
     path = pathlib.Path(transcript)
     try:
@@ -435,8 +458,9 @@ def chat_evidence(words, transcript, brief=None, since=None):
             continue
         if isinstance(entry, dict):
             entries.append(entry)
-    cut = spec_written_at(entries, brief, want) if brief is not None else -1
-    said_by, stance, stale = set(), None, False
+    cut, locked = spec_written_at(entries, brief, want) if brief is not None else (-1, -1)
+    latest = max((at for at in range(max(locked, 0)) if user_spoke(entries[at])), default=-1)
+    said_by, stance, stale, earlier = set(), None, False, False
     for index, entry in enumerate(entries):
         found = message_texts(entry)
         said, breaks = flat(found[1]) if found else ("", set())
@@ -448,6 +472,9 @@ def chat_evidence(words, transcript, brief=None, since=None):
             continue
         if index < cut or older(found[2], since):
             stale = True
+            continue
+        if index < locked and index != latest:  # KI-223: not the user's latest message before the LOCKED card
+            earlier = True
             continue
         end = start + len(want)
         begin = max([0] + [at + 1 for at in range(start) if said[at] in STOPS] + [at for at in breaks if at <= start])
@@ -463,6 +490,9 @@ def chat_evidence(words, transcript, brief=None, since=None):
     if stale:
         return None, ("STALE_WORDS: 使用者說這句確認原話是在代理最後一次寫規格（初衷卡的一句話、B 表、限制）"
                       "之前，或在上一次核准之前；規格寫好給使用者看過之後，要使用者再確認一次")
+    if earlier:
+        return None, ("STALE_WORDS: 初衷卡第一次寫入就是 LOCKED，只認使用者在寫卡前最近一則訊息裡的確認原話（最近一次"
+                      "核准）；這句是更早說的，之後使用者又說過別的話。把卡給使用者看，請他再確認一次")
     if said_by:
         return None, ("SELF_APPROVAL: 使用者確認原話只出現在代理自己的訊息裡，不是使用者說的；代理不能自己核准，"
                       "要使用者在對話裡親口確認")
@@ -543,12 +573,15 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
         stale = reapprove_problem(data, folder)
         if stale:
             return "FAIL", [f"  - {stale}"]
-        evidence = None
+        evidence, unread = None, None
         if from_chat:  # 5.0.0 KI-031: check the user's words before anything is written
             if transcript:
                 evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief,
                                               approved_since(folder, rev, sha))
-                if why:
+                if why and why.startswith("NO_TRANSCRIPT"):  # KI-223 ruling: cannot be read -> recorded, no block
+                    evidence, unread = {"source": "brief", "verified": False, "status": "UNVERIFIED",
+                                        "why": "NO_TRANSCRIPT", "transcript": pathlib.Path(transcript).as_posix()}, why
+                elif why:
                     return "FAIL", [f"  - {why}"]
             else:  # C1A ruling 11: no transcript to check the words against: recorded as UNVERIFIED, a warning
                 evidence = {"source": "brief", "verified": False, "status": "UNVERIFIED"}
@@ -560,6 +593,8 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
             load_common().write_bytes_atomic(record, body.encode("utf-8"))
             lines.append(f"  APPROVAL {record} source={evidence['source']} verified={str(evidence['verified']).lower()}"
                          + ("" if evidence["verified"] else " UNVERIFIED"))
+            if unread:
+                lines.append(f"  ~ {unread}；不擋，記成 UNVERIFIED（KI-223）")
             if not evidence["verified"]:
                 lines.append(f"  ~ {unverified_line(record.name)}")
         lines.append(f"  BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}")

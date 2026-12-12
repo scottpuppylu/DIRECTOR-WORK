@@ -25335,7 +25335,8 @@ def test_ki_031_from_chat_writes_evidence(tmp):
 
 def test_ki_031_no_user_words_rejected(tmp):
     """5.0.0 KI-031: tool output (tool_result), a host <system-reminder>, a meta line and a side chain (a subagent's
-    prompt) are not the user's words; nothing is written. A transcript that cannot be read fails too."""
+    prompt) are not the user's words; nothing is written. A transcript that cannot be read is no block since KI-223
+    (總監 2026-12-12): recorded UNVERIFIED with why=NO_TRANSCRIPT and a `~ NO_TRANSCRIPT` warning line."""
     folder, brief = ki031_brief(tmp, "ki031_none")
     transcript = ki031_transcript(folder / "t.jsonl", [
         ki031_user("好"),
@@ -25349,7 +25350,8 @@ def test_ki_031_no_user_words_rejected(tmp):
     check("ki031 words only in tool output, reminders, meta lines or side chains: NO_USER_WORDS, nothing written",
           code == 1 and "NO_USER_WORDS" in out and not (folder / "brief-history").exists(), out)
     code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", folder / "missing.jsonl")
-    check("ki031 a transcript that cannot be read fails", code == 1 and "NO_TRANSCRIPT" in out, out)
+    check("ki031 a transcript that cannot be read: no block, recorded UNVERIFIED (KI-223)",
+          code == 0 and "~ NO_TRANSCRIPT" in out and "verified=false UNVERIFIED" in out, out)
     code, _ = run("spec_gate.py", "approve", "--brief", brief, "--transcript", transcript)
     check("ki031 --transcript without --from-chat is a usage error", code == 2, LAST_RUN["stderr"])
 
@@ -30214,6 +30216,94 @@ def test_ki_083_unless_line_mutations(tmp):
             killed(f"ki083 r2 {label}", wrong(verdicts(module, module.load_rules(rules_path))))
 
 
+def ki223_case(tmp, name, label):
+    """(brief, transcript, approve should pass) of one KI-223 story: the card is first written already LOCKED."""
+    folder = tmp / name
+    brief = spec_brief_300(folder, KI210_CARD, approve=False)
+    show, yes = ki031_agent("卡：給櫃台看今天名單的小網頁……這樣對嗎？"), ki031_user("核准規格")
+    write = ki210_tool("Write", file_path=str(brief), content=KI210_CARD)
+    host = [ki031_user("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"),
+            ki031_user("<system-reminder>背景工作結束</system-reminder>"), ki031_user("[Request interrupted by user]"),
+            {"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "x", "content": "ok"}]}},
+            ki031_user("<command-name>/status</command-name>"), ki031_user("x", isMeta=True)]
+    if label == "yes, then the card written LOCKED":
+        entries, ok = [show, yes, write], True
+    elif label == "yes, host lines and tool output, then the card written LOCKED":
+        entries, ok = [show, yes, *host, write], True
+    elif label == "an old yes, the user said more, then the card written LOCKED":
+        entries, ok = [show, yes, ki031_agent("好的"), ki031_user("順便幫我看一下明天的天氣"), write], False
+    elif label == "an old yes, a newer yes in another message, then the card written LOCKED":
+        entries, ok = [show, yes, ki031_user("等等"), ki031_user("好，核准規格"), write], True
+    elif label == "an old yes, the card written LOCKED, the user says it again after":
+        entries, ok = [show, yes, ki031_user("另外一件事"), write, ki031_agent("卡寫好了，這樣對嗎？"), yes], True
+    elif label == "an old yes before the draft, then the card written LOCKED over the draft":
+        entries, ok = [yes, ki210_tool("Write", file_path=str(brief), content=ki210_draft(KI210_CARD)), show,
+                       ki031_user("嗯"), write], False
+    else:
+        raise ValueError(label)
+    return brief, ki031_transcript(folder / "t.jsonl", entries), ok
+
+
+KI223_LABELS = ["yes, then the card written LOCKED", "yes, host lines and tool output, then the card written LOCKED",
+                "an old yes, the user said more, then the card written LOCKED",
+                "an old yes, a newer yes in another message, then the card written LOCKED",
+                "an old yes, the card written LOCKED, the user says it again after",
+                "an old yes before the draft, then the card written LOCKED over the draft"]
+
+
+def test_ki_223_locked_card_latest_yes_only(tmp):
+    """5.0.0 KI-223 (總監 2026-12-12, C2A3 ruling 1): a card the agent first writes already LOCKED with the user's
+    words (the card was shown in the chat, the user said yes) is spared only the KI-210 "after the spec" rule. Root
+    cause: spec_written_at took such a write as no spec change and nothing else looked at the order, so a yes from any
+    time before passed. Now only the yes in the user's latest message before that write counts (task notifications,
+    reminders, "[Request interrupted by user]", tool output, slash-command lines and meta lines are not the user
+    talking), or the words said after the write; an older yes is STALE_WORDS and nothing is written. A transcript that
+    cannot be read is no block: the honest UNVERIFIED record with why=NO_TRANSCRIPT and a `~ NO_TRANSCRIPT` line.
+    Mutations: the latest-message rule out, host lines counted as the user, the LOCKED write not noted, an
+    unreadable transcript failing again."""
+    for i, label in enumerate(KI223_LABELS):
+        brief, transcript, ok = ki223_case(tmp, f"ki223_{i}", label)
+        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
+        history = sorted(p.name for p in (brief.parent / "brief-history").glob("1-*"))
+        if ok:
+            check(f"ki223 {label}: approved", code == 0 and "verified=true" in out and len(history) == 2, out)
+        else:
+            check(f"ki223 {label}: STALE_WORDS, nothing written", code == 1 and "STALE_WORDS" in out and not history,
+                  out)
+    brief, _, _ = ki223_case(tmp, "ki223_unread", KI223_LABELS[0])
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript",
+                    brief.parent / "missing.jsonl")
+    record = next(iter((brief.parent / "brief-history").glob("*.approval.json")), None)
+    data = json.loads(record.read_text(encoding="utf-8")) if record else {}
+    check("ki223 a transcript that cannot be read: no block, the UNVERIFIED record with the reason",
+          code == 0 and "~ NO_TRANSCRIPT" in out and "source=brief verified=false" in out
+          and data.get("verified") is False and data.get("why") == "NO_TRANSCRIPT",
+          out + json.dumps(data, ensure_ascii=False))
+    code, out = run("spec_gate.py", "check", "--brief", brief)
+    check("ki223 check then passes with the UNVERIFIED warning", code == 0 and "UNVERIFIED" in out, out)
+    source = TOOLS / "spec_gate.py"
+    for name, swaps in (
+            ("latest rule out", [("        if index < locked and index != latest:", "        if False:")]),
+            ("host lines count", [('HOST_BLOCKS.sub(" ", found[1]).strip()', "found[1].strip()")]),
+            ("locked write not noted", [("locked = -1 if changed else index", "locked = -1")]),
+            ("unreadable fails", [('if why and why.startswith("NO_TRANSCRIPT"):', "if False:")])):
+        module = mutant(source, swaps, f"ki223_{name.replace(' ', '_')}")
+        if module is None:
+            continue
+        wrong = []
+        for i, label in enumerate(KI223_LABELS):
+            brief, transcript, ok = ki223_case(tmp, f"ki223_{name.replace(' ', '_')}_{i}", label)
+            status, _ = module.check(brief, brief.parent / "brief-history", True, True, transcript)
+            if (status == "PASS") != ok:
+                wrong.append(label)
+        brief, _, _ = ki223_case(tmp, f"ki223_{name.replace(' ', '_')}_unread", KI223_LABELS[0])
+        status, _ = module.check(brief, brief.parent / "brief-history", True, True, brief.parent / "missing.jsonl")
+        if status != "PASS":
+            wrong.append("unreadable")
+        killed(f"ki223 {name}", wrong)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -30637,6 +30727,7 @@ def main():
         guarded(test_ki_222_groups_build_own_fixtures, tmp)  # 5.0.0 C2A2
         guarded(test_ki_081_tree_rerun_less_case_git_c, tmp)  # 5.0.0 C2A2
         guarded(test_ki_083_unless_line_mutations, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_223_locked_card_latest_yes_only, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

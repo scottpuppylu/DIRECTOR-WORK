@@ -1453,6 +1453,12 @@
       "ki": "KI-083",
       "added": "5.0.0",
       "expect": "總監 2026-12-12 (C2A3): the KI-083 fix (G51 / G10 unless_line, full match on the whole line) has mutation tests"
+    },
+    {
+      "name": "test_ki_223_locked_card_latest_yes_only",
+      "ki": "KI-223",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12 (C2A3 ruling 1): a card first written already LOCKED is spared only the 'after the spec' rule; only the yes in the user's latest message before that write counts; a transcript that cannot be read is recorded UNVERIFIED, no block"
     }
   ]
 }
