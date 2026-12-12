@@ -32349,6 +32349,73 @@ def test_ki_238_stop_gate_wake_write_arms_os(tmp):
         killed("ki-238: without the call stop_gate wake --write arms no OS wake", len(c3l3_calls(log)) == before)
 
 
+def test_ki_240_doctor_reads_variant_hooks(tmp):
+    """5.0.0 KI-240 (S5): doctor reads the variant's VARIANT.json "hooks" (tools/variant_info.py) and checks each hook
+    is where it must be: installed_as with {repo} / {director} / {home} filled in, or path in the DW checkout. Missing:
+    NOT_ENFORCED install (counted, exit 1) and a 重建: line with the entry's repair command, placeholders filled in.
+    All there: no line. A broken VARIANT.json or an entry without repair: WARN, not a crash. The base (no adapters):
+    nothing. Mutation: with the existence check out a missing hook passes."""
+    d = tmp / "ki240"
+    dw = d / "dw"
+    tools_dir = dw / "tools"
+    tools_dir.mkdir(parents=True)
+    (dw / "adapters" / "antigravity").mkdir(parents=True)
+    (dw / "adapters" / "antigravity" / "agy_guard.py").write_text("print('ok')\n", encoding="utf-8")
+    hooks = [{"path": "adapters/antigravity/agy_guard.py", "event": "PreToolUse",
+              "installed_as": "{director}/adapters/antigravity/agy_guard.py",
+              "repair": "python -I -X utf8 {director}/tools/install.py install --to {director}/tools --execute"},
+             {"path": "adapters/antigravity/agy_guard.py", "event": "Stop"}]
+    (dw / "adapters" / "antigravity" / "VARIANT.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+    (dw / "adapters" / "broken.bak-1").mkdir()
+    (dw / "adapters" / "broken.bak-1" / "VARIANT.json").write_text("{", encoding="utf-8")
+    (dw / "adapters" / "other").mkdir()
+    (dw / "adapters" / "other" / "VARIANT.json").write_text("[1]", encoding="utf-8")
+    repo = d / "proj"
+    director = repo / "DIRECTOR"
+    doctor = load_tool_240("doctor")
+    gaps = doctor.install_gaps(repo, variant=tools_dir, director=director, home=d / "home")
+    missing = [g for g in gaps if g[0] == "NOT_ENFORCED"]
+    want = f"python -I -X utf8 {director.as_posix()}/tools/install.py install --to {director.as_posix()}/tools --execute"
+    check("ki-240: a variant hook not installed is NOT_ENFORCED with its event, path and the place it must be",
+          len(missing) == 1 and "PreToolUse hook adapters/antigravity/agy_guard.py" in missing[0][1]
+          and f"{director.as_posix()}/adapters/antigravity/agy_guard.py" in missing[0][1], str(gaps))
+    check("ki-240: the repair command comes with it, {director} filled in", missing and missing[0][2] == want,
+          str(missing))
+    warns = [g[1] for g in gaps if g[0] == "WARN"]
+    check("ki-240: an entry without repair and a VARIANT.json that is not an object are WARN; a .bak- folder is skipped",
+          any("hooks #2 has no repair" in w for w in warns) and any("adapters/other/VARIANT.json" in w for w in warns)
+          and not any("broken" in w for w in warns), str(warns))
+    (director / "adapters" / "antigravity").mkdir(parents=True)
+    (director / "adapters" / "antigravity" / "agy_guard.py").write_text("print('ok')\n", encoding="utf-8")
+    gaps = doctor.install_gaps(repo, variant=tools_dir, director=director, home=d / "home")
+    check("ki-240: the hook installed: no NOT_ENFORCED line", not [g for g in gaps if g[0] == "NOT_ENFORCED"], str(gaps))
+    base = d / "base" / "tools"
+    base.mkdir(parents=True)
+    check("ki-240: the base (no adapters folder): no line", doctor.install_gaps(repo, variant=base) == [])
+    repo2 = d7_git_repo(d / "proj2")
+    home = d / "home2"
+    (home / ".claude").mkdir(parents=True)
+    hooks2 = [{"path": "tools/hook_guard.py", "event": "PreToolUse", "installed_as": "{repo}/.agent/hooks/guard.py",
+               "repair": "python -I -X utf8 {repo}/DIRECTOR/tools/install.py install --execute"}]
+    dw2 = d / "dw2"
+    (dw2 / "adapters" / "x").mkdir(parents=True)
+    (dw2 / "adapters" / "x" / "VARIANT.json").write_text(json.dumps({"hooks": hooks2}), encoding="utf-8")
+    code, out = run("doctor.py", "--repo", repo2, "--home", home, "--managed", d / "managed.json", "--variant-tools",
+                    dw2 / "tools")
+    lines = out.splitlines()
+    at = next((i for i, line in enumerate(lines) if line.startswith("NOT_ENFORCED ") and "install: PreToolUse hook "
+               "tools/hook_guard.py" in line), None)
+    check("ki-240 doctor CLI: NOT_ENFORCED install line, then the 重建: line with {repo} filled in, exit 1",
+          at is not None and code == 1 and lines[at + 1].strip()
+          == f"重建: python -I -X utf8 {repo2.as_posix()}/DIRECTOR/tools/install.py install --execute", out[-800:])
+    module = mutant(TOOLS / "doctor.py", [("            if not pathlib.Path(where).exists():",
+                                           "            if False:")], "ki240_no_exists")
+    if module is not None:
+        killed("ki-240: without the existence check a missing variant hook passes",
+               not [g for g in module.install_gaps(d / "proj3", variant=tools_dir, director=d / "proj3" / "DIRECTOR")
+                    if g[0] == "NOT_ENFORCED"])
+
+
 # ---- C3L3 end ----
 
 
@@ -32804,6 +32871,7 @@ def main():
         guarded(test_ki_238_wake_os_cron_launchd_fired, tmp)  # 5.0.0 C3L3
         guarded(test_ki_238_wakes_reports_missed, tmp)  # 5.0.0 C3L3
         guarded(test_ki_238_stop_gate_wake_write_arms_os, tmp)  # 5.0.0 C3L3
+        guarded(test_ki_240_doctor_reads_variant_hooks, tmp)  # 5.0.0 C3L3
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
