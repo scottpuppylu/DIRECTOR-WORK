@@ -23692,7 +23692,8 @@ def test_ki_001_require_clear_fails_on_open(tmp):
     ki410_cases("ki 5.0.0 require-clear", f, cases)
     expect("ki 5.0.0 require-clear: a done row is not listed", f, 1, ledger, "--require-clear", lacks="KI_NOT_CLEAR KI-002")
     ki410_mutants("ki 5.0.0 require-clear", TOOLS / f, cases, (
-        ("the option ignored", [("        clear, more = require_clear(rows, parse_repos(a.repo))\n",
+        ("the option ignored", [("        clear, more = require_clear(rows, parse_repos(a.repo), decisions, "
+                                 "a.decision_pattern)\n",
                                  "        clear, more = [], []\n")]),
         ("only open rows counted", [("            for r in rows if r[\"kind\"] != \"done\"]",
                                      "            for r in rows if r[\"kind\"] == \"open\"]")])))
@@ -23754,7 +23755,8 @@ def test_ki_001_require_clear_passes_all_done(tmp):
            g2_main(module, "--repo", work, *cfg) != 0)
 
 
-RELEASE_CLEAR = "            clear, _ = tool.require_clear(rows, {\"base\": str(self.repo)})  # --require-clear (KI-001, KI-158)\n"
+RELEASE_CLEAR = ("            clear, _ = tool.require_clear(rows, {\"base\": str(self.repo)}, known)  "
+                 "# --require-clear (KI-001, KI-158)\n")
 
 
 def ki500_mutant_out(path, swaps, name, *args):
@@ -37057,6 +37059,111 @@ def test_c4b_t3_unittest_method_names(tmp):
            f"cdx={repo}", "--strict", says="KI_EVIDENCE_NOT_FOUND KI-904")
 
 
+C4B_T1_PLAN = ("# 計畫\n\n## 決定編號\n\n| 編號 | 內容 | 狀態 |\n|---|---|---|\n"
+               "| DD-1 | 不做 X | 有效 |\n| DD-2 | 延後 Y | 已由 DD-3 撤銷 |\n| DD-3 | 撤銷 DD-2 | 有效 |\n"
+               "\n## 另一段裁定\n\n| 編號 | 內容 | 狀態 |\n|---|---|---|\n| DD-5 | 延後 Z 到下週（PO） | 有效 |\n"
+               "\n## 工單表（有負責工單欄，不是決定表）\n\n| ID | 負責工單 | 狀態 |\n|---|---|---|\n| DD-9 | WO-1 | 有效 |\n")
+C4B_T1_EXIT = "                if ok:\n                    continue\n"
+C4B_T1_RELEASE = "            known = tool.read_decisions(files) if files else None  # C4B T1: the legal exit\n"
+
+
+def test_ki_267_require_clear_decisions(tmp):
+    """5.0.0 C4B T1 (總監 12-12 18:21, B3W_TODO): the legal exit of --require-clear. A row whose status is 不做 / 延後
+    and whose evidence names a decision ID that is 有效 in the decision table (RULING_410_PLAN.md: any table with 編號
+    and 狀態 columns and no owner column) is decided and passes, through known_issues_check.py --decisions and
+    release.py --decisions / "decisions" in the config. Red, all stopped: a decision that is not in the table, a revoked
+    one (已由 DD-3 撤銷), no decision ID; also 等資料 (waiting is not a decision) and a decision ID found only in an
+    owner table. Without --decisions nothing changes (every closed row stops). Mutation tested."""
+    d = tmp / "c4b_t1"
+    d.mkdir(parents=True)
+    plan = _write_text(d / "PLAN.md", C4B_T1_PLAN)
+    nothing = _write_text(d / "NOTES.md", "# 筆記\n\n| ID | 內容 |\n|---|---|\n| DD-1 | x |\n")
+    good = [ki410_row("KI-101", status="不做", evidence="DD-1（L0-1）：依 DD-0 不做，總監裁定"),
+            ki410_row("KI-102", status="延後", evidence="延到下週（WO-1），DD-5")]
+    bad = [ki410_row("KI-103", status="不做", evidence="DD-7（沒登記）"),
+           ki410_row("KI-104", status="延後", evidence="DD-2"),
+           ki410_row("KI-105", status="不做", evidence="總監說不做"),
+           ki410_row("KI-106", status="等資料", evidence="DD-1"),
+           ki410_row("KI-107", status="不做", evidence="DD-9"),
+           ki410_row("KI-108")]
+    decided_only = ki410_ledger(d, "decided", good)
+    mixed = ki410_ledger(d, "mixed", good + bad)
+    f = "known_issues_check.py"
+    cases = [
+        ("不做 / 延後 with a 有效 decision passes", [decided_only, "--require-clear", "--decisions", plan], 0,
+         ["NOTE KI_DECIDED KI-101: 不做, DD-1 有效 in the decision table", "NOTE KI_DECIDED KI-102: 延後, DD-5 有效",
+          "KNOWN_ISSUES: PASS rows=2 open=0 done=0 reset=0 closed=2"]),
+        ("without --decisions the same rows stop (unchanged)", [decided_only, "--require-clear"], 1,
+         ["KI_NOT_CLEAR KI-101: 不做, owner WO-1", "KI_NOT_CLEAR KI-102: 延後, owner WO-1"]),
+        ("red: unregistered, revoked, no DD, waiting, owner table, open", [mixed, "--require-clear", "--decisions", plan],
+         1, ["KI_NOT_CLEAR KI-103: 不做, owner WO-1 (DD-7 is not in the decision table)",
+             "KI_NOT_CLEAR KI-104: 延後, owner WO-1 (DD-2 is 已由 DD-3 撤銷, not 有效)",
+             "KI_NOT_CLEAR KI-105: 不做, owner WO-1 (no decision ID in the evidence cell)",
+             "KI_NOT_CLEAR KI-106: 等資料, owner WO-1 (only 不做 / 延後 with a valid decision is decided)",
+             "KI_NOT_CLEAR KI-107: 不做, owner WO-1 (DD-9 is not in the decision table)",
+             "KI_NOT_CLEAR KI-108: open, owner WO-1", "NOTE KI_DECIDED KI-101", "NOTE KI_DECIDED KI-102"]),
+        ("a file with no decision table cannot be read as one", [decided_only, "--require-clear", "--decisions", nothing],
+         2, ["FAIL --decisions: NOTES.md has no decision table"]),
+        ("a missing decision file", [decided_only, "--require-clear", "--decisions", d / "missing.md"], 2,
+         ["FAIL --decisions: FileNotFoundError"]),
+    ]
+    ki410_cases("c4b t1 decisions", f, cases)
+    expect("c4b t1 decisions: a decided row is not KI_NOT_CLEAR", f, 1, mixed, "--require-clear", "--decisions", plan,
+           lacks=["KI_NOT_CLEAR KI-101", "KI_NOT_CLEAR KI-102"])
+    ki410_mutants("c4b t1 decisions", TOOLS / f, cases, (
+        ("the legal exit ignored", [(C4B_T1_EXIT, "                if False:\n                    continue\n")]),
+        ("--decisions not passed on", [("        clear, more = require_clear(rows, parse_repos(a.repo), decisions, "
+                                        "a.decision_pattern)\n", "        clear, more = require_clear(rows, "
+                                        "parse_repos(a.repo))\n")]),
+        ("a revoked decision counts", [("        if states and all(plain_word(s) in VALID_WORDS for s in states):\n",
+                                        "        if states:\n")]),
+        ("an unregistered decision counts", [("        states = decisions.get(ident) or []\n",
+                                              "        states = decisions.get(ident) or [\"有效\"]\n")]),
+        ("等資料 counts as decided", [("    if row[\"kind\"] != \"closed\" or not any(w in plain_word(row[\"status\"]) "
+                                     "for w in DECIDED_WORDS):\n", "    if row[\"kind\"] != \"closed\":\n")]),
+        ("an owner table read as decisions", [("            if {\"id\", \"status\"} - set(cols) or \"owner\" in "
+                                               "column_map(head):\n", "            if {\"id\", \"status\"} - set(cols):\n")]),
+    ))
+
+    # release.py: --decisions and "decisions" in the config reach the ledger step
+    origin, base, config = rel_origin(tmp, "c4b_t1_release")
+    cfg = ("--config", config)
+    r = "release.py"
+    none_left = f"# CHANGELOG\n\n## 1.1.0（{rel_today()}）\n\n- notes\n\n### 延後\n\n- 沒有（已知問題總表沒有未結的列）。\n\n## 1.0.0\n\n- first\n"
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0")
+    (work / "DIRECTOR").mkdir()
+    rel_write(work / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + "".join(good))
+    rel_write(work / "DIRECTOR" / "PLAN.md", C4B_T1_PLAN)
+    rel_write(work / "CHANGELOG.md", none_left)
+    rel_git(work, "commit", "-q", "-am", "deferred part")
+    passed = ("STEP ledger: OK KNOWN_ISSUES: PASS rows=2 open=0 reset=0 (every row done or decided: 2 by a valid "
+              "decision, KI-101 DD-1, KI-102 DD-5); 延後 matches (0 open)")
+    expect("c4b t1 release: --decisions lets decided rows pass", r, 0, "--repo", work, *cfg, "--decisions", plan,
+           says=passed)
+    expect("c4b t1 release: without --decisions they stop (unchanged)", r, 1, "--repo", work, *cfg,
+           says=["KI_NOT_CLEAR KI-101: 不做, owner WO-1", "STEP FAIL: known_issues_check: 2 problem(s)"])
+    named = json.loads(pathlib.Path(config).read_text(encoding="utf-8"))
+    named["release"]["decisions"] = ["DIRECTOR/PLAN.md"]
+    named_config = _write_text(base / "decisions.json", json.dumps(named))
+    expect("c4b t1 release: \"decisions\" in the config, relative to the repo", r, 0, "--repo", work, "--config",
+           named_config, says=passed)
+    expect("c4b t1 release: a missing decision file stops", r, 1, "--repo", work, *cfg, "--decisions",
+           d / "missing.md", says="the known-issues ledger KNOWN_ISSUES.md cannot be checked")
+    revoked = rel_clone(origin, base / "revoked")
+    rel_commit(revoked, "1.1.0")
+    (revoked / "DIRECTOR").mkdir()
+    rel_write(revoked / "DIRECTOR" / "KNOWN_ISSUES.md", "# 已知問題總表\n\n" + KI410_HEAD + "".join(good) + bad[1])
+    rel_write(revoked / "CHANGELOG.md", none_left)
+    rel_git(revoked, "commit", "-q", "-am", "deferred part")
+    expect("c4b t1 release: a revoked decision still stops", r, 1, "--repo", revoked, *cfg, "--decisions", plan,
+           says=["KI_NOT_CLEAR KI-104: 延後, owner WO-1 (DD-2 is 已由 DD-3 撤銷, not 有效)",
+                 "STEP FAIL: known_issues_check: 1 problem(s)"], lacks="KI_NOT_CLEAR KI-101")
+    module = mutant(TOOLS / r, [(C4B_T1_RELEASE, "            known = None\n")], "release_c4b_t1_mutant")
+    killed("c4b t1 release: the decisions not read", module is None or
+           g2_main(module, "--repo", work, *cfg, "--decisions", plan) != 0)
+
+
 def test_ki_265_ki219_follows_variant_approval(tmp):
     """C4B B8 (agy ask 2): test_ki_219_brief_history_hashes reads the way out from spec_gate.approval_how, so it
     passes in a checkout whose variant registers its own approval way (VARIANT.json approval_how, as agy does) and
@@ -37803,6 +37910,7 @@ def main(argv=None):
         guarded(test_ki_254_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
         guarded(test_ki_265_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         guarded(test_c4b_t3_unittest_method_names, tmp)  # 5.0.0 C4B T3
+        guarded(test_ki_267_require_clear_decisions, tmp)  # 5.0.0 C4B T1 (KI-267)
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

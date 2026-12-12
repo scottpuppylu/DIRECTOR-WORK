@@ -2583,6 +2583,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.0 C4B B9: rule_change.is_project_rule_file also reads VARIANT.json rule_files"
+    },
+    {
+      "name": "test_ki_267_require_clear_decisions",
+      "ki": "KI-267",
+      "added": "5.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.0 C4B T1 (總監 12-12 18:21): --require-clear's legal exit: 不做 / 延後 with a decision ID that is 有效 in the decision table (RULING_410_PLAN.md) passes; unregistered, revoked or no decision ID still stops; known_issues_check --decisions and release.py --decisions / config decisions"
     }
   ]
 }
