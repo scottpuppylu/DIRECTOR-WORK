@@ -36989,6 +36989,40 @@ def test_c4b_b3_state_dir_ignores_itself(tmp):
           ignore(other))
 
 
+def test_c4b_b9_variant_rule_files(tmp):
+    """C4B B9 (agy ask 3): rule_change.is_project_rule_file also reads the variants' VARIANT.json `rule_files`
+    patterns (by path parts, `**` any number of parts, `~/` the home folder), so an edit of Antigravity's
+    .agent/rules/*.md is a project rule file (KI-161 ④ logs it); the PROJECT_RULE_NAMES names stay; not registered,
+    the folder is no rule file; a bad entry is named."""
+    dw = c4b_checkout(tmp, "c4b_b9_dw", {
+        "antigravity": {"rule_files": ["AGENTS.md", ".agent/rules/*.md", ".agents/rules/*.md"]},
+        "claude": {"rule_files": [".claude/rules/**/*.md", "~/.dw-c4b-b9/RULES.md", 7]}})
+    mod = c3l5_mod("rule_change", dw / "tools")
+    plain = c3l5_mod("rule_change", c4b_checkout(tmp, "c4b_b9_plain", {"antigravity": {}}) / "tools")
+    home = pathlib.Path.home()
+    cases = [(".agent/rules/style.md", True), ("/work/p/.agents/rules/a.md", True), ("\\work\\p\\.Agent\\Rules\\B.MD", True),
+             (".claude/rules/a.md", True), ("/work/p/.claude/rules/deep/er/x.md", True),
+             (str(home / ".dw-c4b-b9" / "RULES.md"), True), ("/work/.dw-c4b-b9/RULES.md", False),
+             (".agent/rules/x.txt", False), ("docs/rules/x.md", False), (".agent/rules/sub/x.md", False),
+             ("/work/p/CLAUDE.md", True), ("/work/p/notes.md", False)]
+    for path, want in cases:
+        check(f"c4b b9 {path} is {'a' if want else 'no'} project rule file", mod.is_project_rule_file(path) is want,
+              mod.is_project_rule_file(path))
+    check("c4b b9 not registered: .agent/rules/x.md is no rule file", plain.is_project_rule_file(".agent/rules/x.md")
+          is False)
+    check("c4b b9 not registered: CLAUDE.md still is", plain.is_project_rule_file("/work/p/CLAUDE.md") is True)
+    call = {"tool_name": "Write", "hook_event_name": "PostToolUse", "session_id": "s",
+            "tool_input": {"file_path": "/work/p/.agents/rules/team.md", "content": "必須用繁中。"}}
+    fields = mod.user_rule_edit(call)
+    check("c4b b9 KI-161: a write of .agents/rules/team.md is a rule_change", isinstance(fields, dict)
+          and fields.get("kind") == "rule_change" and fields["result"]["file"].endswith(".agents/rules/team.md"), fields)
+    problems = []
+    got = mod.rule_files(problems) if callable(getattr(mod, "rule_files", None)) else []
+    check("c4b b9 rule_files lists each pattern once", got.count("AGENTS.md") == 1 and ".claude/rules/**/*.md" in got,
+          got)
+    check("c4b b9 a bad entry is named", any("rule_files entry 7" in p and "claude" in p for p in problems), problems)
+
+
 def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
@@ -37579,6 +37613,7 @@ def main(argv=None):
         guarded(test_c4b_b1_variant_block_rows_have_purpose, tmp)  # 5.0.0 C4B B1
         guarded(test_c4b_b2_variant_agent_tools, tmp)  # 5.0.0 C4B B2
         guarded(test_c4b_b3_state_dir_ignores_itself, tmp)  # 5.0.0 C4B B3
+        guarded(test_c4b_b9_variant_rule_files, tmp)  # 5.0.0 C4B B9
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
