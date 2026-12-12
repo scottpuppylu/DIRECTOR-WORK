@@ -32174,6 +32174,190 @@ def test_s10_audit_event_kinds(tmp):
     except ValueError:
         refused = True
     check("s10 another kind is refused", refused)
+
+
+C3L5_RULE_DOC = "# 安全\n\n## 刪檔\n\n刪檔前必須先列出清單給使用者看。\n一般說明。\n"
+C3L5_PROJECT = "# 專案\n\n## 測試原則\n\n每改一支就跑全套。\n\n## 刪檔\n\n可以刪 build 資料夾。\n"
+
+
+def c3l5_append(log, call):
+    """audit_log.py append for one hook call (stdin); returns the log's entries."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
+                          input=json.dumps(call, ensure_ascii=False), capture_output=True, encoding="utf-8")
+    if done.returncode:
+        failures.append(f"c3l5 append exit {done.returncode}: {(done.stderr or done.stdout)[-300:]}")
+    path = pathlib.Path(log)
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+
+
+def c3l5_edit(path, tool="Edit", event="PostToolUse", **extra):
+    data = {"file_path": path, "old_string": "a", "new_string": "密碼是 hunter2xyz"}
+    data.update(extra)
+    return {"hook_event_name": event, "tool_name": tool, "session_id": "s161", "tool_input": data,
+            "tool_response": {"type": "update"}}
+
+
+def test_ki_161_project_rule_overrides_default(tmp):
+    """5.0.0 KI-161 ①: the project's own rule file wins over DW's default for the same topic; no project rule, DW's
+    default holds. Rule files: CLAUDE.md, AGENTS.md, GEMINI.md, TESTING.md ... (also under .github/ and .claude/)."""
+    change = c3l5_mod("rule_change")
+    own = c3l5_dir(tmp, "k161own")
+    c3l5_write(own, {"CLAUDE.md": C3L5_PROJECT})
+    check("ki161 the project's rule wins", change.prefer_project(own, r"測試原則", "DW-TEST-BATCH")
+          == ("project", ("CLAUDE.md", 3, "## 測試原則")), str(change.prefer_project(own, r"測試原則", "DW-TEST-BATCH")))
+    plain = c3l5_dir(tmp, "k161plain")
+    c3l5_write(plain, {"README.md": "## 測試原則\n\n不是規則檔。\n", "src/CLAUDE.txt": "測試原則\n"})
+    check("ki161 no project rule: DW's default", change.prefer_project(plain, r"測試原則", "DW-TEST-BATCH") == ("dw", None))
+    other = c3l5_dir(tmp, "k161testing")
+    c3l5_write(other, {".github/TESTING.md": "# Testing\n\n## 測試原則\n\n只跑單支。\n"})
+    check("ki161 TESTING.md under .github counts", change.project_rule(other, r"測試原則")
+          == (".github/TESTING.md", 3, "## 測試原則"), str(change.project_rule(other, r"測試原則")))
+    expect("ki161 cli finds the project rule", "rule_change.py", 0, "project-rule", "--project", own, "--topic", "測試原則",
+           says="PROJECT_RULE CLAUDE.md:3 ## 測試原則")
+    expect("ki161 cli: none, DW's default", "rule_change.py", 1, "project-rule", "--project", plain, "--topic", "測試原則",
+           lacks="PROJECT_RULE")
+    expect("ki161 cli: a broken topic cannot run", "rule_change.py", 2, "project-rule", "--project", own, "--topic", "(",
+           says="NOT_RUN")
+
+
+def test_ki_161_override_logged_in_audit(tmp):
+    """5.0.0 KI-161 ②: when the project's rule wins, one kind=rule_override line names DW's rule and the project's
+    file:line; the chain still verifies; doctor's list shows it. DW's default holding writes nothing."""
+    change = c3l5_mod("rule_change")
+    own = c3l5_dir(tmp, "k161o")
+    c3l5_write(own, {"CLAUDE.md": C3L5_PROJECT})
+    log = pathlib.Path(tmp) / "k161o.jsonl"
+    change.prefer_project(own, r"測試原則", "DW-TEST-BATCH", audit=log, session_id="s161")
+    entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("ki161 one rule_override line", len(entries) == 1 and entries[0]["kind"] == "rule_override"
+          and entries[0]["rule"] == "DW-TEST-BATCH" and entries[0]["reason"] == "CLAUDE.md:3"
+          and entries[0]["result"] == {"status": "override", "scope": "測試原則"} and entries[0]["session_id"] == "s161",
+          str(entries)[:300])
+    expect("ki161 the chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+    expect("ki161 doctor's list shows it", "rule_change.py", 0, "overrides", "--log", log,
+           says="RULE_OVERRIDE DW-TEST-BATCH source=CLAUDE.md:3 scope=測試原則", lacks="SAFETY")
+    plain = c3l5_dir(tmp, "k161o2")
+    quiet = pathlib.Path(tmp) / "k161o2.jsonl"
+    change.prefer_project(plain, r"測試原則", "DW-TEST-BATCH", audit=quiet)
+    check("ki161 DW's default writes nothing", not quiet.exists())
+    cli = pathlib.Path(tmp) / "k161o3.jsonl"
+    expect("ki161 cli with --dw-rule --audit", "rule_change.py", 0, "project-rule", "--project", own, "--topic", "測試原則",
+           "--dw-rule", "DW-TEST-BATCH", "--audit", cli, says="PROJECT_RULE CLAUDE.md:3")
+    expect("ki161 cli wrote the line", "rule_change.py", 0, "overrides", "--log", cli, says="RULE_OVERRIDE DW-TEST-BATCH")
+    expect("ki161 no log: an empty list", "rule_change.py", 0, "overrides", "--log", pathlib.Path(tmp) / "none.jsonl",
+           lacks="RULE_OVERRIDE")
+
+
+def test_ki_161_safety_override_flagged_not_blocked(tmp):
+    """5.0.0 KI-161 ②⑤: a safety rule (delete, secret, push, publish, pay) also gives way to the project's rule, but its
+    rule_override line says safety: true and doctor's list marks it SAFETY. Nothing is blocked; an unwritable log does
+    not bring DW's default back."""
+    change = c3l5_mod("rule_change")
+    own = c3l5_dir(tmp, "k161s")
+    c3l5_write(own, {"CLAUDE.md": C3L5_PROJECT})
+    log = pathlib.Path(tmp) / "k161s.jsonl"
+    got = change.prefer_project(own, r"刪檔", "G10-delete", audit=log, scope="刪 build 資料夾")
+    check("ki161 safety: the project's rule still holds", got == ("project", ("CLAUDE.md", 7, "## 刪檔")), str(got))
+    change.log_override(log, "D01-push", "使用者 2026-12-12 10:00 的話", "push 到私人備份")
+    change.log_override(log, "H-178M", "CLAUDE.md:3", "測試原則")
+    found = change.overrides(log)
+    check("ki161 safety marked, others not", [(x["rule"], x["safety"]) for x in found]
+          == [("G10-delete", True), ("D01-push", True), ("H-178M", False)], str(found))
+    expect("ki161 doctor's list marks SAFETY", "rule_change.py", 0, "overrides", "--log", log,
+           says=["RULE_OVERRIDE G10-delete source=CLAUDE.md:7 scope=刪 build 資料夾 SAFETY", "D01-push", "SAFETY"])
+    expect("ki161 the chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+    blocked = c3l5_dir(tmp, "k161sdir")
+    check("ki161 unwritable log: the project's rule still holds",
+          change.prefer_project(own, r"刪檔", "G10-delete", audit=blocked)[0] == "project")
+
+
+def test_ki_161_rule_file_change_without_changelog_fails(tmp):
+    """5.0.0 KI-161 ③: DW's own rule file changed (a docs/ rule sentence, a guard_rules.json rule) but the version's
+    CHANGELOG section does not name it, or has no 對齊初衷 line: CHANGELOG_MISSING / CHANGELOG_NO_PURPOSE, exit 1.
+    A change outside DW's rule files needs nothing."""
+    repo = pathlib.Path(tmp) / "k161c"
+    base = c3l5_repo(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC, "CHANGELOG.md": "# Changelog\n\n## 5.0.0\n\n- 其他修正。\n",
+                            "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}]}),
+                            "src/app.py": "x = 1\n"})
+    c3l5_write(repo, {"src/app.py": "x = 2\n", "docs/08_safety_rules.md": C3L5_RULE_DOC.replace("一般說明。", "一般說明改了。")})
+    expect("ki161 only code and plain text changed: in order", "rule_change.py", 0, "changelog", "--repo", repo,
+           "--since", base, lacks="CHANGELOG_")
+    c3l5_write(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC.replace("必須先列出清單", "必須先列出完整清單"),
+                      "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"},
+                                                                      {"id": "G03", "message": "c"}]})})
+    expect("ki161 rule changed, CHANGELOG silent", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
+           says=["CHANGELOG_MISSING docs/08_safety_rules.md#刪檔", "CHANGELOG_MISSING tools/guard_rules.json#G03",
+                 "CHANGELOG_NO_PURPOSE 5.0.0"])
+    expect("ki161 no section for the version", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
+           "--version", "9.9.9", says="CHANGELOG_MISSING 9.9.9")
+    (repo / "CHANGELOG.md").unlink()
+    expect("ki161 no CHANGELOG.md", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
+           says="CHANGELOG_MISSING CHANGELOG.md")
+    expect("ki161 unknown revision cannot run", "rule_change.py", 2, "changelog", "--repo", repo, "--since", "nope",
+           says="NOT_RUN")
+
+
+def test_ki_161_user_rule_edit_auto_logged(tmp):
+    """5.0.0 KI-161 ④: the PostToolUse audit hook (audit_log.py append) adds one kind=rule_change line when a call wrote
+    one of the project's rule files: no manual step. The line has the file and a digest, not the new text."""
+    log = pathlib.Path(tmp) / "k161u.jsonl"
+    entries = c3l5_append(log, c3l5_edit("D" + ":/proj/CLAUDE.md"))
+    check("ki161 the call's line and a rule_change line", [e["kind"] for e in entries] == ["result", "rule_change"]
+          and entries[1]["result"] == {"status": "changed", "file": "D" + ":/proj/CLAUDE.md", "anchor": "-"}
+          and entries[1]["session_id"] == "s161" and entries[1]["reason"].startswith("Edit CLAUDE.md input_sha256="),
+          str(entries)[-400:])
+    check("ki161 the rule_change line keeps no new text", "hunter2" not in json.dumps(entries[1], ensure_ascii=False))
+    entries = c3l5_append(log, dict(c3l5_edit("sub\\AGENTS.md", tool="Write"), tool_response={"type": "create"}))
+    check("ki161 a new AGENTS.md is added", entries[-1]["kind"] == "rule_change"
+          and entries[-1]["result"]["status"] == "added" and entries[-1]["result"]["file"] == "sub/AGENTS.md",
+          str(entries[-1]))
+    for name, call in (("MultiEdit GEMINI.md", c3l5_edit("GEMINI.md", tool="MultiEdit")),
+                       ("TESTING.md", c3l5_edit("/p/TESTING.md")),
+                       ("lower-case claude.md (Windows names ignore case)", c3l5_edit("C" + ":/p/claude.md"))):
+        entries = c3l5_append(log, call)
+        check(f"ki161 {name} logged", entries[-1]["kind"] == "rule_change", str(entries[-1])[:200])
+    expect("ki161 the chain verifies", "audit_log.py", 0, "verify", "--log", log, says="OK")
+
+
+def test_ki_161_non_rule_file_edit_not_logged(tmp):
+    """5.0.0 KI-161 ④ counter-examples: an edit of any other file, a read of CLAUDE.md, a shell command that names it,
+    a failed edit: only the call's own line, no rule_change line."""
+    log = pathlib.Path(tmp) / "k161n.jsonl"
+    calls = [("edit of src/app.py", c3l5_edit("src/app.py")),
+             ("edit of CLAUDE.md.bak", c3l5_edit("CLAUDE.md.bak")),
+             ("edit of docs/claude_notes.md", c3l5_edit("docs/claude_notes.md")),
+             ("read of CLAUDE.md", {"hook_event_name": "PostToolUse", "tool_name": "Read",
+                                    "tool_input": {"file_path": "CLAUDE.md"}, "tool_response": "x"}),
+             ("bash naming CLAUDE.md", {"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                        "tool_input": {"command": "cat CLAUDE.md"}, "tool_response": "x"})]
+    for name, call in calls:
+        entries = c3l5_append(log, call)
+        check(f"ki161 {name}: no rule_change line", entries[-1]["kind"] == "result", str(entries[-1])[:200])
+    entries = c3l5_append(log, c3l5_edit("CLAUDE.md", event="PostToolUseFailure"))
+    check("ki161 failed edit: no rule_change line", entries[-1]["kind"] == "failure", str(entries[-1])[:200])
+    check("ki161 one line per call", len(entries) == len(calls) + 1, str(len(entries)))
+    change = c3l5_mod("rule_change")
+    check("ki161 library: not a dict, no path", change.user_rule_edit("x") is None
+          and change.user_rule_edit({"tool_name": "Edit", "tool_input": {}}) is None)
+
+
+def test_ki_161_typo_fix_with_changelog_passes(tmp):
+    """5.0.0 KI-161 ③ legal exit: a rule change (even a typo fix) named in the version's CHANGELOG section (path, file
+    name, docs/NN or the rule id) with a 對齊初衷 line passes."""
+    repo = pathlib.Path(tmp) / "k161t"
+    base = c3l5_repo(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC, "CHANGELOG.md": "# Changelog\n\n## 5.0.0\n\n- 其他。\n",
+                            "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}]})})
+    c3l5_write(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC.replace("給使用者看", "給使用者過目"),
+                      "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"},
+                                                                      {"id": "G03", "message": "c"}]}),
+                      "CHANGELOG.md": "# Changelog\n\n## 5.0.0\n\n- docs/08：刪檔那句錯字修正。\n- G03：新規則。\n"
+                                      "- 對齊初衷：只改字，不改意思。\n\n## 4.0.0\n\n- 舊的。\n"})
+    expect("ki161 typo fix named with 對齊初衷", "rule_change.py", 0, "changelog", "--repo", repo, "--since", base,
+           lacks="CHANGELOG_")
+    expect("ki161 the version's own section", "rule_change.py", 0, "changelog", "--repo", repo, "--since", base,
+           "--version", "5.0.0", lacks="CHANGELOG_")
+    expect("ki161 an older section does not count", "rule_change.py", 1, "changelog", "--repo", repo, "--since", base,
+           "--version", "4.0.0", says="CHANGELOG_NO_PURPOSE 4.0.0")
 # ---- C3L5 end ----
 
 
@@ -32627,6 +32811,13 @@ def main():
         guarded(test_s6_rule_change_diff, tmp)  # 5.0.0 C3L5
         guarded(test_s10_hint_once_per_round, tmp)  # 5.0.0 C3L5
         guarded(test_s10_audit_event_kinds, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_project_rule_overrides_default, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_override_logged_in_audit, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_safety_override_flagged_not_blocked, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_rule_file_change_without_changelog_fails, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_user_rule_edit_auto_logged, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_non_rule_file_edit_not_logged, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_161_typo_fix_with_changelog_passes, tmp)  # 5.0.0 C3L5
         # ---- C3L5 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

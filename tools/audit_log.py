@@ -551,6 +551,22 @@ def cmd_recover(a):
     return 0
 
 
+def rule_edit_fields(call):
+    """5.0.0 KI-161 ④: the kind=rule_change fields when CALL wrote one of the project's rule files (CLAUDE.md,
+    AGENTS.md, GEMINI.md, TESTING.md ...), else None. rule_change.py decides; if it is missing or fails, no extra line
+    (the call's own line is already written)."""
+    path = pathlib.Path(__file__).with_name("rule_change.py")
+    if not path.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("dw_audit_rule_change", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.user_rule_edit(call)
+    except Exception:  # noqa: BLE001 - a broken helper never costs the audit line
+        return None
+
+
 def cmd_append(a):
     try:
         call = json.loads(sys.stdin.read())
@@ -561,8 +577,12 @@ def cmd_append(a):
         return 1
     updated = masked_output(call)
     try:
-        append_entry(expand(a.log), hook_entry(call))
+        log = expand(a.log)
+        append_entry(log, hook_entry(call))
         failed = None
+        edit = rule_edit_fields(call)
+        if edit:
+            append_entry(log, event_entry(**edit))
     except (AuditError, OSError, ValueError) as error:
         failed = error
     if updated is not None:

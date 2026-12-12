@@ -11,9 +11,13 @@
       file (path, file name or `docs/NN`) or the rule id, and hold the 對齊初衷 line (the PURPOSE five questions).
       `CHANGELOG_MISSING <file>#<anchor>` / `CHANGELOG_NO_PURPOSE <version>`, exit 1; exit 0 when it is in order.
       release.py runs it as one step (hook #2, B3W).
-  python -I -X utf8 rule_change.py project-rule --project DIR --topic REGEX
+  python -I -X utf8 rule_change.py project-rule --project DIR --topic REGEX [--dw-rule ID --audit LOG]
       KI-161 ①②: the project's own rule for a topic (a heading or a line of CLAUDE.md / AGENTS.md / GEMINI.md /
       TESTING.md ... matching REGEX): `PROJECT_RULE <file>:<line> <text>`, exit 0; none: exit 1 (DW's default holds).
+      With --dw-rule and --audit a found rule is also written as one kind=rule_override line.
+  python -I -X utf8 rule_change.py overrides --log LOG
+      KI-161 ②: one line per kind=rule_override line of the audit log, `RULE_OVERRIDE <rule> source=... scope=...`,
+      a safety rule (delete, secret, push, publish, pay) with ` SAFETY` at the end; for doctor. Exit 0 (a list).
 
 Library (other tools call these):
   changes(repo, since, until=None) -> [{"kind": rule|guard|setting, "status": added|changed|removed, "file", "anchor",
@@ -21,6 +25,9 @@ Library (other tools call these):
   normative(text) -> [(anchor, sentence)]           the rule sentences of a Markdown text
   changelog_problems(repo, since, version=None) -> [str]
   project_rule(project, topic) -> (file, line, text) | None
+  prefer_project(project, topic, dw_rule, audit=None, session_id=None, scope=None) -> ("project", hit) | ("dw", None)
+                                          the project's rule wins and the override is logged
+  overrides(log) -> [{"rule", "source", "scope", "safety", "seq"}]                         for doctor
   log_change(audit, file, status, summary, rule="-", anchor="-", session_id=None)        audit kind=rule_change
   log_override(audit, rule, source, scope, session_id=None, safety=None)                 audit kind=rule_override
   user_rule_edit(call) -> fields | None   PostToolUse: the rule_change line for an edit of the project's rule file
@@ -89,7 +96,9 @@ def is_dw_rule_file(path):
 
 
 def is_project_rule_file(path):
-    return pathlib.PurePath(str(path).replace("\\", "/")).name in PROJECT_RULE_NAMES
+    """A project rule file by name (CLAUDE.md, AGENTS.md ...); case ignored, as Windows and macOS find claude.md too."""
+    name = pathlib.PurePath(str(path).replace("\\", "/")).name.lower()
+    return name in {n.lower() for n in PROJECT_RULE_NAMES}
 
 
 # ---- normative sentences ----
@@ -292,6 +301,41 @@ def project_rule(project, topic):
     return None
 
 
+def prefer_project(project, topic, dw_rule, audit=None, session_id=None, scope=None):
+    """KI-161 ①②: whose rule holds for TOPIC. The project's own rule file wins ("project", (file, line, text)); then,
+    with AUDIT, one kind=rule_override line says DW_RULE gave way to it. No project rule: ("dw", None), nothing
+    written. Writing the audit line never changes the answer (a full disk does not bring DW's default back)."""
+    hit = project_rule(project, topic)
+    if not hit:
+        return "dw", None
+    if audit:
+        try:
+            log_override(audit, dw_rule, f"{hit[0]}:{hit[1]}", scope or str(topic), session_id)
+        except Exception:  # noqa: BLE001 - the record is best effort; the project's rule still holds
+            pass
+    return "project", hit
+
+
+def overrides(log):
+    """KI-161 ②: the kind=rule_override lines of an audit log, for doctor; unreadable lines are skipped."""
+    found = []
+    try:
+        lines = pathlib.Path(log).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or entry.get("kind") != "rule_override":
+            continue
+        result = entry.get("result") if isinstance(entry.get("result"), dict) else {}
+        found.append({"rule": entry.get("rule"), "source": entry.get("reason"), "scope": result.get("scope"),
+                      "safety": bool(result.get("safety")), "seq": entry.get("seq")})
+    return found
+
+
 def _event(audit, kind, rule, reason, result, session_id):
     return _load("audit_log").append_event(audit, kind, rule, reason, result, session_id)
 
@@ -359,6 +403,10 @@ def main(argv=None):
     p = sub.add_parser("project-rule", help="the project's own rule for a topic")
     p.add_argument("--project", default=".")
     p.add_argument("--topic", required=True)
+    p.add_argument("--dw-rule", help="the DW rule that gives way (with --audit: write a rule_override line)")
+    p.add_argument("--audit", help="audit log for the rule_override line")
+    p = sub.add_parser("overrides", help="list the rule_override lines of an audit log (for doctor)")
+    p.add_argument("--log", required=True)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "diff":
@@ -375,7 +423,15 @@ def main(argv=None):
             for line in problems:
                 print(line)
             return 1 if problems else 0
-        found = project_rule(a.project, a.topic)
+        if a.cmd == "overrides":
+            for item in overrides(a.log):
+                print(f"RULE_OVERRIDE {item['rule']} source={item['source']} scope={item['scope']}"
+                      + (" SAFETY" if item["safety"] else ""))
+            return 0
+        if a.dw_rule and a.audit:
+            _, found = prefer_project(a.project, a.topic, a.dw_rule, a.audit)
+        else:
+            found = project_rule(a.project, a.topic)
         if found:
             print(f"PROJECT_RULE {found[0]}:{found[1]} {found[2][:160]}")
             return 0
