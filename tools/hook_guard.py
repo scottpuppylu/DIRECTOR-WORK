@@ -152,8 +152,9 @@ rule of guard_rules.json in "purpose"); rules_purpose_check.py runs their near-b
   counts (env | cut -d= -f1, Get-ChildItem env: | Select-Object Name) or clears a variable ($env:X = $null).
   A rule's overrides (rule ids) drops those rules' hits when it applies, so the narrower rule's message is the one
   shown (5.0.0: G54 session delete over the general G10 / G11 delete).
-  Output options count as writes (KI-081): tree -o FILE, less -o / --log-file=FILE (any abbreviation, --log-f=),
-  sort -o / --output=FILE.
+  Output options count as writes (KI-081): tree -o FILE, less -o / --log-file=FILE (any abbreviation, --log-f=, in
+  any case less itself takes: --LoG-F=), sort -o / --output=FILE; tree -R with -L writes 00Tree.html in the folders it
+  lists (KI-081 round 2: <folder>/00Tree.html is the written word).
   While paused, cd / Set-Location / pushd / popd beside allowed commands pass (KI-079: cd x && git status).
 """
 import argparse
@@ -211,7 +212,8 @@ BLOCK_RULES = [
                    ["Bash", "git restore --staged notes.txt"], ["Bash", "echo \"git reset --hard\""]]},
     {"id": "DW6", "purpose": "a session marked director does not change files itself",
      "why_not_remind": "the Director's writes skip the worker's review; the platform setting is the fence, this the belt",
-     "negatives": [["Bash", "git status"], ["Bash", "git branch --list"], ["Read", "PLAN.md"]]},
+     "negatives": [["Bash", "git status"], ["Bash", "git branch --list"], ["Read", "PLAN.md"],
+                   ["Bash", "tree -L 2 docs"], ["Bash", "tree -R docs"], ["Bash", "tree -P R -L 1 docs"]]},
 ]
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "xargs", "call", "timeout", "nice", "ionice", "stdbuf",
             "doas", "watch"}
@@ -1493,18 +1495,52 @@ DOTNET_WRITE = re.compile(r"::(write|append|copy|move|delete|replace|create)", r
 
 
 # 5.0.0 (KI-081): options whose value is a file the command writes; a long option also in any abbreviation of at
-# least min letters after -- (less takes --log-f=FILE for --log-file=FILE)
+# least min characters, the -- counted (less takes --log-f=FILE for --log-file=FILE). nocase: the command matches its
+# long options in any case (less 704 takes --LoG-F=FILE and --Log-File=FILE for --LOG-FILE=FILE)
 OUTPUT_OPTIONS = {"tree": {"short": {"-o"}, "long": {}},
-                  "less": {"short": {"-o", "-O"}, "long": {"--log-file": 5, "--LOG-FILE": 5}},
+                  "less": {"short": {"-o", "-O"}, "long": {"--log-file": 5, "--LOG-FILE": 5}, "nocase": True},
                   "sort": {"short": {"-o"}, "long": {"--output": 3}}}
+# 5.0.0 (KI-081 round 2): tree's short options that take the next word as their value, also inside a group (-oL f 2),
+# and its long options that take the next word when they have no =
+TREE_VALUE_SHORT = set("LPIHTo")
+TREE_VALUE_LONG = {"--charset", "--filelimit", "--timefmt", "--sort", "--gitfile", "--infofile", "--hintro", "--houtro",
+                   "--scheme", "--authority"}
+
+
+def tree_outputs(rest):
+    """5.0.0 (KI-081 round 2): the files tree writes by its options: -o FILE (also in a group: -no FILE), and with -R
+    and -L the 00Tree.html it writes in the folders at that depth (man tree: -R runs tree again there adding
+    -o 00Tree.html; without -L tree drops -R). One word <folder>/00Tree.html per folder named (. when none)."""
+    out, folders, rerun, depth, k, options = [], [], False, False, 0, True
+    while k < len(rest):
+        word, k = rest[k], k + 1
+        if options and word == "--":
+            options = False
+        elif options and word.startswith("--"):
+            if "=" not in word and word in TREE_VALUE_LONG:
+                k += 1
+        elif options and word.startswith("-") and len(word) > 1:
+            for letter in word[1:]:
+                rerun, depth = rerun or letter == "R", depth or letter == "L"
+                if letter in TREE_VALUE_SHORT:
+                    if letter == "o" and k < len(rest):
+                        out.append(rest[k])
+                    k += 1
+        else:
+            folders.append(word)
+    if rerun and depth:
+        out += [(f.rstrip("/\\") or f) + "/00Tree.html" for f in folders or ["."]]
+    return out
 
 
 def option_outputs(name, rest):
-    """The files that an output option of tree / less / sort names (-o FILE, -oFILE, --log-file=FILE, --log-f FILE)."""
+    """The files that an output option of tree / less / sort names (-o FILE, -oFILE, --log-file=FILE, --log-f FILE),
+    with tree -R's 00Tree.html (tree_outputs)."""
     spec = OUTPUT_OPTIONS.get(name)
     if not spec:
         return []
-    out = []
+    out = tree_outputs(rest) if name == "tree" else []
+    fold = (lambda s: s.lower()) if spec.get("nocase") else (lambda s: s)
     for k, word in enumerate(rest):
         value = None
         if word in spec["short"]:
@@ -1514,12 +1550,12 @@ def option_outputs(name, rest):
         elif word.startswith("--"):
             key, eq, given = word.partition("=")
             for full, least in spec["long"].items():
-                if len(key) >= least and full.startswith(key):
+                if len(key) >= least and fold(full).startswith(fold(key)):
                     value = given if eq else (rest[k + 1] if k + 1 < len(rest) else None)
                     break
         if value:
             out.append(value)
-    return out
+    return list(dict.fromkeys(out))  # tree -o FILE is seen by tree_outputs and by the -o loop
 
 
 def writes_file(name, rest):

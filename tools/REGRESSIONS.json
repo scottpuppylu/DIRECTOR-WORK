@@ -1093,7 +1093,10 @@
     },
     {
       "name": "test_ki_102_103_run_worker_leftovers",
-      "ki": "KI-102",
+      "ki": [
+        "KI-102",
+        "KI-103"
+      ],
       "added": "5.0.0",
       "expect": "run_worker removes its container on exit and sweeps leftovers of gone runs only"
     },
@@ -1438,6 +1441,18 @@
       "ki": "KI-222",
       "added": "5.0.0",
       "expect": "總監 2026-12-12: test_acceptance read order_ok.md / report_ok.md that test_gate writes, and test_dispatch's --hash case needed the brief test_acceptance approves, so each failed when run alone or before the other"
+    },
+    {
+      "name": "test_ki_081_tree_rerun_less_case_git_c",
+      "ki": "KI-081",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12 (C2A3): tree -R with -L writes 00Tree.html (a write, DW6 for a director); less long options in any case (--LoG-F=FILE); git -C / -c kept apart (base already right since before 5.0.0 batch 1)"
+    },
+    {
+      "name": "test_ki_083_unless_line_mutations",
+      "ki": "KI-083",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12 (C2A3): the KI-083 fix (G51 / G10 unless_line, full match on the whole line) has mutation tests"
     }
   ]
 }

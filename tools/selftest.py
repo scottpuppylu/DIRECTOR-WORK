@@ -30078,6 +30078,142 @@ def test_ki_222_groups_build_own_fixtures(tmp):
         killed(f"ki222 {label}", error is not None or bool(new))
 
 
+def ki081_hook(command, tool="Bash"):
+    """deny / ask / silent of one shell call under the worker profile (its own copy, so the test also runs on a tree
+    from before 5.0.0 batch 1, which has no fb410_shell)."""
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules",
+                           str(TOOLS / "guard_rules.json"), "--profile", "worker"], capture_output=True, encoding="utf-8",
+                          input=json.dumps({"tool_name": tool, "tool_input": {"command": command}}))
+    if done.returncode == 0 and done.stdout == done.stderr == "":
+        return "silent"
+    if done.returncode == 2 and "BLOCKED" in done.stderr:
+        return "deny"
+    return "ask" if done.returncode == 0 and '"ask"' in done.stdout else f"other({done.returncode} {done.stderr[:120]!r})"
+
+
+def ki081_facts(hg, command):
+    """(lines, written words, cwd, git changes) of one Bash call, from a hook_guard module (the shipped one or a mutant)."""
+    return hg.call_facts({"tool_name": "Bash", "tool_input": {"command": command}}, [])
+
+
+def test_ki_081_tree_rerun_less_case_git_c(tmp):
+    """5.0.0 KI-081 round 2 (總監 2026-12-12, C2A3 order): the three base forms of KI-081.
+    tree -R with -L runs tree again in each folder at that depth with -o 00Tree.html, so it writes
+    <folder>/00Tree.html (a write: DW6 stops a director outside its list); without -L tree drops -R, and a value word
+    (-P R) is no -R. tree -no FILE: -o inside a group. less matches its long options in any case (less 704 takes
+    --LoG-F=FILE and --Log-File=FILE), so these are writes too; sort keeps getopt's exact case. git -C / -c: the base
+    keeps them apart (git -C . status passes, also while paused; git -c core.pager=... status is no paused read;
+    git -C DIR checkout of a guard file is denied). Mutations: -R not read, -R without -L, less case kept, tree -o
+    inside a group not read."""
+    spec = importlib.util.spec_from_file_location("hook_guard_ki081", TOOLS / "hook_guard.py")
+    hg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hg)
+    home = hg.rule_path(str(pathlib.Path.home()), None)
+    roles = {"director_may_write": ["**/DIRECTOR/**"]}
+
+    def written(command, module=hg):
+        return ki081_facts(module, command)[1]
+
+    def director(command):
+        facts = ki081_facts(hg, command)
+        return hg.director_write(roles, facts[1], facts[3], facts[2], home)
+
+    # tree -R
+    for command, want in (("tree -R -L 1 -H . docs", "docs/00Tree.html"), ("tree -RL 2 -H . .", "./00Tree.html"),
+                          ("tree -no CLAUDE.md", "CLAUDE.md")):
+        got = written(command)
+        check(f"ki081 r2: {command!r} writes {want}", want in got, got)
+    for command in ("tree -R docs", "tree -L 2 docs", "tree -P R -L 1 docs"):
+        got = written(command)
+        check(f"ki081 r2: {command!r} writes nothing", got == [], got)
+    check("ki081 r2: a director's tree -R -L 1 -H . docs is stopped (DW6)", bool(director("tree -R -L 1 -H . docs")))
+    check("ki081 r2: a director's tree -R -L 1 -H . DIRECTOR stays in its list", director("tree -R -L 1 -H . DIRECTOR") is None,
+          director("tree -R -L 1 -H . DIRECTOR"))
+    check("ki081 r2: a director's tree -L 2 docs passes", director("tree -L 2 docs") is None, director("tree -L 2 docs"))
+    got = ki081_hook("tree -no CLAUDE.md")
+    check("ki081 r2: tree -no CLAUDE.md -> deny", got == "deny", got)
+    # less in any case
+    for command, want in (("less --LoG-F=CLAUDE.md README.md", "deny"), ("less --Log-File=.claude/settings.json x", "deny"),
+                          ("less --LOG-fi=CLAUDE.md x", "deny"), ("less --Line-Numbers README.md", "silent"),
+                          ("less -N README.md", "silent")):
+        got = ki081_hook(command)
+        check(f"ki081 r2: {command!r} -> {want}", got == want, got)
+    got = written("sort --OUTPUT=CLAUDE.md x")
+    check("ki081 r2: sort --OUTPUT= (getopt takes no other case) writes nothing", got == [], got)
+    # git -C / -c
+    data = hg.load_rules(str(TOOLS / "guard_rules.json"))
+    paused = lambda command: hg.pause_allows(data, "worker", {"tool_name": "Bash", "tool_input": {"command": command}})
+    check("ki081 r2: git -C . status passes", ki081_hook("git -C . status") == "silent", ki081_hook("git -C . status"))
+    check("ki081 r2: git -C . status is a read while paused", paused("git -C . status"))
+    check("ki081 r2: git -c core.pager=sh status is no read while paused", not paused("git -c core.pager=sh status"))
+    for command in ("git -C tools checkout -- guard_rules.json", "git -c x=y checkout -- tools/guard_rules.json"):
+        got = ki081_hook(command)
+        check(f"ki081 r2: {command!r} -> deny", got == "deny", got)
+    mutations = (
+        ("tree -R not read", [("    if rerun and depth:\n", "    if False:\n")],
+         lambda m: "docs/00Tree.html" not in written("tree -R -L 1 -H . docs", m)),
+        ("tree -R without -L", [("    if rerun and depth:\n", "    if rerun:\n")],
+         lambda m: written("tree -R docs", m) != []),
+        ("less case kept", [('"--LOG-FILE": 5}, "nocase": True}', '"--LOG-FILE": 5}, "nocase": False}')],
+         lambda m: "CLAUDE.md" not in written("less --LoG-F=CLAUDE.md x", m)),
+        ("tree -o in a group", [('                    if letter == "o" and k < len(rest):\n', "                    if False:\n")],
+         lambda m: "CLAUDE.md" not in written("tree -no CLAUDE.md", m)),
+    )
+    for label, swaps, wrong in mutations:
+        module = mutant(TOOLS / "hook_guard.py", swaps, "ki081_" + label.replace(" ", "_"))
+        if module is not None:
+            killed(f"ki081 r2 {label}", wrong(module))
+
+
+def test_ki_083_unless_line_mutations(tmp):
+    """5.0.0 KI-083 round 2 (總監 2026-12-12, C2A3 order): mutation tests for the KI-083 fix (f217939). G51 and G10
+    carry unless_line: a names-only listing (env | cut -d= -f1, Get-ChildItem env: | Select-Object Name) and a clearing
+    of a variable (Remove-Item Env:HTTPS_PROXY, $env:HTTPS_PROXY = $null) pass; a regex matches the WHOLE line, so a
+    value print added after `;` (env | cut -d= -f1; env) or a second field (-f1,2) is still stopped. Mutations: G51 or
+    G10 without unless_line, unless_line read as a prefix (re.match), unless_line not read at all."""
+    import copy
+    spec = importlib.util.spec_from_file_location("hook_guard_ki083", TOOLS / "hook_guard.py")
+    hg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hg)
+    rules_path = str(TOOLS / "guard_rules.json")
+    data = hg.load_rules(rules_path)
+    cases = [("env | cut -d= -f1", "Bash", ""), ("env | grep -c PROXY", "Bash", ""),
+             ("Remove-Item Env:HTTPS_PROXY", "PowerShell", ""), ("$env:HTTPS_PROXY = $null", "PowerShell", ""),
+             ("Get-ChildItem env: | Select-Object Name", "PowerShell", ""),
+             ("env | grep PROXY", "Bash", "G51"), ("env | cut -d= -f1,2", "Bash", "G51"),
+             ("Get-ChildItem env: | Select-Object Name,Value", "PowerShell", "G51"), ("env | cut -d= -f1; env", "Bash", "G51")]
+
+    def verdicts(module, rules):
+        out = []
+        for command, tool, _want in cases:
+            hits = module.decide(rules, "worker", {"tool_name": tool, "tool_input": {"command": command}}, rules_path)
+            out.append(",".join(sorted(h[1] for h in hits if h[0] == "deny")))
+        return out
+
+    def wrong(got):
+        return [c[0] for c, g in zip(cases, got) if g != c[2]]
+
+    got = verdicts(hg, data)
+    check("ki083 r2: names-only listing and clearing pass, a value print is stopped by G51", not wrong(got),
+          list(zip([c[0] for c in cases], got)))
+
+    def without(rule_id):
+        rules = copy.deepcopy(data)
+        for rule in rules["rules"]:
+            if rule.get("id") == rule_id:
+                rule.pop("unless_line", None)
+        return rules
+
+    killed("ki083 r2 G51 without unless_line", wrong(verdicts(hg, without("G51"))))
+    killed("ki083 r2 G10 without unless_line", wrong(verdicts(hg, without("G10"))))
+    code_anchor = 'any(re.fullmatch(p, command.strip(), re.I | re.S) for p in rule.get("unless_line", []))'
+    for label, new in (("unless_line as a prefix", code_anchor.replace("re.full" + "match", "re.match")),
+                       ("unless_line not read", code_anchor.replace('rule.get("unless_line", [])', "[]"))):
+        module = mutant(TOOLS / "hook_guard.py", [(code_anchor, new)], "ki083_" + label.replace(" ", "_"))
+        if module is not None:
+            killed(f"ki083 r2 {label}", wrong(verdicts(module, module.load_rules(rules_path))))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -30499,6 +30635,8 @@ def main():
         guarded(test_ki_224_brace_files_and_digit_commits, tmp)  # 5.0.0 C2A2
         guarded(test_ki_221_changelog_section_by_version, tmp)  # 5.0.0 C2A2
         guarded(test_ki_222_groups_build_own_fixtures, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_081_tree_rerun_less_case_git_c, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_083_unless_line_mutations, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
