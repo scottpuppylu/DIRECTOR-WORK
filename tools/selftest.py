@@ -32465,6 +32465,42 @@ def _raises(call):
         return True
     return False
 
+KI258_HIT = ["請使用者先儲值 10 美元，再跑下一步。", "額度用完時，要 PO 自己付款續約。", "叫你去儲值再回來。",
+             "Ask the user to pay the invoice before the run.", "Get the user to top up the account."]
+KI258_FINE = ["付款方式：信用卡或轉帳（說明文字）。", "要你決定要不要儲值、儲多少。", "不要請使用者自己儲值，總監在回報裡列成決定。",
+              "請你付款方式那欄選信用卡就好。", "儲不儲值是 PO 的決定（要付錢，只有 PO 能付）。",
+              "The page lists the payment method; never ask the user to pay."]
+
+
+def test_ki_258_pay_is_not_a_step(tmp):
+    """5.0.0 C3L4 (KI-258, pull-back C7, extends KI-038): manual_step_scan.py takes 儲值 / 付款 (and "ask the user to
+    pay / top up") as handing a step to the user - paying is the PO's decision, written as one; the noun 付款方式 (and
+    付款資訊, 付款明細 ...) in a description, a decision line, a negation and the PO-decision sentence stay silent.
+    Mutation tested."""
+    d = tmp / "c3l4_258"
+    d.mkdir(parents=True)
+    for n, line in enumerate(KI258_HIT):
+        rel_write(d / f"hit{n}.md", f"# x\n\n{line}\n")
+        code, out = run("manual_step_scan.py", d / f"hit{n}.md")
+        check(f"KI-258: a step is found: {line}", code == 1 and "MANUAL_STEP" in out and "ASK_USER" in out, out)
+    rel_write(d / "fine.md", "# x\n\n" + "\n".join(KI258_FINE) + "\n")
+    code, out = run("manual_step_scan.py", d / "fine.md")
+    check("KI-258: the counter-examples stay silent (付款方式, a decision, a negation, the PO's decision)",
+          code == 0 and out == "", out)
+    module = load_tool_240("manual_step_scan")
+    words = [line for line in KI258_HIT + KI258_FINE if module.hits(line)]
+    check("KI-258: in process, exactly the hit lines are hits", words == KI258_HIT, str(words))
+    path = TOOLS / "manual_step_scan.py"
+    for label, swaps, wrong in (
+            ("no 儲值 / 付款 verbs", [('VERBS += "|儲值|付款(?!', 'VERBS += "|_|_(?!')],
+             lambda m: not m.hits(KI258_HIT[0]) or not m.hits(KI258_HIT[1])),
+            ("付款方式 counted", [("付款(?!方式|", "付款(?!_|")], lambda m: bool(m.hits(KI258_FINE[3]))),
+            ("no pay / top up in English", [("|approve|pay|top up)", "|approve)")],
+             lambda m: not m.hits(KI258_HIT[3]) or not m.hits(KI258_HIT[4]))):
+        mod = mutant(path, swaps, "manual_step_scan_ki258_" + str(len(label)))
+        if mod is not None:
+            killed(f"KI-258: {label}", wrong(mod))
+
 # ---- C3L4 end ----
 
 
@@ -32921,6 +32957,7 @@ def main():
         guarded(test_ki_128_ai_attribution, tmp)
         guarded(test_ki_255_draft_on_top_and_readme_words, tmp)
         guarded(test_ki_257_suite_hooks_and_ci_scan, tmp)
+        guarded(test_ki_258_pay_is_not_a_step, tmp)
         # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
