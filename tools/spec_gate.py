@@ -4,7 +4,8 @@ them. Only reads, except `approve`, which writes one snapshot file. The same gat
 does not depend on hook_guard (beginner mode installs no hook), gate_check.py --hash and dispatch_check.py --log run it.
 
   spec_gate.py check   [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR]
-  spec_gate.py approve [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR] [--from-chat [--transcript FILE]]
+  spec_gate.py approve [--brief DIRECTOR/BRIEF.md] [--snapshot-dir DIR] [--from-chat [--transcript FILE
+                       [--reader MODULE]]]
 
 --brief defaults to DIRECTOR/BRIEF.md under the current folder; --snapshot-dir to brief-history/ beside the brief.
 
@@ -68,6 +69,19 @@ The approval is still the user's: the tool checks the evidence before it writes 
                      (a message the user typed: tool output, host blocks such as <system-reminder> or
                      <task-notification> and "[Request interrupted by user]" are none), or the words said after the
                      write; an older yes is STALE_WORDS, nothing written. Not seen: a card written by a shell command.
+                     5.0.0 S4 / KI-253 (總監 ruling 7): the transcript is read by tools/transcript_reader.py, and what
+                     counts as the user's words is its is_user: what the user typed (a line that is only host blocks
+                     is none, and host blocks inside a line are left out of the match), the answer typed in a question
+                     box, and the option the user picked. An option the agent wrote and nobody picked is the agent's
+                     words (SELF_APPROVAL). A picked option approves that option and no more: the card's words must be
+                     the whole option (its label, or label and description; spaces and marks ignored), else
+                     OPTION_SCOPE, nothing written; a match records kind=option_pick and the option, question and
+                     description as "scope", and prints a SCOPE line.
+  --reader MODULE    a platform reader for --transcript (a .py path, tools/<name>.py or a module name; default the
+                     Claude Code reader): its read_messages / tool_calls give the messages and the Write / Edit calls
+                     (TOOL_MAP names, PATH_FIELDS for the path; meta.seq puts them in one order), and its is_user can
+                     only make the base rule stricter. One that cannot be loaded or has no read_messages: usage error
+                     (exit 2). The record notes the reader.
   without it         the honest record: the words written on the card count, marked source=brief verified=false
                      status=UNVERIFIED (C1A ruling 11; the variant hooks give the transcript; base has none):
                      approve and check print a `~ UNVERIFIED` warning line, gate_check a WARN line; never a FAIL.
@@ -298,33 +312,34 @@ def squash(text):
     return re.sub(r"\s+", "", text or "").strip("「」『』“”\"'")
 
 
-def message_texts(entry):
-    """(role, text, time) of one transcript line, or None. Claude Code JSONL ({"type", "message": {"role",
-    "content"}}) and plain {"role", "content"} lines; only text parts count (a tool_result is tool output, not the
-    user), host-injected <system-reminder> blocks are dropped, and side chains (a subagent's prompt) are skipped."""
-    if not isinstance(entry, dict) or entry.get("isSidechain") or entry.get("isMeta") or "toolUseResult" in entry:
+def load_transcript_reader():
+    """5.0.0 S4 (KI-253): tools/transcript_reader.py beside this file (the one way the tools read a transcript)."""
+    spec = importlib.util.spec_from_file_location("dw_transcript_reader",
+                                                  pathlib.Path(__file__).with_name("transcript_reader.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def plain(text):
+    """5.0.0 KI-253: the text with no spaces and no marks (letters, digits and CJK kept), to match a whole option."""
+    return re.sub(r"[\W_]+", "", text or "")
+
+
+def option_fit(want, message):
+    """5.0.0 KI-253 (ruling 7): "whole" when the card's words are the picked option (its label, or label and
+    description), "part" when they hold it or are a piece of it (the card says more or less than was picked), else
+    None."""
+    meta = message.get("meta") or {}
+    label, description = str(meta.get("option") or message.get("content") or ""), str(meta.get("description") or "")
+    said, whole = plain(want), [plain(label)] + ([plain(label + description)] if description else [])
+    if not said:
         return None
-    message = entry.get("message") if isinstance(entry.get("message"), dict) else entry
-    role, content = message.get("role"), message.get("content")
-    if role not in ("user", "assistant"):
-        return None
-    parts = [content] if isinstance(content, str) else [
-        part.get("text", "") for part in content if isinstance(part, dict) and part.get("type") == "text"
-    ] if isinstance(content, list) else []
-    text = re.sub(r"<system-reminder>.*?</system-reminder>", " ", "\n".join(parts), flags=re.S)
-    return role, text, entry.get("timestamp")
-
-
-# 5.0.0 KI-223: what the host puts in a user line that the user did not type
-HOST_BLOCKS = re.compile(r"<(task-notification|command-name|command-message|command-args|local-command-stdout|"
-                         r"local-command-stderr|local-command-caveat)>.*?</\1>|\[Request interrupted by user[^\]]*\]",
-                         re.S)
-
-
-def user_spoke(entry):
-    """5.0.0 KI-223: True when a transcript line is a message the user typed (message_texts, then host blocks out)."""
-    found = message_texts(entry)
-    return bool(found and found[0] == "user" and HOST_BLOCKS.sub(" ", found[1]).strip())
+    if said in whole:
+        return "whole"
+    if any(said in text or text in said for text in whole if text):
+        return "part"
+    return None
 
 
 # 5.0.0 KI-209: a no right before the words (the no, then only words like 要 / 先 / 再 / 有 up to them), in Chinese or
@@ -385,27 +400,32 @@ def same_file(path, brief):
         return False
 
 
-def brief_steps(entries, brief):
-    """5.0.0 KI-210: [(line index, Write content or None, [(old, new, replace_all)])] of the agent's Write / Edit /
-    MultiEdit calls on this brief in the transcript, in order."""
+def place(item, index):
+    """5.0.0 S4: where a message or tool call stands in the transcript (meta.seq, else its index in its own list)."""
+    seq = (item.get("meta") or {}).get("seq")
+    return seq if isinstance(seq, int) and not isinstance(seq, bool) else index
+
+
+def brief_steps(calls, brief, fields=("file_path",)):
+    """5.0.0 KI-210: [(place, Write content or None, [(old, new, replace_all)])] of the agent's Write / Edit /
+    MultiEdit calls on this brief, in order. calls: transcript_reader.tool_calls (S4: base tool names; fields: the
+    input fields that hold the path)."""
     steps = []
-    for index, entry in enumerate(entries):
-        message = entry.get("message") if isinstance(entry.get("message"), dict) else entry
-        content = message.get("content")
-        for part in content if isinstance(content, list) else []:
-            if not isinstance(part, dict) or part.get("type") != "tool_use" or part.get("name") not in (
-                    "Write", "Edit", "MultiEdit"):
-                continue
-            args = part.get("input") if isinstance(part.get("input"), dict) else {}
-            if not same_file(args.get("file_path"), brief):
-                continue
-            if part["name"] == "Write":
-                steps.append((index, str(args.get("content") or ""), []))
-                continue
-            edits = [args] if part["name"] == "Edit" else args.get("edits") if isinstance(args.get("edits"), list) else []
-            steps.append((index, None, [(str(edit.get("old_string") or ""), str(edit.get("new_string") or ""),
-                                         bool(edit.get("replace_all"))) for edit in edits if isinstance(edit, dict)]))
-    return steps
+    for at, call in enumerate(calls):
+        name = call.get("name")
+        if name not in ("Write", "Edit", "MultiEdit"):
+            continue
+        args = call.get("input") if isinstance(call.get("input"), dict) else {}
+        if not any(same_file(args.get(key), brief) for key in fields):
+            continue
+        index = place(call, at)
+        if name == "Write":
+            steps.append((index, str(args.get("content") or ""), []))
+            continue
+        edits = [args] if name == "Edit" else args.get("edits") if isinstance(args.get("edits"), list) else []
+        steps.append((index, None, [(str(edit.get("old_string") or ""), str(edit.get("new_string") or ""),
+                                     bool(edit.get("replace_all"))) for edit in edits if isinstance(edit, dict)]))
+    return sorted(steps, key=lambda step: step[0])
 
 
 def redo(text, edits, back=False):
@@ -418,11 +438,11 @@ def redo(text, edits, back=False):
     return text
 
 
-def spec_written_at(entries, brief, want):
-    """5.0.0 KI-210: (cut, locked). cut: the transcript line index of the agent's last write of the spec part of this
-    card, or -1. KI-223 locked: the index of a write of a whole card already holding these words over no card the
-    record showed (the card first written LOCKED), or -1; only when no spec change came after it."""
-    steps = brief_steps(entries, brief)
+def spec_written_at(calls, brief, want, fields=("file_path",)):
+    """5.0.0 KI-210: (cut, locked). cut: the place of the agent's last write of the spec part of this card, or -1.
+    KI-223 locked: the place of a write of a whole card already holding these words over no card the record showed
+    (the card first written LOCKED), or -1; only when no spec change came after it."""
+    steps = brief_steps(calls, brief, fields)
     try:
         card = pathlib.Path(brief).read_bytes().decode("utf-8-sig")
     except (OSError, UnicodeDecodeError):
@@ -450,38 +470,42 @@ def spec_written_at(entries, brief, want):
     return cut, (locked if locked > cut else -1)
 
 
-def chat_evidence(words, transcript, brief=None, since=None):
+def chat_evidence(words, transcript, brief=None, since=None, reader=None):
     """5.0.0 KI-031: (evidence dict, None) when the user's own words are in a user message of the host transcript,
     else (None, problem line). The agent's own messages and tool output never count. KI-209: the user's last mention
     decides and must not be a no or a question. KI-210: with brief, only words after the agent last wrote the spec
     part of that card count; with since, only words said after that time (when the message has a time). KI-223: a
-    card first written LOCKED takes only the yes of the user's latest message before that write, or one after it."""
+    card first written LOCKED takes only the yes of the user's latest message before that write, or one after it.
+    S4 / KI-253: read by transcript_reader (reader: a platform reader, default Claude Code); a picked option counts
+    only when the words are that whole option."""
     want = squash(words)
     path = pathlib.Path(transcript)
+    tr = load_transcript_reader()
+    own = tr.load_reader(reader)  # ReaderError goes to the caller (main checks --reader first: exit 2)
     try:
         data = path.read_bytes()
-        lines = data.decode("utf-8-sig").splitlines()
+        data.decode("utf-8-sig")
+        messages, calls = tr.read_messages(path, own), tr.tool_calls(path, own)
     except (OSError, UnicodeDecodeError) as error:
         return None, f"NO_TRANSCRIPT: 讀不到對話紀錄 {path}（{type(error).__name__}）"
-    entries = []
-    for raw in lines:
-        try:
-            entry = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(entry, dict):
-            entries.append(entry)
-    cut, locked = spec_written_at(entries, brief, want) if brief is not None else (-1, -1)
-    latest = max((at for at in range(max(locked, 0)) if user_spoke(entries[at])), default=-1)
+    except Exception as error:  # a platform reader that fails on this file: the transcript cannot be read
+        return None, f"NO_TRANSCRIPT: 讀不出對話紀錄 {path}（reader {type(error).__name__}）"
+    order = sorted(((place(m, at), m) for at, m in enumerate(messages) if isinstance(m, dict)), key=lambda p: p[0])
+    cut, locked = spec_written_at(calls, brief, want, tr.path_fields(own)) if brief is not None else (-1, -1)
+    latest = max((at for at, m in order if at < max(locked, 0) and tr.is_user(m, own)), default=-1)
     said_by, stance, stale, earlier = set(), None, False, False
-    for index, entry in enumerate(entries):
-        found = message_texts(entry)
-        said, breaks = flat(found[1]) if found else ("", set())
+    for index, message in order:
+        user = tr.is_user(message, own)
+        text = str(message.get("content") or "")
+        found = (message.get("role"), tr.HOST_BLOCKS.sub(" ", text) if user else text, message.get("timestamp"))
+        said, breaks = flat(found[1])
         start = said.rfind(want) if want else -1
-        if start < 0:
+        pick = option_fit(want, message) if user and message.get("kind") == "option_pick" else None
+        if start < 0 and pick is None:
             continue
-        if found[0] != "user":
-            said_by.add(found[0])
+        if not user:
+            if found[0] == "assistant":
+                said_by.add(found[0])
             continue
         if index < cut or older(found[2], since):
             stale = True
@@ -492,10 +516,21 @@ def chat_evidence(words, transcript, brief=None, since=None):
         end = start + len(want)
         begin = max([0] + [at + 1 for at in range(start) if said[at] in STOPS] + [at for at in breaks if at <= start])
         clause = said[begin:start].rstrip(QUOTES)
-        stance = (bool(NEGATION.search(clause) or asked(said[end:])), found)
-    if stance and not stance[0]:
-        return {"source": "transcript", "verified": True, "transcript": path.as_posix(),
-                "transcript_sha256": hashlib.sha256(data).hexdigest(), "message_time": stance[1][2]}, None
+        stance = (pick or bool(NEGATION.search(clause) or asked(said[end:])), found, message)
+    if stance and stance[0] in (False, "whole"):
+        evidence = {"source": "transcript", "verified": True, "transcript": path.as_posix(),
+                    "transcript_sha256": hashlib.sha256(data).hexdigest(), "message_time": stance[1][2]}
+        if own is not tr.CLAUDE:
+            evidence["reader"] = str(reader)
+        if stance[0] == "whole":  # KI-253: approved is that option and no more
+            meta = stance[2].get("meta") or {}
+            evidence.update(kind="option_pick", scope={key: str(meta.get(key) or "") for key in (
+                "option", "description", "question")})
+        return evidence, None
+    if stance and stance[0] == "part":
+        meta = stance[2].get("meta") or {}
+        return None, (f"OPTION_SCOPE: 使用者選的是選項「{meta.get('option') or stance[1][1]}」，卡上的確認原話卻不是這個"
+                      "選項的全文（多寫或少寫了）；選項只核准它寫明的內容。把確認原話照選項寫，或請使用者用自己的話確認")
     if stance:
         quoted = re.sub(r"\s+", " ", stance[1][1]).strip()
         return None, (f"NEGATED_WORDS: 使用者最後一次提到確認原話是「{quoted[:80]}」，這是否定或問句，不是確認；"
@@ -507,8 +542,8 @@ def chat_evidence(words, transcript, brief=None, since=None):
         return None, ("STALE_WORDS: 初衷卡第一次寫入就是 LOCKED，只認使用者在寫卡前最近一則訊息裡的確認原話（最近一次"
                       "核准）；這句是更早說的，之後使用者又說過別的話。把卡給使用者看，請他再確認一次")
     if said_by:
-        return None, ("SELF_APPROVAL: 使用者確認原話只出現在代理自己的訊息裡，不是使用者說的；代理不能自己核准，"
-                      "要使用者在對話裡親口確認")
+        return None, ("SELF_APPROVAL: 使用者確認原話只出現在代理自己的訊息裡（包括代理寫了、使用者沒選的選項），不是"
+                      "使用者說的；代理不能自己核准，要使用者在對話裡親口確認")
     return None, ("NO_USER_WORDS: 對話紀錄裡找不到使用者說過的這句確認原話（工具輸出、子代理的提示都不算）；"
                   "原話要照使用者說的寫進初衷卡")
 
@@ -658,7 +693,7 @@ def approval_unverified(sha, rev, folder):
         return False  # approval_problem reports a record that cannot be read
 
 
-def check(brief, folder, approve=False, from_chat=False, transcript=None):
+def check(brief, folder, approve=False, from_chat=False, transcript=None, reader=None):
     """(status, lines). status PASS / FAIL / INVALID."""
     brief = pathlib.Path(brief)
     try:
@@ -683,7 +718,7 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
         if from_chat:  # 5.0.0 KI-031: check the user's words before anything is written
             if transcript:
                 evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief,
-                                              approved_since(folder, rev, sha))
+                                              approved_since(folder, rev, sha), reader)
                 if why and why.startswith("NO_TRANSCRIPT"):  # KI-223 ruling: cannot be read -> recorded, no block
                     evidence, unread = {"source": "brief", "verified": False, "status": "UNVERIFIED",
                                         "why": "NO_TRANSCRIPT", "transcript": pathlib.Path(transcript).as_posix()}, why
@@ -704,6 +739,11 @@ def check(brief, folder, approve=False, from_chat=False, transcript=None):
         if evidence is not None:
             lines.append(f"  APPROVAL {record} source={evidence['source']} verified={str(evidence['verified']).lower()}"
                          + ("" if evidence["verified"] else " UNVERIFIED"))
+            if evidence.get("kind") == "option_pick":  # 5.0.0 KI-253: what the pick approves, and no more
+                scope = evidence["scope"]
+                lines.append(f"  SCOPE option_pick 「{scope['option']}」"
+                             + (f"（{scope['description']}）" if scope["description"] else "")
+                             + f" 問題「{scope['question']}」；核准範圍只到這個選項寫明的內容")
             if unread:
                 lines.append(f"  ~ {unread}；不擋，記成 UNVERIFIED（KI-223）")
             if not evidence["verified"]:
@@ -744,10 +784,10 @@ def default_folder(brief):
     return pathlib.Path(brief).parent / "brief-history"
 
 
-def run(brief, folder=None, approve=False, out=print, from_chat=False, transcript=None):
+def run(brief, folder=None, approve=False, out=print, from_chat=False, transcript=None, reader=None):
     """Print the result lines and the SPEC_GATE line; return the exit code (0 / 1 / 2). For gate_check and
     dispatch_check, which load this file by path."""
-    status, lines = check(brief, folder or default_folder(brief), approve, from_chat, transcript)
+    status, lines = check(brief, folder or default_folder(brief), approve, from_chat, transcript, reader)
     for line in lines:
         out(line)
     out(f"SPEC_GATE: {status} brief={brief}" + ("" if status == "PASS" else " (不准派工：先把需求和規格談完、使用者確認)"))
@@ -764,12 +804,23 @@ def main(argv=None):
                     "writes <版次>-<sha256>.approval.json beside the snapshot")
     ap.add_argument("--transcript", metavar="FILE", help="5.0.0: the host's chat record (JSONL); the user's words "
                     "must be in a user message there")
+    ap.add_argument("--reader", metavar="MODULE", help="5.0.0 S4: a platform reader for --transcript (.py path, "
+                    "tools/<name>.py or module name; default the Claude Code reader)")
     a = ap.parse_args(argv)
     if (a.from_chat or a.transcript) and a.action != "approve":
         ap.error("--from-chat / --transcript go with approve")
     if a.transcript and not a.from_chat:
         ap.error("--transcript needs --from-chat")
-    return run(a.brief, a.snapshot_dir, a.action == "approve", from_chat=a.from_chat, transcript=a.transcript)
+    if a.reader is not None:  # 5.0.0 S4: a reader that does not load is a usage error, never a silent default
+        if not a.transcript:
+            ap.error("--reader goes with --from-chat --transcript")
+        tr = load_transcript_reader()
+        try:
+            tr.load_reader(a.reader)
+        except tr.ReaderError as error:
+            ap.error(str(error))
+    return run(a.brief, a.snapshot_dir, a.action == "approve", from_chat=a.from_chat, transcript=a.transcript,
+               reader=a.reader)
 
 
 if __name__ == "__main__":

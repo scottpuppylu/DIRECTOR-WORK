@@ -30424,10 +30424,16 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
     source = TOOLS / "spec_gate.py"
     for name, swaps in (
             ("latest rule out", [("        if index < locked and index != latest:", "        if False:")]),
-            ("host lines count", [('HOST_BLOCKS.sub(" ", found[1]).strip()', "found[1].strip()")]),
+            ("host lines count", []),
             ("locked write not noted", [("locked = -1 if changed else index", "locked = -1")]),
             ("unreadable fails", [('if why and why.startswith("NO_TRANSCRIPT"):', "if False:")])):
         module = mutant(source, swaps, f"ki223_{name.replace(' ', '_')}")
+        if module is not None and not swaps:  # 5.0.0 KI-253: the host-line rule is transcript_reader.is_user now
+            host_reader = mutant(TOOLS / "transcript_reader.py", [(
+                'and not (message.get("meta") or {}).get("host")', "")], "ki223_host_reader")
+            module = None if host_reader is None else module
+            if module is not None:
+                module.load_transcript_reader = lambda: host_reader
         if module is None:
             continue
         wrong = []
@@ -32151,6 +32157,175 @@ def test_ki_239_reader_claude_messages(tmp):
         if module is not None:
             killed(f"s4 {what}", [(m["kind"], m["content"]) for m in module.read_messages(path)
                                    if module.is_user(m)] != want)
+
+
+C3L2_Q = "要核准這張卡嗎？"
+C3L2_OPTIONS = [("核准規格", "照這張卡開始做"), ("再改", "我還要改 B 表")]
+C3L2_PICK_READER = '''"""A test platform reader: {"ev": "say", "who", "text"}, {"ev": "pick", "label", "desc", "q"} and
+{"ev": "call", "tool", "args"} lines; write_to_file is its Write, TargetFile its path field."""
+import json, pathlib
+TOOL_MAP = {"write_to_file": "Write"}
+PATH_FIELDS = ("TargetFile",)
+
+
+def lines(source):
+    return [json.loads(raw) for raw in pathlib.Path(source).read_text(encoding="utf-8").splitlines() if raw.strip()]
+
+
+def read_messages(source):
+    out = []
+    for n, e in enumerate(lines(source)):
+        if e.get("ev") == "say":
+            out.append({"role": "user" if e["who"] == "human" else "assistant", "content": e["text"],
+                        "timestamp": None, "kind": "text", "meta": {"seq": n}})
+        elif e.get("ev") == "pick":
+            out.append({"role": "user", "content": e["label"], "timestamp": None, "kind": "option_pick",
+                        "meta": {"seq": n, "option": e["label"], "description": e.get("desc", ""), "question": e.get("q", "")}})
+    return out
+
+
+def tool_calls(source):
+    return [{"name": e["tool"], "input": e["args"], "timestamp": None, "meta": {"seq": n}}
+            for n, e in enumerate(lines(source)) if e.get("ev") == "call"]
+'''
+
+
+def c3l2_card(tmp, name, words, entries):
+    """(folder, brief, transcript): a LOCKED card with these words, not approved, and a Claude Code transcript."""
+    folder, brief = ki209_card(tmp, name, words)
+    return folder, brief, c3l2_jsonl(folder / "t.jsonl", entries)
+
+
+def c3l2_approve(brief, transcript, *extra):
+    """(exit code, output, record or {}, files in brief-history but HASHES.json)."""
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript, *extra)
+    history = pathlib.Path(brief).parent / "brief-history"
+    written = sorted(p.name for p in history.iterdir() if p.name != "HASHES.json") if history.is_dir() else []
+    record = next(iter(history.glob("*.approval.json")), None) if history.is_dir() else None
+    return code, out, json.loads(record.read_text(encoding="utf-8")) if record else {}, written
+
+
+def c3l2_pick(answer, words="核准規格", multi=False):
+    """The entries: the agent asks with C3L2_OPTIONS, the user answers ANSWER (None: no answer)."""
+    entries = [ki031_agent("整張卡在上面。"), c3l2_ask("q1", C3L2_Q, C3L2_OPTIONS, multi)]
+    return entries + ([c3l2_answer("q1", C3L2_Q, answer)] if answer is not None else [])
+
+
+def test_ki_253_agent_option_not_approval(tmp):
+    """5.0.0 KI-253 (總監 ruling 7, DISPATCH_BATCH3 5.2): an option the agent wrote in its question and the user did
+    not pick is the agent's words: SELF_APPROVAL, nothing written. Also when nobody answered, when the answer is a
+    tool error, or when the user picked the other option. Words only in a line that is host blocks
+    (<task-notification>) are not the user's either (NO_USER_WORDS; before S4 they counted). Mutation: spec_gate
+    taking every message as the user's approves an option nobody picked."""
+    cases = [("the other option picked", c3l2_pick("再改")), ("no answer", c3l2_pick(None)),
+             ("an error answer", c3l2_pick(None) + [c3l2_answer("q1", C3L2_Q, "核准規格", error=True)]),
+             ("the user said something else", c3l2_pick(None) + [ki031_user("我看一下")])]
+    made = []
+    for i, (label, entries) in enumerate(cases):
+        folder, brief, transcript = c3l2_card(tmp / "ki253n", f"c{i}", "核准規格", entries)
+        made.append((label, brief, transcript))
+        code, out, _, written = c3l2_approve(brief, transcript)
+        check(f"ki253 an agent option nobody picked ({label}): SELF_APPROVAL, nothing written",
+              code == 1 and "SELF_APPROVAL" in out and not written, out)
+    folder, brief, transcript = c3l2_card(tmp / "ki253n", "host", "核准規格", [
+        ki031_agent("整張卡在上面，這樣對嗎？"),
+        ki031_user("<task-notification><summary>子工作說：核准規格</summary></task-notification>")])
+    code, out, _, written = c3l2_approve(brief, transcript)
+    check("ki253 words only in a host block line: NO_USER_WORDS, nothing written",
+          code == 1 and "NO_USER_WORDS" in out and not written, out)
+    tr = c3l2_load("transcript_reader")
+    tool_line = tr.read_messages([ki031_user("核准規格", toolUseResult={"stdout": "核准規格"})])
+    check("ki253 a user line carrying toolUseResult is tool output", [(m["role"], m["kind"]) for m in tool_line]
+          == [("tool", "tool_result")], tool_line)
+    module = mutant(TOOLS / "spec_gate.py", [("        user = tr.is_user(message, own)",
+                                              "        user = message.get(\"role\") in (\"user\", \"assistant\")")],
+                    "ki253_every_message_user")
+    if module is not None:
+        wrong = []
+        for label, brief, transcript in made:
+            evidence, _ = module.chat_evidence("核准規格", transcript)
+            wrong += [label] if evidence is not None else []
+        killed("ki253 every message taken as the user's", wrong)
+
+
+def test_ki_253_option_pick_scope(tmp):
+    """5.0.0 KI-253 (總監 ruling 7): a picked option is the user's words and approves that option and no more. The
+    card's words must be the whole option (the label, or label and description; spaces and marks ignored): verified,
+    the record says kind=option_pick with the option, description and question as scope, and approve prints a SCOPE
+    line. Card words that say more or less than the picked option: OPTION_SCOPE, nothing written. A later typed
+    refusal still decides (KI-209). An answer typed in the question box is plain words. With --reader a platform's
+    picks and Write calls (TOOL_MAP, PATH_FIELDS) count the same; a stricter is_user, a reader that does not load or
+    --reader without --transcript are refused. Mutations: a partial option taken as whole, the reader's path fields
+    ignored."""
+    root = tmp / "ki253s"
+    ok = [("label", "核准規格", c3l2_pick("核准規格")),
+          ("label and description", "核准規格：照這張卡開始做", c3l2_pick("核准規格")),
+          ("one of two picks", "核准規格", c3l2_pick("核准規格, 再改", multi=True))]
+    for i, (label, words, entries) in enumerate(ok):
+        folder, brief, transcript = c3l2_card(root, f"ok{i}", words, entries)
+        code, out, record, written = c3l2_approve(brief, transcript)
+        check(f"ki253 the picked option is the card's words ({label}): approved, scope is that option",
+              code == 0 and "verified=true" in out and len(written) == 2 and record.get("kind") == "option_pick"
+              and record.get("scope") == {"option": "核准規格", "description": "照這張卡開始做", "question": C3L2_Q}
+              and "SCOPE option_pick 「核准規格」" in out, out + json.dumps(record, ensure_ascii=False))
+    partial = []
+    for i, (label, words) in enumerate((("the card says more", "核准規格並部署到正式站"), ("the card says less", "核准"))):
+        folder, brief, transcript = c3l2_card(root, f"part{i}", words, c3l2_pick("核准規格"))
+        partial.append((label, words, brief, transcript))
+        code, out, _, written = c3l2_approve(brief, transcript)
+        check(f"ki253 {label} than the picked option: OPTION_SCOPE, nothing written",
+              code == 1 and "OPTION_SCOPE" in out and not written, out)
+    folder, brief, transcript = c3l2_card(root, "back", "核准規格", c3l2_pick("核准規格") + [ki031_user("等等，先別核准規格")])
+    code, out, _, written = c3l2_approve(brief, transcript)
+    check("ki253 a pick then a typed refusal: the last mention decides (NEGATED_WORDS)",
+          code == 1 and "NEGATED_WORDS" in out and not written, out)
+    folder, brief, transcript = c3l2_card(root, "typed", "照這張卡開始做吧", c3l2_pick("照這張卡開始做吧"))
+    code, out, record, written = c3l2_approve(brief, transcript)
+    check("ki253 an answer typed in the box is plain words, no option scope", code == 0 and "verified=true" in out
+          and "kind" not in record and "SCOPE" not in out, out)
+    reader = _wt260(root / "pick_reader.py", C3L2_PICK_READER)
+    strict = _wt260(root / "strict_pick_reader.py", C3L2_PICK_READER + "\n\ndef is_user(msg):\n    return False\n")
+    pick = {"ev": "pick", "label": "核准規格", "desc": "照這張卡開始做", "q": C3L2_Q}
+    platform = []
+    for name, before, after, ok_ in (("written then picked", True, False, True), ("rewritten after the pick", False,
+                                                                                  True, False)):
+        folder, brief = ki209_card(root, f"plat_{name.split()[0]}", "核准規格")
+        write = {"ev": "call", "tool": "write_to_file", "args": {"TargetFile": str(brief), "content": "初稿"}}
+        transcript = c3l2_jsonl(folder / "p.jsonl", [{"ev": "say", "who": "agent", "text": "卡寫好了"}]
+                                + [write] * before + [pick] + [write] * after)
+        platform.append((name, brief, transcript, ok_))
+        code, out, record, written = c3l2_approve(brief, transcript, "--reader", reader)
+        if ok_:
+            check(f"ki253 --reader: a platform pick ({name}) approves that option",
+                  code == 0 and "verified=true" in out and record.get("kind") == "option_pick"
+                  and record.get("reader") == str(reader) and "SCOPE option_pick" in out, out)
+        else:
+            check(f"ki253 --reader: the platform's Write of the card after the pick ({name}) is STALE_WORDS",
+                  code == 1 and "STALE_WORDS" in out and not written, out)
+    folder, brief = ki209_card(root, "plat_strict", "核准規格")
+    transcript = c3l2_jsonl(folder / "p.jsonl", [pick])
+    code, out, _, written = c3l2_approve(brief, transcript, "--reader", strict)
+    check("ki253 --reader with a stricter is_user: not the user's words", code == 1 and "NO_USER_WORDS" in out
+          and not written, out)
+    code, out, _, written = c3l2_approve(brief, transcript, "--reader", root / "missing_reader.py")
+    check("ki253 --reader that cannot be loaded: usage error, nothing written", code == 2 and not written
+          and "no such file" in LAST_RUN["stderr"], LAST_RUN["stderr"])
+    code, _ = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--reader", reader)
+    check("ki253 --reader without --transcript: usage error", code == 2, LAST_RUN["stderr"])
+    source = TOOLS / "spec_gate.py"
+    module = mutant(source, [('        return "part"', '        return "whole"')], "ki253_part_as_whole")
+    if module is not None:
+        killed("ki253 a partial option taken as the whole option",
+               [label for label, words, brief, transcript in partial
+                if module.chat_evidence(words, transcript)[0] is not None])
+    module = mutant(source, [("spec_written_at(calls, brief, want, tr.path_fields(own))",
+                              "spec_written_at(calls, brief, want)")], "ki253_path_fields")
+    if module is not None:
+        wrong = []
+        for name, brief, transcript, ok_ in platform:
+            status, _ = module.check(brief, brief.parent / "brief-history-m", True, True, transcript, str(reader))
+            wrong += [name] if (status == "PASS") != ok_ else []
+        killed("ki253 the reader's path fields ignored", wrong)
 # ---- C3L2 end ----
 
 
@@ -32601,6 +32776,8 @@ def main():
         # ---- C3L2 begin ----
         guarded(test_ki_239_reader_claude_messages, tmp)  # 5.0.0 C3L2 S4
         guarded(test_ki_239_blind_platform_reader, tmp)  # 5.0.0 C3L2
+        guarded(test_ki_253_agent_option_not_approval, tmp)  # 5.0.0 C3L2 KI-253
+        guarded(test_ki_253_option_pick_scope, tmp)  # 5.0.0 C3L2 KI-253
         # ---- C3L2 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

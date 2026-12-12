@@ -16,7 +16,8 @@ The built-in reader reads Claude Code JSONL ({"type", "message": {"role", "conte
     host put there (<task-notification>, <command-name> and the other slash-command blocks, "[Request interrupted by
     user]") stays user / text with meta.host = true, so is_user says no;
   - isMeta lines and side chains (a subagent's prompt and its turns, meta.sidechain) -> system / system;
-  - a tool_result -> tool / tool_result (meta.tool_use_id, meta.is_error);
+  - a tool_result -> tool / tool_result (meta.tool_use_id, meta.is_error); so is the text of a user line that carries
+    toolUseResult (tool output the host wrote as a user line);
   - an assistant line's text -> assistant / text; an AskUserQuestion tool_use -> assistant / text holding the question
     and every option the agent wrote (meta.question_id, meta.questions): the agent's options are its own words;
   - the answer to that AskUserQuestion (the tool_result with its id, not an error): each answer the user picked that
@@ -191,6 +192,9 @@ def claude_messages(source):
         if not texts:
             continue
         text = REMINDER.sub(" ", "\n".join(texts))
+        if role == "user" and "toolUseResult" in entry:  # a tool's output the host wrote as a user line
+            out.append(msg("tool", text, entry, "tool_result", seq=seq, tool_use_id=None, is_error=False))
+            continue
         if role == "assistant":
             out.append(msg("assistant", text, entry, "text", seq=seq))
             continue
