@@ -1426,6 +1426,12 @@
       "ki": "KI-224",
       "added": "5.0.0",
       "expect": "總監 2026-12-12: known_issues_check did not see X_{red,green}.log (a shell brace list) as two evidence files, and skipped an all-digit short commit (5354888) unless the word commit was in front of it, so neither was checked to exist"
+    },
+    {
+      "name": "test_ki_221_changelog_section_by_version",
+      "ki": "KI-221",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12: test_optional_items_300 (c5, c6) took the first `## Unreleased` or `## 3.0.0` heading of the CHANGELOG; with the 5.0.0 draft on top that is the draft, so the 3.0.0 C5 / C6 rows were not found and the group failed before any change"
     }
   ]
 }

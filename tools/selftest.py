@@ -14125,7 +14125,8 @@ def test_variant_readme_300(tmp):
 def test_optional_items_300(tmp):
     """3.0.0 (C5, C6, C8): the optional items. C8 is a principle merged into the blind-review audit line (an isolation
     counts only when a record or a check proves it); C5 (CI receipts) and C6 (integration trial runs) wait for 3.0.x,
-    each with its reason in the CHANGELOG, so no reader takes them for done."""
+    each with its reason in the CHANGELOG, so no reader takes them for done. 5.0.0 (KI-221): the 3.0.0 section is read
+    by its name, so a newer release's draft above it does not hide the rows."""
     root = TOOLS.parent
     docs07 = (root / "docs" / "07_quality_gates.md").read_text(encoding="utf-8")
     audit = [line for line in docs07.splitlines() if line.startswith("- **盲審稽核**")]
@@ -14134,9 +14135,8 @@ def test_optional_items_300(tmp):
     check("c8: isolation must be verifiable, merged into that line", "隔離要能驗證" in line, line[:80])
     check("c8: a setting alone is not proof", "只寫設定不算" in line, line[:80])
     check("c8: no new bullet for it", sum("隔離要能驗證" in l for l in docs07.splitlines()) == 1)
-    text = upstream_300(root)[1]
-    body = re.search(r"^## (?:Unreleased|3\.0\.0)[^\n]*\n(.*?)(?=^## \d)", text, re.M | re.S)
-    body = body.group(1) if body else ""
+    # 5.0.0 KI-221: the 3.0.0 section by its name; the first `## Unreleased|3.0.0` heading is the newest draft now
+    body = changelog_section(upstream_300(root)[1], "3.0.0") or ""
     later =re.search(r"^### 延後\n(.*?)(?=^### |\Z)", body, re.M | re.S)
     later = later.group(1) if later else ""
     for item, word in (("C5", "CI 收據"), ("C6", "整合試跑")):
@@ -14277,7 +14277,9 @@ def test_chain_size_300(tmp):
 
 def changelog_section(text, version):
     """4.0.0 (base bump): the body of the CHANGELOG section `## <version> — <date>` (up to the next version heading),
-    or None when there is no such heading. Shared by test_version_300 and test_version_400."""
+    or None when there is no such heading. Shared by test_version_300 and test_version_400, and since 5.0.0 (KI-221)
+    test_optional_items_300: a test about one release reads that release's section by name, never the first heading
+    (the next release's `## Unreleased` draft sits above it)."""
     m = re.search(rf"^## {re.escape(version)}[^\n]*\n(.*?)(?=^## \d|\Z)", text, re.M | re.S)
     return m.group(1) if m else None
 
@@ -29937,6 +29939,87 @@ def test_ki_224_brace_files_and_digit_commits(tmp):
     ))
 
 
+KI221_NOTES = """# CHANGELOG
+
+## Unreleased（5.0.0 草稿）
+
+### 新增
+- 草稿項目
+
+## 4.0.0 — 2026-12-05
+
+- 四版
+
+## 3.0.0 — 2026-11-28
+
+### 延後
+- CI 收據（C5）：留到 3.0.x。理由：要先定收據格式
+- 整合試跑（C6）：留到 3.0.x。理由：要先定合併順序
+
+## 2.6.0 — 2026-11-22
+
+- 舊版
+"""
+
+
+def ki221_root(folder, variant=False):
+    """A checkout with KI221_NOTES as its base release notes (a newer draft above 3.0.0) and this checkout's quality
+    gates page: the base layout (VERSION, CHANGELOG.md) or a variant's (BASE_VERSION, CHANGELOG-upstream.md, and its
+    own CHANGELOG.md with its own draft on top)."""
+    (folder / "tools").mkdir(parents=True, exist_ok=True)
+    (folder / "docs").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(TOOLS.parent / "docs" / "07_quality_gates.md", folder / "docs" / "07_quality_gates.md")
+    if variant:
+        (folder / "BASE_VERSION").write_text("5.0.0\n", encoding="utf-8")
+        (folder / "VERSION").write_text("5.0.0-cld.1\n", encoding="utf-8")
+        (folder / "CHANGELOG-upstream.md").write_text(KI221_NOTES, encoding="utf-8")
+        (folder / "CHANGELOG.md").write_text("# CHANGELOG\n\n## Unreleased\n\n- 變體草稿\n", encoding="utf-8")
+    else:
+        (folder / "VERSION").write_text("5.0.0\n", encoding="utf-8")
+        (folder / "CHANGELOG.md").write_text(KI221_NOTES, encoding="utf-8")
+    return folder
+
+
+def test_ki_221_changelog_section_by_version(tmp):
+    """5.0.0 KI-221 (總監 2026-12-12): test_optional_items_300 reads the 3.0.0 section of the notes by its name
+    (changelog_section, the helper test_version_300 / 400 already use), never the first heading: it took the first
+    `## Unreleased` or `## 3.0.0`, which became the 5.0.0 draft, and lost the 3.0.0 C5 / C6 rows (c5, c6 failed before
+    any change). The cases: the helper on notes with a newer draft on top; the group itself on such notes, in the base
+    layout and in a variant's. Mutations: the group back to its old pattern; the helper taking the first heading."""
+    d = tmp / "ki221"
+    section = changelog_section(KI221_NOTES, "3.0.0") or ""
+    check("ki221 the 3.0.0 section under a newer draft", "（C5）" in section and "（C6）" in section
+          and "草稿項目" not in section and "四版" not in section and "舊版" not in section, section)
+    check("ki221 a version with no section is None", changelog_section(KI221_NOTES, "9.9.9") is None, "")
+    for name, variant in (("base", False), ("variant", True)):
+        root = ki221_root(d / name, variant)
+        error, new = ki197_run(root, test_optional_items_300, tmp)
+        check(f"ki221 test_optional_items_300 finds C5 / C6 under a newer draft ({name} layout)",
+              error is None and not new, (error, new))
+    root = d / "base"
+    mutations = (
+        ("test_optional_items_300 back to its old pattern", [
+            ("    body = changelog_section(upstream_300(root)[1], \"3.0.0\") " "or \"\"\n",
+             "    text = upstream_300(root)[1]\n"
+             "    body = re.search(r\"^## (?:Unreleased|3\\.0\\.0)[^\\n]*\\n(.*?)(?=^## \\d)\", text, re.M | re.S)\n"
+             "    body = body.group(1) if body else \"\"\n")]),
+        ("changelog_section takes the first heading", [
+            ("rf\"^## {re.escape(version)}[^\\n]*\\n(.*?)" "(?=^## \\d|\\Z)\"",
+             "rf\"^## (?:Unreleased|{re.escape(version)})[^\\n]*\\n(.*?)(?=^## \\d|\\Z)\"")]),
+    )
+    for label, swaps in mutations:
+        module = mutant(TOOLS / "selftest.py", swaps, "ki221_" + label.replace(" ", "_"))
+        if module is None:
+            continue
+        module.TOOLS = root / "tools"
+        try:
+            module.test_optional_items_300(tmp)
+            wrong = bool(module.failures)
+        except Exception:
+            wrong = True
+        killed(f"ki221 {label}", wrong)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -30356,6 +30439,7 @@ def main():
         guarded(test_ki_211_brief_history_spec_gate_only, tmp)  # 5.0.0 C2A2
         guarded(test_ki_212_g50_parse_root_cause, tmp)  # 5.0.0 C2A2
         guarded(test_ki_224_brace_files_and_digit_commits, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_221_changelog_section_by_version, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
