@@ -31983,6 +31983,155 @@ def test_ki_241_encoded_commands_decoded(tmp):
         if module is not None:
             killed(f"{name}", module.encoded_commands(f"pwsh -ec {get_date}") != ["Get-Date"]
                    or not module.script_redirects(list(module.simple_commands('bash -c "echo x > AGENTS.md"'))))
+
+
+def c3l1_pre_tool(tmp, call, name):
+    """The --hook pre-tool hook on one call (director session s-dir), with a block log: (exit code, output, log lines)."""
+    config, log = tmp / f"{name}_dw.json", tmp / f"{name}_blocks.jsonl"
+    config.write_text(json.dumps({"runtime": {"roles": {"director_sessions": ["s-dir"]}}}), encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--hook", "pre-tool",
+                           "--config", str(config), "--block-log", str(log)],
+                          capture_output=True, encoding="utf-8", input=json.dumps(call))
+    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    return done.returncode, done.stdout + done.stderr, lines
+
+
+def c3l1_corpus(tmp, label):
+    corpus = TOOLS / "samples" / "c3l1_parse_calls.jsonl"
+    for profile in ("worker", "director"):
+        code, out = run("rules_purpose_check.py", "replay", "--calls", str(corpus), "--profile", profile, "--summary")
+        check(f"{label}: the parse corpus replays clean ({profile})", code == 0 and "problems=0" in out, out[-400:])
+
+
+def test_ki_229_names_in_order(tmp):
+    """5.0.0 KI-229: a $NAME after a > is the value the name holds there, not each value the line gives it:
+    F=CLAUDE.md; cat $F; F=out.txt; echo x > $F writes out.txt only (it was stopped as a CLAUDE.md write). A name set
+    again before the > (F=out.txt; F=CLAUDE.md; echo x > $F) or a later write of the guarded value is still stopped."""
+    for tool, line in (("Bash", "F=CLAUDE.md; cat $F; F=out.txt; echo x > $F"),
+                       ("Bash", "F=out.txt; echo x > $F; F=CLAUDE.md; cat $F"),
+                       ("PowerShell", "$f = 'CLAUDE.md'; Get-Content $f; $f = 'out.txt'; 'x' > $f"),
+                       ("Bash", "F=CLAUDE.md; cat $F; F=out.txt; echo x >> \"$F\"")):
+        got = c3l1_verdict(tool, line)
+        check(f"ki229: {line[:50]!r} passes", got[0] == "silent", got)
+    for line in ("F=a.txt; echo x > $F; F=CLAUDE.md; echo y > $F", "F=out.txt; F=CLAUDE.md; echo x > $F",
+                 "F=CLAUDE.md; echo x >$F", "F=out.txt; cat $F; F=CLAUDE.md; echo x 2>$F"):
+        got = c3l1_verdict("Bash", line)
+        check(f"ki229: {line[:50]!r} is still stopped [G40]", got[0] == "deny" and "[G40]" in got[1], got)
+    c3l1_corpus(tmp, "ki229")
+    module = mutant(TOOLS / "hook_guard.py", [("        out += found or anywhere", "        out += anywhere")], "ki229_any_value")
+    if module is not None:
+        line = "F=CLAUDE.md; cat $F; F=out.txt; echo x > $F"
+        commands = list(module.simple_commands(line))
+        killed("ki229_any_value", "CLAUDE.md" in module.put_in_targets(module.redirect_targets(line), commands))
+
+
+def test_ki_231_open_heredoc_names(tmp):
+    """5.0.0 KI-231: bash puts $NAME / ${NAME} in the body of a here-document whose word is not quoted (<<EOF), so
+    F=CLAUDE.md; python - <<EOF / open('$F', 'w') ... is a write of CLAUDE.md (block rules and DW6); with <<'EOF' the
+    body keeps $F as written. A name set at run time stays as written."""
+    hg = fb410_hg()
+    body = "\nopen('$F', 'w').write('x')\nEOF"
+    got = c3l1_verdict("Bash", "F=CLAUDE.md; python - <<EOF" + body)
+    check("ki231: an unquoted here-document's $F is put in (stopped [G40])", got[0] == "deny" and "[G40]" in got[1], got)
+    got = c3l1_verdict("Bash", "F=CLAUDE.md; python - <<EOF\nopen('${F}', 'w').write('x')\nEOF")
+    check("ki231: ${F} is put in too", got[0] == "deny" and "[G40]" in got[1], got)
+    for line in ("F=out.txt; python - <<EOF" + body, "F=CLAUDE.md; python - <<'EOF'\nprint('$F')\nEOF",
+                 "F=CLAUDE.md; F=out.txt; python - <<EOF" + body):
+        got = c3l1_verdict("Bash", line)
+        check(f"ki231: {line[:40]!r} passes", got[0] == "silent", got)
+    facts = lambda line: hg.call_facts({"tool_name": "Bash", "tool_input": {"command": line}}, [])[1]
+    check("ki231: DW6 reads the put-in path", facts("SP=notes.md; python - <<EOF\nopen('$SP', 'w').write('x')\nEOF")
+          == ["notes.md"], facts("SP=notes.md; python - <<EOF\nopen('$SP', 'w').write('x')\nEOF"))
+    check("ki231: a quoted word keeps $SP", facts("SP=notes.md; python - <<'EOF'\nopen('$SP', 'w').write('x')\nEOF")
+          == ["$SP"], facts("SP=notes.md; python - <<'EOF'\nopen('$SP', 'w').write('x')\nEOF"))
+    check("ki231: a name set at run time stays as written",
+          facts("SP=$(date); python - <<EOF\nopen('$SP', 'w').write('x')\nEOF") == ["$SP"],
+          facts("SP=$(date); python - <<EOF\nopen('$SP', 'w').write('x')\nEOF"))
+    c3l1_corpus(tmp, "ki231")
+    module = mutant(TOOLS / "hook_guard.py", [("    return BASH_INNER_VAR.sub(lambda m: values.get(m.group(1) or m.group(2)) "
+                                               "or m.group(0), body)", "    return body")], "ki231_no_names")
+    if module is not None:
+        killed("ki231_no_names", module.call_facts({"tool_name": "Bash", "tool_input": {
+            "command": "SP=notes.md; python - <<EOF\nopen('$SP', 'w').write('x')\nEOF"}}, [])[1] != ["notes.md"])
+
+
+def test_ki_230_written_once(tmp):
+    """5.0.0 KI-230 (B3 ruling 11): call_facts lists each written word once (echo x > a.txt; echo y > a.txt)."""
+    hg = fb410_hg()
+    got = hg.call_facts({"tool_name": "Bash", "tool_input": {"command": "echo x > a.txt; echo y > a.txt; cp b a.txt"}}, [])[1]
+    check("ki230: a written word is listed once", got == ["a.txt"], got)
+
+
+def test_ki_236_unseen_recorded(tmp):
+    """5.0.0 KI-236 / KI-257 (dsh KI-125 in the base): code run in an interpreter that starts another program
+    (subprocess, os.system, child_process ...) or writes to a path it computes has effects no rule can read. The call
+    is not stopped for it (no new block): call_facts lists it as unseen ("run" / "path") and the pre-tool hook adds
+    one block log line with decision "unseen" and the counts by kind, never the command. Text that only names such a
+    call (in a string) and code with no such call add nothing."""
+    hg = fb410_hg()
+
+    def unseen(line):
+        got = []
+        hg.call_facts({"tool_name": "Bash", "tool_input": {"command": line}}, [], got)
+        return sorted(got)
+    for line, want in (("python -c \"import subprocess; subprocess.run(['git', 'status'])\"", ["run"]),
+                       ("python -c \"import os; os.system('ls')\"", ["run"]),
+                       ("node -e \"require('child_process').execSync('git log -1')\"", ["run"]),
+                       ("ruby -e \"system('ls')\"", ["run"]),
+                       ("python -c \"import sys; open(sys.argv[1], 'w').write('x')\" out.txt", ["path"]),
+                       ("python - <<'EOF'\nimport subprocess\nsubprocess.run(['ls'])\nEOF", ["run"]),
+                       ("python -c \"print('os.system(1)')\"", []), ("python -c \"print(1)\"", []),
+                       ("python -c \"open('out.txt', 'w').write('x')\"", []), ("git status", [])):
+        check(f"ki236: unseen of {line[:45]!r} is {want}", unseen(line) == want, unseen(line))
+    call = {"tool_name": "Bash", "session_id": "s-dir", "tool_use_id": "tu-9",
+            "tool_input": {"command": "python -c \"import subprocess; subprocess.run(['git', 'status'])  # MARK236\""}}
+    code, out, lines = c3l1_pre_tool(tmp, call, "ki236_dir")
+    check("ki236: a director's unseen call runs, silently", code == 0 and out == "", f"{code} {out!r}")
+    check("ki236: one block log line, decision unseen, counts by kind, no command",
+          len(lines) == 1 and lines[0].get("decision") == "unseen" and lines[0].get("rule") == "DW6"
+          and lines[0].get("unseen") == {"run": 1} and lines[0].get("tool_use_id") == "tu-9"
+          and "MARK236" not in json.dumps(lines), lines)
+    code, out, lines = c3l1_pre_tool(tmp, dict(call, session_id="s-work"), "ki236_work")
+    check("ki236: a worker's unseen call is recorded too", code == 0 and [x.get("decision") for x in lines] == ["unseen"],
+          f"{code} {lines}")
+    code, out, lines = c3l1_pre_tool(tmp, {"tool_name": "Bash", "session_id": "s-dir", "tool_input": {
+        "command": "python -c \"print(1)\""}}, "ki236_none")
+    check("ki236: a call with nothing unseen adds no line", code == 0 and lines == [], f"{code} {lines}")
+    code, out, lines = c3l1_pre_tool(tmp, {"tool_name": "Bash", "session_id": "s-dir", "tool_input": {
+        "command": "echo x > a.txt"}}, "ki236_write")
+    check("ki236: a director's write is still stopped by DW6", code == 2 and [x.get("decision") for x in lines] == ["deny"],
+          f"{code} {lines}")
+    c3l1_corpus(tmp, "ki236")
+    module = mutant(TOOLS / "hook_guard.py", [("            runs = CODE_RUNS.get(kind)\n", "            runs = None\n")],
+                    "ki236_no_runs")
+    if module is not None:
+        got = []
+        module.call_facts({"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; os.system('ls')\""}}, [],
+                          got)
+        killed("ki236_no_runs", got != ["run"])
+
+
+def test_ki_252_git_option_starts(tmp):
+    """5.0.0 KI-252: git takes the start of a long option (--lis is --list), so DW6 reads git branch --lis,
+    git branch --show-cur, git tag --lis, git branch --cont HEAD, git config --get-reg as listings (they were
+    stopped as changes). A start that fits a changing option (--del, --mo, --set-up) or more than one option stays a
+    change. Read-only script options in a short form (spec_gate.py check --brie) were never stopped in the base."""
+    hg = fb410_hg()
+    gits = lambda line: hg.call_facts({"tool_name": "Bash", "tool_input": {"command": line}}, [])[3]
+    for line in ("git branch --lis", "git branch --show-cur", "git tag --lis", "git branch --cont HEAD",
+                 "git branch --no-cont x", "git config --get-reg user", "git tag --lis --sor=v", "git branch --list"):
+        check(f"ki252: {line!r} reads", gits(line) == [], gits(line))
+    for line in ("git branch --del x", "git branch --mo a b", "git branch --set-up origin/x", "git branch --c",
+                 "git config --unset-a x", "git config --rem sec", "git tag --ann v1", "git branch -D x"):
+        check(f"ki252: {line!r} still changes", gits(line) != [], gits(line))
+    check("ki252: git_long leaves an ambiguous start as written",
+          hasattr(hg, "git_long") and hg.git_long("--s", hg.GIT_LONG["branch"]) == "--s")
+    c3l1_corpus(tmp, "ki252")
+    module = mutant(TOOLS / "hook_guard.py", [("    return hits[0] + eq + value if len(hits) == 1 else word",
+                                               "    return word")], "ki252_no_starts")
+    if module is not None:
+        killed("ki252_no_starts", module.call_facts({"tool_name": "Bash", "tool_input": {"command": "git branch --lis"}},
+                                                    [])[3] != [])
 # ---- C3L1 end ----
 
 
@@ -32432,6 +32581,11 @@ def main():
         guarded(test_pb2_parse_iso_local, tmp)  # 5.0.0 C2W base pullback (one ISO reader, local option)
         # ---- C3L1 begin ----
         guarded(test_ki_241_encoded_commands_decoded, tmp)  # 5.0.0 C3L1
+        guarded(test_ki_229_names_in_order, tmp)  # 5.0.0 C3L1
+        guarded(test_ki_231_open_heredoc_names, tmp)  # 5.0.0 C3L1
+        guarded(test_ki_230_written_once, tmp)  # 5.0.0 C3L1
+        guarded(test_ki_236_unseen_recorded, tmp)  # 5.0.0 C3L1
+        guarded(test_ki_252_git_option_starts, tmp)  # 5.0.0 C3L1
         # ---- C3L1 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

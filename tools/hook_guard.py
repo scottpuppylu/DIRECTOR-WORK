@@ -1820,6 +1820,9 @@ def target_word(command, i, shell):
     return word, i
 
 
+REDIRECT_OP = re.compile(r"[0-9&]*>>?[|&]?")  # 5.0.0 KI-229: >, >>, 2>, &>, >|, >& as a word of their own
+
+
 def put_in_targets(targets, commands):
     """5.0.0 KI-227: the > targets of the raw line, plus, for a target that holds a $NAME, each text the parse put in
     for it (F=CLAUDE.md; echo x > $F writes CLAUDE.md; the raw line keeps $F). A name the line never set adds nothing.
@@ -1828,14 +1831,21 @@ def put_in_targets(targets, commands):
     for target in targets:
         if "$" not in target and "`" not in target:
             continue
+        found, anywhere = [], []
         for name, rest in commands:
-            for word in [name] + list(rest):
+            words = [name] + list(rest)
+            for k, word in enumerate(words):
                 text = str(word)
                 for alt in getattr(word, "alts", ()) or ():
                     if text == target:
-                        out.append(alt)
+                        anywhere.append(alt)
+                        # 5.0.0 KI-229: the value the name holds where the > is, not each value the line sets
+                        # (F=CLAUDE.md; cat $F; F=out.txt; echo x > $F writes out.txt only)
+                        if k and REDIRECT_OP.fullmatch(str(words[k - 1])):
+                            found.append(alt)
                     elif text.endswith(">" + target) and ">" in alt:  # >$F, x>>"$F": one word with its >
-                        out.append(alt.rsplit(">", 1)[1])
+                        found.append(alt.rsplit(">", 1)[1])
+        out += found or anywhere  # no word after a > holds it (a form the parse splits otherwise): every value
     return out
 
 
@@ -2310,6 +2320,16 @@ def inline_code(kind, rest):
     return (None if from_file else "stdin"), [], list(words[k + 1:])
 
 
+class OpenBody(str):
+    """5.0.0 KI-231: the body of a here-document whose word is not quoted (<<EOF): bash puts $NAME in it."""
+
+
+def put_names(body, values):
+    """5.0.0 KI-231: an unquoted here-document body with each $NAME / ${NAME} the line set before it put in (a name it
+    never set, or set at run time, stays as written)."""
+    return BASH_INNER_VAR.sub(lambda m: values.get(m.group(1) or m.group(2)) or m.group(0), body)
+
+
 def line_segments(command, shell="bash"):
     """(text, here-document bodies) of each piece of a line, split at ; && || & and new lines outside quotes, (...)
     and backticks; not at | (a pipe feeds the next command, so it stays in the piece). A PowerShell here-string
@@ -2351,18 +2371,20 @@ def line_segments(command, shell="bash"):
         elif shell == "bash" and command.startswith("<<", i) and not command.startswith("<<<", i) and command[i - 1:i] != "<":
             m = HEREDOC.match(command, i)
             if m:
-                pending.append((next(g for g in m.groups()[1:] if g is not None), m.group(1) == "-"))
+                pending.append((next(g for g in m.groups()[1:] if g is not None), m.group(1) == "-",
+                                m.group(5) is not None))
                 i = m.end()
                 continue
         if c == "\n" and pending:
             at = i + 1
-            for delim, tabs in pending:
+            for delim, tabs, open_body in pending:
+                kind = OpenBody if open_body else str
                 found = heredoc_end(command, at, delim, tabs)
                 if found is None:
-                    bodies.append(command[at:])
+                    bodies.append(kind(command[at:]))
                     at = n
                     break
-                bodies.append(command[at:found[0]])
+                bodies.append(kind(command[at:found[0]]))
                 at = found[1]
             pending = []
             if depth == 0:
@@ -2748,25 +2770,48 @@ def code_guesses(code, kind):
     return out
 
 
-def inline_writes(command, shell="bash", commands=None, cwd=None):
+# 5.0.0 KI-236: calls in interpreter code that run another program (subprocess, os.system, child_process, system,
+# backticks ...): what that program writes is not in the line, so it is counted as unseen (no rule can read it)
+CODE_RUNS = {"py": re.compile(r"(?<![\w.])(?:subprocess\s*\.\s*\w+|os\s*\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)|"
+                              r"(?:check_call|check_output|Popen|getoutput|getstatusoutput))\s*\("),
+             "js": re.compile(r"(?<![\w$])(?:child_process|execSync|execFileSync|spawnSync|execa|\$`|Bun\s*\.\s*(?:spawn\w*|\$))"
+                              r"|(?<![\w$.])(?:exec|execFile|spawn|fork)\s*\("),
+             "deno": re.compile(r"Deno\s*\.\s*(?:Command|run)\b"),
+             "perl": re.compile(r"(?<![\w$])(?:system|exec|qx)\b|`"),
+             "ruby": re.compile(r"(?<![\w$.])(?:system|exec|spawn|%x)\b|`|(?<![\w])(?:Open3|IO\s*\.\s*popen|Process\s*\.\s*spawn)"),
+             "php": re.compile(r"(?<![\w$])(?:shell_exec|exec|system|passthru|proc_open|popen|pcntl_exec)\s*\(|`")}
+
+
+def inline_writes(command, shell="bash", commands=None, cwd=None, unseen=None):
     """(paths, guesses) of the code a shell line runs in an interpreter (KI-219): the paths its write calls name, and,
     when a write's path is computed or only partly known, every path the code and its arguments name (guesses, for the
-    block rules only). Code this reader trips over counts as a computed write: every word of the line is a guess."""
+    block rules only). Code this reader trips over counts as a computed write: every word of the line is a guess.
+    unseen: a list that gets one entry per piece of code whose effect the line does not show (5.0.0 KI-236 / KI-257):
+    "run" when it starts another program, "path" when it writes to a path it computes, "unread" when this reader
+    trips over it."""
     commands = list(simple_commands(FD_DUP.sub(" ", command), shell)) if commands is None else commands
     try:
-        exact, guessed = read_inline(command, shell, commands, cwd)
+        exact, guessed = read_inline(command, shell, commands, cwd, unseen)
     except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):
         exact, guessed = [], [str(a) for n, r in commands if interpreter(n, r)[0] for w in r for a in word_alts(w)]
+        if unseen is not None:
+            unseen.append("unread")
     return [p for p in exact if p], [p for p in guessed if p]
 
 
-def read_inline(command, shell, commands, cwd):
-    exact, guessed, stdin, dynamic = [], [], {}, {}
+def read_inline(command, shell, commands, cwd, unseen=None):
+    exact, guessed, stdin, dynamic, counted = [], [], {}, {}, set()
 
     def scan(kind, code, args):
         paths, partial, unknown = code_writes(code, kind, cwd)
         exact.extend(paths)
         guessed.extend(partial)
+        if unseen is not None:  # 5.0.0 KI-236 / KI-257: once per piece of code (it may be read in more than one view)
+            runs = CODE_RUNS.get(kind)
+            for what, hit in (("run", runs and runs.search(code_views(code, kind)[1])), ("path", unknown or partial)):
+                if hit and (what, kind, code) not in counted:
+                    counted.add((what, kind, code))
+                    unseen.append(what)
         if unknown or partial:
             guessed.extend(code_guesses(code, kind) + [a for a in args if a and not a.startswith("-")])
 
@@ -2787,7 +2832,15 @@ def read_inline(command, shell, commands, cwd):
         if any(getattr(c, "dynamic", False) for c in codes):
             dynamic.setdefault(kind, []).extend(args)
     if stdin:  # the code comes from a here-document, a here-string or a pipe (echo CODE | python) of the same piece
+        values = {}
         for text, bodies in line_segments(command, shell):
+            bodies = [put_names(b, values) if isinstance(b, OpenBody) else b for b in bodies]  # 5.0.0 KI-231
+            for piece in (t for _, t in top_segments(text, shell)) if shell == "bash" else ():
+                m, any_set = BASH_ASSIGN.fullmatch(piece), ANY_ASSIGN["bash"].match(piece)
+                if m:
+                    values[m.group(1)] = bash_value(m.group(2), values)
+                elif any_set:
+                    values[any_set.group(1)] = None
             inner = strip_heredocs(text) if shell == "bash" else text
             parts = list(simple_commands(FD_DUP.sub(" ", inner), shell))
             kinds = {k for n, r in parts for k in [interpreter(n, r)[0]] if k in stdin}
@@ -3862,15 +3915,18 @@ def block_type(rule, data=None):
     return category if isinstance(category, str) else "rule"
 
 
-def block_log(path, call, decision, rule, data=None):
+def block_log(path, call, decision, rule, data=None, unseen=None):
     """5.0.0 (KI-156): one line per stop or reminder, with no content (no command, path or text): time, rule id, type,
-    decision, tool name and tool_use_id. Any failure is ignored: the log never changes a decision."""
+    decision, tool name and tool_use_id. Any failure is ignored: the log never changes a decision. 5.0.0 KI-236: a
+    call that runs with effects no rule could read gets decision "unseen" and unseen: {kind: count}."""
     if not path:
         return
     word = lambda key: call.get(key) if isinstance(call.get(key), str) else None
     entry = {"at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "rule": str(rule or "").split()[0] if str(rule or "").strip() else "", "type": block_type(rule, data),
              "decision": decision, "tool": word("tool_name"), "tool_use_id": word("tool_use_id")}
+    if unseen:
+        entry["unseen"] = unseen
     try:
         target = pathlib.Path(os.path.expanduser(path))
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -3968,6 +4024,33 @@ def danger_line(name, rest):
     return " ".join(["git", sub] + keep).rstrip()
 
 
+# 5.0.0 KI-252: git takes any unambiguous start of a long option (--lis is --list, --show-cur is --show-current). The
+# long options of each subcommand DW6 reads a listing from, the changing ones too: a start that fits more than one
+# of them is ambiguous (git stops with an error), and one that fits a changing option stays a change.
+GIT_LONG = {"branch": {o for o in LIST_FLAGS | LIST_VALUE if o.startswith("--")} | {
+                "--delete", "--move", "--copy", "--force", "--set-upstream-to", "--unset-upstream", "--track", "--no-track",
+                "--edit-description", "--recurse-submodules", "--create-reflog", "--quiet", "--no-color", "--points-at"},
+            "tag": {o for o in LIST_FLAGS | LIST_VALUE if o.startswith("--")} | {
+                "--delete", "--verify", "--annotate", "--sign", "--no-sign", "--local-user", "--force", "--message",
+                "--file", "--edit", "--no-edit", "--cleanup", "--trailer", "--create-reflog", "--no-create-reflog", "-n"},
+            "config": {o for o in CONFIG_READ | CONFIG_WRITE if o.startswith("--")} | {
+                "--global", "--system", "--local", "--worktree", "--file", "--blob", "--name-only", "--show-origin",
+                "--show-scope", "--null", "--type", "--no-type", "--bool", "--int", "--bool-or-int", "--path",
+                "--expiry-date", "--default", "--includes", "--no-includes", "--fixed-value"}}
+
+
+def git_long(word, known):
+    """5.0.0 KI-252: a git long option written as the start of one (--lis, --get-reg=x) as the option it stands for,
+    when exactly one of known starts so; any other word as written."""
+    if not word.startswith("--") or word == "--":
+        return word
+    key, eq, value = word.partition("=")
+    if key in known:
+        return word
+    hits = [k for k in known if k.startswith(key)]
+    return hits[0] + eq + value if len(hits) == 1 else word
+
+
 def list_only(args, positional_ok):
     """True when every word is a listing option (or its value), and a pattern word only when positional_ok."""
     i = 0
@@ -3988,7 +4071,9 @@ def list_only(args, positional_ok):
 def git_change(sub, args):
     """True when git SUB ARGS changes the repository (DW6). Read-only forms pass: branch / tag listing, stash list /
     show, worktree list, config --get / --list / one key, notes list / show, remote -v / show / get-url, reflog show,
-    log / diff / show without --output, and every subcommand not in GIT_CHANGES (status, show-ref, rev-parse ...)."""
+    log / diff / show without --output, and every subcommand not in GIT_CHANGES (status, show-ref, rev-parse ...).
+    5.0.0 KI-252: a long option may be written as its start (git branch --lis)."""
+    args = [git_long(a, GIT_LONG[sub]) for a in args] if sub in GIT_LONG else args
     words = [a for a in args if not a.startswith("-")]
     first = words[0].lower() if words else ""
     flags = {a.split("=", 1)[0] for a in args if a.startswith("-")}
@@ -4087,8 +4172,9 @@ def tool_is_write(tool, write_tools):
     return False
 
 
-def call_facts(call, write_tools):
-    """(command lines the danger rules read, written words, cwd, changing git commands) of one hook input."""
+def call_facts(call, write_tools, unseen=None):
+    """(command lines the danger rules read, written words, cwd, changing git commands) of one hook input. Each written
+    word is listed once (5.0.0 KI-230). unseen: a list that gets what inline_writes could not see (KI-236)."""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
     tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
@@ -4104,11 +4190,13 @@ def call_facts(call, write_tools):
         written += [w for n, r in commands if writes_file(n, r) for w in written_words(n, r, cwd)]
         written += [w for n, r in commands if n in MAKE_DIRS or n == "patch" for w in made_words(n, r)]
         written += [w for w in inline_writes(command, shell, commands, cwd)[0] if w and w.lower() not in NULL_SINKS]
+        if unseen is not None and any(interpreter(n, r)[0] for n, r in commands):  # 5.0.0 KI-236: what it cannot see
+            inline_writes(command, shell, commands, cwd, unseen)
         gits = [git_split(r)[0] for n, r in commands if n == "git" and git_change(*git_split(r))]
     if tool_is_write(tool, write_tools):
         written += [tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]]
         written += [] if any(isinstance(tool_input.get(f), str) for f in PATH_FIELDS) else [tool]
-    return lines, written, cwd, gits
+    return lines, list(dict.fromkeys(written)), cwd, gits
 
 
 def danger_hit(rules, lines, written, cwd, home):
@@ -4160,7 +4248,8 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     rules, problems = danger_rules(settings.get("danger") or {})
     roles = settings.get("roles") or {}
     seen["director"] = is_director(call, roles)
-    lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [])
+    unseen = []
+    lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [], unseen)
     home = rule_path(str(pathlib.Path.home()), None)
     if seen["director"]:
         what = director_write(roles, written, gits, cwd, home)
@@ -4172,6 +4261,8 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     if hit:
         block_log(block_path, call, "deny", hit["id"])
         return rt.hook_block(f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}", fmt)
+    if unseen:  # 5.0.0 KI-236 / KI-257: a record, not a stop (the call runs); its kinds, never its text
+        block_log(block_path, call, "unseen", "DW6", unseen={k: unseen.count(k) for k in sorted(set(unseen))})
     warn = [note] if note else []
     warn += [f"~ WARN DANGER_RULES_INVALID {p}; this rule is not checked" for p in problems]
     return rt.hook_remind("\n".join(warn)) if warn else 0
