@@ -46,6 +46,11 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              HEAD has every section of the series (readme_check.py --rev HEAD: 所屬系列 for the base, all of SPEC
              section 1-9 for a variant). Only exit 0 with the line `README_CHECK: PASS` passes: no exit code (it
              could not start, it timed out), another exit code or no PASS line stops. Other repos: SKIP
+  size       5.0.0 C3L4 (KI-170): when HEAD tracks tools/memory_size_check.py, its size_limits() on the checkout:
+             the must-read chain (README.md, BOOTSTRAP.md, the README map's 每輪必讀 docs and the DW section of each
+             platform rule file the checkout holds: CLAUDE.md, AGENTS.md, .agent/rules/*.md) is at most 24 KB, and each
+             such rule file is at most 200 lines. Over, missing or unreadable stops. Other repos: SKIP. doctor.py
+             gets the same function (the memory index, 3k tokens, too)
   selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
   regress    5.0.0 C2W (KI-004): when HEAD tracks tools/regress_all.py, `regress_all.py --new --count 3 --since <the
              previous version>` must end `REGRESS: PASS`: every registered test added after the previous release
@@ -630,6 +635,25 @@ class Release:
                        "VARIANT_README.md lists them), commit, run again")
         self.step("readme", "OK", verdict)
 
+    def size(self):
+        """5.0.0 C3L4 (KI-170): memory_size_check.size_limits on the checkout (the worktree step made it equal HEAD):
+        the must-read chain (24 KB) and each platform rule file it holds (200 lines). Anything not OK stops."""
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/memory_size_check.py"):
+            self.step("size", "SKIP", "HEAD has no tools/memory_size_check.py: no size limits to measure")
+            return
+        spec = importlib.util.spec_from_file_location("dw_memory_size_check", HERE / "memory_size_check.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        rows = module.size_limits(self.repo)
+        bad = [row for row in rows if row[0] not in ("OK", "SKIP")]
+        if bad:
+            for status, name, detail in bad:
+                print(f"  - {status} {name}: {detail}")
+            raise Stop(f"size limits: {len(bad)} not OK ({', '.join(sorted({name for _, name, _ in bad}))})",
+                       "trim the chain or the rule file (one rule in, one rule out; move detail to an on-demand doc), "
+                       "commit, run again (memory_size_check.py --must-read . --rules-file <rule file> shows the sizes)")
+        self.step("size", "OK", "; ".join(f"{name} {detail}" for _, name, detail in rows))
+
     def selftest(self):
         command = shlex.split(self.config["selftest"], posix=os.name != "nt") if self.config["selftest"] else []
         if command and command[0] in ("python", "python3", "py"):
@@ -971,6 +995,7 @@ def main(argv=None):
         job.ledger(version, a.ledger)  # 5.0.0 (KI-001, KI-006)
         cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
+        job.size()  # 5.0.0 C3L4 (KI-170)
         job.selftest()
         job.regress(version)  # 5.0.0 C2W (KI-004)
         job.scan()

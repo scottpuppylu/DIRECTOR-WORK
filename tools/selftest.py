@@ -32111,6 +32111,85 @@ def test_ki_245_changelog_deferred_masked(tmp):
                                 "            mask, found = None, []")]),
     ))
 
+def ki170_files(doc_bytes=200, rule_lines=None):
+    """A checkout's must-read chain (README with a map row marking docs/x.md 每輪必讀, BOOTSTRAP, docs/x.md) and,
+    with rule_lines, a CLAUDE.md of that many lines whose DW section is the first heading."""
+    files = {"README.md": "# DW\n\n| 文件 | 何時讀 |\n|---|---|\n| `docs/x.md` | **每輪必讀** |\n",
+             "BOOTSTRAP.md": "# BOOTSTRAP\n\n開工先讀 README。\n", "docs/x.md": "# x\n\n" + "a" * doc_bytes + "\n"}
+    if rule_lines is not None:
+        files["CLAUDE.md"] = "# DIRECTOR-WORK\n" + "".join(f"- rule {n}\n" for n in range(rule_lines - 1))
+    return files
+
+
+def test_ki_170_size_limits(tmp):
+    """5.0.0 C3L4 (KI-170): memory_size_check.size_limits() measures the three limits in one place - the must-read
+    chain (24 KB), each platform rule file (200 lines), the memory index (6144 bytes, about 3k tokens) - and release.py
+    has a size step that runs it on the checkout and stops on anything not OK (doctor.py gets the same function, B3W
+    hook #3). At the limit passes, one over stops; a repo without memory_size_check.py skips. Mutation tested."""
+    d = tmp / "c3l4_170"
+    d.mkdir(parents=True)
+    tool = load_tool_240("memory_size_check")
+    for name, files in (("fits", ki170_files(rule_lines=200)), ("chain_over", ki170_files(doc_bytes=25000)),
+                        ("rule_over", ki170_files(rule_lines=201)), ("no_map", {"README.md": "# DW\n"})):
+        for rel, text in files.items():
+            (d / name / rel).parent.mkdir(parents=True, exist_ok=True)
+            rel_write(d / name / rel, text)
+    rows = {name: tool.size_limits(d / name) for name in ("fits", "chain_over", "rule_over", "no_map")}
+    check("KI-170: a chain and a 200-line rule file within the limits are OK",
+          [(s, n) for s, n, _ in rows["fits"]] == [("OK", "chain"), ("OK", "rule_lines")]
+          and "200 lines (limit 200)" in rows["fits"][1][2] and "rules=1" in rows["fits"][0][2], str(rows["fits"]))
+    check("KI-170: a chain over 24 KB is OVER", rows["chain_over"][0][0] == "OVER"
+          and "(limit 24576)" in rows["chain_over"][0][2], str(rows["chain_over"]))
+    check("KI-170: a rule file of 201 lines is OVER", ("OVER", "rule_lines") in [(s, n) for s, n, _ in rows["rule_over"]],
+          str(rows["rule_over"]))
+    check("KI-170: a README without the 每輪必讀 map is MISSING, never OK", rows["no_map"][0][0] == "MISSING"
+          and "NOT_FOUND" in rows["no_map"][0][2], str(rows["no_map"]))
+    memory = d / "MEMORY.md"
+    rel_write(memory, "m" * 6144)
+    at = tool.size_limits(d / "fits", memory_index=memory)[-1]
+    rel_write(memory, "m" * 6145)
+    over = tool.size_limits(d / "fits", memory_index=memory)[-1]
+    gone = tool.size_limits(d / "fits", memory_index=d / "none.md")[-1]
+    named = tool.size_limits(d / "fits", rules_files=[d / "fits" / "AGENTS.md"])
+    check("KI-170: the memory index at 6144 bytes is OK, 6145 is OVER, none yet is SKIP",
+          at[:2] == ("OK", "memory") and over[:2] == ("OVER", "memory") and gone[:2] == ("SKIP", "memory"),
+          str((at, over, gone)))
+    check("KI-170: a rule file named but not there is MISSING", ("MISSING", "rule_lines") in [r[:2] for r in named],
+          str(named))
+    killed("KI-170: with no line limit a 201-line rule file passes", not any(
+        r[:2] == ("OVER", "rule_lines") for r in (mutant(TOOLS / "memory_size_check.py", [(
+            'rows.append(("OVER" if lines > RULE_FILE_LINES else "OK", "rule_lines",',
+            'rows.append(("OK", "rule_lines",')], "ki170_no_lines") or tool).size_limits(d / "rule_over")))
+    r = "release.py"
+    cases = {}
+    for name, files in (("good", ki170_files(rule_lines=200)), ("over", ki170_files(rule_lines=201)),
+                        ("none", ki170_files(rule_lines=201))):
+        origin, base, config = rel_origin(tmp / "c3l4_170_rel", name)
+        work = rel_clone(origin, base / "work")
+        if name != "none":
+            files["tools/memory_size_check.py"] = "# stand-in: release.py measures with its own memory_size_check.py\n"
+        rel_commit(work, "1.1.0", files=files)
+        cases[name] = (work, config)
+    work, config = cases["good"]
+    expect("KI-170 release: within the limits the size step is OK", r, 0, "--repo", work, "--config", config,
+           says=["STEP size: OK chain files=4 ", "rule_lines ", "CLAUDE.md: 200 lines (limit 200)", "RELEASE: DRY_RUN"])
+    work, config = cases["over"]
+    expect("KI-170 release: a rule file over 200 lines stops", r, 1, "--repo", work, "--config", config,
+           says=["  - OVER rule_lines: ", "201 lines (limit 200)", "STEP FAIL: size limits: 1 not OK (rule_lines)",
+                 "RELEASE: FAIL"], lacks=["STEP selftest"])
+    work, config = cases["none"]
+    expect("KI-170 release: no tools/memory_size_check.py skips", r, 0, "--repo", work, "--config", config,
+           says="STEP size: SKIP HEAD has no tools/memory_size_check.py")
+    work, config = cases["over"]
+    for label, swaps, wrong in (
+            ("not stopped", [('        bad = [row for row in rows if row[0] not in ("OK", "SKIP")]', "        bad = []")],
+             lambda out: "STEP FAIL: size limits" not in out),
+            ("the step not run", [("        job.size()  # 5.0.0 C3L4 (KI-170)" + "\n", "")],
+             lambda out: "STEP size" not in out)):
+        module = mutant(TOOLS / r, swaps, "release_ki170_" + label.replace(" ", "_"))
+        if module is not None:
+            killed(f"KI-170 release: {label}", wrong(ki004_mutant_out(module, ["--repo", work, "--config", config])))
+
 # ---- C3L4 end ----
 
 
@@ -32563,6 +32642,7 @@ def main():
         guarded(test_ki_257_gitignore_os_junk, tmp)  # 5.0.0 C3L4
         guarded(test_ki_242_since_previous, tmp)
         guarded(test_ki_245_changelog_deferred_masked, tmp)
+        guarded(test_ki_170_size_limits, tmp)
         # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
