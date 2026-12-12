@@ -37023,6 +37023,59 @@ def test_c4b_b9_variant_rule_files(tmp):
     check("c4b b9 a bad entry is named", any("rule_files entry 7" in p and "claude" in p for p in problems), problems)
 
 
+def test_c4b_b4_pretool_json_delivered_once(tmp):
+    """C4B B4 (cld ask 2): hook_guard --hook pre-tool --hook-format pretool-json answers in the PreToolUse JSON a
+    platform that drops a PreToolUse hook's plain stdout reads (Claude Code): a reminder (rule_hints HINT lines) is
+    hookSpecificOutput.additionalContext, a block is permissionDecision deny. A rule_hints reminder is marked shown
+    (once a round) only after it was handed out: rule_hints.for_event(..., pending=[]) gives the lines without marking,
+    rule_hints.delivered(pending, state_dir) marks them, and hook_guard marks only after it printed them. So a second
+    hook of the same event (cld spec_gate_hook) gets nothing once one hook delivered it, and an entry that did not
+    deliver does not use it up. exit2 / json stay as they were."""
+    import inspect
+    repo = c3l5_hint_repo(tmp, "c4b_b4", language={"user": "zh-TW"})
+    cfg = repo / "director_work.json"
+    state = repo / ".dw_state"
+    agent = {"hook_event_name": "PreToolUse", "session_id": "s-b4", "tool_name": "Agent",
+             "tool_input": {"prompt": "Review the pack."}}
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg, "--hook-format",
+                                                   "pretool-json"], agent, cwd=repo)
+    answer = ki213_try(lambda: json.loads(out)["hookSpecificOutput"])
+    check("c4b b4 pretool-json: the reminder is PreToolUse additionalContext", code == 0 and isinstance(answer, dict)
+          and answer.get("hookEventName") == "PreToolUse" and "H-182" in str(answer.get("additionalContext")),
+          (code, out[-300:], err[-300:]))
+    rh = c3l5_mod("rule_hints")
+    again = rh.hook_lines("PreToolUse", agent, repo, state_dir=state)
+    check("c4b b4 delivered once: a second hook of the same round gets nothing", again == [], again)
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg, "--hook-format",
+                                                   "pretool-json"], dict(agent, tool_name="Bash",
+                                                                         tool_input={"command": "git reset --hard"}),
+                                 cwd=repo)
+    deny = ki213_try(lambda: json.loads(out)["hookSpecificOutput"])
+    check("c4b b4 pretool-json: a block is permissionDecision deny", code == 0 and isinstance(deny, dict)
+          and deny.get("permissionDecision") == "deny" and "DANGER_BLOCKED [D02]" in
+          str(deny.get("permissionDecisionReason")), (code, out[-300:]))
+    rh.hook_lines("Stop", dict(agent, hook_event_name="Stop"), repo, state_dir=state)
+    pending = []
+    first = rh.for_event("PreToolUse", agent, repo, state_dir=state, pending=pending) \
+        if "pending" in inspect.signature(rh.for_event).parameters else []
+    second = rh.for_event("PreToolUse", agent, repo, state_dir=state, pending=[]) \
+        if "pending" in inspect.signature(rh.for_event).parameters else []
+    check("c4b b4 pending: the line comes back while not delivered", any("H-182" in x for x in first)
+          and any("H-182" in x for x in second), (first, second))
+    if callable(getattr(rh, "delivered", None)):
+        rh.delivered(pending, state)
+    check("c4b b4 delivered(): marked, the next ask is quiet",
+          rh.hook_lines("PreToolUse", agent, repo, state_dir=state) == [] and len(pending) == 1, pending)
+    rh.hook_lines("Stop", dict(agent, hook_event_name="Stop"), repo, state_dir=state)
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg], agent, cwd=repo)
+    check("c4b b4 exit2 (default): the plain HINT line as before", code == 0 and out.startswith("HINT H-182"),
+          (code, out[-200:]))
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg, "--hook-format", "json"],
+                                 dict(agent, tool_name="Bash", tool_input={"command": "git reset --hard"}), cwd=repo)
+    check("c4b b4 json (as before): {decision: block}", code == 0 and json.loads(out or "{}").get("decision") == "block",
+          out[-200:])
+
+
 def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
@@ -37614,6 +37667,7 @@ def main(argv=None):
         guarded(test_c4b_b2_variant_agent_tools, tmp)  # 5.0.0 C4B B2
         guarded(test_c4b_b3_state_dir_ignores_itself, tmp)  # 5.0.0 C4B B3
         guarded(test_c4b_b9_variant_rule_files, tmp)  # 5.0.0 C4B B9
+        guarded(test_c4b_b4_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

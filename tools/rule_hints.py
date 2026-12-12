@@ -501,8 +501,10 @@ def approval_hint(state_dir, command, patterns):
     return None
 
 
-def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None):
-    """The reminder lines for this hook event (empty when nothing triggers)."""
+def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pending=None):
+    """The reminder lines for this hook event (empty when nothing triggers). 5.0.0 C4B B4: with pending (a list) the
+    once-a-round lines are not marked shown: each goes into pending, and the caller hands them out and then calls
+    delivered(pending, state_dir), so a hook whose output does not reach the model never uses a reminder up."""
     payload = payload if isinstance(payload, dict) else {}
     repo = pathlib.Path(repo or ".")
     state_dir = pathlib.Path(state_dir) if state_dir else repo / ".dw_state"
@@ -604,7 +606,12 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None):
         key = round_key
         if rule_id == "H-176":  # a due review shows once a day, not at every Stop until it is checked
             key = f"{session}:H-176:{now.astimezone().date().isoformat()}"
-        line = hints.hint(rule_id, text, round_key=key, state_dir=state_dir, audit=audit)
+        if pending is None:
+            line = hints.hint(rule_id, text, round_key=key, state_dir=state_dir, audit=audit)
+        else:  # 5.0.0 C4B B4: marked by delivered() once handed out
+            line = hints.hint(rule_id, text, round_key=key, state_dir=state_dir, mark=False)
+            if line:
+                pending.append({"rule": rule_id, "text": text, "key": key, "audit": audit})
         if line:
             lines.append(line)
     if event == "Stop":
@@ -624,12 +631,25 @@ def resume_hint(resume_path, session, state_dir=None, audit=None):
                                audit=audit)
 
 
-def hook_lines(event, payload, repo, *, state_dir=None, audit=None, now=None):
-    """5.0.0 C3W hook #1: for_event for a hook entry; any error gives [] (a reminder never costs the hook its job)."""
+def hook_lines(event, payload, repo, *, state_dir=None, audit=None, now=None, pending=None):
+    """5.0.0 C3W hook #1: for_event for a hook entry; any error gives [] (a reminder never costs the hook its job).
+    pending: see for_event (5.0.0 C4B B4)."""
     try:
-        return for_event(event, payload, repo, state_dir=state_dir, audit=audit, now=now)
+        return for_event(event, payload, repo, state_dir=state_dir, audit=audit, now=now, pending=pending)
     except Exception:  # noqa: BLE001 - reminders only: a broken one is silent, the hook's own decision stands
         return []
+
+
+def delivered(pending, state_dir):
+    """5.0.0 C4B B4: mark the lines of for_event(..., pending=...) as shown (once a round) after the hook handed them
+    out. Any error is silent (a reminder never fails the hook)."""
+    try:
+        hints = _load("hints")
+        for item in pending or []:
+            hints.mark_shown(item["rule"], item["text"], round_key=item["key"], state_dir=state_dir,
+                             audit=item.get("audit"))
+    except Exception:  # noqa: BLE001 - see the docstring
+        pass
 
 
 def main(argv=None):
