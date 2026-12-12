@@ -32009,6 +32009,56 @@ def test_ki_257_gitignore_os_junk(tmp):
     check("ki257 the repo .gitignore has .DS_Store and Thumbs.db", {".DS_Store", "Thumbs.db"} <= have, sorted(have))
 
 
+def test_ki_242_since_previous(tmp):
+    """5.0.0 C3L4 (KI-242): CI runs `regress_all.py --new --count 3 --since previous`. On the release commit VERSION
+    already names the new version, so plain --new finds nothing new; --since previous reads the release before it from
+    CHANGELOG.md (CHANGELOG-upstream.md in a variant): VERSION below the top heading = not released yet, VERSION is
+    the previous release; VERSION at the top heading = the highest heading below it. No heading: VERSION, as before.
+    Both CI jobs pass it. Mutation tested."""
+    d = tmp / "c3l4_242"
+    d.mkdir(parents=True)
+    entries = [rg410_entry("test_ki_908_old", added="1.0.0"), rg410_entry("test_ki_900_good")]
+    release = rg410_repo(d, "release", entries, version="1.1.0")
+    _write_text(release / "CHANGELOG.md", "# Changelog\n\n## 1.1.0 — 2026-12-12\n\n- new\n\n## 1.0.0\n\n- old\n")
+    draft = rg410_repo(d, "draft", entries, version="1.0.0")
+    _write_text(draft / "CHANGELOG.md", "## 1.1.0（草稿）\n\n## 1.0.0\n")
+    upstream = rg410_repo(d, "upstream", entries, version="1.1.0+cld.1")
+    _write_text(upstream / "CHANGELOG-upstream.md", "## Unreleased\n\n## v1.1.0\n\n## 0.9.0\n\n## 1.0.0 (2026-11-01)\n")
+    bare = rg410_repo(d, "bare", entries, version="1.0.0")
+    first = rg410_repo(d, "first", entries, version="1.1.0")
+    _write_text(first / "CHANGELOG.md", "## 1.1.0\n")
+    cases = [
+        ("the release commit: plain --new finds nothing (why CI needs --since)", ["--repo", release, "--new"], 0,
+         ["REGRESS: PASS new=0 runs=0 (nothing added after 1.1.0)"], ["RUN 1/"]),
+        ("the release commit: --since previous runs the new test 3 times", ["--repo", release, "--new", "--since",
+                                                                            "previous"], 0,
+         ["--since previous: 1.0.0 (the CHANGELOG.md heading below 1.1.0 (VERSION 1.1.0))",
+          "new tests (added after 1.0.0): 1", "  test_ki_900_good", "REGRESS: PASS new=1 runs=3"], ["  test_ki_908_old"]),
+        ("a draft (VERSION below the top heading): VERSION is the previous release",
+         ["--repo", draft, "--new", "--since", "previous"], 0,
+         ["--since previous: 1.0.0 (VERSION 1.0.0: CHANGELOG.md top 1.1.0 is not released yet)",
+          "REGRESS: PASS new=1 runs=3"], []),
+        ("a variant: CHANGELOG-upstream.md, the highest heading below the top, not the next one",
+         ["--repo", upstream, "--new", "--since", "previous"], 0,
+         ["--since previous: 1.0.0 (the CHANGELOG-upstream.md heading below 1.1.0", "REGRESS: PASS new=1 runs=3"], []),
+        ("no CHANGELOG: VERSION, as without --since", ["--repo", bare, "--new", "--since", "previous"], 0,
+         ["--since previous: 1.0.0 (VERSION (no CHANGELOG heading))", "REGRESS: PASS new=1 runs=3"], []),
+        ("the first release: every test is new", ["--repo", first, "--new", "--since", "previous"], 0,
+         ["--since previous: 0.0.0 (CHANGELOG.md has no heading below 1.1.0)", "REGRESS: PASS new=2 runs=3"], []),
+        ("a plain version still works as before", ["--repo", release, "--new", "--since", "1.0.0"], 0,
+         ["new tests (added after 1.0.0): 1", "REGRESS: PASS new=1 runs=3"], ["--since previous:"]),
+    ]
+    rg410_cases("KI-242 since previous", cases)
+    rg410_mutants("KI-242 since previous", cases, (
+        ("previous ignored", [('    if a.since == "previous":', '    if False:')]),
+        ("draft rule", [("    if version_key(version) and version_key(version) < version_key(top):", "    if False:")]),
+        ("next heading", [("    return max(older, key=version_key), ", "    return older[0], ")]),
+    ))
+    ci = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+    check("KI-242: both CI jobs run the new tests with --since previous",
+          ci.count("tools/regress_all.py --new --count 3 --since previous") == 2
+          and ci.count("tools/regress_all.py --new --count 3") == 2, ci[:200])
+
 # ---- C3L4 end ----
 
 
@@ -32459,6 +32509,7 @@ def main():
         # ---- C3L4 begin ----
         guarded(test_ki_256_ensure_gitignore, tmp)  # 5.0.0 C3L4 (S9)
         guarded(test_ki_257_gitignore_os_junk, tmp)  # 5.0.0 C3L4
+        guarded(test_ki_242_since_previous, tmp)
         # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
