@@ -32411,6 +32411,66 @@ def test_ki_171_two_writers_detected(tmp):
     finally:
         owner.kill()
         owner.wait()
+
+C3L5_NOW = "2026-12-12T15:45:00+08:00"
+
+
+def c3l5_future_files(tmp, name, text):
+    folder = c3l5_dir(tmp, name)
+    path = folder / "RESUME_STATE.md"
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    return path
+
+
+def test_ki_179_future_timestamp_reported(tmp):
+    """5.0.0 KI-179 (lessons 16, 93, 120: times come from the clock): a record time later than now in RESUME_STATE /
+    LOG is reported as FUTURE_TIMESTAMP <file>:<line> (line start, table row, heading, UPDATED: / ts: keys; a time
+    with Z or an offset is compared in its own zone). Counter-examples, all quiet: a time within the slack, a plan
+    line (預計 / wake / until / deadline / （未來）), a time in the middle of a sentence, a code block, a past time."""
+    path = c3l5_future_files(tmp, "k179", "UPDATED: 2026-12-12 15:40\n"
+                             "- 2026-12-12 15:50 within ten minutes\n"
+                             "| 2026-12-13 09:00 | wrote the gate |\n"
+                             "## 2026-12-14\n"
+                             "ts: 2026-12-12T09:00:00Z\n"
+                             "- 2026-12-20 預計完成\n"
+                             "- 2026-12-20 10:00 deadline for review\n"
+                             "- 2026-12-20 10:00 （未來）排定的檢查\n"
+                             "NEXT: wake at 2026-12-20 10:00\n"
+                             "the commit of 2026-12-20 10:00 is in the sentence\n"
+                             "```\n2026-12-20 10:00 in code\n```\n"
+                             "- 2026-12-01 08:00 old record\n")
+    got, out = run("check_future_time.py", "scan", path, "--now", C3L5_NOW, "--tz", "+08:00")
+    warned = sorted(int(m) for m in re.findall(r"FUTURE_TIMESTAMP \S+:(\d+) ", out))
+    check("ki179 the record times later than now are reported by line", warned == [3, 4, 5], out[-400:])
+    check("ki179 the last line counts them", "FUTURE_TIME: WARN files=1" in out and "future=3" in out, out[-200:])
+    mod = c3l5_mod("check_future_time")
+    now = datetime.datetime.fromisoformat(C3L5_NOW)
+    clean = "UPDATED: 2026-12-12 15:40\n- 2026-12-12 15:20 done\n"
+    check("ki179 library: a clean file has no future times", mod.future_stamps(clean, now) == [])
+    check("ki179 nothing blocks: no block rules", mod.BLOCK_RULES == [])
+
+
+def test_ki_179_normal_flow_no_reminder(tmp):
+    """5.0.0 KI-179 counter-example: a normal RESUME_STATE (times from the clock, plans marked as plans) prints only
+    the last line OK and exits 0; a missing file is skipped, not an error, when another file can be read."""
+    path = c3l5_future_files(tmp, "k179ok", "UPDATED: 2026-12-12 15:44\n- 2026-12-12 14:00 S7 done\n"
+                             "NEXT: 2026-12-13 預計交 L5\n")
+    got, out = run("check_future_time.py", "scan", path, pathlib.Path(tmp) / "none.md", "--now", C3L5_NOW,
+                   "--tz", "+08:00")
+    check("ki179 normal flow: exit 0, no FUTURE line", got == 0 and "FUTURE_TIMESTAMP" not in out
+          and "FUTURE_TIME: OK files=1" in out, out[-300:])
+    check("ki179 a missing file is a SKIP line", "~ SKIP " in out, out[-300:])
+
+
+def test_p20_future_timestamp_fails(tmp):
+    """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record time later than now,
+    so a gate that runs it can stop on it; a file nobody can read is an input error (2), not a pass."""
+    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\n| 2027-01-01 08:00 | 寫成未來的時間 |\n")
+    expect("p20 a future record time fails", "check_future_time.py", 1, "scan", path, "--now", C3L5_NOW,
+           "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
+    expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
+           pathlib.Path(tmp) / "none.md", says="FUTURE_TIME: NOT_RUN")
 # ---- C3L5 end ----
 
 
@@ -32872,6 +32932,9 @@ def main():
         guarded(test_ki_161_non_rule_file_edit_not_logged, tmp)  # 5.0.0 C3L5
         guarded(test_ki_161_typo_fix_with_changelog_passes, tmp)  # 5.0.0 C3L5
         guarded(test_ki_171_two_writers_detected, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_179_future_timestamp_reported, tmp)  # 5.0.0 C3L5
+        guarded(test_ki_179_normal_flow_no_reminder, tmp)  # 5.0.0 C3L5
+        guarded(test_p20_future_timestamp_fails, tmp)  # 5.0.0 C3L5
         # ---- C3L5 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
