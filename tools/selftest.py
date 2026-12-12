@@ -30701,8 +30701,12 @@ def test_ki_219_brief_history_hashes(tmp):
     check("ki219 the story through spec_gate.py", story == KI219_WANT, story)
     history = d / "story" / "brief-history"
     code, out = run("spec_gate.py", "check", "--brief", d / "story" / "BRIEF.md")
+    # 5.0.0 C4B B8: the way out is this install's approval way (spec_gate.approval_how: a variant's VARIANT.json
+    # approval_how, else the base `approve --from-chat`), not a fixed base command
+    way = c3l5_mod("spec_gate").approval_how("approve")
     check("ki219 a stray snapshot: APPROVAL_BROKEN names it and the way out", code == 1 and "APPROVAL_BROKEN" in out
-          and "2-" in out and "HASHES/ 沒有它" in out and "git restore" in out and "approve --from-chat" in out, out)
+          and "2-" in out and "HASHES/ 沒有它" in out and "git restore" in out and f"核准方法：{way}" in out,
+          (way, out))
     code, out = run("gate_check.py", "--brief", d / "story" / "BRIEF.md", "--snapshot", history)
     out += LAST_RUN["stderr"]  # argparse's error
     check("ki219 gate_check --snapshot refuses to take a stray snapshot in", code == 2 and "APPROVAL_BROKEN" in out, out)
@@ -37023,6 +37027,31 @@ def test_c4b_b9_variant_rule_files(tmp):
     check("c4b b9 a bad entry is named", any("rule_files entry 7" in p and "claude" in p for p in problems), problems)
 
 
+def test_c4b_b8_ki219_follows_variant_approval(tmp):
+    """C4B B8 (agy ask 2): test_ki_219_brief_history_hashes reads the way out from spec_gate.approval_how, so it
+    passes in a checkout whose variant registers its own approval way (VARIANT.json approval_how, as agy does) and
+    still names `approve --from-chat` in the base. Runs that test in a copy of this checkout with such a variant."""
+    way = "ask the user in chat to confirm the spec (C4B B8 test variant); the hook approves by itself"
+    dw = c3l5_dir(tmp, "c4b_b8")
+    shutil.copytree(TOOLS, dw / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    for folder in ("templates", "docs"):
+        if (TOOLS.parent / folder).is_dir():
+            shutil.copytree(TOOLS.parent / folder, dw / folder)
+    (dw / "adapters" / "testvariant").mkdir(parents=True)
+    (dw / "adapters" / "testvariant" / "VARIANT.json").write_text(json.dumps({"approval_how": way}), encoding="utf-8")
+    check("c4b b8 the copy reads the variant way", c3l5_mod("spec_gate", dw / "tools").approval_how("approve") == way)
+    check("c4b b8 the base way is still approve --from-chat",
+          "approve --from-chat" in c3l5_mod("spec_gate").approval_how("approve"))
+    try:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(dw / "tools" / "selftest.py"), "--only",
+                               "test_ki_219_brief_history_hashes"], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=600, stdin=subprocess.DEVNULL)
+        code, out = done.returncode, done.stdout + done.stderr
+    except subprocess.TimeoutExpired:
+        code, out = None, "timeout"
+    check("c4b b8 test_ki_219 passes under a variant approval way", code == 0 and "skipped=0" in out, out[-600:])
+
+
 def test_c4b_b7_builtin_allowed_shared_block(tmp):
     """C4B B7 (agy ask 1, KI-254): tools/hook_guard.py marks BUILTIN_ALLOWED as the shared block dw-builtin-allowed
     (# DW-SHARED dw-builtin-allowed ... # /DW-SHARED dw-builtin-allowed), so base_sync_check.py --shared compares the
@@ -37742,6 +37771,7 @@ def main(argv=None):
         guarded(test_c4b_b4_pretool_json_delivered_once, tmp)  # 5.0.0 C4B B4
         guarded(test_c4b_b5_variant_settings_replaced, tmp)  # 5.0.0 C4B B5
         guarded(test_c4b_b7_builtin_allowed_shared_block, tmp)  # 5.0.0 C4B B7
+        guarded(test_c4b_b8_ki219_follows_variant_approval, tmp)  # 5.0.0 C4B B8
         # ---- C4B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
