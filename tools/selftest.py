@@ -2608,14 +2608,14 @@ def test_brief_fingerprint(tmp):
     locked = put("lock/DIRECTOR/BRIEF.md", BRIEF_V1)
     code, out = run("gate_check.py", "--brief", locked, "--snapshot", hist)
     line = re.search(r"^  (BRIEF_LOCKED rev=1 sha=[0-9a-f]{64} snapshot=brief-history/1-[0-9a-f]{64}\.md)$", out, re.M)
-    snaps = [p for p in hist.glob("*") if p.name != "HASHES.json"] if hist.is_dir() else []  # 5.0.0 KI-219: + the hash list
+    snaps = [p for p in hist.glob("*") if p.name not in ("HASHES.json", "HASHES")] if hist.is_dir() else []  # 5.0.0 KI-219: + the hash list
     total += 1
     if code != 0 or not line or len(snaps) != 1 or snaps[0].read_bytes() != BRIEF_V1.encode("utf-8") or "(written)" not in out:
         failures.append(f"brief: --snapshot does not write one snapshot and print the BRIEF_LOCKED line: {code} {out.strip()[-300:]}")
     expect("brief: --snapshot again keeps the file", "gate_check.py", 0, "--brief", locked, "--snapshot", hist,
            says="(already there, kept)")
     total += 1
-    if len([p for p in hist.glob("*") if p.name != "HASHES.json"]) != 1:
+    if len([p for p in hist.glob("*") if p.name not in ("HASHES.json", "HASHES")]) != 1:
         failures.append("brief: a retried --snapshot left a temp file or a second snapshot")
     expect("brief: --snapshot refuses a draft", "gate_check.py", 2, "--brief", put("lock/draft.md", BRIEF_V2.replace("LOCKED", "DRAFT")),
            "--snapshot", hist)
@@ -14829,8 +14829,8 @@ def test_spec_reapprove_300(tmp):
     check("reapprove: gate_check wrote no snapshot", len(list((d / "c" / "brief-history").glob("*.md"))) == 1)
 
     # mutation: with the re-approve check taken out, the changed brief is approved and passes again
-    module = mutant(TOOLS / "spec_gate.py", [("        if stale:\n            return \"FAIL\", [f\"  - {stale}\"]",
-                                              "        if False:\n            return \"FAIL\", [f\"  - {stale}\"]")],
+    module = mutant(TOOLS / "spec_gate.py", [("    if stale:\n        return \"FAIL\", [f\"  - {stale}\"]",
+                                              "    if False:\n        return \"FAIL\", [f\"  - {stale}\"]")],
                     "p1_1_reapprove")
     if module is not None:
         m = spec_brief_300(d / "m")
@@ -29207,7 +29207,7 @@ def ki209_approve(folder, brief, entries):
     transcript = ki031_transcript(folder / "t.jsonl", entries)
     code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
     history = folder / "brief-history"
-    return code, out, sorted(p for p in history.iterdir() if p.name != "HASHES.json") if history.is_dir() else []
+    return code, out, sorted(p for p in history.iterdir() if p.name not in ("HASHES.json", "HASHES")) if history.is_dir() else []
 
 
 KI209_NO = [  # (label, card words, what the user said, in order): none of these confirms the card
@@ -30465,10 +30465,16 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
     source = TOOLS / "spec_gate.py"
     for name, swaps in (
             ("latest rule out", [("        if index < locked and index != latest:", "        if False:")]),
-            ("host lines count", [('HOST_BLOCKS.sub(" ", found[1]).strip()', "found[1].strip()")]),
+            ("host lines count", []),
             ("locked write not noted", [("locked = -1 if changed else index", "locked = -1")]),
             ("unreadable fails", [('if why and why.startswith("NO_TRANSCRIPT"):', "if False:")])):
         module = mutant(source, swaps, f"ki223_{name.replace(' ', '_')}")
+        if module is not None and not swaps:  # 5.0.0 KI-253: the host-line rule is transcript_reader.is_user now
+            host_reader = mutant(TOOLS / "transcript_reader.py", [(
+                'and not (message.get("meta") or {}).get("host")', "")], "ki223_host_reader")
+            module = None if host_reader is None else module
+            if module is not None:
+                module.load_transcript_reader = lambda: host_reader
         if module is None:
             continue
         wrong = []
@@ -30633,11 +30639,12 @@ def ki219_sha(text):
 
 
 def ki219_list(folder):
-    """The content of folder/HASHES.json, or {} when it is missing or not JSON."""
-    try:
-        return json.loads((pathlib.Path(folder) / "HASHES.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    """{"schema", "files": {name: sha256}} of folder/HASHES/<name>.sha256 (5.0.0 KI-233), or {} when there is none."""
+    own = pathlib.Path(folder) / "HASHES"
+    if not own.is_dir():
         return {}
+    return {"schema": "dw-brief-hashes/1", "files": {p.name[:-len(".sha256")]: p.read_text(encoding="ascii").strip()
+                                                     for p in sorted(own.glob("*.sha256"))}}
 
 
 def ki219_story(module_check, folder):
@@ -30646,7 +30653,7 @@ def ki219_story(module_check, folder):
     brief = spec_brief_300(folder, approve=False)
     history = folder / "brief-history"
     out["approve"] = module_check(brief, history, True, True)[0]
-    out["listed"] = (history / "HASHES.json").is_file()
+    out["listed"] = (history / "HASHES").is_dir()  # 5.0.0 KI-233: one file per hash
     record = next(iter(history.glob("*.approval.json")), None)
     good = record.read_bytes() if record else b""
     if record:
@@ -30684,7 +30691,7 @@ def test_ki_219_brief_history_hashes(tmp):
     history = d / "story" / "brief-history"
     code, out = run("spec_gate.py", "check", "--brief", d / "story" / "BRIEF.md")
     check("ki219 a stray snapshot: APPROVAL_BROKEN names it and the way out", code == 1 and "APPROVAL_BROKEN" in out
-          and "2-" in out and "HASHES.json 沒有它" in out and "git restore" in out and "approve --from-chat" in out, out)
+          and "2-" in out and "HASHES/ 沒有它" in out and "git restore" in out and "approve --from-chat" in out, out)
     code, out = run("gate_check.py", "--brief", d / "story" / "BRIEF.md", "--snapshot", history)
     out += LAST_RUN["stderr"]  # argparse's error
     check("ki219 gate_check --snapshot refuses to take a stray snapshot in", code == 2 and "APPROVAL_BROKEN" in out, out)
@@ -30714,7 +30721,7 @@ def test_ki_219_brief_history_hashes(tmp):
     kept_list = hashes.read_bytes() if hashes.is_file() else None
     hashes.write_text("{not json", encoding="utf-8")
     expect("ki219 a list that cannot be read: APPROVAL_BROKEN", "spec_gate.py", 1, "check", "--brief", brief,
-           says=["APPROVAL_BROKEN", "HASHES.json"])
+           says=["APPROVAL_BROKEN", "HASHES"])
     hashes.write_bytes(kept_list) if kept_list is not None else hashes.unlink()
     # the own record edited: approving again (the user's yes checked again) is the way out
     record = d / "two" / "brief-history" / f"2-{ki219_sha(second)}.approval.json"
@@ -30725,7 +30732,7 @@ def test_ki_219_brief_history_hashes(tmp):
     expect("ki219 then check passes", "spec_gate.py", 0, "check", "--brief", brief, says="UNVERIFIED")
     # a folder from before KI-219 (no list): only the name check; the next approve takes it in
     legacy = spec_brief_300(d / "legacy")
-    (d / "legacy" / "brief-history" / "HASHES.json").unlink(missing_ok=True)
+    shutil.rmtree(d / "legacy" / "brief-history" / "HASHES", ignore_errors=True)  # 5.0.0 KI-233: the list is a folder
     expect("ki219 a folder without a list passes", "spec_gate.py", 0, "check", "--brief", legacy, says="SPEC_GATE: PASS")
     expect("ki219 approve again takes the folder in", "spec_gate.py", 0, "approve", "--brief", legacy)
     listed = ki219_list(d / "legacy" / "brief-history")
@@ -30744,8 +30751,8 @@ def test_ki_219_brief_history_hashes(tmp):
     for name, swaps in (
             ("not read", [('        lines += [f"  - {broken_line(name, why)}" for name, why in history_problems(folder).items()]',
                            "        lines += []")]),
-            ("not written", [("        if not record_hashes(folder, names):", "        if False:")]),
-            ("approve not refusing", [("        blocked = approve_blocked(folder, rev, sha)", "        blocked = None")])):
+            ("not written", [("    if not record_hashes(folder, names, notes):", "    if False:")]),
+            ("approve not refusing", [("    blocked = approve_blocked(folder, rev, sha)", "    blocked = None")])):
         module = mutant(source, swaps, f"ki219_{name.replace(' ', '_')}")
         if module is None:
             continue
@@ -32230,6 +32237,859 @@ def test_ki_251_variant_block_rules(tmp):
             got = module.check(TOOLS / "guard_rules.json", fake / "tools")
         killed("ki251_no_variants", got == 0)
 # ---- C3L1 end ----
+# ---- C3L2 begin ----
+def c3l2_jsonl(path, entries):
+    """Write ENTRIES (dicts) as a JSONL transcript; returns the path."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries), encoding="utf-8")
+    return path
+
+
+def c3l2_load(name, path=None):
+    """A tools/ module loaded by path (or the module at PATH)."""
+    path = pathlib.Path(path) if path else TOOLS / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"c3l2_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def c3l2_ask(qid, question, options, multi=False):
+    """An assistant line with one AskUserQuestion tool_use (options: [(label, description)])."""
+    return {"type": "assistant", "timestamp": "2026-11-08T02:00:00.000Z", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": qid, "name": "AskUserQuestion", "input": {"questions": [
+            {"question": question, "header": "核准", "multiSelect": multi,
+             "options": [{"label": label, "description": text} for label, text in options]}]}}]}}
+
+
+def c3l2_answer(qid, question, answer, notes=None, error=False, structured=True):
+    """The user line answering it (toolUseResult.answers, as Claude Code writes it; structured=False: text only)."""
+    line = {"type": "user", "timestamp": "2026-11-08T02:01:00.000Z", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": qid, "is_error": error,
+         "content": f'User has answered your questions: "{question}"="{answer}". You can now continue.'}]}}
+    if structured:
+        line["toolUseResult"] = {"questions": [], "answers": {question: answer}}
+        if notes:
+            line["toolUseResult"]["annotations"] = {question: {"notes": notes}}
+    return line
+
+
+C3L2_PLATFORM_READER = '''"""A test platform reader: lines {"ev": "call", "tool", "args", "dir", "at"} and {"ev": "say", "who", "text"}."""
+import json, pathlib
+TOOL_MAP = {"view_file": "Read", "grep_search": "Grep", "find_by_name": "Glob", "run_command": "Bash"}
+PATH_FIELDS = ("AbsolutePath", "SearchPath")
+
+
+def lines(source):
+    return [json.loads(raw) for raw in pathlib.Path(source).read_text(encoding="utf-8").splitlines() if raw.strip()]
+
+
+def read_messages(source):
+    return [{"role": "user" if e["who"] == "human" else "assistant", "content": e["text"], "timestamp": e.get("at"),
+             "kind": "text", "meta": {"seq": n}} for n, e in enumerate(lines(source)) if e.get("ev") == "say"]
+
+
+def tool_calls(source):
+    return [{"name": e["tool"], "input": e["args"], "timestamp": e.get("at"), "meta": {"seq": n, "cwd": e.get("dir")}}
+            for n, e in enumerate(lines(source)) if e.get("ev") == "call"]
+'''
+
+
+def c3l2_blind_case(tmp):
+    """(pack, platform transcript with an outside read, one that stays inside, the reader file)."""
+    pack = tmp / "pack"
+    (pack / "img").mkdir(parents=True, exist_ok=True)
+    (pack / "img" / "a.png").write_bytes(b"x")
+    reader = _wt260(tmp / "agy_reader.py", C3L2_PLATFORM_READER)
+    inside = [{"ev": "call", "tool": "find_by_name", "args": {"Pattern": "*.png", "SearchPath": str(pack)}, "dir": str(pack)},
+              {"ev": "call", "tool": "view_file", "args": {"AbsolutePath": str(pack / "img" / "a.png")}, "dir": str(pack)},
+              {"ev": "call", "tool": "grep_search", "args": {"Query": "frame", "SearchPath": "img"}, "dir": str(pack)}]
+    outside = inside + [{"ev": "call", "tool": "view_file", "args": {"AbsolutePath": str(tmp / "ANSWER_KEY.md")},
+                         "dir": str(pack)},
+                        {"ev": "call", "tool": "run_command", "args": {"CommandLine": "type ..\\ANSWER_KEY.md"},
+                         "dir": str(pack)}]
+    return pack, c3l2_jsonl(tmp / "out.jsonl", outside), c3l2_jsonl(tmp / "in.jsonl", inside), reader
+
+
+def c3l2_blind(module, *argv):
+    """(exit code, stdout) of transcript_audit main() run in this process (a mutated module)."""
+    import contextlib
+    import io
+
+    class Buffer(io.StringIO):
+        def reconfigure(self, **_):  # main() sets utf-8 on sys.stdout
+            pass
+    buffer = Buffer()
+    with contextlib.redirect_stdout(buffer):
+        try:
+            code = module.main(list(map(str, argv)))
+        except SystemExit as stop:
+            code = stop.code
+    return code, buffer.getvalue()
+
+
+def test_ki_239_blind_platform_reader(tmp):
+    """5.0.0 KI-239 (C4): transcript_audit blind read only Claude Code transcripts, so a variant (agy) kept its own
+    copy of the blind audit. Root cause: blind() parsed the Claude line shape itself. Now it reads tool calls through
+    transcript_reader (S4); --reader MODULE gives a platform reader whose TOOL_MAP turns its tool names into Read /
+    Glob / Grep and whose PATH_FIELDS name the path fields. Mutations: the TOOL_MAP not applied, the reader's
+    PATH_FIELDS ignored."""
+    pack, out_t, in_t, reader = c3l2_blind_case(tmp / "ki239")
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", in_t, "--reader", reader)
+    check("ki239 a platform reviewer inside the pack passes", code == 0
+          and "BLIND_AUDIT: PASS calls=3 outside=0 tools=find_by_name,grep_search,view_file" in out, out[-300:])
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", out_t, "--reader", reader)
+    check("ki239 a platform read outside the pack and a shell call fail", code == 1
+          and "OUTSIDE view_file" in out and "ANSWER_KEY.md" in out and "OUTSIDE run_command" in out
+          and "BLIND_AUDIT: FAIL calls=5 outside=2" in out, out[-400:])
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", out_t)
+    check("ki239 without --reader the Claude format is read (no Claude tool call here: NOT_RUN)", code == 2
+          and "BLIND_AUDIT: NOT_RUN" in out, out[-300:])
+    bad = _wt260(tmp / "ki239" / "bad_reader.py", "TOOL_MAP = {}\n")
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", in_t, "--reader", bad)
+    check("ki239 a reader without read_messages: NOT_RUN, exit 2", code == 2 and "BLIND_AUDIT: NOT_RUN" in out
+          and "read_messages" in out, out[-300:])
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", in_t, "--reader",
+                         tmp / "ki239" / "missing.py")
+    check("ki239 a reader file that is not there: NOT_RUN, exit 2", code == 2 and "no such file" in out, out[-300:])
+    claude = c3l2_jsonl(tmp / "ki239" / "claude.jsonl", [{"type": "assistant", "cwd": str(pack), "message": {"content": [
+        {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "img/a.png"}}]}}])
+    for how in ([], ["--reader", "claude"]):
+        code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", claude, *how)
+        check(f"ki239 a Claude transcript passes {how or 'by default'}", code == 0
+              and "BLIND_AUDIT: PASS calls=1 outside=0 tools=Read" in out, out[-300:])
+    source = TOOLS / "transcript_audit.py"
+    reader_src = TOOLS / "transcript_reader.py"
+    for name, what, swaps in [
+        ("ki239_no_tool_map", "the reader's TOOL_MAP not applied",
+         [('"name": names.get(name, name)', '"name": name')]),
+    ]:
+        wrong_reader = mutant(reader_src, swaps, name)
+        audit = c3l2_load("transcript_audit")
+        if wrong_reader is not None:
+            audit.load_transcript_reader = lambda: wrong_reader
+            code, out = c3l2_blind(audit, "blind", "--pack", pack, "--transcript", in_t, "--reader", reader)
+            killed(f"ki239 {what}", code != 0)
+    for name, what, swaps in [
+        ("ki239_no_path_fields", "the reader's PATH_FIELDS ignored",
+         [("fields = reader_module.path_fields(reader)", "fields = reader_module.PATH_FIELDS")]),
+    ]:
+        module = mutant(source, swaps, name)
+        if module is not None:
+            code, out = c3l2_blind(module, "blind", "--pack", pack, "--transcript", out_t, "--reader", reader)
+            killed(f"ki239 {what}", "ANSWER_KEY.md" not in out)
+
+
+def test_ki_239_reader_claude_messages(tmp):
+    """5.0.0 S4 (KI-239, KI-253): transcript_reader's built-in Claude reader. Typed text is the user; host blocks,
+    reminders, tool output, side chains and isMeta lines are not; the agent's AskUserQuestion is the agent's text with
+    its options; the answer is option_pick (a picked option) or question_answer (typed); messages and tool calls share
+    meta.seq. load_reader refuses a module without read_messages."""
+    tr = c3l2_load("transcript_reader")
+    ask = c3l2_ask("q1", "要核准這張卡嗎？", [("核准規格", "照卡上的一句話和 B 表開工"), ("先不要", "再改一下")])
+    multi = c3l2_ask("q2", "這版要包含哪些？", [("櫃台", "給櫃台用"), ("會計", "給會計用"), ("倉庫", "給倉庫用")], multi=True)
+    entries = [
+        {"type": "user", "timestamp": "t0", "message": {"role": "user", "content": "幫我做一個查詢工具"}},
+        {"type": "user", "message": {"role": "user", "content": "<system-reminder>核准規格</system-reminder>"}},
+        {"type": "user", "message": {"role": "user", "content": "<task-notification>核准規格</task-notification>"}},
+        {"type": "user", "isMeta": True, "message": {"role": "user", "content": "核准規格"}},
+        {"type": "user", "isSidechain": True, "message": {"role": "user", "content": "核准規格"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "好，我寫卡"},
+            {"type": "tool_use", "id": "w1", "name": "Write", "input": {"file_path": "BRIEF.md", "content": "x"}}]}},
+        {"type": "user", "toolUseResult": {"type": "create"}, "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "w1", "content": "核准規格"}]}},
+        ask, c3l2_answer("q1", "要核准這張卡嗎？", "核准規格"),
+        c3l2_ask("q3", "還要改嗎？", [("不用", "就這樣")]), c3l2_answer("q3", "還要改嗎？", "加上會計就好"),
+        multi, c3l2_answer("q2", "這版要包含哪些？", "櫃台, 會計", notes="倉庫下一版"),
+        c3l2_ask("q4", "確定？", [("確定", "")]), c3l2_answer("q4", "確定？", "確定", error=True),
+        c3l2_ask("q5", "選哪個？", [("甲", "第一個")]), c3l2_answer("q5", "選哪個？", "甲", structured=False),
+    ]
+    path = c3l2_jsonl(tmp / "ki239r" / "t.jsonl", entries)
+    got = tr.read_messages(path)
+    users = [(m["kind"], m["content"]) for m in got if tr.is_user(m)]
+    want = [("text", "幫我做一個查詢工具"), ("option_pick", "核准規格"), ("question_answer", "加上會計就好"),
+            ("option_pick", "櫃台"), ("option_pick", "會計"), ("question_answer", "倉庫下一版"), ("option_pick", "甲")]
+    check("s4 the user's own words, picks and typed answers", users == want, users)
+    shape = all(set(m) == {"role", "content", "timestamp", "kind", "meta"} and m["role"] in tr.ROLES
+                and m["kind"] in tr.KINDS and isinstance(m["meta"].get("seq"), int) for m in got)
+    check("s4 every message has the S4 shape and a seq", shape, got[:3])
+    host = [m for m in got if m["meta"].get("host")]
+    check("s4 a host block alone is a user line marked host, not the user", len(host) == 1
+          and not tr.is_user(host[0]), host)
+    check("s4 isMeta and side-chain lines are system", sum(m["role"] == "system" for m in got) == 2, got[3:6])
+    pick = next(m for m in got if m["kind"] == "option_pick")
+    check("s4 a pick names its option, description and question", pick["meta"].get("option") == "核准規格"
+          and pick["meta"].get("description") == "照卡上的一句話和 B 表開工" and pick["meta"].get("question")
+          == "要核准這張卡嗎？", pick)
+    agent = [m for m in got if m["role"] == "assistant" and m["meta"].get("question_id") == "q1"]
+    check("s4 the agent's question holds every option it wrote, as the agent's words", len(agent) == 1
+          and "核准規格" in agent[0]["content"] and "先不要" in agent[0]["content"] and not tr.is_user(agent[0]), agent)
+    tools = [m for m in got if m["role"] == "tool"]
+    check("s4 tool output is tool / tool_result, never the user", tools and all(m["kind"] == "tool_result"
+          and not tr.is_user(m) for m in tools), tools[:2])
+    check("s4 an answer that is an error is not a pick", not any(m["meta"].get("question") == "確定？" and
+          m["role"] == "user" for m in got), [m for m in got if m["meta"].get("tool_use_id") == "q4"])
+    calls = tr.tool_calls(path)
+    check("s4 tool calls in order with the same seq as the messages", [c["name"] for c in calls]
+          == ["Write", "AskUserQuestion", "AskUserQuestion", "AskUserQuestion", "AskUserQuestion", "AskUserQuestion"]
+          and calls[0]["meta"]["seq"] == 5 and set(calls[0]) == {"name", "input", "timestamp", "meta"}, calls[:2])
+    plain = tr.read_messages([{"role": "user", "content": "好"}, {"role": "assistant", "content": "收到"}])
+    check("s4 plain role / content lines are read too", [(m["role"], m["content"]) for m in plain]
+          == [("user", "好"), ("assistant", "收到")], plain)
+    for given, says in ((tmp / "ki239r" / "nope.py", "no such file"), ("c3l2_no_such_reader_mod", "cannot load")):
+        try:
+            tr.load_reader(given)
+            check(f"s4 load_reader refuses {given}", False, "no error")
+        except tr.ReaderError as error:
+            check(f"s4 load_reader refuses {given}", says in str(error), str(error))
+    empty = _wt260(tmp / "ki239r" / "empty_reader.py", "X = 1\n")
+    try:
+        tr.load_reader(empty)
+        check("s4 a reader without read_messages is refused", False, "no error")
+    except tr.ReaderError as error:
+        check("s4 a reader without read_messages is refused", "read_messages" in str(error), str(error))
+    stricter = _wt260(tmp / "ki239r" / "strict_reader.py", C3L2_PLATFORM_READER + "\n\ndef is_user(msg):\n"
+                      "    return False\n")
+    platform = tr.load_reader(stricter)
+    said = c3l2_jsonl(tmp / "ki239r" / "p.jsonl", [{"ev": "say", "who": "human", "text": "核准規格"}])
+    found = tr.read_messages(said, platform)
+    check("s4 a platform reader's is_user can only make it stricter", found and tr.is_user(found[0])
+          and not tr.is_user(found[0], platform), found)
+    for name, what, swaps in [
+        ("s4_host_counts", "a host block alone counts as the user",
+         [('            out.append(msg("user", text, entry, "text", seq=seq, host=True))',
+           '            out.append(msg("user", text, entry, "text", seq=seq))')]),
+        ("s4_agent_options_count", "the agent's options count as the user",
+         [('out.append(msg("assistant", question_text(questions), entry, "text", seq=seq,',
+           'out.append(msg("user", question_text(questions), entry, "text", seq=seq,')]),
+        ("s4_error_answer", "an error result is read as an answer",
+         [("if known and not part.get(\"is_error\"):", "if known:")]),
+    ]:
+        module = mutant(TOOLS / "transcript_reader.py", swaps, name)
+        if module is not None:
+            killed(f"s4 {what}", [(m["kind"], m["content"]) for m in module.read_messages(path)
+                                   if module.is_user(m)] != want)
+
+
+C3L2_Q = "要核准這張卡嗎？"
+C3L2_OPTIONS = [("核准規格", "照這張卡開始做"), ("再改", "我還要改 B 表")]
+C3L2_PICK_READER = '''"""A test platform reader: {"ev": "say", "who", "text"}, {"ev": "pick", "label", "desc", "q"} and
+{"ev": "call", "tool", "args"} lines; write_to_file is its Write, TargetFile its path field."""
+import json, pathlib
+TOOL_MAP = {"write_to_file": "Write"}
+PATH_FIELDS = ("TargetFile",)
+
+
+def lines(source):
+    return [json.loads(raw) for raw in pathlib.Path(source).read_text(encoding="utf-8").splitlines() if raw.strip()]
+
+
+def read_messages(source):
+    out = []
+    for n, e in enumerate(lines(source)):
+        if e.get("ev") == "say":
+            out.append({"role": "user" if e["who"] == "human" else "assistant", "content": e["text"],
+                        "timestamp": None, "kind": "text", "meta": {"seq": n}})
+        elif e.get("ev") == "pick":
+            out.append({"role": "user", "content": e["label"], "timestamp": None, "kind": "option_pick",
+                        "meta": {"seq": n, "option": e["label"], "description": e.get("desc", ""), "question": e.get("q", "")}})
+    return out
+
+
+def tool_calls(source):
+    return [{"name": e["tool"], "input": e["args"], "timestamp": None, "meta": {"seq": n}}
+            for n, e in enumerate(lines(source)) if e.get("ev") == "call"]
+'''
+
+
+def c3l2_card(tmp, name, words, entries):
+    """(folder, brief, transcript): a LOCKED card with these words, not approved, and a Claude Code transcript."""
+    folder, brief = ki209_card(tmp, name, words)
+    return folder, brief, c3l2_jsonl(folder / "t.jsonl", entries)
+
+
+def c3l2_approve(brief, transcript, *extra):
+    """(exit code, output, record or {}, files in brief-history but HASHES.json)."""
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript, *extra)
+    history = pathlib.Path(brief).parent / "brief-history"
+    written = sorted(p.name for p in history.iterdir() if p.name not in ("HASHES.json", "HASHES")) if history.is_dir() else []
+    record = next(iter(history.glob("*.approval.json")), None) if history.is_dir() else None
+    return code, out, json.loads(record.read_text(encoding="utf-8")) if record else {}, written
+
+
+def c3l2_pick(answer, words="核准規格", multi=False):
+    """The entries: the agent asks with C3L2_OPTIONS, the user answers ANSWER (None: no answer)."""
+    entries = [ki031_agent("整張卡在上面。"), c3l2_ask("q1", C3L2_Q, C3L2_OPTIONS, multi)]
+    return entries + ([c3l2_answer("q1", C3L2_Q, answer)] if answer is not None else [])
+
+
+def test_ki_253_agent_option_not_approval(tmp):
+    """5.0.0 KI-253 (總監 ruling 7, DISPATCH_BATCH3 5.2): an option the agent wrote in its question and the user did
+    not pick is the agent's words: SELF_APPROVAL, nothing written. Also when nobody answered, when the answer is a
+    tool error, or when the user picked the other option. Words only in a line that is host blocks
+    (<task-notification>) are not the user's either (NO_USER_WORDS; before S4 they counted). Mutation: spec_gate
+    taking every message as the user's approves an option nobody picked."""
+    cases = [("the other option picked", c3l2_pick("再改")), ("no answer", c3l2_pick(None)),
+             ("an error answer", c3l2_pick(None) + [c3l2_answer("q1", C3L2_Q, "核准規格", error=True)]),
+             ("the user said something else", c3l2_pick(None) + [ki031_user("我看一下")])]
+    made = []
+    for i, (label, entries) in enumerate(cases):
+        folder, brief, transcript = c3l2_card(tmp / "ki253n", f"c{i}", "核准規格", entries)
+        made.append((label, brief, transcript))
+        code, out, _, written = c3l2_approve(brief, transcript)
+        check(f"ki253 an agent option nobody picked ({label}): SELF_APPROVAL, nothing written",
+              code == 1 and "SELF_APPROVAL" in out and not written, out)
+    folder, brief, transcript = c3l2_card(tmp / "ki253n", "host", "核准規格", [
+        ki031_agent("整張卡在上面，這樣對嗎？"),
+        ki031_user("<task-notification><summary>子工作說：核准規格</summary></task-notification>")])
+    code, out, _, written = c3l2_approve(brief, transcript)
+    check("ki253 words only in a host block line: NO_USER_WORDS, nothing written",
+          code == 1 and "NO_USER_WORDS" in out and not written, out)
+    tr = c3l2_load("transcript_reader")
+    tool_line = tr.read_messages([ki031_user("核准規格", toolUseResult={"stdout": "核准規格"})])
+    check("ki253 a user line carrying toolUseResult is tool output", [(m["role"], m["kind"]) for m in tool_line]
+          == [("tool", "tool_result")], tool_line)
+    module = mutant(TOOLS / "spec_gate.py", [("        user = tr.is_user(message, own)",
+                                              "        user = message.get(\"role\") in (\"user\", \"assistant\")")],
+                    "ki253_every_message_user")
+    if module is not None:
+        wrong = []
+        for label, brief, transcript in made:
+            evidence, _ = module.chat_evidence("核准規格", transcript)
+            wrong += [label] if evidence is not None else []
+        killed("ki253 every message taken as the user's", wrong)
+
+
+def test_ki_253_option_pick_scope(tmp):
+    """5.0.0 KI-253 (總監 ruling 7): a picked option is the user's words and approves that option and no more. The
+    card's words must be the whole option (the label, or label and description; spaces and marks ignored): verified,
+    the record says kind=option_pick with the option, description and question as scope, and approve prints a SCOPE
+    line. Card words that say more or less than the picked option: OPTION_SCOPE, nothing written. A later typed
+    refusal still decides (KI-209). An answer typed in the question box is plain words. With --reader a platform's
+    picks and Write calls (TOOL_MAP, PATH_FIELDS) count the same; a stricter is_user, a reader that does not load or
+    --reader without --transcript are refused. Mutations: a partial option taken as whole, the reader's path fields
+    ignored."""
+    root = tmp / "ki253s"
+    ok = [("label", "核准規格", c3l2_pick("核准規格")),
+          ("label and description", "核准規格：照這張卡開始做", c3l2_pick("核准規格")),
+          ("one of two picks", "核准規格", c3l2_pick("核准規格, 再改", multi=True))]
+    for i, (label, words, entries) in enumerate(ok):
+        folder, brief, transcript = c3l2_card(root, f"ok{i}", words, entries)
+        code, out, record, written = c3l2_approve(brief, transcript)
+        check(f"ki253 the picked option is the card's words ({label}): approved, scope is that option",
+              code == 0 and "verified=true" in out and len(written) == 2 and record.get("kind") == "option_pick"
+              and record.get("scope") == {"option": "核准規格", "description": "照這張卡開始做", "question": C3L2_Q}
+              and "SCOPE option_pick 「核准規格」" in out, out + json.dumps(record, ensure_ascii=False))
+    partial = []
+    for i, (label, words) in enumerate((("the card says more", "核准規格並部署到正式站"), ("the card says less", "核准"))):
+        folder, brief, transcript = c3l2_card(root, f"part{i}", words, c3l2_pick("核准規格"))
+        partial.append((label, words, brief, transcript))
+        code, out, _, written = c3l2_approve(brief, transcript)
+        check(f"ki253 {label} than the picked option: OPTION_SCOPE, nothing written",
+              code == 1 and "OPTION_SCOPE" in out and not written, out)
+    folder, brief, transcript = c3l2_card(root, "back", "核准規格", c3l2_pick("核准規格") + [ki031_user("等等，先別核准規格")])
+    code, out, _, written = c3l2_approve(brief, transcript)
+    check("ki253 a pick then a typed refusal: the last mention decides (NEGATED_WORDS)",
+          code == 1 and "NEGATED_WORDS" in out and not written, out)
+    folder, brief, transcript = c3l2_card(root, "typed", "照這張卡開始做吧", c3l2_pick("照這張卡開始做吧"))
+    code, out, record, written = c3l2_approve(brief, transcript)
+    check("ki253 an answer typed in the box is plain words, no option scope", code == 0 and "verified=true" in out
+          and "kind" not in record and "SCOPE" not in out, out)
+    reader = _wt260(root / "pick_reader.py", C3L2_PICK_READER)
+    strict = _wt260(root / "strict_pick_reader.py", C3L2_PICK_READER + "\n\ndef is_user(msg):\n    return False\n")
+    pick = {"ev": "pick", "label": "核准規格", "desc": "照這張卡開始做", "q": C3L2_Q}
+    platform = []
+    for name, before, after, ok_ in (("written then picked", True, False, True), ("rewritten after the pick", False,
+                                                                                  True, False)):
+        folder, brief = ki209_card(root, f"plat_{name.split()[0]}", "核准規格")
+        write = {"ev": "call", "tool": "write_to_file", "args": {"TargetFile": str(brief), "content": "初稿"}}
+        transcript = c3l2_jsonl(folder / "p.jsonl", [{"ev": "say", "who": "agent", "text": "卡寫好了"}]
+                                + [write] * before + [pick] + [write] * after)
+        platform.append((name, brief, transcript, ok_))
+        code, out, record, written = c3l2_approve(brief, transcript, "--reader", reader)
+        if ok_:
+            check(f"ki253 --reader: a platform pick ({name}) approves that option",
+                  code == 0 and "verified=true" in out and record.get("kind") == "option_pick"
+                  and record.get("reader") == str(reader) and "SCOPE option_pick" in out, out)
+        else:
+            check(f"ki253 --reader: the platform's Write of the card after the pick ({name}) is STALE_WORDS",
+                  code == 1 and "STALE_WORDS" in out and not written, out)
+    folder, brief = ki209_card(root, "plat_strict", "核准規格")
+    transcript = c3l2_jsonl(folder / "p.jsonl", [pick])
+    code, out, _, written = c3l2_approve(brief, transcript, "--reader", strict)
+    check("ki253 --reader with a stricter is_user: not the user's words", code == 1 and "NO_USER_WORDS" in out
+          and not written, out)
+    code, out, _, written = c3l2_approve(brief, transcript, "--reader", root / "missing_reader.py")
+    check("ki253 --reader that cannot be loaded: usage error, nothing written", code == 2 and not written
+          and "no such file" in LAST_RUN["stderr"], LAST_RUN["stderr"])
+    code, _ = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--reader", reader)
+    check("ki253 --reader without --transcript: usage error", code == 2, LAST_RUN["stderr"])
+    source = TOOLS / "spec_gate.py"
+    module = mutant(source, [('        return "part"', '        return "whole"')], "ki253_part_as_whole")
+    if module is not None:
+        killed("ki253 a partial option taken as the whole option",
+               [label for label, words, brief, transcript in partial
+                if module.chat_evidence(words, transcript)[0] is not None])
+    module = mutant(source, [("spec_written_at(calls, brief, want, tr.path_fields(own))",
+                              "spec_written_at(calls, brief, want)")], "ki253_path_fields")
+    if module is not None:
+        wrong = []
+        for name, brief, transcript, ok_ in platform:
+            status, _ = module.check(brief, brief.parent / "brief-history-m", True, True, transcript, str(reader))
+            wrong += [name] if (status == "PASS") != ok_ else []
+        killed("ki253 the reader's path fields ignored", wrong)
+
+
+C3L2_V2 = SPEC_OK.replace("版次：1", "版次：2").replace("給櫃台", "給櫃台和會計").replace(
+    "2026-11-08 10:00 +08:00", "2026-11-09 09:30 +08:00").replace("「對，就是這樣，開始做」", "「加上會計也可以，就這樣」")
+C3L2_V2B = SPEC_OK.replace("版次：1", "版次：2").replace("給櫃台", "給櫃台和倉庫").replace(
+    "2026-11-08 10:00 +08:00", "2026-11-09 11:00 +08:00").replace("「對，就是這樣，開始做」", "「加上倉庫也可以，就這樣」")
+
+
+def c3l2_git(repo, *argv):
+    """(exit code, stdout + stderr) of git in repo, committing as the selftest user."""
+    done = subprocess.run(["git", "-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid",
+                           "-c", "commit.gpgsign=false", *argv], cwd=repo, capture_output=True, encoding="utf-8",
+                          errors="replace")
+    return done.returncode, done.stdout + done.stderr
+
+
+def c3l2_repo(folder):
+    repo = git_fixture(folder)
+    c3l2_git(repo, "config", "core.autocrlf", "false")
+    return repo
+
+
+def c3l2_spec_check(module):
+    """check(brief, history, approve, from_chat) through spec_gate.py, or through MODULE in this process."""
+    if module is not None:
+        return lambda b, h, ap, fc: module.check(b, h, ap, fc)
+    return lambda b, h, ap, fc: (lambda r: ("PASS" if r[0] == 0 else "INVALID" if r[0] == 2 else "FAIL",
+                                             r[1].splitlines()))(
+        run("spec_gate.py", "approve" if ap else "check", "--brief", b, *(["--from-chat"] if fc else [])))
+
+
+def c3l2_lock_story(module, folder):
+    """{step: status} of approve while the history lock of the folder is held (KI-232), in this process."""
+    real = c3l2_load("spec_gate")
+    brief = spec_brief_300(folder, approve=False)
+    history = folder / "brief-history"
+    out = {}
+    with real.history_lock(history):
+        out["approve while held"] = c3l2_spec_check(module)(brief, history, True, True)[0]
+        out["nothing written"] = not any(history.glob("*.md")) if history.is_dir() else True
+    out["approve after"] = c3l2_spec_check(module)(brief, history, True, True)[0]
+    out["guard gone"] = not (folder / "brief-history.guard").exists()
+    return out
+
+
+C3L2_LOCK_WANT = {"approve while held": "INVALID", "nothing written": True, "approve after": "PASS", "guard gone": True}
+
+
+def test_ki_232_history_lock(tmp):
+    """5.0.0 KI-232 (DISPATCH_BATCH3 S12): approve looked at brief-history, then wrote into it, with nothing between
+    two approvals: two at once could both pass the look, and the hash list written last lost the other's files. Now the
+    look and every write are one step under dwlock's guard <folder>.guard (L0 verdict: dwlock stays, no filelock);
+    another approval waits up to 5 s, then stops INVALID HISTORY_BUSY with nothing written; a guard left by a crash
+    (older than 30 s) is taken over; the same process may take the lock again (record_hashes inside approve).
+    Mutation: history_lock not taking the guard."""
+    d = tmp / "c3l2_ki232"
+    story = c3l2_lock_story(None, d / "story")
+    check("ki232 approve while another holds the lock: HISTORY_BUSY, nothing written, then it goes through",
+          story == C3L2_LOCK_WANT, story)
+    brief = spec_brief_300(d / "busy", approve=False)
+    real = c3l2_load("spec_gate")
+    with real.history_lock(d / "busy" / "brief-history"):
+        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+        with real.history_lock(d / "busy" / "brief-history"):  # the same process takes it again
+            inner = True
+    check("ki232 HISTORY_BUSY names the folder and the way out", code == 2 and "HISTORY_BUSY" in out
+          and "等它寫完再跑一次" in out and "SPEC_GATE: INVALID" in out, out)
+    check("ki232 the same process takes the lock again", inner, inner)
+    stale = d / "stale"
+    brief = spec_brief_300(stale, approve=False)
+    guard = stale / "brief-history.guard"
+    guard.write_text("", encoding="utf-8")
+    os.utime(guard, (time.time() - 120, time.time() - 120))
+    expect("ki232 a guard left by a crash (older than 30 s) is taken over", "spec_gate.py", 0, "approve", "--brief",
+           brief, "--from-chat", says="BRIEF_LOCKED")
+    check("ki232 the stale guard is gone after", not guard.exists(), sorted(p.name for p in stale.iterdir()))
+    module = mutant(TOOLS / "spec_gate.py", [('    with load_sibling("dwlock").RegistryGuard(folder):',
+                                              "    with contextlib.nullcontext():")], "c3l2_ki232_no_guard")
+    if module is not None:
+        got = c3l2_lock_story(module, d / "m_no_guard")
+        killed("ki232 history_lock without the guard", [k for k, v in C3L2_LOCK_WANT.items() if got.get(k) != v])
+
+
+def test_ki_233_hashes_merge(tmp):
+    """5.0.0 KI-233 (DISPATCH_BATCH3 S12): brief-history/HASHES.json was one list every approval rewrote, so two
+    branches that each approved a brief conflicted in it on merge. Now each snapshot and record has its own
+    HASHES/<name>.sha256 (two branches never write the same file); a HASHES.json from a 5.0.0 build before this is
+    still read (HASHES/ wins) and never written. A file in HASHES/ that is not <file>.sha256 or holds no sha256 makes the
+    list unreadable: APPROVAL_BROKEN. Line ends do not count, so a core.autocrlf checkout is not a change."""
+    d = tmp / "c3l2_ki233"
+    repo = c3l2_repo(d / "repo")
+    spec = repo / "spec"
+    brief = spec_brief_300(spec, approve=False)
+    history = spec / "brief-history"
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+    sha1 = ki219_sha(SPEC_OK)
+    check("ki233 approve writes one HASHES/<file>.sha256 per file, no HASHES.json", code == 0
+          and sorted(p.name for p in (history / "HASHES").iterdir()) == [f"1-{sha1}.approval.json.sha256",
+                                                                         f"1-{sha1}.md.sha256"]
+          and not (history / "HASHES.json").exists(), out)
+    main = c3l2_git(repo, "rev-parse", "--abbrev-ref", "HEAD")[1].strip()
+    c3l2_git(repo, "add", "spec/brief-history")
+    c3l2_git(repo, "commit", "-q", "-m", "v1")
+    for branch, text in (("a", C3L2_V2), ("b", C3L2_V2B)):
+        c3l2_git(repo, "checkout", "-q", "-b", branch, main)
+        brief.write_text(text, encoding="utf-8")
+        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat")
+        c3l2_git(repo, "add", "spec/brief-history")
+        c3l2_git(repo, "commit", "-q", "-m", branch)
+        check(f"ki233 branch {branch} approves its 版次 2", code == 0, out)
+    code, out = c3l2_git(repo, "merge", "-q", "--no-edit", "a")
+    check("ki233 two branches that each approved merge without a conflict", code == 0, out)
+    real = c3l2_load("spec_gate")
+    check("ki233 after the merge every file is listed and none is broken", code == 0
+          and real.history_problems(history) == {} and len(real.read_hash_list(history)) == 6,
+          (real.history_problems(history), real.read_hash_list(history)))
+    snap = history / f"1-{sha1}.md"
+    snap.write_bytes(snap.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+    check("ki233 a CRLF checkout of a listed file is no change", real.history_problems(history) == {},
+          real.history_problems(history))
+    # a list from before KI-233 is read; HASHES/ is what approve writes
+    legacy = spec_brief_300(d / "legacy", approve=False)
+    lhist = d / "legacy" / "brief-history"
+    run("spec_gate.py", "approve", "--brief", legacy, "--from-chat")
+    listed = {p.name[:-len(".sha256")]: p.read_text(encoding="ascii").strip() for p in (lhist / "HASHES").iterdir()}
+    shutil.rmtree(lhist / "HASHES")
+    (lhist / "HASHES.json").write_text(json.dumps({"schema": "dw-brief-hashes/1", "files": listed}), encoding="utf-8")
+    expect("ki233 a HASHES.json from before is still read", "spec_gate.py", 0, "check", "--brief", legacy)
+    record = lhist / f"1-{sha1}.approval.json"
+    keep = record.read_bytes()
+    record.write_bytes(keep.replace(b'"verified": false', b'"verified": true'))
+    expect("ki233 a file the old list holds, edited: APPROVAL_BROKEN", "spec_gate.py", 1, "check", "--brief", legacy,
+           says=["APPROVAL_BROKEN", record.name])
+    record.write_bytes(keep)
+    for label, name, body in (("a file that is no <file>.sha256", "notes.txt", "x\n"),
+                              ("a value that is no sha256", f"1-{sha1}.md.sha256", "abc\n")):
+        (lhist / "HASHES").mkdir(exist_ok=True)
+        (lhist / "HASHES" / name).write_text(body, encoding="utf-8")
+        expect(f"ki233 {label} in HASHES/: APPROVAL_BROKEN", "spec_gate.py", 1, "check", "--brief", legacy,
+               says=["APPROVAL_BROKEN", "HASHES（讀不出來）"])
+        shutil.rmtree(lhist / "HASHES")
+    expect("ki233 approve again writes HASHES/ beside the old list", "spec_gate.py", 0, "approve", "--brief", legacy,
+           "--from-chat")
+    check("ki233 HASHES.json is left as it was", (lhist / "HASHES").is_dir()
+          and json.loads((lhist / "HASHES.json").read_text(encoding="utf-8"))["files"] == listed,
+          sorted(p.name for p in lhist.iterdir()))
+
+
+def c3l2_intake_story(module, folder):
+    """{case: status} of approving 版次 2 into an old folder (no hash list) whose 版次 1 record was changed (KI-234)."""
+    sha1, out = ki219_sha(SPEC_OK), {}
+    cases = (("clean", None), ("record not JSON", lambda r, s: r.write_text("{x", encoding="utf-8")),
+             ("record 版次 not its name", lambda r, s: r.write_text(r.read_text(encoding="utf-8").replace(
+                 '"rev": 1', '"rev": 7'), encoding="utf-8")),
+             ("record without its snapshot", lambda r, s: s.unlink()))
+    for label, change in cases:
+        base = folder / label.replace(" ", "_").replace("版次", "rev")
+        brief = spec_brief_300(base, approve=False)
+        history = base / "brief-history"
+        c3l2_spec_check(None)(brief, history, True, True)
+        shutil.rmtree(history / "HASHES", ignore_errors=True)  # a folder from before KI-219
+        if change:
+            change(history / f"1-{sha1}.approval.json", history / f"1-{sha1}.md")
+        brief.write_text(C3L2_V2, encoding="utf-8")
+        status, lines = c3l2_spec_check(module)(brief, history, True, True)
+        out[label] = status + (" INTAKE" if "INTAKE" in str(lines) else "") + (
+            " named" if f"1-{sha1}" in str(lines) and "舊" in str(lines) else "")
+    return out
+
+
+C3L2_INTAKE_WANT = {"clean": "PASS INTAKE", "record not JSON": "FAIL named", "record 版次 not its name": "FAIL named",
+                    "record without its snapshot": "FAIL named"}
+
+
+def test_ki_234_legacy_intake(tmp):
+    """5.0.0 KI-234 (DISPATCH_BATCH3 S12): a brief-history from before KI-219 has no hash list; the first approve took
+    every file there in without a look past the snapshot names, so an approval record edited before then became
+    "approved". Now approve (and gate_check --snapshot) first checks each old record: JSON of dw-approval/1, the 版次
+    and sha256 of its name, its snapshot beside it; one that fails is APPROVAL_BROKEN, nothing is written; a clean
+    folder is taken in with an INTAKE line. Mutation: the intake check not run."""
+    d = tmp / "c3l2_ki234"
+    story = c3l2_intake_story(None, d / "story")
+    check("ki234 an old folder is checked before it is taken in", story == C3L2_INTAKE_WANT, story)
+    code, out = run("spec_gate.py", "check", "--brief", d / "story" / "record_not_JSON" / "BRIEF.md")
+    check("ki234 nothing was written for a refused intake", not (d / "story" / "record_not_JSON" / "brief-history"
+                                                                 / "HASHES").exists(), out)
+    module = mutant(TOOLS / "spec_gate.py", [(
+        "        problems.update({name: why for name, why in intake_problems(folder).items() if name not in problems})",
+        "        pass")], "c3l2_ki234_no_intake")
+    if module is not None:
+        got = c3l2_intake_story(module, d / "m_no_intake")
+        killed("ki234 intake not checked", [k for k, v in C3L2_INTAKE_WANT.items() if got.get(k) != v])
+
+
+def c3l2_audit_story(module, folder):
+    """{step: result} of the KI-235 story in a git repository: approve, then HASHES/ (and a record) deleted."""
+    repo = c3l2_repo(folder)
+    brief = spec_brief_300(repo / "spec", approve=False)
+    history = repo / "spec" / "brief-history"
+    sha1, out = ki219_sha(SPEC_OK), {}
+    status, lines = c3l2_spec_check(None)(brief, history, True, True)
+    log = repo / ".git" / "director-audit" / "brief-history.jsonl"
+    entries = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+    out["approve"] = status
+    out["audit line"] = [(e.get("kind"), sorted(e.get("result", {}).get("files", {}))) for e in entries]
+    shutil.rmtree(history / "HASHES")
+    (history / f"1-{sha1}.approval.json").unlink()
+    status, lines = c3l2_spec_check(module)(brief, history, False, False)
+    text = "\n".join(lines)
+    out["check after HASHES deleted"] = status
+    out["gaps named"] = sorted(n for n in (f"1-{sha1}.md", f"1-{sha1}.approval.json") if f"AUDIT_GAP: {n}" in text)
+    main = c3l2_git(repo, "rev-parse", "--abbrev-ref", "HEAD")[1].strip()
+    c3l2_git(repo, "checkout", "-q", "-b", "other")
+    out["other branch"] = "AUDIT_GAP" in "\n".join(c3l2_spec_check(module)(brief, history, False, False)[1])
+    c3l2_git(repo, "checkout", "-q", main)
+    return out
+
+
+def c3l2_audit_want(sha1):
+    names = sorted([f"1-{sha1}.md", f"1-{sha1}.approval.json"])
+    return {"approve": "PASS", "audit line": [("approval", names)], "check after HASHES deleted": "PASS",
+            "gaps named": names, "other branch": False}
+
+
+def test_ki_235_audit_hashes(tmp):
+    """5.0.0 KI-235 (DISPATCH_BATCH3 S12, ruling 8: found, not blocked): the hash list lives in brief-history, so
+    deleting it with the files it holds left nothing to compare. Now approve also writes one kind=approval line with
+    every listed hash, the folder and the branch to <git common dir>/director-audit/brief-history.jsonl (audit_log's
+    hash chain, outside the working tree); check warns AUDIT_GAP (exit 0) for each file the last line of this folder
+    and branch lists that HASHES/ does not. An audit line that cannot be written is a warning, never a stop; outside
+    git there is no line. Mutations: no audit line written, the gap not compared."""
+    d = tmp / "c3l2_ki235"
+    sha1 = ki219_sha(SPEC_OK)
+    story = c3l2_audit_story(None, d / "story")
+    check("ki235 approve writes the audit line; HASHES/ deleted: check warns AUDIT_GAP, no block; another branch "
+          "does not", story == c3l2_audit_want(sha1), story)
+    log = d / "story" / ".git" / "director-audit" / "brief-history.jsonl"
+    entries, broken = c3l2_load("audit_log").load(str(log))
+    check("ki235 the audit line is on an unbroken hash chain", broken is None and entries
+          and c3l2_load("audit_log").chain_problem(entries) is None and entries[-1][1]["result"]["branch"], entries)
+    code, out = run("spec_gate.py", "check", "--brief", d / "story" / "spec" / "BRIEF.md")
+    check("ki235 the AUDIT_GAP line names the way to look", "git log --" in out and "git restore" in out
+          and "不擋" in out, out)
+    repo = c3l2_repo(d / "nowrite")
+    (repo / ".git" / "director-audit").write_text("not a folder", encoding="utf-8")
+    brief = spec_brief_300(repo / "spec", approve=False)
+    expect("ki235 an audit line that cannot be written is a warning, the approval goes through", "spec_gate.py", 0,
+           "approve", "--brief", brief, "--from-chat", says=["AUDIT_NOT_WRITTEN", "BRIEF_LOCKED"])
+    outside = spec_brief_300(d / "outside", approve=False)
+    code, out = run("spec_gate.py", "approve", "--brief", outside, "--from-chat")
+    check("ki235 outside git: approved, no audit line, no warning", code == 0 and "AUDIT" not in out, out)
+    source = TOOLS / "spec_gate.py"
+    for name, swaps in (("not written", [("    if log is None:\n        return None\n    try:",
+                                          "    if True:\n        return None\n    try:")]),
+                        ("not compared", [("for name in sorted(audited) if name not in listed]",
+                                           "for name in sorted(audited) if False]")])):
+        module = mutant(source, swaps, f"c3l2_ki235_{name.replace(' ', '_')}")
+        if module is None:
+            continue
+        if name == "not written":  # approve itself runs in this process too
+            got = {}
+            repo = c3l2_repo(d / "m_not_written")
+            brief = spec_brief_300(repo / "spec", approve=False)
+            module.check(brief, repo / "spec" / "brief-history", True, True)
+            got["audit line"] = (repo / ".git" / "director-audit" / "brief-history.jsonl").is_file()
+            killed("ki235 audit line not written", ["audit line"] if not got["audit line"] else [])
+            continue
+        got = c3l2_audit_story(module, d / f"m_{name.replace(' ', '_')}")
+        want = c3l2_audit_want(sha1)
+        killed(f"ki235 audit gap {name}", [k for k, v in want.items() if got.get(k) != v])
+
+
+def test_ki_247_history_writers(tmp):
+    """5.0.0 KI-247 (DISPATCH_BATCH3 S12): APPROVAL_BROKEN said only spec_gate approve and gate_check --snapshot may
+    write brief-history, which is wrong on an install whose own approval tool writes it (and is the way out the same
+    line gives). Now the line names every writer: the base two, the HISTORY_WRITERS a variant module sets, and the
+    "history_writers" list of adapters/*/VARIANT.json (a backup folder, a bad file or value gives nothing), and still
+    the install's approval way. Mutation: VARIANT.json not read."""
+    d = tmp / "c3l2_ki247"
+    kit = d / "kit"
+    (kit / "tools").mkdir(parents=True)
+    for folder, body in (("cdx", {"history_writers": ["cdx_approval.py", " ", 3]}),
+                         ("cdx.bak-1", {"history_writers": ["old_tool.py"]}), ("bad", None)):
+        (kit / "adapters" / folder).mkdir(parents=True)
+        (kit / "adapters" / folder / "VARIANT.json").write_text(json.dumps(body) if body else "{x",
+                                                                 encoding="utf-8")
+    real = c3l2_load("spec_gate")
+    want = ["spec_gate approve", "gate_check --snapshot", "cdx_approval.py"]
+    got = real.history_writers(kit / "tools")
+    check("ki247 the writers: base two + the variant's list (backup, bad file, bad values skipped)", got == want, got)
+    real.HISTORY_WRITERS = ["spec_gate_hook (cld)"]
+    got = real.history_writers(kit / "tools")
+    check("ki247 HISTORY_WRITERS set by variant code is added", got == want[:2] + ["spec_gate_hook (cld)",
+                                                                                   "cdx_approval.py"], got)
+    real.HISTORY_WRITERS = None
+    line = real.broken_line("x.md", "why")
+    check("ki247 APPROVAL_BROKEN names every writer and the approval way", "spec_gate approve、gate_check --snapshot"
+          in line and real.approval_how("approve") in line and "只有這幾個工具能寫這裡" in line, line)
+    module = mutant(TOOLS / "spec_gate.py", [("        extra += value if isinstance(value, list) else []",
+                                              "        pass")], "c3l2_ki247_no_variant")
+    if module is not None:
+        killed("ki247 VARIANT.json writers not read", [] if module.history_writers(kit / "tools") == want else ["list"])
+
+
+def c3l2_quota_line(mid, when, model, tools=(), sidechain=False, usage=None, text=None):
+    """One Claude Code assistant line: usage on it, tool calls as (name, input)."""
+    content = [{"type": "tool_use", "id": f"t{mid}{i}", "name": n, "input": inp} for i, (n, inp) in enumerate(tools)]
+    content += [{"type": "text", "text": text}] if text else []
+    message = {"id": mid, "role": "assistant", "model": model, "content": content}
+    if usage is not False:
+        message["usage"] = usage or {"input_tokens": 1000, "cache_creation_input_tokens": 0,
+                                     "cache_read_input_tokens": 0, "output_tokens": 0}
+    return {"type": "assistant", "timestamp": when, "isSidechain": sidechain, "message": message}
+
+
+def c3l2_quota_fixture(root):
+    """Two projects; alpha: a main session (a test run, a split line, a Read) and a subagent (a wait); beta: one call,
+    and one call before the range. Costs (input tokens = units): alpha main 1000 + 2000 + 1000, subagent 4000; beta 2000 (a main call too)."""
+    alpha, beta = root / "alpha", root / "beta"
+    (alpha / "s1" / "subagents").mkdir(parents=True)
+    beta.mkdir(parents=True)
+    u = lambda n: {"input_tokens": n, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}
+    main = [c3l2_quota_line("m1", "2026-12-10T02:00:00Z", "model-big", [("Bash", {"command": "python -m pytest -q"})]),
+            c3l2_quota_line("m2", "2026-12-10T02:01:00Z", "model-big", [], usage=u(2000)),
+            c3l2_quota_line("m2", "2026-12-10T02:01:00Z", "model-big", [("Read", {"file_path": "a/notes.md"})],
+                            usage=u(2000)),  # the same message: one call, its tool on the next line
+            c3l2_quota_line("m3", "2026-12-10T02:02:00Z", "model-big", [], text="ok")]
+    sub = [c3l2_quota_line("s1", "2026-12-10T03:00:00Z", "model-small", [("Bash", {"command": "sleep 30"})],
+                           sidechain=True, usage=u(4000))]
+    other = [c3l2_quota_line("b1", "2026-12-11T05:00:00Z", "model-big", [("Grep", {"pattern": "x"})], usage=u(2000)),
+             c3l2_quota_line("b0", "2026-11-20T05:00:00Z", "model-big", [("Grep", {"pattern": "x"})], usage=u(9000))]
+    for path, lines in ((alpha / "s1.jsonl", main), (alpha / "s1" / "subagents" / "agent-1.jsonl", sub),
+                        (beta / "s2.jsonl", other)):
+        path.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    return root
+
+
+def c3l2_quota(*args):
+    """(exit code, parsed JSON or the text) of quota_report.py --json."""
+    code, out = run("quota_report.py", *args, "--json")
+    try:
+        return code, json.loads(out)
+    except ValueError:
+        return code, out
+
+
+def c3l2_quota_summary(res):
+    if not isinstance(res, dict):
+        return res
+    return {"calls": res["calls"], "quota": res["quota"],
+            "projects": {n: (r["calls"], r["quota"]) for n, r in res["by_project"].items()},
+            "agents": {n: (r["calls"], r["quota"]) for n, r in res["by_agent"].items()},
+            "start": res["by_agent"].get("subagent", {}).get("start_ctx_median"),
+            "models": {n: r["calls"] for n, r in res["by_model"].items()},
+            "tests": res["tests"], "waiting": res["waiting"], "ctx": res["context"]}
+
+
+C3L2_QUOTA_WANT = {"calls": 5, "quota": 10000, "projects": {"alpha": (4, 8000), "beta": (1, 2000)},
+                   "agents": {"main": (4, 6000), "subagent": (1, 4000)}, "start": 4000,
+                   "models": {"model-big": 4, "model-small": 1}, "tests": {"calls": 1, "share": 0.1},
+                   "waiting": {"calls": 1, "share": 0.4}, "ctx": {"median": 2000, "p90": 4000, "max": 4000}}
+
+
+def test_ki_190_quota_report(tmp):
+    """5.0.0 KI-190 (DISPATCH_BATCH3 S12 step 5; L0 KI-143 / KI-144): the user could not see where the quota went.
+    tools/quota_report.py reads the transcripts through transcript_reader.usage_calls and splits the calls of a local
+    date range by project, main / subagent (with context per call and a subagent's start context), model, context size
+    and what they did (usage_mix's five groups; tests and waiting apart). One message written on two lines is one call;
+    a call before --since is not counted; no model call is NO_DATA (exit 1), never 0; a platform reader without
+    usage_calls is INVALID (exit 2); no OpenTelemetry gen_ai names. Mutations: the date range ignored, a message's
+    lines not merged."""
+    import contextlib
+    import io
+    d = tmp / "c3l2_ki190"
+    root = c3l2_quota_fixture(d / "projects")
+    rng = ["--since", "2026-12-01", "--until", "2026-12-12"]
+    code, res = c3l2_quota("--root", root, "--all", *rng)
+    got = c3l2_quota_summary(res)
+    check("ki190 the report: projects, main / subagent, models, context, tests and waiting", code == 0
+          and got == C3L2_QUOTA_WANT, got)
+    check("ki190 the JSON says local dates, the weights and no gen_ai name", code == 0 and isinstance(res, dict)
+          and res.get("range", {}).get("clock") == "local" and res.get("weights", {}).get("output_tokens") == 5.0
+          and "gen_ai" not in json.dumps(res), res)
+    code, out = run("quota_report.py", "--root", root, "--all", *rng)
+    check("ki190 the text report is in plain words, numbers only", code == 0 and "主對話" in out and "子代理起始上下文"
+          in out and "跑測試" in out and "RESULT: OK files=3 calls=5" in out and "notes.md" not in out
+          and "pytest" not in out, out)
+    code, res = c3l2_quota("--root", root, "--project-dir", "beta", "--since", "2026-11-20", "--until", "2026-11-20")
+    check("ki190 one project, one local day: only that call", code == 0 and isinstance(res, dict)
+          and res["calls"] == 1 and res["quota"] == 9000, res)
+    expect("ki190 nothing in the range: NO_DATA, exit 1", "quota_report.py", 1, "--root", root, "--all", "--since",
+           "2025-01-01", "--until", "2025-01-02", says=["NO_DATA", "not a measured 0"])
+    expect("ki190 --until before --since: INVALID", "quota_report.py", 2, "--root", root, "--all", "--since",
+           "2026-12-12", "--until", "2026-12-01", says="INVALID")
+    expect("ki190 a date that is not YYYY-MM-DD: INVALID", "quota_report.py", 2, "--root", root, "--all", "--since",
+           "12/01", says="INVALID")
+    # a platform reader: with usage_calls it is read (its tool names through TOOL_MAP); without it, refused
+    plat = d / "plat"
+    plat.mkdir()
+    (plat / "t.json").write_text(json.dumps([{"id": "p1", "ts": "2026-12-05T01:00:00Z", "model": "pm",
+                                              "tokens": 3000, "tool": "run_command", "cmd": "go test ./..."}]),
+                                 encoding="utf-8")
+    reader = d / "plat_reader.py"
+    reader.write_text(
+        "import json, pathlib\n"
+        "TOOL_MAP = {'run_command': 'Bash'}\n"
+        "def read_messages(source):\n    return []\n"
+        "def usage_calls(source):\n"
+        "    return [{'id': c['id'], 'timestamp': c['ts'], 'model': c['model'], 'usage': {'input_tokens': c['tokens']},\n"
+        "             'tools': [{'name': c['tool'], 'input': {'command': c['cmd']}}], 'meta': {}}\n"
+        "            for c in json.loads(pathlib.Path(source).read_text(encoding='utf-8'))]\n", encoding="utf-8")
+    code, res = c3l2_quota("--transcript", plat, "--reader", reader, *rng)
+    check("ki190 a platform reader with usage_calls: its calls, its tool names mapped (a test run)", code == 0
+          and isinstance(res, dict) and res["calls"] == 1 and res["tests"]["calls"] == 1
+          and list(res["by_project"]) == ["plat"] and list(res["by_model"]) == ["pm"], res)
+    bare = d / "bare_reader.py"
+    bare.write_text("def read_messages(source):\n    return []\n", encoding="utf-8")
+    expect("ki190 a platform reader without usage_calls: INVALID, never 0", "quota_report.py", 2, "--transcript", plat,
+           "--reader", bare, *rng, says=["INVALID", "usage_calls"])
+    # a usage value that is no number: counted as 0, PARTIAL
+    odd = d / "odd" / "p"
+    odd.mkdir(parents=True)
+    (odd / "s.jsonl").write_text(json.dumps(c3l2_quota_line("o1", "2026-12-10T01:00:00Z", "m", [], usage={
+        "input_tokens": "lots", "output_tokens": 10})) + "\n", encoding="utf-8")
+    code, out = run("quota_report.py", "--root", d / "odd", "--all", *rng)
+    check("ki190 a usage value that is no number: 0 and PARTIAL", code == 0 and "PARTIAL usage: input_tokens" in out, out)
+    source = TOOLS / "quota_report.py"
+    reader_source = TOOLS / "transcript_reader.py"
+    for name, path, swaps in (
+            ("date range ignored", source, [("            if moment is None or not since <= moment < until or",
+                                              "            if moment is None or")]),
+            ("lines not merged", reader_source, [("        call = by_id.get(mid)\n", "        call = None\n")])):
+        module = mutant(path, swaps, f"c3l2_ki190_{name.replace(' ', '_')}")
+        if module is None:
+            continue
+        if path == source:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                module.main(["--root", str(root), "--all", *rng, "--json"])
+            try:
+                got = c3l2_quota_summary(json.loads(buf.getvalue()))
+            except ValueError:  # the mutant refused: every value is wrong
+                got = {}
+        else:
+            calls = module.claude_usage_calls(root / "alpha" / "s1.jsonl")
+            got = {"calls": len(calls)}
+            killed(f"ki190 {name}", [] if got["calls"] == 3 else ["calls"])
+            continue
+        killed(f"ki190 {name}", [key for key, value in C3L2_QUOTA_WANT.items() if got.get(key) != value])
+
+
+# ---- C3L2 end ----
 # ---- C3L3 begin ----
 # 5.0.0 C3L3: process trees (KI-237), OS wake schedule (KI-238), install check from the variant (KI-240), interrupted
 # in-flight work (KI-177). Only processes these tests start are ever ended.
@@ -33795,6 +34655,18 @@ def main():
         guarded(test_ki_249_variant_message_first, tmp)  # 5.0.0 C3L1
         guarded(test_ki_251_variant_block_rules, tmp)  # 5.0.0 C3L1
         # ---- C3L1 end ----
+        # ---- C3L2 begin ----
+        guarded(test_ki_239_reader_claude_messages, tmp)  # 5.0.0 C3L2 S4
+        guarded(test_ki_239_blind_platform_reader, tmp)  # 5.0.0 C3L2
+        guarded(test_ki_253_agent_option_not_approval, tmp)  # 5.0.0 C3L2 KI-253
+        guarded(test_ki_253_option_pick_scope, tmp)  # 5.0.0 C3L2 KI-253
+        guarded(test_ki_232_history_lock, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_233_hashes_merge, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_234_legacy_intake, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_235_audit_hashes, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_247_history_writers, tmp)  # 5.0.0 C3L2 S12
+        guarded(test_ki_190_quota_report, tmp)  # 5.0.0 C3L2 KI-190
+        # ---- C3L2 end ----
         # ---- C3L3 begin ----
         guarded(test_ki_237_end_tree_skips_reused_pid, tmp)  # 5.0.0 C3L3
         guarded(test_ki_237_orphan_child_ended_from_snapshot, tmp)  # 5.0.0 C3L3
