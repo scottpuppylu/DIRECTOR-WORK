@@ -69,6 +69,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
 | `regress_all.py`（5.0.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑；`release.py` 發版時也跑，用 `--since <上一版>`） | 只寫暫存資料夾，結束刪除 | 不花 |
 | `rules_purpose_check.py`（5.0.0，KI-156、KI-188） | 不誤擋：`check` 驗每條會擋的規則都有目的、為什麼提醒不夠、3 個以上反例，且反例不被任何檢查擋（正常時不印字）；`replay --calls` 把正常工作紀錄丟給所有檢查一起跑（`FALSE_BLOCK`／`MISSED`）；`corpus` 從對話紀錄（檔案或整個資料夾）做不含內容的紀錄（here-doc 內文、密鑰、email、家目錄都遮掉；`--out` 在 git 工作樹裡就拒絕，C1A 裁定 4）；`overrides` 算擋下後照原樣執行的次數；`latency` 量 hook 時間。說明見 docs/07〈不誤擋〉 |
+| `transcript_reader.py`（5.0.0，S4：KI-239、KI-253） | 對話紀錄讀取的共用介面：`read_messages(來源, reader)` 把宿主紀錄讀成 `{role, content, timestamp, kind, meta}`（role：user／assistant／tool／system；kind：text／question_answer／option_pick／tool_result／system），`tool_calls(來源, reader)` 讀成 `{name, input, timestamp, meta}`，兩者共用 `meta.seq`（紀錄裡的順序）；`is_user(訊息)` 判斷是不是使用者原話：使用者打的字、在平台提問框打的回答、使用者選中的選項算；宿主插入的區塊、`<system-reminder>`、工具輸出、子代理、代理自己寫的選項不算。預設讀 Claude Code 格式；`load_reader(名稱或路徑)` 載入平台 reader 模組（要有 `read_messages`，可另給 `is_user`（只能更嚴）、`tool_calls`、`TOOL_MAP`、`PATH_FIELDS`）。`transcript_audit.py blind --reader`、`spec_gate.py approve --from-chat --reader` 用它 | 不寫檔 | 不花 |
 
 ## setup_project_settings.py
 

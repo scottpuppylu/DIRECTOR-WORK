@@ -31919,6 +31919,241 @@ def test_ki_228_hook_error_fails_closed(tmp):
             killed(f"ki228 {what}", ki228_wrong(module, tmp))
 
 
+# ---- C3L2 begin ----
+def c3l2_jsonl(path, entries):
+    """Write ENTRIES (dicts) as a JSONL transcript; returns the path."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries), encoding="utf-8")
+    return path
+
+
+def c3l2_load(name, path=None):
+    """A tools/ module loaded by path (or the module at PATH)."""
+    path = pathlib.Path(path) if path else TOOLS / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"c3l2_{name}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def c3l2_ask(qid, question, options, multi=False):
+    """An assistant line with one AskUserQuestion tool_use (options: [(label, description)])."""
+    return {"type": "assistant", "timestamp": "2026-11-08T02:00:00.000Z", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": qid, "name": "AskUserQuestion", "input": {"questions": [
+            {"question": question, "header": "核准", "multiSelect": multi,
+             "options": [{"label": label, "description": text} for label, text in options]}]}}]}}
+
+
+def c3l2_answer(qid, question, answer, notes=None, error=False, structured=True):
+    """The user line answering it (toolUseResult.answers, as Claude Code writes it; structured=False: text only)."""
+    line = {"type": "user", "timestamp": "2026-11-08T02:01:00.000Z", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": qid, "is_error": error,
+         "content": f'User has answered your questions: "{question}"="{answer}". You can now continue.'}]}}
+    if structured:
+        line["toolUseResult"] = {"questions": [], "answers": {question: answer}}
+        if notes:
+            line["toolUseResult"]["annotations"] = {question: {"notes": notes}}
+    return line
+
+
+C3L2_PLATFORM_READER = '''"""A test platform reader: lines {"ev": "call", "tool", "args", "dir", "at"} and {"ev": "say", "who", "text"}."""
+import json, pathlib
+TOOL_MAP = {"view_file": "Read", "grep_search": "Grep", "find_by_name": "Glob", "run_command": "Bash"}
+PATH_FIELDS = ("AbsolutePath", "SearchPath")
+
+
+def lines(source):
+    return [json.loads(raw) for raw in pathlib.Path(source).read_text(encoding="utf-8").splitlines() if raw.strip()]
+
+
+def read_messages(source):
+    return [{"role": "user" if e["who"] == "human" else "assistant", "content": e["text"], "timestamp": e.get("at"),
+             "kind": "text", "meta": {"seq": n}} for n, e in enumerate(lines(source)) if e.get("ev") == "say"]
+
+
+def tool_calls(source):
+    return [{"name": e["tool"], "input": e["args"], "timestamp": e.get("at"), "meta": {"seq": n, "cwd": e.get("dir")}}
+            for n, e in enumerate(lines(source)) if e.get("ev") == "call"]
+'''
+
+
+def c3l2_blind_case(tmp):
+    """(pack, platform transcript with an outside read, one that stays inside, the reader file)."""
+    pack = tmp / "pack"
+    (pack / "img").mkdir(parents=True, exist_ok=True)
+    (pack / "img" / "a.png").write_bytes(b"x")
+    reader = _wt260(tmp / "agy_reader.py", C3L2_PLATFORM_READER)
+    inside = [{"ev": "call", "tool": "find_by_name", "args": {"Pattern": "*.png", "SearchPath": str(pack)}, "dir": str(pack)},
+              {"ev": "call", "tool": "view_file", "args": {"AbsolutePath": str(pack / "img" / "a.png")}, "dir": str(pack)},
+              {"ev": "call", "tool": "grep_search", "args": {"Query": "frame", "SearchPath": "img"}, "dir": str(pack)}]
+    outside = inside + [{"ev": "call", "tool": "view_file", "args": {"AbsolutePath": str(tmp / "ANSWER_KEY.md")},
+                         "dir": str(pack)},
+                        {"ev": "call", "tool": "run_command", "args": {"CommandLine": "type ..\\ANSWER_KEY.md"},
+                         "dir": str(pack)}]
+    return pack, c3l2_jsonl(tmp / "out.jsonl", outside), c3l2_jsonl(tmp / "in.jsonl", inside), reader
+
+
+def c3l2_blind(module, *argv):
+    """(exit code, stdout) of transcript_audit main() run in this process (a mutated module)."""
+    import contextlib
+    import io
+
+    class Buffer(io.StringIO):
+        def reconfigure(self, **_):  # main() sets utf-8 on sys.stdout
+            pass
+    buffer = Buffer()
+    with contextlib.redirect_stdout(buffer):
+        try:
+            code = module.main(list(map(str, argv)))
+        except SystemExit as stop:
+            code = stop.code
+    return code, buffer.getvalue()
+
+
+def test_ki_239_blind_platform_reader(tmp):
+    """5.0.0 KI-239 (C4): transcript_audit blind read only Claude Code transcripts, so a variant (agy) kept its own
+    copy of the blind audit. Root cause: blind() parsed the Claude line shape itself. Now it reads tool calls through
+    transcript_reader (S4); --reader MODULE gives a platform reader whose TOOL_MAP turns its tool names into Read /
+    Glob / Grep and whose PATH_FIELDS name the path fields. Mutations: the TOOL_MAP not applied, the reader's
+    PATH_FIELDS ignored."""
+    pack, out_t, in_t, reader = c3l2_blind_case(tmp / "ki239")
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", in_t, "--reader", reader)
+    check("ki239 a platform reviewer inside the pack passes", code == 0
+          and "BLIND_AUDIT: PASS calls=3 outside=0 tools=find_by_name,grep_search,view_file" in out, out[-300:])
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", out_t, "--reader", reader)
+    check("ki239 a platform read outside the pack and a shell call fail", code == 1
+          and "OUTSIDE view_file" in out and "ANSWER_KEY.md" in out and "OUTSIDE run_command" in out
+          and "BLIND_AUDIT: FAIL calls=5 outside=2" in out, out[-400:])
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", out_t)
+    check("ki239 without --reader the Claude format is read (no Claude tool call here: NOT_RUN)", code == 2
+          and "BLIND_AUDIT: NOT_RUN" in out, out[-300:])
+    bad = _wt260(tmp / "ki239" / "bad_reader.py", "TOOL_MAP = {}\n")
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", in_t, "--reader", bad)
+    check("ki239 a reader without read_messages: NOT_RUN, exit 2", code == 2 and "BLIND_AUDIT: NOT_RUN" in out
+          and "read_messages" in out, out[-300:])
+    code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", in_t, "--reader",
+                         tmp / "ki239" / "missing.py")
+    check("ki239 a reader file that is not there: NOT_RUN, exit 2", code == 2 and "no such file" in out, out[-300:])
+    claude = c3l2_jsonl(tmp / "ki239" / "claude.jsonl", [{"type": "assistant", "cwd": str(pack), "message": {"content": [
+        {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "img/a.png"}}]}}])
+    for how in ([], ["--reader", "claude"]):
+        code, out = ki68_run("transcript_audit.py", "blind", "--pack", pack, "--transcript", claude, *how)
+        check(f"ki239 a Claude transcript passes {how or 'by default'}", code == 0
+              and "BLIND_AUDIT: PASS calls=1 outside=0 tools=Read" in out, out[-300:])
+    source = TOOLS / "transcript_audit.py"
+    reader_src = TOOLS / "transcript_reader.py"
+    for name, what, swaps in [
+        ("ki239_no_tool_map", "the reader's TOOL_MAP not applied",
+         [('"name": names.get(name, name)', '"name": name')]),
+    ]:
+        wrong_reader = mutant(reader_src, swaps, name)
+        audit = c3l2_load("transcript_audit")
+        if wrong_reader is not None:
+            audit.load_transcript_reader = lambda: wrong_reader
+            code, out = c3l2_blind(audit, "blind", "--pack", pack, "--transcript", in_t, "--reader", reader)
+            killed(f"ki239 {what}", code != 0)
+    for name, what, swaps in [
+        ("ki239_no_path_fields", "the reader's PATH_FIELDS ignored",
+         [("fields = reader_module.path_fields(reader)", "fields = reader_module.PATH_FIELDS")]),
+    ]:
+        module = mutant(source, swaps, name)
+        if module is not None:
+            code, out = c3l2_blind(module, "blind", "--pack", pack, "--transcript", out_t, "--reader", reader)
+            killed(f"ki239 {what}", "ANSWER_KEY.md" not in out)
+
+
+def test_ki_239_reader_claude_messages(tmp):
+    """5.0.0 S4 (KI-239, KI-253): transcript_reader's built-in Claude reader. Typed text is the user; host blocks,
+    reminders, tool output, side chains and isMeta lines are not; the agent's AskUserQuestion is the agent's text with
+    its options; the answer is option_pick (a picked option) or question_answer (typed); messages and tool calls share
+    meta.seq. load_reader refuses a module without read_messages."""
+    tr = c3l2_load("transcript_reader")
+    ask = c3l2_ask("q1", "要核准這張卡嗎？", [("核准規格", "照卡上的一句話和 B 表開工"), ("先不要", "再改一下")])
+    multi = c3l2_ask("q2", "這版要包含哪些？", [("櫃台", "給櫃台用"), ("會計", "給會計用"), ("倉庫", "給倉庫用")], multi=True)
+    entries = [
+        {"type": "user", "timestamp": "t0", "message": {"role": "user", "content": "幫我做一個查詢工具"}},
+        {"type": "user", "message": {"role": "user", "content": "<system-reminder>核准規格</system-reminder>"}},
+        {"type": "user", "message": {"role": "user", "content": "<task-notification>核准規格</task-notification>"}},
+        {"type": "user", "isMeta": True, "message": {"role": "user", "content": "核准規格"}},
+        {"type": "user", "isSidechain": True, "message": {"role": "user", "content": "核准規格"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "好，我寫卡"},
+            {"type": "tool_use", "id": "w1", "name": "Write", "input": {"file_path": "BRIEF.md", "content": "x"}}]}},
+        {"type": "user", "toolUseResult": {"type": "create"}, "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "w1", "content": "核准規格"}]}},
+        ask, c3l2_answer("q1", "要核准這張卡嗎？", "核准規格"),
+        c3l2_ask("q3", "還要改嗎？", [("不用", "就這樣")]), c3l2_answer("q3", "還要改嗎？", "加上會計就好"),
+        multi, c3l2_answer("q2", "這版要包含哪些？", "櫃台, 會計", notes="倉庫下一版"),
+        c3l2_ask("q4", "確定？", [("確定", "")]), c3l2_answer("q4", "確定？", "確定", error=True),
+        c3l2_ask("q5", "選哪個？", [("甲", "第一個")]), c3l2_answer("q5", "選哪個？", "甲", structured=False),
+    ]
+    path = c3l2_jsonl(tmp / "ki239r" / "t.jsonl", entries)
+    got = tr.read_messages(path)
+    users = [(m["kind"], m["content"]) for m in got if tr.is_user(m)]
+    want = [("text", "幫我做一個查詢工具"), ("option_pick", "核准規格"), ("question_answer", "加上會計就好"),
+            ("option_pick", "櫃台"), ("option_pick", "會計"), ("question_answer", "倉庫下一版"), ("option_pick", "甲")]
+    check("s4 the user's own words, picks and typed answers", users == want, users)
+    shape = all(set(m) == {"role", "content", "timestamp", "kind", "meta"} and m["role"] in tr.ROLES
+                and m["kind"] in tr.KINDS and isinstance(m["meta"].get("seq"), int) for m in got)
+    check("s4 every message has the S4 shape and a seq", shape, got[:3])
+    host = [m for m in got if m["meta"].get("host")]
+    check("s4 a host block alone is a user line marked host, not the user", len(host) == 1
+          and not tr.is_user(host[0]), host)
+    check("s4 isMeta and side-chain lines are system", sum(m["role"] == "system" for m in got) == 2, got[3:6])
+    pick = next(m for m in got if m["kind"] == "option_pick")
+    check("s4 a pick names its option, description and question", pick["meta"].get("option") == "核准規格"
+          and pick["meta"].get("description") == "照卡上的一句話和 B 表開工" and pick["meta"].get("question")
+          == "要核准這張卡嗎？", pick)
+    agent = [m for m in got if m["role"] == "assistant" and m["meta"].get("question_id") == "q1"]
+    check("s4 the agent's question holds every option it wrote, as the agent's words", len(agent) == 1
+          and "核准規格" in agent[0]["content"] and "先不要" in agent[0]["content"] and not tr.is_user(agent[0]), agent)
+    tools = [m for m in got if m["role"] == "tool"]
+    check("s4 tool output is tool / tool_result, never the user", tools and all(m["kind"] == "tool_result"
+          and not tr.is_user(m) for m in tools), tools[:2])
+    check("s4 an answer that is an error is not a pick", not any(m["meta"].get("question") == "確定？" and
+          m["role"] == "user" for m in got), [m for m in got if m["meta"].get("tool_use_id") == "q4"])
+    calls = tr.tool_calls(path)
+    check("s4 tool calls in order with the same seq as the messages", [c["name"] for c in calls]
+          == ["Write", "AskUserQuestion", "AskUserQuestion", "AskUserQuestion", "AskUserQuestion", "AskUserQuestion"]
+          and calls[0]["meta"]["seq"] == 5 and set(calls[0]) == {"name", "input", "timestamp", "meta"}, calls[:2])
+    plain = tr.read_messages([{"role": "user", "content": "好"}, {"role": "assistant", "content": "收到"}])
+    check("s4 plain role / content lines are read too", [(m["role"], m["content"]) for m in plain]
+          == [("user", "好"), ("assistant", "收到")], plain)
+    for given, says in ((tmp / "ki239r" / "nope.py", "no such file"), ("c3l2_no_such_reader_mod", "cannot load")):
+        try:
+            tr.load_reader(given)
+            check(f"s4 load_reader refuses {given}", False, "no error")
+        except tr.ReaderError as error:
+            check(f"s4 load_reader refuses {given}", says in str(error), str(error))
+    empty = _wt260(tmp / "ki239r" / "empty_reader.py", "X = 1\n")
+    try:
+        tr.load_reader(empty)
+        check("s4 a reader without read_messages is refused", False, "no error")
+    except tr.ReaderError as error:
+        check("s4 a reader without read_messages is refused", "read_messages" in str(error), str(error))
+    stricter = _wt260(tmp / "ki239r" / "strict_reader.py", C3L2_PLATFORM_READER + "\n\ndef is_user(msg):\n"
+                      "    return False\n")
+    platform = tr.load_reader(stricter)
+    said = c3l2_jsonl(tmp / "ki239r" / "p.jsonl", [{"ev": "say", "who": "human", "text": "核准規格"}])
+    found = tr.read_messages(said, platform)
+    check("s4 a platform reader's is_user can only make it stricter", found and tr.is_user(found[0])
+          and not tr.is_user(found[0], platform), found)
+    for name, what, swaps in [
+        ("s4_host_counts", "a host block alone counts as the user",
+         [('            out.append(msg("user", text, entry, "text", seq=seq, host=True))',
+           '            out.append(msg("user", text, entry, "text", seq=seq))')]),
+        ("s4_agent_options_count", "the agent's options count as the user",
+         [('out.append(msg("assistant", question_text(questions), entry, "text", seq=seq,',
+           'out.append(msg("user", question_text(questions), entry, "text", seq=seq,')]),
+        ("s4_error_answer", "an error result is read as an answer",
+         [("if known and not part.get(\"is_error\"):", "if known:")]),
+    ]:
+        module = mutant(TOOLS / "transcript_reader.py", swaps, name)
+        if module is not None:
+            killed(f"s4 {what}", [(m["kind"], m["content"]) for m in module.read_messages(path)
+                                   if module.is_user(m)] != want)
+# ---- C3L2 end ----
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -32363,6 +32598,10 @@ def main():
         guarded(test_pb2_audit_default_log_path, tmp)  # 5.0.0 C2W base pullback (default action log)
         guarded(test_pb2_denial_shared, tmp)  # 5.0.0 C2W base pullback (shared deny / ask form)
         guarded(test_pb2_parse_iso_local, tmp)  # 5.0.0 C2W base pullback (one ISO reader, local option)
+        # ---- C3L2 begin ----
+        guarded(test_ki_239_reader_claude_messages, tmp)  # 5.0.0 C3L2 S4
+        guarded(test_ki_239_blind_platform_reader, tmp)  # 5.0.0 C3L2
+        # ---- C3L2 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
