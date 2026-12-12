@@ -1414,6 +1414,12 @@
       "ki": "KI-211",
       "added": "5.0.0",
       "expect": "REPORT_C2B 2026-12-12: after LOCK any tool call could rewrite brief-history/ (the locked snapshots and the user's approval records); nothing but the spec gate's own tools (spec_gate.py approve, gate_check.py --brief --snapshot) may write there, so hook_guard stops every other write"
+    },
+    {
+      "name": "test_ki_212_g50_parse_root_cause",
+      "ki": "KI-212",
+      "added": "5.0.0",
+      "expect": "REPORT_C2B 2026-12-12: G50 (reading a credential file) was bypassed through the way a line was cut into commands and words, not through a missing pattern: ${HOME} split at its brace, xargs options and the files a pipe or find -exec hands on, a name set earlier on the same line, shell keywords (then / do / !) at the head; and the pattern of grep -e / --include / Select-String -Pattern was taken as a file. One parser fix, every form blocked, search text and the KI-191 *.json forms pass"
     }
   ]
 }

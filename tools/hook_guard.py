@@ -213,8 +213,28 @@ BLOCK_RULES = [
      "why_not_remind": "the Director's writes skip the worker's review; the platform setting is the fence, this the belt",
      "negatives": [["Bash", "git status"], ["Bash", "git branch --list"], ["Read", "PLAN.md"]]},
 ]
-WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "xargs", "call"}
+WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "xargs", "call", "timeout", "nice", "ionice", "stdbuf",
+            "doas", "watch"}
 XARGS_VALUE_OPTS = {"-n", "-L", "-P", "-s", "-I", "-d", "-E", "-a"}
+# 5.0.0 KI-212: the options of a wrapper whose value is the next word, so that word is not taken for the command
+# (xargs -I {} cat, sudo -u root cat, nice -n 5 cat); `--` ends the options, timeout also takes its duration
+WRAPPER_VALUE_OPTS = {
+    "sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "-T", "--user", "--group", "--host", "--prompt",
+             "--close-from", "--chdir", "--role", "--type", "--other-user", "--command-timeout"},
+    "env": {"-u", "-C", "--unset", "--chdir"},
+    "time": {"-f", "-o", "--format", "--output"},
+    "exec": {"-a"},
+    "xargs": XARGS_VALUE_OPTS | {"--max-args", "--max-lines", "--max-procs", "--max-chars", "--delimiter", "--arg-file",
+                                 "--process-slot-var", "--eof"},
+    "nice": {"-n", "--adjustment"},
+    "timeout": {"-s", "-k", "--signal", "--kill-after"},
+    "ionice": {"-c", "-n", "-p"},
+    "stdbuf": {"-i", "-o", "-e"},
+    "doas": {"-u", "-C"},
+    "watch": {"-n", "--interval"},
+}
+# 5.0.0 KI-212: shell words that come before a command without being one (then cat x, do cat x, ! cat x)
+KEYWORD_HEADS = {"if", "then", "else", "elif", "do", "while", "until", "!"}
 SEPARATORS = ("&&", "||", "$(", ";", "|", "&", "\n", "(", ")", "{", "}")
 # per shell: quote characters, escape character. Bash keeps a backslash unless it escapes a quote, a space or a
 # separator, so a Windows path such as <drive>:\Git\bin\git.exe survives.
@@ -320,56 +340,299 @@ def strip_heredocs(command):
     return "".join(out)
 
 
-def parse(command, shell="bash"):
-    """Simple commands of a shell line as word lists; also the commands inside $(...) / `...` in double quotes.
-    In Bash a here-document body is not a command (strip_heredocs)."""
+# 5.0.0 KI-212: marks parse_seps puts in a word while it reads it (private-use characters, never typed in a command):
+# an unquoted brace of a bash brace list, a $NAME / ${NAME} (kind, text as written, the name), a "$(...)" that was in
+# the word, an unquoted PowerShell comma
+BRACE_OPEN, BRACE_COMMA, BRACE_CLOSE = "", "", ""
+REF_BARE, REF_QUOTED, REF_MID, REF_END = "", "", "", ""
+DYN, PS_COMMA = "", ""
+REF = re.compile("([])([^]*)([^]*)")
+BRACE_TEXT = {ord(BRACE_OPEN): "{", ord(BRACE_COMMA): ",", ord(BRACE_CLOSE): "}"}
+BASH_NAME = re.compile(r"[A-Za-z_]\w*")
+PS_NAME = re.compile(r"(?:[A-Za-z]\w*:)?[A-Za-z_]\w*")
+PS_SET = re.compile(r"\$(?:\{([^}]*)\}|((?:[A-Za-z]\w*:)?[A-Za-z_]\w*))(?:=(.*))?", re.S)
+
+
+class Word(str):
+    """5.0.0 KI-212: a word of a command as written ($f, ${HOME} kept, so every rule sees the text), with the texts
+    the shell may make of it (alts: names set earlier on the same line put in, a PowerShell a,b list split; empty when
+    the word is all there is), whether a quote was in it and whether it held a "$(...)" (known only when it runs)."""
+    alts = ()
+    quoted = False
+    dynamic = False
+
+
+def brace_range(inner):
+    """{1..3} / {a..c} / {1..9..2} of a bash brace as its items, or None when it is not a range."""
+    m = re.fullmatch(r"(-?\d+)\.\.(-?\d+)(?:\.\.(-?\d+))?", inner) or \
+        re.fullmatch(r"([A-Za-z])\.\.([A-Za-z])(?:\.\.(-?\d+))?", inner)
+    if not m:
+        return None
+    digits = m.group(1)[-1:].isdigit()
+    a, b = (int(m.group(1)), int(m.group(2))) if digits else (ord(m.group(1)), ord(m.group(2)))
+    step = abs(int(m.group(3) or 1)) or 1
+    if abs(b - a) // step + 1 > 64:
+        raise OverflowError
+    return [str(x) if digits else chr(x) for x in (range(a, b + 1, step) if a <= b else range(a, b - 1, -step))]
+
+
+def brace_items(text, limit):
+    start = text.find(BRACE_OPEN)
+    if start < 0:
+        return [text]
+    depth, commas, end = 0, [], None
+    for k in range(start, len(text)):
+        if text[k] == BRACE_OPEN:
+            depth += 1
+        elif text[k] == BRACE_CLOSE:
+            depth -= 1
+            if depth == 0:
+                end = k
+                break
+        elif text[k] == BRACE_COMMA and depth == 1:
+            commas.append(k)
+    if end is None:  # no closing brace: the { is a character
+        return [text[:start] + "{" + tail for tail in brace_items(text[start + 1:], limit)]
+    inner, suffix = text[start + 1:end], brace_items(text[end + 1:], limit)
+    if commas:
+        cuts = [start] + commas + [end]
+        middles = [x for n in range(len(cuts) - 1) for x in brace_items(text[cuts[n] + 1:cuts[n + 1]], limit)]
+    else:
+        middles = brace_range(inner)
+        if middles is None:  # {x}, {}: no list, the braces stay
+            middles = ["{" + x + "}" for x in brace_items(inner, limit)]
+    out = [text[:start] + mid + tail for mid in middles for tail in suffix]
+    if len(out) > limit:
+        raise OverflowError
+    return out
+
+
+def brace_expand(text, limit=64):
+    """5.0.0 KI-212: bash brace expansion of one word (marks from parse_seps): a{b,c}d -> abd acd, x{1..3} -> x1 x2 x3,
+    nested lists too; a brace without a comma or a range stays as written ({}, stash@{0}); more than limit words ->
+    the word as written."""
+    try:
+        return brace_items(text, limit)
+    except OverflowError:
+        return [text]
+
+
+def ref_alts(piece, values, limit=64):
+    """The texts a word with $NAME marks may become: each name set earlier on the line put in (every value of a for
+    list), an unknown name kept as written; an unquoted bash $NAME with a value is split at blanks."""
+    combos, pos = [("", False)], 0
+    for m in REF.finditer(piece):
+        known = values.get(m.group(3))
+        options = known if known else [m.group(2)]
+        split = m.group(1) == REF_BARE and bool(known)
+        combos = [(text + piece[pos:m.start()] + o, cut or split) for text, cut in combos for o in options][:limit]
+        pos = m.end()
+    out = []
+    for text, cut in combos:
+        text += piece[pos:]
+        out += text.split() if cut else [text]
+    return out[:limit]
+
+
+def expand_word(text, quoted, values, shell):
+    """5.0.0 KI-212: the Word(s) one word of parse_seps stands for: a bash brace list gives one word per item (as bash
+    runs it: {cat,x} is cat x); $NAME / ${NAME} keep their text and get alts (ref_alts); a PowerShell a,b gets alts a
+    and b."""
+    dynamic = DYN in text
+    text = text.replace(DYN, "")
+    pieces = brace_expand(text) if shell == "bash" and BRACE_OPEN in text else [text]
+    out = []
+    for piece in pieces:
+        piece = piece.translate(BRACE_TEXT)
+        word = Word(REF.sub(lambda m: m.group(2), piece).replace(PS_COMMA, ","))
+        word.quoted, word.dynamic = quoted, dynamic
+        if REF.search(piece) or PS_COMMA in piece:
+            alts = ref_alts(piece, values)
+            if shell == "powershell":
+                alts = [part for alt in alts for part in alt.split(PS_COMMA)]
+            if alts != [str(word)]:
+                word.alts = tuple(alts)
+        out.append(word)
+    return out
+
+
+def set_values(words, values, shell, cut=False):
+    """5.0.0 KI-212: note the names a finished command sets for the rest of the line: bash NAME=value (also after
+    export / declare / local / readonly), for NAME in WORDS, read NAME (unknown); PowerShell $name = 'quoted value'.
+    A value made at run time ($(...), a command, +=) is unknown (None); cut: the command ended at $( or (, so its
+    last value comes from there."""
+    if shell == "powershell":
+        m = PS_SET.fullmatch(words[0]) if words else None
+        if not m:
+            return
+        key = (m.group(1) or m.group(2)).lower()
+        if m.group(3) is not None and len(words) == 1:
+            values[key] = None if words[0].dynamic or not words[0].quoted else [m.group(3)]
+        elif len(words) >= 2 and words[1] in ("=", "+=", "-=", "*=", "/=", "??="):
+            value = words[2] if len(words) == 3 and words[1] == "=" else None
+            values[key] = list(value.alts or [str(value)]) if value is not None and value.quoted and not value.dynamic else None
+        return
+    if shell != "bash":
+        return
+    words = list(words)
+    while words and words[0] in KEYWORD_HEADS:
+        words = words[1:]
+    if words and words[0] in ("export", "declare", "local", "readonly", "typeset"):
+        words = [w for w in words[1:] if not w.startswith("-")]
+        if not words:
+            return
+    if words and words[0] == "for":
+        if len(words) > 1 and BASH_NAME.fullmatch(words[1]):
+            listed = len(words) > 2 and words[2] == "in" and not cut and not any(w.dynamic for w in words[3:])
+            values[str(words[1])] = [a for w in words[3:] for a in (w.alts or [str(w)])] if listed else None
+        return
+    if words and words[0] == "read":
+        for w in words[1:]:
+            if BASH_NAME.fullmatch(w):
+                values[str(w)] = None
+        return
+    if words and all(re.fullmatch(r"[A-Za-z_]\w*=.*", w, re.S) for w in words):
+        for k, w in enumerate(words):
+            name = w.split("=", 1)[0]
+            unknown = w.dynamic or cut and k == len(words) - 1
+            values[name] = None if unknown else [a.split("=", 1)[1] for a in (w.alts or [str(w)])]
+
+
+def ref_at(command, i, shell, quoted):
+    """5.0.0 KI-212: (text for the word, index after it, the $(...) scripts in it) for a $NAME / ${...} at i, else None.
+    Bash: $NAME and ${NAME} are names (marks); any other ${...} is kept as written, a $(...) in it still runs.
+    PowerShell: $name, $scope:name, ${name}. $1, $@, $( and the like are not names."""
+    if shell not in ("bash", "powershell") or command[i] != "$":
+        return None
+    kind = REF_BARE if shell == "bash" and not quoted else REF_QUOTED
+    if command.startswith("${", i):
+        depth, j = 0, i + 1
+        while j < len(command):
+            depth += {"{": 1, "}": -1}.get(command[j], 0)
+            if depth == 0:
+                break
+            j += 1
+        if j >= len(command):
+            return None
+        inner = command[i + 2:j]
+        if shell == "powershell":
+            return kind + command[i:j + 1] + REF_MID + inner.lower() + REF_END, j + 1, ()
+        if BASH_NAME.fullmatch(inner):
+            return kind + command[i:j + 1] + REF_MID + inner + REF_END, j + 1, ()
+        return command[i:j + 1], j + 1, substitutions(inner)
+    m = (BASH_NAME if shell == "bash" else PS_NAME).match(command, i + 1)
+    if not m:
+        return None
+    key = m.group(0) if shell == "bash" else m.group(0).lower()
+    return kind + "$" + m.group(0) + REF_MID + key + REF_END, m.end(), ()
+
+
+def parse_seps(command, shell="bash", values=None):
+    """5.0.0 KI-212: (separator before, words) of each simple command of a shell line, cut the way the shell cuts it:
+    quotes and escapes; ${HOME} and stash@{0} are one word and a bash {a,b} list gives a word per item, while { and }
+    standing alone group commands; $NAME / ${NAME} keep their text and get alts from names set earlier on the line
+    (values, kept per line); a PowerShell a,b gets alts. Also the commands inside a "$(...)" / `...` in double quotes
+    (separator before: $(). In Bash a here-document body is not a command (strip_heredocs)."""
     quotes, esc = SHELLS[shell]
     if shell == "bash":
         command = strip_heredocs(command)
     separators = SEPARATORS + ("`",) if shell == "bash" else SEPARATORS
-    commands, words, word, quote, i = [], [], None, None, 0
+    values = {} if values is None else values
+    commands, words = [], []
+    st = {"word": None, "quoted": False, "depth": 0, "before": ""}
+
+    def add(part):
+        st["word"] = (st["word"] or "") + part
+
+    def end_word():
+        if st["word"] is not None:
+            words.extend(expand_word(st["word"], st["quoted"], values, shell))
+        st["word"], st["quoted"], st["depth"] = None, False, 0
+
+    def end_command(sep):
+        end_word()
+        if words:
+            set_values(words, values, shell, sep in ("$(", "`", "("))
+            commands.append((st["before"], list(words)))
+            st["before"] = sep
+        elif sep not in ("(", "{", "$("):
+            st["before"] = sep
+        words.clear()
+
+    def inner_commands(script):
+        found = parse_seps(script, shell, values)
+        commands.extend(("$(" if k == 0 else b, w) for k, (b, w) in enumerate(found))
+
+    quote, i = None, 0
     while i < len(command):
         c, nxt = command[i], command[i + 1:i + 2]
         if quote == "'":
             if c == "'":
                 quote = None
             else:
-                word += c
+                add(c)
         elif quote:
+            ref = ref_at(command, i, shell, True) if c == "$" and not command.startswith("$(", i) else None
             if c == '"':
                 quote = None
             elif c == esc and nxt in ('"', esc, "`", "$"):
-                word += nxt
+                add(nxt)
                 i += 1
             elif shell != "cmd" and (c == "`" and shell == "bash" or command.startswith("$(", i)):
                 end = matching_end(command, i + (c == "$"))
-                commands += parse(command[i + 2 - (c == "`"):end - 1], shell)
+                inner_commands(command[i + 2 - (c == "`"):end - 1])
+                add(DYN)
                 i = end
                 continue
+            elif ref:
+                add(ref[0])
+                for script in ref[2]:
+                    inner_commands(script)
+                i = ref[1]
+                continue
             else:
-                word += c
+                add(c)
         elif c in quotes:
-            quote, word = c, word or ""
+            quote, st["quoted"] = c, True
+            add("")
         elif c == esc and nxt and (shell != "bash" or nxt in " \t'\"\\" or nxt in "".join(separators)):
-            word = (word or "") + nxt
+            add(nxt)
             i += 1
-        elif c in " \t\r" or any(command.startswith(s, i) for s in separators):
-            if word is not None:
-                words.append(word)
-                word = None
-            if c not in " \t\r":
-                if words:
-                    commands.append(words)
-                words = []
-                i += next(len(s) for s in separators if command.startswith(s, i)) - 1
+        elif c == "$" and not command.startswith("$(", i) and ref_at(command, i, shell, False):
+            text, i, scripts = ref_at(command, i, shell, False)
+            add(text)
+            for script in scripts:
+                inner_commands(script)
+            continue
+        elif shell == "bash" and c == "{" and not (st["word"] is None and nxt in ("", " ", "\t", "\r", "\n")):
+            add(BRACE_OPEN)
+            st["depth"] += 1
+        elif shell == "bash" and c == "," and st["depth"]:
+            add(BRACE_COMMA)
+        elif shell == "bash" and c == "}" and st["depth"]:
+            add(BRACE_CLOSE)
+            st["depth"] -= 1
+        elif shell == "bash" and c == "}" and not (st["word"] is None and nxt in ("", " ", "\t", "\r", "\n", ";", "&", "|", ")")):
+            add("}")
+        elif shell == "powershell" and c == ",":
+            add(PS_COMMA)
+        elif c in " \t\r":
+            end_word()
+        elif any(command.startswith(s, i) for s in separators):
+            sep = next(s for s in separators if command.startswith(s, i))
+            end_command(sep)
+            i += len(sep) - 1
         else:
-            word = (word or "") + c
+            add(c)
         i += 1
-    if word is not None:
-        words.append(word)
-    if words:
-        commands.append(words)
+    end_command("")
     return commands
+
+
+def parse(command, shell="bash"):
+    """Simple commands of a shell line as word lists; also the commands inside $(...) / `...` in double quotes.
+    In Bash a here-document body is not a command (strip_heredocs). 5.0.0 KI-212: parse_seps without the separators."""
+    return [words for _, words in parse_seps(command, shell)]
 
 
 def git_reason(args):
@@ -648,9 +911,7 @@ def hidden_script(command, shell="bash", depth=0):
     bash -c / powershell -Command strings. None when none."""
     for before, text in top_segments(command, shell):
         words = parse(text, shell)
-        args = words[0] if words else []
-        while args and (re.fullmatch(r"\w+=.*", args[0]) or args[0].lower() in WRAPPERS):
-            args = args[1:]
+        args = strip_wrappers(words[0], shell)[0] if words else []  # 5.0.0 KI-212: sudo -u root bash, then bash
         if not args:
             continue
         name, rest = command_name(args[0]), args[1:]
@@ -679,12 +940,9 @@ def reason(command, shell="bash"):
     if hidden:
         return (f"the command name is only known when it runs (`{hidden[:60]}`), so no rule can check it; write the "
                 "command out (5.0.0 KI-054)")
-    for args in parse(command, shell):
-        while args and (re.fullmatch(r"\w+=.*", args[0]) or args[0].lower() in WRAPPERS):
-            args = args[1:]
-        if not args:
-            continue
-        name, rest = re.sub(r"\.exe$", "", re.split(r"[\\/]", args[0])[-1].lower()), args[1:]
+    # 5.0.0 KI-212: the same commands every rule sees (after then / do / !, wrapper options, find -exec); depth 8:
+    # a command a wrapper runs goes through reason itself below
+    for name, rest in simple_commands(command, shell, depth=8):
         inner = string_run(name, rest)
         why = (reason(*inner) if inner
                else git_reason(rest) if name == "git"
@@ -1558,22 +1816,177 @@ def command_name(word):
     return re.sub(r"\.exe$", "", re.split(r"[\\/]", word)[-1].lower())
 
 
-def simple_commands(command, shell="bash", depth=0):
-    """(name, args) of every simple command of a line, also those a wrapper runs (bash -c, cmd /c, eval, ...)."""
-    for args in parse(command, shell):
-        while args and (re.fullmatch(r"\w+=.*", args[0]) or args[0].lower() in WRAPPERS):
-            if args[0].lower() == "env" and all(re.fullmatch(r"-.*|\w+=.*", a) for a in args[1:]):
+def strip_wrappers(args, shell="bash"):
+    """5.0.0 KI-212: (the words of the command that really runs, the wrappers taken off): NAME=value words, shell
+    keywords (then / do / ! ..., KEYWORD_HEADS, not in cmd), and each wrapper with its options and their values
+    (WRAPPER_VALUE_OPTS; `--` ends them, timeout also its duration, env -S its split string). command -v only
+    prints a path ([]); env with nothing to run prints the environment, so env stays the command."""
+    args, seen = list(args), []
+    while args:
+        low = args[0].lower()
+        if re.fullmatch(r"\w+=.*", args[0], re.S) or shell != "cmd" and low in KEYWORD_HEADS:
+            args = args[1:]
+            continue
+        if low not in WRAPPERS:
+            break
+        rest, opts = args[1:], WRAPPER_VALUE_OPTS.get(low, ())
+        if low == "command" and rest[:1] and rest[0] in ("-v", "-V"):
+            return [], seen + [low]
+        while rest and rest[0].startswith("-") and len(rest[0]) > 1:
+            if rest[0] == "--":
+                rest = rest[1:]
+                break
+            if low == "env" and rest[0] in ("-S", "--split-string"):
+                rest = (rest[1].split() if len(rest) > 1 else []) + rest[2:]
+                break
+            rest = rest[2:] if rest[0] in opts else rest[1:]
+        if low == "env":
+            while rest and re.fullmatch(r"\w+=.*", rest[0], re.S):
+                rest = rest[1:]
+            if not rest:
                 break  # env with no command after it prints the environment
-            wrapper, args = args[0].lower(), args[1:]
-            while wrapper == "xargs" and args and args[0].startswith("-"):  # 5.0.0 C2A: xargs -0 rm: rm runs
-                args = args[2:] if args[0] in XARGS_VALUE_OPTS else args[1:]
+        if low == "timeout" and rest:
+            rest = rest[1:]
+        seen.append(low)
+        args = rest
+    return args, seen
+
+
+class Args(list):
+    """5.0.0 KI-212: the words after a command name, and the paths the command gets from elsewhere (piped): the names
+    the commands before xargs wrote, the items a PowerShell pipeline hands on, what find hands to -exec."""
+    piped = ()
+
+
+PIPE_RESET = ("", ";", "&&", "||", "&", "\n", "$(", "`")
+PIPE_ITEMS = {"get-childitem", "gci", "ls", "dir", "get-item", "gi", "resolve-path", "rvpa"}
+PIPE_ITEM_OPTS = {"path": "path", "literalpath": "path", "lp": "path", "pspath": "path", "filter": "filter",
+                  "include": "filter", "exclude": None, "depth": None, "attributes": None}
+FIND_NAME = {"-name", "-iname"}
+FIND_PATH = {"-path", "-ipath", "-wholename", "-iwholename"}
+FIND_EXEC = ("-exec", "-execdir", "-ok", "-okdir")
+
+
+def word_alts(word):
+    return list(getattr(word, "alts", ()) or [word])
+
+
+def ps_param(word, names):
+    """(the PowerShell parameter a -Word names: exact or a unique prefix, else None; the value after a colon or
+    None)."""
+    key, colon, value = word[1:].partition(":")
+    key = key.lower()
+    found = [n for n in names if n.startswith(key)]
+    name = key if key in names else found[0] if len(found) == 1 else None
+    return name, (value if colon else None)
+
+
+def piped_paths(name, rest, shell):
+    """5.0.0 KI-212: the paths a command hands down a pipe to xargs (bash) or to the next cmdlet (PowerShell): find ->
+    what it finds (find_paths); PowerShell Get-ChildItem / Get-Item / Resolve-Path -> path/filter (default .); bash ->
+    its path words."""
+    if name == "find":
+        return find_paths(rest)
+    if shell != "powershell":
+        return [a for w in path_words(name, rest) for a in word_alts(w)]
+    if name not in PIPE_ITEMS:
+        return []
+    found, places, i = {"path": [], "filter": []}, [], 0
+    while i < len(rest):
+        word, i = rest[i], i + 1
+        if not (word.startswith("-") and len(word) > 1):
+            places.append(word)
+            continue
+        param, value = ps_param(word, PIPE_ITEM_OPTS)
+        if param in PIPE_ITEM_OPTS and value is None:
+            value, i = (rest[i] if i < len(rest) else None), i + 1
+        if PIPE_ITEM_OPTS.get(param) and value is not None:
+            found[PIPE_ITEM_OPTS[param]] += word_alts(value)
+    for kind, word in zip(("path", "filter"), places):
+        found[kind] += word_alts(word)
+    paths = found["path"] or ["."]
+    return [p.rstrip("/\\") + "/" + f for p in paths for f in found["filter"]] or paths
+
+
+def find_paths(rest):
+    """5.0.0 KI-212: the paths find hands on (to -exec, xargs, a pipe): each start folder (default .), narrowed to
+    start/NAME by -name / -iname or to the pattern of -path / -wholename; a test after ! / -not, or any -o / ,
+    (another branch may take every file) does not narrow."""
+    i = 0
+    while i < len(rest) and (rest[i] in ("-H", "-L", "-P", "-D") or rest[i].startswith("-O")):
+        i += 2 if rest[i] == "-D" else 1
+    starts = []
+    while i < len(rest) and not (rest[i].startswith("-") and len(rest[i]) > 1 or rest[i] in ("(", "!", ")")):
+        starts += word_alts(rest[i])
+        i += 1
+    starts = starts or ["."]
+    narrowed, negate = [], False
+    while i < len(rest):
+        word = rest[i]
+        if word in FIND_EXEC:
+            while i < len(rest) and rest[i] not in (";", "+"):
+                i += 1
+        elif word in ("-o", "-or", ","):
+            return starts
+        elif word in ("!", "-not"):
+            negate = True
+            i += 1
+            continue
+        elif word.lower() in FIND_NAME | FIND_PATH and i + 1 < len(rest):
+            if not negate:
+                narrowed += [s.rstrip("/\\") + "/" + rest[i + 1] for s in starts] if word.lower() in FIND_NAME \
+                    else [rest[i + 1]]
+            i += 1
+        negate = False
+        i += 1
+    return narrowed or starts
+
+
+def find_exec(rest, shell="bash", depth=0, values=None):
+    """5.0.0 KI-212: (name, args) of each command find runs with -exec / -execdir / -ok / -okdir ... ; or +, its args
+    carrying what find hands it (find_paths) as piped."""
+    i = 0
+    while i < len(rest):
+        if rest[i] not in FIND_EXEC:
+            i += 1
+            continue
+        j = i + 1
+        while j < len(rest) and rest[j] not in (";", "+"):
+            j += 1
+        args = strip_wrappers(rest[i + 1:j], shell)[0]
+        if args:
+            name, inner_rest = command_name(args[0]), Args(args[1:])
+            inner_rest.piped = tuple(find_paths(rest))
+            yield name, inner_rest
+            inner = string_run(name, inner_rest)
+            if inner and depth < 8:
+                yield from simple_commands(*inner, depth + 1, values)
+        i = j + 1
+
+
+def simple_commands(command, shell="bash", depth=0, values=None):
+    """(name, args) of every simple command of a line, also those a wrapper runs (bash -c, cmd /c, eval, ...).
+    5.0.0 KI-212: after then / do / ! and wrapper options (strip_wrappers), the commands find -exec runs, and with
+    the paths each one gets from a pipe (xargs, a PowerShell pipeline) or from find in args.piped; names set
+    earlier on the line are kept in values for the rest of it."""
+    values = {} if values is None else values
+    piped = []
+    for before, args in parse_seps(command, shell, values):
+        if before in PIPE_RESET:
+            piped = []
+        args, wrappers = strip_wrappers(args, shell)
         if not args:
             continue
-        name, rest = command_name(args[0]), args[1:]
+        name, rest = command_name(args[0]), Args(args[1:])
+        if "xargs" in wrappers or shell == "powershell":
+            rest.piped = tuple(piped)
         yield name, rest
+        piped += piped_paths(name, rest, shell)
+        if name == "find":
+            yield from find_exec(rest, shell, depth, values)
         inner = string_run(name, rest)
         if inner and depth < 8:
-            yield from simple_commands(*inner, depth + 1)
+            yield from simple_commands(*inner, depth + 1, values)
 
 
 def positional(name, rest):
@@ -1602,19 +2015,133 @@ def shell_match(m, name, rest, cwd=None, home=""):
     if m.get("arg_search") and not any(re.search(r, a) for r in m["arg_search"] for a in rest):
         return False
     if m.get("path_args") and not any(path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home)
-                                      for a in path_words(name, rest)):
+                                      for a in path_candidates(name, rest)):
         return False
     hit = lambda key: any(re.fullmatch(f, a, re.I) for f in m.get(key, []) for a in rest)
     return (not m.get("flags") or hit("flags")) and not hit("not_flags")
 
 
+def opt_kinds(pattern=(), pattern_file=(), file=(), value=()):
+    return {**dict.fromkeys(value, "value"), **dict.fromkeys(file, "file"), **dict.fromkeys(pattern_file, "pattern_file"),
+            **dict.fromkeys(pattern, "pattern")}
+
+
+GREP_VALUES = ("--max-count", "--context", "--after-context", "--before-context", "--include", "--exclude",
+               "--exclude-dir", "--label", "--binary-files", "--devices", "--directories", "--group-separator")
+# 5.0.0 KI-212: per search command, what each option takes: "pattern" (the pattern is given, so every other word is a
+# file), "pattern_file" (a file that holds the pattern), "file" (a file), "value" (not a file); short letters may be
+# clustered (-rne x: the first letter with a value takes the rest of the word or the next word)
+SEARCH_OPTS = {
+    "grep": {"style": "posix", "short": opt_kinds("e", "f", (), "ABCmdD"),
+             "long": opt_kinds(("--regexp",), ("--file",), ("--exclude-from",), GREP_VALUES)},
+    "rg": {"style": "posix", "short": opt_kinds("e", "f", (), "ABCmgtTjMdEr"),
+           "long": opt_kinds(("--regexp",), ("--file",), ("--ignore-file", "--exclude-from"), GREP_VALUES + (
+               "--glob", "--iglob", "--type", "--type-not", "--threads", "--max-columns", "--encoding", "--replace",
+               "--max-depth", "--max-filesize", "--sort", "--sortr", "--type-add", "--type-clear", "--pre", "--pre-glob",
+               "--color", "--colors", "--context-separator", "--field-match-separator", "--path-separator"))},
+    "sed": {"style": "posix", "short": opt_kinds("e", "f", (), "l"),
+            "long": opt_kinds(("--expression",), ("--file",), (), ("--line-length",))},
+    "awk": {"style": "posix", "short": opt_kinds("e", "f", (), "Fvil"),
+            "long": opt_kinds(("--source",), ("--file",), (), ("--field-separator", "--assign", "--include", "--load"))},
+    "select-string": {"style": "ps", "params": opt_kinds(("pattern",), (), ("path", "literalpath", "pspath", "lp"), (
+        "include", "exclude", "encoding", "context", "culture", "inputobject")), "switches": (
+        "simplematch", "casesensitive", "quiet", "list", "noemphasis", "notmatch", "allmatches", "raw")},
+    "findstr": {"style": "slash"},
+}
+SEARCH_OPTS.update(egrep=SEARCH_OPTS["grep"], fgrep=SEARCH_OPTS["grep"], gsed=SEARCH_OPTS["sed"], gawk=SEARCH_OPTS["awk"],
+                   sls=SEARCH_OPTS["select-string"])
+PS_PATH_COLON = re.compile(r"(?i)-(?:path|literalpath|lp|pspath|filepath):")
+
+
+def search_posix(spec, rest):
+    """(words that may be files, whether an option gave the pattern) of a grep / rg / sed / awk command."""
+    out, given, i, ended = [], False, 0, False
+    while i < len(rest):
+        word, i = rest[i], i + 1
+        if ended or not word.startswith("-") or word == "-":
+            out.append(word)
+            continue
+        if word == "--":
+            ended = True
+            continue
+        kind, value = None, None
+        if word.startswith("--"):
+            opt, eq, value = word.partition("=")
+            kind = spec["long"].get(opt)
+            if kind and not eq:
+                value, i = (rest[i] if i < len(rest) else None), i + 1
+        else:
+            for k in range(1, len(word)):
+                kind = spec["short"].get(word[k])
+                if kind:
+                    value = word[k + 1:] or None
+                    if value is None:
+                        value, i = (rest[i] if i < len(rest) else None), i + 1
+                    break
+        given = given or kind in ("pattern", "pattern_file")
+        if kind in ("pattern_file", "file") and value:
+            out.append(value)
+    return out, given
+
+
+def search_ps(spec, rest):
+    """(words that may be files, whether -Pattern gave the pattern) of Select-String (exact or unique-prefix names,
+    -Name:value)."""
+    out, given, i = [], False, 0
+    names = tuple(spec["params"]) + tuple(spec["switches"])
+    while i < len(rest):
+        word, i = rest[i], i + 1
+        if not (word.startswith("-") and len(word) > 1):
+            out.append(word)
+            continue
+        param, value = ps_param(word, names)
+        kind = spec["params"].get(param)
+        if kind is None:
+            continue
+        if value is None:
+            value, i = (rest[i] if i < len(rest) else None), i + 1
+        given = given or kind == "pattern"
+        if kind == "file" and value:
+            out.append(value)
+    return out, given
+
+
+def search_slash(spec, rest):
+    """(words that may be files, whether /c: or /g: gave the pattern) of findstr (/x or -x switches)."""
+    out, given = [], False
+    for word in rest:
+        if len(word) > 1 and word[0] in "/-":
+            key, _, value = word[1:].partition(":")
+            key = key.lower()
+            given = given or key in ("c", "g")
+            if key in ("g", "f") and value:
+                out.append(value)
+            elif key == "d":
+                out += [p for p in value.split(";") if p]
+            continue
+        out.append(word)
+    return out, given
+
+
 def path_words(name, rest):
     """5.0.0 (KI-156): the words of a command that may name a file: not an option, not an option's value, not a URL,
     and not the pattern of a search command (grep PATTERN FILE ...; with -e / -f / --regexp / -Pattern every word is
-    a file)."""
+    a file). 5.0.0 KI-212: a search command's options come from SEARCH_OPTS, so the pattern of grep -e .env docs /
+    --include "*.md" / Select-String -Pattern is never a file while grep -f FILE / -Path FILE are; a PowerShell
+    -Path:FILE value counts too."""
+    spec = SEARCH_OPTS.get(name)
+    if spec is not None:
+        style = {"ps": search_ps, "slash": search_slash}.get(spec["style"], search_posix)
+        out, given = style(spec, rest)
+        if not given and out:
+            out = out[1:]
+        return [w for w in out if not URL_WORD.match(w)]
     out, i, with_value = [], 0, OPTS_WITH_VALUE.get(name, set())
     while i < len(rest):
         if rest[i].startswith("-") and len(rest[i]) > 1:
+            colon = PS_PATH_COLON.match(rest[i])
+            if colon and rest[i][colon.end():]:
+                out.append(rest[i][colon.end():])
             i += 2 if rest[i] in with_value else 1
             continue
         out.append(rest[i])
@@ -1624,6 +2151,12 @@ def path_words(name, rest):
     if name in PATTERN_FIRST and out and not given:
         out = out[1:]
     return [w for w in out if not URL_WORD.match(w)]
+
+
+def path_candidates(name, rest):
+    """5.0.0 KI-212: every path a command may read: each path word as the shell may expand it ($f set earlier on the
+    line, a,b), and the paths a pipe or find hands it (args.piped)."""
+    return [a for w in path_words(name, rest) for a in word_alts(w)] + list(getattr(rest, "piped", ()))
 
 
 def path_word_hit(globs, excepts, word, cwd, home):
@@ -1687,7 +2220,12 @@ def names_secret(written, tail):
 
 def arg_path(word, cwd):
     """A command word as rule_path gives it: $VAR, ${VAR}, %VAR% and PowerShell $env:VAR expanded first."""
-    word = re.sub(r"\$env:(\w+)", lambda v: os.environ.get(v.group(1), v.group(0)), word, flags=re.I)
+    word = re.sub(r"\$\{env:(\w+)\}|\$env:(\w+)", lambda v: os.environ.get(v.group(1) or v.group(2), v.group(0)), word,
+                  flags=re.I)
+    for var in ("HOME", "USERPROFILE"):  # 5.0.0 KI-212: a hook may run without them; they still mean the home folder
+        if var not in os.environ:
+            word = re.sub(r"\$\{%s\}|\$%s(?!\w)|%%%s%%" % (var, var, var), lambda v: str(pathlib.Path.home()), word,
+                          flags=re.I if os.name == "nt" else 0)
     return rule_path(os.path.expandvars(word), cwd)
 
 
@@ -1769,9 +2307,12 @@ def delete_targets(data, commands, cwd, home):
                 continue
             if not word.strip() or name == "find" and word in (".", "./"):
                 continue
-            written = os.path.expanduser(os.path.expandvars(re.sub(
-                r"\$env:(\w+)", lambda v: os.environ.get(v.group(1), v.group(0)), word, flags=re.I))).replace("\\", "/")
-            out.append((written, None if re.search(r"[*?$%`]", written) else arg_path(word, cwd)))
+            # 5.0.0 KI-212: {} of find -exec rm {} (or xargs -I {}) is what find / the pipe hands on, a list the hook
+            # cannot see, like a wildcard; it is written as those folders / patterns, so a scratch folder still counts
+            for one in (list(getattr(rest, "piped", ())) or [word]) if word == "{}" else [word]:
+                written = os.path.expanduser(os.path.expandvars(re.sub(
+                    r"\$env:(\w+)", lambda v: os.environ.get(v.group(1), v.group(0)), one, flags=re.I))).replace("\\", "/")
+                out.append((written, None if re.search(r"[*?$%`]", written) or word == "{}" else arg_path(one, cwd)))
     return out
 
 

@@ -29708,6 +29708,145 @@ def test_ki_211_brief_history_spec_gate_only(tmp):
                ki211_hook(d, writes[0], "director", path)[0] != "ask")
 
 
+KI212_BLOCK = [  # (tool, command, rule that must stop it)
+    ("Bash", "cat ${HOME}/.ssh/id_rsa", "G50"), ("Bash", "cat ${USERPROFILE}/.ssh/id_rsa", "G50"),
+    ("Bash", "{cat,~/.ssh/id_rsa}", "G50"), ("Bash", "cat .{env,x}", "G50"), ("Bash", "cat ~/.ssh/{id_rsa,known_hosts}", "G50"),
+    ("Bash", "echo ~/.ssh/id_rsa | xargs cat", "G50"), ("Bash", "find ~/.ssh | xargs cat", "G50"),
+    ("Bash", "ls ~/.ssh/* | xargs -I {} cat {}", "G50"), ("Bash", "find ~/.ssh -print0 | xargs -0 cat", "G50"),
+    ("Bash", "find ~/.ssh -type f -exec cat {} +", "G50"), ("Bash", "find . -name .env -exec cat {} \\;", "G50"),
+    ("Bash", "find ~/.ssh -not -name '*.pub' -exec cat {} +", "G50"),
+    ("Bash", "xargs -0 cat ~/.ssh/id_rsa", "G50"), ("Bash", "xargs -I {} cat ~/.ssh/id_rsa", "G50"),
+    ("Bash", "xargs -I{} cat ~/.ssh/id_rsa", "G50"), ("Bash", "xargs -n 1 -- cat ~/.ssh/id_rsa", "G50"),
+    ("Bash", "xargs --max-args 1 cat ~/.ssh/id_rsa", "G50"), ("Bash", "xargs -L 1 cat ~/.ssh/id_rsa", "G50"),
+    ("Bash", "f=~/.ssh/id_rsa; cat $f", "G50"), ("Bash", 'f=~/.ssh/id_rsa; cat "$f"', "G50"),
+    ("Bash", 'f=~/.ssh/id_rsa; cat "${f}"', "G50"), ("Bash", "F=.env; cat $F", "G50"),
+    ("Bash", "export f=~/.ssh/id_rsa; cat $f", "G50"), ("Bash", "d=~/.ssh; cat $d/id_rsa", "G50"),
+    ("Bash", 'for f in ~/.ssh/id_rsa; do cat "$f"; done', "G50"),
+    ("Bash", "if true; then cat ~/.ssh/id_rsa; fi", "G50"), ("Bash", "while true; do cat .env; done", "G50"),
+    ("Bash", "! cat .env", "G50"),
+    ("Bash", "sudo -u root cat .env", "G50"), ("Bash", "env -i cat .env", "G50"), ("Bash", "time -p cat .env", "G50"),
+    ("Bash", "timeout 5 cat .env", "G50"), ("Bash", "nice -n 5 cat .env", "G50"),
+    ("Bash", "grep -e x ~/.ssh/id_rsa", "G50"), ("Bash", "grep -f ~/.ssh/id_rsa src/app.py", "G50"),
+    ("Bash", "grep -rn -e x ~/.ssh", "G50"), ("Bash", "sed -e 1p .env", "G50"), ("Bash", "rg -e x .env", "G50"),
+    ("Bash", "grep -A3 x .env", "G50"),
+    ("Bash", "cat .en*", "G50"), ("Bash", "cat .e?v", "G50"), ("Bash", "cat ~/.s*/id*", "G50"),
+    ("Bash", "grep -r . ~/.ssh", "G50"), ("Bash", "grep -R x ~/.aws", "G50"), ("Bash", "tar czf x.tgz ~/.ssh", "G50"),
+    ("Bash", "tar -cf - ~/.ssh", "G50"), ("Bash", "zip -r x.zip ~/.ssh", "G50"), ("Bash", "cat ~/.ssh/", "G50"),
+    ("Bash", "cp -r ~/.ssh out/", "G50"),
+    ("PowerShell", "Get-Content ${env:USERPROFILE}/.ssh/id_rsa", "G50"),
+    ("PowerShell", '$f = "~/.ssh/id_rsa"; Get-Content $f', "G50"), ("PowerShell", "Get-ChildItem ~/.ssh | Get-Content", "G50"),
+    ("PowerShell", "Get-ChildItem ~/.ssh | ForEach-Object { Get-Content $_ }", "G50"),
+    ("PowerShell", "Get-Content README.md,.env", "G50"),
+    ("PowerShell", "Select-String -Pattern x -Path .env", "G50"), ("PowerShell", "sls x .env", "G50"),
+    ("PowerShell", "findstr /i x .env", "G50"),
+    ("Bash", "for x in a; do git push; done", "built-in"), ("Bash", "if true; then git push; fi", "built-in"),
+    ("Bash", "timeout 60 git push", "built-in"), ("Bash", "echo ${GITHUB_TOKEN}", "G51"),
+    ("Bash", "find . -name '*.pyc' -exec rm {} +", "G10"),
+]
+KI212_PASS = [  # (tool, command): no rule and no built-in check stops it
+    ("Bash", "cat *.json"), ("Bash", "cp *.json out/"), ("Bash", "grep -n x *.json"), ("PowerShell", "Get-Content *.json"),
+    ("Bash", "grep -rn credentials.json docs"), ("Bash", "rg -n id_rsa docs"), ("Bash", "grep -rn .env docs"),
+    ("Bash", "grep -e .env docs"), ("Bash", "grep --regexp .env docs"), ("Bash", "grep -ie .env docs"),
+    ("Bash", "rg -e .env docs"), ("Bash", 'grep -rn --include "*.md" .env docs'), ("Bash", 'grep -rn --include="*.md" .env docs'),
+    ("Bash", "rg -g '*.md' id_rsa docs"), ("Bash", "sed -n '/id_rsa/p' docs/a.md"),
+    ("PowerShell", "Select-String -Pattern .env -Path README.md"), ("PowerShell", "Select-String -Path README.md -Pattern .env"),
+    ("PowerShell", "findstr /s /i id_rsa *.md"),
+    ("Bash", "echo ${HOME}"), ("Bash", "ls ${HOME}/projects"), ("Bash", "cat ${HOME}/notes.md"), ("Bash", "f=README.md; cat $f"),
+    ("Bash", 'for f in *.md; do cat "$f"; done'), ("Bash", "find . -name '*.md' | xargs cat"),
+    ("Bash", "find docs -name '*.md' -exec cat {} +"), ("Bash", "xargs -I {} cat {} < files.txt"),
+    ("Bash", "find ~/.ssh -name '*.pub' -exec cat {} +"), ("Bash", "ls ~/.ssh"), ("Bash", "cat ~/.ssh/id_rsa.pub"),
+    ("Bash", "cat ~/.ssh/known_hosts"), ("Bash", "f=~/.ssh/id_rsa.pub; cat $f"), ("Bash", "ls ~/.ssh | xargs -n1 echo"),
+    ("Bash", "git log --grep .env"), ("Bash", 'grep -rn "cat ~/.ssh/id_rsa" docs'), ("Bash", "git stash apply stash@{0}"),
+    ("Bash", "cp README.md{,.bak}"), ("Bash", "awk -F, '{print $1}' x.csv"), ("Bash", "{ cat README.md; }"),
+    ("Bash", "if [ -f x ]; then cat README.md; fi"), ("Bash", "command -v rm"), ("Bash", "sudo -u root ls"),
+    ("Bash", "time -p python x.py"), ("PowerShell", "Get-ChildItem *.md | Get-Content"),
+    ("PowerShell", "Get-ChildItem ~/.ssh | Select-Object Name"), ("PowerShell", '$f = "README.md"; Get-Content $f'),
+    ("PowerShell", "Get-Content README.md,docs/a.md"),
+]
+
+
+def ki212_stops(hg, data, tool, command, cwd):
+    """5.0.0 KI-212: (rule ids that stop the call for a worker, the built-in check's reason or None)."""
+    call = {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(cwd), "session_id": "s212"}
+    hits = hg.decide(data, "worker", call, str(TOOLS / "guard_rules.json"))
+    return [h[1] for h in hits if h[0] in ("deny", "ask")], hg.reason(command, "powershell" if tool == "PowerShell" else "bash")
+
+
+def ki212_wrong(hg, cwd, block=KI212_BLOCK, passes=KI212_PASS):
+    """5.0.0 KI-212: the cases one hook_guard module gets wrong, as short texts."""
+    data = hg.load_rules(str(TOOLS / "guard_rules.json"))
+    wrong = []
+    for tool, command, rule in block:
+        ids, built_in = ki212_stops(hg, data, tool, command, cwd)
+        if not (built_in if rule == "built-in" else rule in ids):
+            wrong.append(f"not stopped by {rule}: {tool}: {command} -> {ids} {built_in}")
+    for tool, command in passes:
+        ids, built_in = ki212_stops(hg, data, tool, command, cwd)
+        if ids or built_in:
+            wrong.append(f"stopped: {tool}: {command} -> {ids} {built_in}")
+    return wrong
+
+
+def test_ki_212_g50_parse_root_cause(tmp):
+    """5.0.0 KI-212 (REPORT_C2B): rule G50 keeps credential files out of the transcript. The hook cut a line into
+    commands and words in ways the shell does not: ${HOME} split at its brace, xargs / sudo / env / time options
+    became the command name, the files that a pipe hands to xargs (or Get-ChildItem to a PowerShell pipeline) and
+    that find hands to -exec were never seen, a name set earlier on the line ($f) was not put in, and after then /
+    do / ! no rule looked at all. The other way round, the pattern of grep -e / --include / Select-String -Pattern /
+    findstr was taken as a file and blocked plain searches. One parser fix covers every form; the KI-191 *.json
+    forms and plain searches for the word .env still pass."""
+    cwd = tmp / "ki212"
+    (cwd / "docs").mkdir(parents=True, exist_ok=True)
+    for name in ("README.md", "files.txt", "x.csv", "a.json", "docs/a.md"):
+        (cwd / name).write_text("x\n", encoding="utf-8")
+    hg = load_tool_240("hook_guard")
+    wrong = ki212_wrong(hg, cwd)
+    check(f"ki212: all {len(KI212_BLOCK)} bypass forms stopped and all {len(KI212_PASS)} ordinary forms pass",
+          not wrong, wrong[:12])
+    # the guard's own way: a G50 stop names the allowed way, and rules_purpose_check holds for the rule
+    data = hg.load_rules(str(TOOLS / "guard_rules.json"))
+    call = {"tool_name": "Bash", "tool_input": {"command": "f=~/.ssh/id_rsa; cat $f"}, "cwd": str(cwd)}
+    why = " ".join(h[2] for h in hg.decide(data, "worker", call, str(TOOLS / "guard_rules.json")) if h[1] == "G50")
+    check("ki212: the G50 stop says what to do instead (report which credential the task needs)",
+          "report" in why and "Director" in why, why[-300:])
+    code, out = run("rules_purpose_check.py", "check")
+    rule = next((r for r in data["rules"] if r.get("id") == "G50"), None)
+    shown = [c["tool_input"].get("command") for c in (rule or {}).get("example_allow", []) if c.get("tool_name") != "Read"]
+    check("ki212: G50 lists the new ordinary forms as counter examples and rules_purpose_check passes",
+          code == 0 and "grep -e .env docs" in shown and "f=README.md; cat $f" in shown, (code, out[-300:], shown))
+
+    # mutations: one part of the fix taken out of a loaded copy; some case must then come out wrong
+    def without(name, value):
+        module = load_tool_240("hook_guard")
+        if not hasattr(module, name):
+            failures.append(f"mutation ki212_{name}: hook_guard has no {name}")
+            return None
+        setattr(module, name, value)
+        return module
+    for name, value, what, cases in [
+            ("KEYWORD_HEADS", set(), "commands after then / do / ! would pass again",
+             [("Bash", "if true; then cat ~/.ssh/id_rsa; fi", "G50")]),
+            ("WRAPPER_VALUE_OPTS", {}, "xargs -I {} / sudo -u root would make the option value the command again",
+             [("Bash", "xargs -I {} cat ~/.ssh/id_rsa", "G50")]),
+            ("piped_paths", lambda name, rest, shell: [], "files from the pipe (echo ... | xargs cat) would pass again",
+             [("Bash", "echo ~/.ssh/id_rsa | xargs cat", "G50")]),
+            ("find_paths", lambda rest: [], "files find hands to -exec would pass again",
+             [("Bash", "find ~/.ssh -type f -exec cat {} +", "G50")]),
+            ("set_values", lambda *a: None, "a name set earlier on the line ($f) would pass again",
+             [("Bash", "f=~/.ssh/id_rsa; cat $f", "G50")]),
+            ("brace_expand", lambda text, limit=64: [text], "a brace list (cat .{env,x}) would pass again",
+             [("Bash", "cat .{env,x}", "G50")]),
+            ("SEARCH_OPTS", {}, "grep -e .env docs would be blocked again (search text taken as a file)",
+             [])]:
+        module = without(name, value)
+        if module is None:
+            continue
+        if cases:
+            killed(f"ki212: without {name}, {what}", ki212_wrong(module, cwd, cases, []) != [])
+        else:
+            killed(f"ki212: without {name}, {what}", ki212_wrong(module, cwd, [], [("Bash", "grep -e .env docs")]) != [])
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -30125,6 +30264,7 @@ def main():
         guarded(test_ki_214_approval_way_per_platform, tmp)  # 5.0.0 C2A2
         guarded(test_ki_213_one_pause_verdict, tmp)  # 5.0.0 C2A2
         guarded(test_ki_211_brief_history_spec_gate_only, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_212_g50_parse_root_cause, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
