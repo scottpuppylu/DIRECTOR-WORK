@@ -2128,7 +2128,7 @@ def shell_write_match(m, commands, targets, cwd, home, line=""):
 # director's DW6 counts it. A write whose path the code computes (a variable, sys.argv[1]) counts, for the block rules
 # only, as a write of each path the code or its arguments name; the message says so, and the way out is to write the
 # path as a quoted literal. A script file (python x.py) is not read: what it does to brief-history is found afterwards
-# by spec_gate.py check (brief-history/HASHES.json); its other writes, and what code runs (subprocess, os.system),
+# by spec_gate.py check (brief-history/HASHES/); its other writes, and what code runs (subprocess, os.system),
 # stay unseen.
 INTERPRETERS = (("py", re.compile(r"pyw?|pythonw?[0-9.]*|pypy[0-9.]*")), ("js", re.compile(r"node(?:js)?|bun")),
                 ("deno", re.compile(r"deno")), ("perl", re.compile(r"perl[0-9.]*")),
@@ -4255,9 +4255,9 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     rt = load_runtime()
     note = ""
     try:
-        settings, _ = rt.load_runtime(config)
+        settings, base = rt.load_runtime(config)
     except ValueError as error:
-        settings, note = rt.load_runtime(None)[0], f"~ WARN DANGER_CONFIG_UNREADABLE {error}; the default rules apply"
+        (settings, base), note = rt.load_runtime(None), f"~ WARN DANGER_CONFIG_UNREADABLE {error}; the default rules apply"
     call = rt.read_hook_input()
     seen["call"] = call
     rules, problems = danger_rules(settings.get("danger") or {})
@@ -4280,7 +4280,22 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
         block_log(block_path, call, "unseen", "DW6", unseen={k: unseen.count(k) for k in sorted(set(unseen))})
     warn = [note] if note else []
     warn += [f"~ WARN DANGER_RULES_INVALID {p}; this rule is not checked" for p in problems]
+    warn += rule_hint_lines(call, settings, base)  # 5.0.0 C3W hook #1: only on a call that goes ahead
     return rt.hook_remind("\n".join(warn)) if warn else 0
+
+
+def rule_hint_lines(call, settings, base):
+    """5.0.0 C3W hook #1: rule_hints reminders of this PreToolUse call (HINT lines). Reminders only: they come after
+    every block check, and any failure gives none, never HOOK_ERROR (a broken reminder must not block)."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_guard_rule_hints",
+                                                      pathlib.Path(__file__).with_name("rule_hints.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        state = pathlib.Path((settings.get("stop_gate") or {}).get("state_dir") or ".dw_state")
+        return module.hook_lines("PreToolUse", call, base, state_dir=state if state.is_absolute() else base / state)
+    except Exception:  # noqa: BLE001 - see the docstring
+        return []
 
 
 HOOK_ERROR_ALLOWED = next(r["allowed"] for r in BLOCK_RULES if r["id"] == "HOOK_ERROR")

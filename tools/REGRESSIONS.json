@@ -2327,6 +2327,126 @@
       "expect": "REPORT_C2C / cld 24ff414: the README map names every docs file, PURPOSE and BOOTSTRAP (files may share a row, director 12-12) and every named file exists; mutations: docs/15 dropped is caught, docs/15 sharing the docs/14 row passes, a named file that is gone is caught",
       "layer": "base",
       "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook1_rule_hints_wired",
+      "ki": "KI-176",
+      "added": "5.0.0",
+      "expect": "hook #1: rule_hints reminders reach hook_guard (PreToolUse), audit_log (PostToolUse) and stop_gate (Stop); a decision is the same with hints on and off",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook4_interrupted_hint",
+      "ki": "KI-177",
+      "added": "5.0.0",
+      "expect": "hook #4: a cut-off IN_FLIGHT capture gives HINT H-177 at Stop and at resume, once a session",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook5_plan_rows_at_stop",
+      "ki": "KI-152",
+      "added": "5.0.0",
+      "expect": "hook #5: the closing check reminds PLAN_ORPHAN_ROW for the plan_table rows; never a block for it",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook2_release_rules_manual",
+      "ki": "KI-161",
+      "added": "5.0.0",
+      "expect": "hook #2: release.py stops on a changed DW rule the CHANGELOG section does not name (rule_change changelog) and on a step handed to the user (manual_step_scan)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook3_doctor_health",
+      "ki": "KI-170",
+      "added": "5.0.0",
+      "expect": "hook #3: doctor shows size limits, rule overrides and future record times as reminders; limits from docs (6144-byte memory index, 200-line rule file)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook6_transcript_reader_in_hints",
+      "ki": "KI-178",
+      "added": "5.0.0",
+      "expect": "hook #6: rule_hints reads transcripts with transcript_reader; a round a host line opened is not the PO (S4 KI-253, docs/11)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook7_question_count_is_hint",
+      "ki": "KI-194",
+      "added": "5.0.0",
+      "expect": "hook #7: the question count (一到三題) is a hint in every file of the pack (總監 ruling on the L7 relax list)",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_hook8_line_requests",
+      "ki": "KI-179",
+      "added": "5.0.0",
+      "expect": "gate_check FUTURE_TIMESTAMP, spec_gate keeps approval, HISTORY_BUSY, handoff --inventory, status PO_PENDING_SELF, scope_check MERGER, resume_inject WAKE_MISSED",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_ki_155_delivery_needs_borrow_table",
+      "ki": "KI-155",
+      "added": "5.0.0",
+      "expect": "5.0.0 KI-155 (WO-410-06): a closing report whose RESEARCH names a C0 survey needs a BORROWED 抄誰表; dispatch_check --report warns BORROW_TABLE_MISSING, never blocks",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r1_counts_and_empty",
+      "ki": "KI-208",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-1: checks this version added print how much they read; 0 read is EMPTY, never PASS/OK",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r2_prejudge_hint",
+      "ki": "KI-172",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-2: a review request or blind text that judges before the review gets a hint, never a block",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r4_approval_items",
+      "ki": "KI-185",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-4: an approval names the items it settles; an unnamed item is not approved; no item = WARN only",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r_texts",
+      "ki": "KI-183",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-3/R-5/R-8: 錯了的代價 column, G-22 stop lists, the AI-replaces-program bar",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_r10_shared_parity",
+      "ki": "KI-254",
+      "added": "5.0.0",
+      "expect": "5.0.0 R-10: base_sync_check --shared keeps DW-SHARED marked copies the same; none = EMPTY",
+      "layer": "base",
+      "suite": "tools/selftest.py"
+    },
+    {
+      "name": "test_c3w_deferred_mention_not_listed",
+      "ki": "KI-006",
+      "added": "5.0.0",
+      "expect": "5.0.0 C3W: --check-changelog lists a row by its bullet head only; an ID named in another row's text is not stale, so the generated 延後 part passes",
+      "layer": "base",
+      "suite": "tools/selftest.py"
     }
   ]
 }

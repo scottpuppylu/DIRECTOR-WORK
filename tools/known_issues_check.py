@@ -595,7 +595,10 @@ def check_changelog(rows, text, version=None):
     if part is None:
         return [f"CHANGELOG_DEFERRED_MISSING: the {version} section has no `### 延後` part"], version, len(left), 0
     all_ids = {r["id"] for r in rows if r["id"]}
-    listed = {i for i in all_ids if re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", part)}
+    # 5.0.0 C3W: a row is listed by the head of a bullet line (before its first `（`, `(`, `：` or `:`); an ID named
+    # inside another row's text (KI-244's text names KI-113) is not a listing, so the generated part passes its check
+    heads = " ".join(re.split(r"[（(：:]", line, 1)[0] for line in part.splitlines() if re.match(r"\s*[-*+]\s", line))
+    listed = {i for i in all_ids if re.search(r"(?<![\w-])" + re.escape(i) + r"(?![\w-])", heads)}
     problems = []
     if left and not listed:
         problems.append(f"CHANGELOG_DEFERRED_NONE_WITH_OPEN_KI: the {version} 延後 part lists no ledger row, but "

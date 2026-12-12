@@ -166,7 +166,7 @@ class _Win:
             start = self.start_of(handle)
             if start is None or not runtime().same_start(recorded, start):
                 return "reused"
-            self.kernel.TerminateProcess(handle, 1)
+            self.kernel.TerminateProcess(handle, 1)  # pid-safe: this handle's start time was checked just above
             return "ended"
         finally:
             self.kernel.CloseHandle(handle)
@@ -340,7 +340,7 @@ def _kill_checked(pid, recorded):
             ps.Process(pid).kill()  # psutil re-checks that the PID is still the same process
         else:
             import signal  # noqa: PLC0415
-            os.kill(pid, signal.SIGKILL)
+            os.kill(pid, signal.SIGKILL)  # pid-safe: start time checked against the record just above (KI-237)
     except Exception:  # noqa: BLE001 - ended in between
         return "gone"
     return "ended"
@@ -469,7 +469,7 @@ class Spawned:
             if recorded and (now is None or _zombie(self.process.pid) or (now and _same(recorded, now))):
                 try:
                     import signal  # noqa: PLC0415
-                    os.killpg(self.process.pid, signal.SIGKILL)  # the group keeps its id while a member lives
+                    os.killpg(self.process.pid, signal.SIGKILL)  # pid-safe: start checked; group id held by a live member
                 except OSError:
                     pass
         with self.lock:

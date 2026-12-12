@@ -239,7 +239,9 @@ def changes(repo, since, until=None, settings_extra=()):
 
 def changelog_section(text, version=None):
     """(version, body) of the CHANGELOG section for VERSION, or the top `## ` section."""
-    heads = list(re.finditer(r"^##\s+\[?v?(\d+\.\d+\.\d+[^\s\]]*)\]?.*$", text, re.M))
+    # 5.0.0 C3W: the version stops at the first character that is not part of one, so `## 1.1.0（2026-12-12）`
+    # (a full-width bracket, no space) is still the 1.1.0 section
+    heads = list(re.finditer(r"^##\s+\[?v?(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.]+)?)\]?.*$", text, re.M))
     for n, head in enumerate(heads):
         if version is None or head.group(1) == version:
             end = heads[n + 1].start() if n + 1 < len(heads) else len(text)

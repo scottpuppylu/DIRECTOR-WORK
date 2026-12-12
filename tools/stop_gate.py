@@ -394,8 +394,45 @@ def false_block_probe(rule_id, negative):
     raise KeyError(rule_id)
 
 
-def evaluate(message, settings, base, now, strict=False, transcript=None):
-    """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here)."""
+def evaluate(message, settings, base, now, strict=False, transcript=None, config=None):
+    """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here).
+    5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
+    turn PASS into REMIND and ride along on any other state, never a BLOCK of their own."""
+    result = verdict(message, settings, base, now, strict, transcript)
+    plan = plan_lines(config)
+    if not plan:
+        return result
+    more = f" (+{len(plan) - 3} more: plan_rows_check.py --config)" if len(plan) > 3 else ""
+    why = "PLAN (KI-152, reminder): " + "; ".join(line.lstrip("✗ ") for line in plan[:3]) + more
+    return {**result, "state": "REMIND" if result["state"] == "PASS" else result["state"],
+            "why": result["why"] + " | " + why}
+
+
+def plan_lines(config):
+    """5.0.0 C3W hook #5: the ✗ lines plan_rows_check gives for the `plan_table` of director_work.json; no config, no
+    plan_table or a checker that fails: [] (the closing check never stops on a broken reminder)."""
+    if not config:
+        return []
+    try:
+        plan = sibling("plan_rows_check")
+        paths = plan.configured(config)
+        return [line for found in plan.check_files(paths).values() for line in found] if paths else []
+    except Exception:  # noqa: BLE001 - a reminder source that breaks is silent
+        return []
+
+
+def rule_hint_lines(call, settings, base, now):
+    """5.0.0 C3W hook #1: the rule_hints reminders of this Stop (HINT lines); any failure gives none, so the
+    verdict never depends on them."""
+    try:
+        return sibling("rule_hints").hook_lines("Stop", call, base, now=now,
+                                                state_dir=rt.at(base, settings["stop_gate"]["state_dir"]))
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def verdict(message, settings, base, now, strict=False, transcript=None):
+    """evaluate() without the plan tables: N16 / N17 / N2, the PO source check and N13."""
     result = closing(message, settings, base, now)
     po = po_unsourced(message, settings, base)
     if po is not None:
@@ -485,9 +522,11 @@ def state_path(settings, base, session):
     return rt.at(base, settings["stop_gate"]["state_dir"]) / f"stop_gate-{safe}.json"
 
 
-def hook(call, settings, base, now, fmt):
+def hook(call, settings, base, now, fmt, config=None):
     message = call.get("last_assistant_message") if isinstance(call.get("last_assistant_message"), str) else ""
-    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"))
+    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config)
+    hints = rule_hint_lines(call, settings, base, now)  # 5.0.0 C3W hook #1: after the verdict, never part of it
+    tail = "".join("\n" + line for line in hints)
     for line in result["notes"]:
         print(line)
     path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
@@ -502,17 +541,17 @@ def hook(call, settings, base, now, fmt):
             state["consecutive"] = 0
             sibling("_common").write_json_atomic(path, state)
         if result["state"] == "REMIND":
-            return rt.hook_remind(f"STOP_GATE: REMIND {result['why']}")
-        print(f"STOP_GATE: PASS {result['why']}")
+            return rt.hook_remind(f"STOP_GATE: REMIND {result['why']}{tail}")
+        print(f"STOP_GATE: PASS {result['why']}{tail}")
         return 0
     max_blocks = settings["stop_gate"]["max_blocks"]
     again = state.get("hash") == digest and state.get("blocks", 0) >= max_blocks
     if call.get("stop_hook_active") is True or again or state.get("consecutive", 0) >= CONSECUTIVE:
-        return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}")
+        return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
              "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now)}
     sibling("_common").write_json_atomic(path, state)
-    return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}", fmt)
+    return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}{tail}", fmt)
 
 
 def temp_files(base, conf):
@@ -770,7 +809,7 @@ def main(argv=None):
         print(f"STOP_GATE: INVALID {error}")
         return 2
     if a.hook:
-        return hook(rt.read_hook_input(), settings, base, now, a.hook_format)
+        return hook(rt.read_hook_input(), settings, base, now, a.hook_format, a.config)
     if a.action in ("timer-add", "timer-done", "timers"):
         return timers_main(a, settings, base, now)
     if a.action == "leftovers":
@@ -810,7 +849,7 @@ def main(argv=None):
                 record_wake(settings, base, window, lines, wake_file, now)
                 os_wake(settings, base, window, lines, a)  # 5.0.0 S3 (KI-238)
         return 0
-    result = evaluate(a.message, settings, base, now, a.strict)
+    result = evaluate(a.message, settings, base, now, a.strict, config=a.config)
     for line in result["notes"]:
         print(line)
     print(f"STOP_GATE: {result['state']} {result['why']}")

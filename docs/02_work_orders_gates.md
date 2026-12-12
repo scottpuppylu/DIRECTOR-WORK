@@ -96,7 +96,7 @@
 
 ### 合併（5.0.0）
 
-- 一個 repo 只有一個合併者：同一個主線只由一條總監線合併，是哪一條寫在 `DIRECTOR_STATE.md`。其他總監線（別的變體、別的平台）只交分支，由合併者逐行審查後合併，不自己合進主線。
+- 一個 repo 只有一個合併者：同一個主線只由一條總監線合併，是哪一條寫在 `DIRECTOR_STATE.md` 的 `MERGER:` 行（沒有這行時，`scope_check.py` 會印 `~ WARN MERGER`，只提醒，不改判定；5.0.0 KI-139）。其他總監線（別的變體、別的平台）只交分支，由合併者逐行審查後合併，不自己合進主線。
 - 合併者換人要記進 `DECISION_REGISTER.md`；兩條線同時要合時，由合併者排先後。
 - 為什麼：兩條總監線各自把一批改動合進同一個主線，另一條線事後才發現，只好整批重審。
 
@@ -106,6 +106,7 @@
 - 有 PR 和 CI 時照順序：PR → CI 全綠 → merge → 在 merge 後的主線 commit（例如 `git switch --detach origin/main`）跑 `release.py`，這時 push 是 SKIP，只打 tag 和建 Release。CI 沒全綠不發版。
 - 有 CI 收據時（`delivery.ci_receipt`，5.0.0 C1C 裁定 2）順序固定：先推分支 → 等 CI 綠 → `delivery.py ci` 取收據 → 打 tag 和建 Release。收據要的是 CI 跑過的 commit，所以 tag 一定在收據之後；不用關掉 `ci_receipt` 來先發（那是繞過）。
 - push、tag、Release 都要 PO 核准（`docs/08`）；release.py 不代替核准。
+- 發版前每個要送出的 commit 都要有 `Co-Authored-By:` 或 `AI-Tool:` 尾行，人自己寫的寫 `AI-Tool: none`；release.py 會量必讀鏈和規則檔大小，超過就停（5.0.0 KI-128）。release.py 也會跑 `manual_step_scan.py`（規則包裡把技術操作丟給使用者的句子，命中就停，KI-040），以及 `rule_change.py changelog --since <上一版 tag>`（DW 自己的規則檔改了，這版 CHANGELOG 段要寫到它和一行「對齊初衷」，沒寫就停，KI-161）。發版完成時印兩行 `CHECK_AT`（24 小時、7 天後複查），寫進 DIRECTOR_LOG。
 - 發版節奏（4.0.0，R-07，PO 決定 DW4）：工單 G 節寫 `RELEASE: milestone | hotfix | none`，沒寫就是 `none`，修改累積到里程碑才一起發。`hotfix` 只給 P0／P1 缺陷。發版會觸發 CI，發太多次會讓 CI 的時間和失敗一起疊上去。同一天第三次發版要在 `DIRECTOR_LOG.md` 寫理由：`release.py` 數當天的版本 tag，到上限（預設 2，`director_work.json` 的 `"release_cadence": {"per_day_warn": 2}`）印 `~ WARN RELEASE_CADENCE`。只有 `--execute` 會擋第 3 次發版：沒給 `--reason "<理由>"` 就停；dry run 不改遠端，只印 `STEP cadence: PLAN`，不擋。
 - 會影響結果的設定改動也算一次發版（L-400-08）：改前改後跑同一組基準，記進 CHANGELOG；上線後 24 小時和 7 天各再比對一次，記在 `DIRECTOR_LOG.md`，變差就退回。
 
@@ -118,7 +119,7 @@
 - 文件、git、打包、輕量 CPU 工作不用申請。
 - 和某個狀態有關的限制，寫成事件條件（「QUIET-END 後」），不寫固定時間。宣告 QUIET-END 的人，同時掃過所有寫成時間的限制，通知受影響的工作線（L-024）。
 - 會用到 GPU 或引擎的執行腳本不能有預設設定檔，沒給參數就拒跑；清 HOLD 的指令裡不放任何執行腳本（L-025）。
-- 停機（QUIET、叫停）的對象是整條程序樹：由上往下，先停批次腳本（父 shell），再停子程序。停完依 CPU 用量列出所有程序，量一段時間內的 CPU 增量，確認沒有殘留，並回報已停的 PID；不能只比對程序名。下令的一方也獨立確認一次。
+- 停機（QUIET、叫停）的對象是整條程序樹：由上往下，先停批次腳本（父 shell），再停子程序。停完依 CPU 用量列出所有程序，量一段時間內的 CPU 增量，確認沒有殘留，並回報已停的 PID；不能只比對程序名。下令的一方也獨立確認一次。工具：`proc_tree.py snapshot` 先記下整棵樹，`pause_ctl.py stop --snapshot` 照快照由上往下結束。PID 已被別的程序重用的不殺，列為 `REUSED`（5.0.0 KI-237）。
 - 暫停令依工作內容下，不依工作線名稱（5.0.0）：寫明要停的是哪一類工作（例如「所有用 GPU 的渲染」「所有付費生成」），收令的一方依手上實際在做的事判斷，不因自己的名稱不在清單上就不停。範圍預設包含背景子代理、計時器、wait 和排程；逐線確認實際狀態，確認前不說「已暫停」（`docs/10` 第 163 條）。
 - 長批次腳本每一步開跑前檢查暫停旗標（看板的 QUIET）；有暫停就自己停下。
 - 收尾範本（2.3.0）：`templates/run_closing.py`。`run` 模式第一行就寫 ACK，跑完不論成敗在 `finally` 自己寫 DONE（含 exit code），不靠人記得；`go` 模式寫 GO 後等 5 分鐘，沒 ACK 先看有沒有 DONE / RESULT 檔（已經跑完就不吵），沒有才補通知一次，再沒有就印 `NO_ACK`。接到專案只改 `signal()` 和 `seen()` 兩個函式（寫看板、送訊息的方式）。

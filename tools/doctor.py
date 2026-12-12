@@ -13,6 +13,10 @@ layer that runs a `.py` file whose path can be read (absolute, relative to the p
 $CLAUDE_PROJECT_DIR) is looked up: a script that is not there is NOT_ENFORCED `hook script` (counted). The project's
 DIRECTOR/tools install record (install.py) is checked too: a listed file that is missing is NOT_ENFORCED `install`, one
 that changed is a WARN. All there: no line.
+5.0.0 C3W hook #3: the size limits (memory_size_check, KI-170: chain, rule files, --memory-index), the rule
+overrides of --audit-log (rule_change, KI-161; a safety rule is a WARN) and record times later than now in each
+--time-file (check_future_time, KI-179) are shown too, WARN or INFO, never counted as a failure;
+`doctor.py --health [--repo R] [--memory-index F] [--audit-log LOG] [--time-file F ...]` shows only those (exit 0).
 Last line: DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w; exit 1 when not_enforced or missing.
 
 4.0.0 B7 (N11) were the rules really loaded:
@@ -524,6 +528,58 @@ def license_items(path, today, days=3):
     return out
 
 
+def health_rows(repo, memory_index=None, audit=None, time_files=(), now=None):
+    """5.0.0 C3W hook #3: three things for the reader, never a stop (each is a WARN or an INFO, counted as warn only):
+      size       memory_size_check.size_limits(REPO, memory_index=...) (KI-170): the must-read chain, each platform
+                 rule file and the memory index; anything not OK or SKIP is a WARN
+      overrides  rule_change.overrides(AUDIT) (KI-161 ②): a project rule that won over DW's default; one on a safety
+                 rule (delete, secret, push, publish, pay) is a WARN, the others INFO
+      times      check_future_time.scan(TIME_FILES) (KI-179): a record time later than now is a WARN
+    Returns [(status, name, detail)]; a tool that fails gives one WARN row with its error, never an exception."""
+    rows = []
+    try:
+        for status, name, detail in load("memory_size_check").size_limits(repo, memory_index=memory_index):
+            # nothing of the chain there at all (files=0: not a DW-laid-out folder) is nothing to measure, not a
+            # warning; a chain with some files there and some missing stays a WARN
+            empty = status == "MISSING" and str(detail).startswith("files=0 ")
+            rows.append(("INFO" if status in ("OK", "SKIP") or empty else "WARN", f"size {name}", f"{status} {detail}"))
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        rows.append(("WARN", "size", f"not measured ({type(error).__name__}: {str(error)[:200]})"))
+    if audit:
+        try:
+            found = load("rule_change").overrides(audit)
+            for o in found:
+                rows.append(("WARN" if o["safety"] else "INFO", "rule override",
+                             f"{o['rule']} source={o['source']} scope={o['scope']}" + (" SAFETY" if o["safety"] else "")))
+            if not found:
+                rows.append(("INFO", "rule override", f"none in {pathlib.Path(audit).name}"))
+        except Exception as error:  # noqa: BLE001
+            rows.append(("WARN", "rule override", f"not read ({type(error).__name__}: {str(error)[:200]})"))
+    if time_files:
+        try:
+            lines, future, read, _ = load("check_future_time").scan(list(time_files), now=now)
+            rows += [("WARN", "future time", line.split(" ", 3)[3]) for line in lines if line.startswith("~ WARN")]
+            rows.append(("INFO", "future time", f"{read} file(s) read, {future} time(s) later than now"))
+        except Exception as error:  # noqa: BLE001
+            rows.append(("WARN", "future time", f"not checked ({type(error).__name__}: {str(error)[:200]})"))
+    return rows
+
+
+def health_main(a):
+    """--health: only the health_rows items; exit 0 (they never stop), 2 when the folder is not there."""
+    repo = pathlib.Path(a.repo or os.getcwd())
+    if not repo.is_dir():
+        print(f"HEALTH: NOT_RUN {repo} is not a folder")
+        return 2
+    now = datetime.datetime.fromisoformat(a.now) if a.now else None
+    rows = health_rows(repo, a.memory_index, a.audit_log, a.time_file or (), now)
+    for status, name, detail in rows:
+        print(f"{'~ WARN' if status == 'WARN' else 'INFO':24} {name}: {detail}")
+    print(f"HEALTH: {'WARN' if any(s == 'WARN' for s, _, _ in rows) else 'OK'} "
+          f"warn={sum(s == 'WARN' for s, _, _ in rows)}")
+    return 0
+
+
 def block_overrides(log):
     """5.0.0 (KI-188): WARN for a rule whose stops were mostly run anyway as they were (2 or more, at least half): a
     false-block suspect to look at (docs/07). INFO for the others. Exit 0, or 2 when the log cannot be read."""
@@ -579,7 +635,16 @@ def main():
     ap.add_argument("--rules-load-record", metavar="LOG", help="4.0.0 B7 N11: hook use, append the stdin JSON to LOG")
     ap.add_argument("--block-overrides", metavar="AUDIT_LOG", help="5.0.0 KI-188: run only the false-block count: per "
                     "rule, the stops in the action log that then ran as they were (rules_purpose_check.py overrides)")
+    ap.add_argument("--health", action="store_true", help="5.0.0 C3W hook #3: run only the size limits, rule overrides "
+                    "and future record times (reminders, exit 0)")
+    ap.add_argument("--memory-index", metavar="FILE", help="the memory index to measure (MEMORY.md; 6144 bytes)")
+    ap.add_argument("--audit-log", metavar="LOG", help="the audit log to list kind=rule_override lines from")
+    ap.add_argument("--time-file", action="append", metavar="FILE", help="a record file whose times must not be in "
+                    "the future (RESUME_STATE.md, DIRECTOR_LOG.md); more than once for more files")
+    ap.add_argument("--now", help=argparse.SUPPRESS)  # tests: the clock for --time-file
     a = ap.parse_args()
+    if a.health:  # 5.0.0 C3W hook #3
+        return health_main(a)
     if a.block_overrides:  # 5.0.0 (KI-188)
         return block_overrides(a.block_overrides)
     if a.version_lag:  # 4.0.0 R-09
@@ -931,6 +996,12 @@ def main():
             item("WARN", "runtime settings", f"not checked ({type(error).__name__}: {str(error)[:200]})")
     else:
         print("INFO                     runtime settings: no director_work.json, not checked (_runtime.py --check)")
+    now = datetime.datetime.fromisoformat(a.now) if a.now else None
+    for status, name, detail in health_rows(repo, a.memory_index, a.audit_log, a.time_file or (), now):  # C3W hook #3
+        if status == "WARN":
+            item("WARN", name, detail)
+        else:
+            print(f"INFO                     {name}: {detail}")
     c = counts
     print(f"DOCTOR: enforced={c['ENFORCED']} not_verified={c['CONFIGURED_NOT_VERIFIED']} not_enforced={c['NOT_ENFORCED']} "
           f"missing={c['MISSING']} warn={c['WARN']}")

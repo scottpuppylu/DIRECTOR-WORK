@@ -4,7 +4,7 @@
 
 One line per record time later than now (plus the slack), `~ WARN FUTURE_TIMESTAMP <file>:<line> <time> is later than
 now <now>`, then the last line `FUTURE_TIME: OK|WARN files=n stamps=n future=n`. Exit 0 when none, 1 when any (the
-caller decides: doctor and gate_check --final only show it, P-20's check fails on it), 2 when no file can be read.
+caller decides: doctor only shows it; gate_check --resume fails on it, FUTURE_TIMESTAMP, P-20), 2 when no file can be read.
 A missing file is skipped with `~ SKIP <file>: not found`.
 
 What counts as a record time (only these, so a plan or a deadline is never reported):

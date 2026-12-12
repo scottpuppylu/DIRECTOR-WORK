@@ -167,6 +167,9 @@ def main(argv=None):
         for n, kind, line in found:
             total += 1
             print(f"MANUAL_STEP {path.as_posix()}:{n} {kind} {line}")
+    if not files:  # 5.0.0 C3W (R-1, KI-208 widened): nothing scanned is not a pass
+        print(f"MANUAL_SCAN: EMPTY files=0 (no Markdown or rules file under {', '.join(map(str, paths))}; not a pass)")
+        return 2
     if total:
         print(f"MANUAL_SCAN: FAIL files={files} hits={total}")
         return 1

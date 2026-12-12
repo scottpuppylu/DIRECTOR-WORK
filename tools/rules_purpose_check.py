@@ -275,6 +275,9 @@ def replay(calls, rules_path, profile, summary):
             problems.append(f"MISSED line {n} {call.get('tool_name')}")
     for line in problems:
         print(line)
+    if not count:  # 5.0.0 C3W (R-1, KI-208 widened): a replay of no call is not a pass
+        print("REPLAY: EMPTY calls=0 (no tool call in the log; not a pass)")
+        return 1
     if summary:
         print(f"REPLAY: {'FAIL' if problems else 'OK'} calls={count} must_block={marked} problems={len(problems)}")
     return 1 if problems else 0

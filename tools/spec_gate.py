@@ -702,7 +702,9 @@ def audit_place(folder):
     out = done.stdout.splitlines()
     if done.returncode or len(out) < 2 or not out[0].strip():
         return None, None
-    return (here / out[0].strip()).resolve() / "director-audit" / AUDIT_FILE, out[1].strip() or "HEAD"
+    # the folder name comes from audit_log.DEFAULT_LOG: one formula for the action-log folder (pb2 test)
+    return ((here / out[0].strip()).resolve() / load_sibling("audit_log").DEFAULT_LOG[0] / AUDIT_FILE,
+            out[1].strip() or "HEAD")
 
 
 def folder_key(folder):
@@ -976,12 +978,35 @@ def approve_locked(brief, text, data, folder, sha, rev, lines, from_chat, transc
             lines.append(f"  SCOPE option_pick 「{scope['option']}」"
                          + (f"（{scope['description']}）" if scope["description"] else "")
                          + f" 問題「{scope['question']}」；核准範圍只到這個選項寫明的內容")
+        if evidence["verified"]:
+            keep_approval(folder, brief, text, rev, sha, evidence, lines)
         if unread:
             lines.append(f"  ~ {unread}；不擋，記成 UNVERIFIED（KI-223）")
         if not evidence["verified"]:
             lines.append(f"  ~ {unverified_line(record.name)}")
     lines.append(f"  BRIEF_LOCKED rev={rev} sha={sha} snapshot={folder.name}/{target.name}")
     return "PASS", lines
+
+
+def keep_approval(folder, brief, text, rev, sha, evidence, lines):
+    """5.0.0 C3W (KI-185, 總監 ruling on L5: approvals are kept in one place): a verified approval is also kept by
+    rule_hints.record_approval in <repo>/.dw_state/approvals.json (repo: the git top of folder, else the brief's
+    folder), so a later H-185 / H-185S reminder cites the user's words. Extra: any failure leaves approve as it was."""
+    try:
+        done = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=str(folder), capture_output=True,
+                              encoding="utf-8", timeout=20)
+        top = done.stdout.strip() if done.returncode == 0 else ""
+        root = pathlib.Path(top) if top else pathlib.Path(brief).resolve().parent
+        scope = (f"BRIEF 版次 {rev}（sha {sha[:12]}）" + (f"；選項「{evidence['scope'].get('option')}」"
+                 if evidence.get("kind") == "option_pick" else ""))
+        load_sibling("rule_hints").record_approval(
+            root / ".dw_state", f"spec_gate approve {pathlib.Path(brief).name} rev={rev}",
+            field(strip_comments(text), "使用者確認原話") or "", scope,
+            f"spec_gate approve --from-chat {evidence.get('message_time') or ''}".strip(),
+            items=[f"{pathlib.Path(brief).name}@rev{rev}"])  # 5.0.0 R-4: the approval names what it settles
+        lines.append(f"  KEPT approval in .dw_state/approvals.json (H-185)")
+    except Exception:  # noqa: BLE001 - the approval record above is what counts
+        pass
 
 
 def write_snapshot(data, folder, name):

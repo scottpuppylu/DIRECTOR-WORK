@@ -222,9 +222,13 @@ def registered(change, rows):
     return False
 
 
+COUNTS = {"rows": 0, "sentences": 0}
+
+
 def check(repo, changed_since=None):
     """Problems of the registries; with changed_since also the added / changed sentences nobody registered."""
     rows, problems = load(repo)
+    COUNTS.update(rows=len(rows), sentences=0)  # 5.0.0 C3W R-1: the verdict line says how much was read
     purposes, tests = purpose_ids(repo), suite_tests(repo)
     seen = {}
     for row in rows:
@@ -244,6 +248,7 @@ def check(repo, changed_since=None):
         for item in found:
             if item.get("kind") != "rule" or item.get("status") == "removed":
                 continue
+            COUNTS["sentences"] += 1
             if not registered(item, rows):
                 problems.append(f"RULE_UNREGISTERED {item['file']}#{item.get('anchor') or '-'}: {item['status']} "
                                 f"\"{item['sentence'][:80]}\" (add a registry row, or end it with 「（說明）」 if it is "
@@ -266,6 +271,11 @@ def main(argv=None):
         return 2
     for line in problems:
         print(line)
+    since = f" sentences={COUNTS['sentences']}" if a.changed_since else ""
+    if not COUNTS["rows"] and not problems:  # 5.0.0 C3W R-1: a registry of no row is not a pass
+        print(f"RULES_REGISTRY: EMPTY rows=0{since} (not a pass)")
+        return 1
+    print(f"RULES_REGISTRY: {'FAIL' if problems else 'PASS'} rows={COUNTS['rows']}{since} problems={len(problems)}")
     return 1 if problems else 0
 
 

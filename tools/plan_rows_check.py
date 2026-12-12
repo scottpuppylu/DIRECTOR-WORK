@@ -123,8 +123,14 @@ def main(argv=None):
         ap.error("name a plan file or --config")
     failed = False
     for name, found in check_files(paths).items():
-        failed = failed or bool(found)
-        print(f"{'FAIL' if found else 'OK'} {name}")
+        try:  # 5.0.0 C3W (R-1, KI-208 widened): a verdict says how much it read; 0 rows read is not a pass
+            rows = len(table_rows(pathlib.Path(name).read_text(encoding="utf-8-sig", errors="replace")))
+        except OSError:
+            rows = 0
+        empty = not found and not rows
+        failed = failed or bool(found) or empty
+        print(f"EMPTY {name} rows=0: no table row to check (not a pass)" if empty
+              else f"{'FAIL' if found else 'OK'} {name} rows={rows}")
         for line in found:
             print(f"  {line}")
     return 1 if failed else 0

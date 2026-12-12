@@ -26,17 +26,27 @@ state_dir defaults to <repo>/.dw_state.
   H-183   183   a PO_PENDING*.md line just written that the Director may decide alone (docs/06b list)      PostToolUse
   H-185   185   an action that was approved before (approvals.json): cite the approval; the same kind of action
                 beyond its scope: H-185S, the approval does not extend                                 PreToolUse
+  H-177   177   (5.0.0 C3W hook #4) an IN_FLIGHT row of resume_file whose process is gone and done file missing
+                (proc_tree.interrupted_hint); once a session for the same text, also from resume_inject       Stop
 
 Settings: runtime.hints of director_work.json (<repo>/ or <repo>/DIRECTOR/): message_limit, go_board, heavy_patterns,
-approval_patterns, self_decide, director_log, off (ids turned off: the legal way out of a reminder). Unset go_board,
+approval_patterns, self_decide, director_log, resume_file (RESUME_STATE.md), off (ids turned off: the legal way out of a reminder). Unset go_board,
 no language block or no director role: those reminders stay silent.
 
 Approvals (KI-185): record_approval(state_dir, action, words, scope, source, audit=None, session_id=None) keeps the
 user's exact words (masked, <= 200 characters) and scope in <state_dir>/approvals.json and, with audit, one audit line
 kind=rule_override (reason = source, result {"status": "override", "scope", "action", "words"}).
+5.0.0 C3W (R-4, agentic-sop outcome.go): an approval names the items it settles (`items`: KI-..., WO-..., TODO-...,
+OD-..., DD-...; given, or read from the scope and action). approval_covers(state_dir, item) is the approvals that name
+the item; an item no approval names is not approved. An approval naming no item is kept and gets
+`~ WARN APPROVAL_NO_ITEMS` (recorded, never blocked).
 
-Transcript (KI-178): read_messages(path) gives the S4 shape [{"role","content","timestamp","kind","meta"}] of a
-Claude JSONL transcript (a small reader until L2's transcript_reader is merged; is_user() as S4 says).
+Transcript (KI-178): read_messages(path, tail_bytes) gives the S4 shape [{"role","content","timestamp","kind","meta"}]
+through transcript_reader.py (5.0.0 C3W hook #6); is_user() is the reader's, plus host event tags it does not mark.
+
+Hooks (5.0.0 C3W hook #1): hook_lines(event, payload, repo, ...) is for_event for a hook entry: any error gives [],
+so a reminder can never change what the hook decides. stop_gate.py (Stop), audit_log.py append (PostToolUse) and
+hook_guard.py --hook pre-tool (PreToolUse) call it once each; resume_inject.py calls resume_hint() (hook #4).
 
 CLI:
   rule_hints.py event EVENT --repo DIR [--payload FILE|-] [--state-dir DIR] [--audit LOG] [--now ISO]
@@ -46,6 +56,7 @@ CLI:
 """
 import argparse
 import datetime
+import hashlib
 import importlib.util
 import json
 import os
@@ -62,6 +73,7 @@ DEFAULTS = {
     "message_limit": 8,
     "go_board": None,
     "director_log": None,
+    "resume_file": "RESUME_STATE.md",
     "heavy_patterns": [r"\bUnity(?:\.exe)?\b.*\s-batchmode\b", r"\bblender(?:\.exe)?\b.*\s(?:-b|--background)\b",
                        r"\bbvqa_render\.py\b", r"\b\w*capture\w*\.py\b"],
     "approval_patterns": [r"^\s*git\s+push\b", r"^\s*gh\s+(?:release|repo\s+(?:create|edit|delete)|pr\s+merge)\b",
@@ -174,64 +186,30 @@ def _close_round(state_dir, session):
     _write_json(pathlib.Path(state_dir) / ROUNDS, rounds)
 
 
-# ---- transcript (S4 shape, a small reader until transcript_reader is merged) --------------------------------------
-
-def _text(content):
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(str(b.get("text") or b.get("content") or "") for b in content if isinstance(b, dict)
-                         and b.get("type") in ("text", "tool_result"))
-    return ""
-
-
-def message_of(record):
-    """One Claude JSONL record -> the S4 message dict, or None for records that are not messages."""
-    if not isinstance(record, dict) or record.get("type") not in ("user", "assistant", "system"):
-        return None
-    message = record.get("message") if isinstance(record.get("message"), dict) else {}
-    role = message.get("role") or record.get("type")
-    content = message.get("content", record.get("content", ""))
-    blocks = content if isinstance(content, list) else []
-    results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
-    text = _text(content)
-    if role == "user" and results:
-        answered = isinstance(record.get("toolUseResult"), dict) and "answers" in record["toolUseResult"]
-        kind = "question_answer" if answered or "has answered your question" in text else "tool_result"
-        role = "user" if kind == "question_answer" else "tool"
-    elif role == "system" or record.get("isMeta") or (role == "user" and SYSTEM_TAG.match(text)):
-        kind, role = "system", "system"
-    else:
-        kind = "text"
-    return {"role": role, "content": text, "timestamp": record.get("timestamp"), "kind": kind,
-            "meta": {"uuid": record.get("uuid"), "isMeta": bool(record.get("isMeta"))}}
-
+# ---- transcript (S4 shape, read by transcript_reader.py: 5.0.0 C3W hook #6) ---------------------------------------
 
 def read_messages(source, tail_bytes=None):
-    """S4 messages of a JSONL transcript (only the last TAIL_BYTES when given)."""
+    """S4 messages of a transcript through transcript_reader.read_messages (only the last TAIL_BYTES when given;
+    a cut first line is dropped)."""
+    reader = _load("transcript_reader")
+    if not tail_bytes:
+        return reader.read_messages(source)
     path = pathlib.Path(source)
     with open(path, "rb") as fh:
-        if tail_bytes:
-            size = path.stat().st_size
-            fh.seek(max(0, size - tail_bytes))
+        size = path.stat().st_size
+        fh.seek(max(0, size - tail_bytes))
         raw = fh.read()
     lines = raw.decode("utf-8", errors="replace").splitlines()
-    if tail_bytes and len(raw) >= tail_bytes:
+    if size > tail_bytes:
         lines = lines[1:]  # the first line may be cut
-    out = []
-    for line in lines:
-        try:
-            msg = message_of(json.loads(line))
-        except ValueError:
-            continue
-        if msg:
-            out.append(msg)
-    return out
+    return reader.read_messages("\n".join(lines) + "\n")
 
 
 def is_user(msg):
-    """S4: the user's own words (role user and kind text or question_answer; option_pick counts as its option)."""
-    return msg.get("role") == "user" and msg.get("kind") in ("text", "question_answer", "option_pick")
+    """transcript_reader.is_user (S4, KI-253: not a host line, not empty), and not an event the host wrote as a user
+    line that the reader does not mark yet (<side-sessions-event>, <ci-monitor-event>, <scheduled-task>,
+    <teammate-message>, <system-reminder>): a reminder must not count those as the user speaking."""
+    return bool(_load("transcript_reader").is_user(msg)) and not SYSTEM_TAG.match(str(msg.get("content") or ""))
 
 
 def round_opened_by_user(messages):
@@ -390,10 +368,28 @@ def _norm(command):
     return re.sub(r"\s+", " ", str(command or "").strip())
 
 
-def record_approval(state_dir, action, words, scope, source, audit=None, session_id=None):
-    """Keep the user's approval of one ACTION (exact words, masked, <= 200 characters, and its scope)."""
+ITEM_ID = re.compile(r"\b(?:KI|WO|TODO|OD|DD|PO|RULE|CARRY|AR|R)-\d+(?:-\d+)*\b")
+
+
+def approval_items(items, *texts):
+    """5.0.0 C3W (R-4): the item ids an approval settles: the ones given, else the ids written in its scope / action."""
+    given = [str(i).strip() for i in (items or []) if str(i).strip()]
+    found = given or [m.group(0) for text in texts for m in ITEM_ID.finditer(str(text or ""))]
+    return list(dict.fromkeys(found))
+
+
+def approval_covers(state_dir, item):
+    """5.0.0 C3W (R-4): the kept approvals that name ITEM; [] means the item is not approved."""
+    data = _read_json(pathlib.Path(state_dir) / APPROVALS, [])
+    return [e for e in data if isinstance(e, dict) and str(item).strip() in (e.get("items") or [])]
+
+
+def record_approval(state_dir, action, words, scope, source, audit=None, session_id=None, items=None):
+    """Keep the user's approval of one ACTION (exact words, masked, <= 200 characters, its scope and the items it
+    settles, R-4)."""
     entry = {"action": _norm(action), "words": _mask(str(words).strip())[:200], "scope": str(scope).strip(),
-             "source": str(source).strip(), "at": _now(None).isoformat(timespec="seconds")}
+             "source": str(source).strip(), "at": _now(None).isoformat(timespec="seconds"),
+             "items": approval_items(items, scope, action)}
     path = pathlib.Path(state_dir) / APPROVALS
     data = _read_json(path, [])
     data.append(entry)
@@ -402,7 +398,7 @@ def record_approval(state_dir, action, words, scope, source, audit=None, session
         try:
             _load("audit_log").append_event(audit, "rule_override", "H-185", entry["source"],
                                             {"status": "override", "scope": entry["scope"], "action": entry["action"],
-                                             "words": entry["words"]}, session_id)
+                                             "words": entry["words"], "items": entry["items"]}, session_id)
         except Exception:  # noqa: BLE001 - the record is extra; the approval file is kept
             pass
     return entry
@@ -429,7 +425,8 @@ def approval_hint(state_dir, command, patterns):
     approvals = _read_json(path, [])
     for entry in reversed(approvals):
         if isinstance(entry, dict) and entry.get("action") == action:
-            return "H-185", (f"這個動作 {entry['at']} 已核准（原話：「{entry['words']}」，範圍：{entry['scope']}，出處 "
+            named = f"，項目：{'、'.join(entry['items'])}" if entry.get("items") else "，沒有點名項目"
+            return "H-185", (f"這個動作 {entry['at']} 已核准（原話：「{entry['words']}」，範圍：{entry['scope']}{named}，出處 "
                     f"{entry['source']}），範圍內照做、不必重問")
     for entry in reversed(approvals):
         if isinstance(entry, dict) and _kind(entry.get("action", ""), patterns) == kind:
@@ -448,6 +445,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None):
     session = str(payload.get("session_id") or "-")
     now = _now(now)
     found = []  # (id, text)
+    early = []  # lines already through hints.hint (H-177)
     command = str(tool_input.get("command") or "") if tool in ("Bash", "PowerShell") else ""
     is_write = bool(WRITE_TOOLS.match(tool))
     # cheap gate: most calls trigger nothing and must not even read the settings
@@ -520,6 +518,11 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None):
         if counts.get("edits") and not counts.get("dispatch") and _is_director(payload, roles):
             found.append(("H-180P", f"這一輪總監改了 {counts['edits']} 個檔、沒有派工（DISPATCH）：實作請派工，"
                                     f"總監做規劃"))
+        if "H-177" not in off:  # 5.0.0 C3W hook #4: its own key (once a session for the same text), not the round's
+            resume = pathlib.Path(conf.get("resume_file") or "RESUME_STATE.md")
+            line = resume_hint(resume if resume.is_absolute() else repo / resume, session, state_dir, audit)
+            if line:
+                early.append(line)
         log = _director_log(repo, conf)
         if log:
             due = due_reviews(_tail_lines(log), now)
@@ -527,7 +530,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None):
                 found.append(("H-176", f"設定改動 {due[0][0]} 的複查（{due[0][1]}）到期了，還沒有 CHECKED {due[0][0]} "
                                        f"行：請複查並記一行"))
     found = [(rule_id, text) for rule_id, text in found if rule_id not in off]
-    lines = []
+    lines = list(early)
     if found:
         hints = _load("hints")
         round_key = f"{session}:{_round(state_dir, session)[1].get('n', 0)}"
@@ -541,6 +544,26 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None):
     if event == "Stop":
         _close_round(state_dir, session)
     return lines
+
+
+def resume_hint(resume_path, session, state_dir=None, audit=None):
+    """5.0.0 C3W hook #4 (KI-177): `HINT H-177: ...` when proc_tree finds cut-off IN_FLIGHT work in resume_path, through
+    hints.hint with a key of the session and the text (shown once a session until the text changes), else None."""
+    text = _load("proc_tree").interrupted_hint(resume_path)
+    if not text:
+        return None
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    state_dir = pathlib.Path(state_dir) if state_dir else pathlib.Path(resume_path).parent / ".dw_state"
+    return _load("hints").hint("H-177", text, round_key=f"{session or '-'}:H-177:{digest}", state_dir=state_dir,
+                               audit=audit)
+
+
+def hook_lines(event, payload, repo, *, state_dir=None, audit=None, now=None):
+    """5.0.0 C3W hook #1: for_event for a hook entry; any error gives [] (a reminder never costs the hook its job)."""
+    try:
+        return for_event(event, payload, repo, state_dir=state_dir, audit=audit, now=now)
+    except Exception:  # noqa: BLE001 - reminders only: a broken one is silent, the hook's own decision stands
+        return []
 
 
 def main(argv=None):
@@ -560,6 +583,10 @@ def main(argv=None):
     a_.add_argument("--state-dir", default=".dw_state")
     a_.add_argument("--audit")
     a_.add_argument("--session-id")
+    a_.add_argument("--items", default="", help="5.0.0 R-4: comma-separated item ids this approval settles")
+    v = sub.add_parser("covers", help="5.0.0 R-4: is ITEM named by a kept approval")
+    v.add_argument("item")
+    v.add_argument("--state-dir", default=".dw_state")
     p = sub.add_parser("po-pending", help="PO_PENDING lines the Director may decide alone")
     p.add_argument("files", nargs="+")
     p.add_argument("--self-decide", help="JSON {cases: {case: regex}, po_only: regex}")
@@ -578,9 +605,19 @@ def main(argv=None):
             print(line)
         return 0
     if a.cmd == "approve":
-        entry = record_approval(a.state_dir, a.action, a.words, a.scope, a.source, a.audit, a.session_id)
-        print(f"APPROVAL_KEPT action={entry['action']} scope={entry['scope']}")
+        entry = record_approval(a.state_dir, a.action, a.words, a.scope, a.source, a.audit, a.session_id,
+                                [i for i in a.items.split(",") if i.strip()])
+        print(f"APPROVAL_KEPT action={entry['action']} scope={entry['scope']} items={','.join(entry['items']) or '-'}")
+        if not entry["items"]:
+            print("~ WARN APPROVAL_NO_ITEMS: this approval names no item (KI-/WO-/TODO-...); it settles nothing by "
+                  "name, so no item counts as approved by it (5.0.0 R-4; recorded, not blocked)")
         return 0
+    if a.cmd == "covers":
+        found = approval_covers(a.state_dir, a.item)
+        for e in found:
+            print(f"  APPROVED_BY {e.get('at')} 「{e.get('words')}」 scope={e.get('scope')}")
+        print(f"COVERS: {'YES' if found else 'NO'} item={a.item} approvals={len(found)}")
+        return 0 if found else 1
     if a.cmd == "po-pending":
         table = json.loads(pathlib.Path(a.self_decide).read_text(encoding="utf-8")) if a.self_decide else None
         warned = 0

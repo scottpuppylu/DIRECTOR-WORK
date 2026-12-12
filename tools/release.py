@@ -51,6 +51,13 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              platform rule file the checkout holds: CLAUDE.md, AGENTS.md, .agent/rules/*.md) is at most 24 KB, and each
              such rule file is at most 200 lines. Over, missing or unreadable stops. Other repos: SKIP. doctor.py
              gets the same function (the memory index, 3k tokens, too)
+  rules      5.0.0 C3W hook #2 (KI-161 ③): when HEAD tracks tools/rule_change.py and the previous release (the next
+             version heading of CHANGELOG.md, as for regress) has a tag v<previous> in the repo, `rule_change.py
+             changelog --since v<previous> --version <version>` must exit 0: every DW rule file changed since then is
+             named in the section, which holds the 對齊初衷 line. Exit 1 stops. No tool or no previous tag: SKIP
+  manual     5.0.0 C3W hook #2 (KI-040): when HEAD tracks tools/manual_step_scan.py, it scans README.md, docs/,
+             templates/, tools/README.md and tools/guard_rules.json of the checkout; any MANUAL_STEP hit (a technical
+             step handed to the user) stops. Other repos: SKIP
   selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
   regress    5.0.0 C2W (KI-004): when HEAD tracks tools/regress_all.py, `regress_all.py --new --count 3 --since <the
              previous version>` must end `REGRESS: PASS`: every registered test added after the previous release
@@ -695,6 +702,64 @@ class Release:
                        "FLAKY_REGISTER.md and find the cause (docs/07), never rerun until it passes; commit, run again")
         self.step("regress", "OK", f"{verdict} (tests added after {since}, 3 runs each)")
 
+    def previous_version(self, version):
+        """The next version heading of CHANGELOG.md at HEAD under VERSION (the regress step's rule), or None."""
+        heads = [v for v, _ in changelog_dates(self.at_head("CHANGELOG.md") or "") if version_key(v)]
+        older = [v for v in heads[1:] if version_key(v) < version_key(version)]
+        return older[0] if older else None
+
+    def rule_changes(self, version):
+        """5.0.0 C3W hook #2 (KI-161 ③): DW rules changed since the previous release are named in the CHANGELOG
+        section of VERSION with its 對齊初衷 line (rule_change.py changelog). Exit 1 stops; no tool or no previous
+        release tag in the repo: SKIP."""
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/rule_change.py"):
+            self.step("rules", "SKIP", "HEAD has no tools/rule_change.py: no rule-change check")
+            return
+        since = self.previous_version(version)
+        rev = next((r for r in (f"v{since}", since) if since and run(["git", "rev-parse", "--verify", "--quiet",
+                                                                      f"{r}^{{commit}}"], self.repo).returncode == 0),
+                   None)
+        if rev is None:
+            self.step("rules", "SKIP", f"no tag of the previous release ({since or 'none'}): nothing to compare with")
+            return
+        command = [sys.executable, "-I", "-X", "utf8", str(HERE / "rule_change.py"), "changelog", "--repo",
+                   str(self.repo), "--since", rev, "--version", version]
+        proc = run(command, self.repo)
+        lines = [l for l in (proc.stdout or "").splitlines() if l.strip()]
+        if proc.returncode != 0:
+            for line in lines[:40]:
+                print(f"  - {line}")
+            raise Stop(f"rule_change changelog --since {rev}: exit {proc.returncode}, "
+                       f"{len(lines) or 'no'} problem line(s) {(proc.stderr or '').strip()[-200:]}".rstrip(),
+                       f"name each changed rule file in the {version} section of CHANGELOG.md and add its 對齊初衷 "
+                       "line (the PURPOSE five questions), commit, run again")
+        self.step("rules", "OK", f"DW rule changes since {rev} are named in the {version} section")
+
+    def manual_steps(self):
+        """5.0.0 C3W hook #2 (KI-040, L4 ruling): manual_step_scan.py on the pack of the checkout (README, docs/,
+        templates/, tools/README.md, guard_rules.json); any hit (a step handed to the user) stops."""
+        if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/manual_step_scan.py"):
+            self.step("manual", "SKIP", "HEAD has no tools/manual_step_scan.py: no manual-step scan")
+            return
+        paths = [p for p in ("README.md", "docs", "templates", "tools/README.md", "tools/guard_rules.json")
+                 if (self.repo / p).exists()]
+        if not paths:  # the scan's own default would read the pack beside the tools folder, not this repo
+            self.step("manual", "SKIP", "the checkout has none of README.md, docs/, templates/, tools/README.md")
+            return
+        proc = run([sys.executable, "-I", "-X", "utf8", str(HERE / "manual_step_scan.py"), *paths, "--summary"],
+                   self.repo)
+        lines = [l for l in (proc.stdout or "").splitlines() if l.strip()]
+        verdict = next((l for l in reversed(lines) if l.startswith("MANUAL_SCAN:")), "")
+        if verdict.startswith("MANUAL_SCAN: EMPTY"):  # 5.0.0 R-1: nothing scanned is said as such, not as OK
+            self.step("manual", "SKIP", verdict)
+            return
+        if proc.returncode != 0 or not verdict.startswith("MANUAL_SCAN: OK"):
+            for line in [l for l in lines if l.startswith("MANUAL_STEP ")][:40]:
+                print(f"  - {line}")
+            raise Stop(f"manual_step_scan: exit {proc.returncode}, {verdict or 'no MANUAL_SCAN line'}",
+                       "let a tool or the agent do each step above instead of the user (P-06), commit, run again")
+        self.step("manual", "OK", verdict)
+
     def scan(self):
         base = None if self.first_release else self.upstream
         span = "every commit of HEAD (first release)" if base is None else f"{self.upstream}..HEAD"
@@ -1034,6 +1099,8 @@ def main(argv=None):
         cadence_step(job, a.config, a.reason, a.today)  # 4.0.0 R-07
         job.readme()
         job.size()  # 5.0.0 C3L4 (KI-170)
+        job.rule_changes(version)  # 5.0.0 C3W hook #2 (KI-161)
+        job.manual_steps()  # 5.0.0 C3W hook #2 (KI-040)
         job.selftest()
         job.regress(version)  # 5.0.0 C2W (KI-004)
         job.scan()
@@ -1067,8 +1134,23 @@ def main(argv=None):
             print(f"PLAN {line}")
         print(f"RELEASE: DRY_RUN {len(job.planned)} remote step(s) planned; run with --execute to do them")
         return 0
+    for line in check_at_lines(f"release-v{version}"):  # 5.0.0 C3W (L5, KI-176): review a release after 24 h and 7 d
+        print(f"LOG {line}  (write into DIRECTOR_LOG.md; CHECKED release-v{version} after the review)")
     print(f"RELEASE: DONE v{version} at {job.head()}")
     return 0
+
+
+def check_at_lines(item):
+    """rule_hints.check_at_lines of this install (empty when it is not there or fails: the release is done)."""
+    try:
+        import importlib.util  # noqa: PLC0415
+        spec = importlib.util.spec_from_file_location("dw_rule_hints_release",
+                                                      pathlib.Path(__file__).with_name("rule_hints.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.check_at_lines(item)
+    except Exception:  # noqa: BLE001
+        return []
 
 
 # 4.0.0 R-07 (PO DW4): releases go out by milestone (the order's `RELEASE: milestone | hotfix | none`). Every release

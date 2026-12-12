@@ -123,7 +123,9 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              with --brief (狀態 LOCKED, 版次 a number): write DIR/<版次>-<sha>.md atomically (temp file in DIR, fsync,
              rename; an identical file is kept) and print the BRIEF_LOCKED line to log. With --hash ORDER: keep the order
              as DIR/<WO-ID>-rev<n>-<sha>.md for --order-history. 5.0.0 KI-219: the brief's snapshot also goes into
-             DIR/HASHES.json, and nothing is written while spec_gate check would say APPROVAL_BROKEN for DIR.
+             DIR/HASHES/ (one <file>.sha256 per file), and nothing is written while spec_gate check would say
+             APPROVAL_BROKEN for DIR. The check, the snapshot and the hash are one step under spec_gate's history lock
+             (HISTORY_BUSY when another approval is writing DIR).
   --order-history DIR
              with --match: evidence carried over by EVIDENCE_EQUIVALENT is compared with the fingerprints the old order
              (found in DIR by its hash) pinned; a changed condition is `~ BRIEF_STALE`, no old order `~ BRIEF_UNCONFIRMED`.
@@ -280,6 +282,7 @@ Bringing in a project that already has files in another format:
 The fixed words come from vocabulary.json next to this file.
 """
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -896,7 +899,7 @@ def spec_gate_failed(order_path, brief=None):
     return bool(code)
 
 
-def print_brief(path, folder=None):
+def print_brief(path, folder=None, spec=None):
     """Print the brief's BRIEF_REVISION and BRIEF_FINGERPRINTS_V1 lines; with folder, write its snapshot and print the
     BRIEF_LOCKED line. True when the brief has no 編號 table."""
     data = pathlib.Path(path).read_bytes()
@@ -915,8 +918,8 @@ def print_brief(path, folder=None):
     if folder:
         target, written = write_snapshot(data, folder, f"{revision}-{sha}.md")
         print(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
-        if not load_spec_gate().record_hashes(folder, [target.name]):  # 5.0.0 KI-219: brief-history/HASHES.json
-            print("  ~ HASHES.json 讀不出來，這次寫的快照沒有記進去；spec_gate check 會判 APPROVAL_BROKEN")
+        if not (spec or load_spec_gate()).record_hashes(folder, [target.name]):  # 5.0.0 KI-219: brief-history/HASHES/
+            print("  ~ HASHES/ 讀不出來，這次寫的快照沒有記進去；spec_gate check 會判 APPROVAL_BROKEN")
         print(f"  BRIEF_LOCKED rev={revision} sha={sha} snapshot={pathlib.Path(folder).name}/{target.name}")
     return False
 
@@ -2878,6 +2881,7 @@ SKELETON_LEAVES_OUT = {
     "DOWNSTREAM_SYNC": "有 DOWNSTREAMS 清單又修了 P0／P1",
     "RESEARCH_COST": "有外部研究",
     "CONCLUSION_CLASS": "有研究結論",
+    "BORROWED": "RESEARCH 不是 N/A（有 C0）時寫抄誰表（5.0.0 KI-155，只提醒）",
 }
 
 
@@ -3447,6 +3451,18 @@ def sibling_tool(name):
     return module
 
 
+def future_time_problems(text, now=None):
+    """5.0.0 C3W (KI-179 + WO-60 P-20, lessons 16, 93, 120): a record time in a RESUME_STATE later than now (10 minutes
+    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. What counts as a record time, and the legal exit
+    (a plan word or （未來）/(future) on the line), are check_future_time.py's. DW_NOW (ISO, for tests) sets now."""
+    now = now or os.environ.get("DW_NOW")
+    now = (datetime.datetime.fromisoformat(now) if isinstance(now, str) else now) or datetime.datetime.now()
+    now = now if now.tzinfo else now.astimezone()
+    return [f"FUTURE_TIMESTAMP line {line}: {stamp} is later than now {now.isoformat(timespec='minutes')}; read the "
+            "time from the clock (`date`); a planned time says 預計 / （未來） on its line"
+            for line, stamp, _ in sibling_tool("check_future_time").future_stamps(text, now)]
+
+
 def known_issues_problems(folder, repo, notes):
     """5.0.0 (KI-001): with DIRECTOR/KNOWN_ISSUES.md present, --final runs known_issues_check.py on it (the commits in
     --repo, the owner order's files from DIRECTOR/PLAN.md when present) and its FAIL lines FAIL the final check:
@@ -3618,7 +3634,20 @@ def main():
             name = f"{order_key(ids) or pathlib.Path(path).stem}-rev{order_revision(text)}-{digest}.md"
             target, written = write_snapshot(data, a.snapshot, name)
             print(f"  SNAPSHOT {target} ({'written' if written else 'already there, kept'})")
-    brief_failed = print_brief(a.brief, a.snapshot) if a.brief and (a.snapshot or not (jobs or a.preflight)) else False
+    if a.brief and a.snapshot:  # 5.0.0 C3W (L2, KI-232): the approval check, the snapshot and HASHES/ are one step
+        spec = load_spec_gate()
+        try:
+            with spec.history_lock(a.snapshot):
+                blocked = spec.approve_blocked(a.snapshot, brief_revision(brief_text),
+                                               order_hash(pathlib.Path(a.brief).read_bytes()))
+                if blocked:
+                    ap.error("--brief with --snapshot: " + blocked)
+                brief_failed = print_brief(a.brief, a.snapshot, spec)
+        except TimeoutError as error:
+            print(f"FAIL brief {a.brief}\n  - HISTORY_BUSY: 另一個核准正在寫 {a.snapshot}（{error}）；等它寫完再跑一次")
+            brief_failed = True
+    else:
+        brief_failed = print_brief(a.brief) if a.brief and not (jobs or a.preflight) else False
     late_failed = 0
     if a.after_verdict or a.orders:
         if not a.after_verdict:
@@ -3787,6 +3816,7 @@ def main():
                     problems.append(size)
                 elif size:
                     notes.append(f"shadow: {size}")
+                problems += future_time_problems(text)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
             if kind == "order":  # 2.2.2: BASE_REF freshness, WARN unless --strict-base
                 base = base_config(files[0], a.config, notes)
                 base["strict"] = base["strict"] or a.strict_base

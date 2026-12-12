@@ -203,6 +203,7 @@
 - 誤擋統計：`hook_guard.py --block-log FILE` 每次擋下記一行（時間、規則、類型、決定、工具、tool_use_id，不記指令內容）；`rules_purpose_check.py overrides --log <動作紀錄>` 算每條規則擋了幾次、之後照原樣執行了幾次；`doctor.py --block-overrides <動作紀錄>` 對「至少 2 次、過半照原樣執行」的規則印 WARN，代表疑似誤擋，回頭看它的目的和反例。
 - 改這些檔案的工單要有「C1. 不誤擋」段（`templates/WORK_ORDER.md`），否則 `dispatch_check.py --order` 是 `FAIL FB_MISSING`；不動判斷的寫 `誤擋: N/A <理由>`。
 - `rules_purpose_check.py latency` 量一次 hook 執行的時間（中位數、p95、最大），大部分是 Python 啟動。
+- 變體的擋下規則模組（5.0.0 C3L1，KI-249）要登記在 `adapters/<x>/VARIANT.json` 的 `block_rule_modules`（從 repo 根算的 .py 路徑清單）。每個模組要有 `BLOCK_RULES`，每條規則要有 `purpose`、`why_not_remind`、出口（`exit`、`allowed` 或 `way_out`）和 3 個以上 `negatives`（只提醒、不擋的規則除外）；模組還要有 `false_block_probe(rule_id, negative) -> bool`。規則如果是某條基板規則的平台版，加 `"refines": "G40"` 這類欄位，擋下時就會顯示那條基板規則的原因和出口。
 
 ## hook 延遲（5.0.0，KI-107）
 
@@ -220,3 +221,34 @@
 - 數字會隨機器與防毒軟體變動；換機器或改規則後重量一次，貼在發版紀錄。
 - 這是量測，不是門檻：沒有「超過幾 ms 就失敗」的規則。
 
+## 規則登記與提醒（5.0.0）
+
+- 每條新加或改過的規範句，都要在 `tools/RULES_REGISTRY.json` 登記它怎麼落實。
+  - 登記的方式分成 block、ask、remind、hint、check、test、text、judgment 幾種。
+  - 檢查指令：`rules_registry.py check`。
+- 規則改動要留紀錄：
+  - `rule_change.py diff --since <版>` 會列出改了哪幾句、哪條防護、哪個設定。
+  - DW 自己的規則檔改了，這版的 CHANGELOG 段要寫到它，也要寫一行「對齊初衷」。發版時由 `rule_change.py changelog` 檢查。
+- 專案規則最大：
+  - 專案自己的規則檔（CLAUDE.md、AGENTS.md…）有寫的事，照專案的規則。
+  - DW 預設讓位，讓位時記一行 `rule_override`。doctor 會用 `rule_change.py overrides` 列出來（`doctor.py --health`）。
+  - 使用者改自己的規則檔時，稽核 hook 自動記一行 `rule_change`，不擋。
+- 提醒只提醒、不擋：
+  - `rule_hints.for_event` 在 Stop、PostToolUse、PreToolUse 給 `HINT <id>: …` 行（stop_gate、audit_log、hook_guard 都接上了）。
+  - 沒觸發時沒有任何輸出，同一輪最多一次。
+  - 一輪是指兩次 Stop 之間。
+  - 設定在 `director_work.json` 的 `runtime.hints`：message_limit、go_board、heavy_patterns、approval_patterns、self_decide、director_log。
+  - 用 `off` 列出 id，就能關掉那條提醒。
+  - 各條提醒在什麼時候出現，看 `RULES_REGISTRY.json` 的 H-* 列。
+- 影響結果的設定改了，算一次發版：
+  - 在 DIRECTOR_LOG 寫兩行 `CHECK_AT <時間> <項>`，分別在 24 小時和 7 天後複查（`rule_hints.py check-at <項>` 產生；release.py 發版完成時也會印）。
+  - 複查完記一行 `CHECKED <項>`。到期還沒複查，Stop 時會提醒（H-176）。
+- 核准一次一件：
+  - PO 的核准要記下原話（遮罩過）和範圍：`rule_hints.py approve`；`spec_gate.py approve --from-chat` 驗過原話後也記一份（核准只存一處）。
+  - 範圍內的同一個動作，引用原話照做，不重問（H-185）。
+  - 同類動作超出範圍，要另外問（H-185S）。
+- 紀錄裡的時間要讀時鐘再寫：`check_future_time.py scan`（P-20 `FUTURE_TIMESTAMP`）；`gate_check.py --resume` 遇到晚於現在的紀錄時間判不過，doctor 只顯示。
+- 接手盤點：
+  - `check_inventory.py handoff` 檢查秘密、可見性、部署快取、凍結清單四項（`handoff.py export --inventory` 一起跑）。
+  - `check_inventory.py code --plan` 找出程式裡有、計畫裡沒寫的開關（`handoff.py export --code-inventory <計畫>`）。
+- 狀態頁：`status_gen.py` 產生的 status.py 會跑 `rule_hints.py po-pending`，PO_PENDING 裡總監可以自己決定的項目印成 `~ WARN PO_PENDING_SELF`，不影響結果。

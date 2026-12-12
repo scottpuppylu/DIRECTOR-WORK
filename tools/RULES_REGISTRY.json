@@ -1019,6 +1019,84 @@
    ],
    "judgment_reason": "回報格式不寫死（PLAN 14 ②）；setup_check 仍在回報前跑",
    "added": "5.0.0"
+  },
+  {
+   "id": "J-R5a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "只能停（5.0.0 R-5，三種，對照用）：① 需要使用者決定，寫 `BLOCKED_ON_PO` 和題目；",
+   "form": "judgment",
+   "enforced_by": [
+    "test_c3w_r_texts"
+   ],
+   "judgment_reason": "對照清單（R-5）；stop_gate.py 的收尾檢查照 G-22 自己判，這裡不另加工具",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-R5b",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "不准停（5.0.0 R-5，以下都不是停的理由）：等背景工作或子代理跑完；",
+   "form": "judgment",
+   "enforced_by": [
+    "test_c3w_r_texts"
+   ],
+   "judgment_reason": "對照清單（R-5）；何時算真的卡住由總監判斷，不加使用者操作",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-162a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "工具給的分數不能當成選對的證據；",
+   "form": "judgment",
+   "enforced_by": [],
+   "judgment_reason": "教訓 162（L-088）：挑錯對象要看畫面判斷，沒有程式能代替",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-163a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "暫停範圍預設包含這條線的背景子代理、計時器、wait 和排程，只有已花錢或不可中斷的作業可以跑完，而且要在命令裡逐項點名；",
+   "form": "text",
+   "enforced_by": [],
+   "judgment_reason": "教訓 163（L-093）的對照文字；暫停本身由 pause_ctl／hook_guard --pause-flag 執行",
+   "added": "5.0.0"
+  },
+  {
+   "id": "T-167a",
+   "layer": "base",
+   "source": "docs/10_lessons_learned.md#10 教訓",
+   "sentence": "限制指定工具只能排先後，要寫解除條件和複查時間（`docs/02`〈研究與設計：限制性規則〉）；",
+   "form": "text",
+   "enforced_by": [],
+   "judgment_reason": "教訓 167（L-091）的對照文字；REVIEW_AT 由 gate_check --final 的 RESTRICTION_NO_REVIEW 提醒",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-194d",
+   "layer": "base",
+   "source": "docs/12_chat_to_product.md#三、談需求，寫專案初衷卡",
+   "sentence": "建議一次一到三題、從大到小（題數和順序看情況調）：做給誰、要做出什麼、一定要有的、絕對不要的、做完長怎樣。",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_194_relaxed_to_hints"
+   ],
+   "judgment_reason": "題數是建議（KI-194，L7），同 J-194b",
+   "added": "5.0.0"
+  },
+  {
+   "id": "J-194e",
+   "layer": "base",
+   "source": "docs/12a_before_brief.md#12a 談需求前必讀",
+   "sentence": "建議一次問一到三題、從大到小：做給誰、要做出什麼、一定要有的、絕對不要的、做完長怎樣。",
+   "form": "judgment",
+   "enforced_by": [
+    "test_ki_194_relaxed_to_hints"
+   ],
+   "judgment_reason": "題數是建議（KI-194，L7），同 J-194b",
+   "added": "5.0.0"
   }
  ]
 }

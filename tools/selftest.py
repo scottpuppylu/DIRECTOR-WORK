@@ -8843,7 +8843,7 @@ def test_audit_recover(tmp):
     for n, (name, swaps) in enumerate([
             ("no copy of the original", [("            fh.write(raw)\n", "            fh.write(b\"\")\n")]),
             ("lines off the chain kept", [(' or entry["seq"] != (last["seq"] if last else 0) + 1\n', "\n"),
-                                          ('                or entry.get("prev") != (last["hash"] if last else GENESIS) or entry.get("hash") != digest(entry)):', "                ):")]),
+                                          ('                or has_surrogate(entry) or entry.get("prev") != (last["hash"] if last else GENESIS) or entry.get("hash") != digest(entry)):', "                or has_surrogate(entry)):")]),  # C3W: KI-257 put has_surrogate on this line
             ("no recovery line", [('fh.write(raw[:keep] + (canonical(entry) + "\\n").encode("utf-8"))', "fh.write(raw[:keep])")]),
             ("damage hash not recorded", [('"sha256": hashlib.sha256(cut).hexdigest()', '"sha256": None')]),
             ("changed copy not checked", [('            if hashlib.sha256(copy.read_bytes()).hexdigest() != damage.get("copy_sha256"):\n', "            if False:\n")]),
@@ -19725,9 +19725,12 @@ def test_trace_gaps_400(tmp):
           "\n## 驗收條件的預期來源和獨立性（4.0.0，R-02）" in details and not re.search(r"^## B\d-\d\.", details, re.M))
     # merge B4 (RULING_B4 items 4-6): the --strict reason, the R-10 / 5a pointers, the L-087 and L-088 (4) pointers
     numbered = {m.group(1): m.group(2) for m in re.finditer(r"(?m)^(\d+)\. (\*\*.*)$", lessons)}
-    check("gaps 4.0.0: lesson 147 ends with the L-087 pointer, lesson 20 with the L-088 (4) pointer",
+    # 5.0.0 C3W (KI-132): the intent, not a total count: L-087 and L-088 each own exactly one entry (161, 162); the
+    # pointer sentences in 147 and 20 may stay
+    own = {lid: [n for n, _ in c3l7_inbox_entries(lessons, lid)] for lid in ("L-087", "L-088")}
+    check("gaps 4.0.0: lesson 147 keeps the L-087 pointer, lesson 20 the L-088 (4) pointer; each lesson owns one entry",
           "收件匣 L-087" in numbered.get("147", "") and "收件匣 L-088 第 4 點" in numbered.get("20", "")
-          and lessons.count("收件匣 L-087") == 1 and lessons.count("收件匣 L-088") == 1, "docs/10")
+          and all(len(v) == 1 for v in own.values()), own)
     gates, quality = ((TOOLS.parent / "docs" / name).read_text(encoding="utf-8")
                       for name in ("02_work_orders_gates.md", "07_quality_gates.md"))
     fifth = quality.split("### 5a.", 1)[-1].split("\n### ", 1)[0]
@@ -21868,7 +21871,7 @@ def test_stop_wait_400b8g(tmp):
     check("stop B8g: a reused PID (other parent) is not waited for", left == [], repr(left))
     source = (TOOLS / "pause_ctl.py").read_text(encoding="utf-8")
     check("stop B8g: stop uses the bounded wait, --settle is its limit (default 10)",
-          "after = wait_gone(everyone, a.settle, table, before)[0]" in source
+          re.search(r"after = wait_gone\(.*, a\.settle, table, before\)\[0\]", source) is not None  # C3W: KI-237 waits for the members only
           and 'p.add_argument("--settle", type=float, default=10.0,' in source)
     check("stop B8g: test_pause waits for its stopped processes before procs",
           'load_tool_240("pause_ctl").wait_gone([busy.pid, idle.pid, child], 60)' in inspect.getsource(test_pause))
@@ -34902,8 +34905,9 @@ def test_ki_178_start_session_not_po_round_reminds(tmp):
     c3l5_once("ki178 a session event opened the round", repo, "H-178S", lambda: start("c3l5_round_event.jsonl"))
     mod = c3l5_mod("rule_hints")
     msgs = mod.read_messages(samples / "c3l5_round_event_answered.jsonl")
-    check("ki178 the small reader gives the S4 shape", set(msgs[0]) == {"role", "content", "timestamp", "kind", "meta"}
-          and [m["kind"] for m in msgs][-1] == "question_answer" and msgs[4]["kind"] == "system"
+    check("ki178 the reader gives the S4 shape (transcript_reader since C3W hook #6)",
+          set(msgs[0]) == {"role", "content", "timestamp", "kind", "meta"}
+          and "question_answer" in [m["kind"] for m in msgs] and msgs[4]["role"] == "user"
           and mod.is_user(msgs[0]) and not mod.is_user(msgs[4]), [m["kind"] for m in msgs])
 
 
@@ -35706,6 +35710,608 @@ def test_ki_255_readme_map(tmp):
 # ---- C3L7 end ----
 
 
+# ---- C3W begin ----
+
+def c3w_project(tmp, name, runtime=None, extra=None, files=None):
+    """A small project for the B3W hook tests: director_work.json (runtime block, top-level extra keys) and files."""
+    folder = pathlib.Path(tmp) / name
+    folder.mkdir(parents=True, exist_ok=True)
+    config = {"runtime": runtime or {}}
+    config.update(extra or {})
+    (folder / "director_work.json").write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    for rel, text in (files or {}).items():
+        path = folder / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    return folder, folder / "director_work.json"
+
+
+C3W_DONE = "# RESUME\n## TODO\n- [x] all done\n"
+C3W_OPEN = "# RESUME\n## TODO\n- [ ] item two\n"
+
+
+def test_c3w_hook1_rule_hints_wired(tmp):
+    """5.0.0 C3W hook #1 (DISPATCH_BATCH3 4): rule_hints reaches the three hook entries. hook_guard --hook pre-tool
+    (PreToolUse): an Agent prompt with no language line gives HINT H-182 and still exit 0; audit_log append
+    (PostToolUse): the message over the limit gives HINT H-178M and the audit line is still written; stop_gate --hook
+    stop: a due CHECK_AT gives HINT H-176. A reminder never changes a decision: a blocked command and a blocked stop give
+    the same exit code with the hints on and off (runtime.hints.off), and a hint that cannot load costs nothing."""
+    ids = ["H-176", "H-178S", "H-178M", "H-179", "H-180P", "H-180D", "H-181", "H-182", "H-183", "H-185", "H-177"]
+    log = "CHECK_AT 2026-12-11T09:00:00+08:00 stop_gate.max_blocks\n"
+    runtime = {"hints": {"message_limit": 1, "director_log": "DIRECTOR_LOG.md"},
+               "stop_gate": {"todo_file": "RESUME_STATE.md", "wake_file": "RESUME_STATE.md", "state_dir": "state"}}
+    files = {"DIRECTOR_LOG.md": log, "RESUME_STATE.md": C3W_DONE}
+    on, cfg_on = c3w_project(tmp, "c3w1on", runtime, {"language": {"user": "zh-TW"}}, files)
+    off_rt = json.loads(json.dumps(runtime))
+    off_rt["hints"]["off"] = ids
+    off, cfg_off = c3w_project(tmp, "c3w1off", off_rt, {"language": {"user": "zh-TW"}}, files)
+    agent = {"session_id": "s-1", "tool_name": "Agent", "tool_input": {"prompt": "Review the pack."}}
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg_on], agent, on)
+    check("c3w #1 PreToolUse: an Agent prompt with no language reminds (H-182) and is allowed",
+          code == 0 and "HINT H-182" in out, (code, out, err))
+    code, out, err = rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", cfg_off], agent, off)
+    check("c3w #1 PreToolUse: the same call with the hint off prints nothing", code == 0 and "HINT" not in out,
+          (code, out, err))
+    danger = {"session_id": "s-1", "tool_name": "Bash", "tool_input": {"command": "git reset --hard HEAD~1"}}
+    got = [rg_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", c], danger, f)[:1] for f, c in
+           ((on, cfg_on), (off, cfg_off))]
+    check("c3w #1 PreToolUse: a blocked command blocks the same with hints on and off", got == [(2,), (2,)], got)
+    audit = on / "audit.jsonl"
+    send = {"session_id": "s-2", "hook_event_name": "PostToolUse", "cwd": str(on), "tool_name": "SendMessage",
+            "tool_input": {"to": "x", "message": "m"}, "tool_response": {"ok": True}}
+    first = rg_hook_400("audit_log.py", ["append", "--log", audit], send, on)
+    second = rg_hook_400("audit_log.py", ["append", "--log", audit], send, on)
+    lines = [json.loads(x) for x in audit.read_text(encoding="utf-8").splitlines() if x.strip()]
+    check("c3w #1 PostToolUse: the second message over the limit 1 reminds (H-178M), the first does not",
+          first[0] == 0 and "HINT" not in first[1] and second[0] == 0 and "HINT H-178M" in second[1],
+          (first, second))
+    check("c3w #1 PostToolUse: both calls are still on the audit chain",
+          len([x for x in lines if x.get("kind") == "result"]) == 2, [x.get("kind") for x in lines])
+    bare = tmp / "c3w_hook1_nocwd"
+    bare.mkdir(parents=True, exist_ok=True)
+    nocwd = {k: v for k, v in send.items() if k != "cwd"}
+    got = rg_hook_400("audit_log.py", ["append", "--log", bare / "a.jsonl"], nocwd, bare)
+    check("c3w #1 PostToolUse: a call with no cwd gives no reminder and writes no rule_hints state where it runs",
+          got[0] == 0 and "HINT" not in got[1] and not (bare / ".dw_state").exists(), (got, sorted(bare.iterdir())))
+    stop = {"session_id": "s-3", "last_assistant_message": "ok"}
+    now = ["--now", "2026-12-12T07:45:00Z"]
+    code, out, err = rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg_on, *now], stop, on)
+    check("c3w #1 Stop: a due CHECK_AT reminds (H-176) and the stop still passes",
+          code == 0 and "STOP_GATE: PASS" in out and "HINT H-176" in out, (code, out, err))
+    for folder in (on, off):
+        (folder / "RESUME_STATE.md").write_text(C3W_OPEN, encoding="utf-8")
+    blocked = [rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", c, *now],
+                           {"session_id": "s-4", "last_assistant_message": "ok"}, f) for f, c in
+               ((on, cfg_on), (off, cfg_off))]
+    check("c3w #1 Stop: open work blocks the same with hints on and off (exit 2, N16)",
+          [b[0] for b in blocked] == [2, 2] and all("STOP_GATE: BLOCK N16" in b[2] for b in blocked), blocked)
+    broken = c3w_copy_tools(tmp, "c3w1broken")
+    (broken / "rule_hints.py").write_text("raise RuntimeError('broken on purpose')\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(broken / "hook_guard.py"), "--hook", "pre-tool",
+                           "--config", str(cfg_on)], cwd=on, input=json.dumps(agent), capture_output=True,
+                          encoding="utf-8")
+    check("c3w #1 a rule_hints that cannot load: the call is still allowed, no hint, no HOOK_ERROR",
+          done.returncode == 0 and "HINT" not in done.stdout and "HOOK_ERROR" not in done.stdout + done.stderr,
+          (done.returncode, done.stdout, done.stderr))
+
+
+def c3w_copy_tools(tmp, name):
+    """A copy of tools/*.py (and the json files next to them) for a mutation run."""
+    folder = pathlib.Path(tmp) / name / "tools"
+    folder.mkdir(parents=True, exist_ok=True)
+    for path in TOOLS.iterdir():
+        if path.is_file() and path.suffix in (".py", ".json"):
+            shutil.copy2(path, folder / path.name)
+    return folder
+
+
+def test_c3w_hook4_interrupted_hint(tmp):
+    """5.0.0 C3W hook #4 (KI-177): an IN_FLIGHT row of RESUME_STATE.md whose process is gone gives HINT H-177 through
+    the hint channel: at the next Stop (stop_gate) and when resume_inject puts the state back after a resume, once a
+    session for the same text. IN_FLIGHT none, or no resume file: nothing."""
+    gone = "- PID 4999999 started=1765501000 capture frames 0-120 out=cap/ done=cap.done\n"
+    runtime = {"stop_gate": {"todo_file": "RESUME_STATE.md", "wake_file": "RESUME_STATE.md", "state_dir": "state"}}
+    proj, cfg = c3w_project(tmp, "c3w4", runtime, None, {"RESUME_STATE.md": C3W_DONE + "## IN_FLIGHT\n" + gone})
+    code, out, err = rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg],
+                                 {"session_id": "s-1", "last_assistant_message": "ok"}, proj)
+    check("c3w #4 Stop: the cut-off capture reminds (H-177, redo) and the stop still passes",
+          code == 0 and "HINT H-177" in out and "要重做" in out and "STOP_GATE: PASS" in out, (code, out, err))
+    code, out, err = rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg],
+                                 {"session_id": "s-1", "last_assistant_message": "ok"}, proj)
+    check("c3w #4 Stop: the same interruption is not repeated in the same session", "HINT H-177" not in out, out)
+    start = {"session_id": "s-2", "hook_event_name": "SessionStart", "source": "resume"}
+    code, out, err = rg_hook_400("resume_inject.py", ["--file", proj / "RESUME_STATE.md", "--config", cfg], start,
+                                 proj)
+    check("c3w #4 resume_inject: a resumed session is told about the cut-off work", code == 0 and "HINT H-177" in out,
+          (code, out, err))
+    (proj / "RESUME_STATE.md").write_text(C3W_DONE + "## IN_FLIGHT\nnone\n", encoding="utf-8")
+    code, out, err = rg_hook_400("resume_inject.py", ["--file", proj / "RESUME_STATE.md", "--config", cfg],
+                                 dict(start, session_id="s-3"), proj)
+    code2, out2, err2 = rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg],
+                                    {"session_id": "s-3", "last_assistant_message": "ok"}, proj)
+    check("c3w #4 IN_FLIGHT none: no H-177 at resume or Stop", "H-177" not in out + out2, (out, out2))
+
+
+def test_c3w_hook5_plan_rows_at_stop(tmp):
+    """5.0.0 C3W hook #5 (KI-152, G-24): the closing check also reads the plan table(s) director_work.json names in
+    `plan_table`. A row that ends at 沒工單 / 狀態不明 with nowhere to go makes the stop REMIND with PLAN_ORPHAN_ROW
+    (a reminder: the stop is never blocked for it); a row with its work order, or no plan_table: PASS as before."""
+    runtime = {"stop_gate": {"todo_file": "RESUME_STATE.md", "wake_file": "RESUME_STATE.md", "state_dir": "state"}}
+    bad = "# PLAN\n| 項目 | 狀態 |\n|---|---|\n| 打包 | 沒工單 |\n"
+    good = "# PLAN\n| 項目 | 狀態 |\n|---|---|\n| 打包 | 沒工單，已開 WO-410-90 |\n"
+    proj, cfg = c3w_project(tmp, "c3w5", runtime, {"plan_table": "PLAN.md"},
+                            {"RESUME_STATE.md": C3W_DONE, "PLAN.md": bad})
+    stop = lambda sid: rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg],  # noqa: E731
+                                   {"session_id": sid, "last_assistant_message": "ok"}, proj)
+    code, out, err = stop("s-1")
+    check("c3w #5 an orphan plan row: REMIND naming PLAN_ORPHAN_ROW, exit 0",
+          code == 0 and "STOP_GATE: REMIND" in out and "PLAN_ORPHAN_ROW" in out and "PLAN.md:4" in out,
+          (code, out, err))
+    (proj / "PLAN.md").write_text(good, encoding="utf-8")
+    code, out, err = stop("s-2")
+    check("c3w #5 the row names its work order: PASS", code == 0 and "STOP_GATE: PASS" in out
+          and "PLAN_" not in out, (code, out, err))
+    plain, cfg2 = c3w_project(tmp, "c3w5none", runtime, None, {"RESUME_STATE.md": C3W_DONE, "PLAN.md": bad})
+    code, out, err = rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg2],
+                                 {"session_id": "s-3", "last_assistant_message": "ok"}, plain)
+    check("c3w #5 no plan_table: the plan file is not read, PASS", code == 0 and "PLAN_" not in out, (code, out, err))
+    (proj / "RESUME_STATE.md").write_text(C3W_OPEN, encoding="utf-8")
+    (proj / "PLAN.md").write_text(bad, encoding="utf-8")
+    code, out, err = stop("s-4")
+    check("c3w #5 open work still blocks (N16) and the plan note rides along",
+          code == 2 and "STOP_GATE: BLOCK N16" in err and "PLAN_ORPHAN_ROW" in err, (code, out, err))
+
+
+def test_c3w_hook2_release_rules_manual(tmp):
+    """5.0.0 C3W hook #2 (KI-161 ③, KI-040): release.py runs rule_change.py changelog against the previous release
+    tag (a DW rule file changed since v1.0.0 that the CHANGELOG section does not name, or a section without the
+    對齊初衷 line, stops) and manual_step_scan.py on the checkout's pack (a step handed to the user stops). Named and
+    clean passes; a repo without the tools skips both. End to end through release.py dry runs."""
+    r = "release.py"
+    rule = "# 規則\n\n- 每次交付前必須跑 selftest。\n"
+    named = "\n### 規則改動\n\n- docs/01_rules.md：交付前必須跑 selftest。\n- 對齊初衷：讓交付前一定有測試。\n"
+    cases = {}
+    for name, files, note in (
+            ("unnamed", {"docs/01_rules.md": rule}, ""),
+            ("named", {"docs/01_rules.md": rule}, named),
+            ("manual", {"docs/01_rules.md": "# 說明\n\n請使用者手動執行 setup 指令。\n"}, ""),
+            ("bare", {"docs/01_rules.md": rule}, "")):
+        origin, base, config = rel_origin(tmp / "c3w_hook2", name)
+        work = rel_clone(origin, base / "work")
+        if name != "bare":
+            files["tools/rule_change.py"] = "# stand-in: release.py runs its own rule_change.py\n"
+            files["tools/manual_step_scan.py"] = "# stand-in: release.py runs its own manual_step_scan.py\n"
+        rel_commit(work, "1.1.0", files=files)
+        if note:
+            text = (work / "CHANGELOG.md").read_text(encoding="utf-8").replace("- notes for 1.1.0\n",
+                                                                              "- notes for 1.1.0\n" + note)
+            rel_write(work / "CHANGELOG.md", text)
+            rel_git(work, "add", "-A")
+            rel_git(work, "commit", "-q", "-m", "changelog names the rule change")
+        cases[name] = (work, config)
+    work, config = cases["unnamed"]
+    expect("hook #2: a DW rule file changed since v1.0.0 and not named in the section stops", r, 1, "--repo", work,
+           "--config", config, says=["CHANGELOG_MISSING docs/01_rules.md", "CHANGELOG_NO_PURPOSE 1.1.0",
+                                     "STEP FAIL: rule_change changelog --since v1.0.0", "RELEASE: FAIL"],
+           lacks=["STEP selftest"])
+    work, config = cases["named"]
+    expect("hook #2: the changed rule named with its 對齊初衷 line passes both steps", r, 0, "--repo", work, "--config",
+           config, says=["STEP rules: OK DW rule changes since v1.0.0", "STEP manual: OK MANUAL_SCAN: OK",
+                         "RELEASE: DRY_RUN"])
+    work, config = cases["manual"]
+    expect("hook #2: a doc that hands a step to the user stops at the manual step", r, 1, "--repo", work, "--config",
+           config, says=["MANUAL_STEP docs/01_rules.md:3", "STEP FAIL: manual_step_scan: exit 1", "RELEASE: FAIL"],
+           lacks=["STEP selftest"])
+    work, config = cases["bare"]
+    expect("hook #2: a repo without the two tools skips both steps", r, 0, "--repo", work, "--config", config,
+           says=["STEP rules: SKIP HEAD has no tools/rule_change.py", "STEP manual: SKIP HEAD has no "
+                 "tools/manual_step_scan.py", "RELEASE: DRY_RUN"])
+
+def test_c3w_hook3_doctor_health(tmp):
+    """5.0.0 C3W hook #3 (KI-170, KI-161 ②, KI-179): doctor.py shows the size limits (memory_size_check.size_limits
+    with the memory index), the rule overrides of the audit log (a safety one is a WARN) and record times later than
+    now, as reminders: exit 0 even when all three warn; the plain doctor run lists the same rows. Expected values: the
+    limits of docs (6144-byte memory index, 200-line rule file) and the records written here."""
+    d = tmp / "c3w_hook3"
+    for name, files in (("over", ki170_files(rule_lines=201)), ("fits", ki170_files(rule_lines=200))):
+        for rel, text in files.items():
+            (d / name / rel).parent.mkdir(parents=True, exist_ok=True)
+            rel_write(d / name / rel, text)
+    memory = d / "MEMORY.md"
+    rel_write(memory, "m" * 6145)
+    small = d / "MEMORY_small.md"
+    rel_write(small, "m" * 100)
+    audit = d / "audit.jsonl"
+    rel_write(audit, "\n".join(json.dumps(e) for e in (
+        {"seq": 1, "kind": "rule_override", "rule": "P-TEST", "reason": "CLAUDE.md:3",
+         "result": {"scope": "project", "safety": False}},
+        {"seq": 2, "kind": "rule_override", "rule": "DW-PUSH", "reason": "AGENTS.md:9",
+         "result": {"scope": "project", "safety": True}},
+        {"seq": 3, "kind": "result", "tool": "Bash"})) + "\n")
+    resume = d / "RESUME_STATE.md"
+    rel_write(resume, "# RESUME\n\n- 2026-12-12 10:00 merged\n- 2026-12-12 18:30 wrote the report\n")
+    now = "2026-12-12T12:00:00+08:00"
+    expect("hook #3: doctor --health shows every limit over, the safety override and the future time, and exits 0",
+           "doctor.py", 0, "--health", "--repo", d / "over", "--memory-index", memory, "--audit-log", audit,
+           "--time-file", resume, "--now", now,
+           says=["~ WARN                   size rule_lines: OVER", "201 lines (limit 200)",
+                 "~ WARN                   size memory: OVER", "INFO                     rule override: P-TEST",
+                 "~ WARN                   rule override: DW-PUSH source=AGENTS.md:9 scope=project SAFETY",
+                 "~ WARN                   future time: ", "RESUME_STATE.md:4 2026-12-12 18:30",
+                 "HEALTH: WARN warn=4"], lacks=["RESUME_STATE.md:3"])
+    expect("hook #3: within the limits, no override and no future time: all INFO, HEALTH: OK", "doctor.py", 0,
+           "--health", "--repo", d / "fits", "--memory-index", small, "--time-file", resume, "--now",
+           "2026-12-12T20:00:00+08:00",
+           says=["INFO                     size chain: OK", "INFO                     size memory: OK",
+                 "INFO                     future time: 1 file(s) read, 0 time(s)", "HEALTH: OK warn=0"],
+           lacks=["~ WARN"])
+    expect("hook #3: an unreadable memory index or audit log is a row, never a crash", "doctor.py", 0, "--health",
+           "--repo", d / "fits", "--memory-index", d / "none.md", "--audit-log", d / "none.jsonl",
+           says=["size memory: SKIP", "rule override: none in none.jsonl", "HEALTH: OK"])
+    rule_change = load_tool_240("rule_change")
+    got = [o["rule"] for o in rule_change.overrides(audit)]
+    check("hook #3: doctor lists what rule_change.overrides reads (the same two rules)", got == ["P-TEST", "DW-PUSH"],
+          str(got))
+
+
+def test_c3w_hook6_transcript_reader_in_hints(tmp):
+    """5.0.0 C3W hook #6 (KI-178, KI-253): rule_hints reads the transcript through transcript_reader.py, not its own
+    small reader: a round opened by a line the host wrote ("[Request interrupted by user]", a <task-notification>)
+    is not the PO speaking, so start_session there gets H-178S; a round the PO opened or a question the PO answered
+    stays quiet; the session-event tags the reader does not mark yet (<side-sessions-event>, <ci-monitor-event>) are
+    still not the user. The tail read (TAIL_BYTES) drops a cut first line. Expected values: S4 (KI-253) and docs/11."""
+    repo = c3l5_hint_repo(tmp, "c3w_hook6")
+    d = pathlib.Path(repo)
+
+    def line(role, content, **extra):
+        return json.dumps(dict({"type": role, "message": {"role": role, "content": content},
+                                "timestamp": "2026-12-12T07:00:00.000Z"}, **extra), ensure_ascii=False)
+
+    said = line("user", "請把 L5 的提醒做完。")
+    done = line("assistant", [{"type": "text", "text": "好。"}])
+    rounds = {"interrupted": [said, done, line("user", "[Request interrupted by user]")],
+              "notified": [said, done, line("user", "<task-notification>job 1 finished</task-notification>")],
+              "event": [said, done, line("user", "<ci-monitor-event>CI failed</ci-monitor-event>")],
+              "po": [done, said]}
+    for name, rows in rounds.items():
+        rel_write(d / f"{name}.jsonl", "\n".join(rows) + "\n")
+    start = lambda name: c3l5_hint(repo, "PreToolUse", tool_name="mcp__ccd_session__start_session",
+                                   tool_input={"title": "t"}, session_id=f"s-{name}",
+                                   transcript_path=str(d / f"{name}.jsonl"))
+    for name in ("interrupted", "notified", "event"):
+        out = start(name)
+        check(f"hook #6: a round opened by a host line ({name}) reminds H-178S", any("H-178S" in l for l in out), out)
+    check("hook #6: a round the PO opened stays quiet", start("po") == [])
+    mod = c3l5_mod("rule_hints")
+    msgs = mod.read_messages(d / "interrupted.jsonl")
+    check("hook #6: the messages are transcript_reader's (meta.seq, meta.host)",
+          [m["meta"].get("seq") for m in msgs] == [0, 1, 2] and msgs[2]["meta"].get("host") is True
+          and not mod.is_user(msgs[2]) and mod.is_user(msgs[0]), [m["meta"] for m in msgs])
+    big = d / "big.jsonl"
+    rel_write(big, "\n".join([line("assistant", [{"type": "text", "text": "x" * 500}])] * 40 + [said]) + "\n")
+    tail = mod.read_messages(big, 2000)
+    check("hook #6: the tail read drops the cut first line and keeps the last message",
+          tail and tail[-1]["content"] == "請把 L5 的提醒做完。" and all(m["role"] in ("user", "assistant") for m in tail),
+          [m["role"] for m in tail])
+
+
+def test_c3w_hook7_question_count_is_hint(tmp):
+    """5.0.0 C3W hook #7 (KI-194, 總監 ruling on the L7 list): the 一到三題 question count is a hint everywhere in the
+    pack, also in the files that are not L7's (docs/06b line 48 was the last rule-shaped one): every 一到三題 in
+    README, BOOTSTRAP, docs/ and templates/ has 建議 in the 12 characters before it. The PO gate next to it (BRIEF
+    DRAFT to the PO before work) stays."""
+    root = TOOLS.parent
+    files = [root / "README.md", root / "BOOTSTRAP.md"] + sorted((root / "docs").glob("*.md")) + sorted(
+        (root / "templates").glob("*.md"))
+    bare, seen = [], 0
+    for path in files:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+        for m in re.finditer("一到三題", text):
+            seen += 1
+            if "建議" not in text[max(0, m.start() - 12):m.start()]:
+                bare.append(f"{path.relative_to(root).as_posix()}:{text.count(chr(10), 0, m.start()) + 1}")
+    check("hook #7: every 一到三題 in the pack is a hint (建議 before it)", seen >= 3 and not bare, (seen, bare))
+    row = next((l for l in (root / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8").splitlines()
+                if l.startswith("| 2. 談需求")), "")
+    check("hook #7: docs/06b 談需求 still sends the BRIEF.md DRAFT to the PO", "BRIEF.md" in row and "給 PO 看" in row,
+          row[-120:])
+
+
+def test_c3w_hook8_line_requests(tmp):
+    """5.0.0 C3W hook #8 (the lines' 請 B3W 改): gate_check --resume fails a record time later than now
+    (FUTURE_TIMESTAMP, P-20; a 預計 line passes); spec_gate approve --from-chat keeps the verified approval once in
+    .dw_state/approvals.json (H-185); gate_check --brief --snapshot waits for another approval's history lock and says
+    HISTORY_BUSY instead of a traceback; handoff export --inventory prints the inventory lines and keeps its result;
+    status.py shows PO_PENDING items the Director may decide alone; scope_check warns when DIRECTOR_STATE.md names no
+    MERGER and keeps its verdict; resume_inject says a wake that never fired. End to end through the tools."""
+    d = tmp / "c3w_hook8"
+    d.mkdir(parents=True, exist_ok=True)
+    resume = d / "RESUME_STATE.md"
+    saved = os.environ.get("DW_NOW")
+    os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
+    try:
+        resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        expect("hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
+               resume, says=["FUTURE_TIMESTAMP line 8", "read the time from the clock"])
+        resume.write_text(RESUME_OK + "- 預計 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        expect("hook #8: the same time marked 預計 passes", "gate_check.py", 0, "--resume", resume,
+               lacks="FUTURE_TIMESTAMP")
+    finally:
+        if saved is None:
+            os.environ.pop("DW_NOW", None)
+        else:
+            os.environ["DW_NOW"] = saved
+    folder, brief = ki031_brief(d, "approve")
+    transcript = ki031_transcript(folder / "t.jsonl", [
+        ki031_agent("整張卡在上面，這樣對嗎？"), ki031_user("對，就是這樣，開始做", timestamp="2026-11-08T02:00:00Z")])
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
+    kept = folder / ".dw_state" / "approvals.json"
+    data = json.loads(kept.read_text(encoding="utf-8")) if kept.is_file() else []
+    check("hook #8: a verified approve keeps the approval with the user's words (H-185)",
+          code == 0 and "KEPT approval" in out and len(data) == 1 and "開始做" in data[0].get("words", "")
+          and data[0].get("action", "").startswith("spec_gate approve"), (out, data))
+    folder2, brief2 = ki031_brief(d, "honest")
+    code, out = run("spec_gate.py", "approve", "--brief", brief2, "--from-chat", "--transcript", folder2 / "none.jsonl")
+    check("hook #8: an approval that is not verified keeps nothing", "KEPT approval" not in out
+          and not (folder2 / ".dw_state" / "approvals.json").exists(), out)
+    busy = d / "busy"
+    brief3 = spec_brief_300(busy, approve=False)
+    real = c3l2_load("spec_gate")
+    with real.history_lock(busy / "brief-history"):
+        code, out = run("gate_check.py", "--brief", brief3, "--snapshot", busy / "brief-history")
+    check("hook #8: --brief --snapshot while another approval holds the lock: HISTORY_BUSY, no traceback",
+          code == 1 and "HISTORY_BUSY" in out and "Traceback" not in out + LAST_RUN["stderr"], (code, out))
+    repo, director = handoff_fixture_300(d / "handoff")
+    code, out = run("handoff.py", "export", "--director", director, "--inventory")
+    check("hook #8: handoff export --inventory prints the inventory and still exports",
+          code == 0 and "INVENTORY:" in out and "HANDOFF_EXPORT: DONE" in out, out[-600:])
+    page = d / "status" / "PO_PENDING.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("ID: OD-1\nSTATUS: open\nQUESTION: 修正輪數到 4 了，要不要做根因研究？\n"
+                    "ID: OD-2\nSTATUS: open\nQUESTION: 要不要刪除舊的證據資料夾？\n", encoding="utf-8")
+    conf = d / "status" / "director.json"
+    conf.write_text(json.dumps({"schema_version": 1, "name": "director", "po_page": {"path": "PO_PENDING.md", "counts": [
+        {"label": "open", "regex": r"^STATUS:\s*open\b"}]}, "max_lines": 20, "width": 200}), encoding="utf-8")
+    script = d / "status" / "status.py"
+    expect("hook #8: status_gen writes the Director status script", "status_gen.py", 0, "--out", script, "--config",
+           conf, says="WROTE")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script)], capture_output=True, encoding="utf-8")
+    check("hook #8: status.py shows the round question the Director decides alone, not the delete question",
+          "~ WARN PO_PENDING_SELF" in done.stdout and "PO_PENDING.md:3" in done.stdout
+          and "PO_PENDING.md:6" not in done.stdout, done.stdout[-600:])
+    if GIT:
+        scope_repo = git_fixture(d / "scope")
+        base = subprocess.run(["git", "-C", str(scope_repo), "rev-parse", "HEAD"], capture_output=True,
+                              encoding="utf-8").stdout.strip()
+        orders = d / "scope_dir" / "orders"
+        orders.mkdir(parents=True, exist_ok=True)
+        order = orders / "WO-001.md"
+        order.write_text(ORDER.format(base=base), encoding="utf-8")
+        (orders.parent / "DIRECTOR_STATE.md").write_text("# DIRECTOR_STATE\nPO_PAGE_URL: x\n", encoding="utf-8")
+        code, out = run("scope_check.py", "--order", order, "--repo", scope_repo)
+        check("hook #8: DIRECTOR_STATE.md without MERGER: scope_check warns, the verdict stays PASS",
+              code == 0 and "~ WARN MERGER" in out and "SCOPE_CHECK: PASS" in out, out[-500:])
+        (orders.parent / "DIRECTOR_STATE.md").write_text("# DIRECTOR_STATE\nMERGER: cld 總監線\n", encoding="utf-8")
+        code, out = run("scope_check.py", "--order", order, "--repo", scope_repo)
+        check("hook #8: MERGER named: no warning", code == 0 and "MERGER" not in out, out[-500:])
+    else:
+        skip("test_c3w_hook8_line_requests scope_check MERGER")
+    proj, cfg = c3w_project(tmp, "c3w8wake", {"stop_gate": {"state_dir": "state"}}, None, {"RESUME_STATE.md": C3W_DONE})
+    (proj / "state").mkdir(exist_ok=True)
+    record = {"schema": 1, "tasks": [{"name": "DW-wake-w1-20261111-090000", "at": "2026-11-11T09:00:00+08:00",
+                                      "status": "armed"}]}
+    (proj / "state" / "wake_os.json").write_text(json.dumps(record), encoding="utf-8")
+    start = {"session_id": "s-8", "hook_event_name": "SessionStart", "source": "resume"}
+    code, out, err = rg_hook_400("resume_inject.py", ["--file", proj / "RESUME_STATE.md", "--config", cfg, "--now",
+                                                      "2026-11-12T09:00:00+08:00"], start, proj)
+    check("hook #8: resume_inject says the wake that never fired", code == 0 and "HINT WAKE_MISSED: 1" in out
+          and "DW-wake-w1-20261111-090000" in out, (code, out, err))
+    record["tasks"][0]["status"] = "fired"
+    (proj / "state" / "wake_os.json").write_text(json.dumps(record), encoding="utf-8")
+    code, out, err = rg_hook_400("resume_inject.py", ["--file", proj / "RESUME_STATE.md", "--config", cfg, "--now",
+                                                      "2026-11-12T09:00:00+08:00"], dict(start, session_id="s-9"), proj)
+    check("hook #8: a fired wake: no WAKE_MISSED", code == 0 and "WAKE_MISSED" not in out, (code, out, err))
+
+
+def test_ki_155_delivery_needs_borrow_table(tmp):
+    """KI-155 (WO-410-06: worker 交件附抄誰表; B3W_TODO): a closing report whose RESEARCH names a C0 survey needs a
+    BORROWED: 抄誰表; dispatch_check --report warns BORROW_TABLE_MISSING without one and never blocks (exit 0, --strict
+    1). Legal exits, not warned: a filled table, `BORROWED: NONE <reason>`, RESEARCH: N/A (ROUTINE), no RESEARCH line;
+    an unfilled template row and a bare `NONE` are not an answer."""
+    d = tmp / "ki155_borrow"
+    d.mkdir(parents=True, exist_ok=True)
+    head = "首行：做完了\nRESULT: PASS\nDONE: 解析器\n"
+    head_table = "| 部分 | 抄／借了誰（連結） | 授權 | 自己寫的話：看過哪些、為何不用 |\n|---|---|---|---|\n"
+    cases = {
+        "no_table": (head + "RESEARCH: 工單 C0 節\nNEXT: 無\n", True),
+        "empty_rows": (head + "RESEARCH: PRIOR_ART.md\nBORROWED:\n" + head_table + "| | | | |\nNEXT: 無\n", True),
+        "bare_none": (head + "RESEARCH: PRIOR_ART.md\nBORROWED: NONE\n", True),
+        "template_line": (head + "RESEARCH: PRIOR_ART.md\nBORROWED: 抄誰表（RESEARCH 不是 N/A 時要寫）\n", True),
+        "filled": (head + "RESEARCH: PRIOR_ART.md\nBORROWED:\n" + head_table
+                   + "| CSV 解析 | https://example.org/csvlib | MIT | — |\n", False),
+        "none_reason": (head + "RESEARCH: 工單 C0 節\nBORROWED: NONE 三個候選都不合（理由見 C0），全部自己寫\n", False),
+        "routine": (head + "RESEARCH: N/A\n", False),
+        "no_research": (head, False),
+        "fenced_only": (head + "```text\nRESEARCH: PRIOR_ART.md\n```\n", False),
+    }
+    for name, (text, warns) in cases.items():
+        report = d / f"REPORT_{name}.md"
+        report.write_text(text, encoding="utf-8")
+        code, out = run("dispatch_check.py", "--report", report)
+        check(f"KI-155 delivery {name}: {'warns' if warns else 'no warning'}, exit 0",
+              code == 0 and ("BORROW_TABLE_MISSING" in out) == warns
+              and f"BORROW_TABLE: {'WARN' if warns else 'OK'} reports=1" in out, (code, out))
+    code, out = run("dispatch_check.py", "--report", d / "REPORT_no_table.md", "--strict")
+    check("KI-155 delivery: --strict turns the warning into exit 1", code == 1 and "BORROW_TABLE_MISSING" in out, out)
+    template = (TOOLS.parent / "templates" / "TASK_REPORT.md").read_text(encoding="utf-8")
+    check("KI-155 delivery: templates/TASK_REPORT.md has the BORROWED 抄誰表 under RESEARCH",
+          re.search(r"RESEARCH: .*\n(?:REFERENCES_TRIED: .*\n)?BORROWED: 抄誰表", template) is not None)  # C3W: RESEARCH / REFERENCES_TRIED stay adjacent (prior-art test)
+
+
+def test_c3w_r1_counts_and_empty(tmp):
+    """5.0.0 C3W R-1 (KI-208 widened; Agnostic-AI L2, metaswarm): a check this version added says how much it read, and
+    0 items read is never PASS / OK: plan_rows_check prints rows=N (EMPTY, exit 1, for a plan with no table row),
+    manual_step_scan prints MANUAL_SCAN: EMPTY (exit 2) when no file was scanned, rules_purpose_check replay prints
+    REPLAY: EMPTY (exit 1) for a log with no call; release.py turns the manual-scan EMPTY into a SKIP step."""
+    d = tmp / "c3w_r1"
+    d.mkdir(parents=True, exist_ok=True)
+    empty = d / "EMPTY_PLAN.md"
+    empty.write_text("# 計畫\n\n只有文字，沒有表。\n", encoding="utf-8")
+    expect("R-1: a plan with no table row is EMPTY, not OK", "plan_rows_check.py", 1, empty,
+           says=["EMPTY", "rows=0", "not a pass"], lacks="OK ")
+    plan = d / "PLAN.md"
+    plan.write_text("| 項目 | 狀態 |\n|---|---|\n| WO-1 | 做完 |\n| WO-2 | open |\n", encoding="utf-8")
+    expect("R-1: plan_rows_check prints how many rows it read", "plan_rows_check.py", 0, plan, says="rows=2",
+           lacks="EMPTY")
+    folder = d / "no_markdown"
+    folder.mkdir(exist_ok=True)
+    (folder / "a.txt").write_text("請使用者自己按按鈕\n", encoding="utf-8")
+    expect("R-1: manual_step_scan over no Markdown file is EMPTY, exit 2", "manual_step_scan.py", 2, folder,
+           says="MANUAL_SCAN: EMPTY files=0", lacks="MANUAL_SCAN: OK")
+    expect("R-1: manual_step_scan still says OK with its count when it read files", "manual_step_scan.py", 0,
+           TOOLS.parent / "docs" / "10_lessons_learned.md", "--summary", says="MANUAL_SCAN: OK files=1")
+    calls = d / "no_calls.jsonl"
+    calls.write_text("\n", encoding="utf-8")
+    expect("R-1: a replay of no tool call is EMPTY, exit 1", "rules_purpose_check.py", 1, "replay", "--calls", calls,
+           "--summary", says="REPLAY: EMPTY calls=0", lacks="REPLAY: OK")
+    expect("R-1: rules_registry check prints how many rows it read", "rules_registry.py", 0, "check", "--repo",
+           TOOLS.parent, says="RULES_REGISTRY: PASS rows=")
+    empty_repo = d / "empty_registry"
+    (empty_repo / "tools").mkdir(parents=True, exist_ok=True)
+    (empty_repo / "tools" / "RULES_REGISTRY.json").write_text(
+        json.dumps({"schema": "dw-rules-registry/1", "about": "x", "rules": []}), encoding="utf-8")
+    expect("R-1: a registry of no row is EMPTY, not PASS", "rules_registry.py", 1, "check", "--repo", empty_repo,
+           says="RULES_REGISTRY: EMPTY rows=0", lacks="RULES_REGISTRY: PASS")
+    source = (TOOLS / "release.py").read_text(encoding="utf-8")
+    check("R-1: release.py reads MANUAL_SCAN: EMPTY as a SKIP step, not OK",
+          'verdict.startswith("MANUAL_SCAN: EMPTY")' in source and 'self.step("manual", "SKIP", verdict)' in source)
+
+
+def test_c3w_r2_prejudge_hint(tmp):
+    """5.0.0 C3W R-2 (KI-172 widened; superpowers task-reviewer-prompt): a review request or a blind-layer text that
+    judges before the review (不要標 / 最多算 minor / 計畫就是這樣 / do not flag / by design) gets a hint; never a
+    block: dispatch_check --review-request exits 0, pack_check's verdict does not change. Plain questions,
+    「標註」 and a time limit are not hinted."""
+    d = tmp / "c3w_r2"
+    d.mkdir(parents=True, exist_ok=True)
+    for n, said in enumerate(("袖子那條線不要標。", "手套的問題最多算 minor。", "鏡頭跳一下，計畫就是這樣。",
+                              "Do not flag the sleeve seam.", "The pause at frame 40 is by design... that's by design.")):
+        req = d / f"REQ_{n}.md"
+        req.write_text(f"# 審查\n請看第 40～44 格。\n{said}\n", encoding="utf-8")
+        code, out = run("dispatch_check.py", "--review-request", req)
+        check(f"R-2: {said!r} is hinted, exit 0", code == 0 and "judges before the review" in out
+              and f"{req} line 3" in out, (code, out))
+    for n, said in enumerate(("手套在第 44 格有沒有合上？", "README 不要標註版本號。", "最多看 3 分鐘。",
+                              "請標出你看到的所有缺點。")):
+        req = d / f"FINE_{n}.md"
+        req.write_text(f"# 審查\n{said}\n", encoding="utf-8")
+        code, out = run("dispatch_check.py", "--review-request", req)
+        check(f"R-2: {said!r} is not hinted", code == 0 and "judges before the review" not in out, (code, out))
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("c3w_r2_pack", TOOLS / "pack_check.py")
+    pack = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pack)
+    check("R-2: pack_check prejudge_lines names the line; its own BLIND_TEXT negatives stay clean",
+          pack.prejudge_lines("a\n這裡最多算 minor\n") == [2]
+          and not any(pack.prejudge_lines(neg) for rule in pack.BLOCK_RULES if rule["id"] == "BLIND_TEXT"
+                      for neg in rule["negatives"]))
+    source = (TOOLS / "pack_check.py").read_text(encoding="utf-8")
+    check("R-2: pack_check prints PREJUDGE as a ~ WARN after its FAIL lines, outside the findings",
+          "~ WARN PREJUDGE" in source and "findings.append(f\"prejudge" not in source)
+
+
+def test_c3w_r4_approval_items(tmp):
+    """5.0.0 C3W R-4 (KI-185; agentic-sop outcome.go): an approval names the items it settles; covers says YES only
+    for a named item; an approval naming none is kept with ~ WARN APPROVAL_NO_ITEMS (recorded, never blocked);
+    spec_gate's kept approval names the BRIEF and its version."""
+    state = tmp / "c3w_r4" / ".dw_state"
+    code, out = run("rule_hints.py", "approve", "--action", "git push github-private", "--words", "KI-185 可以推",
+                    "--scope", "只推這一次（KI-185）", "--source", "chat", "--state-dir", state)
+    check("R-4: the items are read from the scope", code == 0 and "items=KI-185" in out
+          and "APPROVAL_NO_ITEMS" not in out, out)
+    code, out = run("rule_hints.py", "approve", "--action", "rm build", "--words", "好", "--scope", "這次",
+                    "--source", "chat", "--state-dir", state, "--items", "TODO-07,WO-410-69")
+    check("R-4: --items names them", code == 0 and "items=TODO-07,WO-410-69" in out, out)
+    code, out = run("rule_hints.py", "approve", "--action", "rm tmp", "--words", "好", "--scope", "這次",
+                    "--source", "chat", "--state-dir", state)
+    check("R-4: an approval naming no item is kept with a WARN, exit 0",
+          code == 0 and "APPROVAL_KEPT" in out and "~ WARN APPROVAL_NO_ITEMS" in out, out)
+    expect("R-4: a named item is covered", "rule_hints.py", 0, "covers", "WO-410-69", "--state-dir", state,
+           says=["COVERS: YES", "approvals=1"])
+    expect("R-4: an item no approval names is not approved", "rule_hints.py", 1, "covers", "KI-186",
+           "--state-dir", state, says="COVERS: NO")
+    data = json.loads((state / "approvals.json").read_text(encoding="utf-8"))
+    check("R-4: approvals.json keeps the items of each approval",
+          [e.get("items") for e in data] == [["KI-185"], ["TODO-07", "WO-410-69"], []], repr(data))
+    source = (TOOLS / "spec_gate.py").read_text(encoding="utf-8")
+    check("R-4: spec_gate's kept approval names the BRIEF and its version",
+          'items=[f"{pathlib.Path(brief).name}@rev{rev}"]' in source)
+
+
+def test_c3w_r_texts(tmp):
+    """5.0.0 C3W R-3 / R-5 / R-8 / R-9 (texts): the ruling register has a 錯了的代價 column (KI-183) and the closing
+    lists every DD; docs/10 G-22 lists 只能停 and 不准停; docs/06b says AI may replace a program judgement only with
+    data showing 0 looser passes and 0 missed human gates (KI-189); the template still gives gate_check no WARN."""
+    template = (TOOLS.parent / "templates" / "DECISION_REGISTER.md").read_text(encoding="utf-8")
+    check("R-3: DECISION_REGISTER B has 錯了的代價 between 回退方式 and 驗收案例, and the closing lists every DD",
+          "| 回退方式 | 錯了的代價 | 驗收案例 | 狀態 |" in template and "| DD-01 | | | | | | | | ACTIVE |" in template
+          and "把這一輪的 DD 列完整列出" in template)
+    lessons = (TOOLS.parent / "docs" / "10_lessons_learned.md").read_text(encoding="utf-8")
+    check("R-5: G-22 lists 只能停 (three) and 不准停", "只能停（5.0.0 R-5" in lessons and "不准停（5.0.0 R-5" in lessons
+          and "BLOCKED_ON_PO" in lessons and "等背景工作或子代理跑完" in lessons)
+    proc = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
+    check("R-8: docs/06b sets the bar for AI replacing a program judgement",
+          "5.0.0 R-8" in proc and "更寬鬆的放行 = 0" in proc and "漏掉的人工關卡 = 0" in proc)
+    expect("R-3/R-5/R-8: the changed texts hand no step to the user", "manual_step_scan.py", 0,
+           TOOLS.parent / "templates" / "DECISION_REGISTER.md", TOOLS.parent / "docs" / "10_lessons_learned.md",
+           TOOLS.parent / "docs" / "06b_on_demand_procedures.md", "--summary", says="MANUAL_SCAN: OK files=3")
+
+
+def test_c3w_r10_shared_parity(tmp):
+    """5.0.0 C3W R-10 (KI-254 fallback; compound durable-bar-parity): base_sync_check --shared compares every copy of a
+    DW-SHARED marked block (Markdown or # comments); the same text passes, a changed copy and an unclosed block fail,
+    one copy only is a WARN, no block at all is EMPTY (exit 2, not a pass)."""
+    d = tmp / "c3w_r10"
+    d.mkdir(parents=True, exist_ok=True)
+    a, b, c, e = d / "a.md", d / "b.py", d / "c.md", d / "e.md"
+    a.write_text("前言\n<!-- DW-SHARED allowed -->\nAllowed: 照訊息改做\n<!-- /DW-SHARED allowed -->\n", encoding="utf-8")
+    b.write_bytes("# DW-SHARED allowed\r\nAllowed: 照訊息改做   \r\n# /DW-SHARED allowed\r\n".encode("utf-8"))
+    c.write_text("<!-- DW-SHARED allowed -->\nAllowed: 自己改規則表\n<!-- /DW-SHARED allowed -->\n"
+                 "<!-- DW-SHARED open -->\n沒有結尾\n", encoding="utf-8")
+    e.write_text("沒有標記\n", encoding="utf-8")
+    expect("R-10: the same block in .md and .py (CRLF, end spaces) passes", "base_sync_check.py", 0, "--shared", a, b,
+           says="SHARED: PASS ids=1 copies=2 problems=0")
+    expect("R-10: a changed copy and an unclosed block fail", "base_sync_check.py", 1, "--shared", a, c,
+           says=["SHARED_DIFFERS allowed", "SHARED_UNCLOSED", "SHARED: FAIL"])
+    expect("R-10: one copy only is a WARN", "base_sync_check.py", 0, "--shared", a,
+           says=["~ WARN SHARED_SINGLE allowed", "SHARED: PASS ids=1 copies=1"])
+    expect("R-10: no marked block is EMPTY, not a pass", "base_sync_check.py", 2, "--shared", e,
+           says="SHARED: EMPTY", lacks="SHARED: PASS")
+
+
+def test_c3w_deferred_mention_not_listed(tmp):
+    """5.0.0 C3W (KI-006 widened): --check-changelog counts a row as listed by the head of a bullet line only. An open
+    row whose text names a done row (KI-244's text names KI-113) is not a stale listing, so the part that
+    --changelog-deferred prints passes its own check; a done row on a bullet of its own still fails."""
+    d = tmp / "c3w_deferred_mention"
+    d.mkdir(parents=True, exist_ok=True)
+    _write_text(d / "run1.log", "exit 0\n")
+    rows = [ki410_row("KI-001", issue="`tools/ki_001.py` 讀錯，和 KI-002 同一段"),
+            ki410_row("KI-002", status="done", evidence="`run1.log` test_ki_002_parse")]
+    ledger = ki410_ledger(d, "ledger", rows)
+    f = "known_issues_check.py"
+    code, out = run(f, ledger, "--changelog-deferred")
+    good = ki410_changelog(d, "good", out.strip() + "\n")
+    expect("C3W deferred: a done row named inside an open row's text is not listed", f, 0, ledger, "--check-changelog",
+           good, says="CHANGELOG_DEFERRED: PASS version=5.0.0 open=1 listed=1", lacks="CHANGELOG_DEFERRED_STALE")
+    stale = ki410_changelog(d, "stale", out.strip() + "\n- KI-002（中，WO-1）：已修好\n")
+    expect("C3W deferred: a done row on its own bullet still fails", f, 1, ledger, "--check-changelog", stale,
+           says="CHANGELOG_DEFERRED_STALE: KI-002")
+
+# ---- C3W end ----
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -36261,6 +36867,23 @@ def main():
         guarded(test_ki_256_bootstrap_readme_agree)  # 5.0.0 C3L7 KI-256
         guarded(test_ki_255_readme_map, tmp)  # 5.0.0 C3L7 KI-255
         # ---- C3L7 end ----
+        # ---- C3W begin ----
+        guarded(test_c3w_hook1_rule_hints_wired, tmp)  # 5.0.0 C3W hook #1
+        guarded(test_c3w_hook4_interrupted_hint, tmp)  # 5.0.0 C3W hook #4
+        guarded(test_c3w_hook5_plan_rows_at_stop, tmp)  # 5.0.0 C3W hook #5
+        guarded(test_c3w_hook2_release_rules_manual, tmp)
+        guarded(test_c3w_hook3_doctor_health, tmp)
+        guarded(test_c3w_hook6_transcript_reader_in_hints, tmp)
+        guarded(test_c3w_hook7_question_count_is_hint, tmp)
+        guarded(test_c3w_hook8_line_requests, tmp)
+        guarded(test_ki_155_delivery_needs_borrow_table, tmp)
+        guarded(test_c3w_r1_counts_and_empty, tmp)
+        guarded(test_c3w_r2_prejudge_hint, tmp)
+        guarded(test_c3w_r4_approval_items, tmp)
+        guarded(test_c3w_r_texts, tmp)
+        guarded(test_c3w_r10_shared_parity, tmp)
+        guarded(test_c3w_deferred_mention_not_listed, tmp)
+        # ---- C3W end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -610,6 +610,24 @@ def rule_edit_fields(call):
         return None
 
 
+def rule_hint_lines(call, log=None):
+    """5.0.0 C3W hook #1: rule_hints reminders of this PostToolUse call (HINT lines), for the project in the call's
+    cwd; a shown hint adds a kind=hint line to LOG. Any failure gives none: the audit line comes first."""
+    if call.get("hook_event_name", "PostToolUse") != "PostToolUse":
+        return []
+    cwd = call.get("cwd")
+    if not isinstance(cwd, str) or not cwd.strip() or not pathlib.Path(cwd).is_dir():
+        return []  # no project folder in the call: no reminder, and no rule_hints state written where we happen to run
+    try:
+        spec = importlib.util.spec_from_file_location("dw_audit_rule_hints",
+                                                      pathlib.Path(__file__).with_name("rule_hints.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.hook_lines("PostToolUse", call, pathlib.Path(cwd), audit=log)
+    except Exception:  # noqa: BLE001 - a reminder never costs the audit line
+        return []
+
+
 def cmd_append(a):
     try:
         call = json.loads(sys.stdin.read())
@@ -628,11 +646,15 @@ def cmd_append(a):
             append_entry(log, event_entry(**edit))
     except (AuditError, OSError, ValueError) as error:
         failed = error
+    hints = rule_hint_lines(call, None if failed else log)
     if updated is not None:
         out = {"hookEventName": "PostToolUse", "updatedToolOutput": updated}
-        if failed:
-            out["additionalContext"] = f"audit_log: output masked, but the audit line was NOT written: {failed}"
+        context = ([f"audit_log: output masked, but the audit line was NOT written: {failed}"] if failed else []) + hints
+        if context:
+            out["additionalContext"] = "\n".join(context)
         print(json.dumps({"hookSpecificOutput": out}, ensure_ascii=False))
+    elif hints:  # 5.0.0 C3W hook #1: plain stdout only when no JSON answer goes out
+        print("\n".join(hints))
     if failed:
         print(f"audit_log: masked={'yes' if updated is not None else 'no'} written=no: {failed}", file=sys.stderr)
         return 0 if updated is not None else 1
