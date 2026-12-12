@@ -1153,7 +1153,7 @@ def test_chat_to_product(tmp):
               ("docs/12_chat_to_product.md", "### 六、選擇頁不漏讀"), ("docs/12_chat_to_product.md", '"comments": {}'),
               ("docs/12_chat_to_product.md", "seenAt"), ("docs/12_chat_to_product.md", "ArtifactComments"),
               ("docs/03_communication.md", "選擇頁"), ("docs/06_resume_lossless.md", "選擇頁")]
-    for path, needle in wanted:
+    for path, needle in readme_swap(wanted):  # 5.0.0 C3L4 (KI-255): a variant names its own README words
         total += 1
         if needle not in doc_text(root, path):
             failures.append(f"chat to product: {path} lacks {needle!r} (docs/12)")
@@ -1211,7 +1211,7 @@ def test_onboarding_v210(tmp):
                ("BOOTSTRAP.md", "貼卡前只備好首批工單草稿，`gate_check --order` 和追溯核對留到鎖卡後、開第一位 worker 前"),
                ("BOOTSTRAP.md", "表中標「延後」的步驟到那時才做"),
                ("README.md", "其他文件照地圖的「何時讀」需要時才讀（PURPOSE.md 在談需求前；小白模式另讀 12a；在 Claude Desktop 上另讀 11）")]
-    for path, needle in wanted:
+    for path, needle in readme_swap(wanted):  # 5.0.0 C3L4 (KI-255)
         total += 1
         if needle not in docs[path]:
             failures.append(f"onboarding 2.1.0: {path} lacks {needle!r}")
@@ -8146,7 +8146,7 @@ def po_page_docs():
 
 def po_page_doc_problems(docs):
     """2.2.0 (WO-DW-220-W1 MUST 1, 2, 4): what the docs must say about the PO page, and the old wording they must not."""
-    problems = [f"{path} lacks {needle!r}" for path, needle in PO_PAGE_WANTED if needle not in docs.get(path, "")]
+    problems = [f"{path} lacks {needle!r}" for path, needle in readme_swap(PO_PAGE_WANTED) if needle not in docs.get(path, "")]
     boot = docs.get("BOOTSTRAP.md", "")
     first = boot.split("## 先問模式", 1)[-1].split("### 小白快速路徑", 1)[0] if "## 先問模式" in boot else ""
     publish, reply = first.find("第 6 步第 1 點（`pin: true`）"), first.find("第一則回覆附上網址")
@@ -8179,7 +8179,7 @@ def test_po_page_docs():
     total += 1
     for problem in po_page_doc_problems(docs):
         failures.append(f"po page docs: {problem}")
-    for path, needle in PO_PAGE_WANTED:
+    for path, needle in readme_swap(PO_PAGE_WANTED):  # 5.0.0 C3L4 (KI-255)
         changed = dict(docs, **{path: docs.get(path, "").replace(needle, "")})
         killed(f"po page docs without {needle!r} in {path}", po_page_doc_problems(changed))
     boot = docs["BOOTSTRAP.md"]
@@ -14308,7 +14308,10 @@ def version_problems(version, text, release, top=True):
             problems.append((f"the first CHANGELOG heading is {release} with a date", heads[0] if heads else ""))
     elif not any(re.fullmatch(dated, h) for h in heads):
         problems.append((f"the CHANGELOG still has the {release} heading with a date", str(heads[:3])))
-    if any(h.startswith("Unreleased") for h in heads):
+    drafts = [n for n, h in enumerate(heads) if h.startswith("Unreleased")]
+    # 5.0.0 C3L4 (KI-255): an older release's test allows the next release being written on top (`## Unreleased（…草稿…）`
+    # until the release day); a draft anywhere else, or two, or one while this release is the current one, is a problem
+    if drafts and (top or drafts != [0]):
         problems.append(("no Unreleased draft left", str(heads[:2])))
     body = changelog_section(text, release) or ""
     for part in ("### 新增", "### 行為改變", "### 遷移", "### 延後"):
@@ -32190,9 +32193,6 @@ def test_ki_170_size_limits(tmp):
         if module is not None:
             killed(f"KI-170 release: {label}", wrong(ki004_mutant_out(module, ["--repo", work, "--config", config])))
 
-# ---- C3L4 end ----
-
-
 def ki128_commit(work, name, message):
     """One more commit on a release fixture (a file per commit), the message as given (subject, blank line, body)."""
     rel_write(work / name, name + "\n")
@@ -32260,6 +32260,116 @@ def test_ki_128_ai_attribution(tmp):
         module = mutant(TOOLS / r, swaps, "release_ki128_" + label.replace(" ", "_"))
         if module is not None:
             killed(f"KI-128 release: {label}", wrong(ki004_mutant_out(module, ["--repo", repo, "--config", conf])))
+
+def readme_words(root):
+    """5.0.0 C3L4 (KI-255): ({base README sentence: [variant sentences]}, problems) from adapters/*/VARIANT.json
+    "readme_words". A variant README says some base sentences in its own words (agy: ask_question instead of the Claude
+    page; dsh: no docs/11); it names them here instead of keeping its own copy of this selftest. Only README.md is
+    swapped (the other docs come from the base unchanged); each value is one sentence or a list of them, never empty."""
+    words, problems = {}, []
+    for path in sorted(pathlib.Path(root).glob("adapters/*/VARIANT.json")):
+        shown = path.relative_to(root).as_posix()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            problems.append(f"{shown} cannot be read: {error}")
+            continue
+        table = data.get("readme_words") if isinstance(data, dict) else None
+        if table is None:
+            continue
+        if not isinstance(table, dict):
+            problems.append(f"{shown} readme_words is not an object of base sentence -> variant sentence(s)")
+            continue
+        for base, said in table.items():
+            said = [said] if isinstance(said, str) else said
+            if not (isinstance(said, list) and said and all(isinstance(s, str) and s.strip() for s in said)):
+                problems.append(f"{shown} readme_words {base!r}: give the sentence(s) the variant README says instead")
+            elif base in words:
+                problems.append(f"{shown} readme_words {base!r}: another VARIANT.json already names it")
+            else:
+                words[base] = said
+    return words, problems
+
+
+def readme_swap(pairs, root=None):
+    """5.0.0 C3L4 (KI-255): the (path, sentence) pairs a doc test looks for, with each README.md sentence the
+    variant's VARIANT.json names replaced by the variant's own sentence(s); the base (no VARIANT.json) is unchanged."""
+    words = readme_words(TOOLS.parent if root is None else root)[0]
+    out = []
+    for path, needle in pairs:
+        if path == "README.md" and needle in words:
+            out.extend(("README.md", said) for said in words[needle])
+        else:
+            out.append((path, needle))
+    return out
+
+
+def test_ki_255_draft_on_top_and_readme_words(tmp):
+    """5.0.0 C3L4 (KI-255, first two items): (1) the test of an older release (version_problems top=False, as
+    test_version_400 / 401) allows the next release being written on top (`## Unreleased（5.0.0 草稿…）`), never a draft
+    in the middle, two drafts, or a draft while the release is the current one. (2) A variant names the README
+    sentences it words differently in adapters/<name>/VARIANT.json "readme_words" (base sentence -> its own), so the
+    README checks (onboarding, PO page) run unchanged in agy / dsh instead of a selftest override; README.md only,
+    never empty, a VARIANT.json that cannot be read is a problem. Mutation tested."""
+    version, text = upstream_300(TOOLS.parent)
+    heads = re.findall(r"^## ([^\n]*)", text, re.M)
+    first = "## " + heads[0]
+    draft = text.replace(first, "## Unreleased（" + heads[0].split()[0] + " 草稿：發版時改成日期）", 1)
+    middle = text.replace("\n## 4.0.0 — ", "\n## Unreleased\n\n- x\n\n## 4.0.0 — ", 1)
+    both = draft.replace("\n## 4.0.0 — ", "\n## Unreleased\n\n- x\n\n## 4.0.0 — ", 1)
+    check("KI-255: an older release passes with the next one drafted on top (4.0.0, 4.0.1)",
+          version_problems(version, draft, "4.0.0", top=False) == []
+          and version_problems(version, draft, "4.0.1", top=False) == [],
+          str(version_problems(version, draft, "4.0.0", top=False)))
+    for label, sample, release, top in (("a draft in the middle", middle, "4.0.0", False), ("two drafts", both, "4.0.0", False),
+                                         ("a draft while the release is the current one", draft, heads[0].split()[0], True)):
+        check(f"KI-255: {label} is still a problem", ("no Unreleased draft left" in
+              [name for name, _ in version_problems(version, sample, release, top)]), label)
+    anchor = "if drafts and (top or drafts != " + "[0]):"
+    for label, new, sample, release, top, wrong in (
+            ("a draft in the middle allowed", "if drafts and top:", middle, "4.0.0", False, lambda got: got == []),
+            ("no draft allowed", "if drafts:", draft, "4.0.0", False, lambda got: got != [])):
+        module = mutant(TOOLS / "selftest.py", [(anchor, new)], "selftest_ki255_" + label.replace(" ", "_"))
+        if module is not None:
+            killed(f"KI-255: {label}", wrong(module.version_problems(version, sample, release, top)))
+    d = tmp / "c3l4_255"
+    pairs = [("README.md", "base sentence A"), ("BOOTSTRAP.md", "base sentence A"), ("README.md", "base sentence B")]
+    for name, files in (("base", {}),
+                        ("var", {"adapters/x/VARIANT.json": json.dumps({"default_strength": "standard", "readme_words": {
+                            "base sentence A": ["variant one", "variant two"], "base sentence B": "variant B"}})}),
+                        ("broken", {"adapters/x/VARIANT.json": "{not json"}),
+                        ("empty", {"adapters/x/VARIANT.json": json.dumps({"readme_words": {"base sentence A": []}})}),
+                        ("number", {"adapters/x/VARIANT.json": json.dumps({"readme_words": {"base sentence A": 3}})}),
+                        ("twice", {"adapters/x/VARIANT.json": json.dumps({"readme_words": {"base sentence A": "v1"}}),
+                                   "adapters/y/VARIANT.json": json.dumps({"readme_words": {"base sentence A": "v2"}})})):
+        (d / name).mkdir(parents=True)
+        for rel, body in files.items():
+            (d / name / rel).parent.mkdir(parents=True, exist_ok=True)
+            rel_write(d / name / rel, body)
+    check("KI-255: the base (no VARIANT.json) checks its own sentences", readme_swap(pairs, d / "base") == pairs
+          and readme_words(d / "base") == ({}, []))
+    swapped = readme_swap(pairs, d / "var")
+    check("KI-255: a variant's README sentences are swapped, other docs keep the base sentence",
+          swapped == [("README.md", "variant one"), ("README.md", "variant two"), ("BOOTSTRAP.md", "base sentence A"),
+                      ("README.md", "variant B")], str(swapped))
+    for name, word in (("broken", "cannot be read"), ("empty", "give the sentence"), ("number", "give the sentence"),
+                       ("twice", "another VARIANT.json")):
+        found = readme_words(d / name)[1]
+        check(f"KI-255: readme_words {name} is a problem", any(word in p for p in found), str(found))
+    check("KI-255: this checkout's VARIANT.json readme_words (if any) read without a problem",
+          readme_words(TOOLS.parent)[1] == [], str(readme_words(TOOLS.parent)[1]))
+    readme = "# variant\n\nvariant one, then variant two.\nvariant B.\n"
+    check("KI-255: the variant README passes with readme_words and fails without",
+          all(n in readme for p, n in swapped if p == "README.md")
+          and not all(n in readme for p, n in pairs if p == "README.md"))
+    swap_anchor = 'if path == "README.md" and ' + "needle in words:"
+    module = mutant(TOOLS / "selftest.py", [(swap_anchor, "if needle in words:")], "selftest_ki255_every_doc")
+    if module is not None:
+        killed("KI-255: every doc swapped, not only README.md",
+               ("BOOTSTRAP.md", "base sentence A") not in module.readme_swap(pairs, d / "var"))
+
+# ---- C3L4 end ----
+
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
@@ -32712,6 +32822,7 @@ def main():
         guarded(test_ki_245_changelog_deferred_masked, tmp)
         guarded(test_ki_170_size_limits, tmp)
         guarded(test_ki_128_ai_attribution, tmp)
+        guarded(test_ki_255_draft_on_top_and_readme_words, tmp)
         # ---- C3L4 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
