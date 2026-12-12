@@ -228,6 +228,10 @@
   - 檢查指令：`rules_registry.py check`。
 - 新規則照這個順序選落實方式（R-6）：能刪就刪 → 檢查（工具或測試）→ 標準（範本或格式檔，form standard 要寫出檔案）→ 判斷（judgment，寫理由和驗證方法）。
   - 只寫成文字（form text）的規則，`guard_check.py` 會列成 MISSING；改登記成上面任一種就過。
+- 規則編號：基板和變體共用一份登記 `tools/RULE_IDS.json`（5.0.0 KI-192）。
+  - G 加數字的編號歸基板。變體沿用基板的 G 編號，只能是同一條規則；變體自己的規則用自己的前綴（agy `AG`、cdx `CDX_`、dsh `DSH_`、cld `CLD_`）。
+  - 撞號時 `rules_registry.py check` 失敗（RULE_ID_COLLISION／RULE_ID_PREFIX），訊息寫出改名建議。
+  - 同一個編號在基板和變體指不同規則，由人判斷後記在登記檔的 `collisions`；變體還在用就失敗，直到改名。
 - 同一條教訓第二次出事，就要升級成回歸測試。
   - 已知問題總表裡，同一個防重犯條目（AR）被兩列以上引用，至少一列要有回歸測試；`guard_check.py --ledger` 檢查。
   - 程式看不到的教訓，在登記表寫一列 judgment，`ar` 列出那個條目，寫明理由。

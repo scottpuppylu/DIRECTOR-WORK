@@ -36323,6 +36323,76 @@ def c3l5b_ledger(rows):
         f"| {i} | 問題 | base | 稽核 | P2 | WO-1 | {st} | {ev} | {ar} |\n" for i, st, ev, ar in rows)
 
 
+def test_ki_192_rule_id_registry(tmp):
+    """5.0.0 KI-192 (P2): one rule-id registry (tools/RULE_IDS.json) for the base and every variant; a collision fails
+    rules_registry.py check. G-numbers belong to the base; a variant's own rules take its prefix. Not blocked: a
+    variant using a base G-number for the same base rule, ids in a variant's self-tests, a new adapter that only
+    reuses base ids, the base checkout itself."""
+    repo = c3l5_dir(tmp, "k192")
+    ids = {"schema": "dw-rule-ids/1", "base": {"pattern": "^G\\d{2,3}$"},
+           "variants": {"antigravity": {"prefix": "AG"}, "codex": {"prefix": "CDX_"}, "deepseek": {"prefix": "DSH_"}},
+           "collisions": [{"id": "G12", "variant": "deepseek", "base_rule": "no disk wipe",
+                           "variant_rule": "no kill by name", "rename_to": "DSH_KILL_BY_NAME"},
+                          {"id": "G53", "variant": "antigravity", "base_rule": "tags", "variant_rule": "sign-in files",
+                           "rename_to": "AG53"}]}
+    base = dict(C3L5_PURPOSE_FILES, **{
+        "tools/guard_rules.json": json.dumps({"rules": [{"id": i, "message": "m"} for i in ("G01", "G12", "G53")]}),
+        "tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-1")]),
+        "tools/RULE_IDS.json": json.dumps(ids),
+        "adapters/codex/cdx_hook.py": 'BLOCK_RULES = [\n    {"id": "CDX_A", "purpose": "p"},\n]\nUSE = "G01"\n',
+        "adapters/codex/selftest_cdx.py": 'X = "G99"\nBLOCK_RULES = [\n    {"id": "ODD", "purpose": "p"},\n]\n'})
+    c3l5_write(repo, base)
+    expect("ki192 own prefix, a reused base G-number and self-test ids pass", "rules_registry.py", 0, "check",
+           "--repo", repo, says=["RULES_REGISTRY: PASS"], lacks=["RULE_ID_"])
+
+    def case(name, files, says, lacks=(), extra=()):
+        folder = c3l5_dir(tmp, "k192_" + re.sub(r"\W+", "_", name))
+        c3l5_write(folder, dict(base, **files))
+        expect(f"ki192 {name}", "rules_registry.py", 1, "check", "--repo", folder, *extra,
+               says=list(says) + ["RULES_REGISTRY: FAIL"], lacks=list(lacks))
+
+    case("variant takes an unused G-number", {"adapters/antigravity/agy_guard.py":
+         'BLOCK_RULES = [\n    {"id": "G43", "purpose": "p"},\n    {"id": "AG40", "purpose": "p"},\n]\n'},
+         ["RULE_ID_COLLISION adapters/antigravity G43: a G-number the base does not define", "rename it to AG43"],
+         lacks=["AG40:"])
+    case("variant G-number literal outside BLOCK_RULES", {"adapters/deepseek/dsh_guard.py":
+         'def rule():\n    return "G03", "reset --hard"\n'},
+         ["RULE_ID_COLLISION adapters/deepseek G03", "DSH_03"])
+    case("known collision of meaning", {"adapters/deepseek/dsh_guard.py": 'KILL = ("deny", "G12", "kill")\n'},
+         ["RULE_ID_COLLISION adapters/deepseek G12: means another rule there (no kill by name)",
+          "rename it to DSH_KILL_BY_NAME"])
+    case("renamed id comes back", {"adapters/antigravity/agy_guard.py": 'IDS = {"G53"}\n'},
+         ["RULE_ID_COLLISION adapters/antigravity G53", "AG53"])
+    case("own rule without the prefix", {"adapters/antigravity/spec_gate_hook.py":
+         'BLOCK_RULES = [\n    {"id": "SG-HOST-LOG", "purpose": "p"},\n]\n'},
+         ["RULE_ID_PREFIX adapters/antigravity SG-HOST-LOG", "AG_SG-HOST-LOG"])
+    case("new adapter declares its own id", {"adapters/newvar/nv_guard.py":
+         'BLOCK_RULES = [\n    {"id": "NV_1", "purpose": "p"},\n]\n'},
+         ["RULE_ID_PREFIX adapters/newvar NV_1: the folder has no prefix"])
+    case("base id in a variant prefix", {"tools/mod_a.py":
+         'BLOCK_RULES = [\n    {"id": "AG01", "purpose": "p"},\n]\n\n\ndef fn():\n    pass\n'},
+         ["RULE_ID_COLLISION base AG01: starts with the antigravity prefix"])
+    case("prefixes overlap", {"tools/RULE_IDS.json": json.dumps(dict(ids, variants=dict(
+         ids["variants"], claude={"prefix": "CDX"})))}, ["RULE_ID_PREFIX claude/codex"])
+    case("broken id registry", {"tools/RULE_IDS.json": json.dumps({"schema": "dw-rule-ids/1"})},
+         ["RULE_ID_SCHEMA tools/RULE_IDS.json"])
+    case("--ids names a missing file", {}, ["RULE_ID_SCHEMA", "no such file"],
+         extra=("--ids", str(pathlib.Path(tmp) / "k192_none.json")))
+    folder = c3l5_dir(tmp, "k192_reuse_only")
+    c3l5_write(folder, dict(base, **{"adapters/newvar/nv.py": 'USE = ("G01", "G12")\n'}))
+    expect("ki192 a new adapter that only reuses base rules passes", "rules_registry.py", 0, "check",
+           "--repo", folder, says=["RULES_REGISTRY: PASS"])
+    real_file = TOOLS / "RULE_IDS.json"
+    real = json.loads(real_file.read_text(encoding="utf-8")) if real_file.is_file() else {}
+    rr = c3l5_mod("rules_registry")
+    found = rr.id_problems(TOOLS.parent) if hasattr(rr, "id_problems") else ["no id_problems in rules_registry"]
+    check("ki192 the base checkout has no id problem", found == [], str(found)[:300])
+    check("ki192 the real registry keeps G53 (agy, now AG53) and G12 (dsh)",
+          {(c["id"], c["variant"]) for c in real.get("collisions", [])} >= {("G53", "antigravity"), ("G12", "deepseek")}
+          and {v["prefix"] for v in real.get("variants", {}).values()} >= {"AG", "CDX_", "DSH_", "CLD_"},
+          str(real)[:300])
+
+
 def test_ki_162_guard_check_rules(tmp):
     """5.0.0 KI-162 (P0) + R-6: tools/guard_check.py is the one guard check (docs/13 step 11 had none). It runs
     rules_registry.check, lists every rule still only written down (form text: R-6 says delete -> check -> standard ->
@@ -36969,6 +37039,7 @@ def main():
         # ---- C3W end ----
         # ---- C3L5B begin ----
         guarded(test_ki_162_guard_check_rules, tmp)  # 5.0.0 C3L5B KI-162
+        guarded(test_ki_192_rule_id_registry, tmp)  # 5.0.0 C3L5B KI-192
         # ---- C3L5B end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

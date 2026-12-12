@@ -1153,6 +1153,20 @@
    "purpose": "機制清單有通用檢查，不再要每個專案自己寫",
    "severity": "FAIL",
    "added": "5.0.0"
+  },
+  {
+   "id": "C-192",
+   "layer": "base",
+   "source": "docs/07_quality_gates.md#規則登記與提醒（5.0.0）",
+   "sentence": "規則編號基板和變體共用一份登記 tools/RULE_IDS.json；G 加數字歸基板，變體自己的規則用自己的前綴；撞號時 rules_registry.py check 失敗",
+   "form": "check",
+   "enforced_by": [
+    "tools/rules_registry.py:id_problems",
+    "test_ki_192_rule_id_registry"
+   ],
+   "purpose": "基板和變體的規則編號不再撞號（G53 曾同時指 tag 和 agy 的登入檔）",
+   "severity": "FAIL",
+   "added": "5.0.0"
   }
  ]
 }

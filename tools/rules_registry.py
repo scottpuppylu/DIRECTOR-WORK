@@ -30,10 +30,22 @@ must be registered (a row whose source is that file and whose sentence or id it 
 sentence's anchor), else RULE_UNREGISTERED. The legal exit for a sentence that is not a rule is to end it with
 「（說明）」, which rule_change.py skips. Without --changed-since only the registry itself is checked.
 
-Problems: RULE_SCHEMA, RULE_FIELD, RULE_DUPLICATE, RULE_NO_PURPOSE, RULE_UNREGISTERED, one line each. Exit 0 pass, 1 a
-problem, 2 cannot run (no registry at all, an unreadable repo, an unknown REV).
+Rule ids (5.0.0 KI-192): tools/RULE_IDS.json is the one id registry of the base and every variant (--ids FILE reads
+another copy; without one in the checkout the copy beside this tool is used). G-numbers (its base.pattern) belong to the
+base. Ids read: the base's guard_rules.json and every tools/*.py BLOCK_RULES; per adapters/<x>/ folder, the BLOCK_RULES
+ids of its .py files and every G-number string in them (self-tests left out). RULE_ID_COLLISION: a variant uses a
+G-number the base does not define (it takes the base's number space; the next base rule of that number collides, as
+G53 did), or an id the collisions list says means another rule there, or a base id starts with a variant's prefix.
+RULE_ID_PREFIX: a variant's own BLOCK_RULES id does not start with its prefix, or the folder has no prefix while it
+declares an id of its own; two prefixes overlap. The legal exit is the rename the message names (a variant using a
+base G-number for the same base rule is fine).
+
+Problems: RULE_SCHEMA, RULE_FIELD, RULE_DUPLICATE, RULE_NO_PURPOSE, RULE_UNREGISTERED, RULE_ID_SCHEMA,
+RULE_ID_COLLISION, RULE_ID_PREFIX, one line each. Exit 0 pass, 1 a problem, 2 cannot run (no registry at all, an
+unreadable repo, an unknown REV).
 """
 import argparse
+import ast
 import importlib.util
 import json
 import pathlib
@@ -51,6 +63,8 @@ VERSION = re.compile(r"^\d+\.\d+\.\d+([-+][0-9A-Za-z.+-]+)?$")
 FUNC_REF = re.compile(r"^(?P<file>[^:\s]+\.(py|ps1|sh|js|ts)):(?P<func>[A-Za-z_][A-Za-z0-9_.]*)$")
 TEST_NAME = re.compile(r"^test_[A-Za-z0-9_]+$")
 BASE_FILE = ("tools", "RULES_REGISTRY.json")
+IDS_FILE = ("tools", "RULE_IDS.json")
+IDS_SCHEMA = "dw-rule-ids/1"
 
 
 class CannotRun(Exception):
@@ -230,12 +244,118 @@ def registered(change, rows):
     return False
 
 
+def _block_rule_ids(text):
+    block = re.search(r"^BLOCK_RULES\s*=\s*\[(.*?)^\]", text, re.M | re.S)
+    return set(re.findall(r"[\"']id[\"']\s*:\s*[\"']([^\"']+)[\"']", block.group(1) if block else ""))
+
+
+def base_rule_ids(repo):
+    """Every rule id the base defines: guard_rules.json and the BLOCK_RULES of every tools/*.py."""
+    tools = pathlib.Path(repo) / "tools"
+    ids = set()
+    try:
+        data = json.loads((tools / "guard_rules.json").read_text(encoding="utf-8-sig"))
+        ids |= {str(r.get("id")) for r in data.get("rules", []) if isinstance(r, dict) and r.get("id")}
+    except (OSError, ValueError, AttributeError):
+        pass
+    for path in sorted(tools.glob("*.py")):
+        if not path.name.startswith("selftest"):
+            ids |= _block_rule_ids(path.read_text(encoding="utf-8", errors="replace"))
+    return ids
+
+
+def variant_rule_ids(folder, pattern):
+    """(declared BLOCK_RULES ids, G-number strings used) of one adapters/<x>/ folder; self-tests left out."""
+    declared, used = set(), set()
+    for path in sorted(pathlib.Path(folder).glob("*.py")):
+        if path.name.startswith("selftest"):
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        declared |= _block_rule_ids(text)
+        try:
+            tree = ast.parse(text)
+        except (SyntaxError, ValueError):
+            continue
+        used |= {n.value for n in ast.walk(tree)
+                 if isinstance(n, ast.Constant) and isinstance(n.value, str) and pattern.match(n.value)}
+    return declared, used
+
+
+def load_ids(repo, ids_path=None):
+    """(registry dict or None, problems) of the rule-id registry."""
+    path = pathlib.Path(ids_path) if ids_path else pathlib.Path(repo).joinpath(*IDS_FILE)
+    if not ids_path and not path.is_file():
+        path = TOOLS / IDS_FILE[1]
+    if not path.is_file():
+        return None, ([f"RULE_ID_SCHEMA {path.as_posix()}: no such file"] if ids_path else [])
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if data.get("schema") != IDS_SCHEMA:
+            raise ValueError(f"schema is not {IDS_SCHEMA}")
+        re.compile(data["base"]["pattern"])
+        if not all(isinstance(v, dict) and _text(v.get("prefix")) for v in data["variants"].values()):
+            raise ValueError("every variant needs a prefix")
+        if not all(isinstance(c, dict) and _text(c.get("id")) and _text(c.get("variant"))
+                   for c in data.get("collisions", [])):
+            raise ValueError("every collision needs id and variant")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, re.error) as error:
+        return None, [f"RULE_ID_SCHEMA {_label(path, repo)}: {error}"]
+    return data, []
+
+
+def id_problems(repo, ids_path=None):
+    """KI-192: rule ids of the base and the variants in this checkout against the one id registry."""
+    data, problems = load_ids(repo, ids_path)
+    if data is None:
+        return problems
+    pattern = re.compile(data["base"]["pattern"])
+    prefixes = {name: v["prefix"] for name, v in data["variants"].items()}
+    names = sorted(prefixes)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if prefixes[a].startswith(prefixes[b]) or prefixes[b].startswith(prefixes[a]):
+                problems.append(f"RULE_ID_PREFIX {a}/{b}: prefixes '{prefixes[a]}' and '{prefixes[b]}' overlap; give "
+                                "one of them another prefix in RULE_IDS.json")
+    base_ids = base_rule_ids(repo)
+    for rid in sorted(base_ids):
+        owner = next((n for n in names if rid.startswith(prefixes[n])), None)
+        if owner:
+            problems.append(f"RULE_ID_COLLISION base {rid}: starts with the {owner} prefix '{prefixes[owner]}'; "
+                            "a base rule takes a base id (a G-number or a name of its own)")
+    known = {(c["id"], c["variant"]): c for c in data.get("collisions", [])}
+    for folder in sorted(p for p in (pathlib.Path(repo) / "adapters").glob("*") if p.is_dir()):
+        name = folder.name
+        declared, used = variant_rule_ids(folder, pattern)
+        prefix = prefixes.get(name)
+        own = sorted(r for r in declared if not pattern.match(r) and r not in base_ids)
+        for rid in own:
+            if prefix is None:
+                problems.append(f"RULE_ID_PREFIX adapters/{name} {rid}: the folder has no prefix in RULE_IDS.json; add "
+                                "one (variants.<folder>.prefix) and name its own rules with it")
+            elif not rid.startswith(prefix):
+                problems.append(f"RULE_ID_PREFIX adapters/{name} {rid}: a rule of its own takes the prefix "
+                                f"'{prefix}' (rename it, e.g. {prefix}{'' if prefix.endswith('_') else '_'}{rid})")
+        for rid in sorted((declared | used) & {r for r in declared | used if pattern.match(r)}):
+            hint = f"{prefix}{rid[1:]}" if prefix else "<prefix><number>"
+            if (rid, name) in known:
+                c = known[(rid, name)]
+                problems.append(f"RULE_ID_COLLISION adapters/{name} {rid}: means another rule there "
+                                f"({c.get('variant_rule', '?')}) than in the base ({c.get('base_rule', '?')}); rename "
+                                f"it to {c.get('rename_to') or hint}")
+            elif rid not in base_ids:
+                problems.append(f"RULE_ID_COLLISION adapters/{name} {rid}: a G-number the base does not define; the "
+                                f"next base rule of that number collides (as G53 did); rename it to {hint}, or use "
+                                "it only for the same base rule once the base defines it")
+    return problems
+
+
 COUNTS = {"rows": 0, "sentences": 0}
 
 
-def check(repo, changed_since=None):
+def check(repo, changed_since=None, ids_path=None):
     """Problems of the registries; with changed_since also the added / changed sentences nobody registered."""
     rows, problems = load(repo)
+    problems += id_problems(repo, ids_path)
     COUNTS.update(rows=len(rows), sentences=0)  # 5.0.0 C3W R-1: the verdict line says how much was read
     purposes, tests = purpose_ids(repo), suite_tests(repo)
     seen = {}
@@ -271,9 +391,10 @@ def main(argv=None):
     p = sub.add_parser("check", help="check the registries (and with --changed-since the new sentences)")
     p.add_argument("--repo", default=".")
     p.add_argument("--changed-since", metavar="REV")
+    p.add_argument("--ids", metavar="FILE", help="the rule-id registry to use (default tools/RULE_IDS.json)")
     a = ap.parse_args(argv)
     try:
-        problems = check(a.repo, a.changed_since)
+        problems = check(a.repo, a.changed_since, a.ids)
     except CannotRun as error:
         print(f"NOT_RUN {error}")
         return 2
