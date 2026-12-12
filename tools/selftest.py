@@ -30712,6 +30712,304 @@ def test_ki_225_short_option_groups(tmp):
                [c for c in KI225_READ if ki219_verdict(module, c) != "silent"])
 
 
+KI220_GUESS = "known only when the line runs"
+KI220_COMPUTED = [  # (command, tool, rule): worked out from the line itself; the worker is denied without a guess
+    ("cat $(echo .env)", "Bash", "G50"),
+    ("cat `echo .env`", "Bash", "G50"),
+    ('cat "$(echo .env)"', "Bash", "G50"),
+    ("cat $(echo x) .env", "Bash", "G50"),
+    ("cat $(printf %s .env)", "Bash", "G50"),
+    ("cat $(echo .e)nv", "Bash", "G50"),
+    ("cat $(pwd)/.env", "Bash", "G50"),
+    ("cat $(ls .env | head -1)", "Bash", "G50"),
+    ("cat $(find ~/.ssh -name id_rsa)", "Bash", "G50"),
+    ("cat $'\\x2eenv'", "Bash", "G50"),
+    ("cat $'.env'", "Bash", "G50"),
+    ("bash -c 'cat $1' _ .env", "Bash", "G50"),
+    ("sh -c 'cat \"$@\"' _ a .env", "Bash", "G50"),
+    ("find . -name .env -exec sh -c 'cat \"$1\"' _ {} \\;", "Bash", "G50"),
+    ("echo .env | xargs sh -c 'cat \"$1\"' _", "Bash", "G50"),
+    ("echo .env | xargs -I{} sh -c 'cat {}'", "Bash", "G50"),
+    ("find . -name .env -exec sh -c 'cat {}' \\;", "Bash", "G50"),
+    ('find ~/.ssh -name id_rsa | xargs cat "$(echo -n)"', "Bash", "G50"),
+    ("cp $(echo x) CLAUDE.md", "Bash", "G40"),
+    ("cp x $(echo CLAUDE.md)", "Bash", "G40"),
+    ("echo hi > $(echo CLAUDE.md)", "Bash", "G40"),
+    ("echo hi > `echo CLAUDE.md`", "Bash", "G40"),
+    ("foreach ($f in '.env', 'a.md') { Get-Content $f }", "PowerShell", "G50"),
+    ("'.env', 'x' | ForEach-Object { Get-Content $_ }", "PowerShell", "G50"),
+]
+KI220_GUESSED = [  # (command, tool): the files are known only when it runs and the line names a secret file
+    ("$CMD .env", "Bash"),
+    ('ls .env | while read f; do cat "$f"; done', "Bash"),
+    ("cat $(cat list.txt); echo .env", "Bash"),
+    ("X=$(cat name.txt); cat $X; ls ~/.aws/credentials", "Bash"),
+    ("Get-Content $(Get-Item .env)", "PowerShell"),
+    ("Get-Content (Get-Item .env)", "PowerShell"),
+    ("foreach ($f in Get-ChildItem .env) { Get-Content $f }", "PowerShell"),
+]
+KI220_HIDDEN = [  # text piped into a shell whose options come from a $(...): still a script no rule can read
+    "echo 'cat .env' | bash $(cat flags)",
+    "echo 'cat .env' | bash $(echo -s)",
+    "echo 'cat .env' | bash \"$(echo -s)\"",
+]
+KI220_PASS = [  # (command, tool): both profiles pass them
+    ("cat $(ls docs | head -1)", "Bash"),
+    ("cat $(cat list.txt)", "Bash"),
+    ('ls | while read f; do cat "$f"; done', "Bash"),
+    ("cat $(cat list.txt) docs/a.md", "Bash"),
+    ("echo $(date)", "Bash"),
+    ("echo $((1+2))", "Bash"),
+    ("cat $(dirname docs/a.md)/b.md", "Bash"),
+    ('git commit -m "$(cat msg.txt)"', "Bash"),
+    ('cd "$(dirname docs/a.md)" && ls', "Bash"),
+    ("f=$(echo a b); echo $f", "Bash"),
+    ("for f in $(ls docs); do cat $f; done", "Bash"),
+    ("echo $(cat .env.example)", "Bash"),
+    ("cat $(echo .env.example)", "Bash"),
+    ("find docs -name '*.md' -exec sh -c 'cat {}' \\;", "Bash"),
+    ("bash -c 'cat $1' _ docs/a.md", "Bash"),
+    ("cp $(echo CLAUDE.md) backup.md", "Bash"),
+    ("foreach ($f in 'a.md') { Get-Content $f }", "PowerShell"),
+    ("'a.md' | ForEach-Object { Get-Content $_ }", "PowerShell"),
+    ("Get-Content (Join-Path $PSScriptRoot 'docs/a.md')", "PowerShell"),
+    ("Get-Content $(Get-Item docs/a.md)", "PowerShell"),
+]
+
+
+def ki220_result(module, command, tool="Bash"):
+    """(deny / ask / silent / error, the messages) of one call through decide() of a hook_guard module, worker."""
+    rules = TOOLS / "guard_rules.json"
+    try:
+        hits = module.decide(module.load_rules(rules), "worker", {"tool_name": tool, "tool_input": {"command": command}}, rules)
+    except Exception as error:  # noqa: BLE001 - a mutant that crashes is a wrong result
+        return "error", repr(error)
+    verdict = next((d for d in ("deny", "ask") if any(h[0] == d for h in hits)), "silent")
+    return verdict, " ".join(str(h[2]) for h in hits if len(h) > 2)
+
+
+def ki220_wrong(module):
+    """The cases a hook_guard module gets wrong: a worked-out read not denied (or denied only as a guess), a guessed
+    read not denied with its note, a hidden script let through, a normal call not passed."""
+    wrong = []
+    for command, tool, _ in KI220_COMPUTED:
+        verdict, message = ki220_result(module, command, tool)
+        if verdict != "deny" or KI220_GUESS in message:
+            wrong.append(command)
+    for command, tool in KI220_GUESSED:
+        verdict, message = ki220_result(module, command, tool)
+        if verdict != "deny" or KI220_GUESS not in message:
+            wrong.append(command)
+    for command in KI220_HIDDEN:  # the hook stops these before decide(): hidden_script
+        if not module.hidden_script(command):
+            wrong.append(command)
+    for command, tool in KI220_PASS:
+        if ki220_result(module, command, tool)[0] != "silent":
+            wrong.append(command)
+    return wrong
+
+
+def test_ki_220_substitutions_and_unknown_reads(tmp):
+    """5.0.0 KI-220 (總監 2026-12-12, C2A3): KI-212 cut an unquoted $(...) / `...` off as a command of its own (so
+    cat $(echo x) .env, cp $(echo x) CLAUDE.md, echo hi > $(echo CLAUDE.md) went unseen), kept $'\x2eenv' and $1 / $@
+    as written, did not read PowerShell foreach ('a', 'b') or 'a', 'b' | ForEach-Object, and never counted a read whose
+    file is known only when the line runs. Root cause: a $(...) gave no text to the word it sits in, and nothing stood
+    in for a file name the line cannot tell. Now the $(...) is part of its word and gets the text it prints when the
+    line tells it (static_output: echo, printf %s, pwd, ls / find / realpath / dirname / basename of written paths,
+    then | head / sort / grep ...); $'...' is decoded; bash -c SCRIPT NAME ARGS (and {} of find -exec / xargs) set $0..
+    $9 / $@; a list of quoted strings is a foreach list or a pipe input. What stays unknown (an unset $X as the
+    command, read NAME, a $(...) of another command, PowerShell (...) as an argument) counts, for the secret rules,
+    as a read of each secret file the line names, with a note and the way out (write out the files it reads); a line
+    that names none passes."""
+    for command, tool, rule in KI220_COMPUTED:
+        verdict, message = ki219_hook(command, tool)
+        check(f"ki220 worker denied: {command}", verdict == "deny" and f"[{rule}]" in message and KI220_GUESS not in message,
+              f"{verdict} {message[:300]}")
+        verdict, message = ki219_hook(command, tool, profile="director")
+        check(f"ki220 director not silent: {command}", verdict != "silent", f"{verdict} {message[:300]}")
+    for command, tool in KI220_GUESSED:
+        verdict, message = ki219_hook(command, tool)
+        check(f"ki220 worker denied as a guess with a way out: {command}",
+              verdict == "deny" and "[G50]" in message and KI220_GUESS in message
+              and "Allowed: write out the files it reads" in message, f"{verdict} {message[:400]}")
+        verdict, message = ki219_hook(command, tool, profile="director")
+        check(f"ki220 director not silent: {command}", verdict != "silent", f"{verdict} {message[:300]}")
+    for command in KI220_HIDDEN:
+        verdict, message = ki219_hook(command)
+        check(f"ki220 hidden script denied: {command}", verdict == "deny" and "runs a script no rule can read" in message,
+              f"{verdict} {message[:300]}")
+    for command, tool in KI220_PASS:
+        for profile in ("worker", "director"):
+            verdict, message = ki219_hook(command, tool, profile=profile)
+            check(f"ki220 {profile} passes: {command}", verdict == "silent", f"{verdict} {message[:300]}")
+    source = TOOLS / "hook_guard.py"
+    shipped = ki220_wrong(mutant(source, [], "ki220_shipped"))
+    check("ki220 the shipped module gets every case right", not shipped, str(shipped))
+    mutations = [
+        ("ki220_no_static_output", "a $(...) never gets the text it prints",
+         [("def static_output(found, shell):\n", "def static_output(found, shell):\n    return None\n")]),
+        ("ki220_no_unknown_read", "a read known only when it runs is not counted",
+         [("def unknown_read(rule, commands, unresolved, cwd, home):\n",
+           "def unknown_read(rule, commands, unresolved, cwd, home):\n    return None\n")]),
+        ("ki220_no_run_values", "bash -c SCRIPT NAME ARGS does not set $1 / $@",
+         [("def run_values(name, rest, values):\n", "def run_values(name, rest, values):\n    return values\n")]),
+        ("ki220_no_foreach_list", "foreach ($f in 'a', 'b') is not read",
+         [("            listed = bool(items) and all((w.quoted or w.alts) and not w.unknown for w in items)\n",
+           "            listed = False\n")]),
+        ("ki220_one_pipe", "a command inside a $(...) cuts the pipe of the line",
+         [('        level = getattr(args, "depth", 0)', "        level = 0")]),
+        ("ki220_no_ps_strings", "quoted strings piped in PowerShell are not handed on",
+         [("            piped += [a for w in args for a in word_alts(w) if a]\n", "            pass\n")]),
+        ("ki220_no_braces_in_script", "{} inside the script of sh -c is not replaced",
+         [('    if "{}" in inner[0] and piped:\n', "    if False:\n")]),
+        ("ki220_write_text_only", "a destination is matched only as written",
+         [("any(hit(a) for w in written_words(n, r, cwd) for a in word_alts(w))",
+           "any(hit(w) for w in written_words(n, r, cwd))")]),
+        ("ki220_redirect_cut", "a > $(...) target is cut at its (",
+         [("            word, i = word + command[i:end], end  # put_in_targets", "            break  # put_in_targets")]),
+        ("ki220_redirect_backtick", "a > `...` target is not put in",
+         [('        if "$" not in target and "`" not in target:\n', '        if "$" not in target:\n')]),
+        ("ki220_no_ansi_c", "$'...' is not decoded",
+         [("""        elif shell == "bash" and c == "$" and nxt == "'":\n""", "        elif False:\n")]),
+        ("ki220_no_ps_subexpression", "a PowerShell (...) argument is not unknown",
+         [('        elif shell == "powershell" and words and st["word"] is None and (c == "(" or command.startswith("$(", i)):\n',
+           "        elif False:\n")]),
+        ("ki220_no_positional", "$1 / $@ are not names",
+         [('    if not m and shell == "bash" and command[i + 1:i + 2] and command[i + 1] in "0123456789@*":\n',
+           "    if False:\n")]),
+        ("ki220_hidden_first_command", "the first command of a piped shell is the one inside its $(...)",
+         [('        words = [w for w in parse(text, shell) if not getattr(w, "depth", 0)]\n',
+           "        words = parse(text, shell)\n")]),
+    ]
+    for name, what, swaps in mutations:
+        module = mutant(source, swaps, name)
+        if module is not None:
+            killed(f"ki220 {what}", ki220_wrong(module))
+
+
+KI226_DENIED = [  # (command, rule): the line still gets its verdict
+    ('X="a b"; f=$X; cat .env', "G50"),
+    ('X="a ~/.ssh/id_rsa"; f=$X; cat $f', "G50"),
+    ('X="a b"; export f=$X; cat .env', "G50"),
+    ('X="a b"; f=$X g=1; cp x CLAUDE.md', "G40"),
+]
+KI226_PASS = [
+    'X="a b"; f=$X; echo $f',
+    'X="a b"; export f=$X; echo $f',
+    'X="a b c"; f=$X g=$X; echo $f $g',
+    'X="docs/a.md docs/b.md"; f=$X; cat $f',
+]
+
+
+def ki226_wrong(module):
+    """The cases a hook_guard module gets wrong through decide() (a crash is wrong)."""
+    wrong = []
+    for command, _ in KI226_DENIED:
+        try:
+            if ki219_verdict(module, command) != "deny":
+                wrong.append(command)
+        except Exception:  # noqa: BLE001 - the crash this test is about
+            wrong.append(command)
+    for command in KI226_PASS:
+        try:
+            if ki219_verdict(module, command) != "silent":
+                wrong.append(command)
+        except Exception:  # noqa: BLE001
+            wrong.append(command)
+    return wrong
+
+
+def test_ki_226_value_without_equals(tmp):
+    """5.0.0 KI-226 (總監 2026-12-12): set_values read each text of NAME=$X as "NAME=value" and took what follows the =;
+    an unquoted $X whose value has a blank (X="a b") gives more than one text, the second has no = (IndexError), the
+    hook crashed with a traceback and exit 1, and a crashed hook lets the call run: X="a b"; f=$X; cat .env read the
+    secret file with no rule looking. Root cause: a value piece without = was not expected. Now such a piece is a
+    value of its own (bash does not split an assignment, but a later unquoted $f does)."""
+    for command, rule in KI226_DENIED:
+        for profile in ("worker", "director"):
+            verdict, message = ki219_hook(command, profile=profile)
+            ok = verdict == "deny" and f"[{rule}]" in message if profile == "worker" or rule == "G50" else verdict in ("deny", "ask")
+            check(f"ki226 {profile} gets the verdict: {command}", ok, f"{verdict} {message[:300]}")
+    for command in KI226_PASS:
+        for profile in ("worker", "director"):
+            verdict, message = ki219_hook(command, profile=profile)
+            check(f"ki226 {profile} passes: {command}", verdict == "silent", f"{verdict} {message[:300]}")
+    source = TOOLS / "hook_guard.py"
+    shipped = ki226_wrong(mutant(source, [], "ki226_shipped"))
+    check("ki226 the shipped module gets every case right", not shipped, str(shipped))
+    module = mutant(source, [('[a.split("=", 1)[1] if "=" in a else a for a in (w.alts or [str(w)])]',
+                              '[a.split("=", 1)[1] for a in (w.alts or [str(w)])]')], "ki226_split_again")
+    if module is not None:
+        killed("ki226 a value piece without = crashes again", ki226_wrong(module))
+    module = mutant(source, [('[a.split("=", 1)[1] if "=" in a else a for a in (w.alts or [str(w)])]',
+                              '[a.split("=", 1)[1] for a in (w.alts or [str(w)]) if "=" in a]')], "ki226_piece_dropped")
+    if module is not None:
+        killed("ki226 the piece without = is dropped", ki226_wrong(module))
+
+
+KI227_DENIED = [  # (command, tool, rule)
+    ("F=CLAUDE.md; echo x > $F", "Bash", "G40"),
+    ("F=CLAUDE.md; echo x >$F", "Bash", "G40"),
+    ('F=CLAUDE.md; echo x>>"$F"', "Bash", "G40"),
+    ("for f in CLAUDE.md; do echo x > $f; done", "Bash", "G40"),
+    ("F=~/.claude/settings.json; echo {} > $F", "Bash", "G40"),
+    ("F=guard_rules.json; echo x > $F", "Bash", "G00"),
+    ("$f = 'CLAUDE.md'; 'x' > $f", "PowerShell", "G40"),
+]
+KI227_PASS = [  # (command, tool)
+    ("F=a.md; echo x > $F", "Bash"),
+    ("F=CLAUDE.md; cat $F > out.txt", "Bash"),
+    ('F=CLAUDE.md; echo "x > $F"', "Bash"),
+    ("F=CLAUDE.md; wc -l $F > /dev/null", "Bash"),
+    ("$f = 'a.md'; 'x' > $f", "PowerShell"),
+]
+
+
+def ki227_wrong(module):
+    """The cases a hook_guard module gets wrong through decide()."""
+    wrong = []
+    for command, tool, _ in KI227_DENIED:
+        if ki219_verdict(module, command, tool) != "deny":
+            wrong.append(command)
+    for command, tool in KI227_PASS:
+        if ki219_verdict(module, command, tool) != "silent":
+            wrong.append(command)
+    return wrong
+
+
+def test_ki_227_redirect_to_a_name(tmp):
+    """5.0.0 KI-227 (總監 2026-12-12): the > targets are read from the raw line (so { } next to a > cannot hide it),
+    where F=CLAUDE.md; echo x > $F only shows $F; G00 and the shell_write path rules (G40, G45) never saw CLAUDE.md.
+    Root cause: the raw reading does not put in the names the line set. Now a target that holds a $NAME also counts
+    as each text the parse put in for it (put_in_targets), for decide and for the director's write count
+    (call_facts); a name the line never set adds nothing (echo x > $G passes as before)."""
+    for command, tool, rule in KI227_DENIED:
+        verdict, message = ki219_hook(command, tool)
+        check(f"ki227 worker denied: {command}", verdict == "deny" and f"[{rule}]" in message, f"{verdict} {message[:300]}")
+        verdict, message = ki219_hook(command, tool, profile="director")
+        check(f"ki227 director not silent: {command}", verdict != "silent", f"{verdict} {message[:300]}")
+    for command, tool in KI227_PASS:
+        for profile in ("worker", "director"):
+            verdict, message = ki219_hook(command, tool, profile=profile)
+            check(f"ki227 {profile} passes: {command}", verdict == "silent", f"{verdict} {message[:300]}")
+    source = TOOLS / "hook_guard.py"
+    shipped = ki227_wrong(mutant(source, [], "ki227_shipped"))
+    check("ki227 the shipped module gets every case right", not shipped, str(shipped))
+    for name, what, swaps in [
+        ("ki227_raw_only", "a > target is only its raw text",
+         [('    out = list(targets)\n    for target in targets:\n',
+           '    out = list(targets)\n    for target in ():\n')]),
+        ("ki227_no_joined", "a > glued to its $NAME (>$F) is not put in",
+         [('                    elif text.endswith(">" + target) and ">" in alt:', "                    elif False:")]),
+        ("ki227_decide_raw", "decide reads the raw targets only",
+         [("    line_targets = put_in_targets(redirect_targets(command, shell), commands) if shell_call else []",
+           "    line_targets = redirect_targets(command, shell) if shell_call else []")]),
+    ]:
+        module = mutant(source, swaps, name)
+        if module is not None:
+            killed(f"ki227 {what}", ki227_wrong(module))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -31140,6 +31438,9 @@ def main():
         guarded(test_ki_219_brief_history_hashes, tmp)  # 5.0.0 C2A2
         guarded(test_ki_212_secret_folder_exit, tmp)  # 5.0.0 C2A2
         guarded(test_ki_225_short_option_groups, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_220_substitutions_and_unknown_reads, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_226_value_without_equals, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_227_redirect_to_a_name, tmp)  # 5.0.0 C2A2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -1483,6 +1483,24 @@
       "ki": "KI-225",
       "added": "5.0.0",
       "expect": "總監 2026-12-12: the output option of sort / less inside a short-option group (sort -ro FILE, less -NoFILE) was not read, so G40 / G00 let such a write of CLAUDE.md, the settings or the guard files through"
+    },
+    {
+      "name": "test_ki_220_substitutions_and_unknown_reads",
+      "ki": "KI-220",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12: forms KI-212 could not see let a read of a secret file (or a write of CLAUDE.md) through: $(...) / backticks whose output the line tells, $'...', the positional names of sh -c SCRIPT _ ARGS (also {} of find -exec / xargs), PowerShell foreach ('a', 'b'); and a read whose file is only known when the line runs (while read, $X as the command, $(...) of another command) was never counted, even on a line naming .env"
+    },
+    {
+      "name": "test_ki_226_value_without_equals",
+      "ki": "KI-226",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12: X=\"a b\"; f=$X crashed hook_guard (IndexError in set_values), and a crashed hook lets the call through, so X=\"a b\"; f=$X; cat .env read the secret file with no rule looking"
+    },
+    {
+      "name": "test_ki_227_redirect_to_a_name",
+      "ki": "KI-227",
+      "added": "5.0.0",
+      "expect": "總監 2026-12-12: a > target written as a name the line set before (F=CLAUDE.md; echo x > $F) was read as the text $F, so the write of CLAUDE.md (G40) or of the guard files (G00) went unseen"
     }
   ]
 }

@@ -169,6 +169,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import posixpath
 import re
 import shutil
 import subprocess
@@ -366,10 +367,25 @@ PS_SET = re.compile(r"\$(?:\{([^}]*)\}|((?:[A-Za-z]\w*:)?[A-Za-z_]\w*))(?:=(.*))
 class Word(str):
     """5.0.0 KI-212: a word of a command as written ($f, ${HOME} kept, so every rule sees the text), with the texts
     the shell may make of it (alts: names set earlier on the same line put in, a PowerShell a,b list split; empty when
-    the word is all there is), whether a quote was in it and whether it held a "$(...)" (known only when it runs)."""
+    the word is all there is), whether a quote was in it and whether it held a "$(...)" (known only when it runs).
+    5.0.0 KI-220: unknown: its text is only known when the line runs (a $(...) the hook cannot work out, or a name
+    set at run time: read NAME, NAME=$(...)); a $(...) the hook works out (static_output) gives alts instead."""
     alts = ()
     quoted = False
     dynamic = False
+    unknown = False
+
+
+class Nested(list):
+    """5.0.0 KI-220: the words of a command inside a $(...) / `...` of a line; depth: how deep. Its pipe is its own
+    (simple_commands), so find ~/.ssh | xargs cat "$(echo)" still hands find's paths to cat."""
+    depth = 1
+
+
+def nested(words):
+    out = Nested(words)
+    out.depth = getattr(words, "depth", 0) + 1
+    return out
 
 
 def brace_range(inner):
@@ -456,6 +472,7 @@ def expand_word(text, quoted, values, shell):
         piece = piece.translate(BRACE_TEXT)
         word = Word(REF.sub(lambda m: m.group(2), piece).replace(PS_COMMA, ","))
         word.quoted, word.dynamic = quoted, dynamic
+        word.unknown = dynamic or any(m.group(3) in values and values[m.group(3)] is None for m in REF.finditer(piece))
         if REF.search(piece) or PS_COMMA in piece:
             alts = ref_alts(piece, values)
             if shell == "powershell":
@@ -468,7 +485,8 @@ def expand_word(text, quoted, values, shell):
 
 def set_values(words, values, shell, cut=False):
     """5.0.0 KI-212: note the names a finished command sets for the rest of the line: bash NAME=value (also after
-    export / declare / local / readonly), for NAME in WORDS, read NAME (unknown); PowerShell $name = 'quoted value'.
+    export / declare / local / readonly), for NAME in WORDS, read NAME (unknown); PowerShell $name = 'quoted value',
+    5.0.0 KI-220: also foreach ($name in 'a', 'b') (a quoted list, or a name set to one; else unknown).
     A value made at run time ($(...), a command, +=) is unknown (None); cut: the command ended at $( or (, so its
     last value comes from there."""
     if shell == "powershell":
@@ -476,11 +494,15 @@ def set_values(words, values, shell, cut=False):
         if not m:
             return
         key = (m.group(1) or m.group(2)).lower()
-        if m.group(3) is not None and len(words) == 1:
-            values[key] = None if words[0].dynamic or not words[0].quoted else [m.group(3)]
+        if m.group(3) is None and len(words) >= 2 and words[1].lower() == "in":  # 5.0.0 KI-220: foreach ($f in 'a', 'b')
+            items = words[2:]
+            listed = bool(items) and all((w.quoted or w.alts) and not w.unknown for w in items)
+            values[key] = [a for w in items for a in (w.alts or [str(w)]) if a] if listed else None
+        elif m.group(3) is not None and len(words) == 1:
+            values[key] = None if words[0].unknown or not words[0].quoted else [m.group(3)]
         elif len(words) >= 2 and words[1] in ("=", "+=", "-=", "*=", "/=", "??="):
             value = words[2] if len(words) == 3 and words[1] == "=" else None
-            values[key] = list(value.alts or [str(value)]) if value is not None and value.quoted and not value.dynamic else None
+            values[key] = list(value.alts or [str(value)]) if value is not None and value.quoted and not value.unknown else None
         return
     if shell != "bash":
         return
@@ -493,7 +515,7 @@ def set_values(words, values, shell, cut=False):
             return
     if words and words[0] == "for":
         if len(words) > 1 and BASH_NAME.fullmatch(words[1]):
-            listed = len(words) > 2 and words[2] == "in" and not cut and not any(w.dynamic for w in words[3:])
+            listed = len(words) > 2 and words[2] == "in" and not cut and not any(w.unknown for w in words[3:])
             values[str(words[1])] = [a for w in words[3:] for a in (w.alts or [str(w)])] if listed else None
         return
     if words and words[0] == "read":
@@ -504,14 +526,16 @@ def set_values(words, values, shell, cut=False):
     if words and all(re.fullmatch(r"[A-Za-z_]\w*=.*", w, re.S) for w in words):
         for k, w in enumerate(words):
             name = w.split("=", 1)[0]
-            unknown = w.dynamic or cut and k == len(words) - 1
-            values[name] = None if unknown else [a.split("=", 1)[1] for a in (w.alts or [str(w)])]
+            unknown = w.unknown or cut and k == len(words) - 1
+            # 5.0.0 KI-220: an unquoted $X with blanks splits into more alts (X="a b"; f=$X): a piece without = is a value
+            values[name] = None if unknown else [a.split("=", 1)[1] if "=" in a else a for a in (w.alts or [str(w)])]
 
 
 def ref_at(command, i, shell, quoted):
     """5.0.0 KI-212: (text for the word, index after it, the $(...) scripts in it) for a $NAME / ${...} at i, else None.
     Bash: $NAME and ${NAME} are names (marks); any other ${...} is kept as written, a $(...) in it still runs.
-    PowerShell: $name, $scope:name, ${name}. $1, $@, $( and the like are not names."""
+    PowerShell: $name, $scope:name, ${name}. $( is not a name. 5.0.0 KI-220: bash $0..$9, ${N}, $@ and $* are names
+    too (bash -c SCRIPT NAME ARGS sets them: run_values)."""
     if shell not in ("bash", "powershell") or command[i] != "$":
         return None
     kind = REF_BARE if shell == "bash" and not quoted else REF_QUOTED
@@ -527,22 +551,57 @@ def ref_at(command, i, shell, quoted):
         inner = command[i + 2:j]
         if shell == "powershell":
             return kind + command[i:j + 1] + REF_MID + inner.lower() + REF_END, j + 1, ()
-        if BASH_NAME.fullmatch(inner):
+        if BASH_NAME.fullmatch(inner) or re.fullmatch(r"\d+|[@*]", inner):
             return kind + command[i:j + 1] + REF_MID + inner + REF_END, j + 1, ()
         return command[i:j + 1], j + 1, substitutions(inner)
     m = (BASH_NAME if shell == "bash" else PS_NAME).match(command, i + 1)
+    if not m and shell == "bash" and command[i + 1:i + 2] and command[i + 1] in "0123456789@*":
+        key = command[i + 1]
+        return kind + "$" + key + REF_MID + key + REF_END, i + 2, ()
     if not m:
         return None
     key = m.group(0) if shell == "bash" else m.group(0).lower()
     return kind + "$" + m.group(0) + REF_MID + key + REF_END, m.end(), ()
 
 
-def parse_seps(command, shell="bash", values=None):
+# 5.0.0 KI-220: bash $'...' escapes (\xHH, \uHHHH, \UHHHHHHHH and \NNN octal: ANSI_C_CODE)
+ANSI_C = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v",
+          "\\": "\\", "'": "'", '"': '"', "?": "?"}
+ANSI_C_CODE = re.compile(r"x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})")
+MARKS = BRACE_OPEN + BRACE_COMMA + BRACE_CLOSE + REF_BARE + REF_QUOTED + REF_MID + REF_END + DYN + PS_COMMA
+
+
+def ansi_c(command, i):
+    """5.0.0 KI-220: (the text, index past it) of a bash $'...' at i, its escapes read as bash reads them:
+    $'\\x2eenv' is .env. A mark parse_seps uses never comes out of it."""
+    out, j = [], i + 2
+    while j < len(command) and command[j] != "'":
+        if command[j] == "\\" and j + 1 < len(command):
+            code = ANSI_C_CODE.match(command, j + 1)
+            if command[j + 1] in ANSI_C:
+                out.append(ANSI_C[command[j + 1]])
+                j += 2
+                continue
+            if code:
+                value = int(next(g for g in code.groups() if g is not None), 8 if code.group(4) else 16)
+                out.append(chr(value) if value < 0x110000 else "")
+                j = code.end()
+                continue
+        out.append(command[j])
+        j += 1
+    return "".join(ch for ch in "".join(out) if ch not in MARKS), j + 1
+
+
+def parse_seps(command, shell="bash", values=None, top=None):
     """5.0.0 KI-212: (separator before, words) of each simple command of a shell line, cut the way the shell cuts it:
     quotes and escapes; ${HOME} and stash@{0} are one word and a bash {a,b} list gives a word per item, while { and }
     standing alone group commands; $NAME / ${NAME} keep their text and get alts from names set earlier on the line
     (values, kept per line); a PowerShell a,b gets alts. Also the commands inside a "$(...)" / `...` in double quotes
-    (separator before: $(). In Bash a here-document body is not a command (strip_heredocs)."""
+    (separator before: $(). In Bash a here-document body is not a command (strip_heredocs).
+    5.0.0 KI-220: in Bash an unquoted $(...) / `...` is part of its word too (cat $(echo x) .env is one cat): its
+    commands come first (as Nested, separator before: $(), and the word gets the text it prints when static_output
+    can tell it, else it is unknown; $'...' is read with its escapes, $"..." as "...". top: a list that gets only
+    this line's own commands (not those inside its $(...))."""
     quotes, esc = SHELLS[shell]
     if shell == "bash":
         command = strip_heredocs(command)
@@ -564,6 +623,8 @@ def parse_seps(command, shell="bash", values=None):
         if words:
             set_values(words, values, shell, sep in ("$(", "`", "("))
             commands.append((st["before"], list(words)))
+            if top is not None:
+                top.append(commands[-1])
             st["before"] = sep
         elif sep not in ("(", "{", "$("):
             st["before"] = sep
@@ -571,7 +632,21 @@ def parse_seps(command, shell="bash", values=None):
 
     def inner_commands(script):
         found = parse_seps(script, shell, values)
-        commands.extend(("$(" if k == 0 else b, w) for k, (b, w) in enumerate(found))
+        commands.extend(("$(" if k == 0 else b, nested(w)) for k, (b, w) in enumerate(found))
+
+    def substitution(script, kind, text):
+        """5.0.0 KI-220: a bash $(...) / `...` in a word: its commands join the line (Nested); the word gets what it
+        prints when static_output can tell it (a $(N) name in values; it splits at blanks when unquoted), else the
+        DYN mark (unknown); text: the $(...) as written (the word's own text). Names it sets stay inside it."""
+        own = []
+        found = parse_seps(script, shell, dict(values), own)
+        commands.extend(("$(" if k == 0 else b, nested(w)) for k, (b, w) in enumerate(found))
+        out = static_output(own, shell)
+        if out is None:
+            return DYN
+        key = f"$({sum(1 for k in values if k.startswith('$('))})"
+        values[key] = out
+        return kind + text + REF_MID + key + REF_END
 
     quote, i = None, 0
     while i < len(command):
@@ -590,8 +665,11 @@ def parse_seps(command, shell="bash", values=None):
                 i += 1
             elif shell != "cmd" and (c == "`" and shell == "bash" or command.startswith("$(", i)):
                 end = matching_end(command, i + (c == "$"))
-                inner_commands(command[i + 2 - (c == "`"):end - 1])
-                add(DYN)
+                if shell == "bash":
+                    add(substitution(command[i + 2 - (c == "`"):end - 1], REF_QUOTED, command[i:end]))
+                else:
+                    inner_commands(command[i + 2:end - 1])
+                    add(DYN)
                 i = end
                 continue
             elif ref:
@@ -608,6 +686,26 @@ def parse_seps(command, shell="bash", values=None):
         elif c == esc and nxt and (shell != "bash" or nxt in " \t'\"\\" or nxt in "".join(separators)):
             add(nxt)
             i += 1
+        elif shell == "bash" and (c == "`" or command.startswith("$(", i) and not command.startswith("$((", i)):
+            end = matching_end(command, i + (c == "$"))
+            add(substitution(command[i + 2 - (c == "`"):end - 1], REF_BARE, command[i:end]))
+            i = end
+            continue
+        elif shell == "powershell" and words and st["word"] is None and (c == "(" or command.startswith("$(", i)):
+            # 5.0.0 KI-220: Get-Content $(Get-Item x) / (Get-Item x): the argument is what the inner command gives,
+            # known only when it runs (an unknown word); the inner command follows as before
+            add(DYN)
+            end_command("$(" if c == "$" else "(")
+            i += 1 + (c == "$")
+            continue
+        elif shell == "bash" and c == "$" and nxt == "'":
+            text, i = ansi_c(command, i)
+            st["quoted"] = True
+            add(text)
+            continue
+        elif shell == "bash" and c == "$" and nxt == '"':  # $"..." is "..." (a translated string)
+            i += 1
+            continue
         elif c == "$" and not command.startswith("$(", i) and ref_at(command, i, shell, False):
             text, i, scripts = ref_at(command, i, shell, False)
             add(text)
@@ -637,6 +735,106 @@ def parse_seps(command, shell="bash", values=None):
         i += 1
     end_command("")
     return commands
+
+
+# 5.0.0 KI-220: the commands after a | inside a $(...) that only pick, order or drop lines of what comes in, with
+# their options that take the next word as value
+OUTPUT_FILTERS = {"head": {"-n", "-c", "--lines", "--bytes"}, "tail": {"-n", "-c", "--lines", "--bytes"},
+                  "sort": {"-k", "-t", "-S", "-T", "--key", "--field-separator"}, "uniq": {"-f", "-s", "-w"},
+                  "tac": set(), "shuf": {"-n", "--head-count"}, "cat": set(), "grep": set(), "egrep": set(),
+                  "fgrep": set()}
+
+
+def static_output(found, shell):
+    """5.0.0 KI-220: the texts a $(...) / `...` prints when the line itself tells them (found: its own commands, as
+    parse_seps' top gives them), else None. The first command: echo / printf their words, pwd ., ls / dir / find /
+    realpath / readlink -f / cygpath the paths they name, dirname / basename of a written path (output_of); each
+    command after it only after a | and only head / tail / sort / uniq / tac / shuf / grep / cat with no file of
+    their own (those print some of the lines that come in). A wrapper, ; / &&, a word known only at run time, or
+    any other command -> None."""
+    if shell != "bash" or not found:
+        return None
+    out = None
+    for k, (before, words) in enumerate(found):
+        args, wrappers = strip_wrappers(words, shell)
+        if not args or wrappers or any(getattr(w, "unknown", False) or redirect_word(w) and not w.quoted for w in args):
+            return None
+        name, rest = command_name(args[0]), args[1:]
+        if k == 0:
+            out = output_of(name, rest)
+            if out is None:
+                return None
+        elif before != "|" or name not in OUTPUT_FILTERS or filter_files(name, rest):
+            return None
+    return out
+
+
+def output_of(name, rest):
+    if name == "echo":
+        while rest and re.fullmatch(r"-[neE]+", rest[0]):
+            rest = rest[1:]
+        combos = [[]]
+        for w in rest:
+            combos = [c + [a] for c in combos for a in word_alts(w)][:64]
+        return [" ".join(c) for c in combos]
+    if name == "printf":
+        return printf_output([str(w) for w in rest]) if all(len(word_alts(w)) == 1 for w in rest) else None
+    if name == "pwd":
+        return ["."]
+    if name == "readlink" and not any(re.fullmatch(r"-[a-z]*[fem][a-z]*|--canonicalize\S*", w) for w in rest):
+        return None  # readlink LINK prints where the link points
+    if name in ("ls", "dir", "find", "realpath", "readlink", "cygpath"):
+        paths = find_paths(rest) if name == "find" else [a for w in path_words(name, rest) for a in word_alts(w)]
+        return paths or None
+    if name in ("dirname", "basename"):
+        words = [a for w in rest if not w.startswith("-") for a in word_alts(w)]
+        if not words:
+            return None
+        if name == "dirname":
+            return [posixpath.dirname(w.replace("\\", "/").rstrip("/")) or "." for w in words]
+        suffix = next((rest[k + 1] for k, w in enumerate(rest[:-1]) if w == "-s"), None)
+        if suffix is None and not any(w in ("-a", "--multiple") for w in rest) and len(words) == 2:
+            words, suffix = words[:1], words[1]
+        names = [posixpath.basename(w.replace("\\", "/").rstrip("/")) for w in words]
+        return [n[:-len(suffix)] if suffix and n.endswith(suffix) and n != suffix else n for n in names]
+    return None
+
+
+def printf_output(words):
+    """5.0.0 KI-220: what printf FORMAT ARGS prints when FORMAT has only %s / %b / %% (the format again for the
+    ARGS left over, as printf does); \\n \\t \\r \\\\ read; any other % or -v -> None."""
+    if not words or words[0] in ("-v", "--"):
+        return None
+    pieces = re.split(r"(%%|%s|%b)", words[0])
+    if any("%" in p for p in pieces if p not in ("%%", "%s", "%b")):
+        return None
+    args, slots, texts = list(words[1:]), sum(p in ("%s", "%b") for p in pieces), []
+    while True:
+        texts.append("".join((args.pop(0) if args else "") if p in ("%s", "%b") else "%" if p == "%%" else p
+                             for p in pieces))
+        if not slots or not args:
+            break
+    return [re.sub(r"\\([ntr\\])", lambda m: {"n": "\n", "t": "\t", "r": "\r", "\\": "\\"}[m.group(1)], "".join(texts))]
+
+
+def filter_files(name, rest):
+    """5.0.0 KI-220: True when a command after a | in a $(...) names a file of its own (so it does not only filter)."""
+    if name in ("grep", "egrep", "fgrep"):
+        return bool(path_words(name, rest))
+    i = 0
+    while i < len(rest):
+        if rest[i].startswith("-") and len(rest[i]) > 1:
+            i += 2 if rest[i] in OUTPUT_FILTERS[name] else 1
+            continue
+        return True
+    return False
+
+
+def script_output(script):
+    """5.0.0 KI-220: what a bash $(...) / `...` with this script prints (static_output), else None."""
+    own = []
+    parse_seps(script, "bash", {}, own)
+    return static_output(own, "bash")
 
 
 def parse(command, shell="bash"):
@@ -920,12 +1118,15 @@ def hidden_script(command, shell="bash", depth=0):
     (`curl ... | bash`, `cat s.sh | sh -s`), eval of an expansion, powershell -EncodedCommand; also inside
     bash -c / powershell -Command strings. None when none."""
     for before, text in top_segments(command, shell):
-        words = parse(text, shell)
+        # 5.0.0 KI-220: the piece's own first command, not one inside its $(...)
+        words = [w for w in parse(text, shell) if not getattr(w, "depth", 0)]
         args = strip_wrappers(words[0], shell)[0] if words else []  # 5.0.0 KI-212: sudo -u root bash, then bash
         if not args:
             continue
         name, rest = command_name(args[0]), args[1:]
-        if before == "|" and name in SHELL_NAMES and all(a.startswith("-") and not re.fullmatch(r"-[a-z]*c[a-z]*", a) for a in rest):
+        # 5.0.0 KI-220: a word known only when it runs (| bash $(cat flags)) may be any option; a worked-out one is its text
+        flags = [a for w in rest if not getattr(w, "unknown", False) for a in word_alts(w)]
+        if before == "|" and name in SHELL_NAMES and all(a.startswith("-") and not re.fullmatch(r"-[a-z]*c[a-z]*", a) for a in flags):
             return f"| {name}"
         if before == "|" and name in ("powershell", "pwsh") and "-" in rest:
             return f"| {name} -"
@@ -1461,6 +1662,10 @@ def target_word(command, i, shell):
     word, quote = "", None
     while i < len(command):
         c, nxt = command[i], command[i + 1:i + 2]
+        if shell == "bash" and quote != "'" and (c == "`" or command.startswith("$(", i) and not command.startswith("$((", i)):
+            end = matching_end(command, i + (c == "$"))  # 5.0.0 KI-220: the whole $(...) is the target's text;
+            word, i = word + command[i:end], end  # put_in_targets puts in what it prints (> $(echo FILE))
+            continue
         if quote:
             if c == quote:
                 quote = None
@@ -1478,6 +1683,25 @@ def target_word(command, i, shell):
             word += c
         i += 1
     return word, i
+
+
+def put_in_targets(targets, commands):
+    """5.0.0 KI-227: the > targets of the raw line, plus, for a target that holds a $NAME, each text the parse put in
+    for it (F=CLAUDE.md; echo x > $F writes CLAUDE.md; the raw line keeps $F). A name the line never set adds nothing.
+    5.0.0 KI-220: also what a $(...) / `...` target prints when the line tells it (echo hi > $(echo CLAUDE.md))."""
+    out = list(targets)
+    for target in targets:
+        if "$" not in target and "`" not in target:
+            continue
+        for name, rest in commands:
+            for word in [name] + list(rest):
+                text = str(word)
+                for alt in getattr(word, "alts", ()) or ():
+                    if text == target:
+                        out.append(alt)
+                    elif text.endswith(">" + target) and ">" in alt:  # >$F, x>>"$F": one word with its >
+                        out.append(alt.rsplit(">", 1)[1])
+    return out
 
 
 def has_redirect(command, shell="bash"):
@@ -1734,7 +1958,8 @@ def shell_write_match(m, commands, targets, cwd, home, line=""):
         return True
     if DOTNET_WRITE.search(line) and any(hit("".join(w)) for w in LINE_WORD.findall(line)):
         return True
-    return any(writes_file(n, r) and any(hit(w) for w in written_words(n, r, cwd)) for n, r in commands)
+    # 5.0.0 KI-220: each text a destination word may become (cp x $(echo CLAUDE.md) writes CLAUDE.md)
+    return any(writes_file(n, r) and any(hit(a) for w in written_words(n, r, cwd) for a in word_alts(w)) for n, r in commands)
 
 
 # 5.0.0 KI-219 (總監 2026-12-12, C2A3): code written in the command itself is read as text. python -c CODE,
@@ -2735,10 +2960,47 @@ def find_exec(rest, shell="bash", depth=0, values=None):
             name, inner_rest = command_name(args[0]), Args(args[1:])
             inner_rest.piped = tuple(find_paths(rest))
             yield name, inner_rest
-            inner = string_run(name, inner_rest)
-            if inner and depth < 8:
-                yield from simple_commands(*inner, depth + 1, values)
+            for inner in run_scripts(name, inner_rest):
+                if depth < 8:
+                    yield from simple_commands(*inner, depth + 1, run_values(name, inner_rest, values))
         i = j + 1
+
+
+def run_scripts(name, rest):
+    """5.0.0 KI-220: the (script, shell) a wrapper runs (string_run); a {} in the script of sh -c "cat {}" under
+    find -exec / xargs -I {} becomes each path they hand on (args.piped, at most 16)."""
+    inner = string_run(name, rest)
+    piped = list(getattr(rest, "piped", ()))
+    if not inner:
+        return []
+    if "{}" in inner[0] and piped:
+        return [(inner[0].replace("{}", p), inner[1]) for p in piped[:16]]
+    return [inner]
+
+
+def run_values(name, rest, values):
+    """5.0.0 KI-220: the names the script of bash -c SCRIPT NAME ARGS... sees: $0 NAME, $1.. ARGS, $@ / $* all
+    ARGS. A word holding {} (find -exec, xargs -I {}) is each path the command is handed (args.piped); with no {},
+    those paths come after the words (xargs adds them there). An ARG known only when it runs gives an unknown value.
+    No ARGS, or not a shell: values as they are."""
+    if name not in SHELL_NAMES:
+        return values
+    flag = next((k for k, a in enumerate(rest) if re.fullmatch(r"-[a-z]*c[a-z]*", a)), None)
+    if flag is None:
+        return values
+    extra, piped = list(rest[flag + 2:]), list(getattr(rest, "piped", ()))
+    params = [[str(w).replace("{}", p) for p in piped] if "{}" in w and piped
+              else None if getattr(w, "unknown", False) else word_alts(w) for w in extra]
+    if piped and not any("{}" in w for w in extra):
+        params.append(piped)
+    if not params:
+        return values
+    out = dict(values or {})
+    for k, value in enumerate(params[:10]):
+        out[str(k)] = value
+    given = params[1:]
+    out["@"] = out["*"] = None if any(p is None for p in given) else [a for p in given for a in p]
+    return out
 
 
 def simple_commands(command, shell="bash", depth=0, values=None):
@@ -2747,10 +3009,12 @@ def simple_commands(command, shell="bash", depth=0, values=None):
     the paths each one gets from a pipe (xargs, a PowerShell pipeline) or from find in args.piped; names set
     earlier on the line are kept in values for the rest of it."""
     values = {} if values is None else values
-    piped = []
+    pipes = {}
     for before, args in parse_seps(command, shell, values):
+        level = getattr(args, "depth", 0)  # 5.0.0 KI-220: a command inside a $(...) has a pipe of its own
         if before in PIPE_RESET:
-            piped = []
+            pipes[level] = []
+        piped = pipes.setdefault(level, [])
         args, wrappers = strip_wrappers(args, shell)
         if not args:
             continue
@@ -2759,11 +3023,14 @@ def simple_commands(command, shell="bash", depth=0, values=None):
             rest.piped = tuple(piped)
         yield name, rest
         piped += piped_paths(name, rest, shell)
+        if shell == "powershell" and all(getattr(w, "quoted", False) and not w.unknown for w in args):
+            # 5.0.0 KI-220: '.env', 'x' | ForEach-Object { Get-Content $_ } hands the strings on
+            piped += [a for w in args for a in word_alts(w) if a]
         if name == "find":
             yield from find_exec(rest, shell, depth, values)
-        inner = string_run(name, rest)
-        if inner and depth < 8:
-            yield from simple_commands(*inner, depth + 1, values)
+        for inner in run_scripts(name, rest):
+            if depth < 8:
+                yield from simple_commands(*inner, depth + 1, run_values(name, rest, values))
 
 
 def positional(name, rest):
@@ -3258,6 +3525,32 @@ SSH_WAYS = (". Allowed: name the public keys: cat ~/.ssh/*.pub; PowerShell Get-C
             "Get-Content; find ~/.ssh -name '*.pub' -exec cat {} + (one -name, no -o); ls ~/.ssh lists the names")
 
 
+def unknown_read(rule, commands, unresolved, cwd, home):
+    """5.0.0 KI-220: (why, word) when a reading command of a secret rule (its path_args match) may read files known
+    only when the line runs (the command name is an unset $NAME, or a word of it comes from a $(...) the hook cannot
+    work out, read NAME, NAME=$(...)) and some word of the line names a file of the rule (as the shell may expand
+    it, and what pipes hand on); else None. A line that names no such file is not taken to read one."""
+    for m in as_list(rule["match"]):
+        if m["kind"] != "shell" or not m.get("path_args"):
+            continue
+        why = f"the command name comes from ${unresolved}" if unresolved else next(
+            (f"{n} gets {str(w)!r}" if str(w).strip() else f"{n} gets what a $(...) prints"
+             for n, r in commands if any(re.fullmatch(c, n, re.I) for c in m["cmd"])
+             for w in r if getattr(w, "unknown", False)), None)
+        if why is None:
+            continue
+        word = next((a for _, r in commands for a in [a for w in r for a in word_alts(w)] + list(getattr(r, "piped", ()))
+                     if path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home)), None)
+        if word is not None:
+            return why, word
+    return None
+
+
+def unknown_read_note(why, word):
+    return (f" ({why}, known only when the line runs, so the hook cannot tell which files it reads; the line names "
+            f"{word!r}, so that counts as a read of it. Allowed: write out the files it reads, such as cat docs/a.md)")
+
+
 def decide(data, profile, call, rules_path, full=None):
     """All (decision, id, reason) the rules give for one hook input; empty when none applies. full: the command as
     sent, here-document bodies included, when call holds it without them (main strips them for every other check);
@@ -3276,7 +3569,7 @@ def decide(data, profile, call, rules_path, full=None):
         command, unresolved = resolve_names(command, shell)
     # 2>&1 is dropped first: its & would otherwise split the line and leave "2>" looking like a redirect
     commands = list(simple_commands(FD_DUP.sub(" ", command), shell)) if shell_call else []
-    line_targets = redirect_targets(command, shell) if shell_call else []
+    line_targets = put_in_targets(redirect_targets(command, shell), commands) if shell_call else []  # 5.0.0 KI-227
     value = next((tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]), None)
     target = rule_path(value, cwd) if value else None
     pattern = tool_input.get(PATTERN_FIELDS.get(tool, ""))
@@ -3316,6 +3609,10 @@ def decide(data, profile, call, rules_path, full=None):
                          for w in guessed if shell_write_match(m, [], [w], cwd, home)), None)
             if word is not None:
                 hits.append((decision, rule["id"], rule["reason"] + inline_guess_note(word)))
+            elif shell_call and rule.get("category") == "secret":  # 5.0.0 KI-220
+                found = unknown_read(rule, commands, unresolved, cwd, home)
+                if found:
+                    hits.append((decision, rule["id"], rule["reason"] + unknown_read_note(*found)))
     if shell_call and SSH_FOLDER.search(command):
         files = {r.get("id") for r in data["rules"] if r.get("category") == "secret"
                  and any(m.get("path_args") for m in as_list(r["match"]))}
@@ -3626,7 +3923,7 @@ def call_facts(call, write_tools):
         text = strip_heredocs(command) if shell == "bash" else command
         commands = list(simple_commands(FD_DUP.sub(" ", text), shell))
         lines = [danger_line(n, r) for n, r in commands]
-        written = [t for t in redirect_targets(text, shell) if t and t.lower() not in NULL_SINKS]
+        written = [t for t in put_in_targets(redirect_targets(text, shell), commands) if t and t.lower() not in NULL_SINKS]
         written += [w for n, r in commands if writes_file(n, r) for w in written_words(n, r, cwd)]
         written += [w for n, r in commands if n in MAKE_DIRS or n == "patch" for w in made_words(n, r)]
         written += [w for w in inline_writes(command, shell, commands, cwd)[0] if w and w.lower() not in NULL_SINKS]
