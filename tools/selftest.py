@@ -31919,6 +31919,124 @@ def test_ki_228_hook_error_fails_closed(tmp):
             killed(f"ki228 {what}", ki228_wrong(module, tmp))
 
 
+# ---- C3L7 begin ----
+def c3l7_read(*parts):
+    """5.0.0 C3L7: read a rule-pack file of this checkout (empty text when it is missing, so the check fails, not crashes)."""
+    path = TOOLS.parent.joinpath(*parts)
+    return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+
+def c3l7_section(text, heading):
+    """The text under one markdown heading, up to the next heading of the same or a higher level ("" when absent)."""
+    level = len(heading) - len(heading.lstrip("#"))
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith(heading):
+            body = []
+            for nxt in lines[i + 1:]:
+                if nxt.startswith("#") and len(nxt) - len(nxt.lstrip("#")) <= level:
+                    break
+                body.append(nxt)
+            return "\n".join(body)
+    return ""
+
+
+def c3l7_inbox_entries(lessons, inbox_id):
+    """docs/10 numbered entries whose bold title cites one inbox lesson (`收件匣 L-087`): a lesson counts as taken in only
+    when it owns an entry of its own, not when another entry mentions it in passing."""
+    found = []
+    for line in lessons.splitlines():
+        m = re.match(r"^(\d+)\. \*\*(.+?)\*\*(.*)$", line)
+        if m and re.search(rf"收件匣 {re.escape(inbox_id)}(?!\d)", m.group(2)):
+            found.append((int(m.group(1)), m.group(3)))
+    return found
+
+
+# Expected values: the inbox lessons' own rules (the DW inbox L-087 / L-088 / L-093 / L-094, the project inbox L-089 ..
+# L-092), one phrase each that carries the rule, not words copied from the new docs text.
+C3L7_INBOX_RULES = {
+    "L-087": ("全解析度", "情境"),
+    "L-088": ("唯一", "連發兩次"),
+    "L-093": ("背景子代理", "證據"),
+    "L-094": ("現成方案", "推薦工具"),
+    "L-089": ("事件通知", "備援"),
+    "L-090": ("鎖", "結束通知"),
+    "L-091": ("解除條件", "繞路"),
+    "L-092": ("多視圖", "已知會失敗"),
+}
+
+
+def c3l7_inbox_check(ids, ki):
+    lessons = c3l7_read("docs", "10_lessons_learned.md")
+    for inbox_id in ids:
+        entries = c3l7_inbox_entries(lessons, inbox_id)
+        check(f"{ki}: docs/10 has one entry of its own for inbox {inbox_id}", len(entries) == 1, entries)
+        body = entries[0][1] if entries else ""
+        missing = [word for word in C3L7_INBOX_RULES[inbox_id] if word not in body]
+        check(f"{ki}: docs/10 entry for {inbox_id} carries its rule", not missing, missing)
+
+
+def test_ki_132_lessons_not_new():
+    """5.0.0 C3L7 KI-132: L-087, L-088, L-093, L-094 are lessons of docs/10, each with an entry of its own (L-093 had
+    none; L-087 and L-088 were only pointer clauses inside entries 147 and 20)."""
+    c3l7_inbox_check(("L-087", "L-088", "L-093", "L-094"), "KI-132")
+
+
+def test_ki_133_inbox_089_092():
+    """5.0.0 C3L7 KI-133: the project inbox lessons L-089 .. L-092 are taken into docs/10."""
+    c3l7_inbox_check(("L-089", "L-090", "L-091", "L-092"), "KI-133")
+
+
+def test_ki_134_service_restart():
+    """5.0.0 C3L7 KI-134 (proposal P-16): resident services start through a watchdog or the scheduler, a restart waits
+    for idle, a deploy list names every service and a missed one is a WARN."""
+    part = c3l7_section(c3l7_read("docs", "02_work_orders_gates.md"), "### 常駐服務")
+    missing = [w for w in ("看門狗", "排程", "閒置", "正在輸入", "部署清單", "WARN") if w not in part]
+    check("KI-134: docs/02 has a 常駐服務 section with watchdog start, idle restart and the deploy list", not missing, missing)
+
+
+def test_ki_135_time_ampm():
+    """5.0.0 C3L7 KI-135: a time told to the PO carries 上午／下午 and, for a coming event, how long from now."""
+    text = c3l7_read("templates", "PO_MESSAGE.md")
+    missing = [w for w in ("上午", "下午", "分鐘後", "時鐘") if w not in text]
+    check("KI-135: PO_MESSAGE template says how to write a time (上午／下午, how long from now, read the clock)",
+          not missing, missing)
+
+
+def test_ki_136_tool_roles():
+    """5.0.0 C3L7 KI-136: the project's tool role table is read before candidates, an app with a program interface is
+    driven through it before the GUI, and a pause names work by its content, not by line names."""
+    text = c3l7_read("docs", "02_work_orders_gates.md")
+    for word, what in (("工具分工表", "tool role table"), ("程式介面", "API before GUI"), ("依工作內容", "pause by content")):
+        check(f"KI-136: docs/02 has the {what} rule", word in text)
+
+
+def test_ki_138_brief_reply_only():
+    """5.0.0 C3L7 KI-138 (proposal P-13): a subagent's brief says it delivers through its final reply only, never a
+    cross-session message, and gives absolute paths when it works in a worktree."""
+    text = c3l7_read("docs", "05_models_effort.md")
+    missing = [w for w in ("最後一則回覆", "跨工作階段", "絕對路徑", "worktree") if w not in text]
+    check("KI-138: docs/05 dispatch rules say final reply only and absolute paths in a worktree", not missing, missing)
+
+
+def test_ki_139_single_merger():
+    """5.0.0 C3L7 KI-139 (proposal P-12): one repo has one merger; other director lines hand over branches."""
+    part = c3l7_section(c3l7_read("docs", "02_work_orders_gates.md"), "### 合併")
+    missing = [w for w in ("一個合併者", "分支", "審查") if w not in part]
+    check("KI-139: docs/02 has a 合併 section naming one merger per repo", not missing, missing)
+
+
+def test_ki_141_review_owner_line():
+    """5.0.0 C3L7 KI-141: the user guide's hand-over-to-acceptance section says the director's own work is reviewed
+    too, by someone the director does not direct (the line removed in B8b; rule in docs/07 section 5b)."""
+    part = c3l7_section(c3l7_read("docs", "14_user_guide.md"), "### 一件事從交辦到驗收")
+    ok = "總監自己的成品也要送審" in part and "第 5b 節" in part
+    check("KI-141: docs/14 交辦到驗收 says the director's own work is reviewed (docs/07 section 5b)", ok)
+    check("KI-141: docs/07 section 5b still holds the rule it points to",
+          "### 5b. 協調者自己的成品也送審" in c3l7_read("docs", "07_quality_gates.md"))
+# ---- C3L7 end ----
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -32363,6 +32481,16 @@ def main():
         guarded(test_pb2_audit_default_log_path, tmp)  # 5.0.0 C2W base pullback (default action log)
         guarded(test_pb2_denial_shared, tmp)  # 5.0.0 C2W base pullback (shared deny / ask form)
         guarded(test_pb2_parse_iso_local, tmp)  # 5.0.0 C2W base pullback (one ISO reader, local option)
+        # ---- C3L7 begin ----
+        guarded(test_ki_132_lessons_not_new)  # 5.0.0 C3L7 KI-132
+        guarded(test_ki_133_inbox_089_092)  # 5.0.0 C3L7 KI-133
+        guarded(test_ki_134_service_restart)  # 5.0.0 C3L7 KI-134
+        guarded(test_ki_135_time_ampm)  # 5.0.0 C3L7 KI-135
+        guarded(test_ki_136_tool_roles)  # 5.0.0 C3L7 KI-136
+        guarded(test_ki_138_brief_reply_only)  # 5.0.0 C3L7 KI-138
+        guarded(test_ki_139_single_merger)  # 5.0.0 C3L7 KI-139
+        guarded(test_ki_141_review_owner_line)  # 5.0.0 C3L7 KI-141
+        # ---- C3L7 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
