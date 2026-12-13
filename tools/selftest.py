@@ -26262,25 +26262,35 @@ def test_ki_172_verdict_without_audit_invalid(tmp):
 def test_ki_280_blind_short_name(tmp):
     """5.0.1 (KI-280): a Windows short name (RUNNER~1) and its long name are one folder: the pack was
     resolved to the long name while a read kept the short one, so a reviewer that stayed in the pack was OUTSIDE (the
-    GitHub Windows runner's TEMP is a short name). Elsewhere, or on a disk without short names: a named skip."""
+    GitHub Windows runner's TEMP is a short name). Where the folder has no short name (Linux, or a disk without 8.3
+    names) a symbolic link to the pack is the second name for the same folder, so the test still runs (a skip would
+    fail the regression check); a named skip only when neither exists."""
     folder = tmp / "ki280_long_folder_name"
     pack = ki68_pack(folder, "pack")
-    short = None
+    long_pack = pack.resolve()
+    alias = None
     if os.name == "nt":
         import ctypes  # noqa: PLC0415
         buf = ctypes.create_unicode_buffer(1024)
-        if ctypes.windll.kernel32.GetShortPathNameW(str(pack.resolve()), buf, 1024):
-            short = buf.value
-    if not short or os.path.normcase(short) == os.path.normcase(str(pack.resolve())):
-        skip("KI-280 blind short name", "no Windows short name for the test folder")
+        if ctypes.windll.kernel32.GetShortPathNameW(str(long_pack), buf, 1024):
+            alias = buf.value
+    if not alias or os.path.normcase(alias) == os.path.normcase(str(long_pack)):
+        link = folder / "ki280_alias"
+        try:
+            os.symlink(str(long_pack), str(link), target_is_directory=True)
+            alias = str(link)
+        except (OSError, NotImplementedError):
+            alias = None
+    if not alias:
+        skip("KI-280 blind short name", "no Windows short name and no symbolic link for the test folder")
         return
     audit = c3l2_load("transcript_audit")
-    check("KI-280: a read through the short name is inside the long-named pack",
-          audit.inside_pack(os.path.join(short, "img", "cam_0010.png"), short, pack.resolve()), short)
-    check("KI-280: the short-named pack holds a read through the long name",
-          audit.inside_pack(str(pack.resolve() / "img" / "cam_0010.png"), str(pack.resolve()), pathlib.Path(short)), short)
-    check("KI-280: a short name outside the pack is still outside",
-          not audit.inside_pack(os.path.join(short, "..", "x.md"), short, pack.resolve()), short)
+    check("KI-280: a read through the second name is inside the long-named pack",
+          audit.inside_pack(os.path.join(alias, "img", "cam_0010.png"), alias, long_pack), alias)
+    check("KI-280: the pack named by its second name holds a read through the long name",
+          audit.inside_pack(str(long_pack / "img" / "cam_0010.png"), str(long_pack), pathlib.Path(alias)), alias)
+    check("KI-280: a second name outside the pack is still outside",
+          not audit.inside_pack(os.path.join(str(folder), "x.md"), alias, pathlib.Path(alias)), alias)
 
 
 def test_ki_172_clean_pack_passes(tmp):
