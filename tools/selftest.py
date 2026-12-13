@@ -26259,6 +26259,30 @@ def test_ki_172_verdict_without_audit_invalid(tmp):
           and "OUTSIDE Read" in out and "BLIND_AUDIT: FAIL calls=3 outside=2" in out, out[-400:])
 
 
+def test_ki_280_blind_short_name(tmp):
+    """5.0.1 (KI-280): a Windows short name (RUNNER~1) and its long name are one folder: the pack was
+    resolved to the long name while a read kept the short one, so a reviewer that stayed in the pack was OUTSIDE (the
+    GitHub Windows runner's TEMP is a short name). Elsewhere, or on a disk without short names: a named skip."""
+    folder = tmp / "ki280_long_folder_name"
+    pack = ki68_pack(folder, "pack")
+    short = None
+    if os.name == "nt":
+        import ctypes  # noqa: PLC0415
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.GetShortPathNameW(str(pack.resolve()), buf, 1024):
+            short = buf.value
+    if not short or os.path.normcase(short) == os.path.normcase(str(pack.resolve())):
+        skip("KI-280 blind short name", "no Windows short name for the test folder")
+        return
+    audit = c3l2_load("transcript_audit")
+    check("KI-280: a read through the short name is inside the long-named pack",
+          audit.inside_pack(os.path.join(short, "img", "cam_0010.png"), short, pack.resolve()), short)
+    check("KI-280: the short-named pack holds a read through the long name",
+          audit.inside_pack(str(pack.resolve() / "img" / "cam_0010.png"), str(pack.resolve()), pathlib.Path(short)), short)
+    check("KI-280: a short name outside the pack is still outside",
+          not audit.inside_pack(os.path.join(short, "..", "x.md"), short, pack.resolve()), short)
+
+
 def test_ki_172_clean_pack_passes(tmp):
     """5.0.0 KI-172: a clean pack, a reviewer that stayed in it and a verdict carrying both PASS lines pass; plain
     review questions in the pack are not findings."""
@@ -38077,6 +38101,7 @@ def main(argv=None):
         guarded(test_ki_172_pack_over_50mb_fails, tmp)
         guarded(test_ki_172_verdict_without_audit_invalid, tmp)
         guarded(test_ki_172_clean_pack_passes, tmp)
+        guarded(test_ki_280_blind_short_name, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)
