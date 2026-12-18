@@ -36415,6 +36415,235 @@ def test_ki_238_stop_gate_wake_write_arms_os(tmp):
         killed("ki-238: without the call stop_gate wake --write arms no OS wake", len(c3l3_calls(log)) == before)
 
 
+# ---- 5.0.2 batch 2 group D (KI-322 ... KI-326) begin ----
+KI322_NOW = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+# (name, file, text, words the LOG_TIME line must hold; None = no LOG_TIME line). Now is 2026-12-04T12:00Z.
+KI322_CASES = [
+    ("a future time in the log", "LOG.md", "- 2026-12-04T10:00Z a\n- 2026-12-04T15:20Z b\n", ["line 2", "later than now"]),
+    ("a future UPDATED in the resume file", "RS.md", "UPDATED: 2026-12-04T19:00Z\n", ["RS.md", "later than now"]),
+    ("a log line far before the one above", "LOG.md", "- 2026-12-04T08:00Z a\n- 2026-12-04T09:00Z b\n- 2026-12-04T10:00Z c\n"
+     "- 2026-12-04T01:30Z d\n", ["line 4", "earlier than line 3"]),
+    ("a JSONL log going back", "LOG.md", "".join('{"ts": "2026-12-04T%s:00Z", "a": 1}\n' % h for h in
+     ("07:00", "08:00", "09:00", "02:00")), ["line 4", "earlier than line 3"]),
+    ("a resume list going back", "RS.md", "DONE:\n- 2026-12-04T07:00Z a\n- 2026-12-04T08:00Z b\n- 2026-12-04T09:00Z c\n"
+     "- 2026-12-03T09:00Z d\n", ["line 5"]),
+    ("a few minutes ahead", "LOG.md", "- 2026-12-04T12:08Z a\n", None),
+    ("the same moment in another offset", "LOG.md", "- 2026-12-04T08:00Z a\n- 2026-12-04T17:00+08:00 b\n"
+     "- 2026-12-04T10:00Z c\n- 2026-12-04T19:00+08:00 d\n- 2026-12-04 11:30 UTC e\n", None),
+    ("a zone name is not guessed", "LOG.md", "- 2026-12-04T08:00Z a\n- 2026-12-04T09:00Z b\n- 2026-12-04T10:00Z c\n"
+     "- 2026-12-04 04:30 PST d\n", None),
+    ("an old time quoted in a line", "LOG.md", "- 2026-12-04T08:00Z a\n- 2026-12-04T09:00Z b\n"
+     "- 2026-12-04T10:00Z the run of 2026-12-01T03:00Z is the base\n> 2026-12-01T03:00Z old words\n", None),
+    ("a plan and a deadline", "LOG.md", "- 2026-12-04T08:00Z a\n- 2026-12-05T09:00Z 預計發版\n- deadline 2026-12-09T09:00Z\n",
+     None),
+    ("a time marked as meant", "LOG.md", "- 2026-12-04T08:00Z a\n- 2026-12-04T09:00Z b\n- 2026-12-04T10:00Z c\n"
+     "- 2026-12-04T01:00Z （補記）d\n- 2026-12-04T11:00Z e\n", None),
+    ("a newest-first log", "LOG.md", "- 2026-12-04T11:00Z d\n- 2026-12-04T08:00Z c\n- 2026-12-03T08:00Z b\n"
+     "- 2026-12-02T08:00Z a\n", None),
+    ("two lists in a resume file", "RS.md", "UPDATED: 2026-12-04T11:00Z\nDONE:\n- 2026-12-04T07:00Z a\n- 2026-12-04T08:00Z b\n"
+     "- 2026-12-04T09:00Z c\nOPEN_DECISIONS:\n- 2026-12-01T09:00Z x\n- 2026-12-02T09:00Z y\n", None),
+    ("an old slip far above the last lines", "LOG.md", "- 2026-12-01T08:00Z a\n- 2026-12-01T09:00Z b\n- 2026-11-01T08:00Z slip\n"
+     + "".join(f"- 2026-12-03T{h:02d}:00Z row\n" for h in range(22)), None),
+    ("code", "LOG.md", "```\n2026-12-09T08:00Z x\n```\n", None),
+]
+
+
+def test_ki_322_log_times_checked_at_closing(tmp):
+    """5.0.2 KI-322: the closing check reads the last record times of the dispatch log and the state files; one later
+    than the clock, or a line more than an hour before the line above, is a LOG_TIME reminder and never a block.
+    Counter-examples: a few minutes of slack, other offsets, quoted and planned times, a marked correction, a
+    newest-first log, separate lists, code. Two mutations."""
+    d, cfg, hook, _ = ki045_gate(tmp, "ki322", dispatch_log="LOG.md")
+    sg, settings = load_tool_240("stop_gate"), load_tool_240("_runtime").load_runtime(str(cfg))
+    base = settings[1]
+
+    def reminders(module, name, text):
+        for other in ("LOG.md", "RS.md"):
+            _write_text(d / other, text if other == name else "")
+        why = module.closing("", settings[0], base, KI322_NOW)["why"]
+        return [x for x in why.split(" | ") if x.startswith("LOG_TIME")]
+
+    for label, name, text, words in KI322_CASES:
+        got = reminders(sg, name, text)
+        check(f"ki322 {label}", not got if words is None else len(got) == 1 and all(w in got[0] for w in words), got)
+    _write_text(d / "LOG.md", "- 2026-12-04T15:20Z b\n")
+    code, out, err = (hook("## TODO\n- [x] a\n", {"hook_event_name": "Stop", "last_assistant_message": "hello"}) + ("",))[:3]
+    check("ki322 the stop hook reminds and does not block", code == 0 and "LOG_TIME" in f"{out}{err}"
+          and '"decision": "block"' not in f"{out}{err}", (code, out, err))
+    for label, swap, case in (("ki322 no future check", ("        late = [(n, s) for", "        late = [] and [(n, s) for"), 0),
+                              ("ki322 no backward check", ("            out += down\n", "            pass\n"), 2)):
+        module = mutant(TOOLS / "stop_gate.py", [swap], label.replace(" ", "_"))
+        if module is not None:
+            killed(label, not reminders(module, *KI322_CASES[case][1:3]))
+
+
+def test_ki_323_wake_margin_from_config(tmp):
+    """5.0.2 KI-323: runtime.stop_gate.wake_margin_min sets how long after the reset to wake, for stop_gate.py wake and
+    reset_time.py; --margin wins; nothing set keeps 2 minutes and 180 seconds; a bad value is said and the default is
+    used."""
+    d = c3l5_dir(tmp, "ki323")
+    cfg, fc = d / "director_work.json", c3l5_mod("format_check")
+    schema = json.loads((TOOLS / "schemas" / "director_work.schema.json").read_text(encoding="utf-8"))
+
+    def go(value, *gate_args):
+        block = {} if value is None else {"wake_margin_min": value}
+        data = {"schema_version": 1, "runtime": {"stop_gate": block}}
+        cfg.write_text(json.dumps(data), encoding="utf-8")
+        valid = fc.validate(data, schema) == []
+        _, gate = run("stop_gate.py", "wake", "--window", "5h", "--reset", "2026-12-04T16:00:00Z", "--now",
+                      "2026-12-04T12:00:00Z", "--config", cfg, *gate_args)
+        code, plan = run("reset_time.py", "--official", "2026-12-04T16:00:00Z", "--now", "2026-12-04T12:00:00Z", "--json",
+                         cwd=d)
+        return valid, gate, (json.loads(plan)["wake_at"] if code == 0 else f"{code} {plan}"), LAST_RUN["stderr"]
+
+    valid, gate, plan, _ = go(None)
+    check("ki323 nothing set: 2 minutes and 180 seconds as before", valid and "WAKE_AT: 2026-12-04T16:02" in gate
+          and plan.startswith("2026-12-04T16:03"), (gate, plan))
+    valid, gate, plan, _ = go(10)
+    check("ki323 10 in the config: both tools wake 10 minutes after", valid and "WAKE_AT: 2026-12-04T16:10" in gate
+          and plan.startswith("2026-12-04T16:10"), (valid, gate, plan))
+    _, gate, _, _ = go(10, "--margin", "3")
+    check("ki323 --margin wins over the config", "WAKE_AT: 2026-12-04T16:03" in gate, gate)
+    code, plan = run("reset_time.py", "--official", "2026-12-04T16:00:00Z", "--now", "2026-12-04T12:00:00Z", "--margin", "240",
+                     "--config", cfg)
+    check("ki323 reset_time --margin wins over --config", code == 0 and "wake_at=2026-12-04T16:04" in plan, plan)
+    for bad in (1, 61, "ten", True):
+        valid, gate, plan, err = go(bad)
+        check(f"ki323 {bad!r} is refused by the schema, said, and the default is used", not valid and "WAKE_MARGIN" in gate
+              and "WAKE_AT: 2026-12-04T16:02" in gate and plan.startswith("2026-12-04T16:03") and "WAKE_MARGIN" in err,
+              (valid, gate, plan, err))
+
+
+def test_ki_324_over_limit_names_the_parts(tmp):
+    """5.0.2 KI-324: when everything movable moved and the file is still over the limit, resume_archive names the kept
+    parts (largest first: lines, bytes, reason) and how many bytes over; under the limit it says nothing. resume_inject
+    says in --help and in the cut note that only the top goes in, and that --max-bytes changes it."""
+    d = c3l5_dir(tmp, "ki324")
+    state = d / "RESUME_STATE.md"
+    state.write_bytes(("PROGRESS: p\nDOING: d\nNEXT_STEP: n\nCOMMS: NONE\n\n## 現況\nsmall part\n\n## OPEN items\n"
+                     + "".join(f"open row {n} {'x' * 60}\n" for n in range(40)) + "\n## TODO\n- [ ] " + "y" * 700 + "\n").encode("utf-8"))
+    size = len(state.read_bytes())
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"resume": {"max_bytes": 2000, "max_line_bytes": 500}}), encoding="utf-8")
+    code, out = run("resume_archive.py", state)
+    parts = [x for x in out.splitlines() if x.startswith("  OVER_PART")]
+    check("ki324 over the limit: how many bytes over, the file and the line", code == 0
+          and f"file over by {size - 2000} bytes" in out and "longest line over by" in out, out)
+    check("ki324 the largest kept part comes first, with lines, bytes and why it stays", len(parts) >= 2
+          and "lines 10-49" in parts[0] and "protected heading (OPEN)" in parts[0] and "open row 0" in parts[0]
+          and "one line of 706 bytes" in "".join(parts), parts)
+    cfg.write_text(json.dumps({"resume": {"max_bytes": 90000, "max_line_bytes": 5000}}), encoding="utf-8")
+    code, out = run("resume_archive.py", state)
+    check("ki324 under the limit nothing is said", code == 0 and "OVER" not in out, out)
+    _, text = run("resume_inject.py", "--help")
+    plain = " ".join(text.split())
+    check("ki324 resume_inject --help says only the top goes in and how to change it",
+          "put what matters first" in plain and "only this much from the top is injected" in plain, plain[-900:])
+    out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), "--file", str(state),
+                          "--max-bytes", "600"], stdin=subprocess.DEVNULL, capture_output=True).stdout.decode("utf-8")
+    check("ki324 the cut note says it too, inside the cap", "cut at 600 bytes (--max-bytes)" in out
+          and "put what matters first" in out and len(out.encode("utf-8")) <= 600, out)
+
+
+KI325_STUB = r'''
+if args[:1] == ["/Query"] and "/XML" in args:
+    f = log.parent / (args[args.index("/TN") + 1] + ".xml")
+    print(f.read_text(encoding="utf-8") if f.is_file() else "ERROR: The system cannot find the file specified.")
+    sys.exit(0 if f.is_file() else 1)
+if args[:1] == ["/Query"]:
+    print('"\\Some Vendor Update","2026/12/19 03:00:00","Ready"')
+    for f in sorted(log.parent.glob("DW-wake-*.xml")):
+        print('"\\%s","2026/12/19 03:00:00","Ready"' % f.stem)
+    sys.exit(int(os.environ.get("DW_STUB_QFAIL", "0")))
+'''
+
+
+def ki325_stub(folder, kind="schtasks"):
+    """c3l3_stub that also answers schtasks /Query from the tasks made through it."""
+    env, log = c3l3_stub(folder, kind)
+    stub = folder / "stub_scheduler.py"
+    head, tail = stub.read_text(encoding="utf-8").rstrip().rsplit("\n", 1)
+    stub.write_text(head + KI325_STUB + tail + "\n", encoding="utf-8")
+    return env, log
+
+
+def test_ki_325_wake_says_cancel_and_reads_back(tmp):
+    """5.0.2 KI-325: making a system task says so and how to cancel it. With wake_os.json deleted by hand, list, wakes
+    and disarm read this project's own tasks back from the scheduler (schtasks, cron, launchd stand-ins); the wake of
+    another project in the same scheduler is never taken over or removed; a scheduler that cannot be read, or holds
+    nothing, says what to do. An UNVERIFIED approval prints the next step (already so since KI-214). Mutation: without
+    the --record check another project's wake is taken over."""
+    for kind in ("schtasks", "cron", "launchd"):
+        d = c3l5_dir(tmp, f"ki325 {kind}")
+        env, log = ki325_stub(d, kind)
+        record, other = d / "a b" / "wake_os.json", d / "other" / "wake_os.json"
+        when = c3l3_future(90)
+        with c3l3_env(**env):
+            code, out = run("wake_os.py", "arm", "--at", when.isoformat(), "--key", "5h", "--record", record, "--no-audit")
+            name = json.loads(record.read_text(encoding="utf-8"))["tasks"][0]["name"] if record.is_file() else "?"
+            check(f"ki325 {kind}: arm says a system task was made and the command that cancels it", code == 0
+                  and "已建立系統排程" in out and f"disarm --task {name}" in out and "wake_os 設 false" in out, out)
+            run("wake_os.py", "arm", "--at", c3l3_future(95).isoformat(), "--key", "week", "--record", other, "--no-audit")
+            record.unlink()
+            code, out = run("wake_os.py", "list", "--record", record)
+            names = [t["name"] for t in json.loads(record.read_text(encoding="utf-8"))["tasks"]] if record.is_file() else []
+            check(f"ki325 {kind}: the deleted record is read back, only this project's wake", code == 0
+                  and f"RESTORED {name}" in out and "status=armed" in out and names == [name], (out, names))
+            if record.is_file():
+                record.unlink()
+            code, out = run("wake_os.py", "disarm", "--task", name, "--record", record, "--no-audit")
+            check(f"ki325 {kind}: the cancel command works after the record was deleted", code == 0
+                  and "removed=1" in out, out)
+            if record.is_file():
+                record.unlink()
+            code, out = run("wake_os.py", "list", "--record", record)
+            check(f"ki325 {kind}: nothing in the scheduler: says how to make it again, and the other project's wake stays",
+                  code == 0 and "WAKE_RECORD_MISSING" in out and "wake --write" in out and "RESTORED" not in out
+                  and "week" in run("wake_os.py", "list", "--record", other)[1], out)
+    d = c3l5_dir(tmp, "ki325_unread")
+    env, log = ki325_stub(d)
+    with c3l3_env(DW_STUB_QFAIL="1", **env):
+        code, out = run("wake_os.py", "list", "--record", d / "none.json")
+        check("ki325 a scheduler that cannot be read: a warning with the by-hand command, no failure", code == 0
+              and "WAKE_RECORD" in out and "schtasks /Query" in out and "schtasks /Delete" in out, out)
+    d = c3l5_dir(tmp, "ki325_mut")
+    env, log = ki325_stub(d)
+    module = mutant(TOOLS / "wake_os.py", [
+        ('if code == 0 and args and f"--record {mine}".casefold() in', 'if code == 0 and args or f"--record {mine}".casefold() in')],
+        "ki325_any_record")
+    if module is not None:
+        with c3l3_env(**env):
+            run("wake_os.py", "arm", "--at", c3l3_future(90).isoformat(), "--key", "5h", "--record", d / "x.json", "--no-audit")
+            killed("ki325: without the --record check another project's wake is taken over",
+                   bool(module.os_tasks(*module.scheduler(), d / "y.json")))
+    line = load_tool_240("spec_gate").unverified_line("SPEC.md")
+    check("ki325 an UNVERIFIED approval names the next step", "UNVERIFIED" in line and "補驗" in line
+          and len(line.split("補驗", 1)[1]) > 10, line)
+
+
+def test_ki_326_done_claim_sentences(tmp):
+    """5.0.2 KI-326: samples/done_claim_sentences.json holds real Chinese and English sentences that name finishing
+    (denied, questions, relayed, conditions, part of the work, future, another's work, lists, rhetorical), labelled before
+    the code was run: every `block` one is a claim that the work is done, every `pass` one is not. Five mutations."""
+    data = json.loads((TOOLS / "samples" / "done_claim_sentences.json").read_text(encoding="utf-8"))
+    sg = load_tool_240("stop_gate")
+
+    def wrong(module):
+        return [s for kind, want in (("block", True), ("pass", False)) for _, s in data[kind]
+                if bool(module.done_claim(s)) != want]
+
+    check("ki326 the file holds at least 20 of each kind, no sentence twice", len(data["block"]) >= 20
+          and len(data["pass"]) >= 20 and len({s for k in ("block", "pass") for _, s in data[k]})
+          == len(data["block"]) + len(data["pass"]), (len(data["block"]), len(data["pass"])))
+    got = wrong(sg)
+    check("ki326 every sentence is judged as labelled", got == [], got)
+    for label in ("CLAIM_DENIED", "CLAIM_AMOUNT", "CLAIM_REST_OPEN", "CLAIM_OTHERS", "CLAIM_UNCHECKED"):
+        module = load_tool_240("stop_gate")
+        setattr(module, label, re.compile(r"(?!)"))
+        killed(f"ki326 without {label}", bool(wrong(module)))
+# ---- 5.0.2 batch 2 group D end ----
+
+
 def test_ki_240_doctor_reads_variant_hooks(tmp):
     """5.0.0 KI-240 (S5): doctor reads the variant's VARIANT.json "hooks" (tools/variant_info.py) and checks each hook
     is where it must be: installed_as with {repo} / {director} / {home} filled in, or path in the DW checkout. Missing:
@@ -40818,6 +41047,11 @@ def main(argv=None):
         guarded(test_ki_316_missing_file_and_one_line, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
+        guarded(test_ki_322_log_times_checked_at_closing, tmp)  # 5.0.2
+        guarded(test_ki_323_wake_margin_from_config, tmp)  # 5.0.2
+        guarded(test_ki_324_over_limit_names_the_parts, tmp)  # 5.0.2
+        guarded(test_ki_325_wake_says_cancel_and_reads_back, tmp)  # 5.0.2
+        guarded(test_ki_326_done_claim_sentences, tmp)  # 5.0.2
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

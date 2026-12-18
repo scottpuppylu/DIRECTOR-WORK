@@ -2927,6 +2927,46 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "delete_guard notes that only the last name was found and names --no-basename; found by its path or given as a bare name, no note"
+    },
+    {
+      "name": "test_ki_322_log_times_checked_at_closing",
+      "ki": "KI-322",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the stop hook reminds (LOG_TIME, never a block) when one of the last record times of the dispatch log or a state file is later than the clock or more than an hour before the line above; offsets, quoted or planned times, marked corrections and newest-first logs are left alone"
+    },
+    {
+      "name": "test_ki_323_wake_margin_from_config",
+      "ki": "KI-323",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "runtime.stop_gate.wake_margin_min sets the wake margin of stop_gate.py wake and reset_time.py; --margin wins; nothing set keeps 2 minutes and 180 seconds; a bad value is said and not used"
+    },
+    {
+      "name": "test_ki_324_over_limit_names_the_parts",
+      "ki": "KI-324",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "resume_archive names the kept parts that keep the file over the limit and by how many bytes; resume_inject says only the top goes in and --max-bytes changes it"
+    },
+    {
+      "name": "test_ki_325_wake_says_cancel_and_reads_back",
+      "ki": "KI-325",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "making a system wake prints how to cancel it; a deleted wake_os.json is read back from the scheduler, this project's wakes only, or the tool says how to recover"
+    },
+    {
+      "name": "test_ki_326_done_claim_sentences",
+      "ki": "KI-326",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every sentence of samples/done_claim_sentences.json is judged as labelled: a claim that the work is done blocks, a denied, planned, partial, relayed or conditional one does not"
     }
   ]
 }
