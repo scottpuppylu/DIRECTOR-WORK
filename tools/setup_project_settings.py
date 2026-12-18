@@ -20,7 +20,8 @@ Why both keys: a plain CLI run honours "autoCompactWindow"; in the desktop app o
 CLAUDE_CODE_AUTO_COMPACT_WINDOW was confirmed to work. Both are written.
 Plugins: "enabledPlugins": {"name@marketplace": false} turns off a USER-installed plugin for this project only.
 Plugins that come from the desktop app / claude.ai: whether this setting turns them off is not tested.
---hooks also adds a PreToolUse hook that runs hook_guard.py (next to this file) before every Bash / PowerShell call.
+--hooks also adds a PreToolUse hook that runs hook_guard.py (next to this file) before every Bash / PowerShell call and (5.0.2, KI-312) every call of an MCP tool whose
+name says terminal, process, shell, command or exec; an entry with the old matcher is replaced in place.
 --guard-mode remind|ask|block (config guard_mode) is what a call the hook flags gets. remind, the default, lets it
 run with a one-line reminder; ask hands it to the user's permission prompt; block (exit 2) is the explicit opt-in
 strict mode. Do not install block on worker lines by default: a guard that stops work the user approved makes the
@@ -132,7 +133,9 @@ INJECT = GUARD.parent / "inject_scan.py"
 LANG = GUARD.parent / "lang_check.py"
 LANG_EVENTS = (("Stop", "stop"), ("UserPromptSubmit", "prompt"))
 INJECT_MATCHER = "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*"
-HOOK = {"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command":
+# 5.0.2 (KI-312): a command the hook stops in Bash ran in an MCP terminal. Not mcp__.*: that starts the hook for every call
+SHELL_MATCHER = ("Bash|PowerShell|mcp__.*([Tt]erminal|TERMINAL|[Pp]rocess|PROCESS|[Ss]hell|SHELL|[Cc]ommand|COMMAND|[Ee]xec|EXEC).*")
+HOOK = {"matcher": SHELL_MATCHER, "hooks": [{"type": "command", "command":
         f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{GUARD.as_posix()}"'}]}
 PROFILES = ("worker", "director", "cleaner")
 MODES = ("remind", "ask", "block")
@@ -156,7 +159,7 @@ def hook_entry(protect, profile=None, pause=None, audit=None, review=False, sess
         return {"matcher": "*" if "--loop-guard" in log else HOOK["matcher"], "hooks": [{"type": "command", "command": base + log}]}
     command = base + (f' --protect "{protect.as_posix()}"' if protect else "")
     if not profile:
-        return {"matcher": "*" if "--loop-guard" in log else "Bash|PowerShell|Write|Edit",
+        return {"matcher": "*" if "--loop-guard" in log else SHELL_MATCHER + "|Write|Edit",
                 "hooks": [{"type": "command", "command": command + log}]}
     command += f' --rules "{RULES.as_posix()}" --profile {profile}' + (f" --only {only}" if only else "")
     command += f' --pause-flag "{pause.as_posix()}"' if pause else ""

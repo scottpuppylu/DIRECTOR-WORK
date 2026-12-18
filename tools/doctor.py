@@ -243,6 +243,43 @@ def runtime_keys(config):
     return set(block) if isinstance(block, dict) else set()
 
 
+def matches(matcher, tool):
+    """Whether a hook matcher takes a tool name: none, "" and * take all, else a regular expression for the whole name."""
+    if matcher in (None, "", "*"):
+        return True
+    try:
+        return re.fullmatch(str(matcher), tool) is not None
+    except re.error:
+        return False
+
+
+def mcp_terminals(layers, setup):
+    """5.0.2 (KI-312): names of MCP tools that run commands and that this project uses: those the action log shows with a
+    `command` input or a terminal-like name, and those its settings allow by name."""
+    names, logs = set(), set()
+    for _, layer in layers:
+        hooks = layer.get("hooks") if isinstance(layer.get("hooks"), dict) else {}
+        for event in setup.POST_EVENTS:
+            for entry in hooks.get(event) or []:
+                for hook in (entry.get("hooks") if isinstance(entry, dict) else None) or []:
+                    if isinstance(hook, dict) and "audit_log.py" in str(hook.get("command", "")):
+                        logs.add(setup.hook_option(hook["command"], "--log"))
+        allow = layer.get("permissions") if isinstance(layer.get("permissions"), dict) else {}
+        names |= {r for r in allow.get("allow") or [] if isinstance(r, str) and re.fullmatch(r"mcp__[\w-]+__[\w-]+", r)}
+    with_command = set()
+    for log in logs - {None}:
+        try:
+            with open(log, encoding="utf-8", errors="replace") as rows:
+                for row in rows:
+                    tool = re.search(r'"tool"\s*:\s*"(mcp__[^"]+)"', row)
+                    if tool:
+                        (with_command if re.search(r'\\?"command\\?"\s*:', row) else names).add(tool.group(1))
+        except OSError:
+            continue
+    likely = re.compile(r"(?i)terminal|process|shell|command|exec")
+    return sorted(with_command | {n for n in names if likely.search(n.split("__", 2)[-1])})
+
+
 def config_value(config, key):
     """One value of director_work.json; None without it or when the file cannot be read."""
     try:
@@ -838,6 +875,18 @@ def main():
             item("ENFORCED", "Monitor commands", f"claude {show(version)} >= 2.1.314 sends them through the hook")
         else:
             item("NOT_ENFORCED", "Monitor commands", f"claude {show(version)} < 2.1.314: Monitor commands skip the hook")
+
+    # 5.0.2 (KI-312): terminal tools of MCP servers: what the matcher covers, against the ones this project was seen to use
+    guarding = [e.get("matcher") for e in found + ([own] if own else [])]
+    mcp_seen = mcp_terminals(data, setup)
+    open_mcp = [t for t in mcp_seen if not any(matches(m, t) for m in guarding)]
+    if guarding and not disabled:
+        if open_mcp:
+            item("WARN", "MCP terminals", f"the hook_guard matcher does not cover {', '.join(open_mcp[:8])}"
+                 f"{f' and {len(open_mcp) - 8} more' if len(open_mcp) > 8 else ''}: a command stopped in Bash runs there "
+                 "(setup_project_settings.py --apply renews the matcher)")
+        elif not any(matches(m, "mcp__x__start_process") for m in guarding):
+            print("INFO                     MCP terminals: the hook_guard matcher covers none; setup_project_settings.py --apply renews it")
 
     # action log
     posts = {event: [setup.hook_command({"hooks": [h]}) or h.get("command", "") for e in hooks[event]

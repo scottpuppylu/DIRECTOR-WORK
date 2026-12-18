@@ -2727,6 +2727,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a registered guard_wrapper is the guard: setup adds no hook_guard.py beside it and takes a put-back one out, doctor tests it and shows the version under it; a script that guards nothing does not count"
+    },
+    {
+      "name": "test_ki_312_mcp_terminals",
+      "ki": "KI-312",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the default hook_guard matcher takes MCP tools that run commands and no other MCP call; an old matcher is renewed in place once; doctor names the uncovered terminal tools in use"
     }
   ]
 }

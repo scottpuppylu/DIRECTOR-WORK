@@ -1629,7 +1629,7 @@ def test_hook_protect(tmp):
     expect("plain --hooks accepts a protected entry (v0.12 rule)", "setup_project_settings.py", 0, *setup, "--hooks", says="OK")
     entries = json.loads((repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     total += 1
-    if len(entries) != 1 or entries[0]["matcher"] != "Bash|PowerShell|Write|Edit" or "--protect" not in entries[0]["hooks"][0]["command"]:
+    if len(entries) != 1 or entries[0]["matcher"] != load_tool_240("setup_project_settings").SHELL_MATCHER + "|Write|Edit" or "--protect" not in entries[0]["hooks"][0]["command"]:
         failures.append(f"setup --protect-director: PreToolUse is {entries}")
     expect("the Director's worktree wants the plain hook", "setup_project_settings.py", 1, *setup, "--protect-director", director,
            "--director-worktree", repo, says="hooks.PreToolUse matcher")
@@ -1637,7 +1637,7 @@ def test_hook_protect(tmp):
            "--director-worktree", repo, "--apply", says="SET")
     entries = json.loads((repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     total += 1
-    if len(entries) != 1 or entries[0]["matcher"] != "Bash|PowerShell" or "--protect" in entries[0]["hooks"][0]["command"]:
+    if len(entries) != 1 or entries[0]["matcher"] != load_tool_240("setup_project_settings").SHELL_MATCHER or "--protect" in entries[0]["hooks"][0]["command"]:
         failures.append(f"setup --director-worktree: PreToolUse is {entries}")
 
     # v0.13 batch 3 (H04): the whole command is compared, and the installed hook is run once to allow, once to block
@@ -27312,6 +27312,62 @@ def test_ki_305_guard_wrapper(tmp):
     check("ki305 without the key setup wants hook_guard.py", "MISSING     " in out and "hooks.PreToolUse" in out, out[-600:])
 
 
+def ki312_wrong(setup, doctor):
+    """KI-312: which tool names the matchers of a setup module take, as a doctor module reads them."""
+    wrong = []
+    covered = ("Bash", "PowerShell", "mcp__terminal__run_in_terminal", "mcp__shell-server__Run_Command", "mcp__x__start_process",
+               "mcp__x__EXEC", "mcp__unity__execute_code")
+    free = ("mcp__docs__read_page", "mcp__tracker__create_issue", "Read", "WebFetch", "Grep")
+    for name, protect in (("plain", None), ("protect", pathlib.Path("D" ":/x"))):
+        matcher = setup.hook_entry(protect)["matcher"]
+        wrong += [f"{name}: {t} not covered" for t in covered + (("Write", "Edit") if protect else ()) if not doctor.matches(matcher, t)]
+        wrong += [f"{name}: {t} starts the hook" for t in free + (() if protect else ("Write",)) if doctor.matches(matcher, t)]
+    return wrong
+
+
+def test_ki_312_mcp_terminals(tmp):
+    """KI-312 (5.0.2): a command the hook stops in Bash ran in an MCP terminal, because the default matcher was
+    Bash|PowerShell. The default takes MCP tools that run commands (not every MCP call); the old matcher is replaced in
+    place, once; doctor names the terminal tools a project uses that no matcher covers."""
+    root = pathlib.Path(tmp) / "ki312"
+    setup, doctor = load_tool_240("setup_project_settings"), load_tool_240("doctor")
+    wrong = ki312_wrong(setup, doctor)
+    check("ki312 the default matcher: MCP terminals yes, other MCP calls no", not wrong, "\n".join(wrong))
+    line = next(row for row in (TOOLS / "setup_project_settings.py").read_text(encoding="utf-8").splitlines() if row.startswith("SHELL_MATCHER"))
+    for name, what, new in (("ki312_old", "the old matcher", 'SHELL_MATCHER = "Bash|PowerShell"'),
+                            ("ki312_all", "every MCP call", 'SHELL_MATCHER = "Bash|PowerShell|mcp__.*"')):
+        module = mutant(TOOLS / "setup_project_settings.py", [(line, new)], name)
+        if module is not None:
+            killed(f"ki312 {what}", ki312_wrong(module, doctor))
+    repo, home = repo_502(root / "proj"), root / "home"
+    (home / ".claude").mkdir(parents=True)
+    (repo / ".claude").mkdir()
+    local = repo / ".claude" / "settings.local.json"
+    old = dict(setup.hook_entry(None), matcher="Bash|PowerShell")
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}
+    audit = root / "a.jsonl"
+    rva502_log(audit, [("01:00", "mcp__desk__start_process", "git push", "ok"), ("01:01", "mcp__docs__read_page", {"url": "x"}, "ok"),
+                       ("01:02", "mcp__desk__send", "ls", "ok"), ("01:03", "Bash", "ls", "ok")])
+    def write(entries):
+        local.write_text(json.dumps({"hooks": {"PreToolUse": entries, "PostToolUse": [setup.post_entry(audit)]},
+                                     "permissions": {"allow": ["mcp__term__run_command", "mcp__docs__search", "mcp__term__*"]}}), encoding="utf-8")
+    def seen():
+        return [x for x in run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json")[1].splitlines() if "MCP terminals" in x]
+    write([other, old])
+    rows = seen()
+    check("ki312 doctor names the uncovered terminal tools, not the other MCP tools", len(rows) == 1 and rows[0].startswith("WARN")
+          and "mcp__desk__send, mcp__desk__start_process, mcp__term__run_command:" in rows[0] and "docs" not in rows[0], rows)
+    for turn in (1, 2):
+        code, out = run("setup_project_settings.py", "--repo", repo, "--only-this", "--hooks", "--apply")
+        entries = json.loads(local.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        check(f"ki312 the old matcher is renewed in place, no second entry ({turn})", code == 0 and len(entries) == 2 and entries[0] == other
+              and entries[1]["matcher"] == setup.SHELL_MATCHER, f"{entries} {out[-500:]}")
+    rows = seen()
+    check("ki312 doctor then names only the one whose name says nothing", len(rows) == 1 and "cover mcp__desk__send:" in rows[0], rows)
+    write([dict(old, matcher="*")])
+    check("ki312 matcher * covers all", not seen(), seen())
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -38952,6 +39008,7 @@ def main(argv=None):
         guarded(test_ki_306_waivers, tmp)
         guarded(test_ki_319_tool_use, tmp)
         guarded(test_ki_305_guard_wrapper, tmp)
+        guarded(test_ki_312_mcp_terminals, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)

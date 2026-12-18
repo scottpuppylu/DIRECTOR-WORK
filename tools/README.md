@@ -104,9 +104,9 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
 - **給了選項卻沒作用（5.0.2，KI-304）**：`--guard-mode`、`--guard-review`、`--pause-flag`、`--director-worktree` 沒有對應的 hook 可以放時印 `NO_EFFECT <選項> ... needs ...`，結果不會是 `RESULT OK`（exit 1）。例：只給 `--guard-mode block`、沒給 `--hooks`。
 - **專案自己的 hook 包裝檔（5.0.2，KI-305）**：PreToolUse 跑的是專案自己的程式（裡面再叫 `hook_guard.py`）時，在 `director_work.json` 寫 `"guard_wrapper": "<檔名>.py"`。setup 把它當成已裝好的防護：不再加回原版，旁邊多出來的原版 `hook_guard.py` 會拿掉（`--hook pre-tool` 那一項保留），沒有這個 hook 的 worktree 從別的 worktree 照抄一份。採用前會實際跑一次：`git status` 要安靜放行，`git reset --hard`、`git push --force` 至少對一個有反應；不合格就印 `~ WARN guard_wrapper`，原版留著。doctor 用同樣方法測，並顯示底下那份 DIRECTOR-WORK 的版本，舊了印 WARN。
 - 新開 worktree 後要再跑一次（這個檔案不跟著 git 走）。
-- `--hooks`：加一個 `Bash|PowerShell` 的 PreToolUse hook，用目前的 Python 跑 `hook_guard.py`；已有就不重複加。
+- `--hooks`：加一個 PreToolUse hook，涵蓋 `Bash`、`PowerShell`，以及（5.0.2，KI-312）名稱含 terminal、process、shell、command、exec 的 MCP 工具（被擋的指令改走 MCP 終端也會檢查；其他 MCP 呼叫不受影響）。舊的 matcher 在下次 `--apply` 就地更新，不會多加一項；doctor 的 `MCP terminals` 列出用過、卻沒涵蓋到的終端工具。用目前的 Python 跑 `hook_guard.py`；已有就不重複加。
 - `--guard-mode remind|ask|block`（設定檔 `guard_mode`，1.3.1）：hook 標出的呼叫怎麼處理。預設 `remind`：照跑，附一行提醒；`ask`：交給使用者當場決定；`block`：exit 2 擋下，是明確 opt-in 的嚴格模式。**不要預設把 block 裝到工作線**，工作線的 AI 會因此不敢動手（docs/10 L-045）。`remind` 不寫 `--mode`，其他模式在指令加 `--mode X`；沒給時沿用已裝項目的 `--mode`（沒有就是 remind）。模式不同也算 `MISSING (hooks.PreToolUse command)`。
-- `--protect-director <DIRECTOR>`（設定檔 `protect_director`，隱含 `--hooks`）：hook 的 matcher 改成 `Bash|PowerShell|Write|Edit`，指令加 `--protect "<DIRECTOR>"`。`--director-worktree`（設定檔 `director_worktree`）指定的總監 worktree 維持原本的 hook，總監照常改工單。
+- `--protect-director <DIRECTOR>`（設定檔 `protect_director`，隱含 `--hooks`）：hook 的 matcher 再加上 `Write|Edit`，指令加 `--protect "<DIRECTOR>"`。`--director-worktree`（設定檔 `director_worktree`）指定的總監 worktree 維持原本的 hook，總監照常改工單。
 - 已裝的 hook_guard 項目和要的不同時，`--apply` 就地換掉，不另外追加：
   - matcher 或 `--protect` 不同：`MISSING (hooks.PreToolUse matcher)`。
   - 指令不是逐字相同（換了 Python、hook_guard.py 搬走或不存在）：`MISSING (hooks.PreToolUse command)`。
