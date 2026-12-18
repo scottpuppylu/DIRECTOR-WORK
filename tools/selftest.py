@@ -26987,6 +26987,96 @@ def test_ki_303_local_changes_shown(tmp):
           and "MISSING LOCAL" not in out and out.count("LOCAL_MODIFIED") == 1, out[-1500:])
 
 
+def ki306_reader_wrong(rt, folder):
+    """What _runtime.read_waivers / waiver_for get wrong."""
+    import datetime as _dt
+    folder.mkdir(parents=True, exist_ok=True)
+    today, wrong = _dt.date(2026, 12, 18), []
+    def read(rows):
+        (folder / "c.json").write_text(json.dumps({"waivers": rows}), encoding="utf-8")
+        return rt.read_waivers(folder / "c.json", today)
+    def row(item="spec_gate_hook.py", **change):
+        return {**{"item": item, "reason": "not used here", "source": "DD-012", "expires": "2026-12-31"}, **change}
+    valid, notes = read([row(), row("isolation", expires="2026-12-18")])
+    if sorted(valid) != ["isolation", "spec_gate_hook.py"] or notes:
+        wrong.append(f"two good ones: {valid} {notes}")
+    if rt.waiver_for(valid, "Spec_Gate_Hook.py") is None or rt.waiver_for(valid, "other_spec_gate_hook.py") is not None:
+        wrong.append("matching: not by the exact name")
+    if rt.waiver_for(valid, "isolation", "hook_guard.py") is not None:
+        wrong.append("an item that is also a guard was waived")
+    for bad, word in ((row(expires="2026-12-17"), "WAIVER_EXPIRED"), (row(reason=" "), "WAIVER_INVALID"),
+                      (row(expires="soon"), "WAIVER_INVALID"), ("spec_gate_hook.py", "WAIVER_INVALID"),
+                      *((row(name), "WAIVER_REFUSED") for name in (
+                          "hook_guard", "hook_guard pre-tool", "tools/hook_guard.py", "permissions", "permissions.deny",
+                          "hooks.PreToolUse", "hooks.PreToolUse command", "hook script", "settings", "*", "install", "hooks.py"))):
+        valid, notes = read([bad])
+        if valid or len(notes) != 1 or not notes[0].startswith(word):
+            wrong.append(f"{bad}: {valid} {notes}")
+    if rt.read_waivers(None) != ({}, []) or read("x")[0] or not read("x")[1]:
+        wrong.append("no config / not a list")
+    return wrong
+
+
+def test_ki_306_waivers(tmp):
+    """KI-306 (5.0.2): what a project decided not to install is written down in director_work.json `waivers` (item,
+    reason, source, expires): doctor and guard_check print WAIVED and do not count it; an ended or incomplete one is a
+    warning and the item counts again; a security guard cannot be waived."""
+    root = pathlib.Path(tmp) / "ki306"
+    rt_path = TOOLS / "_runtime.py"
+    wrong = ki306_reader_wrong(mutant(rt_path, [], "ki306_rt"), root / "r")
+    check("ki306 waivers read: valid, ended, incomplete, refused", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki306_ended", "an ended waiver still counts", [("        elif until < today:", "        elif False:")]),
+        ("ki306_guard", "hook_guard can be waived", [("        elif NEVER_WAIVED.search(name) or WIDE_WAIVER.search(name):", "        elif False:")]),
+        ("ki306_alias", "an item that is a guard is waived by another name", [("    if any(NEVER_WAIVED.search(name) for name in names):", "    if False:")]),
+        ("ki306_half", "a waiver without a reason counts", [("        if lacks or until is None:", "        if until is None:")]),
+    ]:
+        module = mutant(rt_path, swaps, name)
+        if module is not None:
+            killed(f"ki306 {what}", ki306_reader_wrong(module, root / "r"))
+    # doctor: a variant hook the project left out on purpose
+    repo, dw, home = repo_502(root / "proj"), root / "dw", root / "home"
+    (home / ".claude").mkdir(parents=True)
+    (dw / "adapters" / "x").mkdir(parents=True)
+    (dw / "tools").mkdir()
+    hooks = [{"path": f"adapters/x/{name}.py", "event": "PreToolUse", "installed_as": "{repo}/.agent/" + name + ".py",
+              "repair": f"install {name}", **more} for name, more in (("spec_gate_hook", {}), ("core_hook", {"always_on": True}))]
+    (dw / "adapters" / "x" / "VARIANT.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+    def doctor(*rows):
+        (repo / "director_work.json").write_text(json.dumps({"schema_version": 1, "waivers": [
+            {"item": item, "reason": "PO left it out", "source": "DD-012", "expires": expires} for item, expires in rows]}), encoding="utf-8")
+        return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json", "--variant-tools", dw / "tools")[1]
+    out = doctor(("spec_gate_hook.py", "2999-01-01"), ("adapters/x/core_hook.py", "2999-01-01"), ("env_scrub", "2999-01-01"))
+    check("ki306 doctor: the waived hook is WAIVED with reason, source and date, without its rebuild line",
+          "WAIVED                   install: waived until 2999-01-01: PO left it out (DD-012); PreToolUse hook adapters/x/spec_gate_hook.py" in out
+          and "install spec_gate_hook" not in out and "WAIVED                   env_scrub: " in out
+          and out.splitlines()[-1].endswith(" waived=2"), out[-1500:])
+    check("ki306 doctor: an always_on hook stays NOT_ENFORCED", "NOT_ENFORCED             install: PreToolUse hook adapters/x/core_hook.py" in out, out[-1500:])
+    out = doctor(("spec_gate_hook.py", "2020-01-01"), ("hook_guard", "2999-01-01"))
+    check("ki306 doctor: an ended one warns and counts again, hook_guard is refused",
+          "WARN                     waivers: WAIVER_EXPIRED spec_gate_hook.py" in out and "WAIVER_REFUSED hook_guard" in out
+          and "NOT_ENFORCED             install: PreToolUse hook adapters/x/spec_gate_hook.py" in out
+          and "MISSING                  hook_guard: " in out and "waived=" not in out, out[-1500:])
+    # guard_check: one item of the setup report, and a whole item
+    gc = load_tool_240("guard_check")
+    waiver = {"item": "x", "reason": "r", "source": "s", "expires": "2999-01-01"}
+    report = "repo=x mode=REPORT\nMISSING     /w (hooks.PostToolUse inject_scan.py, autoCompactWindow)\nRESULT 1"
+    left, waived = gc.drop_waived(report, lambda *names: waiver if "inject_scan.py" in names else None)
+    check("ki306 guard_check: only the named item leaves the report", "MISSING     /w (autoCompactWindow)" in left
+          and [n for n, _ in waived] == ["hooks.PostToolUse inject_scan.py"], f"{left} {waived}")
+    (repo / "DIRECTOR").mkdir()
+    (repo / "DIRECTOR" / "director_work.json").write_text(json.dumps({"schema_version": 1, "waivers": [
+        {"item": item, "reason": "r", "source": "DD-1", "expires": "2999-01-01"} for item in ("autoCompactWindow", "setup")]}), encoding="utf-8")
+    (repo / "director_work.json").unlink()
+    _, out = run("guard_check.py", "--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
+    check("ki306 guard_check prints WAIVED for both kinds", "WAIVED  settings autoCompactWindow (waived until" in out
+          and "WAIVED  setup (waived until" in out, out[-2000:])
+    sc = load_tool_240("setup_check")
+    check("ki306 setup_check knows the key and wants it complete",
+          sc.check_config(json.dumps({"waivers": [{"item": "a", "reason": "b", "source": "c", "expires": "2026-01-01"}]}), []) == []
+          and any("waivers" in p for p in sc.check_config(json.dumps({"waivers": [{"item": "a"}]}), [])))
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -38624,6 +38714,7 @@ def main(argv=None):
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
         guarded(test_ki_302_variable_is_no_proof, tmp)
         guarded(test_ki_303_local_changes_shown, tmp)
+        guarded(test_ki_306_waivers, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)

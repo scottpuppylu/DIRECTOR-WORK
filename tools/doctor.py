@@ -17,6 +17,8 @@ that changed is a WARN. All there: no line.
 overrides of --audit-log (rule_change, KI-161; a safety rule is a WARN) and record times later than now in each
 --time-file (check_future_time, KI-179) are shown too, WARN or INFO, never counted as a failure;
 `doctor.py --health [--repo R] [--memory-index F] [--audit-log LOG] [--time-file F ...]` shows only those (exit 0).
+WAIVED (5.0.2, KI-306): an item director_work.json `waivers` names, with its reason, decision and last day; it does not
+count as missing. A waiver that ended, is not complete or names a security guard is a WARN and changes nothing.
 Last line: DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w; exit 1 when not_enforced or missing.
 
 4.0.0 B7 (N11) were the rules really loaded:
@@ -181,8 +183,10 @@ def variant_hook_gaps(repo, variant=None, director=None, home=None):
                                     "{director}, {home}): not checked", None))
                 continue
             if not pathlib.Path(where).exists():
+                # 5.0.2 (KI-306): "always_on": true marks a hook no project may waive
+                names = () if entry.get("always_on") is True else (entry["path"], entry["path"].rsplit("/", 1)[-1])
                 out.append(("NOT_ENFORCED", f"{entry['event']} hook {entry['path']} ({name}) is not at {where}: that "
-                                            "protection is off", expand(entry["repair"])))
+                                            "protection is off", expand(entry["repair"]), names))
     return out
 
 
@@ -680,7 +684,13 @@ def main():
     setup = load("setup_project_settings")
     counts = {"ENFORCED": 0, "CONFIGURED_NOT_VERIFIED": 0, "NOT_ENFORCED": 0, "MISSING": 0, "WARN": 0}
 
-    def item(status, name, detail):
+    waivers = {}  # 5.0.2 (KI-306): filled once the config is known
+
+    def item(status, name, detail, *names):
+        """names: other names a waiver may use for this item (a hook's path, its file name)."""
+        waiver = load("_runtime").waiver_for(waivers, name, *names) if status in ("NOT_ENFORCED", "MISSING") and waivers else None
+        if waiver:
+            status, detail = "WAIVED", f"{load('_runtime').waived_text(waiver)}; {detail}"
         counts[status] = counts.get(status, 0) + 1
         print(f"{status:24} {name}: {detail}")
 
@@ -708,6 +718,10 @@ def main():
                 print(f"INFO                     config: {project_config.as_posix()} (remembered from the last setup --apply)")
     except Exception as error:  # noqa: BLE001 - never stops doctor
         project_config, config_error = None, error
+    valid_waivers, notes = load("_runtime").read_waivers(project_config, today)
+    waivers.update(valid_waivers)
+    for note in notes:
+        item("WARN", "waivers", note)
 
     # versions
     effective, via = None, "none"
@@ -742,8 +756,9 @@ def main():
         item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that "
              "protection is off (a partial install?)")
     for gap in install_gaps(repo, variant=a.variant_tools, director=a.director, home=home):
-        item(gap[0], "install", gap[1])
-        if len(gap) > 2 and gap[2]:  # 5.0.0 S5 (KI-240): the variant's own rebuild command
+        waived = len(gap) > 3 and load("_runtime").waiver_for(waivers, *gap[3])
+        item(gap[0], "install", gap[1], *(gap[3] if len(gap) > 3 else ()))
+        if len(gap) > 2 and gap[2] and not waived:  # 5.0.0 S5 (KI-240): the variant's own rebuild command
             print(f"{'':24} 重建: {gap[2]}")
     if disabled:
         item("NOT_ENFORCED", "hook_guard", f"disableAllHooks is true in the {', '.join(disabled)} settings")
@@ -1018,7 +1033,7 @@ def main():
             print(f"INFO                     {name}: {detail}")
     c = counts
     print(f"DOCTOR: enforced={c['ENFORCED']} not_verified={c['CONFIGURED_NOT_VERIFIED']} not_enforced={c['NOT_ENFORCED']} "
-          f"missing={c['MISSING']} warn={c['WARN']}")
+          f"missing={c['MISSING']} warn={c['WARN']}" + (f" waived={c['WAIVED']}" if c.get("WAIVED") else ""))
     return 1 if c["NOT_ENFORCED"] or c["MISSING"] else 0
 
 

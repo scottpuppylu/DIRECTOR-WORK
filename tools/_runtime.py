@@ -266,6 +266,64 @@ def config_for(folder, explicit=None):
     return str(path) if path else None
 
 
+# ---- 5.0.2 (KI-306): what the project decided to leave out, director_work.json `waivers` ----
+
+# never waived: the danger and secret guards themselves ...
+NEVER_WAIVED = re.compile(r"(?i)hook_guard|guard_rules|secret_mask|danger|(?:^|/)hooks\.py$|^permissions|"
+                          r"^hooks\.PreToolUse(?: matcher| command)?$")
+# ... and names too wide to say which one thing is meant
+WIDE_WAIVER = re.compile(r"(?i)[*?]|^(?:hook script|hooks?|settings|install|all)$")
+
+
+def read_waivers(config, today=None):
+    """({item in lower case: waiver}, [note]) from `waivers` of director_work.json: a list of {"item", "reason",
+    "source" (the decision that says so), "expires" (YYYY-MM-DD, the last day it counts)}.
+
+    A waiver that is not complete, is over, or names a security guard is not applied and gives one note
+    (WAIVER_INVALID / WAIVER_EXPIRED / WAIVER_REFUSED): the item counts as before."""
+    today = today or datetime.date.today()
+    try:
+        data = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")) if config else {}
+    except (OSError, ValueError):
+        return {}, []  # the tools that need the config say so themselves
+    rows = data.get("waivers") if isinstance(data, dict) else None
+    valid, notes = {}, []
+    if rows is not None and not isinstance(rows, list):
+        return {}, ['WAIVER_INVALID "waivers" is not a list: none applied']
+    for number, row in enumerate(rows or [], 1):
+        row = row if isinstance(row, dict) else {}
+        texts = {k: row[k].strip() for k in ("item", "reason", "source", "expires") if isinstance(row.get(k), str) and row[k].strip()}
+        name = texts.get("item") or f"#{number}"
+        lacks = [k for k in ("item", "reason", "source", "expires") if k not in texts]
+        try:
+            until = datetime.date.fromisoformat(texts.get("expires", ""))
+        except ValueError:
+            until = None
+        if lacks or until is None:
+            notes.append(f"WAIVER_INVALID {name}: " + (f"no {', '.join(lacks)}" if lacks else
+                                                        f"expires {texts['expires']!r} is not YYYY-MM-DD") + "; not applied")
+        elif NEVER_WAIVED.search(name) or WIDE_WAIVER.search(name):
+            notes.append(f"WAIVER_REFUSED {name}: a security guard (or a name that covers one) cannot be waived")
+        elif until < today:
+            notes.append(f"WAIVER_EXPIRED {name}: ended {until} ({texts['source']}); it counts again: put it in, or decide "
+                         "again and set a new date")
+        else:
+            valid[name.lower()] = dict(texts, item=name)
+    return valid, notes
+
+
+def waiver_for(valid, *names):
+    """The valid waiver that names exactly one of these names of an item, else None."""
+    names = [str(name) for name in names if name]
+    if any(NEVER_WAIVED.search(name) for name in names):
+        return None
+    return next((valid[name.lower()] for name in names if name.lower() in valid), None)
+
+
+def waived_text(waiver):
+    return f"waived until {waiver['expires']}: {waiver['reason']} ({waiver['source']})"
+
+
 # ---- 5.0.2 (KI-303): the project's own checks, tools/local_checks/*.py ----
 
 LOCAL_CHECK_SECONDS = 10

@@ -2695,6 +2695,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "install, doctor and guard_check name every installed tool changed by hand (a warning); tools/local_checks/*.py is the project's own place no install touches, and a broken check there only warns"
+    },
+    {
+      "name": "test_ki_306_waivers",
+      "ki": "KI-306",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an item named in director_work.json waivers (item, reason, source, expires) prints WAIVED and is not counted; an ended or incomplete waiver warns and counts again; security guards cannot be waived"
     }
   ]
 }

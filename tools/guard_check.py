@@ -39,6 +39,8 @@ Project items (only with --director D; REPO defaults to the folder above D):
   guard NAME  (all only) every row of D/GUARDS.md whose 怎麼檢查 cell holds `run: COMMAND` (shell, cwd D, 300 s);
               a row without one prints a NOTE (checked by hand)
 
+`WAIVED  name (...)` (5.0.2, KI-306): an item (or one item of the setup report) director_work.json `waivers` names, with
+its reason, decision and last day; it is not missing. `WARN    WAIVER_EXPIRED|INVALID|REFUSED ...`: not applied.
 `WARN    LOCAL_MODIFIED <file>` (5.0.2, KI-303): an installed tool changed since the last install; not an item.
 Each item prints `OK      name (detail)` or `MISSING name (detail)` with a `  重建:` line; NOTE lines are not items.
 Last line `GUARD_CHECK: PASS|FAIL items=N missing=M`; exit 0 PASS, 1 a missing item, 2 cannot run. Standard library.
@@ -175,6 +177,26 @@ def settings_left(report, replaced):
     return bad, used
 
 
+def drop_waived(report, waiver_of):
+    """5.0.2 (KI-306): (the setup report without the MISSING items a waiver names, [(item, waiver)]). An item is named
+    by its whole text or by the script in it ("inject_scan.py" of "hooks.PostToolUse inject_scan.py")."""
+    out, waived = [], []
+    for line in report.splitlines():
+        found = re.match(r"MISSING\s+(.*?)\s+\((.*)\)\s*$", line)
+        left = []
+        for name in split_items(found.group(2)) if found else []:
+            waiver = waiver_of(name, *re.findall(r"[\w-]+\.py", name))
+            if waiver:
+                waived.append((name, waiver))
+            else:
+                left.append(name)
+        if not found:
+            out.append(line)
+        elif left:
+            out.append(f"MISSING     {found.group(1)} ({', '.join(left)})")
+    return "\n".join(out), waived
+
+
 def guard_rows(path):
     """[(機制, check cell)] of the GUARDS.md table."""
     rows = []
@@ -218,9 +240,21 @@ def main(argv=None):
         return 2
     print(f"GUARD_CHECK {a.scope} rules={rules.as_posix()}" + (f" director={director.as_posix()}" if director else ""))
     results = []
+    runtime = _load("_runtime")  # 5.0.2 (KI-306): what the project decided to leave out
+    config = a.config
+    if director is not None and not config:
+        own = director / "director_work.json"
+        config = own if own.is_file() else runtime.project_config(pathlib.Path(a.repo) if a.repo else director.parent)[0]
+    waivers, waiver_notes = runtime.read_waivers(config)
+    for note in waiver_notes:
+        print(f"WARN    {note}")
 
     def item(name, ok, detail, rebuild):
-        results.append(ok)
+        waiver = None if ok else runtime.waiver_for(waivers, name)
+        results.append(ok or bool(waiver))
+        if waiver:
+            print(f"WAIVED  {name} ({runtime.waived_text(waiver)}; {detail})")
+            return
         print(f"{'OK     ' if ok else 'MISSING'} {name} ({detail})")
         if not ok:
             print(f"  重建: {rebuild}")
@@ -293,9 +327,14 @@ def main(argv=None):
         replaced, notes = settings_replaced(tools)  # 5.0.0 C4B B5
         for note in notes:
             print(f"NOTE    settings: {note}")
-        bad, used = settings_left(out, replaced) if code == 1 and replaced else ([], [])
-        done = code == 0 or (code == 1 and bool(used) and not bad)
-        if code == 1 and replaced and not done:
+        out, waived = drop_waived(out, lambda *names: runtime.waiver_for(waivers, *names)) if code == 1 and waivers else (out, [])
+        for name, waiver in waived:
+            print(f"WAIVED  settings {name} ({runtime.waived_text(waiver)})")
+        bad, used = settings_left(out, replaced) if code == 1 and (replaced or waived) else ([], [])
+        done = code == 0 or (code == 1 and bool(used or waived) and not bad)
+        if code == 1 and done and not used:
+            detail = f"{len(waived)} item(s) waived, nothing else missing"
+        elif code == 1 and (replaced or waived) and not done:
             detail = "; ".join(bad)[:400]
         elif code == 1 and done:
             detail = ("replaced by a variant (VARIANT.json settings_replaced): "

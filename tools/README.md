@@ -357,6 +357,7 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   - `NOT_ENFORCED`：沒生效（有設定把它關掉、claude 版本太舊）。
   - `MISSING`：沒設定。
   - `WARN`、`INFO`、`VERSION` 只是說明，不算失敗。
+- **刻意不裝的項目（5.0.2，KI-306）**：寫進 `director_work.json` 的 `waivers`，例如 `{"item": "spec_gate_hook.py", "reason": "本專案不用規格閘門", "source": "DD-012", "expires": "2027-03-31"}`。`item` 是檢查印出的名稱（`env_scrub`、`isolation`）、變體 hook 的檔名，或 setup 報告裡的一項（`autoCompactWindow`、`inject_scan.py`）。有效時 doctor 和 guard_check 印 `WAIVED`（附理由、決定編號、到期日），不算失敗；過了 `expires` 印 `WAIVER_EXPIRED`，那一項重新計入；缺欄位印 `WAIVER_INVALID`，不套用。`hook_guard`、危險和機密規則、`permissions`、`hooks.PreToolUse`，以及 VARIANT.json 標 `"always_on": true` 的 hook 不能豁免（`WAIVER_REFUSED`）。
 - 裝好的工具被改過（5.0.2，KI-303）：`WARN install: LOCAL_MODIFIED <檔>, ...` 列出每個和 `INSTALL_MANIFEST.json` 不同的檔（`<repo>/DIRECTOR/tools`、`--director` 的 `tools`、doctor 自己所在的資料夾都看），只是提醒，不算失敗。
 - 啟動資料夾（1.3.0）：settings 只從 session 啟動的資料夾讀。doctor 從 `~/.claude/projects` 的對話紀錄數出最近 `--launch-days` 天（預設 30）各 worktree 啟動過幾個 session，印 `INFO launch:`。有防護、卻沒有 session 從那裡啟動，印 `settings unread`；session 從沒有防護的 worktree 啟動、別的 worktree 卻有，印 `WARN launch folder unguarded`。有 `--sessions` 檔時，權限一項取各角色最寬鬆的結論，並檢查檔案權限。
 - 最後一行 `DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w`；有 NOT_ENFORCED 或 MISSING 就 exit 1。不在 git repo 裡 exit 2。沒有 git 程式（2.1.0）也是 exit 2，印 `doctor: git not found (...)` 和裝 Git 或放上 PATH 的提示，不再當掉；git 拒絕讀別人擁有的 repo（dubious ownership）時另外說明。
