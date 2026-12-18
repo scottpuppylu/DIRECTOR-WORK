@@ -2857,6 +2857,14 @@
       "expect": "tools/local_checks/*.py is really asked by stop_gate and dispatch_check: WARN reminds and lets pass, BLOCK stops with the project's words, a broken check only warns, what a check prints stays out of the answer, `repo` is the repository; hook_guard, inject_scan and poll_hint note that they ran"
     },
     {
+      "name": "test_ki_320_summary_is_not_the_user",
+      "ki": "KI-320",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the summary a host writes when it compacts a conversation is not the user's words: it approves no brief and releases no push; what the user types after it counts"
+    },
+    {
       "name": "test_ki_306_waivers",
       "ki": "KI-306",
       "added": "5.0.2",

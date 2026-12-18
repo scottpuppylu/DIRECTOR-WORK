@@ -5408,7 +5408,7 @@ def person_lines(call):
             continue
         entry = raw[m["meta"]["seq"]]
         origin = entry.get("origin") if isinstance(entry.get("origin"), dict) else {}
-        own = reader.is_user(m) and not entry.get("isCompactSummary") and not entry.get("isSidechain")
+        own = reader.is_user(m) and not entry.get("isSidechain")
         if own and m["kind"] == "text":
             own = origin.get("kind") == "human" if marked else not re.match(r"\s*<[A-Za-z]", m["content"])
         elif own and origin.get("kind") not in (None, "human"):

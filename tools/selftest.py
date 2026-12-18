@@ -33563,7 +33563,6 @@ def test_ki_299_approved_push_runs_in_block_mode(tmp):
     check("ki299 the transcript is not the agent's to write", code == 2 and "G45" in out, out[:300])
     for name, what, swaps in [
         ("ki299_no_release", "nothing is ever released", [("            if found:\n                words = ", "            if False:\n                words = ")]),
-        ("ki299_summary", "a compaction summary counts as the PO", [('not entry.get("isCompactSummary") and ', ""), ('origin.get("kind") == "human" if marked', "True if marked")]),
         ("ki299_any_form", "push options are not looked at", [('any(w.startswith("-") and w not in PUSH_FLAGS for w in rest) or ', "")]),
         ("ki299_forever", "an old yes still counts", [("RELEASE_HOURS * 3600\n        for key", "9e9\n        for key")]),
         ("ki299_moved", "a changed remote is not noticed", [('action["kind"] == "push" and remote_moved(raw, found)', "False")]),
@@ -35227,6 +35226,25 @@ def test_ki_239_blind_platform_reader(tmp):
         if module is not None:
             code, out = c3l2_blind(module, "blind", "--pack", pack, "--transcript", out_t, "--reader", reader)
             killed(f"ki239 {what}", "ANSWER_KEY.md" not in out)
+
+
+def test_ki_320_summary_is_not_the_user(tmp):
+    """5.0.2 KI-320: the summary a host writes when it compacts a conversation is a `user` line, and it often retells what
+    was approved. It is the agent's text: it approves no brief and releases no push. What the user types after it counts."""
+    reader_path = TOOLS / "transcript_reader.py"
+    folder, brief = ki031_brief(tmp, "ki320")
+    summary = ki031_user(KI031_WORDS, isCompactSummary=True)
+    path = ki031_transcript(folder / "t.jsonl", [ki031_user("好"), summary])
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", path)
+    check("ki320 an approval that is only in the summary approves nothing", code == 1 and "NO_USER_WORDS" in out
+          and not (folder / "brief-history").exists(), out)
+    tr = c3l2_load("transcript_reader")
+    got = tr.read_messages([summary, ki031_user("繼續")])
+    check("ki320 the summary is a system line, the next typed line is the user",
+          [(m["role"], tr.is_user(m)) for m in got] == [("system", False), ("user", True)], got)
+    module = mutant(reader_path, [(' or entry.get("isCompactSummary")', "")], "ki320_user")
+    if module is not None:
+        killed("ki320 the summary counts as the user", any(module.is_user(m) for m in module.read_messages([summary])))
 
 
 def test_ki_239_reader_claude_messages(tmp):
@@ -40759,6 +40777,7 @@ def main(argv=None):
         guarded(test_ki_314_scope_bare_glob_any_folder, tmp)
         guarded(test_ki_302_variable_is_no_proof, tmp)
         guarded(test_ki_303_local_changes_shown, tmp)
+        guarded(test_ki_320_summary_is_not_the_user, tmp)  # 5.0.2
         guarded(test_ki_303_local_checks_reach_the_gates, tmp)  # 5.0.2
         guarded(test_ki_306_waivers, tmp)
         guarded(test_ki_319_tool_use, tmp)
