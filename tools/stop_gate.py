@@ -41,7 +41,10 @@ Rules, in order:
        runtime.stop_gate.po_source_strict (a relayed PO instruction is not an authorisation).
   N13  (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
        finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
-       output: BLOCK. runtime.stop_gate.done_needs_output false turns it off. 4.0.0 B9a: a claim word in a question
+       output: BLOCK. 5.0.2 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
+       a condition (等…做完, once it is done), a name for something (做完的樣子), quoted words, inline code and a table
+       header are not claims; the way out of a block is the output, or saying what is still to do.
+       runtime.stop_gate.done_needs_output false turns it off. 4.0.0 B9a: a claim word in a question
        ("Is it done?") or one that says part of the work ("half done", 完成一半, "completed; next ...") is not a
        claim. Real output is a ``` block (not a RESULT line) one of whose lines is in a tool result of the
        transcript (transcript_path in the hook input; with no transcript any such block counts), or a file the
@@ -128,17 +131,87 @@ PART_BEFORE = re.compile(r"(?:\bhalf|\bpartly|\bpartially|\bmostly|\balmost|\bne
 PART_AFTER = re.compile(r"^\s*(?:了?一半|一部分|部分|大半|[;；,，:：]\s*(?:next|then|now|after that|接下來|下一步|"
                         r"然後|再來)|[.。]\s*(?:next|then)\b)", re.I)
 SENTENCE_END = re.compile(r"[.!?。！？\n]")
+# 5.0.2 (KI-289): only "this work is finished now" is a claim. Words that are not the writer's own statement (quotes,
+# inline code, a table header) are taken out first (own_words); these say the claim word is about a part, a plan, a
+# condition, or names a thing.
+QUOTED = re.compile(r"`[^`\n]+`|「[^「」\n]*」|『[^『』\n]*』|“[^“”\n]*”|\"[^\"\n]*\"")
+QUOTE_LABEL = re.compile(r"(?:結果|結論|狀態|總結|進度|status|result|summary|state)\s*[:：]\s*$", re.I)
+TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
+CLAUSE_END = re.compile(r"[,，;；:：、()（）|]|\s[-–—]+\s|——")
+CLAIM_BEFORE = re.compile(  # right before the word: only a part / still to do / named as a word
+    r"(?:(?<!不)[只僅光]|(?:(?<![重主首次緊])要|(?<![員大社協機])會|必須|應該|需要|打算|準備|預計|可以|(?<![功性職智效技才可])能|將|希望)"
+    r"(?:[先再去全都]|一起|儘快|盡快|一次|全部|[再先去]?把[^,，。]{1,20})*|亂說|宣稱|聲稱|謊稱|假裝|[記標寫算當]成|標為|(?<!總)算|"
+    r"(?:沒有?|未|別|不要)[先能]?把[^,，。]{1,20}|"
+    r"\b(?:only|be|will|can|a|the|an|must|should|may|could|would|please|getting?|definition of))\s*$", re.I)
+CLAIM_CONDITION = re.compile(
+    r"(?:^\s*|[我先再還在要就請])等(?![級同於])|直到|如果|倘若|^\s*若|要是|一旦|除非|假如|是否|有沒有|"
+    r"\b(?:until|once|when|if|unless|whether|as soon as)\b", re.I)
+CLAIM_AFTER = re.compile(  # the word names a thing or a moment: 做完的樣子, 做完兩個字, 做完之前, done means
+    r"^\s*(?:[嗎呢]|了?的(?!(?:項目|工作|部分|事項|事情|內容|有)?(?:如下)?\s*(?:[:：]|$))|這?[兩二三幾]個字|一詞|字樣|"
+    r"不(?:是|等於|算|代表)|(?:[之以]前|前(?![端台面半後一二三四五六七八九十兩幾\s\d]))|時(?![間程鐘區段刻])|"
+    r"(?:if|once|when|means|criteria|unless)\b)", re.I)
+CLAIM_LATER = re.compile(  # what happens once it is done: 做完再報, 做完會附, 全部做完後，跑比較輪
+    r"^\s*(?:再(?![訓生製現])|會(?![議話員計場])|就(?![緒地業])|才|要(?![件點求素])|可以|即可|卻|"
+    r"[之以]?後(?![端台續製備勤])(?!.*(?:已|了|通過)))")
+PLAN_LEAD = re.compile(r"會(?![議話員計場])|就做|接下來|下一步|之後|明天|打算|計畫|預計")
+PAST = re.compile(r"已經?\s*$")
+
+
+def own_words(text):
+    """5.0.2 (KI-289): the message with what is not the writer's own statement blanked out (same length): inline code
+    and quoted words (kept when they are the whole line or follow a label such as 狀態：/ Status:), and the header row
+    of a table. A ``` block and the body of a table stay as they are."""
+    lines = text.replace("**", "").replace("~~", "").split("\n")
+    for n, line in enumerate(lines):
+        below = lines[n + 1] if n + 1 < len(lines) and "|" in line else ""
+        if TABLE_RULE.match(below):
+            lines[n] = ""
+            continue
+
+        def blank(hit):
+            alone = not line[:hit.start()].strip(" \t-*#>") and not line[hit.end():].strip(" \t.。!！")
+            return hit.group(0) if alone or QUOTE_LABEL.search(line[:hit.start()]) else "＿" * len(hit.group(0))
+
+        for _ in range(4):  # quotes inside quotes
+            line, old = QUOTED.sub(blank, line), line
+            if line == old:
+                break
+        lines[n] = line
+    return "\n".join(lines)
+
+
+def claims_now(text, hit):
+    """5.0.2 (KI-289): False when the sentence around the claim word says a part, a plan or a condition, or uses the
+    word to name a thing; the judgement is made in the word's own clause and sentence only."""
+    starts = [m.end() for m in SENTENCE_END.finditer(text, 0, hit.start())]
+    lead = text[starts[-1] if starts else 0:hit.start()]
+    end = SENTENCE_END.search(text, hit.end())
+    rest = text[hit.end():end.start() if end else len(text)]
+    clause = lead[max([m.end() for m in CLAUSE_END.finditer(lead)], default=0):]
+    past = hit.group(0).startswith("已") or PAST.search(clause) is not None
+    if hit.group(0).lower() == "complete" and re.search(r"\bto\s+$", clause, re.I):  # "two steps to complete"
+        return False
+    if CLAIM_BEFORE.search(clause) and not past or CLAIM_CONDITION.search(clause) or CLAIM_AFTER.match(rest):
+        return False
+    if past:
+        return True
+    if CLAIM_LATER.match(rest):
+        return False
+    # "... I will do it first, 做完用新會話問": a bare 做完 that opens the next step of a plan
+    bare = hit.group(0) == "做完" and not clause.strip() and re.match(r"\s*\w(?![^,，、]*了)", rest) is not None
+    return not (bare and PLAN_LEAD.search(lead))
 
 
 def done_claim(message, pattern=None):
     """4.0.0 B7 (N13): the first done-claim word in the message that no "not" / 未 / 沒 comes right before, or None.
     4.0.0 B9a: a word in a question (its sentence ends with ? / ？) or one that says part of the work ("half done",
-    完成一半, "completed; next ...") is not a claim either."""
+    完成一半, "completed; next ...") is not a claim either. 5.0.2 (KI-289): nor is one that is quoted, a plan, a
+    condition or a name for something (own_words, claims_now)."""
     try:
         claim = re.compile(pattern or DONE_CLAIM, re.I)
     except re.error:
         claim = re.compile(DONE_CLAIM, re.I)
-    text = message or ""
+    text = own_words(message or "")
     for hit in claim.finditer(text):
         before, after = text[max(0, hit.start() - 12):hit.start()], text[hit.end():hit.end() + 24]
         if NOT_BEFORE.search(before[-8:]) or PART_BEFORE.search(before) or PART_AFTER.search(after):
@@ -146,7 +219,8 @@ def done_claim(message, pattern=None):
         end = SENTENCE_END.search(text, hit.end())
         if end and end.group(0) in "?？":
             continue
-        return hit.group(0)
+        if claims_now(text, hit):
+            return hit.group(0)
     return None
 
 
@@ -402,7 +476,13 @@ BLOCK_RULES = [
     {"id": "N13", "purpose": "a closing that says done must show the real output (a command block, a file or an "
      "evidence record)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
      "turn can still add the output", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
-                                                  "the build is half done; next I add the tests"]},
+                                                  "the build is half done; next I add the tests",
+                                                  # 5.0.2 (KI-289): a plan, a part, quoted words, a name for something
+                                                  "另外兩件做完再一起跟你報。", "只做完盤點，歸檔還沒開始",
+                                                  "檢查只看到「做完」兩個字", "規則裡有一條「gate 做完不是停點」",
+                                                  "每個「已完成」都重驗", "做完會附成本表給你看",
+                                                  "| 階段 | 做完的樣子 |\n|---|---|\n| B1 | 每列有出處 |",
+                                                  "I will report once it is done."]},
     {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
      "--strict or po_source_strict; by default it is a reminder", "negatives": [
          "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report"]},
@@ -471,7 +551,8 @@ def verdict(message, settings, base, now, strict=False, transcript=None):
     if claim is None:
         return result
     why = (f"N13: the last message says done ({claim!r}) and shows no real output; paste the command output in a "
-           "``` block, or name a file written in this turn (log, screenshot) or an evidence record")
+           "``` block, or name a file written in this turn (log, screenshot) or an evidence record; when it is not "
+           "finished, say what is still to do instead (a plan, a part or a quoted word is not stopped)")
     if result["state"] == "BLOCK":
         return {**result, "why": result["why"] + " | " + why}
     return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}

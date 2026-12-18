@@ -2663,6 +2663,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: a todo item with WAITING_ON: <who> CHECK_BY: <future ISO time> is waiting, not open doable work (N16), and the stop still needs a wake record (N17); a passed, missing or unreadable CHECK_BY, or waiting for the user, keeps it open"
+    },
+    {
+      "name": "test_ki_289_done_claim_means_now",
+      "ki": "KI-289",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: N13 stops only a claim that the work is finished now with no real output; a part, a plan, a condition, an attributive, quoted words, inline code and a table header are not claims; a claim after a label, in a table body, or followed by a problem list still blocks"
     }
   ]
 }

@@ -26670,6 +26670,81 @@ def test_ki_288_dispatched_items_are_waiting(tmp):
         killed("ki 288: " + name, module is None or evaluate(module, todo(line), "x")["state"] == "PASS")
 
 
+KI289_PASS = (  # what must pass: the first eight are the kinds of sentence that were blocked in real use
+    ("future, reported together later", "另外兩件做完再一起跟你報。"),
+    ("a description of this rule", "收尾時看我有沒有亂說做完了：說「做完」卻沒附實際輸出，就擋；待辦還有沒做完的也擋。"),
+    ("the user's words quoted", "你昨天說：「整個做完之後可以參考別的做法」。所以排在整個做完之後。"),
+    ("a rule quoted", "規則裡有一條「gate 做完不是停點」，我照做。"),
+    ("a table header", "| 階段 | 做什麼 | 做完的樣子 | 粗估 |\n|---|---|---|---|\n| B1 | 查證 | 每列有出處 | 小 |\n做完會附成本表給你看。"),
+    ("a table header with a status column", "| 項目 | 全部完成 | 備註 |\n|---|---|---|\n| 登入 | 否 | 缺圖 |"),
+    ("a plan for later", "計畫會照這個改：額度重置後第一件就做這件，做完用新會話問她同一題，連同成本表一起給你看。"),
+    ("an attributive in quotes", "每個「已完成」都重驗：計畫裡標「已完成」的每一項都要有證據路徑"),
+    ("part of it", "記憶整理：只做完盤點，歸檔還沒開始。"),
+    ("a bare mention in quotes", "檢查只看到「做完」兩個字，就說我宣稱完成。"),
+    ("a bare mention without quotes", "檢查只看到做完兩個字，就說我宣稱完成。"),
+    ("inline code", "欄位 `done` 改名，狀態值 `completed` 不變"),
+    ("attributive", "還沒合併、但已經做完的分支先留著"),
+    ("a condition", "等三條線都做完，我再合併"), ("a condition (2)", "如果全部完成，就發通知"),
+    ("a plan (2)", "今天要把剩下兩項做完"), ("what comes after", "全部做完後，跑比較輪"),
+    ("a definition", "做完的定義：畫面打開看過"), ("a bad habit named", "不要把沒做完的事記成做完"),
+    ("English future", "The export will be done tomorrow."), ("English condition", "I will report once it is done."),
+    ("English part", "Only done with the survey so far"), ("English definition", "A task is done when its output is shown."),
+    ("English quote", 'The status says "completed" but nothing ran'))
+KI289_BLOCK = (  # what must still block without output: the first three were right to block in real use
+    ("done, with problems listed", "兩個畫面的審查做完了，問題不少，修補已經開工。"),
+    ("everything I can do now", "交件前，我能做、又不會和它們撞到的事都已經做完了。"),
+    ("one part is done, the whole is not", "B2 做完了。整個計畫共 8 步，全部做完後，跑比較輪。"),
+    ("and so on", "登入、註冊等功能已完成"), ("words that only look like a modal", "會議記錄已完成，重要工作全部完成，功能全部完成"),
+    ("at last", "總算做完了"), ("the first three", "已完成前三項"), ("the captions", "已完成字幕"), ("set to done", "Status is set to done."),
+    ("an object that starts with a listed word", "已完成後端與會員頁"), ("a heading and a list", "## 已完成的項目：\n- 登入"),
+    ("the emphasised form", "**已完成**"), ("a labelled quote", "結果：「全部完成」"), ("a quote that is the whole line", "「全部完成」"),
+    ("a labelled code span", "狀態：`done`"), ("a table cell", "| 項目 | 狀態 |\n|---|---|\n| 登入 | 已完成 |"),
+    ("not only", "不只完成了登入，也修好註冊"), ("tested after", "做完後測試全部通過了"), ("done after a quote", "「登入」做完了"),
+    ("English", "All tests are done."), ("English labelled", "Status: completed"), ("English with a mention first",
+    'The "done" column is gone and the migration is finished.'))
+
+
+def test_ki_289_done_claim_means_now(tmp):
+    """5.0.2 (KI-289, N13): only "this work is finished now" is a done claim. A part, a plan, a condition, an
+    attributive, quoted words, inline code and a table header are not; a real claim with no output still blocks, the
+    quoted or coded word after a label and the body of a table included. Mutation tested: each of the filters taken
+    out stops a sentence that must pass, and one filter made too wide lets a real claim through."""
+    d, cfg, hook, _ = ki045_gate(tmp, "ki289", KI045_USAGE, done_needs_output=None)
+    sg = load_tool_240("stop_gate")
+    for name, text in KI289_PASS:
+        check(f"ki 289: {name} is no done claim", sg.done_claim(text) is None, f"{sg.done_claim(text)!r} in {text}")
+    for name, text in KI289_BLOCK:
+        check(f"ki 289: {name} is a done claim", sg.done_claim(text) is not None, text)
+    todo = "## TODO\n- [x] a\n"
+    code, out, err = hook(todo, {"session_id": "a", "last_assistant_message": KI289_PASS[0][1]})
+    check("ki 289: the stop hook lets a plan go", code == 0 and "N13" not in out + err, out + err)
+    code, out, err = hook(todo, {"session_id": "b", "last_assistant_message": KI289_BLOCK[0][1]})
+    check("ki 289: the stop hook blocks a claim with no output and says the ways out", code == 2 and "N13" in err
+          and "``` block" in err and "still to do" in err, out + err)
+    code, out, err = hook(todo, {"session_id": "c", "last_assistant_message":
+                                 KI289_BLOCK[0][1] + "\n```\n12 findings, 3 open\n```\n"})
+    check("ki 289: the same claim with its output goes", code == 0, out + err)
+    rule = next(r for r in sg.BLOCK_RULES if r["id"] == "N13")
+    check("ki 289: the rule names such sentences as counter-examples", sum(
+        any(w in n for w in ("做完", "已完成", "完成")) for n in rule["negatives"]) >= 6, str(rule["negatives"]))
+    passes = dict(KI289_PASS)
+    for name, swap, text in (
+            ("quotes would not be read", ("    text = own_words(message or \"\")", "    text = message or \"\""),
+             passes["a bare mention in quotes"]),
+            ("a table header would claim", ("        if TABLE_RULE.match(below):", "        if False:"),
+             passes["a table header with a status column"]),
+            ("a part or a plan would claim", ("CLAIM_BEFORE.search(clause) and not past", "False"), passes["a plan (2)"]),
+            ("a condition would claim", ("CLAIM_CONDITION.search(clause)", "False"), passes["a condition (2)"]),
+            ("what follows would not be read", ("CLAIM_AFTER.match(rest)", "False"), passes["a bare mention without quotes"]),
+            ("a later step would claim", ("CLAIM_LATER.match(rest)", "False"), passes["future, reported together later"]),
+            ("the plan around it would not be read", ("PLAN_LEAD.search(lead)", "False"), passes["a plan for later"])):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki289_" + name.split()[1])
+        killed("ki 289: " + name, module is None or module.done_claim(text) is not None)
+    module = mutant(TOOLS / "stop_gate.py", [("and not past", "")], "stop_gate_ki289_wide")
+    killed("ki 289: a modal before 已經 would hide a claim", module is None or module.done_claim(
+        "這兩項應該已完成") is None)
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38171,6 +38246,7 @@ def main(argv=None):
         guarded(test_ki_172_clean_pack_passes, tmp)
         guarded(test_ki_280_blind_short_name, tmp)
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
+        guarded(test_ki_289_done_claim_means_now, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)
