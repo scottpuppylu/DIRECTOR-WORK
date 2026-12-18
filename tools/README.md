@@ -950,6 +950,10 @@ python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.js
   - `--lead 檔`（可重複）：查 lead 自己寫的檔（GATE_VERDICT、DIRECTOR_LOG）。RAN 行照樣當主張；每一行以 `YYYY-MM-DD HH:MM` 開頭的時間戳，拿最早把這一行寫進去的那筆呼叫比：比呼叫晚 1 分鐘以上、或早超過 `--tolerance-min`，FAIL（時間不符）。加 `--repo` 時，寫了 COMMIT 和 7 位以上 hex 的行另外和那個 commit 的時間比。找不到寫入呼叫的行另計 `stamps_unfound=n`。
   - 最上層攔下所有例外，exit 2 一行，不印 Traceback。
   - 時間不要手打：RAN 行和時間戳用 `ran_line.py` 產生。
+- 5.0.2（KI-302）：紀錄裡找不到值的變數（`$x`、`$_`、迴圈變數）不再算證據，以前一行有幾個變數就能讓沒跑過的指令變成 OK。
+  - 主張的程式名稱，和至少 2 個詞，要在紀錄裡有寫出來的字可以對；變數可以佔一個位置，但不算數。路徑有一部分是變數（`$ROOT/tools/x.py`）照樣算。
+  - 只能靠變數對上的主張印 **UNVERIFIED**（in log variables），不算 OK、不算 FAIL，exit code 不變，審查的人要自己看；連一個寫出來的字都對不到就是 FAIL（沒跑）。
+  - 主張照呼叫的原文寫（連 `$x` 一起抄）時仍是 OK。主張要對到完整的詞，`ls` 不再對到 `tools` 裡面的字。
 
 ## ran_line.py（2.2.5）
 

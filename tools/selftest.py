@@ -4090,11 +4090,12 @@ def test_report_vs_audit_224(tmp):
             ("no absolute claim, relative log", [('    return ("/" in log_word and not log_word.startswith(("/", ".", "-"))'
                                                   ' and re.match(', '    return (False and re.match(')], False),
             ("no launcher-kept compare", [('        return word_match(fold(launched), norm(command).split(" "), cut, '
-                                           'short)\n', "        return False\n")], False),
+                                           'short, need=need)\n', "        return False\n")], False),
             ("no options in another order", [('            or any_order(words, have.split(" "), leaves_out(words) if '
-                                              'short is None else short))\n', "            or False)\n")], False),
-            ("another order may leave options out", [("            if used != sorted(used) and (short or len(used) == "
-                                                      "len(log_options)):\n", "            if used != sorted(used):\n")],
+                                              'short is None else short, loose))\n', "            or False)\n")],
+             False),
+            ("another order may leave options out", [("            if (used != sorted(used) and (short or len(used) == "
+                                                      "len(log_options))\n", "            if (used != sorted(used)\n")],
              False),
             ("no ；", [('text.replace("；", ";")', 'text.replace("；", "；")')], False),
             ("no CJK-note fold", [('    words = fold(want.split(" "))\n', '    words = want.split(" ")\n')], False),
@@ -4108,8 +4109,9 @@ def test_report_vs_audit_224(tmp):
             ("no separate calls", [("        parts = split_runs(claim, mine, offset, tolerance)\n",
                                     "        parts = None\n")], True),
             ("no cut cover", [("                if cover is not None:\n", "                if False:\n")], True),
-            ("cut part printed as OK", [("        if index in in_cut:\n", "        if False:\n")], True),
-            ("the kept part of a cut call is UNVERIFIED", [("        if index in in_cut:\n",
+            ("cut part printed as OK", [("        if index in in_cut or index in by_variable:\n", "        if False:\n")],
+             True),
+            ("the kept part of a cut call is UNVERIFIED", [("        if index in in_cut or index in by_variable:\n",
                                                             "        if index in in_cut or any(command_of(e)[1] for e in "
                                                             "shown):\n")], True),
             ("UNVERIFIED not counted", [("            unverified += 1\n", "            pass\n")], True),
@@ -26670,6 +26672,104 @@ def test_ki_288_dispatched_items_are_waiting(tmp):
         killed("ki 288: " + name, module is None or evaluate(module, todo(line), "x")["state"] == "PASS")
 
 
+def rva502_log(path, rows):
+    """5.0.2 helper: an action log with a good hash chain. rows: (HH:MM, tool, command or input, status[, agent id])."""
+    audit, prev, out = load_tool_240("audit_log"), None, []
+    for seq, row in enumerate(rows, 1):
+        clock, tool, given, status = row[:4]
+        entry = {"seq": seq, "ts": f"2026-12-10T{clock}:00.000+00:00", "session_id": "S1",
+                 "agent_id": row[4] if len(row) > 4 else None, "tool": tool, "tool_use_id": f"t{seq}",
+                 "input": audit.summary(given if isinstance(given, dict) else {"command": given}),
+                 "kind": "failure" if status == "error" else "result", "result": {"status": status},
+                 "duration_ms": None, "prev": prev or audit.GENESIS}
+        entry["hash"] = prev = audit.digest(entry)
+        out.append(audit.canonical(entry) + "\n")
+    path.write_text("".join(out), encoding="utf-8", newline="\n")
+    return path
+
+
+def main_out(module, *args):
+    """5.0.2 helper: run a tool module's main() in this process, so a mutant runs the same way: (exit code, output)."""
+    import contextlib
+    import io
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        try:
+            code = module.main([str(x) for x in args])
+        except SystemExit as done:
+            code = done.code
+    out.flush()
+    return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+
+def rva502_run(module, folder, log, report, *extra):
+    """5.0.2 helper: report_vs_audit (a module, so a mutant runs the same way) on one report: (exit code, output)."""
+    path = folder / "report.md"
+    path.write_text("SESSION_ID: S1\n" + report, encoding="utf-8")
+    return main_out(module, "--report", path, "--log", log, "--utc-offset", "+00:00", *extra)
+
+
+def test_ki_302_variable_is_no_proof(tmp):
+    """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
+    ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
+    written in the log. Counter-examples: a run through a variable with a known value, part of a path in a variable, and
+    a claim quoted exactly as the call was written stay OK; a run that may sit behind a loop variable is UNVERIFIED (exit
+    code unchanged), not FAIL. Mutations: variables count; the program may be a variable; plain text inside a word."""
+    folder = tmp / "ki302"
+    folder.mkdir()
+    log = rva502_log(folder / "a.jsonl", [
+        ("01:00", "PowerShell", "Get-ChildItem $dir | ForEach-Object { $a = $_; $b = $_; $c = $_; $a $b $c $d $e }", "ok"),
+        ("02:00", "PowerShell", "foreach ($t in $list) { python -I $t --self-test }", "ok"),
+        ("03:00", "PowerShell", "$tool = 'tools/lint.py'; python -I $tool --all", "ok"),
+        ("04:00", "Bash", "python -I $ROOT/tools/build_docs.py --check", "ok"),
+        ("05:00", "Bash", "for f in a b; do python tools/render.py $f --size 4; done", "ok"),
+        ("06:00", "Bash", "python x_tools list", "ok"),
+        ("07:00", "Bash", "cp $A $B", "ok")])
+    false_pass = ("RAN: `python -I zzz_nonexistent_tool.py run all` exit=0 at=01:00\n",
+                  "RAN: `python -I zzz_nonexistent_tool.py run all` exit=0\n",
+                  "RAN: `python zzz_a.py one; python zzz_b.py two` exit=0\n",
+                  "RAN: `tools list` exit=0\n",
+                  "RAN: `cp secret.txt out.txt` exit=0\n",
+                  "RAN: `python other.py --size 4` exit=0 at=05:00\n")
+    proven = ("RAN: `python -I tools/lint.py --all` exit=0 at=03:00\n",
+              "RAN: `python -I D" ":/w/tools/build_docs.py --check` exit=0 at=04:00\n",
+              "RAN: `python tools/render.py a --size 4` exit=0 at=05:00\n",
+              "RAN: `foreach ($t in $list) { python -I $t --self-test }` exit=0 at=02:00\n",
+              "RAN: `cp $A $B` exit=0 at=07:00\n")
+    tool = load_tool_240("report_vs_audit")
+    for n, report in enumerate(false_pass):
+        code, out = rva502_run(tool, folder, log, report)
+        check(f"ki 302: a command nobody ran is not OK because of variables ({n})", "\nOK " not in "\n" + out
+              and "ok=0 " in out, out)
+    code, out = rva502_run(tool, folder, log, false_pass[1])
+    check("ki 302: a match on variables alone is a FAIL", code == 1 and "not run in session S1" in out, out)
+    for report in proven:
+        code, out = rva502_run(tool, folder, log, report)
+        check(f"ki 302 counter: still proven: {report[6:60]}", code == 0 and "ok=1 failed=0" in out, out)
+    looped = "RAN: `python -I tools/gate.py --self-test` exit=0 at=02:00\n"
+    code, out = rva502_run(tool, folder, log, looped)
+    check("ki 302 counter: a run that may sit behind a loop variable is UNVERIFIED, not FAIL and not OK",
+          code == 0 and "UNVERIFIED" in out and "in log variables" in out and "ok=0 failed=0" in out
+          and "unverified=1" in out, out)
+    for name, swaps, report in (
+            ("variables count as evidence", [("            shown = evidence(word, log[li])\n", "            shown = True\n")],
+             false_pass[1]),
+            ("the program may be a variable", [("    heads = program_words(claim) if need is None else ()\n",
+                                                "    heads = ()\n")], "RAN: `zzz.exe tools/render.py --size 4` exit=0\n"),
+            ("text inside a longer word matches", [('return re.search(r"(?<![\\w.-])" + re.escape(want) + '
+                                                    'r"(?![\\w-])", have) is not None', "return want in have")],
+             false_pass[3]),
+            ("a match on variables is printed OK", [("        if index in in_cut or index in by_variable:\n",
+                                                     "        if index in in_cut:\n")], looped)):
+        module = mutant(TOOLS / "report_vs_audit.py", swaps, "rva_ki302")
+        used = log
+        if "program" in name:
+            used = rva502_log(folder / "b.jsonl", [("01:00", "Bash", "$RUN tools/render.py --size 4", "ok")])
+            code, out = rva502_run(tool, folder, used, report)
+            check("ki 302: a program held in a variable is not proof of another program", "ok=0" in out, out)
+        killed("ki 302: " + name, module is None or "ok=1" in rva502_run(module, folder, used, report)[1])
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38171,6 +38271,7 @@ def main(argv=None):
         guarded(test_ki_172_clean_pack_passes, tmp)
         guarded(test_ki_280_blind_short_name, tmp)
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
+        guarded(test_ki_302_variable_is_no_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

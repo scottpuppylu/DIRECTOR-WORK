@@ -2663,6 +2663,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: a todo item with WAITING_ON: <who> CHECK_BY: <future ISO time> is waiting, not open doable work (N16), and the stop still needs a wake record (N17); a passed, missing or unreadable CHECK_BY, or waiting for the user, keeps it open"
+    },
+    {
+      "name": "test_ki_302_variable_is_no_proof",
+      "ki": "KI-302",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: report_vs_audit takes a log word that is only a variable with no known value as no evidence: a claim needs its program and 2 words written in the log, else UNVERIFIED (in log variables) or FAIL; a run through a known variable, a part-variable path or an exact quote stays OK"
     }
   ]
 }
