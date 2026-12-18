@@ -951,7 +951,7 @@ def git_reason(args):
         return ("deleting a worktree needs the PO's approval (docs/08); ask the PO about this worktree by its folder, and after "
                 "the yes run `git worktree remove PATH`: the hook reads the PO's words in the conversation")
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
-        return "deleting a branch needs the PO's approval (docs/08); keep the branch and report it to the Director"
+        return "deleting a branch needs the PO's approval (docs/08)"
     # 5.0.0 (KI-164): git tag -d / -f is rule G53 in guard_rules.json (ask), not a built-in deny
     return None
 
@@ -4194,6 +4194,78 @@ def ps_split(text, seps):
     return out
 
 
+# 5.0.2 (KI-296): a secret written to a file and read back on the same line is shown as well ($env:API_KEY | Out-File
+# k.txt; Get-Content k.txt, echo $API_KEY > k.txt && cat k.txt); only written, or read back into a program, it is not
+SHOW_FILE = {"get-content", "gc", "cat", "type", "select-string", "sls", "findstr", "more", "less", "head", "tail", "tac",
+             "nl", "bat", "batcat", "grep", "egrep", "fgrep", "rg", "sed", "gsed", "awk", "gawk", "cut", "sort", "uniq",
+             "strings", "xxd", "od", "hexdump", "format-hex", "fhx", "base64", "base32", "rev", "fold", "fmt", "column",
+             "paste", "tr", "diff", "comm", "jq", "yq", "dd", "pr", "expand", "import-csv", "ipcsv", "import-clixml"}
+SHOW_NOT = {"grep": r"-[A-Za-z]*[qclL][A-Za-z]*|--(?:quiet|silent|count|files-with(?:out)?-match(?:es)?)",
+            "sed": r"-i.*|--in-place.*"}  # options with which the command prints no file text
+SHOW_NOT.update({"egrep": SHOW_NOT["grep"], "fgrep": SHOW_NOT["grep"], "rg": SHOW_NOT["grep"], "gsed": SHOW_NOT["sed"]})
+PS_FILE_OUT = {"out-file", "set-content", "sc", "add-content", "ac", "tee-object", "tee", "new-item", "ni", "export-csv",
+               "epcsv", "export-clixml"}
+SCREEN = re.compile(r"(?i)/dev/(?:stdout|stderr|tty|console|fd/\d+)|/proc/[^/]+/fd/\d+|(?:[\\/]{2}\.[\\/])?con(?:out\$)?:?")
+NOWHERE = re.compile(r"(?i)\$null|\$\{null\}|nul:?|/dev/null")
+
+
+class SecretFiles:
+    """The files a line put a secret in, each with that secret's (kind, text); cwd follows a cd of the line."""
+
+    def __init__(self, cwd):
+        self.cwd, self.holds, self.sunk = cwd or os.getcwd(), {}, False
+
+    def path(self, word):
+        word = re.sub(r"(?i)^\$\{?pwd\}?[/\\]", "", str(word)).replace("\\", "/")
+        return arg_path(word, self.cwd).lower()
+
+    def put(self, words, hit):
+        for word in (a for w in words for a in word_alts(w) if a):
+            self.holds[self.path(word)] = hit
+
+    def get(self, words):
+        """The secret in the first of these files that holds one (a * or ? names each file it matches), or None."""
+        import fnmatch  # noqa: PLC0415
+        for word in words if self.holds else ():
+            full = self.path(word)
+            hit = self.holds.get(full) or WILDCARD.search(full) and next(
+                (h for p, h in self.holds.items() if fnmatch.fnmatchcase(p, full)), None)
+            if hit:
+                return (hit[0], hit[1] if " holds " in hit[1] else f"{word} holds {hit[1]}", *hit[2:])
+        return None
+
+    def sink(self, hit, raw, values, shell):
+        """What of hit is still on the screen when the output goes to the > target raw."""
+        found = [w for w in parse_seps("x " + raw, shell, dict(values)) if w[1]]
+        word = next((w for _, words in found for w in words[1:] if w), raw)
+        if not raw or raw[:1] == "(" and shell == "bash" or any(SCREEN.fullmatch(a) for a in word_alts(word)):
+            return hit  # >(cat), /dev/stdout
+        if hit:
+            self.sunk = True
+            if not NOWHERE.fullmatch(str(word)):
+                self.put([word], hit)
+        return None
+
+    def copied(self, name, rest):
+        """cp / mv: the new file holds what the old one held."""
+        dests = written_words(name, rest, self.cwd) if name in COPY_VERBS else [w for w in path_words(name, rest)][-1:]
+        hit = self.get([w for w in path_candidates(name, rest) if w not in dests])
+        if hit:
+            self.put(dests, hit)
+
+    def shown(self, name, rest):
+        """The secret a command prints from a file, or None."""
+        if name not in SHOW_FILE or name in SHOW_NOT and any(re.fullmatch(SHOW_NOT[name], w) for w in rest):
+            return None
+        return self.get(path_candidates(name, rest))
+
+    def moved(self, rest):
+        """cd FOLDER: where the next relative path starts."""
+        folder = next((w for w in rest if not w.startswith("-")), None)
+        if folder and "$" not in folder and not getattr(folder, "unknown", False):
+            self.cwd = arg_path(str(folder), self.cwd)
+
+
 class PsShown:
     """Reads one PowerShell script and collects in found the (kind, text) of each secret it shows. secret_name(name):
     whether a value under this name is a secret by the rules ($env:name, or $local:name.member for another variable);
@@ -4203,8 +4275,9 @@ class PsShown:
 
     ORDER = ("literal", "plain", "unknown")
 
-    def __init__(self, secret_name, secret_command):
+    def __init__(self, secret_name, secret_command, files, bash):
         self.secret_name, self.secret_command = secret_name, secret_command
+        self.files, self.bash = files, bash  # SecretFiles; bash(script): what a bash -c shows of them
         self.known, self.values, self.found, self.level, self.steps = {}, {}, [], 0, 0
         self.piped = []  # the paths the commands before a | hand on (Get-ChildItem *.clixml | Get-Content)
 
@@ -4315,14 +4388,37 @@ class PsShown:
         name = target.strip("${}").lower()
         return re.sub(r"^(?:script|global|local|private|variable):", "", name)
 
+    @staticmethod
+    def redirects(text):
+        """(text without its > targets, the targets its output goes to)."""
+        kept, outs, i = "", [], 0
+        while i < len(text):
+            c = text[i]
+            if c != ">":
+                end = (i + 2 if c == "`" else ps_quote(text, i) if c in "'\"" else ps_close(text, i) if c in "([{" else i + 1)
+                kept, i = kept + text[i:end], end
+                continue
+            stream = re.search(r"(?:^|\s)([\d*])$", kept)
+            kept = kept[:-1] if stream else kept
+            start = i = re.compile(r">>?\s*").match(text, i).end()
+            while i < len(text) and not text[i].isspace() and text[i] not in "|;>":
+                i = (i + 2 if text[i] == "`" else ps_quote(text, i) if text[i] in "'\"" else
+                     ps_close(text, i) if text[i] in "([{" else i + 1)
+            if not stream or stream.group(1) in "1*":
+                outs.append(text[start:i])
+        return kept, outs
+
     def pipeline(self, text):
         carried, outer = None, self.piped
         for k, part in enumerate(ps_split(text, ("|",))):
+            part, outs = self.redirects(part) if ">" in part else (part, [])
             part = part.strip()
             if k == 0 and (part[:1] in tuple("$\"'([@,!+-") or part[:1].isdigit()):
                 carried = self.expression(part)
             elif part:
                 carried = self.command(part, carried)
+            for raw in outs:
+                carried = self.files.sink(carried, raw, self.values, "powershell")
         self.piped = outer
         return carried
 
@@ -4364,6 +4460,24 @@ class PsShown:
         self.piped = self.piped + list(piped_paths(name, rest, "powershell"))
         if rule:
             return rule, " ".join([name] + ([str(w) for w in rest if not w.startswith("-")] or list(rest.piped))[:1])
+        if name in CHANGE_DIR:
+            self.files.moved(rest)
+        for script, shell in run_scripts(name, rest):  # powershell -c / bash -c / cmd /c that reads such a file
+            back = (PsShown(self.secret_name, self.secret_command, self.files, self.bash).script(script)
+                    if shell == "powershell" else self.bash(script, shell, self.files))
+            if back:
+                return back[0]
+        if name in PS_FILE_OUT:
+            hit = carried or self.expression(args, words=True)
+            if hit:
+                self.files.put(written_words(name, rest, self.files.cwd), hit)
+            return carried if name in ("tee-object", "tee") else None
+        if name in COPY_VERBS or name in MOVERS:
+            self.files.copied(name, rest)
+        back = self.files.shown(name, rest)
+        if back and name not in PS_ECHO:
+            return back
+        carried = carried or back
         if name in PS_HOST:
             hit = carried or self.expression(args, words=True)
             if hit:
@@ -4485,7 +4599,13 @@ class PsShown:
             parsed = [w for w in parse_seps(f"Get-Content {args}", "powershell", self.values) if w[1]]
             rule = self.secret_command("get-content", Args(parsed[0][1][1:])) if parsed else None
             hit = (rule, f"[{kind}]::{method} {parsed[0][1][1]}") if rule else None
+            hit = hit or parsed and self.files.get([a for w in parsed[0][1][1:2] for a in word_alts(w)]) or None
             self.rise("plain")
+        elif low.endswith("file") and method.lower().startswith(("write", "append")):
+            where, _, what = args.partition(",")
+            put = self.expression(what)
+            if put:
+                self.files.put([w for _, words in parse_seps(f"x {where}", "powershell", self.values) for w in words[1:]], put)
         elif low in ("console", "system.console"):
             shown = self.expression(args)
             if shown:
@@ -4580,7 +4700,7 @@ class PsShown:
         return " , ".join(ps_split(parts[1], (" : ",)))
 
 
-def ps_shown(script, rules, cwd, home):
+def ps_shown(script, rules, cwd, home, files=None):
     """5.0.2 (KI-296, KI-297): (rule id or "name", text) of each secret a PowerShell script shows, judged with the
     secret rules; None when this reader trips over the script (the rules then read its words as before)."""
     names = [c for r in rules for m in as_list(r["match"]) if m["kind"] == "shell" and m.get("shown")
@@ -4592,8 +4712,247 @@ def ps_shown(script, rules, cwd, home):
     def secret_command(name, rest):
         return next((r["id"] for r in rules for m in as_list(r["match"]) if m["kind"] == "shell"
                      and (m.get("path_args") or not m.get("shown")) and shell_match(m, name, rest, cwd, home)), None)
+
+    def bash(text, shell, held):
+        inner = ShShown(held, lambda n, r: None, lambda s, f: None)  # its own secrets are read as commands of the line
+        return [h[:2] for h in [inner.inner(text, shell)] if h]
     try:
-        return PsShown(secret_name, secret_command).script(script)
+        return PsShown(secret_name, secret_command, files or SecretFiles(cwd), bash).script(script)
+    except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):
+        return None
+
+
+SH_REDIRECT = re.compile(r"(\d*|&)(<<<|>>|>\||>&|<>|>|<)")
+SH_KEYWORDS = re.compile(r"\s*(?:(?:if|then|else|elif|do|while|until|!|time)(?=\s)\s*)*")
+SH_SHOWS = {"echo", "echo.", "printf", "print", "say"}
+
+
+def sh_skip(text, i):
+    """Index just past the quote, $(...), (...), ${...}, { ...; } group, comment or plain character at text[i] (Bash)."""
+    c, start = text[i], i == 0 or text[i - 1] in " \t\r\n;&|("
+    if c == "\\":
+        return i + 2
+    if c == "'":
+        end = text.find("'", i + 1)
+        return len(text) if end < 0 else end + 1
+    if text.startswith("$'", i):
+        return ansi_c(text, i)[1]
+    if c == '"':
+        i += 1
+        while i < len(text) and text[i] != '"':
+            i = sh_skip(text, i) if text[i] in "\\`" or text.startswith("$(", i) else i + 1
+        return i + 1
+    if c == "`":
+        return matching_end(text, i)
+    if text.startswith("${", i):
+        end = text.find("}", i)
+        return len(text) if end < 0 else end + 1
+    if c == "#" and start:
+        end = text.find("\n", i)
+        return len(text) if end < 0 else end
+    if c == "(" or text.startswith(("$(", "<(", ">("), i):
+        i += 1 if c == "(" else 2
+        while i < len(text) and text[i] != ")":
+            i = sh_skip(text, i)
+        return i + 1
+    if c == "{" and start and text[i + 1:i + 2] in tuple(" \t\r\n"):
+        i += 1
+        while i < len(text) and not (text[i] == "}" and text[i - 1] in " \t\r\n;"):
+            i = sh_skip(text, i)
+        return i + 1
+    return i + 1
+
+
+def sh_split(text, seps):
+    """text cut at seps outside quotes and brackets; the & or | of a redirect (&>, >|) does not cut."""
+    out, start, i = [], 0, 0
+    while i < len(text):
+        sep = next((s for s in seps if text.startswith(s, i)), None)
+        if sep and (text[i - 1:i] == ">" and sep in "&|" or text.startswith("&>", i) or sep == "|" and text.startswith("||", i)):
+            i += 2 if sep == "|" and text[i - 1:i] != ">" else 1
+            continue
+        if sep:
+            out.append(text[start:i])
+            i = start = i + len(sep)
+            continue
+        i = sh_skip(text, i)
+    out.append(text[start:])
+    return out
+
+
+def sh_inner(text):
+    """The scripts of the $(...), `...` and <(...) of a command."""
+    out, i, quoted = [], 0, False
+    while i < len(text):
+        if text[i] == '"':
+            quoted, i = not quoted, i + 1
+            continue
+        end = i + 1 if quoted and text[i] in "'#(<{" else sh_skip(text, i)
+        if text[i] == "`" or text.startswith("$(", i) and not text.startswith("$((", i) or text.startswith("<(", i) and not quoted:
+            out.append(text[i + (1 if text[i] == "`" else 2):end - 1])
+        i = end
+    return out
+
+
+class ShShown:
+    """5.0.2 (KI-296): follows the secrets of a Bash line into files and back. A hit is (kind, text, way): way "name" a
+    secret an output command prints, "file" one read back from a file, "ran" what a program made of one it was piped.
+    found: what the line shows; files.sunk: some output with a secret went to a file or to nowhere."""
+
+    def __init__(self, files, secret, powershell):
+        self.files, self.secret, self.powershell = files, secret, powershell
+        self.values, self.known, self.steps = {}, {}, 0
+
+    def output(self, text):
+        hits, statements = [], sh_split(text, (";", "\n", "&&", "||", "&"))
+        for k, statement in enumerate(statements):
+            if re.match(r"\s*while\s(?:\s*\w+=\S*)*\s*read\b", statement):  # while read l; do ...; done < FILE
+                statement += next((m.group(1) for s in statements[k:] for m in [re.match(r"\s*done\s*(<\s*[^\s<(]\S*)", s)] if m), "")
+            hits.append(self.pipeline(statement))
+        return [h for h in hits if h]
+
+    def first(self, text):
+        return next(iter(self.output(text)), None)
+
+    def pipeline(self, text):
+        self.steps += 1
+        if self.steps > 2000:
+            raise RecursionError
+        carried = None
+        for part in sh_split(text, ("|&", "|")):
+            carried = self.part(part, carried)
+        return carried
+
+    def part(self, text, carried):
+        """What one command of a pipeline leaves on its standard output."""
+        outs, kept, i = [], "", 0
+        while i < len(text):
+            m = SH_REDIRECT.match(text, i) if text[i] in "<>&" or text[i].isdigit() and text[i - 1:i] in ("", " ", "\t") else None
+            if not m or m.group(2) == "<" and text.startswith("<(", i):
+                end = sh_skip(text, i)
+                kept, i = kept + text[i:end], end
+                continue
+            i = m.end()
+            while text[i:i + 1] in (" ", "\t"):
+                i += 1
+            start = i
+            while i < len(text) and text[i] not in " \t\r\n;|&<>" or i == start and text.startswith((">(", "<("), i):
+                i = sh_skip(text, i)
+            raw = text[start:i].lstrip("<>")
+            kept += " "
+            if m.group(2) == "<<<":
+                carried = self.word_hit(raw) or carried
+            elif m.group(2) in ("<", "<>"):
+                words = [w for _, ws in parse_seps("x " + raw, "bash", dict(self.values)) for w in ws[1:]]
+                carried = self.back(self.files.get([a for w in words for a in word_alts(w)])) or carried
+            elif m.group(1) in ("", "1", "&"):
+                outs.append(raw)
+        kept = kept[SH_KEYWORDS.match(kept).end():].strip()
+        each = re.match(r"(?s)for\s+(\w+)\s+in\b(.*)", kept)
+        if each:
+            self.known[each.group(1)] = self.word_hit(each.group(2))
+            return None
+        if kept[:1] in ("(", "{") and sh_skip(kept, 0) >= len(kept) and kept[1:2] != "(":
+            cwd = self.files.cwd
+            hit = self.first(kept[1:-1])
+            self.files.cwd = cwd if kept[0] == "(" else self.files.cwd
+        elif kept:
+            hit = self.command(kept, carried)
+        else:
+            hit = carried  # $(< FILE)
+        for raw in outs:
+            left = self.files.sink(hit if not hit or hit[2] != "ran" else None, raw, self.values, "bash")
+            self.files.sunk = self.files.sunk or bool(hit) and not left
+            hit = left
+        return hit
+
+    @staticmethod
+    def back(hit):
+        return hit and (*hit[:2], "file")
+
+    def word_hit(self, text):
+        """The secret the words of text hold: from a $(cat FILE), from a name that got one."""
+        hit = next((h for h in [self.first(s) for s in sh_inner(text)] if h), None)
+        names = re.findall(r"\$\{?(\w+)", re.sub(r"'[^']*'", "", text))
+        hit = hit or next((self.known[n] for n in names if self.known.get(n)), None)
+        if not hit:
+            words = [Args(ws[1:]) for _, ws in parse_seps("echo " + text, "bash", dict(self.values)) if ws[0] == "echo"]
+            kind = next((k for k in (self.secret("echo", w) for w in words) if k), None)
+            hit = kind and (*kind, "file")
+        return self.back(hit)
+
+    def command(self, text, carried):
+        top, plain_text, i = [], "", 0
+        while i < len(text):  # <(...) is one word, the name of a pipe
+            end = sh_skip(text, i)
+            plain_text, i = plain_text + ("/dev/fd/9" if text.startswith("<(", i) else text[i:end]), end
+        parse_seps(plain_text, "bash", self.values, top)
+        if not top:
+            return None
+        words = top[-1][1]
+        args, wrappers = strip_wrappers(words, "bash")
+        sets = [m for m in (re.match(r"(?s)(\w+)\+?=", w) for w in words) if m]
+        if not args or command_name(args[0]) in ("export", "local", "readonly", "declare", "typeset"):
+            hit = self.word_hit(text) if sets else None
+            for m in sets:
+                self.known[m.group(1)] = hit
+            return None
+        name, rest = command_name(args[0]), Args(args[1:])
+        given = None
+        if "$" in text or "`" in text or "<(" in text:
+            given = next((h for h in [self.first(s) for s in sh_inner(text)] if h), None) or next(
+                (self.known[n] for n in re.findall(r"\$\{?(\w+)", re.sub(r"'[^']*'", "", text)) if self.known.get(n)), None)
+        if name in CHANGE_DIR:
+            self.files.moved(rest)
+            return None
+        if name == "read":
+            self.known.update({str(w): self.back(carried) for w in rest if not w.startswith("-")})
+            return None
+        if name == "find":
+            return next(((*h[:2], "name") for n, r in find_exec(rest) for h in (self.secret(n, r), self.files.shown(n, r)) if h), None)
+        kind = self.secret(name, rest)
+        if kind:
+            return (*kind, "name")
+        scripts = run_scripts(name, rest)
+        if scripts:
+            return next((h for h in [self.inner(*s) for s in scripts] if h), None)
+        if name in COPY_VERBS or name in MOVERS:
+            self.files.copied(name, rest)
+            return None
+        if name == "tee":
+            if carried:
+                self.files.put([w for w in rest if not w.startswith("-")], carried)
+            return carried
+        if name in SH_SHOWS:
+            return self.back(given or (carried if "xargs" in wrappers else None)) or (
+                carried if carried and carried[2] != "file" else None)
+        if name in SHOW_FILE:
+            if name in SHOW_NOT and any(re.fullmatch(SHOW_NOT[name], w) for w in rest):
+                return (*carried[:2], "ran") if carried and carried[2] != "file" else None
+            return self.back(self.files.shown(name, rest)) or carried or (self.back(given) if "<(" in text else None)
+        return (*carried[:2], "ran") if carried and carried[2] != "file" else None
+
+    def inner(self, script, shell):
+        """What a script given to another shell shows (bash -c, powershell -c, cmd /c)."""
+        if shell == "powershell":
+            found = self.powershell(script, self.files)
+            return (*found[0], "name") if found else None
+        if shell == "bash":
+            return self.first(script)
+        return next(((*h[:2], "file") for n, r in simple_commands(script, shell)
+                     for h in (self.secret(n, r), self.files.shown(n, r)) if h), None)
+
+
+def sh_shown(line, rules, cwd, home, files=None):
+    """5.0.2 (KI-296): ((rule id, text) of each secret a Bash line shows, whether output with a secret went to a file);
+    None when this reader trips over the line (the rules then read its words as before)."""
+    def secret(name, rest):
+        return next(((r["id"], matched_text(m, name, rest, cwd, home)) for r in rules for m in as_list(r["match"])
+                     if m["kind"] == "shell" and not m.get("path_args") and shell_match(m, name, rest, cwd, home)), None)
+    files = files or SecretFiles(cwd)
+    try:
+        hits = ShShown(files, secret, lambda s, f: ps_shown(s, rules, cwd, home, f)).output(strip_heredocs(line))
+        return [h[:2] for h in hits], files.sunk
     except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):
         return None
 
@@ -4692,6 +5051,11 @@ def decide(data, profile, call, rules_path, full=None):
     secret = [r for r in data["rules"] if r.get("category") == "secret"]
     shown = [ps_shown(s, secret, cwd, home) for s in scripts] if secret else []
     unread, shown = None in shown, [h for found in shown for h in found or ()]  # 5.0.2 (KI-296, KI-297)
+    # 5.0.2 (KI-296): in Bash, output that goes to a file (echo $API_KEY > .env) is shown when the line prints the file
+    flow = (sh_shown(FD_DUP.sub(" ", command), secret, cwd, home) if secret and shell_call and shell == "bash"
+            and re.search(r">|<<<|\btee\b", command) else None)
+    sunk = bool(flow and flow[1])
+    shown += flow[0] if flow else []
     # 5.0.2 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
     other = {r["id"]: [ps_shown(s, [r], cwd, home) for s in scripts] for r in data["rules"] if scripts and r not in secret
              and any(m.get("shown") for m in as_list(r["match"]))}
@@ -4707,6 +5071,7 @@ def decide(data, profile, call, rules_path, full=None):
             # names what matched, never a value
             part = next((matched_text(m, n, r, cwd, home) for m in as_list(rule["match"]) if m["kind"] == "shell"
                          for n, r in commands if (unread or not (getattr(r, "ps", False) and (m.get("shown") or r.text)))
+                         and not (sunk and m.get("shown") and not getattr(r, "ps", False))
                          and shell_match(m, n, r, cwd, home)), None)
             names = any(m.get("shown") and not m.get("path_args") for m in as_list(rule["match"]))
             part = part or next((t for kind, t in shown if kind == rule["id"] or kind == "name" and names), None)

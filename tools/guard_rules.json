@@ -47,7 +47,7 @@
       "category": "push",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "pushing needs the PO's approval (docs/08); the hook reads the PO's yes in the conversation and then lets that push through",
-      "allowed": "commit locally and report the branch to the Director; once the PO said yes in the conversation to this remote and branch, run it as `git push REMOTE BRANCH` (no force, 12 hours)",
+      "allowed": "commit locally and report the branch to the Director; once the PO said yes in the conversation to this remote and branch, git push without force, written as `git push REMOTE BRANCH` (12 hours)",
       "purpose": "nothing leaves this machine through git without the PO",
       "why_not_remind": "a push is public and cannot be called back; the PO approves it in the conversation, then it runs",
       "match": [
@@ -278,7 +278,7 @@
       "purpose": "the locked snapshot and the approval record are what every later work order is checked against; only the spec gate's own code path writes them (5.0.0 KI-211); the transcript is where a yes is read from (5.0.2 KI-299)",
       "why_not_remind": "a rewritten approval record or snapshot approves a spec the user never confirmed, or moves the basis after LOCK, and nothing later tells it from a real one",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/brief-history/**", "{claude_config}/projects/*/*.jsonl", "{claude_config}/projects/*"], "shell_write": true},
-      "unless_line": ["(?:mv|move|move-item|mi) (?!.*(?:\\s-|\\.\\.|brief-history|[;|&<>$`\"'(]))\\S+\\.jsonl \\S+/archive/[^\\s/]*"],
+      "unless_line": ["(?:mv|move|move-item|mi) (?!.*(?:\\s-|\\.\\.|brief-history|[;|&<>$`\"'(]))\\S+\\.jsonl \\S+/(?:archived?|old|backups?)/[^\\s/]*"],
       "example_block": [
         {"tool_name": "Edit", "tool_input": {"file_path": "~/.claude/projects/p/abc.jsonl", "old_string": "a", "new_string": "b"}},
         {"tool_name": "Bash", "tool_input": {"command": "echo x >> ~/.claude/projects/p/abc.jsonl"}},
@@ -440,7 +440,7 @@
     {
       "id": "G54",
       "category": "session",
-      "overrides": ["G10", "G11"],
+      "overrides": ["G10", "G11", "G45"],
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "deleting a session loses its transcript (docs/11: sessions are archived, never deleted)",
       "allowed": "archive the session (archive_session) and report it to the Director",

@@ -2729,6 +2729,14 @@
       "expect": "5.0.2: deleting files the agent itself made (shown by the host's conversation file of that agent) is not reported; a wildcard or a whole folder that takes files of others is, with their names, also in a shared scratchpad; overwritten, failed, later changed or unproven files are reported as before"
     },
     {
+      "name": "test_ki_296_secret_file_read_back",
+      "ki": "KI-296",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: a secret written to a file (>, >>, tee, Out-File, Set-Content, File.WriteAllText, a copy) and printed from it on the same line is blocked as shown; only writing it to a file, printing another file or handing the file's text to a program passes"
+    },
+    {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
       "added": "5.0.2",
