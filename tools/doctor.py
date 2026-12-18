@@ -819,6 +819,7 @@ def main():
              for event in setup.POST_EVENTS}
     # 5.0.0 (KI-206): read --log as the hook shell does ("double", 'single', '\'' alike; the cld variant, KI-205)
     logs = {p for cmds in posts.values() for c in cmds for p in [setup.hook_option(c, "--log")] if p is not None}
+    used_log = None  # 5.0.2 (KI-319): the log tool_use.py reads older runs from
     if disabled:
         item("NOT_ENFORCED", "audit_log", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif not all(posts.values()):
@@ -835,6 +836,7 @@ def main():
         elif not log.exists() or (log.is_file() and log.stat().st_size == 0):  # 3.0.0 (G2): verify calls an empty log EMPTY
             item("CONFIGURED_NOT_VERIFIED", "audit_log", f"hooks set; {log.as_posix()} has no entries yet")
         else:
+            used_log = log
             done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "audit_log.py"), "verify", "--log", str(log)],
                                   capture_output=True, encoding="utf-8", errors="replace")
             last = (done.stdout.strip().splitlines() or [""])[-1]
@@ -1031,6 +1033,18 @@ def main():
             item("WARN", name, detail)
         else:
             print(f"INFO                     {name}: {detail}")
+    try:  # 5.0.2 (KI-319): tools that are in place but nobody runs: a note, never counted
+        tool_use = load("tool_use")
+        director = load("_runtime").tool_home(repo, project_config) or (pathlib.Path(a.director) if a.director else None)
+        if director is None:
+            print("INFO                     tool use: no director_work.json and no DIRECTOR folder, not checked")
+        else:
+            places = [p / "tools" for p in (a.director and pathlib.Path(a.director), director, repo / "DIRECTOR") if p]
+            print("\n".join(tool_use.lines(director, project_config, tool_use.tools_folder(*places), used_log,
+                                           [layer for _, layer in data]))
+                  or "INFO                     tool use: every tool that belongs to a step was run in this project")
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        print(f"INFO                     tool use: not checked ({type(error).__name__})")
     c = counts
     print(f"DOCTOR: enforced={c['ENFORCED']} not_verified={c['CONFIGURED_NOT_VERIFIED']} not_enforced={c['NOT_ENFORCED']} "
           f"missing={c['MISSING']} warn={c['WARN']}" + (f" waived={c['WAIVED']}" if c.get("WAIVED") else ""))

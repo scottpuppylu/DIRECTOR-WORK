@@ -1115,6 +1115,8 @@ def main():
         options = runtime_tool.read_memory(repo).get("options") or [] if a.only_this else own_options(sys.argv[1:])
         if not runtime_tool.remember_config(repo, cfg_path, options):
             print(f"~ NOTE the config was not remembered in {common}: give --config again next time")
+        home = runtime_tool.tool_home(repo, cfg_path)  # 5.0.2 (KI-319): files in place are not tools in use
+        print("\n".join(load_tool("tool_use").after_install(home or repo, cfg_path, None)))
     print("RESULT", "OK" if not problems else f"{problems} worktree(s) need attention")
     return 1 if problems else 0
 

@@ -27077,6 +27077,155 @@ def test_ki_306_waivers(tmp):
           and any("waivers" in p for p in sc.check_config(json.dumps({"waivers": [{"item": "a"}]}), [])))
 
 
+def ki319_wrong(use, root):
+    """KI-319 / 318: the cases a tool_use module gets wrong. A new project under root each time."""
+    wrong = []
+    root.mkdir(parents=True, exist_ok=True)
+    home = root / f"p{len(list(root.iterdir()))}" / "DIRECTOR"
+    (home / "tools").mkdir(parents=True)
+    config = home / "director_work.json"
+    config.write_text('{"schema_version": 1}', encoding="utf-8")
+    tools = str(TOOLS).replace("\\", "/")
+    runs = {f"python -I -X utf8 {tools}/gate_check.py --order o.md": ["gate_check"],
+            f'& "C' + f':/py 3/python.exe" "{tools}/plan_check.py" x': ["plan_check"],
+            f"cd {root.as_posix()} && uv run python DIRECTOR/tools/round_check.py --check": ["round_check"],
+            f"bash wrap.sh {tools}/scope_check.py --repo .": ["scope_check"],
+            f"powershell -Command \"python {tools}/ran_line.py now\"": ["ran_line"],
+            "cd DIRECTOR/tools; python status_gen.py": ["status_gen"],
+            f"cat {tools}/gate_check.py | head": [], f"git diff -- {tools}/gate_check.py": [],
+            f"python -m py_compile {tools}/gate_check.py": [], "python scripts/release.py": [],
+            f"cat > note.md <<'EOF'\npython {tools}/gate_check.py\nEOF": [], "": []}
+    for command, want in runs.items():
+        got = use.tools_in(command)
+        if got != want:
+            wrong.append(f"tools_in {command[:60]!r}: {got}")
+    def said(**more):
+        return "\n".join(use.lines(home, config, TOOLS, **more))
+    first = said()
+    if "no record yet" not in first or "never run" in first or "gate_check" in first:
+        wrong.append(f"fresh install: {first}")
+    if use.seen(home) is not None:
+        wrong.append("a fresh install has a record")
+    use.note_call({"tool_input": {"command": f"python {tools}/gate_check.py"}}, home, "audit_log")
+    if sorted(use.seen(home) or {}) != ["audit_log", "gate_check"]:
+        wrong.append(f"note_call: {use.seen(home)}")
+    then = said()
+    if "plan_check" not in then or "gate_check" in then or "dispatch (before work is handed out)" not in then \
+            or "never run" not in then or "metrics_report" in then or "selftest" in then:
+        wrong.append(f"after one run: {then}")
+    if use.after_install(home, config, TOOLS)[0].count("PASS 只代表檔案到位") != 1:
+        wrong.append("after_install does not say what PASS means")
+    # KI-318: wired and quiet
+    hooks = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f'python "{tools}/stop_gate.py" --config x'}]}],
+                       "PostToolUse": [{"hooks": [{"type": "command", "command": f"python {tools}/audit_log.py append"}]}]}}
+    idle = [line for line in said(settings=[hooks]).splitlines() if "wired as a hook" in line]
+    if len(idle) != 1 or "stop_gate (Stop)" not in idle[0] or "audit_log" in idle[0]:
+        wrong.append(f"wired: {idle}")
+    # decided not to use
+    config.write_text(json.dumps({"schema_version": 1, "tools_not_used": {"plan_check": "in the tracker", "worktree": " "}}), encoding="utf-8")
+    rest = said().splitlines()
+    if [line for line in rest if "plan_check" in line] != [line for line in rest if "decided not to use: plan_check (in the tracker)" in line] \
+            or not any("worktree" in line and "before work" in line for line in rest):
+        wrong.append(f"decided: {rest}")
+    # not installed
+    (home / "tools" / "gate_check.py").write_text("", encoding="utf-8")
+    (home / "tools" / "_runtime.py").write_text("", encoding="utf-8")
+    bare = "\n".join(use.lines(home, config, home / "tools"))
+    if "not installed" not in bare or "known_issues_check" not in bare:
+        wrong.append(f"not installed: {bare}")
+    # a record that cannot be written says nothing and stops nothing
+    blocked = root / f"b{len(list(root.iterdir()))}"
+    blocked.mkdir()
+    (blocked / ".dw_state").write_text("a file, not a folder", encoding="utf-8")
+    try:
+        if use.record(blocked, "gate_check") or use.record(root / "none", "gate_check") or use.record(home, "../x"):
+            wrong.append("record says it wrote what it could not")
+    except Exception as error:  # noqa: BLE001
+        wrong.append(f"record raised {type(error).__name__}")
+    # runs from before the record, in the action log
+    log = rva502_log(blocked / "a.jsonl", [("01:00", "Bash", f"python {tools}/plan_check.py x", "ok"),
+                                           ("02:00", "Bash", f"cat {tools}/round_check.py", "ok")])
+    if sorted(use.from_audit(log)) != ["audit_log", "plan_check"]:
+        wrong.append(f"from_audit: {use.from_audit(log)}")
+    # the ledger
+    (home / "KNOWN_ISSUES.md").write_text("no table here\n", encoding="utf-8")
+    config.write_text('{"schema_version": 1}', encoding="utf-8")
+    note, again = use.ledger_note(home, "dispatch"), use.ledger_note(home, "dispatch")
+    if not note or not note.startswith("~ NOTE KNOWN_ISSUES dispatch") or again is not None:
+        wrong.append(f"ledger_note: {note} / {again}")
+    config.write_text(json.dumps({"tools_not_used": {"known_issues_check": "kept elsewhere"}}), encoding="utf-8")
+    if use.ledger_note(home, "stop") is not None or use.ledger_note(blocked, "stop") is not None:
+        wrong.append("ledger_note speaks where it should not")
+    return wrong
+
+
+def test_ki_319_tool_use(tmp):
+    """KI-319 / KI-318 (5.0.2): tools were installed and nobody ran them. TOOL_WHEN.json says when each tool is used; the
+    hooks keep a record by themselves; doctor, setup and install name what belongs to a step and was never run. Only a
+    note. Counter-examples: a fresh install, another Python or a wrapper, a project that decided not to use a tool."""
+    root, path = pathlib.Path(tmp) / "ki319", TOOLS / "tool_use.py"
+    use = load_tool_240("tool_use")
+    rows = json.loads((TOOLS / "TOOL_WHEN.json").read_text(encoding="utf-8"))["tools"]
+    files = {p.stem for p in TOOLS.glob("*.py")}
+    check("ki319 every tools/*.py has a row in TOOL_WHEN.json, and no row is left over", set(rows) == files,
+          f"no row: {sorted(files - set(rows))} left over: {sorted(set(rows) - files)}")
+    check("ki319 each row has one known `when`, via names real tools", all(row.get("when") in use.WHENS
+          and set(row.get("via", ())) <= files for row in rows.values()),
+          [n for n, row in rows.items() if row.get("when") not in use.WHENS])
+    wrong = ki319_wrong(use, root / "m")
+    check("ki319 the record, the notes and their counter-examples", not wrong, "\n".join(wrong))
+    for name, what, swaps in [
+        ("ki319_fresh", "a fresh install is called unused", [("unused(used if known else None,", "unused(used,"), ("        if not known:\n", "        if False:\n")]),
+        ("ki319_reads", "a command that only reads a tool counts", [("        if ONLY_READS.match(first):", "        if False:")]),
+        ("ki319_decided", "a decision is ignored", [('            if row.get("when") != step or name in no_use:', '            if row.get("when") != step:')]),
+        ("ki319_raise", "a record that fails breaks the hook", [("    except Exception:  # noqa: BLE001 - a record is never worth a broken hook\n        return False", "    except KeyError:\n        return False")]),
+        ("ki319_wired", "a hook that ran is called quiet", [("                if name not in used and name not in no_use:", "                if name not in no_use:")]),
+        ("ki319_once", "the ledger note comes every time", [("        if once:", "        if False:")]),
+    ]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"ki319 {what}", ki319_wrong(module, root / "m"))
+    # through the real hook, the real doctor and the real install
+    repo, home = repo_502(root / "proj"), root / "home"
+    (home / ".claude").mkdir(parents=True)
+    director = repo / "DIRECTOR"
+    director.mkdir()
+    (director / "director_work.json").write_text(json.dumps({"schema_version": 1, "language": {"user": "en", "label": "English"}}), encoding="utf-8")
+    def doctor():
+        return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json", "--director", director)
+    code, out = doctor()
+    check("ki319 doctor on a fresh project: no record yet", "tool use: no record yet" in out and "never run" not in out
+          and out.splitlines()[-1].startswith("DOCTOR:"), out[-900:])
+    call = {"session_id": "S", "cwd": str(repo), "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "t",
+            "tool_input": {"command": f"python3.11 {TOOLS.as_posix()}/gate_check.py --order o.md"}, "tool_response": {}}
+    def hook(tool, *args):
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / tool), *map(str, args)], input=json.dumps(call),
+                              capture_output=True, text=True, encoding="utf-8", cwd=str(root))
+    for tool, args in (("audit_log.py", ("append", "--log", root / "a.jsonl")), ("loop_guard.py", ("hook",)),
+                       ("resume_inject.py", ("--file", repo / "none.md")), ("lang_check.py", ("--hook", "stop", "--config", director / "director_work.json"))):
+        done = hook(tool, *args)
+        got = use.seen(director) or {}
+        check(f"ki319 {tool} notes itself", tool[:-3] in got, f"{done.returncode} {done.stdout[-200:]} {done.stderr[-300:]} {sorted(got)}")
+    check("ki319 the tool the command ran is noted too", "gate_check" in (use.seen(director) or {}), str(use.seen(director)))
+    code2, out = doctor()
+    check("ki319 doctor then names the idle ones by step and the exit code stays", code2 == code and "never run in this project" in out
+          and "plan_check" in out and "gate_check," not in out, out[-1200:])
+    elsewhere = root / "other"
+    elsewhere.mkdir()
+    call["cwd"] = str(elsewhere)
+    hook("audit_log.py", "append", "--log", root / "b.jsonl")
+    check("ki319 a folder that does not use the rules gets no record", not list(elsewhere.iterdir()), str(list(elsewhere.iterdir())))
+    target = root / "fresh" / "DIRECTOR"
+    target.mkdir(parents=True)
+    code, out = run("install.py", "install", "--to", target / "tools", "--execute")
+    rest = out.strip().splitlines()
+    check("ki319 install says what PASS means, result line last", code == 0 and "PASS 只代表檔案到位" in out
+          and "no record yet" in out and rest[-1].startswith("INSTALL: DONE"), out[-700:])
+    sc = load_tool_240("setup_check")
+    check("ki319 setup_check wants a reason", sc.check_config('{"tools_not_used": {"plan_check": "x"}}', []) == []
+          and any("tools_not_used" in p for p in sc.check_config('{"tools_not_used": {"plan_check": ""}}', [])))
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -38715,6 +38864,7 @@ def main(argv=None):
         guarded(test_ki_302_variable_is_no_proof, tmp)
         guarded(test_ki_303_local_changes_shown, tmp)
         guarded(test_ki_306_waivers, tmp)
+        guarded(test_ki_319_tool_use, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)

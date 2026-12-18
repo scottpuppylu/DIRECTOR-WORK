@@ -64,6 +64,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `selftest.py` | 用正反案例測 gate_check、trace_report、metrics_report、scope_check、evidence_record、hook_guard（含 `--review`，用假的 claude）、pause_ctl、audit_log、doctor（假的 claude 版本、暫存的設定層）和 `--hooks`、`--runtime-guard` 安裝；查用詞、必讀文件大小、`PURPOSE.md` 結構和 CHANGELOG 的「對齊初衷」 | 只寫暫存資料夾，結束刪除 | 不花 |
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <時間> wake_at=<重置 + 3 分鐘>`；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
+| `tool_use.py`（5.0.2） | 哪些工具真的有在用（KI-319）：hook 自動記下跑過的工具，`doctor.py`、setup、`install.py` 列出屬於派工／收尾／發版／接續步驟卻沒跑過或沒安裝的。時機表是 `tools/TOOL_WHEN.json` | `<狀態資料夾>/tool_use/` 每支工具一個小檔 | 不花 |
 | `known_issues_check.py`（5.0.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
 | `lesson_ids_check.py`（5.0.0） | 教訓 G 編號檢查：`docs/10` 是唯一發號處，一號一條、最大號以下沒用的號碼要寫在 `空號：` 行；`--next` 印下一個號碼；`--inbox <收件記錄>` 對照收件記錄寫的 G 號和 `docs/10` 的 `收件對照：` 是否一致。只讀 |
 | `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
@@ -358,6 +359,11 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   - `MISSING`：沒設定。
   - `WARN`、`INFO`、`VERSION` 只是說明，不算失敗。
 - **刻意不裝的項目（5.0.2，KI-306）**：寫進 `director_work.json` 的 `waivers`，例如 `{"item": "spec_gate_hook.py", "reason": "本專案不用規格閘門", "source": "DD-012", "expires": "2027-03-31"}`。`item` 是檢查印出的名稱（`env_scrub`、`isolation`）、變體 hook 的檔名，或 setup 報告裡的一項（`autoCompactWindow`、`inject_scan.py`）。有效時 doctor 和 guard_check 印 `WAIVED`（附理由、決定編號、到期日），不算失敗；過了 `expires` 印 `WAIVER_EXPIRED`，那一項重新計入；缺欄位印 `WAIVER_INVALID`，不套用。`hook_guard`、危險和機密規則、`permissions`、`hooks.PreToolUse`，以及 VARIANT.json 標 `"always_on": true` 的 hook 不能豁免（`WAIVER_REFUSED`）。
+- **裝了但沒在用的工具（5.0.2，KI-319）**：安裝或設定的 PASS 只代表檔案到位，不代表已接進流程。doctor 最後印 `NOTE tool use:`，依步驟（dispatch、stop、release、resume）列出這個專案沒跑過或沒安裝的工具。只是提醒，不計入結果。
+  - 紀錄自動產生：讀到輸入的 hook 會記下自己，以及那一行指令跑的 DW 工具（哪個 Python、有沒有包裝都算；`cat`、`git diff` 這類只讀檔的不算）。存在 `director_work.json` 旁的 `.dw_state/tool_use/`。之前的執行從動作紀錄補算。剛裝好、還沒有紀錄時印 `no record yet`，不會說成沒在用。
+  - 設定裡接了線、卻還沒有執行紀錄的 hook 另列一行 `wired as a hook, no run noted so far`（KI-318）。這只是事實：它的事件可能還沒發生。
+  - 每支工具的時機在 `tools/TOOL_WHEN.json`，新增工具沒寫一列，selftest 會失敗。變體在 `VARIANT.json` 用 `tool_when` 補自己的列。
+  - 決定不用某支工具，就在 `director_work.json` 寫 `"tools_not_used": {"plan_check": "計畫放在 issue 系統"}`，之後只列在 `decided not to use`。
 - 裝好的工具被改過（5.0.2，KI-303）：`WARN install: LOCAL_MODIFIED <檔>, ...` 列出每個和 `INSTALL_MANIFEST.json` 不同的檔（`<repo>/DIRECTOR/tools`、`--director` 的 `tools`、doctor 自己所在的資料夾都看），只是提醒，不算失敗。
 - 啟動資料夾（1.3.0）：settings 只從 session 啟動的資料夾讀。doctor 從 `~/.claude/projects` 的對話紀錄數出最近 `--launch-days` 天（預設 30）各 worktree 啟動過幾個 session，印 `INFO launch:`。有防護、卻沒有 session 從那裡啟動，印 `settings unread`；session 從沒有防護的 worktree 啟動、別的 worktree 卻有，印 `WARN launch folder unguarded`。有 `--sessions` 檔時，權限一項取各角色最寬鬆的結論，並檢查檔案權限。
 - 最後一行 `DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w`；有 NOT_ENFORCED 或 MISSING 就 exit 1。不在 git repo 裡 exit 2。沒有 git 程式（2.1.0）也是 exit 2，印 `doctor: git not found (...)` 和裝 Git 或放上 PATH 的提示，不再當掉；git 拒絕讀別人擁有的 repo（dubious ownership）時另外說明。

@@ -85,6 +85,7 @@ CONFIG_KEYS = CONFIG_KEYS + ("delivery",)  # 4.0.0 B8b (C5): delivery.ci_receipt
 CONFIG_KEYS = CONFIG_KEYS + ("ci",)  # 5.0.0 (C1C ruling 4): ci.timeout_minutes, read by ci_timeout.py
 CONFIG_KEYS = CONFIG_KEYS + ("trunk",)  # 5.0.0 KI-274: the trunk branch, read by worktree.py (gate_check.py through it)
 CONFIG_KEYS = CONFIG_KEYS + ("guard_only", "resume_max_bytes", "order_limits", "protected_tests", "plan_table")  # 5.0.0
+CONFIG_KEYS = CONFIG_KEYS + ("tools_not_used",)  # 5.0.2 KI-319: read by tool_use.decided (doctor, setup, install)
 CONFIG_KEYS = CONFIG_KEYS + ("waivers",)  # 5.0.2 KI-306: read by _runtime.read_waivers (doctor, guard_check)
 # KI-275: guard_only / resume_max_bytes (setup_project_settings), order_limits / protected_tests (safety_gate, read by
 # gate_check / scope_check), plan_table (plan_rows_check, stop_gate); selftest reads the tools to keep this complete
@@ -384,6 +385,10 @@ def check_config(text, notes):
     if "language" in data:  # 4.0.0 (P-LANG): lang_check.py holds the rule
         for message in neighbour("lang_check").settings_from(data)[1]:
             say(message)
+    if "tools_not_used" in data:  # 5.0.2 KI-319: a decision has a reason
+        rows = data["tools_not_used"]
+        if not isinstance(rows, dict) or not all(isinstance(v, str) and v.strip() for v in rows.values()):
+            say(f"tools_not_used: an object tool name -> reason (not empty), got {json.dumps(rows, ensure_ascii=False)[:80]}")
     if "waivers" in data:  # 5.0.2 KI-306: complete, and nothing a project may not waive (an ended one is doctor's WARN)
         rows = data["waivers"]
         if not isinstance(rows, list):

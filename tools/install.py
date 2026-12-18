@@ -327,6 +327,24 @@ def check(to):
                                        + (f" problems={bad}" if bad else "")]
 
 
+def used_yet(to):
+    """5.0.2 (KI-319): files in place are not tools in use: what tool_use.py prints about the project of --to."""
+    try:
+        import importlib.util
+        def load(name):
+            spec = importlib.util.spec_from_file_location(f"dw_install_{name}", pathlib.Path(__file__).with_name(name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        director = pathlib.Path(to).resolve().parent
+        config = director / "director_work.json"
+        if not config.is_file():
+            config = load("_runtime").project_config(director)[0]
+        return load("tool_use").after_install(config.parent if config else director, config, to)
+    except Exception as error:  # noqa: BLE001 - the install is done; this is only a note
+        return [f"~ NOTE tool use not checked ({type(error).__name__})"]
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -363,6 +381,8 @@ def main(argv=None):
     except CannotRun as error:
         print(f"INSTALL: FAIL {error}")
         return 2
+    if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 5.0.2 (KI-319)
+        lines[-1:-1] = used_yet(a.to)
     print("\n".join(lines))
     return code
 

@@ -324,6 +324,45 @@ def waived_text(waiver):
     return f"waived until {waiver['expires']}: {waiver['reason']} ({waiver['source']})"
 
 
+# ---- 5.0.2 (KI-319): which tools the project uses (tool_use.py keeps the record) ----
+
+def tool_home(folder, config=None):
+    """The folder a project's tool-use record belongs to: the one that holds its director_work.json (config, else the one
+    project_config finds), else DIRECTOR/ in the worktree or the main checkout; None when there is none of these (not a
+    project that uses the rules: nothing is written there). Reads files only; no git process."""
+    path = pathlib.Path(config) if config else project_config(folder)[0]
+    if path is not None:
+        return path.resolve().parent
+    top, common = git_folders(folder)
+    for root in (top, common.parent if common is not None and common.name == ".git" else None):
+        if root is not None and (root / "DIRECTOR").is_dir():
+            return root / "DIRECTOR"
+    return None
+
+
+def note_tool_use(call=None, hook=None, config=None):
+    """A hook calls this once, with the input it read: notes that this hook ran, and the rules' tools the call's command
+    runs. hook: its name (default: the script that is running); config: its --config (default: from the command line).
+    Never raises, never blocks, prints nothing."""
+    try:
+        script = pathlib.Path(sys.argv[0])
+        if hook is None:
+            if script.resolve().parent != pathlib.Path(__file__).resolve().parent or script.stem == "selftest":
+                return  # this module is used from somewhere else (a test, another program)
+            hook = script.stem
+        if config is None and "--config" in sys.argv[:-1]:
+            config = sys.argv[sys.argv.index("--config") + 1]
+        call = call if isinstance(call, dict) else {}
+        home = tool_home(call.get("cwd") or os.getcwd(), config)
+        if home is not None:
+            spec = importlib.util.spec_from_file_location("dw_tool_use", pathlib.Path(__file__).with_name("tool_use.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            module.note_call(call, home, hook)
+    except Exception:  # noqa: BLE001 - a record is never worth a broken hook
+        pass
+
+
 # ---- 5.0.2 (KI-303): the project's own checks, tools/local_checks/*.py ----
 
 LOCAL_CHECK_SECONDS = 10
@@ -398,7 +437,8 @@ def dig(data, dotted):
 # exits non-zero and answers with systemMessage, so a broken language check can never block a stop) ----
 
 def read_hook_input(stream=None):
-    """The hook's stdin JSON object; {} when stdin is empty, not JSON or not an object."""
+    """The hook's stdin JSON object; {} when stdin is empty, not JSON or not an object. 5.0.2 (KI-319): also notes that
+    this hook ran (note_tool_use)."""
     stream = stream or sys.stdin
     try:
         text = stream.read()
@@ -408,6 +448,7 @@ def read_hook_input(stream=None):
         data = json.loads(text) if text and text.strip() else {}
     except ValueError:
         return {}
+    note_tool_use(data)
     return data if isinstance(data, dict) else {}
 
 
