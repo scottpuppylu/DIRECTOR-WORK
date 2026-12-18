@@ -26927,6 +26927,52 @@ def test_ki_292_blocked_expires_cancelled_inline(tmp):
         killed("ki 292: " + name, module is None or wrong(evaluate(module, f"## TODO\n{line}\n" + KI045_WAKE, "x")))
 
 
+def test_ki_293_po_status_is_not_an_instruction(tmp):
+    """5.0.2 (KI-293): the PO source reminder of the closing check is for a relayed instruction. A sentence that only
+    names why the work stopped (the pause the PO ordered) and the quoted words of another session are not one; an
+    instruction, an authorisation and the PO's own quoted words still need their source. Orders and reports
+    (dispatch_check) are checked as before. Mutation tested."""
+    d = tmp / "ki293"
+    d.mkdir()
+    (d / "RESUME_STATE.md").write_text("## TODO\n- [x] done\n", encoding="utf-8")
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False}}}), encoding="utf-8")
+    quiet = ("收尾檢查已通過：stop_gate 判定合法停止（PO 指示的暫停），沒有任何 WARN。", "目前是 PO 要求的停工期間，不動任何檔案。",
+             "依 PO 指示暫停中，等下一個指令。", "停點：PO 決定收尾。", "Paused per the PO's request.",
+             "總監回報：「PO 說先做 UI，其他往後排」，我這邊沒有動作。", "The Director wrote: \"the PO said ship the UI first\".",
+             "協調者來訊：\n\n> PO 指示改用新的資料夾\n\n我還在等工單。")
+    loud = ("PO 說今天先停。", "依 PO 指示暫停；PO 說改做 B。", "PO 要求停止使用舊工具。", "PO 指示的停止條件改成三天。",
+            "依 PO 指示暫停，改做 B。", "總監回報：「PO 已核准發版」。", "The Director wrote: \"the PO approved the release\".",
+            "總監說 PO 說「先做 B」。", "PO：「全部修完」", "Paused per the PO, use the new tool instead.",
+            "> PO 指示改用新的資料夾", "PO 說：「照總監說的做」")
+    sg = load_tool_240("stop_gate")
+    said = {t: sg.po_flagged(t, [d]) for t in quiet + loud}
+    check("ki 293: naming the pause or quoting another session is not a relayed instruction",
+          not [t for t in quiet if said[t]], str([t for t in quiet if said[t]]))
+    check("ki 293 counter: instructions, authorisations and the PO's own words still need a source",
+          all(said[t] for t in loud), str([t for t in loud if not said[t]]))
+    both_lines = sg.po_flagged("依 PO 指示暫停中。\nPO 說改做 B。", [d])
+    check("ki 293: the line number and the original words are kept", both_lines == [(2, "PO 說改做 B。")], str(both_lines))
+    expect("ki 293: the closing check passes", "stop_gate.py", 0, "check", "--config", cfg, "--message", quiet[0],
+           "--strict", says="STOP_GATE: PASS", lacks="PO:")
+    expect("ki 293 counter: --strict still blocks a new instruction", "stop_gate.py", 1, "check", "--config", cfg,
+           "--message", loud[1], "--strict", says=["STOP_GATE: BLOCK", "PO: the last message relays"])
+    order = d / "order.md"
+    order.write_text("LANG = zh-Hant-TW\n依 PO 指示暫停中。\n", encoding="utf-8")
+    expect("ki 293 counter: an order still names the source", "dispatch_check.py", 0, "--order", order,
+           says="~ WARN PO_UNSOURCED")
+    for name, swap, wrong in (
+            ("the status sentence is read as an instruction", ("PO_PAUSE.sub(blank, line)", "line"),
+             lambda m: bool(m.po_flagged(quiet[0], [d]))),
+            ("the words of another session are read as ours", ("RELAY_LEAD.search(line[:hit.start()])", "False"),
+             lambda m: bool(m.po_flagged(quiet[5], [d]))),
+            ("a relayed authorisation would pass", ("not PO_GRANT.search(hit.group(0))", "True"),
+             lambda m: not m.po_flagged(loud[5], [d])),
+            ("stopping the use of a thing would pass", ("(?!條件", "(?!沒有"), lambda m: not m.po_flagged(loud[3], [d]))):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki293_" + str(len(name)))
+        killed("ki 293: " + name, module is None or wrong(module))
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38432,6 +38478,7 @@ def main(argv=None):
         guarded(test_ki_290_week_reset_inferred, tmp)
         guarded(test_ki_291_reset_times_local_too, tmp)
         guarded(test_ki_292_blocked_expires_cancelled_inline, tmp)
+        guarded(test_ki_293_po_status_is_not_an_instruction, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

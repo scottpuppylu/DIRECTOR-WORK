@@ -604,9 +604,44 @@ def overdue_lines(settings, base, now):
     return [f"OVERDUE {wo} ack_by={rt.iso(at)}" for wo, at in sibling("dispatch_check").overdue(text, now)]
 
 
+PO_WORD = r"(?:(?<![A-Za-z0-9_])PO(?![A-Za-z0-9_]|-\d)|(?i:product owner)|產品負責人)"
+PO_PAUSE = re.compile("|".join((  # 5.0.2 (KI-293): why the work stopped, not what to do next
+    PO_WORD + r"[ \t]*(?:指示|要求|決定|交代|吩咐|說)的[ \t]*(?:暫停|停止|停工|收尾)(?!條件|規則|標準|使用|支援)",
+    r"(?:(?:依照?|照|按照?|根據|遵照)[ \t]*)?" + PO_WORD + r"[ \t]*的?[ \t]*(?:指示|要求|決定)[ \t]*(?:暫停|停止|停工|收尾)(?:中|了)?"
+    r"(?=[ \t]*(?:$|[。；;）)」』]|[，,、][ \t]*(?:等|沒有|目前|待)))",
+    r"\b(?i:paused|stopped|on hold)[ \t]+(?i:by|per|at)[ \t]+(?:(?i:the)[ \t]+)?" + PO_WORD +
+    r"(?i:'s[ \t]+(?:order|request|instruction|decision))?(?=[ \t]*(?:$|[.;)]))")))
+RELAY_LEAD = re.compile(  # another session and a word for saying, right before its quoted words
+    r"(?:總監|總管|協調者|會話|工作線|\b(?:session|worker|director|coordinator)\b)[^\n。；;「『“\"]{0,30}?"
+    r"(?:說|回報|回覆|表示|寫道?|轉述|來訊|通知|\b(?:said|says|reported|wrote|replied|relayed)\b)[ \t]*[:：,，]?[ \t]*$", re.I)
+PO_GRANT = re.compile(r"同意|核准|批准|准了|授權|\b(?:approv|agree|authori[sz])", re.I)
+
+
+def po_flagged(message, bases):
+    """5.0.2 (KI-293): dispatch_check.po_unsourced without what is no instruction of the writer's: a sentence naming
+    the pause the PO ordered, and the words of another session in quotes (or a `>` block under "<session> wrote:"). An
+    authorisation stays in: relayed or not, it needs its source. Line numbers and snippets are those of the message."""
+    check, lines, relayed = sibling("dispatch_check").po_unsourced, (message or "").splitlines(), False
+    blank = lambda hit: "＿" * len(hit.group(0))
+    out = []
+    for line in lines:
+        if line.lstrip().startswith(">"):
+            out.append("" if relayed and not PO_GRANT.search(line) else line)
+            continue
+        relayed = bool(RELAY_LEAD.search(line)) or (relayed and not line.strip())
+
+        def quoted(hit):
+            skip = RELAY_LEAD.search(line[:hit.start()]) and not PO_GRANT.search(hit.group(0))
+            return blank(hit) if skip else hit.group(0)
+
+        line = QUOTED.sub(quoted, line)
+        out.append(PO_PAUSE.sub(blank, line))
+    return [(n, lines[n - 1].strip()[:80]) for n, _ in check("\n".join(out), bases)]
+
+
 def po_unsourced(message, settings, base):
     """4.0.0 B8c: the reason text when the message cites a PO instruction with no source, else None."""
-    found = sibling("dispatch_check").po_unsourced(message or "", [base, pathlib.Path.cwd()])
+    found = po_flagged(message, [base, pathlib.Path.cwd()])
     if not found:
         return None
     line, snippet = found[0]
@@ -629,7 +664,9 @@ BLOCK_RULES = [
                                                   "I will report once it is done."]},
     {"id": "PO", "purpose": "a relayed PO instruction names its source", "why_not_remind": "it only blocks with "
      "--strict or po_source_strict; by default it is a reminder", "negatives": [
-         "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report"]},
+         "PO 說要先做 UI（出處：DD-016）", "下一步：跑 selftest", "the Director asked for a short report",
+         # 5.0.2 (KI-293): why the work stopped, and what another session wrote
+         "合法停止（PO 指示的暫停），沒有任何 WARN", "依 PO 指示暫停中，等下一個指令。", "總監回報：「PO 說先做 UI」，我這邊沒有動作。"]},
 ]
 
 
@@ -638,7 +675,7 @@ def false_block_probe(rule_id, negative):
     if rule_id == "N13":
         return done_claim(negative) is not None
     if rule_id == "PO":
-        return bool(sibling("dispatch_check").po_unsourced(negative, []))
+        return bool(po_flagged(negative, []))
     raise KeyError(rule_id)
 
 

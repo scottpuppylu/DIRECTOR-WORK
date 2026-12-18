@@ -2695,6 +2695,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: BLOCKED with UNBLOCK_AT is doable again after that time (all such items in one line), with no time it stays blocked and is listed; - [-] counts as cancelled and a missing reason reminds; a - [ ] in the middle of a line reminds with its line number"
+    },
+    {
+      "name": "test_ki_293_po_status_is_not_an_instruction",
+      "ki": "KI-293",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: the PO source reminder of the closing check skips a sentence that only names the pause the PO ordered and the quoted words of another session; a new instruction, an authorisation and the PO's own words still need a source"
     }
   ]
 }
