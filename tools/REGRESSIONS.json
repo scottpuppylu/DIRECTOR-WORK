@@ -2721,6 +2721,14 @@
       "expect": "5.0.2 KI-301: poll_hint counts only files that are read: not option values (-Encoding utf8), variables, `n, +N, redirect targets or here-document text; Get-Content counts on a log-like name or with -Tail / -Wait"
     },
     {
+      "name": "test_ki_298_own_files_quiet_others_listed",
+      "ki": "KI-298",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: deleting files the agent itself made (shown by the host's conversation file of that agent) is not reported; a wildcard or a whole folder that takes files of others is, with their names, also in a shared scratchpad; overwritten, failed, later changed or unproven files are reported as before"
+    },
+    {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
       "added": "5.0.2",

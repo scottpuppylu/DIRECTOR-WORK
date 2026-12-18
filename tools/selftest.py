@@ -31953,6 +31953,163 @@ def test_ki_301_poll_hint_counts_only_files(tmp):
             killed(f"ki301 {what}", wrong(module))
 
 
+class Ki298:
+    """A shared scratchpad and a project where a Director, an agent and the agent's neighbour made files, with the
+    conversation files the host keeps. The times are real: each phase is 5 seconds apart."""
+
+    def __init__(self, folder):
+        self.top, self.repo, self.pad = folder, folder / "repo", folder / "scratchpad"
+        self.chat, self.calls = folder / "chat.jsonl", []
+        for place in (self.repo / "gone" / "deep", self.repo / "mixed", self.pad / "mydir", self.pad / "theirs",
+                      self.pad / "work" / "__pycache__", folder / "chat" / "subagents"):
+            place.mkdir(parents=True)
+        first = time.time()
+        for name in ("dir_a.py", "dir_b.py", "theirs/c.py", "work/__pycache__/x.pyc"):
+            (self.pad / name).write_text("x", encoding="utf-8")
+        for name in ("report.txt", "old.txt", "mixed/base.txt"):
+            (self.repo / name).write_text("x", encoding="utf-8")
+        time.sleep(5)
+        self.start = time.time()
+        for name in ("mine1.py", "mydir/a.py"):
+            self.write(self.pad / name)
+        for name in ("mine.txt", "own_1.txt", "own_2.txt", "changed.txt", "gone/a.txt", "gone/deep/b.txt", "mixed/new.txt"):
+            self.write(self.repo / name)
+        self.write(self.repo / "old.txt", "The file has been updated successfully.")
+        (self.repo / "over.txt").write_text("another agent", encoding="utf-8")
+        self.write(self.repo / "over.txt", "The file has been updated successfully.")
+        (self.repo / "failed.txt").write_text("another agent", encoding="utf-8")
+        self.add("Write", {"file_path": str(self.repo / "failed.txt"), "content": "x"}, "File created successfully", error=True)
+        (self.repo / "shell.txt").write_text("x", encoding="utf-8")
+        self.add("Bash", {"command": "cat > shell.txt <<'E'\nx\nE"}, "")
+        (self.repo / "waited.txt").write_text("another agent", encoding="utf-8")
+        self.add("Bash", {"command": "sleep 3; cat waited.txt"}, "another agent")
+        boss = dict(self.calls[-1], tool="Write", input={"file_path": str(self.repo / "boss.txt"), "content": "x"},
+                    said="File created successfully at: boss.txt")
+        (self.repo / "boss.txt").write_text("x", encoding="utf-8")
+        self.last = time.time()
+        time.sleep(5)
+        (self.pad / "late.py").write_text("x", encoding="utf-8")
+        (self.repo / "late.txt").write_text("x", encoding="utf-8")
+        (self.repo / "changed.txt").write_text("changed by another agent", encoding="utf-8")
+        agents = folder / "chat" / "subagents"
+        self.lines(agents / "agent-a1.jsonl", self.start, self.calls, "a1")
+        self.lines(agents / "agent-bg.jsonl", self.start, [dict(self.calls[0], tool="Bash", said="",
+                   input={"command": "python job.py", "run_in_background": True}), *self.calls], "bg")
+        self.lines(self.chat, first - 60, [{**boss, "tool": "Agent", "input": {"prompt": "go"}, "said": "done", "from": first - 50}, boss], None)
+
+    def add(self, tool, given, said, error=False):
+        self.calls.append({"tool": tool, "input": given, "said": said, "error": error, "from": self.start, "to": time.time()})
+
+    def write(self, path, said=None):
+        path.write_text("x", encoding="utf-8")
+        self.add("Write", {"file_path": str(path), "content": "x"}, said or f"File created successfully at: {path}")
+
+    def lines(self, path, start, calls, agent):
+        def line(kind, at, content):
+            stamp = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+            return json.dumps({"type": kind, "timestamp": stamp, "cwd": str(self.repo), "isSidechain": bool(agent),
+                               "message": {"role": kind, "content": content}})
+        out = [line("user", start, "go on")]
+        for k, c in enumerate(calls):
+            out.append(line("assistant", c["from"], [{"type": "tool_use", "id": f"t{k}", "name": c["tool"], "input": c["input"]}]))
+            out.append(line("user", c["to"], [{"type": "tool_result", "tool_use_id": f"t{k}", "is_error": c["error"],
+                                               "content": c["said"]}]))
+        _write_text(path, "\n".join(out) + "\n")
+
+    def call(self, command, agent="a1", tool="Bash", cwd=None, chat=True):
+        out = {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(cwd or self.repo), "session_id": "s298"}
+        out.update({"agent_id": agent} if agent else {}, **({"transcript_path": str(self.chat)} if chat else {}))
+        return out
+
+    def g10(self, module, command, profile="worker", **how):
+        """The text of the delete rule for this command, "" when it lets it through."""
+        rules = str(TOOLS / "guard_rules.json")
+        hits = module.decide(module.load_rules(rules), profile, self.call(command, **how), rules)
+        return next((why for _, rule, why in hits if rule == "G10"), "")
+
+
+def ki298_wrong(module, at, quick=False):
+    """The cases this module gets wrong."""
+    pad, dated = at.pad.as_posix(), os.name == "nt" or hasattr(os.stat(at.repo), "st_birthtime")
+    own = [  # only files this agent made: no report
+        ("rm mine.txt", {}), ("rm -f own_1.txt own_2.txt", {}), ("rm own_*.txt", {}), ("rm -rf gone", {}), ("rm -r ./gone/deep/", {}),
+        ("Remove-Item own_*.txt", {"tool": "PowerShell"}), ("Remove-Item -Recurse -Force gone", {"tool": "PowerShell"}),
+        ("rm mine*.py", {"cwd": at.pad}), ("cd gone && rm a.txt deep/b.txt", {}), ("F=mine.txt; rm -f \"$F\" missing.txt", {}),
+        ("rm mine.txt 2>&1 | tail -3", {}), ("rm mine.txt", {"agent": "bg"}),
+    ] + ([("rm shell.txt", {})] if dated else [])
+    scratch = [  # as before: a scratch delete without files of others
+        (f"rm {pad}/mine*.py", {}), (f"rm -rf {pad}/mydir", {}), (f"rm {pad}/dir_a.py {pad}/late.py", {}),
+        (f"rm -rf {pad}/work/__pycache__", {}), (f"rm -rf {pad}/nothing/*", {}), (f"rm {pad}/*.py", {"chat": False}),
+        (f"rm {pad}/*.py", {"agent": None}), (f"rm {pad}/*.py", {"agent": "unknown"}),
+        (f"S={pad}; rm -rf \"$S/mydir\"", {}), (f"find {pad} -name 'mine*.py' -delete", {}), (f"Remove-Item {pad}/* -Include mine*.py", {"tool": "PowerShell"}),
+    ]
+    asked = [  # not shown to be this agent's own: reported as before
+        ("rm report.txt", {}), ("rm old.txt", {}), ("rm over.txt", {}), ("rm failed.txt", {}), ("rm waited.txt", {}),
+        ("rm late.txt", {}), ("rm changed.txt", {}), ("rm changed.txt", {"agent": "bg"}), ("rm boss.txt", {}),
+        ("rm mine.txt", {"agent": None}), ("rm mine.txt", {"chat": False}), ("rm mine.txt", {"agent": "../subagents/agent-a1"}),
+        ("rm gone/../report.txt", {}), ("rm mine.txt report.txt", {}), ("rm -rf mixed", {}), ("rm -rf .", {}),
+        ("rm $X/mine.txt", {}), ("F=mine.txt; read F < list; rm $F", {}), ("ls | xargs rm", {}), ("rm mine.txt $(cat list)", {}), ("ls | xargs rm mine.txt", {}),
+        ("rm mine.txt {report,late}.txt", {}), ("rm mine.txt [lr]*.txt", {}), ("cd ../scratchpad && rm mine.txt", {}),
+        ("cd mixed && rm base.txt", {}), ("cd gone; cd ../mixed; rm a.txt", {}), ("for f in mine.txt report.txt; do rm $f; done", {}),
+        ("F=mine.txt; rm $F; F=report.txt; rm $F", {}), ("Remove-Item mine.txt,report.txt", {"tool": "PowerShell"}),
+        ("Remove-Item mine.txt, report.txt", {"tool": "PowerShell"}), ("Remove-Item (Get-ChildItem *.txt)", {"tool": "PowerShell"}),
+        ("'report.txt' | Remove-Item -Path mine.txt", {"tool": "PowerShell"}), ("bash -c 'cd mixed; rm mine.txt base.txt'", {}),
+    ]
+    listed = [  # a wildcard or a folder that takes files of others: their names are in the message
+        (f"rm {pad}/*.py", {}, ("dir_a.py", "dir_b.py", "late.py"), "mine1.py"), (f"rm -rf {pad}", {}, ("theirs/c.py",), "mydir/a.py"),
+        (f"rm -rf {pad}/theirs {pad}/mydir", {}, ("theirs/c.py",), "mydir/a.py"), (f"rm {pad}/*.py", {"agent": "bg"}, ("dir_a.py",), "late.py"),
+        (f"Remove-Item {pad}/*.py", {"tool": "PowerShell"}, ("dir_a.py",), "mine1.py"),
+        ("Remove-Item *.py", {"tool": "PowerShell", "cwd": at.pad}, ("dir_a.py", "late.py"), "mine1.py"),
+        ("rm -rf mixed", {}, ("mixed/base.txt",), "mixed/new.txt"), ("rm *.txt", {}, ("report.txt", "late.txt"), "own_1.txt"),
+    ]
+    wrong = []
+    for profile in ("worker", "director"):
+        for kind, cases in (("own", own), ("scratch", scratch), ("asked", asked), ("listed", listed)):
+            for command, how, *names in cases:
+                why = at.g10(module, command, profile, **how)
+                note = why.split("not made by this agent", 1)[-1] if "not made by this agent" in why else ""
+                good = (not why if kind in ("own", "scratch") else bool(why) if kind == "asked"
+                        else all(n in note for n in names[0]) and names[1] not in note)
+                if not good:
+                    wrong.append((profile, kind, command, how, why[:300]))
+                    if quick:
+                        return wrong
+    return wrong
+
+
+def test_ki_298_own_files_quiet_others_listed(tmp):
+    """5.0.2 KI-298 (XL-12, XL-16): deleting files this agent made itself is not reported; a wildcard or a whole folder
+    that takes files of others is, with their names, in a shared scratchpad too. Who made a file comes from the host's
+    conversation file of the agent; without that nothing changes."""
+    at = Ki298(tmp / "ki298")
+    source = TOOLS / "hook_guard.py"
+    wrong = ki298_wrong(mutant(source, [], "ki298_copy"), at)
+    check("ki298 own files pass, files of others are reported, with their names", not wrong, "\n".join(map(str, wrong[:12])))
+    for mode, code, word in (("remind", 0, "reminder"), ("ask", 0, '"ask"'), ("block", 2, "BLOCKED")):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(source), "--rules", str(TOOLS / "guard_rules.json"), "--mode", mode],
+                              input=json.dumps(at.call(f"rm {at.pad.as_posix()}/*.py")), capture_output=True, encoding="utf-8")
+        text = done.stdout + done.stderr
+        check(f"ki298 {mode} mode: the wildcard is reported with the names and a way out",
+              done.returncode == code and word in text and "dir_a.py" in text and "by name" in text, (done.returncode, text[:500]))
+    hg = mutant(source, [], "ki298_rest")
+    rules = str(TOOLS / "guard_rules.json")
+    ids = [h[1] for h in hg.decide(hg.load_rules(rules), "worker", at.call("rm mine.txt && git push origin main"), rules)]
+    check("ki298 only the delete rule is lifted, every other rule of the line stays", "G10" not in ids and ids, str(ids))
+    for name, why, swaps in (
+        ("ki298_own", "own files are reported like any other", [("if files and len(own) == len(files) and", "if False and")]),
+        ("ki298_pad", "a shared scratchpad is open to every wildcard", [("        if not others:\n            return rest", "        if True:\n            return rest")]),
+        ("ki298_over", "an overwrite counts as making the file", [('if one["created"] and isinstance(', "if isinstance(")]),
+        ("ki298_later", "a file another agent changed later still counts as own", [("not during(info.st_mtime) or ", "")]),
+        ("ki298_fail", "a failed call counts", [('ok = [c for c in calls if c["ok"]]', "ok = calls")]),
+        ("ki298_main", "a subagent is read as the main agent", [('if agent and os.path.basename(path) != f"agent-{agent}.jsonl":', "if False:")]),
+        ("ki298_goes_on", "what a background call makes later counts as made by others", [("default=float(\"inf\"))\n    spans", "default=float(\"inf\")) and float(\"inf\")\n    spans")]),
+        ("ki298_names", "the names are not listed", [("' '.join(quote_blank(p) for p in short[:20])", "''")]),
+    ):
+        module = mutant(source, swaps, name)
+        if module is not None:
+            killed(f"ki298 {why}", ki298_wrong(module, at, quick=True))
+
+
 KI228_CALL = {"tool_name": "Bash", "tool_input": {"command": "cat notes.txt"}, "session_id": "s-other"}
 
 
@@ -38843,6 +39000,7 @@ def main(argv=None):
         guarded(test_ki_300_inject_scan_env_and_tokens, tmp)  # 5.0.2
         guarded(test_ki_315_inject_scan_names_the_field, tmp)  # 5.0.2
         guarded(test_ki_301_poll_hint_counts_only_files, tmp)  # 5.0.2
+        guarded(test_ki_298_own_files_quiet_others_listed, tmp)  # 5.0.2
         guarded(test_ki_228_hook_error_fails_closed, tmp)  # 5.0.0 C2W
         guarded(test_pb2_g40_agents_rule_entry_toml, tmp)  # 5.0.0 C2W base pullback
         guarded(test_pb2_g54_beginner_config_dir, tmp)  # 5.0.0 C2W base pullback (G54 beginner install)

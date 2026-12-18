@@ -180,7 +180,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 |---|---|---|---|---|
 | G01 | force push | deny | deny | `git push --force`、`-f`、`--force-with-lease`、`--mirror`、`--delete`、`+ref`、`:ref` |
 | G02 | push | deny | deny | （PO 核准的那一個遠端＋分支會放行，5.0.2 KI-299）`git push` 各種寫法、`git send-pack`、`git http-push`（含 `git-push`、`git-send-pack` 執行檔）、`gh repo sync`；設定 alias 的 `git -c alias.*=`、`--config-env=alias.*`、`git config alias.*`（查詢的 `--get`、`-l`、`--unset` 除外），因為 alias 可以把 push 換個名字執行 |
-| G10 | 刪除 | deny | ask | `rm`、`rmdir`、`rd`、`del`、`erase`、`unlink`、`shred`、`Remove-Item`、`ri`、`find -delete` |
+| G10 | 刪除 | deny | ask | `rm`、`rmdir`、`rd`、`del`、`erase`、`unlink`、`shred`、`Remove-Item`、`ri`、`find -delete`。5.0.2（KI-298）：代理自己這次建立的檔不提醒，會刪到別人的檔時列出檔名（下面 `delete_check`） |
 | G11 | 刪除 | deny | ask | MCP 動作含 delete、trash、destroy、purge、wipe、erase、uninstall |
 | G12 | 磁碟 | deny | deny | 格式化或清空磁碟：`format`、`mkfs*`、`diskpart`、`Format-Volume`、`Clear-Disk`、`Initialize-Disk`、`Remove-Partition`、`dd of=/dev/…`（4.0.0 N7） |
 | G20 | 送出 | deny | ask | `gh pr/issue/release/gist/repo` 的寫入子指令、`gh api` 帶寫入方法或欄位、`npm/pnpm/yarn/cargo publish`、`twine upload`、`docker/podman/gem push` |
@@ -202,6 +202,11 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 
 - worker 的刪除是 deny，訊息會說下一步：把可刪清單（路徑、大小、原因）送給總監或清理員。
 - 5.0.0（KI-165）：G10 的 ask 先查 `delete_guard.py 路徑 --repo . --refs 檔 --record` 的通過紀錄（`.dw_delete_guard.jsonl`，從 hook 的 cwd 往上找，12 小時內有效；`--keep`／`--reclaim` 清單不得重疊、候選不得在保留清單）。沒有紀錄、或路徑含萬用字元／變數（含 5.0.0 KI-212 起看得到的 `find ... -exec rm {} +`：`{}` 是 `find` 找到的清單，寫出的是 `find` 的資料夾），ask 改成 deny；指令本身寫明暫存、scratchpad、快取資料夾（`delete_check.skip`：`**/scratchpad/**`、`**/Temp/**`、`**/tmp/**`、`__pycache__` 等）的不用先跑。C1A 裁定 20、21（5.0.0 第 2 批）：拒絕訊息直接寫出要跑的那一行（`python .../delete_guard.py 路徑 --repo . --record`，路徑已填好）；萬用字元、變數、`xargs rm`（從管線讀清單）拒絕時，訊息說「展開成明確清單」，萬用字元在 hook 的 cwd 能展開的話直接列出符合的檔名。C1A 裁定 19：G11（MCP 刪除）也綁同一份紀錄，目標名稱是 `<工具名>:<輸入裡像 id 的值>`（例如 `mcp__files__trash_file:1AbC`），先跑 `delete_guard.py mcp__files__trash_file:1AbC --repo . --record`（delete_guard 對這種名稱不轉成路徑，只找 id 有沒有被工單、PLAN、RESUME 提到）；worker 的 deny 不變。
+- 5.0.2（KI-298）刪檔看「誰建立的」（G10，三種模式、兩個 profile 都一樣，不用多做步驟）：
+  - 要刪的檔全是這個代理自己這次建立的（Write 新建，或它的指令寫出來的），而且之後沒有別人改過：不提醒。萬用字元和整個資料夾會展開來逐檔看。
+  - 萬用字元或整個資料夾會刪到別人的檔：列出那些檔名（最多 20 個）。多個代理共用的 scratchpad 也一樣（`delete_check.shared`，預設 `**/scratchpad/**`；裡面的快取資料夾不算）。出路：把自己的檔名一個一個寫出來刪，scratchpad 裡寫明檔名的刪除照舊放行。
+  - 依據是主程式寫的對話檔（hook 輸入的 `transcript_path`；子代理讀自己的那一份）：每次呼叫的起訖時間、Write 是新建還是覆寫，加上檔案的建立時間。只有「代理開始前就在」或「它沒有任何呼叫在跑時才出現」的檔算別人的。
+  - 看不出來就照舊：沒有對話檔、覆寫既有檔、失敗的呼叫、背景工作期間出現的檔、指令裡有 `$(...)`、`xargs`、`{a,b}`、`[ab]` 或換過兩次資料夾。Linux 沒有檔案建立時間，指令寫出來的檔不算自己的（Write 新建的照樣算）。
 - 5.0.0（KI-168）：`setup_project_settings.py` 預設裝 `inject_scan.py` 的 PostToolUse hook（`--no-inject-scan` 或設定 `inject_scan: false` 不裝）；有 `--audit-log` 時命中也寫一行 decision（status warn，rule `INJECT:類別`）。
 - 5.0.2（KI-300、KI-315）inject_scan 的判斷和訊息：
   - `print .env`、`cat .env`、`show the .env file` 會警告；`output = process.env.X`、`.env.example` 不會。`tokens` 要有 access／auth／API 這類限定字才算機密，「Maximum output tokens」不算。行首的 BOM 不算隱藏字元。

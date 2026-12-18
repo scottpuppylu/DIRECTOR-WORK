@@ -174,6 +174,7 @@ loop reminder, which runs after every rule passed the call, is ignored.
 import argparse
 import base64
 import binascii
+import bisect
 import datetime
 import glob
 import importlib.util
@@ -3613,7 +3614,9 @@ def mcp_match(m, action, read_only):
 
 DELETE_CHECK = {"record": ".dw_delete_guard.jsonl", "ttl_hours": 12,
                 "skip": ["**/scratchpad/**", "**/Temp/**", "**/tmp/**", "**/__pycache__/**", "**/.pytest_cache/**",
-                         "**/.mypy_cache/**", "**/.ruff_cache/**", "**/node_modules/.cache/**", "**/.dw_trash/**"]}
+                         "**/.mypy_cache/**", "**/.ruff_cache/**", "**/node_modules/.cache/**", "**/.dw_trash/**"],
+                # 5.0.2 (KI-298): of these folders, the ones several agents of one session write in
+                "shared": ["**/scratchpad/**"]}
 MEMORY_GLOB = "~/.claude/projects/*/memory/**"
 VALUE_OPTS = {"-erroraction", "-ea", "-warningaction", "-wa", "-filter", "-include", "-exclude", "-name", "-type",
               "-maxdepth", "-mindepth", "-mtime", "-newer", "-path", "-iname"}
@@ -3641,7 +3644,9 @@ def delete_targets(data, commands, cwd, home):
                 continue
             # 5.0.0 KI-212: {} of find -exec rm {} (or xargs -I {}) is what find / the pipe hands on, a list the hook
             # cannot see, like a wildcard; it is written as those folders / patterns, so a scratch folder still counts
-            for one in (list(getattr(rest, "piped", ())) or [word]) if word == "{}" else [word]:
+            # 5.0.2 KI-298: S=.../scratchpad; rm -rf "$S/x": the one value the line gives the name
+            alts = {a for a in getattr(word, "alts", ()) or () if a != word}
+            for one in (list(getattr(rest, "piped", ())) or [word]) if word == "{}" else [alts.pop() if len(alts) == 1 else word]:
                 written = os.path.expanduser(os.path.expandvars(re.sub(
                     r"\$env:(\w+)", lambda v: os.environ.get(v.group(1), v.group(0)), one, flags=re.I))).replace("\\", "/")
                 out.append((written, None if re.search(r"[*?$%`]", written) or word == "{}" else arg_path(one, cwd)))
@@ -3677,11 +3682,231 @@ def delete_records(cwd, name):
     return []
 
 
-def delete_check(data, hits, commands, cwd, home, now=None):
+# ---- 5.0.2 (KI-298): who made the files a delete takes, from the conversation file of the agent that deletes ----
+# Agents of one session share a scratchpad, and `Remove-Item *.py` there took 26 files of another agent; a file the agent
+# wrote itself a minute ago was reported the same as any other. The host writes every call of an agent with its start and
+# end into its conversation file (a subagent has its own, next to the main one). Two things follow, each only when the
+# file shows it; without the file, a name in it or a creation time everything stays as it was:
+#   its own:     the agent's call made this very path (a Write that created it, or a command that writes to it while the
+#                file was born) and no one changed it outside the agent's calls
+#   not its own: the file was there before the agent's first call, or was born while none of its calls ran
+OWN_TAIL = 64 * 1024 * 1024  # of a longer conversation only the end is read
+OWN_LIMIT = 5000  # files of one delete; more: not looked at
+OWN_SLACK = 2.0  # seconds between the host's clock line and the file's time
+QUICK_TOOLS = {*WRITE_TOOLS, "Read", "Glob", "Grep", "LS", "TodoWrite", "WebFetch", "WebSearch", "ToolSearch"}
+GOES_ON = re.compile(r"(?i)\bnohup\b|\bstart-(?:process|job|threadjob)\b|\bsetsid\b|\bdisown\b|(?<![&>|])&\s*(?:$|[\n;)])")
+HIDDEN_NAMES = (re.compile(r"(?i)\$\(|`|<\(|\bxargs\b|\bparallel\b|\bread\b|\bmapfile\b|\breadarray\b"), re.compile(r"(?i)\(|\bxargs\b|\|\s*(?:remove-item|ri|rm|del|erase|rd)\b"))
+FILTER_OPTS = re.compile(r"(?i)-(?:fi\w*|inc\w*|exc\w*|i?name|i?path|i?regex|newer\w*|[acm](?:time|min)|size|user|type)")
+
+
+def agent_transcript(call):
+    """The conversation file of the agent that makes this call: the main one, or the subagent's own."""
+    path, agent = call.get("transcript_path"), call.get("agent_id")
+    if not isinstance(path, str) or not path:
+        return None
+    if agent and os.path.basename(path) != f"agent-{agent}.jsonl":
+        if not re.fullmatch(r"[\w-]+", str(agent)):
+            return None
+        path = os.path.join(os.path.splitext(path)[0], "subagents", f"agent-{agent}.jsonl")
+    return path if os.path.isfile(path) else None
+
+
+def agent_calls(call):
+    """(calls, start, whole) of the agent's conversation: each finished call as {tool, input, cwd, from, to, ok, created,
+    on: it may go on after its result}, the time of the first line, and the time from which every call is known."""
+    path = agent_transcript(call)
+    if path is None:
+        return None
+    asked, done, start, whole = {}, [], None, None
+    with open(path, "rb") as fh:
+        size, cut = fh.seek(0, os.SEEK_END), False
+        fh.seek(0)
+        for _ in range(50):  # the first lines may carry no time
+            stamp = re.search(rb'"timestamp":\s*"([^"]+)"', fh.readline())
+            if stamp and when_said(stamp.group(1).decode("ascii", "replace")):
+                start = when_said(stamp.group(1).decode("ascii", "replace")).timestamp()
+                break
+        if size > OWN_TAIL:
+            fh.seek(size - OWN_TAIL)
+            fh.readline()
+            cut = True
+        else:
+            fh.seek(0)
+        for line in fh:
+            if b"tool_use" not in line:
+                continue
+            try:
+                entry = json.loads(line.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            content = (entry.get("message") or {}).get("content") if isinstance(entry.get("message"), dict) else None
+            when = when_said(entry.get("timestamp"))
+            if not isinstance(content, list) or when is None or (entry.get("isSidechain") and not call.get("agent_id")):
+                continue
+            when = when.timestamp()
+            whole = when if whole is None else whole
+            for item in content:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("type") == "tool_use":
+                    asked[item.get("id")] = (item, when, entry.get("cwd"))
+                elif item.get("type") == "tool_result" and item.get("tool_use_id") in asked:
+                    use, began, folder = asked.pop(item["tool_use_id"])
+                    said = item.get("content")
+                    said = said if isinstance(said, str) else " ".join(
+                        str(c.get("text")) for c in said or [] if isinstance(c, dict))
+                    more = entry.get("toolUseResult") if isinstance(entry.get("toolUseResult"), dict) else {}
+                    tool, given = use.get("name"), use.get("input") if isinstance(use.get("input"), dict) else {}
+                    done.append({"tool": tool, "input": given, "cwd": folder, "from": began, "to": when,
+                                 "ok": not item.get("is_error"),
+                                 "created": more.get("type") == "create" or said.startswith("File created successfully"),
+                                 "on": tool not in QUICK_TOOLS and (tool not in ("Bash", "PowerShell")
+                                     or bool(given.get("run_in_background")) or "background" in said[:2000].lower()
+                                     or bool(GOES_ON.search(str(given.get("command") or ""))))})
+    for use, began, folder in asked.values():  # not finished: this delete itself, or a call that still runs
+        done.append({"tool": use.get("name"), "input": {}, "cwd": folder, "from": began, "to": began, "ok": False,
+                     "created": False, "on": True})
+    if start is None:
+        return None
+    return done, start, (whole if cut else start)
+
+
+def line_text(call):
+    given = call.get("tool_input")
+    return str(given.get("command") or "") if isinstance(given, dict) else ""
+
+
+def born(info):
+    """(creation time or None, the latest time the file can have been created): Linux has no creation time in stat, there
+    the last change of the entry is the later bound."""
+    real = getattr(info, "st_birthtime", info.st_ctime if os.name == "nt" else None)
+    return real, info.st_ctime if real is None else real
+
+
+def files_under(path):
+    """The files a delete of path takes (a folder: everything in it), None when there are too many or it cannot be read."""
+    if os.path.islink(path) or not os.path.isdir(path):
+        return [path] if os.path.lexists(path) else []
+    out, bad = [], []
+    for folder, dirs, names in os.walk(path, onerror=bad.append):
+        out += [os.path.join(folder, n) for n in names + [d for d in dirs if os.path.islink(os.path.join(folder, d))]]
+        if bad or len(out) > OWN_LIMIT:
+            return None
+    return None if bad else out
+
+
+def delete_folder(commands, cwd):
+    """Where the delete of a line runs: the hook folder, or the one folder the line goes to first; None when not known."""
+    moves = [(k, [w for w in rest if not w.startswith("-")]) for k, (name, rest) in enumerate(commands) if name.lower() in CD_WORDS]
+    if not moves:
+        return cwd or os.getcwd()
+    if len(moves) > 1 or moves[0][0] or len(moves[0][1]) != 1 or re.search(r"[$%`*?]", moves[0][1][0]):
+        return None
+    folder = arg_path(moves[0][1][0], cwd)
+    return folder if os.path.isdir(folder) else None
+
+
+def files_taken(named, cwd):
+    """The files a delete takes, its wildcards expanded (names that start with a dot too), None when a word cannot be
+    pinned down ({a,b}.txt, a.txt,b.txt and @list name more files than the word shows)."""
+    found = []
+    for word, full in named:
+        if re.search(r"[$%`{}\[\]()@,;&|<>]", word):
+            return None
+        if full is None:
+            whole = word if os.path.isabs(word) else os.path.join(cwd or os.getcwd(), word)
+            head, last = os.path.split(whole)
+            places = glob.glob(whole) + (glob.glob(os.path.join(head, "." + last)) if last[:1] in "*?" else [])
+        else:
+            places = [full]
+        for place in places:
+            inside = files_under(place)
+            if inside is None or len(found) + len(inside) > OWN_LIMIT:
+                return None
+            found += [p for p in inside if p not in found]
+    return found
+
+
+def written_by(one, cwd):
+    """The paths a finished call of the agent writes, as rule_path gives them."""
+    given, folder = one["input"], one["cwd"] or cwd
+    if one["tool"] == "Write":
+        return {rule_path(given["file_path"], folder)} if one["created"] and isinstance(given.get("file_path"), str) else set()
+    if one["tool"] not in ("Bash", "PowerShell") or not isinstance(given.get("command"), str):
+        return set()
+    shell = "powershell" if one["tool"] == "PowerShell" else "bash"
+    command, _ = resolve_names(given["command"], shell)
+    plain_text = strip_heredocs(command) if shell == "bash" else command
+    commands = list(simple_commands(FD_DUP.sub(" ", plain_text), shell))
+    words = put_in_targets(redirect_targets(command, shell), commands) + put_in_targets(script_redirects(commands), commands)
+    words += inline_writes(command, shell, None, folder)[0]
+    return {arg_path(w, folder) for w in words if w and not re.search(r"[*?$%`]", w)}
+
+
+def made_by(call, files, cwd):
+    """(own, others) of these files for the agent that makes the call, None when its conversation tells nothing."""
+    try:
+        known = agent_calls(call)
+    except (OSError, ValueError):
+        return None
+    if known is None:
+        return None
+    calls, start, whole = known
+    on_from = min((c["from"] for c in calls if c["on"]), default=float("inf"))
+    spans = []  # the times a call of the agent ran, joined
+    for began, ended in sorted((c["from"] - OWN_SLACK, c["to"] + OWN_SLACK) for c in calls):
+        if spans and began <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], ended)
+        else:
+            spans.append([began, ended])
+    starts = [s[0] for s in spans]
+    def during(at):
+        k = bisect.bisect_right(starts, at)
+        return k > 0 and at <= spans[k - 1][1]
+    ok = [c for c in calls if c["ok"]]
+    wrote = {p for c in ok if c["tool"] == "Write" for p in written_by(c, cwd)}
+    shells = [c for c in ok if c["tool"] in ("Bash", "PowerShell")]
+    texts = {}
+    def wrote_in(one):
+        if id(one) not in texts:
+            texts[id(one)] = written_by(one, cwd)
+        return texts[id(one)]
+    own, others = [], []
+    for path in files:
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        real, latest = born(info)
+        if latest < start - OWN_SLACK or whole <= latest < on_from - OWN_SLACK and not during(latest):
+            others.append(path)
+            continue
+        if os.path.islink(path) or not during(info.st_mtime) or real is not None and not during(real):
+            continue
+        full, name = rule_path(path, None), os.path.basename(path).lower()
+        # a command also writes to a file that was there before: only a creation time inside the call shows it made it
+        if full in wrote or real is not None and any(
+                c["from"] - OWN_SLACK <= real <= c["to"] + OWN_SLACK and name in str(c["input"].get("command")).lower()
+                and full in wrote_in(c) for c in shells):
+            own.append(path)
+    return own, others
+
+
+def others_note(others, total, cwd):
+    """The names of the files of others, and the way to delete the agent's own ones."""
+    base = rule_path(cwd or os.getcwd(), None).rstrip("/") + "/"
+    short = [p[len(base):] if p.startswith(base) else p for p in (rule_path(o, None) for o in others)]
+    more = f" (and {len(short) - 20} more)" if len(short) > 20 else ""
+    return (f"{len(short)} of its {total} files were not made by this agent (there before its first call, or made while "
+            f"none of its calls ran): {' '.join(quote_blank(p) for p in short[:20])}{more}")
+
+
+def delete_check(data, hits, commands, cwd, home, now=None, call=None):
     """5.0.0 (KI-165, KI-167): a G10 delete needs a fresh delete_guard.py --record pass for every path first (the keep /
     reclaim lists do not overlap and nothing still names the path); scratch, temp and cache folders (delete_check.skip)
     need none; a memory file is G56 (ask, a copy kept first) instead of G10. Without a pass the G10 ask becomes a deny;
-    the worker's deny stays a deny."""
+    the worker's deny stays a deny. 5.0.2 (KI-298): files the agent made itself need nothing; a wildcard or a whole folder
+    that takes files of others names them, in a shared scratch folder too."""
     g10 = next((h for h in hits if h[1] == "G10"), None)
     if g10 is None:
         return hits
@@ -3689,14 +3914,38 @@ def delete_check(data, hits, commands, cwd, home, now=None):
     named = delete_targets(data, commands, cwd, home)
     rest = [h for h in hits if h[1] != "G10"]
     # a scratch, temp or cache folder counts only when the command itself names it, not because the hook runs there
-    if named and all(any(under_glob(g, word, home) for g in conf["skip"]) for word, _ in named):
+    scratch = bool(named) and all(any(under_glob(g, word, home) for g in conf["skip"]) for word, _ in named)
+    # 5.0.2 (KI-298): a wildcard or a whole folder in a scratch folder several agents share; a cache in it is nobody's
+    cache = [g for g in conf["skip"] if g not in conf["shared"] and not re.search(r"(?i)/te?mp/", g)]
+    wide = [(w, full) for w, full in named if any(under_glob(g, w, home) for g in conf["shared"])
+            and not any(under_glob(g, w, home) for g in cache) and (full is None or os.path.isdir(full))]
+    filtered = any(FILTER_OPTS.fullmatch(str(w).split(":")[0]) for name, words in commands
+                   if name.lower() in ("find", "remove-item", "ri", "rm", "del", "erase", "rd") for w in words)
+    if scratch and (not wide or filtered):  # names written out one by one are a list somebody chose
+        return rest
+    base = delete_folder(commands, cwd)
+    files = None
+    if named and call and base:
+        files = files_taken([(w, full and arg_path(w, base)) for w, full in (wide if scratch else named)], base)
+    own, others = (made_by(call, files, cwd) if files else None) or ([], [])
+    if scratch:
+        others = [p for p in others if not any(under_glob(g, p.replace("\\", "/"), home) for g in cache)]
+        if not others:
+            return rest
+        return rest + [("deny", "G10", f"`{wide[0][0]}` takes the files of others in a shared scratch folder (5.0.2 "
+                        f"KI-298): {others_note(others, len(files), cwd)}; Allowed: delete your own files by name, without a "
+                        "wildcard or a whole folder")]
+    # every file is one this agent made and nobody else touched, and the line adds no name this check cannot see
+    if files and len(own) == len(files) and not HIDDEN_NAMES[call.get("tool_name") == "PowerShell"].search(line_text(call)):
         return rest
     # nothing named (xargs rm, a list read from the pipe) counts as a list the hook cannot see, like a wildcard
     targets = None if not named or any(full is None for _, full in named) else [full for _, full in named]
     if targets and any(h[1] == "G56" for h in hits) and all(under_glob(MEMORY_GLOB, t, home) for t in targets):
         return rest
+    note = f". {others_note(others, len(files), cwd)}" if others and not filtered and any(
+        full is None or os.path.isdir(full) for _, full in named) else ""
     if g10[0] != "ask" or any(h[0] == "deny" for h in rest):  # another deny wins anyway; its message stays
-        return hits
+        return [(d, i, r + note) if i == "G10" else (d, i, r) for d, i, r in hits] if note else hits
     norm = (lambda s: s.lower()) if os.name == "nt" else (lambda s: s)
     now = datetime.datetime.now().timestamp() if now is None else now
     passed = set()
@@ -3708,10 +3957,10 @@ def delete_check(data, hits, commands, cwd, home, now=None):
     if targets and not open_:
         return hits
     if targets is None:
-        return rest + [("deny", "G10", unlisted_delete(named, cwd))]
+        return rest + [("deny", "G10", unlisted_delete(named, cwd) + note)]
     return rest + [("deny", "G10", f"no delete_guard pass for {open_[0]} (5.0.0 KI-165, C1A ruling 20); Allowed: run "
                                     f"`{guard_line(open_)}` first (it also checks the keep / reclaim lists and that no "
-                                    "work order, PLAN or RESUME_STATE still names the path), then delete")]
+                                    "work order, PLAN or RESUME_STATE still names the path), then delete" + note)]
 
 
 def guard_line(paths):
@@ -4496,7 +4745,7 @@ def decide(data, profile, call, rules_path, full=None):
         hits.append(("ask", "INDIRECT", f"the command name comes from ${unresolved}, which this line does not set and "
                      "which is not a known interpreter variable, so no rule can see what runs. Allowed: set it on the "
                      f"same line ({unresolved}=python; ${unresolved} ...) or write the command out"))
-    hits = delete_check(data, hits, commands, cwd, home) if shell_call else hits
+    hits = delete_check(data, hits, commands, cwd, home, call=call) if shell_call else hits
     return mcp_delete_check(data, hits, dict(call, tool_name=mcp_tool), cwd) if not shell_call or action else hits
 
 
