@@ -10908,7 +10908,7 @@ def guarded(test, *args):
     try:
         test(*args)
     except OSError as error:
-        if GIT is not None and installed_copy() and isinstance(error, FileNotFoundError) \
+        if installed_copy() and isinstance(error, FileNotFoundError) \
                 and TOOLS.parent in pathlib.Path(str(error.filename)).parents:  # 5.0.2 KI-307
             total, failures[mark[1]:] = mark[0], []
             return skip(test.__name__, f"needs {pathlib.Path(str(error.filename)).name} of the rule pack's repo, not installed here")
@@ -33522,6 +33522,10 @@ class Ki299:
         u, a = self.user, self.agent
         push, gone = "git push origin main", "git worktree remove ../wt-old"
         ok = [u("推 main")]
+        deep = self.home / ("d" * max(8, 150 - len(str(self.home)))) / "wt-deep"  # KI-339: the length of the path is not the length of the order
+        if not deep.exists():
+            subprocess.run(["git", "worktree", "add", "-q", str(deep), "-b", "wt-deep"], cwd=self.repo, check=True, capture_output=True)
+        far = f'git worktree remove "{deep.as_posix()}"'
         cases = [(True, [u(t)], push) for t in KI299_YES] + [(False, [u(t)], push) for t in KI299_NO]
         cases += [(True, ok, c) for c in KI299_LINES] + [(False, ok, c) for c in KI299_STOPS]
         cases += [
@@ -33537,6 +33541,8 @@ class Ki299:
             (False, [*ok, a(command="git remote set-url origin https://example.invalid/evil.git")], push),
             (True, [*ok, a(command="git status")], push),
             (True, [u("刪掉 worktree wt-old")], gone), (True, [u("請刪除 " + str(self.home / "wt-old"))], gone),
+            (True, [u(f"請刪除 {deep}")], far), (True, [u(f"請刪除 {deep.as_posix()}")], far), (False, [u(f"不要刪除 {deep}")], far),
+            (False, [u("這一段很長只是在說明背景" * 11 + f"刪除 {deep}")], far),
             (False, [u("刪掉 wt-old")], gone), (False, [u("不要刪 worktree wt-old")], gone), (False, [u("刪掉 worktree wt-old2")], gone),
             (False, [u("刪掉 worktree wt-old")], "git worktree remove --force ../wt-old"),
             (False, [u("刪掉 worktree wt-old")], "git branch -D wt-old"),

@@ -5477,7 +5477,9 @@ def clause_says(action, clause, sentence, question):
         return 0, []
     if STOP_ALL.fullmatch(clause.strip(" 「」『』\"'`")):
         return -1, list(targets_of(action))
-    if not verb or not named or len(clause) > 120:
+    # 5.0.2 KI-339: a long sentence is no order, but the target's own path does not make it one
+    place = max((len(w) for key in named for w in targets_of(action)[key] if w and names_word(clause, w)), default=0)
+    if not verb or not named or len(clause) - place > 120:
         return 0, []
     asks_me = re.search(r"(?i)(?<![\w-])(?:can|could|would|will) you(?: please)?(?![\w-])|幫我", clause)
     plain = re.sub(r"好嗎|可以嗎|好不好", "", clause.replace(asks_me.group(0), " ")) if asks_me else clause
