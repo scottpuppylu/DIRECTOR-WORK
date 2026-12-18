@@ -16,7 +16,8 @@
         "check": {"enum": ["po_error", "warn", "off"]},
         "min_ratio": {"type": "number", "minimum": 0, "maximum": 1},
         "min_units": {"type": "integer", "minimum": 1},
-        "plain": {"type": "object"}
+        "plain": {"type": "object"},
+        "terms_ok": {"type": ["array", "string"], "items": {"type": "string", "minLength": 1}}
       }
     },
     "plugins_off": {"type": "array", "items": {"type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$"}},

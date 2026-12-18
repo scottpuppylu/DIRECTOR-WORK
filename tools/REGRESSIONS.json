@@ -2927,6 +2927,70 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "delete_guard notes that only the last name was found and names --no-basename; found by its path or given as a bare name, no note"
+    },
+    {
+      "name": "test_ki_331_partial_runs_say_what_they_leave_out",
+      "ki": "KI-331",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: --quick runs the groups of QUICK, --changed the groups that name a changed file (every group, and why, when that cannot be told); both end with how many groups ran, how many did not, what was not tested and NOT_RELEASE_EVIDENCE; a run without them is unchanged"
+    },
+    {
+      "name": "test_ki_331_partial_run_is_no_release_evidence",
+      "ki": "KI-331",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: release.py stops at the selftest step for --quick, --changed, --only or --install-only, also behind a wrapper; a full run and a project's own test command pass"
+    },
+    {
+      "name": "test_ki_332_migrate_check_lists_then_writes",
+      "ki": "KI-332",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: migrate_check.py lists four old forms and writes nothing; --write backs the files up first, keeps line endings, leaves dispatched orders alone; a second --write changes nothing and makes no backup"
+    },
+    {
+      "name": "test_ki_333_messages_say_what_to_write",
+      "ki": "KI-333",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: completion.py names the visibility words, says P1 is a severity, and names the folder a relative evidence path was looked for in"
+    },
+    {
+      "name": "test_ki_333_records_before_adoption",
+      "ki": "KI-333",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: rows dated before 導入日期 (or --adopted) are one KI_LEGACY line with a count; later and undated rows are checked; a placeholder is ignored, an unreadable or future date is said; a release ignores it"
+    },
+    {
+      "name": "test_ki_334_project_word_list",
+      "ki": "KI-334",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: a word of language.terms_ok (a list or a file) is not in LANG_TERMS, others are; without it the output is the old one; an unreadable list is said and changes nothing"
+    },
+    {
+      "name": "test_ki_335_sample_local_checks",
+      "ki": "KI-335",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: samples/local_checks/order_reminders.py is off until copied; copied, it only warns, for the two cases KI-155 and KI-156 leave out, and says nothing about orders that are sent, old or answered"
+    },
+    {
+      "name": "test_ki_336_registered_test_exists_in_its_layer",
+      "ki": "KI-336",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: regress_all.py --check: a registered test must be in the suite of its layer; a layer this checkout lacks is named as not checked; --layer-repo LAYER=DIR looks there; a test in another layer's suite is named with that suite"
     }
   ]
 }

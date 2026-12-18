@@ -10860,8 +10860,8 @@ def installed_copy(tools=None):
     return (tools / "INSTALL_MANIFEST.json").is_file() and not (tools.parent / "PURPOSE.md").is_file()
 
 
-def install_only(tools=None):
-    """5.0.2 (KI-307): the quick check of an installed copy; the exit code."""
+def install_only(tools=None, alone=True):
+    """5.0.2 (KI-307): the quick check of an installed copy; the exit code. ALONE False (KI-331): test groups follow."""
     tools, bad, done = tools or TOOLS, [], 0
     def case(name, ok, detail=""):
         nonlocal done
@@ -10886,6 +10886,9 @@ def install_only(tools=None):
         case(f"hook_guard.py on `{text}`", (code == 0 and not out.strip()) if silent else bool(out.strip()), f"exit {code} {out}")
     for failure in bad:
         print(f"FAIL {failure}")
+    if not alone:
+        print(f"INSTALL_CHECK {done - len(bad)}/{done} passed")
+        return 1 if bad else 0
     print("SKIP the test groups: they read files of the rule pack's repo (PURPOSE.md, CHANGELOG.md ...), run them there; "
           "--only NAME runs one here")
     print(f"selftest: INSTALL_ONLY {done - len(bad)}/{done} passed")
@@ -10907,6 +10910,7 @@ def guarded(test, *args):
     mark = (total, len(failures))
     try:
         test(*args)
+        RAN_GROUPS.append(test.__name__)  # 5.0.2 KI-331
     except OSError as error:
         if GIT is not None and installed_copy() and isinstance(error, FileNotFoundError) \
                 and TOOLS.parent in pathlib.Path(str(error.filename)).parents:  # 5.0.2 KI-307
@@ -39724,7 +39728,16 @@ def only_groups(argv):
     ap.add_argument("--only", action="append", metavar="NAME[,NAME]", help="only these test groups of main()")
     ap.add_argument("--install-only", action="store_true", help="5.0.2: only check this installation (the default in a "
                     "project that installed the tools)")
+    ap.add_argument("--quick", action="store_true", help="5.0.2 (KI-331): the basic groups, one to two minutes; not "
+                    "release evidence")
+    ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE", help="5.0.2 (KI-331): the groups that name what "
+                    "changed since BASE (default HEAD: the uncommitted work), every group when that cannot be told; not "
+                    "release evidence")
     a = ap.parse_args(argv)
+    if sum((bool(a.only), a.install_only, a.quick, a.changed is not None)) > 1 and (a.quick or a.changed is not None):
+        ap.error("--quick, --changed, --only and --install-only do not go together")
+    if a.quick or a.changed is not None:
+        return ("quick",) if a.quick else ("changed", a.changed)
     if a.install_only:
         if a.only:
             ap.error("--install-only runs no test group: leave --only out")
@@ -40060,7 +40073,7 @@ def test_ki_267_require_clear_decisions(tmp):
 
 
 C4B_T2_CHECK = ("            problems, _, counts, rows = tool.check_ledger(path, repos, [path.parent.parent], "
-                "registry=registry)\n")
+                "registry=registry,\n" + " " * 59 + "adopted=\"\")  # 5.0.2 (KI-333): every row\n")
 
 
 def test_ki_268_release_ledger_variant_repos(tmp):
@@ -40456,11 +40469,563 @@ def test_ki_262_pretool_json_delivered_once(tmp):
           out[-200:])
 
 
+# ==== 502F begin (5.0.2 batch 2, group F: KI-331 to KI-336) ====
+# KI-331: two partial runs for the hours between releases. --quick: a fixed list that takes one to two minutes.
+# --changed [BASE]: the groups that name what changed since BASE (default HEAD, the uncommitted work), and every group
+# when that cannot be told. Both end with what did not run, and neither is release evidence (release.py refuses them).
+QUICK = ("test_ki_101_tools_compile_without_warnings", "test_py39_newline", "test_gate", "test_acceptance", "test_table",
+         "test_scope", "test_dispatch", "test_evidence", "test_round_check", "test_hook", "test_delete_guard_250",
+         "test_waiver_230", "test_setup_check", "test_install_300", "test_worktree_300", "test_status_gen",
+         "test_completion_230", "test_hash_check_230", "test_pack_check_230", "test_resume_inject_240",
+         "test_ran_line_225", "test_ki_045_todo_unknown_blocks_once", "test_ki_001_unowned_fails")
+RAN_GROUPS = []  # KI-331: the groups that ran to their end
+NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
+RUNNER = {"guarded", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
+          "main_groups", "git_lines"}  # a change here can change every result
+
+
+def main_groups(source):
+    """The test groups a main() source runs, in order."""
+    return re.findall(r"^\s*guarded\((test_\w+)", source, re.M)
+
+
+def top_level(source):
+    """{name: its text} of the functions, classes and assignments of a module; "" holds its other statements."""
+    import ast
+    lines, out = source.splitlines(), {"": ""}
+    for node in ast.parse(source).body:
+        first = min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])])
+        text = "\n".join(lines[first - 1:node.end_lineno])
+        targets = getattr(node, "targets", [getattr(node, "target", None)])
+        names = [node.name] if hasattr(node, "name") else [n.id for t in targets if t for n in ast.walk(t)
+                                                           if isinstance(n, ast.Name)]
+        for name in names or [""]:
+            out[name] = out.get(name, "") + text + "\n"
+    return out
+
+
+def group_texts(source):
+    """{group: (names, text)}: each test group of main() with every helper and constant it uses, directly or not."""
+    parts = top_level(source)
+    uses = {name: (set(re.findall(r"[A-Za-z_]\w*", text)) & set(parts)) - RUNNER - {"main", name}
+            for name, text in parts.items()}
+    out = {}
+    for group in main_groups(parts.get("main", "")):
+        seen, todo = set(), [group]
+        while todo:
+            name = todo.pop()
+            if name not in seen and name in parts:
+                seen.add(name)
+                todo += uses[name]
+        out[group] = (seen, "\n".join(parts[name] for name in sorted(seen)))
+    return out
+
+
+def tools_named(text):
+    """The tool names a test text holds: x.py, or the bare name in quotes."""
+    return set(re.findall(r"([A-Za-z_]\w*)\.py\b", text)) | set(re.findall(r"[\"']([A-Za-z_]\w*)[\"']", text))
+
+
+def git_lines(root, *args):
+    """The NUL-separated output of a git command, None when it fails (no git, no repo, no such base)."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return [x for x in done.stdout.split("\0") if x] if done.returncode == 0 else None
+
+
+def changed_groups(base, root=None):
+    """(groups or None for every group, why): what --changed BASE runs."""
+    root = root or TOOLS.parent
+    files = git_lines(root, "diff", "--name-only", "--relative", "-z", base, "--")
+    new = git_lines(root, "ls-files", "--others", "--exclude-standard", "-z")
+    if files is None or new is None:
+        return None, f"git cannot compare this checkout with {base}"
+    files = sorted(set(files) | set(new))
+    if not files:
+        return None, f"nothing changed since {base}"
+    source = (root / "tools" / "selftest.py").read_text(encoding="utf-8")
+    texts = group_texts(source)
+    named = {group: tools_named(text) for group, (_, text) in texts.items()}
+    every_tool = {group for group, (_, text) in texts.items() if re.search(r"glob\(\s*[\"'](?:\*\*/)?\*\.py[\"']", text)}
+    tools = {p.stem: p.read_text(encoding="utf-8", errors="replace") for p in (root / "tools").glob("*.py")
+             if p.name != "selftest.py"}
+    chosen = set()
+    for file in files:
+        path = pathlib.PurePosixPath(file)
+        if file == "tools/selftest.py":
+            old = git_lines(root, "show", f"{base}:./{file}")
+            if old is None:
+                return None, f"{file} is new since {base}"
+            before, after = top_level("\0".join(old).replace("\r\n", "\n")), top_level(source)
+            edited = {name for name in after if before.get(name) != after[name]}
+            plain = lambda text: [x for x in text.splitlines() if not re.match(r"\s*(?:guarded\(test_|#)", x)]  # noqa: E731
+            if "main" in edited and plain(before.get("main", "")) == plain(after["main"]):
+                edited.discard("main")
+                chosen |= set(main_groups(after["main"])) - set(main_groups(before["main"]))
+            if edited & (RUNNER | {"main", ""}):
+                return None, f"the test runner itself changed ({', '.join(sorted(edited & (RUNNER | {'main', ''})))})"
+            chosen |= {group for group, (names, _) in texts.items() if names & edited}
+        elif str(path.parent) == "tools" and path.suffix == ".py":
+            users = {stem for stem, text in tools.items() if stem != path.stem
+                     and re.search(rf"[\"']{path.stem}(?:\.py)?[\"']|^\s*(?:import|from) {path.stem}\b", text, re.M)}
+            if len(users) * 3 > len(tools):
+                return None, f"{file} is used by {len(users)} of {len(tools)} tools"
+            hit = {group for group in texts if named[group] & (users | {path.stem})}
+            if not any(path.stem in named[group] for group in texts):
+                return None, f"no test group names {file}"
+            chosen |= hit | every_tool
+        else:
+            hit = {group for group, (_, text) in texts.items() if path.name in text}
+            if not hit:
+                return None, f"no test group names {file}"
+            chosen |= hit
+    return chosen, f"{len(files)} changed file(s) since {base}: {', '.join(files[:8])}" + (" ..." if len(files) > 8 else "")
+
+
+def tier_plan(request):
+    """KI-331: {mode, groups (None: every group), why} of ("quick",) or ("changed", BASE)."""
+    if request[0] == "changed" and not installed_copy():
+        groups, why = changed_groups(request[1])
+        why = why if groups is not None else f"every group runs: {why}"
+    else:
+        groups, why = set(QUICK), "a fixed list of fast groups"
+        if request[0] == "changed":
+            why = "an installed copy has no repo of its own to compare: this is --quick"
+    print(f"SELECTED mode={request[0]} groups={'all' if groups is None else len(groups)}: {why}", flush=True)
+    return {"mode": request[0], "groups": groups}
+
+
+def tier_report(tier):
+    """KI-331: say what ran, what did not and what nothing looked at; the mark for the last line."""
+    texts = group_texts(pathlib.Path(__file__).read_text(encoding="utf-8"))
+    ran = [group for group in texts if group in RAN_GROUPS]
+    named = set().union(*(tools_named(texts[group][1]) for group in ran)) if ran else set()
+    left = sorted(p.name for p in TOOLS.glob("*.py") if p.stem not in named and p.name != "selftest.py")
+    print(f"COVERAGE mode={tier['mode']} ran={len(ran)} not_run={len(texts) - len(ran)} of {len(texts)} groups")
+    print(f"NOT_TESTED tools that no group of this run names ({len(left)}): {', '.join(left) or 'none'}")
+    print("NOT_TESTED also: the other checks of the tools that were run, a variant's own self-test (adapters/*/selftest*.py), "
+          "another operating system (CI), new tests three times (regress_all.py --new --count 3)")
+    print(f"{NOT_EVIDENCE}: a release needs the full run, python -I -X utf8 tools/selftest.py (no option)")
+    return f"; mode={tier['mode']} groups={len(ran)}/{len(texts)} {NOT_EVIDENCE}"
+
+
+def f502_write(folder, files):
+    """Files with LF line ends, and their folders."""
+    for name, text in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(text.encode("utf-8"))
+    return folder
+
+
+# KI-331: a small repo around this selftest.py: the same runner, and only these test groups
+F502_PROBES = '''
+def zz_helper():
+    return "alpha.py"
+
+
+def test_zz_alpha(tmp):
+    check("zz alpha", bool(zz_helper()))
+
+
+def test_zz_beta(tmp):
+    check("zz beta", "beta.py" and True)
+
+
+def test_zz_other(tmp):
+    check("zz other", "notes_zz.md" and True)
+
+
+'''
+F502_TOOLS = {"alpha.py": "A = 1\n", "beta.py": "B = 1\n", "gamma.py": "import alpha\n", "lonely.py": "L = 1\n",
+              **{f"fill{n}.py": "F = 1\n" for n in range(6)}}
+
+
+def f502_tier_repo(folder):
+    """The repo, committed. Its selftest.py is this one with every guarded() line but the three probes taken out."""
+    source = SELFTEST_FILE.read_text(encoding="utf-8")
+    source = re.sub(r"^QUICK = \([^)]*\)", 'QUICK = ("test_zz_alpha",)', source, count=1, flags=re.M)
+    source = re.sub(r"^[ \t]+guarded\(test_\w+.*\n", "", source, flags=re.M)
+    source = source.replace("        # ---- 502F begin ----\n", "        # ---- 502F begin ----\n" + "".join(
+        f"        guarded(test_zz_{name}, tmp)\n" for name in ("alpha", "beta", "other")), 1)
+    source = source.replace("# ==== 502F end ====\n", F502_PROBES + "# ==== 502F end ====\n", 1)
+    f502_write(folder, {"tools/selftest.py": source, "notes_zz.md": "x\n", "orphan.md": "x\n", ".gitignore": "__pycache__/\n",
+                        **{f"tools/{name}": text for name, text in F502_TOOLS.items()}})
+    for path in TOOLS.glob("*.json"):
+        shutil.copy2(path, folder / "tools" / path.name)
+    for name in ("_runtime.py", "_common.py", "install.py"):
+        if (TOOLS / name).is_file():
+            shutil.copy2(TOOLS / name, folder / "tools" / name)
+    return git_fixture(folder)
+
+
+def f502_tier_run(repo, *args):
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(repo / "tools" / "selftest.py"), *args], cwd=repo,
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=600)
+    return done.returncode, done.stdout + done.stderr
+
+
+def test_ki_331_partial_runs_say_what_they_leave_out(tmp):
+    """KI-331 (5.0.2): --quick runs its fixed list, --changed the groups that name what changed and every group when that
+    cannot be told; both end with what ran, what did not and what nothing tested, and are marked as no release evidence."""
+    missing = [name for name in QUICK if name not in main_groups(SELFTEST_FILE.read_text(encoding="utf-8"))]
+    check("ki331 every --quick group is in the run list", QUICK and not missing, str(missing))
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki331")
+
+    def case(name, args, ran, says=(), code=0):
+        got, out = f502_tier_run(repo, *args)
+        last = out.strip().splitlines()[-1] if out.strip() else ""
+        wrong = [s for s in (f"ran={ran} not_run={3 - ran} of 3 groups", "NOT_TESTED tools", *says) if s not in out]
+        check(f"ki331 {name}", got == code and not wrong and f"groups={ran}/3 NOT_RELEASE_EVIDENCE" in last,
+              f"exit {got}, missing {wrong}: {out[-700:]}")
+        return out
+
+    out = case("--quick runs its list", ["--quick"], 1, ["SELECTED mode=quick groups=1", "beta.py"])
+    check("ki331 --quick says which tools nothing tested", "lonely.py" in out.split("NOT_TESTED tools", 1)[-1], out[-700:])
+    case("--changed with no change runs every group", ["--changed"], 3, ["nothing changed since HEAD"])
+    (repo / "tools" / "beta.py").write_text("B = 2\n", encoding="utf-8")
+    case("--changed runs the groups of the changed tool only", ["--changed"], 1, ["groups=1", "tools/beta.py"])
+    case("--changed BASE compares with that commit", ["--changed", "HEAD"], 1, ["since HEAD: tools/beta.py"])
+    case("--changed with an unknown base runs every group", ["--changed", "nosuchref"], 3, ["every group runs", "nosuchref"])
+    (repo / "tools" / "beta.py").write_text("B = 1\n", encoding="utf-8")
+    (repo / "tools" / "lonely.py").write_text("L = 2\n", encoding="utf-8")
+    case("a changed tool no group names runs every group", ["--changed"], 3, ["no test group names tools/lonely.py"])
+    (repo / "tools" / "lonely.py").write_text("L = 1\n", encoding="utf-8")
+    (repo / "notes_zz.md").write_text("y\n", encoding="utf-8")
+    case("a changed document runs the group that names it", ["--changed"], 1, ["notes_zz.md"])
+    (repo / "notes_zz.md").write_text("x\n", encoding="utf-8")
+    (repo / "orphan.md").write_text("y\n", encoding="utf-8")
+    case("a changed document no group names runs every group", ["--changed"], 3, ["no test group names orphan.md"])
+    (repo / "orphan.md").write_text("x\n", encoding="utf-8")
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8")
+    suite.write_text(text.replace('    return "alpha.py"\n', '    return "alpha.py" + ""\n'), encoding="utf-8")
+    case("a changed test helper runs the groups that use it", ["--changed"], 1, ["tools/selftest.py"])
+    suite.write_text(text.replace('    check("zz beta", "beta.py" and True)', '    check("zz beta", "beta.py" and False)'),
+                     encoding="utf-8")
+    case("a failing group fails the partial run", ["--changed"], 1, ["zz beta"], code=1)
+    suite.write_text(text.replace("def check(name, ok, detail=\"\"):\n", "def check(name, ok, detail=\"\"):\n    # x\n"), encoding="utf-8")
+    case("a changed test runner runs every group", ["--changed"], 3, ["the test runner itself changed (check)"])
+    suite.write_text(text, encoding="utf-8")
+    got, out = f502_tier_run(repo, "--quick", "--changed")
+    check("ki331 two kinds of partial run do not go together", got == 2 and "do not go together" in out, out[-300:])
+    got, out = f502_tier_run(repo)
+    check("ki331 the full run stays as it was", got == 0 and "NOT_RELEASE_EVIDENCE" not in out and "COVERAGE" not in out
+          and re.match(r"selftest: 3/3 passed; skipped=0$", out.strip().splitlines()[-1]), out[-400:])
+
+
+def f502_release_wrong(module, root):
+    """What the release's self-test step gets wrong about partial runs."""
+    wrong = []
+
+    def case(name, command, says, stopped):
+        repo = root / "repo"
+        for folder in (repo / "tools", repo / "adapters" / "x"):
+            folder.mkdir(parents=True, exist_ok=True)
+            for file in ("selftest.py", "selftest_x.py", "project_tests.py"):
+                (folder / file).write_text(f"print({says!r})\n", encoding="utf-8")
+        one = object.__new__(module.Release)
+        one.config, one.repo, one.step = {"selftest": command}, repo, lambda *said: None
+        try:
+            one.selftest()
+            got = None
+        except module.Stop as error:
+            got = str(error)
+        if bool(got) != stopped:
+            wrong.append(f"{name}: {got}")
+
+    full = "selftest: 9/9 passed; skipped=0"
+    case("the full run", "python tools/selftest.py", full, False)
+    case("the full run with skipped groups", "python tools/selftest.py", "selftest: 9/9 passed; skipped=3 (no git)", False)
+    case("a project's own tests with --only", "python tools/project_tests.py --only fast", "12 passed", False)
+    case("a project's own words", "python tools/project_tests.py", "quick tests: changed=2 all passed", False)
+    case("a variant's full run", "python adapters/x/selftest_x.py", full, False)
+    case("--quick", "python tools/selftest.py --quick", full, True)
+    case("--changed BASE", "python tools/selftest.py --changed v1", full, True)
+    case("--only", "python tools/selftest.py --only test_a", full, True)
+    case("a variant's partial run", "python adapters/x/selftest_x.py --quick", full, True)
+    case("a wrapper around a partial run", "python tools/project_tests.py", full + "; mode=quick groups=9/600 NOT_RELEASE_EVIDENCE", True)
+    case("a wrapper around an installed copy", "python tools/project_tests.py", full + "; INSTALL_ONLY", True)
+    return wrong
+
+
+def test_ki_331_partial_run_is_no_release_evidence(tmp):
+    """KI-331 (5.0.2): release.py stops at a self-test command or result that is only a part; the full run, a run with
+    skipped groups and a project's own test program pass. The release's default command and CI name no partial option."""
+    path, root = TOOLS / "release.py", pathlib.Path(tmp) / "ki331_release"
+    wrong = f502_release_wrong(mutant(path, [], "ki331_release"), root)
+    check("ki331 release: partial runs stop, full runs and a project's own pass", not wrong, str(wrong))
+    for name, what, swaps in [("ki331_command", "the command's options are not read", [("        if partial:\n", "        if False:\n")]),
+                              ("ki331_last", "the last line is not read", [("NOT_RELEASE_EVIDENCE|INSTALL_ONLY|", "NEVER_SAID|")])]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"ki331 {what}", f502_release_wrong(module, root))
+    options = re.compile(r"selftest\w*\.py[^\n]*--(?:quick|changed|only|install-only)\b")
+    check("ki331 the release's default is the full run", not options.search(load_tool_240("release").DEFAULTS["selftest"]))
+    for flow in sorted((TOOLS.parent / ".github" / "workflows").glob("*.yml")):
+        check(f"ki331 CI {flow.name} runs no partial self-test", not options.search(flow.read_text(encoding="utf-8")))
+
+
+F502_PROJECT = {
+    "DIRECTOR/director_work.json": '{"protected_tests": ["test_a.py", "tests/b.py"]}\n',
+    "DIRECTOR/DIRECTOR_LOG.md": "# LOG\n2026-11-01 | DISPATCH WO-002 rev=1 sha=" + "a" * 64 + "\n",
+    "DIRECTOR/orders/WO-001.md": "# WO-001 x\r\nSCOPE:\r\n- app.py\r\n- src/\r\n- `notes.md`  # why\r\n\r\nFORBIDDEN:\r\n- NONE\r\n\r\n- other.py\r\n",
+    "DIRECTOR/orders/WO-002.md": "# WO-002 y\nSCOPE:\n- old.py\n",
+    "DIRECTOR/CLAUDE.md": "\ufeffDIRECTOR-WORK v1.2.3\r\n2026-01-01 DIRECTOR-WORK 1.2.3\nDIRECTOR-WORK 1.2.0, 1.2.3\n",
+    "DIRECTOR/DIRECTOR_STATE.md": "# STATE\r\n\r\nUPDATED: 2026-12-01\r\n\r\n## 專案概況\r\nx\r\n\r\n## 下一步\r\ny\r\n",
+    "DIRECTOR/RESUME_STATE.md": "# WO\nDOING: a\nNEXT_STEP: b\nCOMMS: c\n\n## 待辦\n- one\n- ✅ two\n"}
+F502_MIGRATED = {
+    "DIRECTOR/orders/WO-001.md": "# WO-001 x\r\nSCOPE:\r\n- /app.py\r\n- src/\r\n- `/notes.md`  # why\r\n\r\nFORBIDDEN:\r\n- NONE\r\n\r\n- other.py\r\n",
+    "DIRECTOR/CLAUDE.md": "\ufeffDIRECTOR-WORK v9.8.7\r\n2026-01-01 DIRECTOR-WORK 1.2.3\nDIRECTOR-WORK 1.2.0, 1.2.3\n",
+    "DIRECTOR/DIRECTOR_STATE.md": "# STATE\r\n\r\nUPDATED: 2026-12-01\r\nPO_PAGE_URL: <待填：migrate_check>\r\nPO_PAGE_PINNED: <待填：migrate_check>\r\n"
+                                  "\r\n## 專案概況\r\nx\r\n\r\n## 下一步\r\ny\r\n\r\n## 各工作線狀態\r\n<待填：migrate_check>\r\n",
+    "DIRECTOR/RESUME_STATE.md": "PROGRESS: <待填：migrate_check>\nDOING: a\nNEXT_STEP: b\nCOMMS: c\nUPDATED: <待填：migrate_check>\n# WO\n\n"
+                                "## TODO 待辦\n- [ ] one\n- [x] two\n"}
+
+
+def f502_migrate_wrong(module, root):
+    """What migrate_check.py gets wrong on a made-up older project."""
+    wrong = []
+
+    def say(name, ok, detail=""):
+        if not ok:
+            wrong.append(f"{name}: {detail}"[:300])
+
+    shutil.rmtree(root, ignore_errors=True)
+    f502_write(root, F502_PROJECT)
+    real = module.tool
+
+    def tool(name):  # the version of the tools under test is not the test's business
+        loaded = real(name)
+        if name == "install":
+            loaded.read_record = lambda to: {"version": "9.8.7"}
+        return loaded
+
+    module.tool = tool
+    module.HERE = root / "tools"  # its own INSTALL_MANIFEST.json, so the record above is asked for
+    f502_write(root, {"tools/INSTALL_MANIFEST.json": "{}"})
+    here = TOOLS
+
+    def real(name):  # noqa: F811 - load from the tools under test, not from the fixture
+        return load_tool_240(name)
+
+    def state():
+        return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    before = state()
+    code, out = main_out(module, "--project", root)
+    say("the first look changes nothing", code == 0 and state() == before, out[-300:])
+    for kind, where in [("SCOPE_BARE [auto]", "orders/WO-001.md:3"), ("SCOPE_BARE [auto]", "orders/WO-001.md:5"),
+                        ("SCOPE_BARE [manual]", "orders/WO-002.md:3"), ("SCOPE_BARE [manual]", "director_work.json protected_tests test_a.py"),
+                        ("OLD_VERSION [auto]", "CLAUDE.md:1"), ("OLD_VERSION [manual]", "CLAUDE.md:2"), ("OLD_VERSION [manual]", "CLAUDE.md:3"),
+                        ("STATE_MISSING [auto]", "DIRECTOR_STATE.md no `PO_PAGE_URL:`"), ("STATE_MISSING [auto]", "DIRECTOR_STATE.md no `## 各工作線狀態`"),
+                        ("STATE_MISSING [auto]", "RESUME_STATE.md no `PROGRESS:`"), ("TODO_FORMAT [auto]", "RESUME_STATE.md:")]:
+        rows = [line for line in out.splitlines() if line.startswith(f"~ {kind} DIRECTOR/{where}")]
+        say(f"listed {kind} {where}", rows, out[:300])
+    items = [n for n, line in enumerate(out.splitlines()) if line.startswith("~ ") and "NOTE" not in line]
+    say("every item says how to change it", all(out.splitlines()[n + 1].startswith("  -> ") for n in items), out[:300])
+    say("what is right is not listed", "src/" not in out and "tests/b.py" not in out and "other.py" not in out, out[:300])
+    code, out = main_out(module, "--project", root, "--write")
+    say("--write says what it did", code == 0 and "MIGRATE: WRITTEN" in out and "changed_files=4" in out, out[-300:])
+    after = state()
+    for name, text in {**F502_PROJECT, **F502_MIGRATED}.items():
+        say(f"after --write {name}", after[name] == text.encode("utf-8"), repr(after[name].decode("utf-8"))[:260])
+    kept = {name.split("/", 3)[3]: data for name, data in after.items() if "/migrate_backup/" in name}
+    say("the backup holds every changed file as it was", kept == {name: before[name] for name in F502_MIGRATED}, str(sorted(kept)))
+    code, out = main_out(module, "--project", root, "--write")
+    say("a second --write changes nothing", code == 0 and state() == after and "auto=0" in out and "BACKUP" not in out, out[-300:])
+    say("the marks are listed for filling in", out.count("~ TO_FILL [manual]") == 5, out[-300:])
+    return wrong
+
+
+def test_ki_332_migrate_check_lists_then_writes(tmp):
+    """KI-332 (5.0.2): an older project's bare scope entries, version lines, missing state lines and todo format are
+    listed with the way to change each; --write backs up first, keeps line ends, and a second run changes nothing."""
+    path, root = TOOLS / "migrate_check.py", pathlib.Path(tmp) / "ki332"
+    if not path.is_file():
+        check("ki332 tools/migrate_check.py is there", False, "no such tool")
+        return
+    wrong = f502_migrate_wrong(mutant(path, [], "ki332"), root / "p")
+    check("ki332 an older project: listed, written once, backed up", not wrong, str(wrong))
+    for name, what, swaps in [
+            ("ki332_sent", "a dispatched order is changed", [("            if sent:\n", "            if False:\n")]),
+            ("ki332_backup", "the backup holds something else", [("copy.write_bytes(files.was[path])", "copy.write_bytes(path.read_bytes() + b' ')"),
+                                                                 ("if copy.read_bytes() != path.read_bytes():", "if False:")]),
+            ("ki332_dated", "a dated version line is changed", [(" and not DATE.search(lines[n - 1])", "")]),
+            ("ki332_ends", "line ends are not kept", [('lines += before[i:j] if kind == "equal" else', 'lines += bare[i:j] if kind == "equal" else')]),
+            ("ki332_reads", "the plain run writes", [("    if a.write and changed:\n", "    if changed:\n")])]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"ki332 {what}", f502_migrate_wrong(module, root / "p"))
+    # a backup that is not identical stops the run before anything is changed
+    module = mutant(path, [("copy.write_bytes(files.was[path])", "copy.write_bytes(b'short')")], "ki332_short")
+    if module is not None:
+        repo = f502_write(root / "short", F502_PROJECT)
+        code, out = main_out(module, "--project", repo, "--write")
+        same = all((repo / name).read_bytes() == text.encode("utf-8") for name, text in F502_PROJECT.items())
+        check("ki332 a bad backup copy: nothing is changed", code == 2 and same and "nothing was changed" in out, out[-300:])
+    quiet = f502_write(root / "quiet", {"README.md": "x\n"})
+    expect("ki332 a folder without the rules' files has nothing to change", "migrate_check.py", 0, "--project", quiet, says="MIGRATE: OK items=0")
+    expect("ki332 a missing folder is an error", "migrate_check.py", 2, "--project", root / "nowhere", says="MIGRATE: INVALID")
+
+
+def test_ki_333_messages_say_what_to_write(tmp):
+    """KI-333 (5.0.2): completion.py names the values it takes and the folder a relative path starts in."""
+    root = f502_write(pathlib.Path(tmp) / "ki333", {"t/table.md": "| ID | 分數 | 證據 | 可見度 |\n|---|---|---|---|\n| A | 100 | shots/a.png | high |\n",
+                                                    "t/bad.md": "| ID | 分數 | 證據 | 可見度 |\n|---|---|---|---|\n| A | 50 | | P1 |\n| B | 50 | | huge |\n"})
+    where = (root / "t").as_posix()
+    expect("ki333 a missing evidence path: the folder it was looked for in", "completion.py", 0, root / "t" / "table.md",
+           says=[f"looked under {where}", "the table's folder (--root DIR changes it)"])
+    expect("ki333 with --root: that folder", "completion.py", 0, root / "t" / "table.md", "--root", root,
+           says=f"looked under {root.as_posix()}: a relative path starts at --root")
+    expect("ki333 a wrong visibility: the words it takes, and that P1 is a severity", "completion.py", 1, root / "t" / "bad.md",
+           says=["high / medium / low (高 / 中 / 低", "P1 is a severity (P0 / P1 / P2), not a visibility"], lacks="huge is a severity")
+
+
+F502_LEDGER = """# KNOWN ISSUES
+{line}
+| ID | 問題 | 變體層 | 來源 | 嚴重度 | 負責工單 | 狀態 | 證據 | 相關防重犯條目 |
+|---|---|---|---|---|---|---|---|---|
+| OLD-1 | a | base | 2026-09-01 list | P1 | someone | ready | | |
+| OLD-2 | b | base | 2026-09-02 list | P2 | WO-1 | open | | |
+| NEW-1 | c | base | 2026-11-01 list | P1 | WO-1 | open | | |
+| NEW-2 | d | base | list | P1 | someone | open | | |
+"""
+
+
+def test_ki_333_records_before_adoption(tmp):
+    """KI-333 (5.0.2): with an adoption date, the rows dated before it are one line with their number; a row of that day,
+    a later one and one without a date are checked, and so is every row without the date and at --require-clear."""
+    root = pathlib.Path(tmp) / "ki333b"
+    f502_write(root, {"none.md": F502_LEDGER.format(line=""), "dated.md": F502_LEDGER.format(line="導入日期: 2026-11-01"),
+                      "future.md": F502_LEDGER.format(line="ADOPTED: 2999-01-01"), "shape.md": F502_LEDGER.format(line="導入日期: <YYYY-MM-DD>")})
+    tool = "known_issues_check.py"
+    expect("ki333 no adoption date: every row is checked", tool, 1, root / "none.md", says=["OLD-1", "NEW-2", "rows=4 open=3"], lacks=["legacy", "KI_LEGACY"])
+    expect("ki333 an unfilled adoption line is no date", tool, 1, root / "shape.md", says="OLD-1", lacks=["legacy", "KI_ADOPTED_INVALID"])
+    code, out = run(tool, root / "dated.md")
+    check("ki333 the old rows are one line, the others are checked", code == 1 and out.count("OLD-1") == 1 and "KI_LEGACY 2 row(s)" in out
+          and "1 of them would not pass" in out and "KI_OWNER_NOT_WO NEW-2" in out and out.strip().endswith("legacy=2") and "rows=4" in out, out)
+    expect("ki333 --adopted overrides the ledger's line", tool, 1, root / "none.md", "--adopted", "2026-09-02", says=["KI_LEGACY 1 row(s)", "legacy=1"])
+    expect("ki333 a date in the future is not used", tool, 1, root / "future.md", says=["KI_ADOPTED_INVALID", "BAD_STATUS OLD-1"], lacks="KI_LEGACY")
+    expect("ki333 a release judges every row", tool, 1, root / "dated.md", "--require-clear", says="KI_NOT_CLEAR OLD-2", lacks="KI_LEGACY")
+    clean = F502_LEDGER.format(line="導入日期: 2026-11-01").replace("| list | P1 | someone |", "| list | P1 | WO-1 |")
+    f502_write(root, {"clean.md": clean})
+    expect("ki333 old rows alone do not fail the check", tool, 0, root / "clean.md", says="KNOWN_ISSUES: PASS")
+
+
+def test_ki_334_project_word_list(tmp):
+    """KI-334 (5.0.2): words in the project's language.terms_ok (a list, or a file with one word a line) are no longer
+    warned about; any other word is, and without the key the result is what it was."""
+    root = pathlib.Path(tmp) / "ki334"
+    f502_write(root, {"say.md": "球場模型這一輪用視頻做檢查，解釋器已經更新，請看結果。\n" * 3,
+                      "words.md": "# 專案詞彙\n\n| 詞 | 說明 |\n|---|---|\n| 視頻 | 平台名稱 |\n\n- 樣本詞\n"})
+    for name, terms in [("none", None), ("list", ["視頻"]), ("file", "words.md"), ("gone", "nowhere.md"), ("odd", 5)]:
+        language = {"user": "zh-Hant-TW", "label": "繁體中文", **({} if terms is None else {"terms_ok": terms})}
+        f502_write(root, {f"{name}.json": json.dumps({"schema_version": 1, "language": language}, ensure_ascii=False)})
+    base = run("lang_check.py", root / "say.md", "--config", root / "none.json")[1]
+    if "視頻" not in base:
+        check("ki334 the sample word is warned about without a list", False, base)
+        return
+    for name in ("list", "file"):
+        out = run("lang_check.py", root / "say.md", "--config", root / f"{name}.json")[1]
+        check(f"ki334 terms_ok as a {name}: its word is not warned about, another is", "視頻" not in out and "解釋器" in out, out)
+    out = run("lang_check.py", root / "say.md", "--config", root / "gone.json")[1]
+    check("ki334 a list that cannot be read is said, and changes nothing", "視頻" in out and "NOTE" in out and "nowhere.md" in out, out)
+
+
+F502_ORDER = "# WO-{n} {title}\nRESEARCH_CLASS = {kind}\n**目標：{goal}**\n\nSCOPE:\n- {scope}\n\n{more}\n"
+
+
+def test_ki_335_sample_local_checks(tmp):
+    """KI-335 (5.0.2): the optional sample reminds of two things DW leaves to the project, only once it is copied into
+    local_checks/, only about orders not dispatched yet, and never blocks."""
+    sample = TOOLS / "samples" / "local_checks" / "order_reminders.py"
+    if not sample.is_file():
+        check("ki335 the sample is there", False, "no tools/samples/local_checks/order_reminders.py")
+        return
+    check("ki335 the sample is off by default", not (TOOLS / "local_checks" / sample.name).exists())
+    root = pathlib.Path(tmp) / "ki335"
+    tools = root / "DIRECTOR" / "tools"
+    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "local_checks", "selftest*"))
+    (tools / "local_checks").mkdir()
+    orders = {
+        "WO-101": dict(title="log viewer", kind="ROUTINE", goal="做一個看紀錄的頁面", scope="src/view.py", more=""),
+        "WO-102": dict(title="log viewer", kind="ROUTINE", goal="做一個看紀錄的頁面", scope="src/view.py", more="現成候選: N/A 只有內部用"),
+        "WO-103": dict(title="fix a typo", kind="ROUTINE", goal="改錯字", scope="docs/a.md", more=""),
+        "WO-104": dict(title="log viewer", kind="NEEDS_RESEARCH", goal="做一個看紀錄的頁面", scope="src/view.py", more=""),
+        "WO-105": dict(title="stricter check", kind="ROUTINE", goal="改規則", scope="DIRECTOR/tools/local_checks/mine.py", more=""),
+        "WO-106": dict(title="stricter check", kind="ROUTINE", goal="改規則", scope="DIRECTOR/tools/local_checks/mine.py", more="誤擋: N/A 只改文字"),
+        "WO-107": dict(title="log viewer", kind="ROUTINE", goal="做一個看紀錄的頁面", scope="DIRECTOR/tools/local_checks/x.py", more=""),
+        "WO-108": dict(title="own guard", kind="ROUTINE", goal="改規則", scope="tools/my_guard.py", more="")}
+    f502_write(root / "DIRECTOR", {"DIRECTOR_LOG.md": "# LOG\n2026-11-01 | DISPATCH WO-107 rev=1 sha=" + "a" * 64 + "\n",
+                                   "director_work.json": '{"schema_version": 1, "guard_wrapper": "tools/my_guard.py"}\n',
+                                   **{f"orders/{name}.md": F502_ORDER.format(n=name[3:], **what) for name, what in orders.items()}})
+    rt = load_tool_240("_runtime")
+
+    def said(gate="stop_gate"):
+        return rt.local_checks(gate, {"repo": str(root), "config": str(root / "DIRECTOR" / "director_work.json"), "text": "x"},
+                               folder=tools / "local_checks")
+
+    check("ki335 not copied: nothing is said", said() == [], str(said()))
+    shutil.copy2(sample, tools / "local_checks" / sample.name)
+    rows = said()
+    got = sorted(re.search(r"(ORDER_\w+) (WO-\d+)", text).groups() for _, text in rows if "ORDER_" in text)
+    check("ki335 the two reminders, and only where they belong", got == [("ORDER_CANDIDATES", "WO-101"), ("ORDER_FALSE_BLOCK", "WO-105"),
+                                                                       ("ORDER_FALSE_BLOCK", "WO-108")] and len(rows) == 3, str(rows))
+    check("ki335 it only reminds", {level for level, _ in rows} == {"WARN"}, str(rows))
+    check("ki335 the dispatch gate does not run it", said("dispatch_check") == [], str(said("dispatch_check")))
+    old = time.time() - 3 * 86400
+    for name in orders:
+        os.utime(root / "DIRECTOR" / "orders" / f"{name}.md", (old, old))
+    check("ki335 orders nobody touched for a day are left alone", said() == [], str(said()))
+
+
+def f502_layer_repo(folder, files, tests):
+    """A repo with a regression registry: files {path: test names}, tests [(name, layer, suite)]."""
+    rows = [{"name": name, "ki": "KI-1", "added": "1.0.0", "layer": layer, "suite": suite, "expect": "pass"} for name, layer, suite in tests]
+    return f502_write(folder, {**{path: "".join(f"def {name}(tmp):\n    pass\n\n\n" for name in names) + "def main():\n"
+                                  + "".join(f"    guarded({name}, tmp)\n" for name in names) for path, names in files.items()},
+                               "tools/REGRESSIONS.json": json.dumps({"schema": "dw-regressions/1", "tests": rows}, indent=1)})
+
+
+def test_ki_336_registered_test_exists_in_its_layer(tmp):
+    """KI-336 (5.0.2): a registered test must exist in the layer its row names. A row of another layer is `not in this
+    layer` (said, no failure) until that layer's checkout is given; then it must be there. One that is nowhere fails."""
+    root = pathlib.Path(tmp) / "ki336"
+    var = "adapters/claude/selftest_claude.py"
+    base = f502_layer_repo(root / "base", {"tools/selftest.py": ["test_a"]},
+                           [("test_a", "base", "tools/selftest.py"), ("test_v", "cld", var)])
+    cld = f502_layer_repo(root / "cld", {var: ["test_v"], "tools/selftest.py": ["test_a"]}, [])
+    empty = f502_layer_repo(root / "empty", {var: ["test_w"]}, [])
+    tool = "regress_all.py"
+    expect("ki336 a variant's test, the base alone: not in this layer, no failure", tool, 0, "--repo", base, "--check",
+           says=["--layer-repo", "other_layer=1"], lacks="REG_MISSING")
+    expect("ki336 the variant's checkout has it", tool, 0, "--repo", base, "--check", "--layer-repo", f"cld={cld}", says="exists there", lacks="REG_MISSING")
+    expect("ki336 the variant's checkout lacks it: it does not exist", tool, 1, "--repo", base, "--check", "--layer-repo", f"cld={empty}",
+           says=["REG_MISSING", "test_v"])
+    expect("ki336 a wrong --layer-repo is an error", tool, 2, "--repo", base, "--check", "--layer-repo", "cld")
+    gone = f502_layer_repo(root / "gone", {"tools/selftest.py": ["test_a"]}, [("test_a", "base", "tools/selftest.py"), ("test_b", "base", "tools/selftest.py")])
+    expect("ki336 a base test that is nowhere fails", tool, 1, "--repo", gone, "--check", says=["REG_MISSING", "test_b", "no self-test of this checkout"])
+    wrong = f502_layer_repo(root / "wrong", {"tools/selftest.py": ["test_a"], var: ["test_v"]},
+                            [("test_a", "base", "tools/selftest.py"), ("test_v", "base", "tools/selftest.py")])
+    expect("ki336 a test that is in another layer's suite: which one", tool, 1, "--repo", wrong, "--check", says=["REG_MISSING", var])
+
+
+# ==== 502F end ====
+
+
 def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
     ONLY = only_groups(sys.argv[1:] if argv is None else argv)
-    if ONLY == "install" or (ONLY is None and installed_copy()):  # 5.0.2 KI-307
+    tier = tier_plan(ONLY) if isinstance(ONLY, tuple) else None  # 5.0.2 KI-331
+    if tier:
+        ONLY = tier["groups"]
+        if installed_copy():
+            check("the installation (the lines above say what)", install_only(alone=False) == 0)
+    elif ONLY == "install" or (ONLY is None and installed_copy()):  # 5.0.2 KI-307
         ONLY = None
         return install_only()
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
@@ -41099,12 +41664,23 @@ def main(argv=None):
         guarded(test_ki_267_require_clear_decisions, tmp)  # 5.0.0 C4B T1 (KI-267)
         guarded(test_ki_268_release_ledger_variant_repos, tmp)  # 5.0.0 C4B T2 (KI-268)
         # ---- C4B end ----
+        # ---- 502F begin ----
+        guarded(test_ki_331_partial_runs_say_what_they_leave_out, tmp)
+        guarded(test_ki_331_partial_run_is_no_release_evidence, tmp)
+        guarded(test_ki_332_migrate_check_lists_then_writes, tmp)
+        guarded(test_ki_333_messages_say_what_to_write, tmp)
+        guarded(test_ki_333_records_before_adoption, tmp)
+        guarded(test_ki_334_project_word_list, tmp)
+        guarded(test_ki_335_sample_local_checks, tmp)
+        guarded(test_ki_336_registered_test_exists_in_its_layer, tmp)
+        # ---- 502F end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:
         print(f"FAIL {failure}")
     note = ", see SKIP lines" if skipped else ""  # 2.2.4: every SKIP counted on its own, never inside passed
     note += f"; only={len(ONLY)} group(s)" if ONLY is not None else ""  # 5.0.0 C4B B6
+    note += tier_report(tier) if tier else ""  # 5.0.2 KI-331
     print(f"selftest: {total - len(failures)}/{total} passed; skipped={len(skipped)}{note}")
     return 1 if failures else 0
 
