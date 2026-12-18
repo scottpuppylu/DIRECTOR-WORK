@@ -2681,6 +2681,22 @@
       "expect": "5.0.2: the pattern of grep / rg / findstr / Select-String is text, never a G50 path (ls | grep -v \"clixml\\|\\.env\" passes); the file a search reads is still blocked (grep x .env, grep -f .env x)"
     },
     {
+      "name": "test_ki_299_approved_push_runs_in_block_mode",
+      "ki": "KI-299",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-299: in block mode an approved `git push REMOTE BRANCH` or `git worktree remove PATH` runs: the yes is read from the PO's own lines of the transcript the host names, covers that remote + branch or path only, ends after 12 hours or with a later no, and is written to the log; force, other targets, reset --hard, a summary, another agent's message or a condition release nothing"
+    },
+    {
+      "name": "test_ki_312_mcp_terminal_is_a_shell",
+      "ki": "KI-312",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-312: an mcp__ tool whose input has a command text is checked like Bash / PowerShell (all rules, the approved push passes too); other MCP tools are judged as before"
+    },
+    {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
       "added": "5.0.2",
