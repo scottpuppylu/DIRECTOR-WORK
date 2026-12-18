@@ -1179,6 +1179,8 @@ python -I -X utf8 flag_check.py --flags 開關.json --log 執行.log [--before "
 python -I -X utf8 selftest.py
 ```
 
+5.0.2（KI-307）起，在裝了工具的專案裡跑（旁邊有 `INSTALL_MANIFEST.json`、上一層沒有 `PURPOSE.md`）只驗安裝：檔案和安裝紀錄一致、每支工具語法正確、`hook_guard.py` 放行 `git status` 並對 `git push --force` 有反應，印 `selftest: INSTALL_ONLY n/n passed`。測試組要讀規則包自己的檔案，所以印一行 SKIP；`--only <組名>` 仍可單跑一組，缺檔時照名稱 SKIP。任何地方都可以用 `--install-only` 只做這一段。
+
 改過任何工具、`vocabulary.json`、`docs/02`、範本或每輪必讀的文件就跑一次。也會檢查：文件和範本裡的固定用詞和 `vocabulary.json` 一致；README 標「每輪必讀」的文件合計不超過上限（`MUST_READ_LIMIT`，3.0.0 起為 8,192 bytes：四份必讀從 2.1.0 的 9,550 減到 8,173）；README＋BOOTSTRAP＋這四份合計不超過 24 KB（`memory_size_check.py --chain`，`test_chain_size_300`）。要提高上限，commit 訊息寫明原因。GitHub Actions 在每次 push 和 PR 跑同一支（`.github/workflows/selftest.yml`），另外在 PATH 上沒有 git 時再跑一次。
 
 - 變體版號（3.0.0 B16）：查基板版號和 CHANGELOG 的測試都經過 `upstream_300(root)`：有 `BASE_VERSION` 和 `CHANGELOG-upstream.md` 就讀這兩份（變體），否則讀 `VERSION`、`CHANGELOG.md`（基板）；待決頁用詞掃描也略過 `CHANGELOG-upstream.md`。所以變體不用為了自己的 `X.Y.Z+標籤.N` 版號覆寫整份 selftest（`test_upstream_300`）。

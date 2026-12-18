@@ -2735,6 +2735,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the default hook_guard matcher takes MCP tools that run commands and no other MCP call; an old matcher is renewed in place once; doctor names the uncovered terminal tools in use"
+    },
+    {
+      "name": "test_ki_307_three_small_reports",
+      "ki": "KI-307",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "memory_size_check says the README has no must-read map instead of naming a file nobody wrote; usage_mix counts compact_boundary records, subagents too; selftest in an installed copy checks the installation and skips groups that need the repo"
     }
   ]
 }

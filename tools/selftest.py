@@ -7,6 +7,11 @@ Prints one line per failed case and a summary; exit 1 when anything fails. Write
 adapters/deepseek/selftest_deepseek.py --only does; the summary then ends `; only=<n> group(s)`. A name main() does
 not run (a typo, a helper, a group of another suite) or an empty list is an error, exit 2: it never runs 0 groups
 and passes.
+
+5.0.2 (KI-307): in a project that installed the tools (INSTALL_MANIFEST.json beside this file, no PURPOSE.md above it)
+the test groups have nothing to read: without --only it checks the installation alone (under a minute): the files
+against the manifest, each tool's syntax, and hook_guard.py on a harmless and a dangerous command. --only still runs a
+group there; one that needs a file of the rule pack's own repo is a named SKIP. --install-only does the same anywhere.
 """
 import base64
 import datetime
@@ -10846,6 +10851,44 @@ def optional_absent(source, tools_dir):
                   if not (pathlib.Path(tools_dir) / name).is_file() and (name in source or name[:-3] in source))
 
 
+def installed_copy(tools=None):
+    """5.0.2 (KI-307): whether this is the copy a project installed, not the rule pack's repo."""
+    tools = tools or TOOLS
+    return (tools / "INSTALL_MANIFEST.json").is_file() and not (tools.parent / "PURPOSE.md").is_file()
+
+
+def install_only(tools=None):
+    """5.0.2 (KI-307): the quick check of an installed copy; the exit code."""
+    tools, bad, done = tools or TOOLS, [], 0
+    def case(name, ok, detail=""):
+        nonlocal done
+        done += 1
+        if not ok:
+            bad.append(f"{name}: {str(detail)[-600:]}")
+    def call(name, *args, stdin=""):
+        ran = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / name), *map(str, args)], input=stdin,
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        return ran.returncode, ran.stdout + ran.stderr
+    if (tools / "INSTALL_MANIFEST.json").is_file():
+        code, out = call("install.py", "check", "--to", tools)
+        case("install.py check", code == 0, out)
+    for path in sorted(tools.glob("*.py")):
+        try:
+            compile(path.read_text(encoding="utf-8"), str(path), "exec", dont_inherit=True)
+            case(path.name, True)
+        except (SyntaxError, ValueError, OSError) as error:
+            case(path.name, False, f"{type(error).__name__}: {error}")
+    for text, silent in (("git status", True), ("git push --force", False)):
+        code, out = call("hook_guard.py", stdin=json.dumps({"tool_name": "Bash", "tool_input": {"command": text}}))
+        case(f"hook_guard.py on `{text}`", (code == 0 and not out.strip()) if silent else bool(out.strip()), f"exit {code} {out}")
+    for failure in bad:
+        print(f"FAIL {failure}")
+    print("SKIP the test groups: they read files of the rule pack's repo (PURPOSE.md, CHANGELOG.md ...), run them there; "
+          "--only NAME runs one here")
+    print(f"selftest: INSTALL_ONLY {done - len(bad)}/{done} passed")
+    return 1 if bad else 0
+
+
 def guarded(test, *args):
     """Run one test group. Without git on PATH, a group that dies on a missing git program is a named skip, not a crash.
     3.0.0 B11: a group that names an optional tool this variant left out is a named skip too."""
@@ -10862,6 +10905,10 @@ def guarded(test, *args):
     try:
         test(*args)
     except OSError as error:
+        if GIT is not None and installed_copy() and isinstance(error, FileNotFoundError) \
+                and TOOLS.parent in pathlib.Path(str(error.filename)).parents:  # 5.0.2 KI-307
+            total, failures[mark[1]:] = mark[0], []
+            return skip(test.__name__, f"needs {pathlib.Path(str(error.filename)).name} of the rule pack's repo, not installed here")
         if GIT is not None:
             raise
         total, failures[mark[1]:] = mark[0], []  # the group is git work: none of its partial results count
@@ -27368,6 +27415,85 @@ def test_ki_312_mcp_terminals(tmp):
     check("ki312 matcher * covers all", not seen(), seen())
 
 
+def ki307_usage_wrong(module, root):
+    """KI-307: what the compaction count of a usage_mix module gets wrong."""
+    wrong = []
+    pats, groups = module.load_patterns()[:2]
+    def case(name, folder, total_, subs, ctx):
+        sessions, _ = module.collect(root, [folder], pats)
+        got = module.restart_numbers(sessions, groups, 1)
+        if (got["compactions"], got["compactions_in_subagents"], got["post_compaction_ctx_median"]) != (total_, subs, ctx):
+            wrong.append(f"{name}: {got['compactions']} {got['compactions_in_subagents']} {got['post_compaction_ctx_median']}")
+    case("the records are counted, subagents too, not the small drops", "marked", 4, 2, 80000)
+    case("no records: a big drop is one", "old", 1, 0, 50000)
+    return wrong
+
+
+def ki307_fixture(root):
+    """Two project folders of transcripts: one with compact_boundary records, one without."""
+    def call(mid, minute, ctx):
+        return um_call(mid, f"2026-01-02T10:{minute:02d}:00Z", [("Read", {"file_path": "a.md"})], cache_read_input_tokens=ctx)
+    def mark(uuid, minute):
+        return json.dumps({"type": "system", "subtype": "compact_boundary", "uuid": uuid, "timestamp": f"2026-01-02T10:{minute:02d}:30Z"})
+    marked, old = root / "marked", root / "old"
+    (marked / "s1" / "subagents").mkdir(parents=True)
+    old.mkdir()
+    main = [call("m1", 0, 100000), mark("c1", 0), call("m2", 1, 80000), mark("c2", 1), call("m3", 2, 80000)]
+    (marked / "s1.jsonl").write_text("\n".join(main) + "\n", encoding="utf-8")
+    (marked / "s2.jsonl").write_text("\n".join(main[:2]) + "\n", encoding="utf-8")  # a fork: the same records again
+    (marked / "s1" / "subagents" / "agent-a.jsonl").write_text(
+        "\n".join([call("a1", 3, 90000), mark("c3", 3), call("a2", 4, 70000), mark("c4", 4)]) + "\n", encoding="utf-8")
+    (old / "s3.jsonl").write_text("\n".join([call("o1", 0, 190000), call("o2", 1, 50000), call("o3", 2, 45000)]) + "\n", encoding="utf-8")
+
+
+def test_ki_307_three_small_reports(tmp):
+    """KI-307 (5.0.2): (1) memory_size_check named a file nobody wrote when README has no must-read map; (2) usage_mix
+    guessed compactions from the context size (1 where the transcripts had 129); (3) selftest in a project that installed
+    the tools died on PURPOSE.md: now it checks the installation, and a group that needs the repo is a named SKIP."""
+    root = pathlib.Path(tmp) / "ki307"
+    (root / "proj").mkdir(parents=True)
+    (root / "proj" / "README.md").write_text("# my project\n", encoding="utf-8")
+    code, out = run("memory_size_check.py", "--must-read", root / "proj")
+    check("ki307 no map: said so, no invented file name", code == 1 and "NO_MAP" in out and "has no must-read map" in out
+          and "NOT_FOUND" not in out and "CHAIN: MISSING files=1 " in out, out)
+    (root / "proj" / "README.md").unlink()
+    code, out = run("memory_size_check.py", "--must-read", root / "proj")
+    check("ki307 no README at all is NOT_FOUND README.md", code == 1 and "NOT_FOUND" in out and "NO_MAP" not in out, out)
+    ki307_fixture(root / "t")
+    wrong = ki307_usage_wrong(load_tool_240("usage_mix"), root / "t")
+    check("ki307 usage_mix counts the compact_boundary records", not wrong, "\n".join(wrong))
+    for name, what, swaps in [
+        ("ki307_guess", "the records are not read", [('"compacts": compacts})', '"compacts": []})')]),
+        ("ki307_main", "only main sessions", [('compacted["sub" if s["sub"] else "main"] += len(marks) or len(after)\n        if s["sub"] or not calls:\n            continue',
+                                               'if s["sub"] or not calls:\n            continue\n        compacted["main"] += len(marks) or len(after)')]),
+        ("ki307_none", "no fallback without records", [("[i for i in range(1, len(calls)) if calls[i][\"ctx\"]", "[i for i in range(0) if calls[i][\"ctx\"]")]),
+    ]:
+        module = mutant(TOOLS / "usage_mix.py", swaps, name)
+        if module is not None:
+            killed(f"ki307 {what}", ki307_usage_wrong(module, root / "t"))
+    tools = root / "inst" / "DIRECTOR" / "tools"
+    tools.mkdir(parents=True)
+    code, out = run("install.py", "install", "--to", tools, "--execute")
+    check("ki307 the fixture installs", code == 0, out[-500:])
+    check("ki307 the rule pack's own repo is not an installed copy", installed_copy(tools) and not installed_copy(TOOLS))
+    def own(*args):
+        ran = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "selftest.py"), *args], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=300)
+        return ran.returncode, ran.stdout + ran.stderr
+    code, out = own()
+    check("ki307 selftest in a project checks the installation", code == 0 and "selftest: INSTALL_ONLY" in out
+          and "Traceback" not in out and "SKIP the test groups" in out, out[-900:])
+    code, out = own("--only", "test_purpose")
+    check("ki307 a group that needs the repo is a named SKIP there", code == 0 and "SKIP test_purpose: needs PURPOSE.md" in out
+          and "Traceback" not in out, out[-900:])
+    code, out = own("--help")
+    check("ki307 --help runs nothing", code == 0 and "usage: selftest.py" in out and "passed" not in out, out[-400:])
+    with open(tools / "gate_check.py", "a", encoding="utf-8") as fh:
+        fh.write("\ndef broken(:\n")
+    code, out = own()
+    check("ki307 a broken tool is a FAIL", code == 1 and "FAIL gate_check.py: SyntaxError" in out, out[-900:])
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -32651,7 +32777,7 @@ def test_pb2_must_read_param(tmp):
         ("pb2mr_rows", "every map row counts", [("\\*\\*每輪必讀\\*\\*\", re.M)", "\", re.M)")]),
         ("pb2mr_extra", "the --chain files are dropped", [(" + (a.chain or [])\n", "\n")]),
         ("pb2mr_nomap", "a README without the map passes", [
-            ("if resident else [\"README.md\", \"docs/(every-round must-read map)\"]", "if resident else [\"README.md\"]")]),
+            ("    if mapless:\n", "    if False:\n")]),
     ]:
         module = mutant(path, swaps, name)
         if module is not None:
@@ -37937,7 +38063,13 @@ def only_groups(argv):
     ap = argparse.ArgumentParser(prog="selftest.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", action="append", metavar="NAME[,NAME]", help="only these test groups of main()")
+    ap.add_argument("--install-only", action="store_true", help="5.0.2: only check this installation (the default in a "
+                    "project that installed the tools)")
     a = ap.parse_args(argv)
+    if a.install_only:
+        if a.only:
+            ap.error("--install-only runs no test group: leave --only out")
+        return "install"
     if a.only is None:
         return None
     wanted = {name.strip() for item in a.only for name in item.split(",") if name.strip()}
@@ -38669,6 +38801,9 @@ def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
     ONLY = only_groups(sys.argv[1:] if argv is None else argv)
+    if ONLY == "install" or (ONLY is None and installed_copy()):  # 5.0.2 KI-307
+        ONLY = None
+        return install_only()
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
     try:
         guarded(test_gate, tmp)
@@ -39009,6 +39144,7 @@ def main(argv=None):
         guarded(test_ki_319_tool_use, tmp)
         guarded(test_ki_305_guard_wrapper, tmp)
         guarded(test_ki_312_mcp_terminals, tmp)
+        guarded(test_ki_307_three_small_reports, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)

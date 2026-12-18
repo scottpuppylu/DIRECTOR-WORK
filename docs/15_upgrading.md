@@ -15,7 +15,7 @@
 1. 一次只升一個版本，不跳版：照 CHANGELOG 由舊到新，一版做完、檢查過，再做下一版。
 2. 每一版先讀 CHANGELOG 的「行為改變」和「遷移」，和 `docs/10` 這一版新增的教訓；照「遷移」一步一步做。
 3. MAJOR 升級：「遷移」寫的步驟全部做完才算升級；做不到的列進 `DECISION_REGISTER.md` D 節，標 PO 要不要接受。
-4. 每一版做完跑：`tools/doctor.py`、`tools/selftest.py`、專案的 guard_check。都過了，在 `DIRECTOR_OPERATING_RULES.md` 改版本號和 commit，在 `DECISION_REGISTER.md` B 節記一列。
+4. 每一版做完跑：`tools/doctor.py`、`tools/selftest.py`（5.0.2 起在專案裡只驗安裝，一分鐘內）、專案的 guard_check。都過了，在 `DIRECTOR_OPERATING_RULES.md` 改版本號和 commit，在 `DECISION_REGISTER.md` B 節記一列。
 
 ### 升級後檢查
 
