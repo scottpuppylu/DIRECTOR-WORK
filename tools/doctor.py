@@ -244,11 +244,14 @@ def runtime_keys(config):
 
 
 def matches(matcher, tool):
-    """Whether a hook matcher takes a tool name: none, "" and * take all, else a regular expression for the whole name."""
+    """Whether a hook matcher takes a tool name, as Claude Code reads it: none, "" and * take all; only letters, digits,
+    _ - space , | is a list of exact names; anything else is a regular expression that may match anywhere in the name."""
     if matcher in (None, "", "*"):
         return True
+    if re.fullmatch(r"[\w\- ,|]+", str(matcher)):
+        return tool in re.split(r"\s*[|,]\s*", str(matcher).strip())
     try:
-        return re.fullmatch(str(matcher), tool) is not None
+        return re.search(str(matcher), tool) is not None
     except re.error:
         return False
 
@@ -869,7 +872,7 @@ def main():
             item("NOT_ENFORCED", "hook without Git Bash", f"claude {show(version)} < 2.1.310 and no Git Bash: some hook commands are skipped")
     if (guards or own) and not disabled:
         covers = (own or guards[0]).get("matcher")
-        if covers not in ("*", "Bash", "", None) and "Bash" not in str(covers).split("|"):
+        if not matches(covers, "Bash"):
             item("NOT_ENFORCED", "Monitor commands", "the hook_guard matcher does not cover Bash")
         elif version and version >= MONITOR:
             item("ENFORCED", "Monitor commands", f"claude {show(version)} >= 2.1.314 sends them through the hook")

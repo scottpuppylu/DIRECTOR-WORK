@@ -20,8 +20,9 @@ Why both keys: a plain CLI run honours "autoCompactWindow"; in the desktop app o
 CLAUDE_CODE_AUTO_COMPACT_WINDOW was confirmed to work. Both are written.
 Plugins: "enabledPlugins": {"name@marketplace": false} turns off a USER-installed plugin for this project only.
 Plugins that come from the desktop app / claude.ai: whether this setting turns them off is not tested.
---hooks also adds a PreToolUse hook that runs hook_guard.py (next to this file) before every Bash / PowerShell call and (5.0.2, KI-312) every call of an MCP tool whose
-name says terminal, process, shell, command or exec; an entry with the old matcher is replaced in place.
+--hooks also adds a PreToolUse hook that runs hook_guard.py (next to this file) before every Bash / PowerShell call
+and (5.0.2, KI-312) every call of an MCP tool whose name says terminal, process, shell, command or exec; an entry with
+the old matcher is replaced in place.
 --guard-mode remind|ask|block (config guard_mode) is what a call the hook flags gets. remind, the default, lets it
 run with a one-line reminder; ask hands it to the user's permission prompt; block (exit 2) is the explicit opt-in
 strict mode. Do not install block on worker lines by default: a guard that stops work the user approved makes the
@@ -1116,10 +1117,10 @@ def main():
             problems += tested(wt, "SET", want if wt_hooks else None, extra)
     # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes into this worktree's workflows (tracked files: --repo only)
     problems += load_tool("ci_timeout").run(repo, cfg_path, a.apply)
-    for option, needs in no_effect(a, [c for c in guarded if c], profile, protect) if guarded else []:  # 5.0.2 (KI-304)
+    idle = no_effect(a, [c for c in guarded if c], profile, protect) if guarded else []  # 5.0.2 (KI-304)
+    for option, needs in idle:
         print(f"NO_EFFECT   {option} was given, but nothing was set for it: it needs {needs}"
               + ("" if cfg_path else " (no director_work.json was found either: --config FILE)"))
-        problems += 1
     if a.apply:
         runtime_tool = load_tool("_runtime")
         # one worktree's options are not the project's: they are left as they were
@@ -1128,8 +1129,9 @@ def main():
             print(f"~ NOTE the config was not remembered in {common}: give --config again next time")
         home = runtime_tool.tool_home(repo, cfg_path)  # 5.0.2 (KI-319): files in place are not tools in use
         print("\n".join(load_tool("tool_use").after_install(home or repo, cfg_path, None)))
-    print("RESULT", "OK" if not problems else f"{problems} worktree(s) need attention")
-    return 1 if problems else 0
+    said = ([f"{problems} worktree(s) need attention"] if problems else []) + ([f"{len(idle)} option(s) without effect"] if idle else [])
+    print("RESULT", ", ".join(said) or "OK")
+    return 1 if said else 0
 
 
 if __name__ == "__main__":

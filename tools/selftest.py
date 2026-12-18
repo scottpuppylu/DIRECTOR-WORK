@@ -5822,7 +5822,9 @@ def test_doctor(tmp):
     log = folder / "audit" / "wt.jsonl"
     pause = folder / "PAUSE"
     setup = ("--repo", wt, "--only-this", "--pause-flag", pause, "--guard-mode", "block")
-    expect("setup plain first", "setup_project_settings.py", 0, *setup, "--apply", says="SET")
+    expect("setup plain first", "setup_project_settings.py", 0, *setup[:3], "--apply", says="SET")
+    expect("setup hook options without a hook are no OK (KI-304)", "setup_project_settings.py", 1, *setup, "--apply",
+           says=["NO_EFFECT   --guard-mode", "RESULT 2 option(s) without effect"], lacks="worktree(s) need")
     expect("setup --runtime-guard default log is in the git common dir", "setup_project_settings.py", 1, *setup,
            "--runtime-guard", says=["runtime_guard=on", "guard_profile=worker", "director-audit/{worktree}-{container}.jsonl",
                                     "env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"])
@@ -26731,7 +26733,7 @@ def rva502_log(path, rows):
                  "duration_ms": None, "prev": prev or audit.GENESIS}
         entry["hash"] = prev = audit.digest(entry)
         out.append(audit.canonical(entry) + "\n")
-    path.write_text("".join(out), encoding="utf-8", newline="\n")
+    path.write_bytes("".join(out).encode("utf-8"))
     return path
 
 
@@ -27380,6 +27382,11 @@ def test_ki_312_mcp_terminals(tmp):
     setup, doctor = load_tool_240("setup_project_settings"), load_tool_240("doctor")
     wrong = ki312_wrong(setup, doctor)
     check("ki312 the default matcher: MCP terminals yes, other MCP calls no", not wrong, "\n".join(wrong))
+    read = [(m, t) for m, t, want in (("Bash|PowerShell", "BashOutput", False), ("Edit, Write", "Write", True), ("Write", "TodoWrite", False),
+                                      ("mcp__memory", "mcp__memory__x", False), ("mcp__memory__.*", "mcp__memory__x", True),
+                                      ("^Bash$", "Bash", True), ("Edit.*", "NotebookEdit", True), ("*", "x", True), ("(", "x", False))
+            if doctor.matches(m, t) != want]
+    check("ki312 doctor reads a matcher the way Claude Code does", not read, read)
     line = next(row for row in (TOOLS / "setup_project_settings.py").read_text(encoding="utf-8").splitlines() if row.startswith("SHELL_MATCHER"))
     for name, what, new in (("ki312_old", "the old matcher", 'SHELL_MATCHER = "Bash|PowerShell"'),
                             ("ki312_all", "every MCP call", 'SHELL_MATCHER = "Bash|PowerShell|mcp__.*"')):
@@ -35162,7 +35169,7 @@ def test_ki_170_size_limits(tmp):
     check("KI-170: a rule file of 201 lines is OVER", ("OVER", "rule_lines") in [(s, n) for s, n, _ in rows["rule_over"]],
           str(rows["rule_over"]))
     check("KI-170: a README without the 每輪必讀 map is MISSING, never OK", rows["no_map"][0][0] == "MISSING"
-          and "NOT_FOUND" in rows["no_map"][0][2], str(rows["no_map"]))
+          and "NO_MAP" in rows["no_map"][0][2], str(rows["no_map"]))
     memory = d / "MEMORY.md"
     rel_write(memory, "m" * 6144)
     at = tool.size_limits(d / "fits", memory_index=memory)[-1]

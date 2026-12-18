@@ -2706,19 +2706,11 @@
     },
     {
       "name": "test_ki_319_tool_use",
-      "ki": "KI-319",
+      "ki": ["KI-319", "KI-318"],
       "added": "5.0.2",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "every tool has a `when` row; hooks record which tools run; doctor / setup / install name (never fail on) the step tools nobody ran; a fresh install says no record yet; a reader command is no run; a decision is respected"
-    },
-    {
-      "name": "test_ki_319_tool_use",
-      "ki": "KI-318",
-      "added": "5.0.2",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "doctor names a hook that is wired in settings and has no run noted, as a fact, not a failure"
+      "expect": "every tool has a `when` row; hooks record which tools run; doctor / setup / install name (never fail on) the step tools nobody ran; a fresh install says no record yet; a reader command is no run; a decision is respected; a hook that is wired and has no run noted is named as a fact"
     },
     {
       "name": "test_ki_305_guard_wrapper",
