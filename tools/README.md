@@ -926,6 +926,7 @@ python -I -X utf8 round_check.py --resume <RESUME_STATE.md> ...
   ```json
   "PostToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/poll_hint.py\""}]}]
   ```
+- 什麼算讀 log（5.0.2 KI-301）：`tail` 任何檔（`tail -n +200 a.py` 這種翻頁不算）；`Get-Content`／`gc` 要檔名像 log（`.log`、`.out`、`.err`、`.txt`）或有 `-Tail`／`-Wait`；`cat`、`type`、`head`、`less`、`more` 只算像 log 的檔。參數的值（`-Encoding utf8`）、含 `$` 或反引號的字、導向目標、heredoc 內文都不當檔名；所以 `tail $LOG` 這種寫在變數裡的檔不會計數。
 - 報告：`poll_hint.py report --log <動作紀錄或 glob> [--log ...] [--since 2026-11-01 | --days 7] [--sessions <sessions 檔>] [--json]`，每個 session 一列：讀幾次、幾份檔、最常讀的檔、提示會出現幾次。最後一行 `POLL_REPORT: sessions= log_reads= hints= lines= logs= since=`。只讀。
 
 ## report_vs_audit.py（1.3.0）

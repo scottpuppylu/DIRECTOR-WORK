@@ -31906,6 +31906,53 @@ def test_ki_315_inject_scan_names_the_field(tmp):
             killed(f"ki315 {what}", wrong(module))
 
 
+KI301_CASES = [  # (command, the files that count as a log read)
+    ("Get-Content a.log -Encoding utf8", {"a.log"}), ("Get-Content -Encoding utf8 -Path b.json", set()),
+    ("Get-Content notes.md -Raw", set()), ("Get-Content build.json -Tail 5", {"build.json"}), ("gc state.json -Wait", {"state.json"}),
+    ("$x = Get-Content run.out -TotalCount 20", {"run.out"}), ("Get-Content $f; gc $p -Tail 5", set()),
+    ("Get-Content $log -Tail 5 -Encoding utf8", set()), ("Get-Content a.md | ForEach-Object { $_ + \"`n\" }", set()),
+    ("foreach ($f in 1..3) { gc run.log }", {"run.log"}), ("Get-Content run.log `\n  -Tail 5", {"run.log"}),
+    ("tail -n +29500 src.py", set()), ("tail +29500 src.py", set()), ("tail -n 5 job", {"job"}), ("tail -c 200 job 2>/dev/null", {"job"}),
+    ("tail -fn 5 job", {"job"}), ("tail -n +200 run.log", {"run.log"}), ("cat a.log > b.log", {"a.log"}), ("cat a.log >> b.txt 2>&1", {"a.log"}),
+    ("tail -5 < run.log", {"run.log"}), ("head -n 5 x.log", {"x.log"}), ("cat -n x.log", {"x.log"}), ("npm test 2>&1 | tail -5", set()),
+    ("tail -5 'my run.log'", {"my run.log"}), ("tail a.log\necho done.txt", {"a.log"}),
+    ("cat > a.md <<'E'\ntail -f run.log\ncat x.txt\nE\ntail y.log", {"y.log"}), ("python - <<E\ntail -5 run.log", set()),
+    ("Set-Content a.md @'\ntail run.log\n'@", set()), ("cat <<E | tail -3\nrun.log\nE", set()),
+]
+
+
+def test_ki_301_poll_hint_counts_only_files(tmp):
+    """5.0.2 KI-301: utf8 (of -Encoding), $f, `n, +29500, a redirect target or a here-document's text was counted as a
+    polled log, and Get-Content on any file: three different files read in a row got the "stop polling" hint."""
+    source = TOOLS / "poll_hint.py"
+
+    def wrong(module):
+        return [f"{c!r}: {sorted(module.read_targets(c))}, want {sorted(want)}" for c, want in KI301_CASES if module.read_targets(c) != want]
+    shipped = mutant(source, [], "ki301_shipped")
+    check("ki301: only files that are read count", not wrong(shipped), "; ".join(wrong(shipped))[:1500])
+    cut = {"input": json.dumps({"command": "cd D:\\w\ntail -5 run.log\n" + "x" * 99})[:60] + "\u2026"}
+    check("ki301 report: a cut log line is read as the command it was", shipped.read_targets(shipped.audit_command(cut)) == {"run.log"},
+          repr(shipped.audit_command(cut)))
+
+    def hints(name, *commands):
+        out = [subprocess.run([sys.executable, "-I", "-X", "utf8", str(source), "--state-dir", str(tmp / "ki301" / name)], capture_output=True,
+                              encoding="utf-8", input=json.dumps({"session_id": "s", "tool_name": "PowerShell", "tool_input": {"command": c}})).stdout
+               for c in commands]
+        return sum("等完成通知" in o for o in out)
+    check("ki301 hook: three different files are no polling",
+          hints("files", *(f"Get-Content {n}.log -Encoding utf8 2>$null" for n in "abc")) == 0, "")
+    check("ki301 hook: one log three times is", hints("log", *["Get-Content a.log -Encoding utf8 -Tail 5"] * 3) == 1, "")
+    for name, what, swaps in [
+            ("ki301_values", "an option's value is a file", [("if skip or w.startswith", "if w.startswith")]),
+            ("ki301_heredoc", "here-document text is a command", [('HERE_DOC.sub(lambda m: " " + m.group("rest") + "\\n", command or "")', '(command or "")')]),
+            ("ki301_redirect", "a redirect target is read", [('REDIRECT.sub(" ", CONTINUED.sub(" ", HERE_STRING.sub(" ", text)))', 'CONTINUED.sub(" ", HERE_STRING.sub(" ", text))')]),
+            ("ki301_variable", "a variable is a file", [(' or "$" in w or "`" in w', "")]),
+            ("ki301_any_file", "Get-Content counts on any file", [("verb in FOLLOWS and any(", "verb in FOLLOWS and bool(words) or any(")])]:
+        module = mutant(source, swaps, name)
+        if module is not None:
+            killed(f"ki301 {what}", wrong(module))
+
+
 KI228_CALL = {"tool_name": "Bash", "tool_input": {"command": "cat notes.txt"}, "session_id": "s-other"}
 
 
@@ -38795,6 +38842,7 @@ def main(argv=None):
         guarded(test_ki_312_mcp_terminal_is_a_shell, tmp)  # 5.0.2
         guarded(test_ki_300_inject_scan_env_and_tokens, tmp)  # 5.0.2
         guarded(test_ki_315_inject_scan_names_the_field, tmp)  # 5.0.2
+        guarded(test_ki_301_poll_hint_counts_only_files, tmp)  # 5.0.2
         guarded(test_ki_228_hook_error_fails_closed, tmp)  # 5.0.0 C2W
         guarded(test_pb2_g40_agents_rule_entry_toml, tmp)  # 5.0.0 C2W base pullback
         guarded(test_pb2_g54_beginner_config_dir, tmp)  # 5.0.0 C2W base pullback (G54 beginner install)

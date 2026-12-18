@@ -2713,6 +2713,14 @@
       "expect": "5.0.2 KI-315: the inject_scan warning names the field of the tool result and up to 20 characters before and after the hit (the hit as [hit], secrets masked) instead of a line number of the joined fields"
     },
     {
+      "name": "test_ki_301_poll_hint_counts_only_files",
+      "ki": "KI-301",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-301: poll_hint counts only files that are read: not option values (-Encoding utf8), variables, `n, +N, redirect targets or here-document text; Get-Content counts on a log-like name or with -Tail / -Wait"
+    },
+    {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
       "added": "5.0.2",
