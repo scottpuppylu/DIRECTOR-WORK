@@ -37,7 +37,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `handoff.py`（3.0.0） | 換總監（換平台、換帳號）：`export` 先查 `DIRECTOR/INDEX.md` 有沒有指到規格、決策、進度、待決、日誌五個檔，再把派工紀錄、還沒派出的草稿、沒 commit 的工作、候選分支、stash 和外部狀態（待決頁網址、GUARDS、工作線）寫成 `DIRECTOR/HANDOFF_MANIFEST.md`（路徑都是相對的）；`verify` 重新收集比對，export 之後有變動是 STALE；`quiz` 從紀錄抽 15 題、答案寫到總監資料夾外的 key；`score` 計分，15 題對 14 題才過。缺檔、壞 JSON、不是 UTF-8 是 INVALID（exit 2） | `export` 寫清單，`quiz` 寫 key | 不花 |
 | `delivery.py`（3.0.0） | 交付合約（C2 硬底線、C4）：`record` 只在候選 commit 就是要交付的 HEAD、也是工單最新裁決（檔名有 VERDICT 和工單 ID）的 `CANDIDATE_HEAD` 時寫 `DIRECTOR/evidence/DELIVERY.json`（`--order` 必填，Direct 工單是唯一不用裁決的例外），記每個交付檔的大小和 SHA-256（commit 裡的檔取 commit 的版本，有沒 commit 的改動是 DIRTY；建置產物取磁碟上的）；`judge` 每個驗收條件、每個環境、每種判定（auto 自動跑／manual 手動 E2E／review／po）各記一筆，附證據檔雜湊；`check` 重新核對，也比目前的 HEAD（或 `--delivered SHA`）：`HEAD_MOVED`、`VERDICT_MISMATCH`、`NO_ORDER`、`UNKNOWN_KIND`、`NO_CONDITIONS`、`AMBIGUOUS_ORDER`、`E2E_NO_CANDIDATE` 都 FAIL；`check --skip-old-e2e`（3.0.0 B12，預設關）把 `CANDIDATE:` 是別的 commit 的 E2E 舊紀錄改成 `E2E_SKIPPED` 提示，不算 `E2E_OTHER_CANDIDATE`；`gate_check.py --final` 也跑它；`ci`（4.0.0 B8b，C5）用 `gh run list`／`gh workflow list` 的 JSON（或 `--runs-json`、`--workflows-json` 存好的檔）把交付 commit 的 CI 結果記成收據（run id、attempt、結論、workflow 檔雜湊），沒有 CI 是 `NOT_AVAILABLE`、gh 不能用是 `INVALID`；有收據或 `director_work.json` 開了 `delivery.ci_receipt` 時 `check` 才核對（`CI_NOT_PASSED`、`CI_OTHER_COMMIT`、`CI_WORKFLOW_CHANGED`、`CI_RECEIPT_MISSING`） | `record`、`judge`、`ci` 寫紀錄 | 不花 |
 | `worktree.py`（3.0.0） | 每個 worker 一個 git worktree（D3）：`open` 在專案旁邊（5.0.0 起預設 `<REPO>/../<repo 名>-wt/<工單>`，同一層兩個專案不撞名；`<REPO>/../wt` 已有本 repo 的 worktree 時沿用舊位置，並每個舊 worktree 印一行可直接執行的 `MOVE: git -C … worktree move …`，要不要搬自己決定，舊位置照常可用；相對的 `--root` 從專案資料夾算）開分支 `wt/<工單>`，開在專案資料夾裡面或資料夾已存在都拒絕；`status` 印報告要抄的 `WORKTREE:` 行；`cwd` 開工第一步確認目前資料夾就是工作區，不是就 BLOCKED；`temp` 把 TEMP / TMP / TMPDIR 指到 `<工作資料夾>/tmp`；`same` 判斷兩個資料夾是不是同一個 repo（G6，看 git common dir） | `open` 開 worktree，`temp` 建資料夾 | 不花 |
-| `install.py`（3.0.0） | 5.0.0：第一次安裝時資料夾裡已有、清單沒有的檔印 `~ PREEXISTING`；第 2 批起 `--execute` 自己判斷：只有 DW 的檔就直接裝，有專案的檔就整個備份後收編（之後是 `~ LOCAL`），並印出備份位置；`--clean-stale` 讓它們不放進新資料夾（備份留著），`--adopt` 仍可用（現在是預設），兩個同時給會 FAIL、不改任何東西；安裝或升級 `DIRECTOR/tools/`（C7）：`manifest` 列出版號和每個檔的大小、SHA-256；`install` 預設只列 ADD / UPDATE / REMOVE，`--execute` 才裝：先拿鎖、在暫存資料夾組好並驗雜湊、舊資料夾整個改名成備份並驗過、再換上新的，失敗就放回舊的；專案自己加的檔保留；`check` 照安裝紀錄核對。3.0.0 B11：只有 Claude 用的 `transcript_audit.py`、`context_probe.py`、`browser_check.py` 在清單標 `optional`（`hook_guard.py` 從 4.0.0 B7 起是各平台共用的檢查器，B8g 起不再是選用）（`MANIFEST:` 行多 `optional=N`），`install --skip-optional` 不裝它們（以前裝過的會 REMOVE，備份留著），紀錄寫在 `skipped_optional` | `--execute` 寫 `DIRECTOR/tools/` 和備份 | 不花 |
+| `install.py`（3.0.0） | 5.0.0：第一次安裝時資料夾裡已有、清單沒有的檔印 `~ PREEXISTING`；第 2 批起 `--execute` 自己判斷：只有 DW 的檔就直接裝，有專案的檔就整個備份後收編（之後是 `~ LOCAL`），並印出備份位置；`--clean-stale` 讓它們不放進新資料夾（備份留著），`--adopt` 仍可用（現在是預設），兩個同時給會 FAIL、不改任何東西；安裝或升級 `DIRECTOR/tools/`（C7）：`manifest` 列出版號和每個檔的大小、SHA-256；`install` 預設只列 ADD / UPDATE / REMOVE，`--execute` 才裝：先拿鎖、在暫存資料夾組好並驗雜湊、舊資料夾整個改名成備份並驗過、再換上新的，失敗就放回舊的；專案自己加的檔保留；`check` 照安裝紀錄核對。3.0.0 B11：只有 Claude 用的 `transcript_audit.py`、`context_probe.py`、`browser_check.py` 在清單標 `optional`（`hook_guard.py` 從 4.0.0 B7 起是各平台共用的檢查器，B8g 起不再是選用）（`MANIFEST:` 行多 `optional=N`），`install --skip-optional` 不裝它們（以前裝過的會 REMOVE，備份留著），紀錄寫在 `skipped_optional`。5.0.2（KI-303）：上次安裝後被改過的檔，`~ EDITED` 多印和新版差幾行，`--execute` 後印 `~ EDITED_KEPT <檔>: <備份裡的位置>; compare: git diff --no-index ...`；`local_checks/` 不在清單裡，任何安裝（含 `--clean-stale`）都不碰 | `--execute` 寫 `DIRECTOR/tools/` 和備份 | 不花 5.0.2（KI-308）起 install 和 check 另列 `~ OLD_VERSION <檔>:<行>`：專案規則檔（`DIRECTOR_OPERATING_RULES.md`、`INDEX.md`、`DIRECTOR_STATE.md`、`CLAUDE.md` 等）裡還寫著別的規則包版號的行；只列事實，不影響結果 |
 | `hash_check.py`（2.3.0） | 雜湊比對少一個案例就 FAIL；build 新不新用內容雜湊判斷（不看檔案時間）；印實際跑的組件路徑和雜湊 | 只有 `stamp` 寫 `--out` | 不花 |
 | `flag_check.py`（2.3.0） | 開關有沒有真的被讀到：log 第一個 frame 前每個開關一行 `flag X read = 值`，型別和值都對；缺行就停、不判定 | 不寫 | 不花 |
 | `loop_guard.py`（2.4.0） | 找出在原地打轉的呼叫：同一呼叫重複、同一錯誤重試、兩個呼叫輪流、輪詢結果不變、參數一直被拒、subagent 失敗沒人處理；設定的 `wait_tools`（等 subagent 的工具）不算打轉（3.0.0）；`scan` 讀動作紀錄或 transcript，事後列出；`hook_guard.py --loop-guard` 在呼叫前提醒（不擋；`--loop-mode ask` 改成詢問，問句用 `Allowed:` 寫出何時可以答應，5.0.0 KI-213）；只印工具名、雜湊和次數；`scan --out FILE` 另把 JSON 寫成 UTF-8 檔，給 `status_gen.py` 的 LOOPS 段讀（3.0.0 B10）；`--transcript` 要選用工具 `transcript_audit.py`，沒裝就是輸入錯誤，請改用 `--audit`（3.0.0 B11）；3.0.0 B17（取自 dshdw ds.7）：兩個呼叫輪流但其中一個的結果有變（建好再檢查）算有進展，不報 ping_pong；讀 transcript 時，同一錯誤重試只算中間 agent 沒寫任何文字的那幾次（寫了字＝看到錯誤並說明了），動作紀錄沒有文字，照舊每次都算 | 只寫 `--out` 那一個檔 | 不花 |
@@ -64,6 +64,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `selftest.py` | 用正反案例測 gate_check、trace_report、metrics_report、scope_check、evidence_record、hook_guard（含 `--review`，用假的 claude）、pause_ctl、audit_log、doctor（假的 claude 版本、暫存的設定層）和 `--hooks`、`--runtime-guard` 安裝；查用詞、必讀文件大小、`PURPOSE.md` 結構和 CHANGELOG 的「對齊初衷」 | 只寫暫存資料夾，結束刪除 | 不花 |
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <UTC 時間> wake_at=<重置 + 3 分鐘> local=<同一時間的本機時間>`（5.0.2 起兩種並列）；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
+| `tool_use.py`（5.0.2） | 哪些工具真的有在用（KI-319）：hook 自動記下跑過的工具，`doctor.py`、setup、`install.py` 列出屬於派工／收尾／發版／接續步驟卻沒跑過或沒安裝的。時機表是 `tools/TOOL_WHEN.json` | `<狀態資料夾>/tool_use/` 每支工具一個小檔 | 不花 |
 | `known_issues_check.py`（5.0.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
 | `lesson_ids_check.py`（5.0.0） | 教訓 G 編號檢查：`docs/10` 是唯一發號處，一號一條、最大號以下沒用的號碼要寫在 `空號：` 行；`--next` 印下一個號碼；`--inbox <收件記錄>` 對照收件記錄寫的 G 號和 `docs/10` 的 `收件對照：` 是否一致。只讀 |
 | `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
@@ -99,10 +100,13 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
 - 引號（5.0.0 C2W，從 cld 的 KI-205 拉回基板，和 KI-206 的 `hook_words` 同一套）：hook 指令裡含 `$`、反引號或反斜線的字用單引號寫（`'` 寫成 `'''`），其他字照舊用雙引號（`shell_command`）。hook 是用 sh（Windows 上是 Git Bash）跑的，雙引號裡的 `$` 會被展開，所以專案放在 `a$b` 這種資料夾時，暫停旗標和動作紀錄的路徑會變成別的。兩種寫法都由 `hook_words` 讀；我們的 hook 還是舊的雙引號時回報 `MISSING (hook quoting (KI-205))`，`--apply` 改寫。測試：`test_pb2_hook_quote_shell`。
 - 使用者層設定（家目錄的 `.claude/`）絕不碰。
 - 設定檔欄位見 `../director_work.example.json`；命令列參數優先於設定檔。
+- **設定檔在哪（5.0.2，KI-304）**：沒給 `--config` 時，先用上次 `--apply` 用的那一份（記在 `<git common dir>/director-work-config.json`，所有 worktree 共用，不會被 commit；印一行 `CONFIG ... (remembered ...)`），再找 worktree 根目錄和 `DIRECTOR/`、`DIRECTOR/<名稱>/`、worktree 旁邊的 `DIRECTOR/`，最後找主 checkout 的同樣位置。同一層找到兩份、或 `--config` 指的檔不存在：印 `CONFIG_UNCLEAR` 並停下，exit 1。完全沒有設定檔照舊可以跑。`_runtime.project_config()` 是共用的找法，`guard_check.py`、`doctor.py` 用同一個。
+- **給了選項卻沒作用（5.0.2，KI-304）**：`--guard-mode`、`--guard-review`、`--pause-flag`、`--director-worktree` 沒有對應的 hook 可以放時印 `NO_EFFECT <選項> ... needs ...`，結果不會是 `RESULT OK`（exit 1）。例：只給 `--guard-mode block`、沒給 `--hooks`。
+- **專案自己的 hook 包裝檔（5.0.2，KI-305）**：PreToolUse 跑的是專案自己的程式（裡面再叫 `hook_guard.py`）時，在 `director_work.json` 寫 `"guard_wrapper": "<檔名>.py"`。setup 把它當成已裝好的防護：不再加回原版，旁邊多出來的原版 `hook_guard.py` 會拿掉（`--hook pre-tool` 那一項保留），沒有這個 hook 的 worktree 從別的 worktree 照抄一份。採用前會實際跑一次：`git status` 要安靜放行，`git reset --hard`、`git push --force` 至少對一個有反應；不合格就印 `~ WARN guard_wrapper`，原版留著。doctor 用同樣方法測，並顯示底下那份 DIRECTOR-WORK 的版本，舊了印 WARN。
 - 新開 worktree 後要再跑一次（這個檔案不跟著 git 走）。
-- `--hooks`：加一個 `Bash|PowerShell` 的 PreToolUse hook，用目前的 Python 跑 `hook_guard.py`；已有就不重複加。
+- `--hooks`：加一個 PreToolUse hook，涵蓋 `Bash`、`PowerShell`，以及（5.0.2，KI-312）名稱含 terminal、process、shell、command、exec 的 MCP 工具（被擋的指令改走 MCP 終端也會檢查；其他 MCP 呼叫不受影響）。舊的 matcher 在下次 `--apply` 就地更新，不會多加一項；doctor 的 `MCP terminals` 列出用過、卻沒涵蓋到的終端工具。用目前的 Python 跑 `hook_guard.py`；已有就不重複加。
 - `--guard-mode remind|ask|block`（設定檔 `guard_mode`，1.3.1）：hook 標出的呼叫怎麼處理。預設 `remind`：照跑，附一行提醒；`ask`：交給使用者當場決定；`block`：exit 2 擋下，是明確 opt-in 的嚴格模式。**不要預設把 block 裝到工作線**，工作線的 AI 會因此不敢動手（docs/10 L-045）。`remind` 不寫 `--mode`，其他模式在指令加 `--mode X`；沒給時沿用已裝項目的 `--mode`（沒有就是 remind）。模式不同也算 `MISSING (hooks.PreToolUse command)`。
-- `--protect-director <DIRECTOR>`（設定檔 `protect_director`，隱含 `--hooks`）：hook 的 matcher 改成 `Bash|PowerShell|Write|Edit`，指令加 `--protect "<DIRECTOR>"`。`--director-worktree`（設定檔 `director_worktree`）指定的總監 worktree 維持原本的 hook，總監照常改工單。
+- `--protect-director <DIRECTOR>`（設定檔 `protect_director`，隱含 `--hooks`）：hook 的 matcher 再加上 `Write|Edit`，指令加 `--protect "<DIRECTOR>"`。`--director-worktree`（設定檔 `director_worktree`）指定的總監 worktree 維持原本的 hook，總監照常改工單。
 - 已裝的 hook_guard 項目和要的不同時，`--apply` 就地換掉，不另外追加：
   - matcher 或 `--protect` 不同：`MISSING (hooks.PreToolUse matcher)`。
   - 指令不是逐字相同（換了 Python、hook_guard.py 搬走或不存在）：`MISSING (hooks.PreToolUse command)`。
@@ -119,6 +123,25 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
   - 範本裡的 `<PYTHON>`、`<DW>`、`<PAUSE_FLAG>`、`<AUDIT_LOG>` 由 setup 換成實際路徑；selftest 確認範本和 setup 寫出的內容相同。範本不含 sandbox（原生 Windows 沒有）、`blockWritesOutsideWorkingDirectories`（依使用者決定不啟用）和 WSL2 版本。
   - 寫完用 `doctor.py` 看實際生效的是哪些。
 - 項目到位後，實際跑一次 hook：一個要放行的指令（exit 0）、一個要標出的指令，有 `--protect` 時再加一個寫進 `orders/` 的 Write。有 `--profile` 時再加一個每個身分都標出的 MCP 呼叫（`buy_item`，證明規則檔有讀到）。放行那次 stdout 也要是空的。標出的那幾次依模式要得到：block `2`、ask `ask`（ask JSON）、remind `remind`（exit 0 加提醒 JSON）。結果印在 OK / SET 那行，例如 `(hook test: allow=0 block=remind block-rule=remind)`、block 模式 `(hook test: allow=0 block=2 block-write=2 block-rule=2)`；不對就是 `HOOK_FAIL`，exit 1。
+
+## local_checks/（5.0.2，KI-303）：專案自己的檢查
+
+專案要加自己的規則時，寫成 `DIRECTOR/tools/local_checks/<名稱>.py`，不要改 DW 裝進去的檔：升級會換掉那些檔，蓋回舊檔又會讓新版的修正失效。`install.py` 不碰這個資料夾。
+
+```python
+GATES = ("stop_gate",)            # 可省略：省略就是每個閘門都跑
+
+
+def check(gate, context):         # context 是一份複本；閘門知道什麼就給什麼："repo"、"config"、"text"、"path"
+    if "TODO" in context.get("text", ""):
+        return [("WARN", "回覆裡還有 TODO：寫進待辦清單")]
+    return []                     # 沒有話要說
+```
+
+- 等級只有兩種：`BLOCK`（閘門擋下，印這段文字；要寫清楚怎麼做才會過）和 `WARN`（只印）。
+- 讀不進來、丟例外、呼叫 `sys.exit()`、答錯格式或超過 10 秒的檢查，只印一行 `WARN LOCAL_CHECK_BROKEN <檔>: <原因>`，不會擋人，也不會讓閘門當掉。檢查自己印的東西會丟掉。
+- 檔名用 `_` 開頭的不跑（共用的函式可以放那裡）。依檔名順序跑。
+- 載入和執行都在 `_runtime.local_checks(gate, context)`，回傳 `[(等級, 文字)]`。
 
 ## hook_guard.py
 
@@ -355,6 +378,13 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   - `NOT_ENFORCED`：沒生效（有設定把它關掉、claude 版本太舊）。
   - `MISSING`：沒設定。
   - `WARN`、`INFO`、`VERSION` 只是說明，不算失敗。
+- **刻意不裝的項目（5.0.2，KI-306）**：寫進 `director_work.json` 的 `waivers`，例如 `{"item": "spec_gate_hook.py", "reason": "本專案不用規格閘門", "source": "DD-012", "expires": "2027-03-31"}`。`item` 是檢查印出的名稱（`env_scrub`、`isolation`）、變體 hook 的檔名，或 setup 報告裡的一項（`autoCompactWindow`、`inject_scan.py`）。有效時 doctor 和 guard_check 印 `WAIVED`（附理由、決定編號、到期日），不算失敗；過了 `expires` 印 `WAIVER_EXPIRED`，那一項重新計入；缺欄位印 `WAIVER_INVALID`，不套用。`hook_guard`、危險和機密規則、`permissions`、`hooks.PreToolUse`，以及 VARIANT.json 標 `"always_on": true` 的 hook 不能豁免（`WAIVER_REFUSED`）。
+- **裝了但沒在用的工具（5.0.2，KI-319）**：安裝或設定的 PASS 只代表檔案到位，不代表已接進流程。doctor 最後印 `NOTE tool use:`，依步驟（dispatch、stop、release、resume）列出這個專案沒跑過或沒安裝的工具。只是提醒，不計入結果。
+  - 紀錄自動產生：讀到輸入的 hook 會記下自己，以及那一行指令跑的 DW 工具（哪個 Python、有沒有包裝都算；`cat`、`git diff` 這類只讀檔的不算）。存在 `director_work.json` 旁的 `.dw_state/tool_use/`。之前的執行從動作紀錄補算。剛裝好、還沒有紀錄時印 `no record yet`，不會說成沒在用。
+  - 設定裡接了線、卻還沒有執行紀錄的 hook 另列一行 `wired as a hook, no run noted so far`（KI-318）。這只是事實：它的事件可能還沒發生。
+  - 每支工具的時機在 `tools/TOOL_WHEN.json`，新增工具沒寫一列，selftest 會失敗。變體在 `VARIANT.json` 用 `tool_when` 補自己的列。
+  - 決定不用某支工具，就在 `director_work.json` 寫 `"tools_not_used": {"plan_check": "計畫放在 issue 系統"}`，之後只列在 `decided not to use`。
+- 裝好的工具被改過（5.0.2，KI-303）：`WARN install: LOCAL_MODIFIED <檔>, ...` 列出每個和 `INSTALL_MANIFEST.json` 不同的檔（`<repo>/DIRECTOR/tools`、`--director` 的 `tools`、doctor 自己所在的資料夾都看），只是提醒，不算失敗。
 - 啟動資料夾（1.3.0）：settings 只從 session 啟動的資料夾讀。doctor 從 `~/.claude/projects` 的對話紀錄數出最近 `--launch-days` 天（預設 30）各 worktree 啟動過幾個 session，印 `INFO launch:`。有防護、卻沒有 session 從那裡啟動，印 `settings unread`；session 從沒有防護的 worktree 啟動、別的 worktree 卻有，印 `WARN launch folder unguarded`。有 `--sessions` 檔時，權限一項取各角色最寬鬆的結論，並檢查檔案權限。
 - 最後一行 `DOCTOR: enforced=n not_verified=m not_enforced=k missing=j warn=w`；有 NOT_ENFORCED 或 MISSING 就 exit 1。不在 git repo 裡 exit 2。沒有 git 程式（2.1.0）也是 exit 2，印 `doctor: git not found (...)` 和裝 Git 或放上 PATH 的提示，不再當掉；git 拒絕讀別人擁有的 repo（dubious ownership）時另外說明。
 - **收尾檢查會讀什麼（5.0.0，KI-045、KI-046）**：有 `director_work.json` 時多兩項：`stop_gate todo`（讀不到待辦清單是 WARN，收尾會被擋一次；讀得到印 INFO 和項數）、`stop_gate wake windows`（INFO 列出 N17 要的 `WAKE_AT` 窗；`"auto"` 是用量紀錄裡有的窗；用量紀錄一個窗都讀不到是 WARN，有一個未來的 `WAKE_AT` 就算）。
@@ -938,7 +968,7 @@ python -I -X utf8 round_check.py --resume <RESUME_STATE.md> ...
 ## report_vs_audit.py（1.3.0）
 
 ```text
-python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.jsonl> [--log ...] [--session <id>] [--tolerance-min 15]
+python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.jsonl> [--log ...] [--session <id>] [--tolerance-min 10] [--order <工單.md>]
 ```
 
 - 報告裡的主張來自兩處：`RAN:` 行（`` RAN: `指令` exit=0 at=19:40 ``，exit 和 at 可省），以及 TESTS / EVIDENCE / DONE 欄位裡看起來是跑 selftest、Unity、Blender 或雜湊檢查的 `` `指令` ``（同一行的 `exit=N`；PASS、OK、通過 當成 exit 0）。
@@ -971,6 +1001,14 @@ python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.js
   - `--lead 檔`（可重複）：查 lead 自己寫的檔（GATE_VERDICT、DIRECTOR_LOG）。RAN 行照樣當主張；每一行以 `YYYY-MM-DD HH:MM` 開頭的時間戳，拿最早把這一行寫進去的那筆呼叫比：比呼叫晚 1 分鐘以上、或早超過 `--tolerance-min`，FAIL（時間不符）。加 `--repo` 時，寫了 COMMIT 和 7 位以上 hex 的行另外和那個 commit 的時間比。找不到寫入呼叫的行另計 `stamps_unfound=n`。
   - 最上層攔下所有例外，exit 2 一行，不印 Traceback。
   - 時間不要手打：RAN 行和時間戳用 `ran_line.py` 產生。
+- 5.0.2（KI-302）：紀錄裡找不到值的變數（`$x`、`$_`、迴圈變數）不再算證據，以前一行有幾個變數就能讓沒跑過的指令變成 OK。
+  - 主張的程式名稱，和至少 2 個詞，要在紀錄裡有寫出來的字可以對；變數可以佔一個位置，但不算數。路徑有一部分是變數（`$ROOT/tools/x.py`）照樣算。
+  - 只能靠變數對上的主張印 **UNVERIFIED**（in log variables），不算 OK、不算 FAIL，exit code 不變，審查的人要自己看；連一個寫出來的字都對不到就是 FAIL（沒跑）。
+  - 主張照呼叫的原文寫（連 `$x` 一起抄）時仍是 OK。主張要對到完整的詞，`ls` 不再對到 `tools` 裡面的字。
+- 5.0.2（KI-317）：寫報告的那一步不能替報告作證。
+  - 比對前去掉「只是寫出去的文字」：`cat`／`tee` 這類指令的 heredoc 內文、寫進檔案的 PowerShell here-string、腳本裡的報告行（`RAN:`、`TESTS:`、`` - `指令` ``）的反引號內容，和 `ran_line.py --cmd` 的文字。交給 bash、ssh、python 執行的 heredoc 照樣比；同一個呼叫裡真的跑過的指令也照樣算。
+  - 動作紀錄有 agent 編號時，OK 行多印 `agent=<編號>`（主 session 是 `agent=main`），看得出是誰跑的；舊紀錄沒有編號就不印。
+  - 報告沒有 `RAN:` 行時不再安靜：工單要求跑測試，或 `TESTS:`／`EVIDENCE:` 寫了通過卻沒有指令，印 `WARN no_ran`；都沒有就印一行註記，說明 NONE 是「沒東西可查」，不是通過。exit code 都不變。工單用 `--order 檔` 指定；不給就照報告的 `ORDER:` 找報告旁邊或上層的 `orders/`。
 
 ## ran_line.py（2.2.5）
 
@@ -1081,6 +1119,7 @@ python -I -X utf8 waiver.py check   --file WAIVERS.json [--block-hours 8] [--wak
 ```
 
 - 豁免存在 JSON 檔（schema `waivers-v1`，原子寫入），每個程序重新讀，重開不會忘。`--until` 寫解除它的事件（例如授權續約、另一條線的 build 出來）；`--watch` 記那個事件會改到的檔的 SHA-256：內容沒變印 `WAIVED … (unchanged; do not wake)`，檔變了、不見了或 `snooze` 的時間到了才印 `WAKE <線>`。沒寫 until 印 `~ WARN NO_UNTIL`。
+- `check`、`lift`、`unblock` 指到不存在的檔案時印 `WAIVERS: NOT_FOUND`、exit 2（5.0.2，KI-316；路徑打錯以前會被當成沒有豁免）。`add`、`snooze`、`block` 照樣建立檔案。
 - `block` 記錄卡在整合的分支；超過 `--block-hours` 印 `~ INTEGRATION_BLOCKED`：建議在預設關閉的開關後面先合進去，不要一直等。
 - 接法：閒置監看每次跑 `check --wake-only`，有 `WAKE` 行才叫醒那條線。最後一行 `WAIVERS: lanes= wake= blocked_long=`。
 
@@ -1161,6 +1200,8 @@ python -I -X utf8 flag_check.py --flags 開關.json --log 執行.log [--before "
 ```text
 python -I -X utf8 selftest.py
 ```
+
+5.0.2（KI-307）起，在裝了工具的專案裡跑（旁邊有 `INSTALL_MANIFEST.json`、上一層沒有 `PURPOSE.md`）只驗安裝：檔案和安裝紀錄一致、每支工具語法正確、`hook_guard.py` 放行 `git status` 並對 `git push --force` 有反應，印 `selftest: INSTALL_ONLY n/n passed`。測試組要讀規則包自己的檔案，所以印一行 SKIP；`--only <組名>` 仍可單跑一組，缺檔時照名稱 SKIP。任何地方都可以用 `--install-only` 只做這一段。
 
 改過任何工具、`vocabulary.json`、`docs/02`、範本或每輪必讀的文件就跑一次。也會檢查：文件和範本裡的固定用詞和 `vocabulary.json` 一致；README 標「每輪必讀」的文件合計不超過上限（`MUST_READ_LIMIT`，3.0.0 起為 8,192 bytes：四份必讀從 2.1.0 的 9,550 減到 8,173）；README＋BOOTSTRAP＋這四份合計不超過 24 KB（`memory_size_check.py --chain`，`test_chain_size_300`）。要提高上限，commit 訊息寫明原因。GitHub Actions 在每次 push 和 PR 跑同一支（`.github/workflows/selftest.yml`），另外在 PATH 上沒有 git 時再跑一次。
 
@@ -1342,7 +1383,7 @@ hook 的共同格式（不分平台）：stdin 讀一個 JSON；擋下 = exit 2�
 | `.gitattributes`（N7） | `* text=auto` 固定換行，不靠各人的 git 設定；原本以 CRLF 存的檔標 `-text`，一個位元組都不變 | — |
 | `templates/AGENTS.md`（N10） | 各平台共用的 DW 規則段落；`templates/CLAUDE_PROJECT_SECTION.md` 只留 Claude Code 專屬的，用 `@AGENTS.md` 匯入。`memory_size_check.py --chain` 和 `lang_check.py` 都跟著匯入讀 | — |
 | `rules_registry.py check [--changed-since REV]`（5.0.0 S7，KI-162） | 規則登記表 `tools/RULES_REGISTRY.json`（變體：`adapters/<x>/RULES_REGISTRY.json`，`"schema": "dw-rules-registry/1"`）：每列 id、layer、source（`檔案#錨點`）、sentence、form（block／ask／remind／hint／check／test／standard／text／judgment）、enforced_by（`檔案:函式` 或測試名）、added。hint／remind 要 purpose＋trigger，check 要 purpose＋severity，judgment／text 要 judgment_reason、可以不填 enforced_by，judgment 另要 `verify`（5.0.0 KI-187：R-7 的驗證情境，寫法見 docs/07）；standard（5.0.0 KI-162）要 `standard`（checkout 裡的範本或格式檔，可帶 `#錨點`，檔案不在就 RULE_FIELD），也可以不填 enforced_by。新規則照 R-6 的順序選：能刪就刪 → 檢查（工具或測試）→ 標準 → 判斷；text 是剩下沒決定的，`guard_check.py` 會列出來。block／ask 的 id 要在目的表（guard_rules.json、各模組 BLOCK_RULES）找得到，否則 `RULE_NO_PURPOSE`。`--changed-since` 另外用 `rule_change.py` 找新加或改過、沒人登記的規範句：`RULE_UNREGISTERED`；規則編號（5.0.0 KI-192）對照共用登記 `tools/RULE_IDS.json`（`--ids FILE` 可換一份）：G 加數字歸基板，變體自己的規則要用自己的前綴（AG／CDX_／DSH_／CLD_），變體用了基板沒定義的 G 編號、用了 `collisions` 記的撞號，或基板的編號用了變體前綴：`RULE_ID_COLLISION`；變體自己的 BLOCK_RULES 編號沒帶前綴：`RULE_ID_PREFIX`（變體的 selftest 不算）；不是規則的句子結尾寫「（說明）」就不算。exit 0／1，沒有登記表或 REV 不存在 exit 2。只讀。測試：`test_s7_rules_registry_rows`、`test_s7_unregistered_rule_sentence`、`test_ki_192_rule_id_registry`、`test_ki_187_judgment_rows_verified` | 不寫 |
-| `guard_check.py [fixed|all] [--rules DIR] [--ledger FILE] [--changed-since REV] [--director D] [--repo REPO]`（5.0.0 KI-162） | 取代 BOOTSTRAP 第 11 步要專案自己寫的 guard_check（變體的 guard_check 先跑它、再加自己的項目）。規則項目一定跑：`registry`（`rules_registry.check`，`--changed-since` 一併要求新規範句有登記）、`text_only`（登記表 form 還是 text 的列：MISSING，重建行寫 R-6 順序；合法出口是改登記成檢查、標準或判斷）、`ar_repeat`（有已知問題總表時：同一個 AR 條目被兩列以上引用＝教訓回頭了，至少一列要有回歸測試：證據欄的 test_ 名、REGRESSIONS.json 的 `ki`，或登記表裡 `ar` 列出它的列（test／check，或寫了理由的 judgment，給程式看不到的教訓）；引用列有 done 才 MISSING，全部還 open 只印 NOTE）。`--director` 加專案項目：settings（`setup_project_settings.py` 報告模式 exit 0）、ignored（check-ignore）、setup（`setup_check.py`）、每個有 RESUME_STATE 的 worktree 跑 `round_check.py`；`all` 再跑 GUARDS.md「怎麼檢查」欄的 `` `run: 指令` ``，沒有的印 NOTE。另有 `claims`（KI-186，規則 checkout 有 `tools/GUARD_CLAIMS.json` 和 selftest 時）：跑 `guard_claims.check`。每項印 `OK`／`MISSING` 和 `重建:`，最後一行 `GUARD_CHECK: PASS|FAIL items= missing=`；exit 0／1，跑不了 exit 2。只讀。測試：`test_ki_162_guard_check_rules` | 不寫 |
+| `guard_check.py [fixed|all] [--rules DIR] [--ledger FILE] [--changed-since REV] [--director D] [--repo REPO]`（5.0.0 KI-162） | 取代 BOOTSTRAP 第 11 步要專案自己寫的 guard_check（變體的 guard_check 先跑它、再加自己的項目）。規則項目一定跑：`registry`（`rules_registry.check`，`--changed-since` 一併要求新規範句有登記）、`text_only`（登記表 form 還是 text 的列：MISSING，重建行寫 R-6 順序；合法出口是改登記成檢查、標準或判斷）、`ar_repeat`（有已知問題總表時：同一個 AR 條目被兩列以上引用＝教訓回頭了，至少一列要有回歸測試：證據欄的 test_ 名、REGRESSIONS.json 的 `ki`，或登記表裡 `ar` 列出它的列（test／check，或寫了理由的 judgment，給程式看不到的教訓）；引用列有 done 才 MISSING，全部還 open 只印 NOTE）。`--director` 加專案項目：settings（`setup_project_settings.py` 報告模式 exit 0；5.0.2 KI-304 起帶上次 `--apply` 記下的設定檔和選項，`--config FILE` 可另外指定）、ignored（check-ignore）、setup（`setup_check.py`）、每個有 RESUME_STATE 的 worktree 跑 `round_check.py`；`all` 再跑 GUARDS.md「怎麼檢查」欄的 `` `run: 指令` ``，沒有的印 NOTE。另有 `claims`（KI-186，規則 checkout 有 `tools/GUARD_CLAIMS.json` 和 selftest 時）：跑 `guard_claims.check`。5.0.2（KI-303）：裝好的工具和安裝紀錄不同時印 `WARN    LOCAL_MODIFIED <檔>`，不是項目、不影響結果。每項印 `OK`／`MISSING` 和 `重建:`，最後一行 `GUARD_CHECK: PASS|FAIL items= missing=`；exit 0／1，跑不了 exit 2。只讀。測試：`test_ki_162_guard_check_rules` | 不寫 |
 | `guard_claims.py [--repo REPO] [--claims FILE]`（5.0.0 KI-186） | 文件宣稱的防護和程式行為對照：`tools/GUARD_CLAIMS.json`（`dw-guard-claims/1`）列出要對照的文件節（docs/14 防護一節），每條說法（表格列用「表頭第一格\|列第一格」，句子用 text）對到 selftest 裡真的斷言它的 check／expect 名稱。這節的表格列或含粗體的句子沒登記：`CLAIM_ROW_UNMAPPED`；登記的列或句子已不在文件：`CLAIM_STALE`；測試不存在、main() 沒呼叫、或沒有那個名稱的 check（註解掉的不算）：`CLAIM_TEST`；`doc_says` 指定的字不見了（L-079：文件要寫程式實際做的）：`CLAIM_SAYS`；id 重複或 tests／unmapped 都給或都沒給：`CLAIM_ENTRY`。沒有程式行為可測的說法登記成 `unmapped` 加理由，只列 `UNMAPPED`、不算失敗。最後一行 `GUARD_CLAIMS: PASS|FAIL claims= tested= unmapped= problems=`；exit 0／1，沒有登記檔、selftest 或找不到節標題 exit 2。只讀。測試：`test_ki_186_guard_claims_mapped` | 不寫 |
 | `rule_change.py diff / changelog / project-rule`（5.0.0 S6，KI-161） | `diff --since REV [--until REV]`：兩點之間新加、改過、拿掉的規範句（含錨點）、guard_rules.json 的規則、影響結果的設定檔，一項一行（`RULE`／`GUARD`／`SETTING`），只報告、exit 0。`changelog`：DW 自己的規則改了，CHANGELOG 該版那段要寫到檔名或規則 id，且有「對齊初衷」那行，否則 `CHANGELOG_MISSING`／`CHANGELOG_NO_PURPOSE`（exit 1）。`project-rule --topic`：專案自己的規則檔（CLAUDE.md、AGENTS.md、GEMINI.md、TESTING.md…）有沒有寫這件事。程式庫：`changes`、`log_change`、`log_override`、`user_rule_edit`、`is_setting`。測試：`test_s6_rule_change_diff` | 不寫（`log_*` 寫稽核鏈） |
 | `hints.py show RULE_ID TEXT [--round-key K]`（5.0.0 S10） | 提醒管道：`hint()` 回一行 `HINT <id>: <文字>`（只取第一行、最多 200 字），同一輪同一條只回一次（記在 `<state_dir>/hints_seen.json`，留最近 50 輪）；狀態檔壞了或寫不進去，照樣回那行。給了 audit 就在稽核鏈加一行 kind=hint。只提醒、不擋。測試：`test_s10_hint_once_per_round` | `.dw_state/hints_seen.json` |

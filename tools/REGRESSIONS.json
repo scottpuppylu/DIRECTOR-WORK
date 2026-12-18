@@ -2807,6 +2807,94 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: a SCOPE / FORBIDDEN pattern with no slash matches in any folder and a full-width note after a path is dropped; a pattern with a slash, also a leading one, matches exactly what it did"
+    },
+    {
+      "name": "test_ki_302_variable_is_no_proof",
+      "ki": "KI-302",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: report_vs_audit takes a log word that is only a variable with no known value as no evidence: a claim needs its program and 2 words written in the log, else UNVERIFIED (in log variables) or FAIL; a run through a known variable, a part-variable path or an exact quote stays OK"
+    },
+    {
+      "name": "test_ki_317_report_is_not_its_own_proof",
+      "ki": "KI-317",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: report_vs_audit leaves out text a call only writes (here-document for cat, here-string for Set-Content, report lines, ran_line --cmd), names the agent on OK lines when the log has agent ids, and prints WARN no_ran when tests were ordered or claimed passed with no RAN line; scripts given to bash/python still count"
+    },
+    {
+      "name": "test_ki_304_config_is_remembered",
+      "ki": "KI-304",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "without --config the tools use the config remembered at the last setup --apply or the only one found; several or a missing one is a clear error; setup never says OK for an option that set nothing"
+    },
+    {
+      "name": "test_ki_303_local_changes_shown",
+      "ki": "KI-303",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install, doctor and guard_check name every installed tool changed by hand (a warning); tools/local_checks/*.py is the project's own place no install touches, and a broken check there only warns"
+    },
+    {
+      "name": "test_ki_306_waivers",
+      "ki": "KI-306",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an item named in director_work.json waivers (item, reason, source, expires) prints WAIVED and is not counted; an ended or incomplete waiver warns and counts again; security guards cannot be waived"
+    },
+    {
+      "name": "test_ki_319_tool_use",
+      "ki": ["KI-319", "KI-318"],
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every tool has a `when` row; hooks record which tools run; doctor / setup / install name (never fail on) the step tools nobody ran; a fresh install says no record yet; a reader command is no run; a decision is respected; a hook that is wired and has no run noted is named as a fact"
+    },
+    {
+      "name": "test_ki_305_guard_wrapper",
+      "ki": "KI-305",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a registered guard_wrapper is the guard: setup adds no hook_guard.py beside it and takes a put-back one out, doctor tests it and shows the version under it; a script that guards nothing does not count"
+    },
+    {
+      "name": "test_ki_312_mcp_terminals",
+      "ki": "KI-312",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the default hook_guard matcher takes MCP tools that run commands and no other MCP call; an old matcher is renewed in place once; doctor names the uncovered terminal tools in use"
+    },
+    {
+      "name": "test_ki_307_three_small_reports",
+      "ki": "KI-307",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "memory_size_check says the README has no must-read map instead of naming a file nobody wrote; usage_mix counts compact_boundary records, subagents too; selftest in an installed copy checks the installation and skips groups that need the repo"
+    },
+    {
+      "name": "test_ki_308_old_version_lines",
+      "ki": "KI-308",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install and check list the project's rule-file lines that still name another version of the rule pack, as file:line, never a failure"
+    },
+    {
+      "name": "test_ki_316_missing_file_and_one_line",
+      "ki": "KI-316",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "waiver.py check / lift / unblock on a file that is not there is NOT_FOUND with exit 2; doctor prints one settings-unread line with the number of worktrees"
     }
   ]
 }

@@ -7,6 +7,11 @@ Prints one line per failed case and a summary; exit 1 when anything fails. Write
 adapters/deepseek/selftest_deepseek.py --only does; the summary then ends `; only=<n> group(s)`. A name main() does
 not run (a typo, a helper, a group of another suite) or an empty list is an error, exit 2: it never runs 0 groups
 and passes.
+
+5.0.2 (KI-307): in a project that installed the tools (INSTALL_MANIFEST.json beside this file, no PURPOSE.md above it)
+the test groups have nothing to read: without --only it checks the installation alone (under a minute): the files
+against the manifest, each tool's syntax, and hook_guard.py on a harmless and a dangerous command. --only still runs a
+group there; one that needs a file of the rule pack's own repo is a named SKIP. --install-only does the same anywhere.
 """
 import base64
 import datetime
@@ -1630,7 +1635,7 @@ def test_hook_protect(tmp):
     expect("plain --hooks accepts a protected entry (v0.12 rule)", "setup_project_settings.py", 0, *setup, "--hooks", says="OK")
     entries = json.loads((repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     total += 1
-    if len(entries) != 1 or entries[0]["matcher"] != "Bash|PowerShell|Write|Edit" or "--protect" not in entries[0]["hooks"][0]["command"]:
+    if len(entries) != 1 or entries[0]["matcher"] != load_tool_240("setup_project_settings").SHELL_MATCHER + "|Write|Edit" or "--protect" not in entries[0]["hooks"][0]["command"]:
         failures.append(f"setup --protect-director: PreToolUse is {entries}")
     expect("the Director's worktree wants the plain hook", "setup_project_settings.py", 1, *setup, "--protect-director", director,
            "--director-worktree", repo, says="hooks.PreToolUse matcher")
@@ -1638,7 +1643,7 @@ def test_hook_protect(tmp):
            "--director-worktree", repo, "--apply", says="SET")
     entries = json.loads((repo / ".claude" / "settings.local.json").read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
     total += 1
-    if len(entries) != 1 or entries[0]["matcher"] != "Bash|PowerShell" or "--protect" in entries[0]["hooks"][0]["command"]:
+    if len(entries) != 1 or entries[0]["matcher"] != load_tool_240("setup_project_settings").SHELL_MATCHER or "--protect" in entries[0]["hooks"][0]["command"]:
         failures.append(f"setup --director-worktree: PreToolUse is {entries}")
 
     # v0.13 batch 3 (H04): the whole command is compared, and the installed hook is run once to allow, once to block
@@ -4091,11 +4096,12 @@ def test_report_vs_audit_224(tmp):
             ("no absolute claim, relative log", [('    return ("/" in log_word and not log_word.startswith(("/", ".", "-"))'
                                                   ' and re.match(', '    return (False and re.match(')], False),
             ("no launcher-kept compare", [('        return word_match(fold(launched), norm(command).split(" "), cut, '
-                                           'short)\n', "        return False\n")], False),
+                                           'short, need=need)\n', "        return False\n")], False),
             ("no options in another order", [('            or any_order(words, have.split(" "), leaves_out(words) if '
-                                              'short is None else short))\n', "            or False)\n")], False),
-            ("another order may leave options out", [("            if used != sorted(used) and (short or len(used) == "
-                                                      "len(log_options)):\n", "            if used != sorted(used):\n")],
+                                              'short is None else short, loose))\n', "            or False)\n")],
+             False),
+            ("another order may leave options out", [("            if (used != sorted(used) and (short or len(used) == "
+                                                      "len(log_options))\n", "            if (used != sorted(used)\n")],
              False),
             ("no ；", [('text.replace("；", ";")', 'text.replace("；", "；")')], False),
             ("no CJK-note fold", [('    words = fold(want.split(" "))\n', '    words = want.split(" ")\n')], False),
@@ -4109,8 +4115,9 @@ def test_report_vs_audit_224(tmp):
             ("no separate calls", [("        parts = split_runs(claim, mine, offset, tolerance)\n",
                                     "        parts = None\n")], True),
             ("no cut cover", [("                if cover is not None:\n", "                if False:\n")], True),
-            ("cut part printed as OK", [("        if index in in_cut:\n", "        if False:\n")], True),
-            ("the kept part of a cut call is UNVERIFIED", [("        if index in in_cut:\n",
+            ("cut part printed as OK", [("        if index in in_cut or index in by_variable:\n", "        if False:\n")],
+             True),
+            ("the kept part of a cut call is UNVERIFIED", [("        if index in in_cut or index in by_variable:\n",
                                                             "        if index in in_cut or any(command_of(e)[1] for e in "
                                                             "shown):\n")], True),
             ("UNVERIFIED not counted", [("            unverified += 1\n", "            pass\n")], True),
@@ -5816,7 +5823,9 @@ def test_doctor(tmp):
     log = folder / "audit" / "wt.jsonl"
     pause = folder / "PAUSE"
     setup = ("--repo", wt, "--only-this", "--pause-flag", pause, "--guard-mode", "block")
-    expect("setup plain first", "setup_project_settings.py", 0, *setup, "--apply", says="SET")
+    expect("setup plain first", "setup_project_settings.py", 0, *setup[:3], "--apply", says="SET")
+    expect("setup hook options without a hook are no OK (KI-304)", "setup_project_settings.py", 1, *setup, "--apply",
+           says=["NO_EFFECT   --guard-mode", "RESULT 2 option(s) without effect"], lacks="worktree(s) need")
     expect("setup --runtime-guard default log is in the git common dir", "setup_project_settings.py", 1, *setup,
            "--runtime-guard", says=["runtime_guard=on", "guard_profile=worker", "director-audit/{worktree}-{container}.jsonl",
                                     "env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"])
@@ -10845,6 +10854,44 @@ def optional_absent(source, tools_dir):
                   if not (pathlib.Path(tools_dir) / name).is_file() and (name in source or name[:-3] in source))
 
 
+def installed_copy(tools=None):
+    """5.0.2 (KI-307): whether this is the copy a project installed, not the rule pack's repo."""
+    tools = tools or TOOLS
+    return (tools / "INSTALL_MANIFEST.json").is_file() and not (tools.parent / "PURPOSE.md").is_file()
+
+
+def install_only(tools=None):
+    """5.0.2 (KI-307): the quick check of an installed copy; the exit code."""
+    tools, bad, done = tools or TOOLS, [], 0
+    def case(name, ok, detail=""):
+        nonlocal done
+        done += 1
+        if not ok:
+            bad.append(f"{name}: {str(detail)[-600:]}")
+    def call(name, *args, stdin=""):
+        ran = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / name), *map(str, args)], input=stdin,
+                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        return ran.returncode, ran.stdout + ran.stderr
+    if (tools / "INSTALL_MANIFEST.json").is_file():
+        code, out = call("install.py", "check", "--to", tools)
+        case("install.py check", code == 0, out)
+    for path in sorted(tools.glob("*.py")):
+        try:
+            compile(path.read_text(encoding="utf-8"), str(path), "exec", dont_inherit=True)
+            case(path.name, True)
+        except (SyntaxError, ValueError, OSError) as error:
+            case(path.name, False, f"{type(error).__name__}: {error}")
+    for text, silent in (("git status", True), ("git push --force", False)):
+        code, out = call("hook_guard.py", stdin=json.dumps({"tool_name": "Bash", "tool_input": {"command": text}}))
+        case(f"hook_guard.py on `{text}`", (code == 0 and not out.strip()) if silent else bool(out.strip()), f"exit {code} {out}")
+    for failure in bad:
+        print(f"FAIL {failure}")
+    print("SKIP the test groups: they read files of the rule pack's repo (PURPOSE.md, CHANGELOG.md ...), run them there; "
+          "--only NAME runs one here")
+    print(f"selftest: INSTALL_ONLY {done - len(bad)}/{done} passed")
+    return 1 if bad else 0
+
+
 def guarded(test, *args):
     """Run one test group. Without git on PATH, a group that dies on a missing git program is a named skip, not a crash.
     3.0.0 B11: a group that names an optional tool this variant left out is a named skip too."""
@@ -10861,6 +10908,10 @@ def guarded(test, *args):
     try:
         test(*args)
     except OSError as error:
+        if GIT is not None and installed_copy() and isinstance(error, FileNotFoundError) \
+                and TOOLS.parent in pathlib.Path(str(error.filename)).parents:  # 5.0.2 KI-307
+            total, failures[mark[1]:] = mark[0], []
+            return skip(test.__name__, f"needs {pathlib.Path(str(error.filename)).name} of the rule pack's repo, not installed here")
         if GIT is not None:
             raise
         total, failures[mark[1]:] = mark[0], []  # the group is git work: none of its partial results count
@@ -27190,6 +27241,1001 @@ def test_ki_314_scope_bare_glob_any_folder(tmp):
         killed("ki 314: " + name, module is None or bool(module.glob_regex(case[0]).fullmatch(case[1])) != case[2])
 
 
+def rva502_log(path, rows):
+    """5.0.2 helper: an action log with a good hash chain. rows: (HH:MM, tool, command or input, status[, agent id])."""
+    audit, prev, out = load_tool_240("audit_log"), None, []
+    for seq, row in enumerate(rows, 1):
+        clock, tool, given, status = row[:4]
+        entry = {"seq": seq, "ts": f"2026-12-10T{clock}:00.000+00:00", "session_id": "S1",
+                 "agent_id": row[4] if len(row) > 4 else None, "tool": tool, "tool_use_id": f"t{seq}",
+                 "input": audit.summary(given if isinstance(given, dict) else {"command": given}),
+                 "kind": "failure" if status == "error" else "result", "result": {"status": status},
+                 "duration_ms": None, "prev": prev or audit.GENESIS}
+        entry["hash"] = prev = audit.digest(entry)
+        out.append(audit.canonical(entry) + "\n")
+    path.write_bytes("".join(out).encode("utf-8"))
+    return path
+
+
+def main_out(module, *args):
+    """5.0.2 helper: run a tool module's main() in this process, so a mutant runs the same way: (exit code, output)."""
+    import contextlib
+    import io
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        try:
+            code = module.main([str(x) for x in args])
+        except SystemExit as done:
+            code = done.code
+    out.flush()
+    return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+
+def rva502_run(module, folder, log, report, *extra):
+    """5.0.2 helper: report_vs_audit (a module, so a mutant runs the same way) on one report: (exit code, output)."""
+    path = folder / "report.md"
+    path.write_text("SESSION_ID: S1\n" + report, encoding="utf-8")
+    return main_out(module, "--report", path, "--log", log, "--utc-offset", "+00:00", *extra)
+
+
+def setup_out(module, *args):
+    """5.0.2 helper: setup_project_settings (a module, so a mutant runs the same way) with a command line of its own:
+    (exit code, output)."""
+    import contextlib
+    import io
+    out, argv = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), sys.argv
+    sys.argv = ["setup_project_settings.py", *map(str, args)]
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                code = module.main()
+            except SystemExit as done:
+                code = done.code
+                if isinstance(code, str):
+                    print(code)
+                    code = 1
+    finally:
+        sys.argv = argv
+    out.flush()
+    return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+
+def repo_502(folder):
+    """5.0.2 helper: an empty git repository that ignores the local settings file."""
+    folder.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(folder)], check=True, capture_output=True)
+    (folder / ".git" / "info" / "exclude").write_text(".claude/settings.local.json\n.claude/*.bak*\n", encoding="utf-8")
+    return folder
+
+
+def ki304_finder_wrong(rt, root):
+    """The cases project_config gets wrong. root holds the fixture test_ki_304_... made."""
+    wrong = []
+    def case(name, folder, want, problem="", explicit=None):
+        path, how, said = rt.project_config(folder, explicit)
+        got = path.resolve() if path else None
+        if got != (want.resolve() if want else None) or bool(said) != bool(problem) or problem not in (said or ""):
+            wrong.append(f"{name}: {path} {how} {said}")
+    cfg = "director_work.json"
+    case("top folder", root / "top", root / "top" / cfg)
+    case("from a folder inside", root / "top" / "sub", root / "top" / cfg)
+    case("DIRECTOR/<name>/", root / "named", root / "named" / "DIRECTOR" / "web" / cfg)
+    case("none is no problem", root / "bare", None)
+    case("two are a problem naming both", root / "two", None, "--config")
+    case("two: --config settles it", root / "two", root / "two" / "DIRECTOR" / "b" / cfg, "",
+         root / "two" / "DIRECTOR" / "b" / cfg)
+    case("--config that is not there", root / "top", None, "no such file", root / "top" / "gone.json")
+    case("a linked worktree finds the main checkout's", root / "linked", root / "named" / "DIRECTOR" / "web" / cfg)
+    rt.remember_config(root / "named", root / "far" / cfg)
+    case("remembered first", root / "named", root / "far" / cfg)
+    case("remembered for every worktree", root / "linked", root / "far" / cfg)
+    case("--config before the remembered one", root / "named", root / "top" / cfg, "", root / "top" / cfg)
+    rt.remember_config(root / "named", root / "far" / "gone.json")
+    case("a remembered file that is gone is not used", root / "named", root / "named" / "DIRECTOR" / "web" / cfg)
+    (root / "named" / ".git" / rt.CONFIG_MEMORY).write_text("{broken", encoding="utf-8")
+    case("a broken note is no note", root / "named", root / "named" / "DIRECTOR" / "web" / cfg)
+    try:
+        rt.config_for(root / "two")
+        wrong.append("config_for: two configs raise nothing")
+    except ValueError:
+        pass
+    if rt.config_for(root / "bare") is not None or rt.config_for(root / "top") is None:
+        wrong.append("config_for: none / found")
+    if rt.remember_config(root / "far", root / "far" / cfg):
+        wrong.append("remember_config outside a repository says it wrote something")
+    return wrong
+
+
+def ki304_setup_wrong(module, root):
+    """The cases setup_project_settings gets wrong about a missing --config and options without effect."""
+    wrong = []
+    def case(name, code, says, lacks, *args):
+        got, out = setup_out(module, *args)
+        if got != code or any(s not in out for s in says) or any(s in out for s in lacks):
+            wrong.append(f"{name}: exit={got} {out[-600:]}")
+    repo, base = root / "setup", ("--only-this", "--no-inject-scan")
+    for name in (".git/director-work-config.json", ".claude/settings.local.json"):
+        (repo / name).unlink(missing_ok=True)
+    for given, option in ((("--guard-mode", "block"), "--guard-mode"), (("--pause-flag", root / "pause"), "--pause-flag"),
+                          (("--guard-review",), "--guard-review"), (("--director-worktree", repo), "--director-worktree")):
+        case(f"{option} alone changes nothing: not OK", 1, [f"NO_EFFECT   {option} "], ["RESULT OK"],
+             "--repo", repo, *base, "--apply", *given)
+    case("--guard-mode with --hooks is used", 0, ["RESULT OK"], ["NO_EFFECT"],
+         "--repo", repo, "--no-inject-scan", "--hooks", "--guard-mode", "block", "--config", root / "far" / "director_work.json",
+         "--apply")
+    case("the next run uses the remembered config", 0, ["CONFIG ", "far/director_work.json", "RESULT OK"], ["NO_EFFECT"],
+         "--repo", repo, *base, "--hooks", "--guard-mode", "block")
+    case("two configs stop the run", 1, ["CONFIG_UNCLEAR", "--config"], ["RESULT"], "--repo", root / "two", *base)
+    case("a --config that is not there stops the run", 1, ["CONFIG_UNCLEAR", "no such file"], ["RESULT"],
+         "--repo", repo, *base, "--config", root / "gone.json")
+    return wrong
+
+
+def test_ki_304_config_is_remembered(tmp):
+    """KI-304 (5.0.2): without --config a tool asks _runtime.project_config: the config the last setup --apply used,
+    else the only one in the usual places (DIRECTOR/<name>/ included, and the main checkout from a linked worktree); two
+    of them, or a --config that is not there, is an error that names --config. Setup never ends in RESULT OK when an
+    option given by hand set nothing. guard_check asks setup with the options the project was set up with."""
+    root = pathlib.Path(tmp) / "ki304"
+    for name in ("top", "named", "bare", "two", "setup"):
+        repo_502(root / name)
+    text = '{"hooks": false}\n'
+    (root / "top" / "sub").mkdir()
+    for path in ("top", "named/DIRECTOR/web", "two/DIRECTOR/a", "two/DIRECTOR/b", "far"):
+        (root / path).mkdir(parents=True, exist_ok=True)
+        (root / path / "director_work.json").write_text(text, encoding="utf-8")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(root / "named")]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True, capture_output=True)
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", str(root / "linked")], check=True, capture_output=True)
+    rt_path, setup_path = TOOLS / "_runtime.py", TOOLS / "setup_project_settings.py"
+    wrong = ki304_finder_wrong(mutant(rt_path, [], "ki304_rt"), root)
+    check("ki304 the config is found, remembered, or a clear problem", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki304_named", "DIRECTOR/<name>/ is not looked at", [('glob("*/" + CONFIG_NAME)', 'glob("no/" + CONFIG_NAME)')]),
+        ("ki304_first", "the first of two is picked", [("        if len(found) > 1:\n", "        if False:\n")]),
+        ("ki304_gone", "a --config that is not there is taken", [('(path, "--config", None) if path.is_file() else',
+                                                                  '(path, "--config", None) if True else')]),
+        ("ki304_forget", "the remembered one is not used", [("if isinstance(remembered, str) and remembered and",
+                                                              "if False and")]),
+        ("ki304_stale", "a remembered file that is gone is used", [(" and pathlib.Path(remembered).is_file():", ":")]),
+    ]:
+        module = mutant(rt_path, swaps, name)
+        if module is not None:
+            (root / "named" / ".git" / "director-work-config.json").unlink()
+            killed(f"ki304 {what}", ki304_finder_wrong(module, root))
+    wrong = ki304_setup_wrong(mutant(setup_path, [], "ki304_setup"), root)
+    check("ki304 setup: no OK for an option without effect, config remembered", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki304_quiet", "an option without effect ends in OK", [("if given and not used]", "if False]")]),
+        ("ki304_noted", "the config is not remembered", [("if not runtime_tool.remember_config(", "if False and not runtime_tool.remember_config(")]),
+        ("ki304_unclear", "two configs do not stop the run", [('        sys.exit(f"CONFIG_UNCLEAR {problem}")', "        return None")]),
+    ]:
+        module = mutant(setup_path, swaps, name)
+        if module is not None:
+            killed(f"ki304 {what}", ki304_setup_wrong(module, root))
+    # guard_check: a project set up with a worker profile in block mode is not MISSING what it chose itself
+    repo = repo_502(root / "chosen")
+    (repo / "DIRECTOR").mkdir()
+    setup_path_args = ("--repo", repo, "--no-inject-scan", "--guard-profile", "worker", "--guard-mode", "block")
+    expect("ki304 fixture installed", "setup_project_settings.py", 0, *setup_path_args, "--apply", says="RESULT OK")
+    note = json.loads((repo / ".git" / "director-work-config.json").read_text(encoding="utf-8"))
+    check("ki304 the options are remembered, not --repo / --apply",
+          note == {"config": None, "options": ["--no-inject-scan", "--guard-profile", "worker", "--guard-mode", "block"]}, str(note))
+    args = ("--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
+    _, out = run("guard_check.py", *args)
+    check("ki304 guard_check asks setup with the remembered options", "OK      settings" in out, out[-1500:])
+    (repo / ".git" / "director-work-config.json").unlink()
+    _, out = run("guard_check.py", *args)
+    check("ki304 without the note the same project is MISSING (the old false alarm)", "MISSING settings" in out, out[-1500:])
+    code, out = run("doctor.py", "--repo", root / "two")
+    check("ki304 doctor says which config is unclear", "WARN" in out and "director_work.json files (" in out, out[-1500:])
+
+
+def ki303_install_wrong(module, root):
+    """What installing 1.1 over a 1.0 with a hand-edited file and own checks gets wrong."""
+    wrong = []
+    shutil.rmtree(root, ignore_errors=True)
+    rules, to = root / "rules", root / "DIRECTOR" / "tools"
+    for version, body in (("1.0", "a = 1\nb = 2\n"), ("1.1", "a = 1\nb = 3\nc = 4\n")):
+        (rules / "tools").mkdir(parents=True, exist_ok=True)
+        (rules / "VERSION").write_text(version + "\n", encoding="utf-8")
+        (rules / "tools" / "gate.py").write_text(body, encoding="utf-8")
+        (rules / "tools" / "other.py").write_text("x = 1\n", encoding="utf-8")
+        (rules / "tools" / "local_checks").mkdir(exist_ok=True)
+        (rules / "tools" / "local_checks" / "dw.py").write_text("# never DW's to install\n", encoding="utf-8")
+        if version == "1.1":
+            break
+        module.install(rules, to, execute=True)
+        (to / "gate.py").write_text(body + "mine = 1\n", encoding="utf-8")
+        (to / "local_checks").mkdir(exist_ok=True)
+        (to / "local_checks" / "own.py").write_text("# the project's\n", encoding="utf-8")
+    if module.local_edits(to) != ["gate.py"]:
+        wrong.append(f"local_edits {module.local_edits(to)}")
+    dry = "\n".join(module.install(rules, to)[1])
+    if "against the new version: 2 line(s) only in yours, 2 only in the new one" not in dry or "~ EDITED other.py" in dry:
+        wrong.append(f"dry run: {dry}")
+    code, lines = module.install(rules, to, execute=True)
+    kept = next((line for line in lines if line.startswith("~ EDITED_KEPT gate.py: ")), "")
+    mine = pathlib.Path(kept[len("~ EDITED_KEPT gate.py: "):].split("; compare: ")[0])
+    if code or "git diff --no-index" not in kept or not mine.is_file() or "mine = 1" not in mine.read_text(encoding="utf-8"):
+        wrong.append(f"execute: {code} {lines}")
+    if not (to / "local_checks" / "own.py").is_file() or (to / "local_checks" / "dw.py").exists():
+        wrong.append("local_checks: the project's file is gone or DW's was installed")
+    first = root / "first" / "tools"
+    (first / "local_checks").mkdir(parents=True)
+    (first / "local_checks" / "own.py").write_text("# the project's\n", encoding="utf-8")
+    (first / "stale.py").write_text("# old\n", encoding="utf-8")
+    module.install(rules, first, execute=True, clean_stale=True)
+    if not (first / "local_checks" / "own.py").is_file() or (first / "stale.py").exists():
+        wrong.append("--clean-stale: local_checks gone or stale.py kept")
+    return wrong
+
+
+def ki303_local_wrong(rt, folder):
+    """What _runtime.local_checks gets wrong on the checks test_ki_303_... wrote."""
+    import contextlib
+    import io
+    seen, said = io.StringIO(), None
+    context = {"text": "hello", "files": ["a"]}
+    try:
+        with contextlib.redirect_stdout(seen):
+            said = rt.local_checks("stop_gate", context, folder, seconds=2)
+    except BaseException as error:  # noqa: BLE001
+        return [f"the gate crashed: {type(error).__name__}: {error}"]
+    wrong = []
+    text = "\n".join(f"{level} {line}" for level, line in said)
+    for want in ("BLOCK say hello instead (local check a_block.py)", "WARN fyi (local check b_warn.py)",
+                 "WARN LOCAL_CHECK_BROKEN c_raises.py: ValueError", "WARN LOCAL_CHECK_BROKEN d_syntax.py: SyntaxError",
+                 "WARN LOCAL_CHECK_BROKEN e_exit.py: SystemExit", "WARN LOCAL_CHECK_BROKEN f_hangs.py: no answer",
+                 "WARN LOCAL_CHECK_BROKEN g_level.py"):
+        if want not in text:
+            wrong.append(f"no {want!r} in {text}")
+    if any(name in text for name in ("h_other", "_helper", "i_quiet")):
+        wrong.append(f"a check of another gate, a _ file or a quiet one spoke: {text}")
+    if [level for level, _ in said].count("BLOCK") != 1:
+        wrong.append(f"blocks: {text}")
+    if seen.getvalue() or context != {"text": "hello", "files": ["a"]}:
+        wrong.append(f"stdout {seen.getvalue()!r} or the context was changed: {context}")
+    if rt.local_checks("stop_gate", {}, folder / "none"):
+        wrong.append("no folder is not nothing")
+    return wrong
+
+
+def test_ki_303_local_changes_shown(tmp):
+    """KI-303 (5.0.2): an installed tool changed by hand is said at every turn: install names it, how it differs and
+    where the backup keeps it, doctor and guard_check print LOCAL_MODIFIED (a warning, never a failure). A project's
+    own rule has a place no install touches, tools/local_checks/*.py, and a broken one there warns and nothing else."""
+    root = pathlib.Path(tmp) / "ki303"
+    path = TOOLS / "install.py"
+    wrong = ki303_install_wrong(mutant(path, [], "ki303_install"), root / "i")
+    check("ki303 install: edits named, compared, kept; local_checks untouched", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki303_summary", "the difference is not said", [("        if path in replaced:\n            notes", "        if False:\n            notes")]),
+        ("ki303_where", "the backup of the edited file is not named", [("for path in edited if kept_in else []:", "for path in []:")]),
+        ("ki303_dw", "DW installs into local_checks", [(' if not f["path"].startswith(LOCAL_DIR)]\n    for', "]\n    for")]),
+        ("ki303_stale", "--clean-stale takes local_checks out", [("local = [p for p in local if p.startswith(LOCAL_DIR)]", "local = []")]),
+    ]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"ki303 {what}", ki303_install_wrong(module, root / "i"))
+    folder = root / "local_checks"
+    folder.mkdir(parents=True)
+    for name, body in {
+            "a_block.py": 'GATES = ("stop_gate",)\ndef check(gate, context):\n    context["files"].append("b")\n    print("noise")\n'
+                          '    return [("block", "say " + context["text"] + " instead")]\n',
+            "b_warn.py": 'def check(gate, context):\n    return [("WARN", "fyi")]\n',
+            "c_raises.py": "def check(gate, context):\n    raise ValueError('x')\n", "d_syntax.py": "def check(:\n",
+            "e_exit.py": "def check(gate, context):\n    raise SystemExit(2)\n",
+            "f_hangs.py": "import time\ndef check(gate, context):\n    time.sleep(6)\n",
+            "g_level.py": 'def check(gate, context):\n    return [("STOP", "x")]\n',
+            "h_other.py": 'GATES = ("dispatch_check",)\ndef check(gate, context):\n    return [("BLOCK", "h_other")]\n',
+            "i_quiet.py": "def check(gate, context):\n    return None\n", "_helper.py": "raise ValueError('_helper')\n"}.items():
+        (folder / name).write_text(body, encoding="utf-8")
+    rt_path = TOOLS / "_runtime.py"
+    wrong = ki303_local_wrong(mutant(rt_path, [], "ki303_rt"), folder)
+    check("ki303 local checks: block, warn, broken ones only warn", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki303_crash", "a check that exits ends the gate's answer", [("            except BaseException as error:  # noqa: BLE001 - sys.exit() in a check",
+                                                                       "            except ValueError as error:  # noqa: BLE001 - sys.exit() in a check")]),
+        ("ki303_gates", "GATES is not read", [('if gate in getattr(module, "GATES", (gate,)):', "if True:")]),
+        ("ki303_noise", "what a check prints reaches the hook's stdout", [("with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):", "if True:")]),
+    ]:
+        module = mutant(rt_path, swaps, name)
+        if module is not None:
+            killed(f"ki303 {what}", ki303_local_wrong(module, folder))
+    # doctor and guard_check: a real install, with one tool put back by hand
+    repo = repo_502(root / "proj")
+    to = repo / "DIRECTOR" / "tools"
+    expect("ki303 fixture installed", "install.py", 0, "install", "--rules", TOOLS.parent, "--to", to, "--execute", says="INSTALL: DONE")
+    (to / "poll_hint.py").write_text("# an old copy\n", encoding="utf-8")
+    load = load_tool_240("doctor").install_gaps(repo)
+    check("ki303 doctor: LOCAL_MODIFIED names the file, a warning", [g[0] for g in load] == ["WARN"]
+          and "LOCAL_MODIFIED poll_hint.py:" in load[0][1], str(load))
+    code, out = run("guard_check.py", "--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
+    check("ki303 guard_check: LOCAL_MODIFIED is a warning, not an item", "WARN    LOCAL_MODIFIED poll_hint.py (in " in out
+          and "MISSING LOCAL" not in out and out.count("LOCAL_MODIFIED") == 1, out[-1500:])
+
+
+def ki306_reader_wrong(rt, folder):
+    """What _runtime.read_waivers / waiver_for get wrong."""
+    import datetime as _dt
+    folder.mkdir(parents=True, exist_ok=True)
+    today, wrong = _dt.date(2026, 12, 18), []
+    def read(rows):
+        (folder / "c.json").write_text(json.dumps({"waivers": rows}), encoding="utf-8")
+        return rt.read_waivers(folder / "c.json", today)
+    def row(item="spec_gate_hook.py", **change):
+        return {**{"item": item, "reason": "not used here", "source": "DD-012", "expires": "2026-12-31"}, **change}
+    valid, notes = read([row(), row("isolation", expires="2026-12-18")])
+    if sorted(valid) != ["isolation", "spec_gate_hook.py"] or notes:
+        wrong.append(f"two good ones: {valid} {notes}")
+    if rt.waiver_for(valid, "Spec_Gate_Hook.py") is None or rt.waiver_for(valid, "other_spec_gate_hook.py") is not None:
+        wrong.append("matching: not by the exact name")
+    if rt.waiver_for(valid, "isolation", "hook_guard.py") is not None:
+        wrong.append("an item that is also a guard was waived")
+    for bad, word in ((row(expires="2026-12-17"), "WAIVER_EXPIRED"), (row(reason=" "), "WAIVER_INVALID"),
+                      (row(expires="soon"), "WAIVER_INVALID"), ("spec_gate_hook.py", "WAIVER_INVALID"),
+                      *((row(name), "WAIVER_REFUSED") for name in (
+                          "hook_guard", "hook_guard pre-tool", "tools/hook_guard.py", "permissions", "permissions.deny",
+                          "hooks.PreToolUse", "hooks.PreToolUse command", "hook script", "settings", "*", "install", "hooks.py"))):
+        valid, notes = read([bad])
+        if valid or len(notes) != 1 or not notes[0].startswith(word):
+            wrong.append(f"{bad}: {valid} {notes}")
+    if rt.read_waivers(None) != ({}, []) or read("x")[0] or not read("x")[1]:
+        wrong.append("no config / not a list")
+    return wrong
+
+
+def test_ki_306_waivers(tmp):
+    """KI-306 (5.0.2): what a project decided not to install is written down in director_work.json `waivers` (item,
+    reason, source, expires): doctor and guard_check print WAIVED and do not count it; an ended or incomplete one is a
+    warning and the item counts again; a security guard cannot be waived."""
+    root = pathlib.Path(tmp) / "ki306"
+    rt_path = TOOLS / "_runtime.py"
+    wrong = ki306_reader_wrong(mutant(rt_path, [], "ki306_rt"), root / "r")
+    check("ki306 waivers read: valid, ended, incomplete, refused", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki306_ended", "an ended waiver still counts", [("        elif until < today:", "        elif False:")]),
+        ("ki306_guard", "hook_guard can be waived", [("        elif NEVER_WAIVED.search(name) or WIDE_WAIVER.search(name):", "        elif False:")]),
+        ("ki306_alias", "an item that is a guard is waived by another name", [("    if any(NEVER_WAIVED.search(name) for name in names):", "    if False:")]),
+        ("ki306_half", "a waiver without a reason counts", [("        if lacks or until is None:", "        if until is None:")]),
+    ]:
+        module = mutant(rt_path, swaps, name)
+        if module is not None:
+            killed(f"ki306 {what}", ki306_reader_wrong(module, root / "r"))
+    # doctor: a variant hook the project left out on purpose
+    repo, dw, home = repo_502(root / "proj"), root / "dw", root / "home"
+    (home / ".claude").mkdir(parents=True)
+    (dw / "adapters" / "x").mkdir(parents=True)
+    (dw / "tools").mkdir()
+    hooks = [{"path": f"adapters/x/{name}.py", "event": "PreToolUse", "installed_as": "{repo}/.agent/" + name + ".py",
+              "repair": f"install {name}", **more} for name, more in (("spec_gate_hook", {}), ("core_hook", {"always_on": True}))]
+    (dw / "adapters" / "x" / "VARIANT.json").write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+    def doctor(*rows):
+        (repo / "director_work.json").write_text(json.dumps({"schema_version": 1, "waivers": [
+            {"item": item, "reason": "PO left it out", "source": "DD-012", "expires": expires} for item, expires in rows]}), encoding="utf-8")
+        return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json", "--variant-tools", dw / "tools")[1]
+    out = doctor(("spec_gate_hook.py", "2999-01-01"), ("adapters/x/core_hook.py", "2999-01-01"), ("env_scrub", "2999-01-01"))
+    check("ki306 doctor: the waived hook is WAIVED with reason, source and date, without its rebuild line",
+          "WAIVED                   install: waived until 2999-01-01: PO left it out (DD-012); PreToolUse hook adapters/x/spec_gate_hook.py" in out
+          and "install spec_gate_hook" not in out and "WAIVED                   env_scrub: " in out
+          and out.splitlines()[-1].endswith(" waived=2"), out[-1500:])
+    check("ki306 doctor: an always_on hook stays NOT_ENFORCED", "NOT_ENFORCED             install: PreToolUse hook adapters/x/core_hook.py" in out, out[-1500:])
+    out = doctor(("spec_gate_hook.py", "2020-01-01"), ("hook_guard", "2999-01-01"))
+    check("ki306 doctor: an ended one warns and counts again, hook_guard is refused",
+          "WARN                     waivers: WAIVER_EXPIRED spec_gate_hook.py" in out and "WAIVER_REFUSED hook_guard" in out
+          and "NOT_ENFORCED             install: PreToolUse hook adapters/x/spec_gate_hook.py" in out
+          and "MISSING                  hook_guard: " in out and "waived=" not in out, out[-1500:])
+    # guard_check: one item of the setup report, and a whole item
+    gc = load_tool_240("guard_check")
+    waiver = {"item": "x", "reason": "r", "source": "s", "expires": "2999-01-01"}
+    report = "repo=x mode=REPORT\nMISSING     /w (hooks.PostToolUse inject_scan.py, autoCompactWindow)\nRESULT 1"
+    left, waived = gc.drop_waived(report, lambda *names: waiver if "inject_scan.py" in names else None)
+    check("ki306 guard_check: only the named item leaves the report", "MISSING     /w (autoCompactWindow)" in left
+          and [n for n, _ in waived] == ["hooks.PostToolUse inject_scan.py"], f"{left} {waived}")
+    (repo / "DIRECTOR").mkdir()
+    (repo / "DIRECTOR" / "director_work.json").write_text(json.dumps({"schema_version": 1, "waivers": [
+        {"item": item, "reason": "r", "source": "DD-1", "expires": "2999-01-01"} for item in ("autoCompactWindow", "setup")]}), encoding="utf-8")
+    (repo / "director_work.json").unlink()
+    _, out = run("guard_check.py", "--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
+    check("ki306 guard_check prints WAIVED for both kinds", "WAIVED  settings autoCompactWindow (waived until" in out
+          and "WAIVED  setup (waived until" in out, out[-2000:])
+    sc = load_tool_240("setup_check")
+    check("ki306 setup_check knows the key and wants it complete",
+          sc.check_config(json.dumps({"waivers": [{"item": "a", "reason": "b", "source": "c", "expires": "2026-01-01"}]}), []) == []
+          and any("waivers" in p for p in sc.check_config(json.dumps({"waivers": [{"item": "a"}]}), [])))
+
+
+def ki319_wrong(use, root):
+    """KI-319 / 318: the cases a tool_use module gets wrong. A new project under root each time."""
+    wrong = []
+    root.mkdir(parents=True, exist_ok=True)
+    home = root / f"p{len(list(root.iterdir()))}" / "DIRECTOR"
+    (home / "tools").mkdir(parents=True)
+    config = home / "director_work.json"
+    config.write_text('{"schema_version": 1}', encoding="utf-8")
+    tools = str(TOOLS).replace("\\", "/")
+    runs = {f"python -I -X utf8 {tools}/gate_check.py --order o.md": ["gate_check"],
+            f'& "C' + f':/py 3/python.exe" "{tools}/plan_check.py" x': ["plan_check"],
+            f"cd {root.as_posix()} && uv run python DIRECTOR/tools/round_check.py --check": ["round_check"],
+            f"bash wrap.sh {tools}/scope_check.py --repo .": ["scope_check"],
+            f"powershell -Command \"python {tools}/ran_line.py now\"": ["ran_line"],
+            "cd DIRECTOR/tools; python status_gen.py": ["status_gen"],
+            f"cat {tools}/gate_check.py | head": [], f"git diff -- {tools}/gate_check.py": [],
+            f"python -m py_compile {tools}/gate_check.py": [], "python scripts/release.py": [],
+            f"cat > note.md <<'EOF'\npython {tools}/gate_check.py\nEOF": [], "": []}
+    for command, want in runs.items():
+        got = use.tools_in(command)
+        if got != want:
+            wrong.append(f"tools_in {command[:60]!r}: {got}")
+    def said(**more):
+        return "\n".join(use.lines(home, config, TOOLS, **more))
+    first = said()
+    if "no record yet" not in first or "never run" in first or "gate_check" in first:
+        wrong.append(f"fresh install: {first}")
+    if use.seen(home) is not None:
+        wrong.append("a fresh install has a record")
+    use.note_call({"tool_input": {"command": f"python {tools}/gate_check.py"}}, home, "audit_log")
+    if sorted(use.seen(home) or {}) != ["audit_log", "gate_check"]:
+        wrong.append(f"note_call: {use.seen(home)}")
+    then = said()
+    if "plan_check" not in then or "gate_check" in then or "dispatch (before work is handed out)" not in then \
+            or "never run" not in then or "metrics_report" in then or "selftest" in then:
+        wrong.append(f"after one run: {then}")
+    if use.after_install(home, config, TOOLS)[0].count("PASS 只代表檔案到位") != 1:
+        wrong.append("after_install does not say what PASS means")
+    # KI-318: wired and quiet
+    hooks = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f'python "{tools}/stop_gate.py" --config x'}]}],
+                       "PostToolUse": [{"hooks": [{"type": "command", "command": f"python {tools}/audit_log.py append"}]}]}}
+    idle = [line for line in said(settings=[hooks]).splitlines() if "wired as a hook" in line]
+    if len(idle) != 1 or "stop_gate (Stop)" not in idle[0] or "audit_log" in idle[0]:
+        wrong.append(f"wired: {idle}")
+    # decided not to use
+    config.write_text(json.dumps({"schema_version": 1, "tools_not_used": {"plan_check": "in the tracker", "worktree": " "}}), encoding="utf-8")
+    rest = said().splitlines()
+    if [line for line in rest if "plan_check" in line] != [line for line in rest if "decided not to use: plan_check (in the tracker)" in line] \
+            or not any("worktree" in line and "before work" in line for line in rest):
+        wrong.append(f"decided: {rest}")
+    # not installed
+    (home / "tools" / "gate_check.py").write_text("", encoding="utf-8")
+    (home / "tools" / "_runtime.py").write_text("", encoding="utf-8")
+    bare = "\n".join(use.lines(home, config, home / "tools"))
+    if "not installed" not in bare or "known_issues_check" not in bare:
+        wrong.append(f"not installed: {bare}")
+    # a record that cannot be written says nothing and stops nothing
+    blocked = root / f"b{len(list(root.iterdir()))}"
+    blocked.mkdir()
+    (blocked / ".dw_state").write_text("a file, not a folder", encoding="utf-8")
+    try:
+        if use.record(blocked, "gate_check") or use.record(root / "none", "gate_check") or use.record(home, "../x"):
+            wrong.append("record says it wrote what it could not")
+    except Exception as error:  # noqa: BLE001
+        wrong.append(f"record raised {type(error).__name__}")
+    # runs from before the record, in the action log
+    log = rva502_log(blocked / "a.jsonl", [("01:00", "Bash", f"python {tools}/plan_check.py x", "ok"),
+                                           ("02:00", "Bash", f"cat {tools}/round_check.py", "ok")])
+    if sorted(use.from_audit(log)) != ["audit_log", "plan_check"]:
+        wrong.append(f"from_audit: {use.from_audit(log)}")
+    # the ledger
+    (home / "KNOWN_ISSUES.md").write_text("no table here\n", encoding="utf-8")
+    config.write_text('{"schema_version": 1}', encoding="utf-8")
+    note, again = use.ledger_note(home, "dispatch"), use.ledger_note(home, "dispatch")
+    if not note or not note.startswith("~ NOTE KNOWN_ISSUES dispatch") or again is not None:
+        wrong.append(f"ledger_note: {note} / {again}")
+    config.write_text(json.dumps({"tools_not_used": {"known_issues_check": "kept elsewhere"}}), encoding="utf-8")
+    if use.ledger_note(home, "stop") is not None or use.ledger_note(blocked, "stop") is not None:
+        wrong.append("ledger_note speaks where it should not")
+    return wrong
+
+
+def test_ki_319_tool_use(tmp):
+    """KI-319 / KI-318 (5.0.2): tools were installed and nobody ran them. TOOL_WHEN.json says when each tool is used; the
+    hooks keep a record by themselves; doctor, setup and install name what belongs to a step and was never run. Only a
+    note. Counter-examples: a fresh install, another Python or a wrapper, a project that decided not to use a tool."""
+    root, path = pathlib.Path(tmp) / "ki319", TOOLS / "tool_use.py"
+    use = load_tool_240("tool_use")
+    rows = json.loads((TOOLS / "TOOL_WHEN.json").read_text(encoding="utf-8"))["tools"]
+    files = {p.stem for p in TOOLS.glob("*.py")}
+    check("ki319 every tools/*.py has a row in TOOL_WHEN.json, and no row is left over", set(rows) == files,
+          f"no row: {sorted(files - set(rows))} left over: {sorted(set(rows) - files)}")
+    check("ki319 each row has one known `when`, via names real tools", all(row.get("when") in use.WHENS
+          and set(row.get("via", ())) <= files for row in rows.values()),
+          [n for n, row in rows.items() if row.get("when") not in use.WHENS])
+    wrong = ki319_wrong(use, root / "m")
+    check("ki319 the record, the notes and their counter-examples", not wrong, "\n".join(wrong))
+    for name, what, swaps in [
+        ("ki319_fresh", "a fresh install is called unused", [("unused(used if known else None,", "unused(used,"), ("        if not known:\n", "        if False:\n")]),
+        ("ki319_reads", "a command that only reads a tool counts", [("        if ONLY_READS.match(first):", "        if False:")]),
+        ("ki319_decided", "a decision is ignored", [('            if row.get("when") != step or name in no_use:', '            if row.get("when") != step:')]),
+        ("ki319_raise", "a record that fails breaks the hook", [("    except Exception:  # noqa: BLE001 - a record is never worth a broken hook\n        return False", "    except KeyError:\n        return False")]),
+        ("ki319_wired", "a hook that ran is called quiet", [("                if name not in used and name not in no_use:", "                if name not in no_use:")]),
+        ("ki319_once", "the ledger note comes every time", [("        if once:", "        if False:")]),
+    ]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"ki319 {what}", ki319_wrong(module, root / "m"))
+    # through the real hook, the real doctor and the real install
+    repo, home = repo_502(root / "proj"), root / "home"
+    (home / ".claude").mkdir(parents=True)
+    director = repo / "DIRECTOR"
+    director.mkdir()
+    (director / "director_work.json").write_text(json.dumps({"schema_version": 1, "language": {"user": "en", "label": "English"}}), encoding="utf-8")
+    def doctor():
+        return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json", "--director", director)
+    code, out = doctor()
+    check("ki319 doctor on a fresh project: no record yet", "tool use: no record yet" in out and "never run" not in out
+          and out.splitlines()[-1].startswith("DOCTOR:"), out[-900:])
+    call = {"session_id": "S", "cwd": str(repo), "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_use_id": "t",
+            "tool_input": {"command": f"python3.11 {TOOLS.as_posix()}/gate_check.py --order o.md"}, "tool_response": {}}
+    def hook(tool, *args):
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / tool), *map(str, args)], input=json.dumps(call),
+                              capture_output=True, text=True, encoding="utf-8", cwd=str(root))
+    for tool, args in (("audit_log.py", ("append", "--log", root / "a.jsonl")), ("loop_guard.py", ("hook",)),
+                       ("resume_inject.py", ("--file", repo / "none.md")), ("lang_check.py", ("--hook", "stop", "--config", director / "director_work.json"))):
+        done = hook(tool, *args)
+        got = use.seen(director) or {}
+        check(f"ki319 {tool} notes itself", tool[:-3] in got, f"{done.returncode} {done.stdout[-200:]} {done.stderr[-300:]} {sorted(got)}")
+    check("ki319 the tool the command ran is noted too", "gate_check" in (use.seen(director) or {}), str(use.seen(director)))
+    code2, out = doctor()
+    check("ki319 doctor then names the idle ones by step and the exit code stays", code2 == code and "never run in this project" in out
+          and "plan_check" in out and "gate_check," not in out, out[-1200:])
+    elsewhere = root / "other"
+    elsewhere.mkdir()
+    call["cwd"] = str(elsewhere)
+    hook("audit_log.py", "append", "--log", root / "b.jsonl")
+    check("ki319 a folder that does not use the rules gets no record", not list(elsewhere.iterdir()), str(list(elsewhere.iterdir())))
+    target = root / "fresh" / "DIRECTOR"
+    target.mkdir(parents=True)
+    code, out = run("install.py", "install", "--to", target / "tools", "--execute")
+    rest = out.strip().splitlines()
+    check("ki319 install says what PASS means, result line last", code == 0 and "PASS 只代表檔案到位" in out
+          and "no record yet" in out and rest[-1].startswith("INSTALL: DONE"), out[-700:])
+    sc = load_tool_240("setup_check")
+    check("ki319 setup_check wants a reason", sc.check_config('{"tools_not_used": {"plan_check": "x"}}', []) == []
+          and any("tools_not_used" in p for p in sc.check_config('{"tools_not_used": {"plan_check": ""}}', [])))
+
+
+def ki305_wrong(rt, root):
+    """KI-305: what guard_wrapper of a _runtime module gets wrong. Makes the wrapper scripts under root once."""
+    root.mkdir(parents=True, exist_ok=True)
+    good, dumb, loud = root / "my_guard.py", root / "dumb_guard.py", root / "loud_guard.py"
+    good.write_text("import json, subprocess, sys\nraw = sys.stdin.read()\ntext = json.loads(raw)['tool_input'].get('command', '')\n"
+                    "if text.startswith('git push') and 'force' not in text:\n    sys.exit(0)\n"
+                    f"sys.exit(subprocess.run([sys.executable, '-I', '-X', 'utf8', {str(TOOLS / 'hook_guard.py')!r}, '--mode', 'block'],"
+                    " input=raw, text=True, encoding='utf-8').returncode)\n", encoding="utf-8")
+    dumb.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    loud.write_text("print('hello')\n", encoding="utf-8")
+    def entry(path, *more, matcher="*"):
+        return {"matcher": matcher, "hooks": [{"type": "command", "command": " ".join(
+            [f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{path.as_posix()}"', *more])}]}
+    mine, original, pre = entry(good), entry(TOOLS / "hook_guard.py"), entry(TOOLS / "hook_guard.py", "--hook pre-tool")
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}
+    wrong = []
+    def case(name, entries, wanted, wrapper="DIRECTOR/my_guard.py", trees=()):
+        data = {"hooks": {"PreToolUse": entries}}
+        state, note = rt.guard_wrapper(data, root / "tree", wrapper, trees)
+        got = state["entries"] if state else None
+        if got != wanted or (state and state["change"] != (wanted != entries)):
+            wrong.append(f"{name}: {got} {note}")
+        return note
+    (root / "tree").mkdir(exist_ok=True)
+    case("no wrapper registered", [original], None, wrapper=None)
+    case("the wrapper is there: nothing to add", [other, mine], [other, mine])
+    case("the original put back beside it is taken out, the pre-tool hook stays", [mine, original, pre], [mine, pre])
+    if "hook_guard.py is used" not in case("nobody runs it: hook_guard as always", [original], None):
+        wrong.append("no note when nobody runs the wrapper")
+    for path, why in ((dumb, "says nothing"), (loud, "git status")):
+        if why not in case(f"{path.name} is no guard: the original stays", [entry(path), original], None, wrapper=path.name):
+            wrong.append(f"{path.name}: the note does not say why")
+    case("a name that only ends like it", [entry(root / "not_my_guard.py"), original], None)
+    (root / "main" / ".claude").mkdir(parents=True, exist_ok=True)
+    (root / "main" / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {"PreToolUse": [mine]}}), encoding="utf-8")
+    case("a new worktree gets the entry of another one", [], [mine], trees=[root / "main"])
+    return wrong
+
+
+def test_ki_305_guard_wrapper(tmp):
+    """KI-305 (5.0.2): a project whose hook runs its own script in the place of hook_guard.py had the original put back by
+    each setup --apply, and doctor called it unguarded. director_work.json `guard_wrapper` names the script: setup adds
+    nothing beside it, doctor tests it. A script that guards nothing does not count."""
+    root = pathlib.Path(tmp) / "ki305"
+    wrong = ki305_wrong(load_tool_240("_runtime"), root / "w")
+    check("ki305 the wrapper cases", not wrong, "\n".join(wrong))
+    for name, what, swaps in [
+        ("ki305_dumb", "a script that guards nothing counts", [("    if not works:\n        return None, f\"~ WARN guard_wrapper", "    if False:\n        return None, f\"~ WARN guard_wrapper")]),
+        ("ki305_twice", "the original stays beside the wrapper", [("        elif left:\n            wanted.append(dict(item, hooks=left))", "        else:\n            wanted.append(item)")]),
+        ("ki305_pre", "the pre-tool hook goes too", [('                and "--hook" not in str(h.get("command", "")) and not', '                and not')]),
+    ]:
+        module = mutant(TOOLS / "_runtime.py", swaps, name)
+        if module is not None:
+            killed(f"ki305 {what}", ki305_wrong(module, root / "w"))
+    # the real setup and doctor, twice
+    repo, home = repo_502(root / "proj"), root / "home"
+    (home / ".claude" / "projects").mkdir(parents=True)
+    (repo / ".claude").mkdir()
+    local = repo / ".claude" / "settings.local.json"
+    mine = {"matcher": "*", "hooks": [{"type": "command", "command":
+            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{(root / "w" / "my_guard.py").as_posix()}"'}]}
+    local.write_text(json.dumps({"hooks": {"PreToolUse": [mine]}}), encoding="utf-8")
+    config = repo / "director_work.json"
+    config.write_text(json.dumps({"schema_version": 1, "hooks": True, "guard_wrapper": "my_guard.py"}), encoding="utf-8")
+    for turn in (1, 2):
+        code, out = run("setup_project_settings.py", "--repo", repo, "--config", config, "--apply")
+        entries = json.loads(local.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        check(f"ki305 setup --apply leaves the wrapper alone ({turn})", code == 0 and entries == [mine]
+              and "stands in for hook_guard.py" in out, f"{entries} {out[-900:]}")
+    (root / "w" / "hook_guard.py").write_text("", encoding="utf-8")
+    (root / "w" / "INSTALL_MANIFEST.json").write_text('{"version": "3.0.0"}', encoding="utf-8")
+    text = (root / "w" / "my_guard.py").read_text(encoding="utf-8")
+    (root / "w" / "my_guard.py").write_text("OLD = 'hook_guard.py'\n" + text, encoding="utf-8")
+    def doctor():
+        return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json")[1]
+    out = doctor()
+    check("ki305 doctor tests the wrapper, counts it, and says how old the tools under it are",
+          "ENFORCED                 hook_guard: my_guard.py stands in" in out and "MISSING                  hook_guard:" not in out
+          and "under it: 3.0.0" in out and "runs on DIRECTOR-WORK 3.0.0" in out and "hook_guard=yes" in out, [x for x in out.splitlines() if "guard" in x])
+    config.write_text(json.dumps({"schema_version": 1, "hooks": True}), encoding="utf-8")
+    out = doctor()
+    check("ki305 without the key nothing changes", "MISSING                  hook_guard:" in out and "stands in" not in out, out[-1500:])
+    code, out = run("setup_project_settings.py", "--repo", repo, "--config", config)
+    check("ki305 without the key setup wants hook_guard.py", "MISSING     " in out and "hooks.PreToolUse" in out, out[-600:])
+
+
+def ki312_wrong(setup, doctor):
+    """KI-312: which tool names the matchers of a setup module take, as a doctor module reads them."""
+    wrong = []
+    covered = ("Bash", "PowerShell", "mcp__terminal__run_in_terminal", "mcp__shell-server__Run_Command", "mcp__x__start_process",
+               "mcp__x__EXEC", "mcp__unity__execute_code")
+    free = ("mcp__docs__read_page", "mcp__tracker__create_issue", "Read", "WebFetch", "Grep")
+    for name, protect in (("plain", None), ("protect", pathlib.Path("D" ":/x"))):
+        matcher = setup.hook_entry(protect)["matcher"]
+        wrong += [f"{name}: {t} not covered" for t in covered + (("Write", "Edit") if protect else ()) if not doctor.matches(matcher, t)]
+        wrong += [f"{name}: {t} starts the hook" for t in free + (() if protect else ("Write",)) if doctor.matches(matcher, t)]
+    return wrong
+
+
+def test_ki_312_mcp_terminals(tmp):
+    """KI-312 (5.0.2): a command the hook stops in Bash ran in an MCP terminal, because the default matcher was
+    Bash|PowerShell. The default takes MCP tools that run commands (not every MCP call); the old matcher is replaced in
+    place, once; doctor names the terminal tools a project uses that no matcher covers."""
+    root = pathlib.Path(tmp) / "ki312"
+    setup, doctor = load_tool_240("setup_project_settings"), load_tool_240("doctor")
+    wrong = ki312_wrong(setup, doctor)
+    check("ki312 the default matcher: MCP terminals yes, other MCP calls no", not wrong, "\n".join(wrong))
+    read = [(m, t) for m, t, want in (("Bash|PowerShell", "BashOutput", False), ("Edit, Write", "Write", True), ("Write", "TodoWrite", False),
+                                      ("mcp__memory", "mcp__memory__x", False), ("mcp__memory__.*", "mcp__memory__x", True),
+                                      ("^Bash$", "Bash", True), ("Edit.*", "NotebookEdit", True), ("*", "x", True), ("(", "x", False))
+            if doctor.matches(m, t) != want]
+    check("ki312 doctor reads a matcher the way Claude Code does", not read, read)
+    line = next(row for row in (TOOLS / "setup_project_settings.py").read_text(encoding="utf-8").splitlines() if row.startswith("SHELL_MATCHER"))
+    for name, what, new in (("ki312_old", "the old matcher", 'SHELL_MATCHER = "Bash|PowerShell"'),
+                            ("ki312_all", "every MCP call", 'SHELL_MATCHER = "Bash|PowerShell|mcp__.*"')):
+        module = mutant(TOOLS / "setup_project_settings.py", [(line, new)], name)
+        if module is not None:
+            killed(f"ki312 {what}", ki312_wrong(module, doctor))
+    repo, home = repo_502(root / "proj"), root / "home"
+    (home / ".claude").mkdir(parents=True)
+    (repo / ".claude").mkdir()
+    local = repo / ".claude" / "settings.local.json"
+    old = dict(setup.hook_entry(None), matcher="Bash|PowerShell")
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}
+    audit = root / "a.jsonl"
+    rva502_log(audit, [("01:00", "mcp__desk__start_process", "git push", "ok"), ("01:01", "mcp__docs__read_page", {"url": "x"}, "ok"),
+                       ("01:02", "mcp__desk__send", "ls", "ok"), ("01:03", "Bash", "ls", "ok")])
+    def write(entries):
+        local.write_text(json.dumps({"hooks": {"PreToolUse": entries, "PostToolUse": [setup.post_entry(audit)]},
+                                     "permissions": {"allow": ["mcp__term__run_command", "mcp__docs__search", "mcp__term__*"]}}), encoding="utf-8")
+    def seen():
+        return [x for x in run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json")[1].splitlines() if "MCP terminals" in x]
+    write([other, old])
+    rows = seen()
+    check("ki312 doctor names the uncovered terminal tools, not the other MCP tools", len(rows) == 1 and rows[0].startswith("WARN")
+          and "mcp__desk__send, mcp__desk__start_process, mcp__term__run_command:" in rows[0] and "docs" not in rows[0], rows)
+    for turn in (1, 2):
+        code, out = run("setup_project_settings.py", "--repo", repo, "--only-this", "--hooks", "--apply")
+        entries = json.loads(local.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        check(f"ki312 the old matcher is renewed in place, no second entry ({turn})", code == 0 and len(entries) == 2 and entries[0] == other
+              and entries[1]["matcher"] == setup.SHELL_MATCHER, f"{entries} {out[-500:]}")
+    rows = seen()
+    check("ki312 doctor then names only the one whose name says nothing", len(rows) == 1 and "cover mcp__desk__send:" in rows[0], rows)
+    write([dict(old, matcher="*")])
+    check("ki312 matcher * covers all", not seen(), seen())
+
+
+def ki307_usage_wrong(module, root):
+    """KI-307: what the compaction count of a usage_mix module gets wrong."""
+    wrong = []
+    pats, groups = module.load_patterns()[:2]
+    def case(name, folder, total_, subs, ctx):
+        sessions, _ = module.collect(root, [folder], pats)
+        got = module.restart_numbers(sessions, groups, 1)
+        if (got["compactions"], got["compactions_in_subagents"], got["post_compaction_ctx_median"]) != (total_, subs, ctx):
+            wrong.append(f"{name}: {got['compactions']} {got['compactions_in_subagents']} {got['post_compaction_ctx_median']}")
+    case("the records are counted, subagents too, not the small drops", "marked", 4, 2, 80000)
+    case("no records: a big drop is one", "old", 1, 0, 50000)
+    return wrong
+
+
+def ki307_fixture(root):
+    """Two project folders of transcripts: one with compact_boundary records, one without."""
+    def call(mid, minute, ctx):
+        return um_call(mid, f"2026-01-02T10:{minute:02d}:00Z", [("Read", {"file_path": "a.md"})], cache_read_input_tokens=ctx)
+    def mark(uuid, minute):
+        return json.dumps({"type": "system", "subtype": "compact_boundary", "uuid": uuid, "timestamp": f"2026-01-02T10:{minute:02d}:30Z"})
+    marked, old = root / "marked", root / "old"
+    (marked / "s1" / "subagents").mkdir(parents=True)
+    old.mkdir()
+    main = [call("m1", 0, 100000), mark("c1", 0), call("m2", 1, 80000), mark("c2", 1), call("m3", 2, 80000)]
+    (marked / "s1.jsonl").write_text("\n".join(main) + "\n", encoding="utf-8")
+    (marked / "s2.jsonl").write_text("\n".join(main[:2]) + "\n", encoding="utf-8")  # a fork: the same records again
+    (marked / "s1" / "subagents" / "agent-a.jsonl").write_text(
+        "\n".join([call("a1", 3, 90000), mark("c3", 3), call("a2", 4, 70000), mark("c4", 4)]) + "\n", encoding="utf-8")
+    (old / "s3.jsonl").write_text("\n".join([call("o1", 0, 190000), call("o2", 1, 50000), call("o3", 2, 45000)]) + "\n", encoding="utf-8")
+
+
+def test_ki_307_three_small_reports(tmp):
+    """KI-307 (5.0.2): (1) memory_size_check named a file nobody wrote when README has no must-read map; (2) usage_mix
+    guessed compactions from the context size (1 where the transcripts had 129); (3) selftest in a project that installed
+    the tools died on PURPOSE.md: now it checks the installation, and a group that needs the repo is a named SKIP."""
+    root = pathlib.Path(tmp) / "ki307"
+    (root / "proj").mkdir(parents=True)
+    (root / "proj" / "README.md").write_text("# my project\n", encoding="utf-8")
+    code, out = run("memory_size_check.py", "--must-read", root / "proj")
+    check("ki307 no map: said so, no invented file name", code == 1 and "NO_MAP" in out and "has no must-read map" in out
+          and "NOT_FOUND" not in out and "CHAIN: MISSING files=1 " in out, out)
+    (root / "proj" / "README.md").unlink()
+    code, out = run("memory_size_check.py", "--must-read", root / "proj")
+    check("ki307 no README at all is NOT_FOUND README.md", code == 1 and "NOT_FOUND" in out and "NO_MAP" not in out, out)
+    ki307_fixture(root / "t")
+    wrong = ki307_usage_wrong(load_tool_240("usage_mix"), root / "t")
+    check("ki307 usage_mix counts the compact_boundary records", not wrong, "\n".join(wrong))
+    for name, what, swaps in [
+        ("ki307_guess", "the records are not read", [('"compacts": compacts})', '"compacts": []})')]),
+        ("ki307_main", "only main sessions", [('compacted["sub" if s["sub"] else "main"] += len(marks) or len(after)\n        if s["sub"] or not calls:\n            continue',
+                                               'if s["sub"] or not calls:\n            continue\n        compacted["main"] += len(marks) or len(after)')]),
+        ("ki307_none", "no fallback without records", [("[i for i in range(1, len(calls)) if calls[i][\"ctx\"]", "[i for i in range(0) if calls[i][\"ctx\"]")]),
+    ]:
+        module = mutant(TOOLS / "usage_mix.py", swaps, name)
+        if module is not None:
+            killed(f"ki307 {what}", ki307_usage_wrong(module, root / "t"))
+    tools = root / "inst" / "DIRECTOR" / "tools"
+    tools.mkdir(parents=True)
+    code, out = run("install.py", "install", "--to", tools, "--execute")
+    check("ki307 the fixture installs", code == 0, out[-500:])
+    check("ki307 the rule pack's own repo is not an installed copy", installed_copy(tools) and not installed_copy(TOOLS))
+    def own(*args):
+        ran = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "selftest.py"), *args], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", timeout=300)
+        return ran.returncode, ran.stdout + ran.stderr
+    code, out = own()
+    check("ki307 selftest in a project checks the installation", code == 0 and "selftest: INSTALL_ONLY" in out
+          and "Traceback" not in out and "SKIP the test groups" in out, out[-900:])
+    code, out = own("--only", "test_purpose")
+    check("ki307 a group that needs the repo is a named SKIP there", code == 0 and "SKIP test_purpose: needs PURPOSE.md" in out
+          and "Traceback" not in out, out[-900:])
+    code, out = own("--help")
+    check("ki307 --help runs nothing", code == 0 and "usage: selftest.py" in out and "passed" not in out, out[-400:])
+    with open(tools / "gate_check.py", "a", encoding="utf-8") as fh:
+        fh.write("\ndef broken(:\n")
+    code, out = own()
+    check("ki307 a broken tool is a FAIL", code == 1 and "FAIL gate_check.py: SyntaxError" in out, out[-900:])
+
+
+def ki308_wrong(module, root, new):
+    """KI-308: which rule-file lines an install module names as an old version of the rule pack."""
+    (root / "D" / "tools").mkdir(parents=True, exist_ok=True)
+    def put(path, *lines):
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    put(root / "D" / "DIRECTOR_OPERATING_RULES.md", "# rules", "", "規則包：DIRECTOR-WORK 4.0.0+abc.3", f"DW_RULES = {new}",
+        f"規則包 {new}（由 3.0.0 升級）", "規則包 4.0.0 起要寫這一行", "node 20.1.0 and library 1.2.3", "tools 4.9.9-abc.1 here")
+    put(root / "D" / "INDEX.md", "a", "DW 3.1.0")
+    put(root / "D" / "NOTES.md", "DW 3.1.0")
+    put(root / "CLAUDE.local.md", "this project follows DIRECTOR-WORK 4.1.0 (rules pack)")
+    got = [line.split("~ OLD_VERSION ")[1].split(" says ")[0].rsplit("/", 1)[1] for line in module.old_versions(root / "D" / "tools", new, "4.9.9-abc.1")]
+    want = ["DIRECTOR_OPERATING_RULES.md:3", "DIRECTOR_OPERATING_RULES.md:8", "INDEX.md:2", "CLAUDE.local.md:1"]
+    return [] if got == want else [f"{got}"]
+
+
+def test_ki_308_old_version_lines(tmp):
+    """KI-308 (5.0.2): after an upgrade the project's own rule files went on naming the old version for days. install
+    (dry run, done, nothing to change) and check list those lines as file:line; they are facts, never a failure."""
+    root, new = pathlib.Path(tmp) / "ki308", (TOOLS.parent / "VERSION").read_text(encoding="utf-8").strip()
+    module = load_tool_240("install")
+    wrong = ki308_wrong(module, root / "a", new)
+    check("ki308 the lines that name an old version, and no others", not wrong, "\n".join(wrong))
+    for name, what, swaps in [
+        ("ki308_since", "since-when lines count", [("VERSION_WORD.findall(SINCE.sub(\" \", line))", "VERSION_WORD.findall(line)")]),
+        ("ki308_before", "the version installed before is not looked for", [("(before in named or PACK_WORD.search(line))", "PACK_WORD.search(line)")]),
+        ("ki308_any", "a line that names the new version too counts", [("version not in named and", "named != [version] and")]),
+    ]:
+        mod = mutant(TOOLS / "install.py", swaps, name)
+        if mod is not None:
+            killed(f"ki308 {what}", ki308_wrong(mod, root / "a", new))
+    tools = root / "b" / "DIRECTOR" / "tools"
+    tools.mkdir(parents=True)
+    (tools.parent / "INDEX.md").write_text("x\n規則包：DIRECTOR-WORK 4.0.0\n", encoding="utf-8")
+    for args, last in ((("install", "--to", tools), "DRY_RUN"), (("install", "--to", tools, "--execute"), "DONE"),
+                       (("install", "--to", tools, "--execute"), "OK"), (("check", "--to", tools), "PASS")):
+        code, out = run("install.py", *args)
+        check(f"ki308 {args[0]} {last} lists INDEX.md:2", code == 0 and last in out.splitlines()[-1] and "INDEX.md:2 says 4.0.0" in out, out[-500:])
+    (tools.parent / "INDEX.md").write_text(f"x\n規則包：DIRECTOR-WORK {new}\n", encoding="utf-8")
+    check("ki308 an up-to-date file prints nothing", "OLD_VERSION" not in run("install.py", "check", "--to", tools)[1])
+
+
+def ki316_waiver_wrong(module, root, name):
+    """KI-316: what the actions of a waiver module do with a file that is not there."""
+    wrong = []
+    for action, more in (("check", ()), ("lift", ("--lane", "a")), ("unblock", ("--branch", "b"))):
+        path = root / f"{name}_{action}.json"
+        code, out = main_out(module, action, "--file", path, *more)
+        if code != 2 or "NOT_FOUND" not in out or path.exists():
+            wrong.append(f"{action}: {code} {out[-200:]}")
+    path = root / f"{name}_new.json"
+    for args in (("add", "--lane", "a", "--until", "x"), ("check",), ("lift", "--lane", "a"), ("check",)):
+        code, out = main_out(module, args[0], "--file", path, *args[1:])
+        if code != 0 or not path.is_file():
+            wrong.append(f"{args[0]} with a file: {code} {out[-200:]}")
+    return wrong
+
+
+def test_ki_316_missing_file_and_one_line(tmp):
+    """KI-316 (5.0.2): waiver.py check / lift / unblock on a path that does not exist said all was well (exit 0); doctor
+    printed one `settings unread` WARN for each old worktree."""
+    root = pathlib.Path(tmp) / "ki316"
+    root.mkdir()
+    wrong = ki316_waiver_wrong(load_tool_240("waiver"), root, "real")
+    check("ki316 waiver.py says the file is not there", not wrong, "\n".join(wrong))
+    module = mutant(TOOLS / "waiver.py", [('    if a.action in ("check", "lift", "unblock") and not', "    if False and not")], "ki316_exit0")
+    if module is not None:
+        killed("ki316 a missing file is an empty list", ki316_waiver_wrong(module, root, "mut"))
+    repo, home = git_fixture(root / "proj"), root / "home"
+    (home / ".claude" / "projects").mkdir(parents=True)
+    entry = load_tool_240("setup_project_settings").hook_entry(None)
+    for n in range(5):
+        tree = root / f"old{n}"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", f"b{n}", str(tree)], cwd=repo, check=True, capture_output=True)
+        (tree / ".claude").mkdir()
+        (tree / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {"PreToolUse": [entry]}}), encoding="utf-8")
+    out = run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json")[1]
+    rows = [line for line in out.splitlines() if "settings unread" in line]
+    check("ki316 doctor: one line with the number of worktrees", len(rows) == 1 and "(5 worktree(s))" in rows[0]
+          and "and 2 more" in rows[0], "\n".join(rows) or out[-900:])
+
+
+def test_ki_302_variable_is_no_proof(tmp):
+    """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
+    ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
+    written in the log. Counter-examples: a run through a variable with a known value, part of a path in a variable, and
+    a claim quoted exactly as the call was written stay OK; a run that may sit behind a loop variable is UNVERIFIED (exit
+    code unchanged), not FAIL. Mutations: variables count; the program may be a variable; plain text inside a word."""
+    folder = tmp / "ki302"
+    folder.mkdir()
+    log = rva502_log(folder / "a.jsonl", [
+        ("01:00", "PowerShell", "Get-ChildItem $dir | ForEach-Object { $a = $_; $b = $_; $c = $_; $a $b $c $d $e }", "ok"),
+        ("02:00", "PowerShell", "foreach ($t in $list) { python -I $t --self-test }", "ok"),
+        ("03:00", "PowerShell", "$tool = 'tools/lint.py'; python -I $tool --all", "ok"),
+        ("04:00", "Bash", "python -I $ROOT/tools/build_docs.py --check", "ok"),
+        ("05:00", "Bash", "for f in a b; do python tools/render.py $f --size 4; done", "ok"),
+        ("06:00", "Bash", "python x_tools list", "ok"),
+        ("07:00", "Bash", "cp $A $B", "ok")])
+    false_pass = ("RAN: `python -I zzz_nonexistent_tool.py run all` exit=0 at=01:00\n",
+                  "RAN: `python -I zzz_nonexistent_tool.py run all` exit=0\n",
+                  "RAN: `python zzz_a.py one; python zzz_b.py two` exit=0\n",
+                  "RAN: `tools list` exit=0\n",
+                  "RAN: `cp secret.txt out.txt` exit=0\n",
+                  "RAN: `python other.py --size 4` exit=0 at=05:00\n")
+    proven = ("RAN: `python -I tools/lint.py --all` exit=0 at=03:00\n",
+              "RAN: `python -I D" ":/w/tools/build_docs.py --check` exit=0 at=04:00\n",
+              "RAN: `python tools/render.py a --size 4` exit=0 at=05:00\n",
+              "RAN: `foreach ($t in $list) { python -I $t --self-test }` exit=0 at=02:00\n",
+              "RAN: `cp $A $B` exit=0 at=07:00\n")
+    tool = load_tool_240("report_vs_audit")
+    for n, report in enumerate(false_pass):
+        code, out = rva502_run(tool, folder, log, report)
+        check(f"ki 302: a command nobody ran is not OK because of variables ({n})", "\nOK " not in "\n" + out
+              and "ok=0 " in out, out)
+    code, out = rva502_run(tool, folder, log, false_pass[1])
+    check("ki 302: a match on variables alone is a FAIL", code == 1 and "not run in session S1" in out, out)
+    for report in proven:
+        code, out = rva502_run(tool, folder, log, report)
+        check(f"ki 302 counter: still proven: {report[6:60]}", code == 0 and "ok=1 failed=0" in out, out)
+    looped = "RAN: `python -I tools/gate.py --self-test` exit=0 at=02:00\n"
+    code, out = rva502_run(tool, folder, log, looped)
+    check("ki 302 counter: a run that may sit behind a loop variable is UNVERIFIED, not FAIL and not OK",
+          code == 0 and "UNVERIFIED" in out and "in log variables" in out and "ok=0 failed=0" in out
+          and "unverified=1" in out, out)
+    for name, swaps, report in (
+            ("variables count as evidence", [("            shown = evidence(word, log[li])\n", "            shown = True\n")],
+             false_pass[1]),
+            ("the program may be a variable", [("    heads = program_words(claim) if need is None else ()\n",
+                                                "    heads = ()\n")], "RAN: `zzz.exe tools/render.py --size 4` exit=0\n"),
+            ("text inside a longer word matches", [('return re.search(r"(?<![\\w.-])" + re.escape(want) + '
+                                                    'r"(?![\\w-])", have) is not None', "return want in have")],
+             false_pass[3]),
+            ("a match on variables is printed OK", [("        if index in in_cut or index in by_variable:\n",
+                                                     "        if index in in_cut:\n")], looped)):
+        module = mutant(TOOLS / "report_vs_audit.py", swaps, "rva_ki302")
+        used = log
+        if "program" in name:
+            used = rva502_log(folder / "b.jsonl", [("01:00", "Bash", "$RUN tools/render.py --size 4", "ok")])
+            code, out = rva502_run(tool, folder, used, report)
+            check("ki 302: a program held in a variable is not proof of another program", "ok=0" in out, out)
+        killed("ki 302: " + name, module is None or "ok=1" in rva502_run(module, folder, used, report)[1])
+
+
+def test_ki_317_report_is_not_its_own_proof(tmp):
+    """5.0.2 (KI-317): the call that wrote the report held its commands in a here-document, so the report proved itself.
+    Text that is only written out is left out; OK lines name the agent; no RAN line where tests were asked for is a WARN.
+    Counter-examples: a script really given to bash or python, a command beside the here-document, a claim that is the
+    whole call, and a log with no agent ids. Mutations: bodies kept, report lines kept, --cmd kept, no WARN, no agent."""
+    folder = tmp / "ki317"
+    (folder / "orders").mkdir(parents=True)
+    claim = "RAN: `python tools/gate_a.py --all` exit=0\n"
+    body = "SESSION_ID: S1\n" + claim
+    writers = {
+        "heredoc": ("Bash", f"cat > out/report.md <<'EOF'\n{body}EOF"),
+        "heredoc cut off": ("Bash", {"command": f"cat > out/report.md <<'EOF'\n{body}" + "text " * 200}),
+        "here-string": ("PowerShell", f"@'\n{body}'@ | Set-Content -Encoding utf8 report.md"),
+        "python writer": ("Bash", f"python - <<'PY'\nopen('report.md', 'w').write(\'\'\'{body}\'\'\')\nPY"),
+        "echo": ("Bash", "echo '- `python tools/gate_a.py --all` exit=0' >> report.md"),
+        "ran_line --cmd": ("Bash", 'python tools/ran_line.py --to report.md --exit 0 --cmd "python tools/gate_a.py --all"')}
+    tool = load_tool_240("report_vs_audit")
+
+    def run(module, row, report=claim, *extra):
+        return rva502_run(module, folder, rva502_log(folder / "a.jsonl", [("01:00", *row)]), report, *extra)
+
+    for name, (shell, command) in writers.items():
+        code, out = run(tool, (shell, command, "ok"))
+        check(f"ki 317: the call that wrote the report is no proof ({name})", code == 1 and "not run in session S1" in out, out)
+    ran = {
+        "a script given to bash": ("Bash", "bash <<'EOF'\npython tools/gate_a.py --all\nEOF"),
+        "a script given to ssh": ("Bash", "ssh host bash -s <<EOF\npython tools/gate_a.py --all\nEOF"),
+        "run and report in one call": ("Bash", f"python tools/gate_a.py --all\ncat > r.md <<'EOF'\n{body}EOF"),
+        "run after the report": ("Bash", f"cat > r.md <<'EOF'\n{body}EOF\npython tools/gate_a.py --all"),
+        "ran_line runs it": ("Bash", "python tools/ran_line.py --to r.md -- python tools/gate_a.py --all"),
+        "here-string kept in a variable": ("PowerShell", "$x = @'\nnote\n'@\npython tools/gate_a.py --all > o.txt")}
+    for name, (shell, command) in ran.items():
+        code, out = run(tool, (shell, command, "ok"))
+        check(f"ki 317 counter: {name} is proof", code == 0 and "ok=1 " in out and "agent=" not in out, out)
+    whole = "cat > a.txt <<'EOF'\nhello\nEOF"
+    code, out = run(tool, ("Bash", whole, "ok"), "RAN:\n```\n" + whole + "\n``` exit=0\n")
+    check("ki 317 counter: a claim that is the whole call, body included, is proof", code == 0 and "ok=1 " in out, out)
+    sub_agent = ("Bash", "python tools/gate_a.py --all", "ok", "w7")
+    code, out = run(tool, sub_agent)
+    check("ki 317: the OK line names the agent that ran it", code == 0 and "status=ok agent=w7" in out, out)
+    _write_text(folder / "orders" / "WO-1-x.md", "# WO-1\n```text\nTESTS_LOCKED:\n- tests/test_a.py sha256=ab\n```\n")
+    _write_text(folder / "orders" / "WO-2-x.md", "# WO-2\nTESTS_LOCKED:\n- NONE  # only a plan\n```\nWrite the plan.\n")
+    asked = "ORDER: WO-1-x.md REVISION 1\nTESTS: all good\n"
+    code, out = run(tool, sub_agent, asked)
+    check("ki 317: tests ordered, no RAN line: a WARN, exit unchanged", code == 0 and "WARN no_ran: the order asks for tests"
+          in out and "REPORT_VS_AUDIT: NONE" in out, out)
+    code, out = run(tool, sub_agent, "TESTS: 12/12 PASS\n", "--order", folder / "orders" / "WO-2-x.md")
+    check("ki 317: a pass with no command is a WARN too", code == 0 and "WARN no_ran: TESTS: says a pass" in out, out)
+    code, out = run(tool, sub_agent, "ORDER: WO-2-x.md REVISION 1\nDONE: the plan\n")
+    check("ki 317 counter: no tests asked: a note, no WARN", code == 0 and "WARN" not in out and "nothing was checked" in out, out)
+    code, out = run(tool, sub_agent, asked + claim)
+    check("ki 317 counter: with a RAN line nothing is added", code == 0 and "no_ran" not in out and "~ note" not in out, out)
+    for name, swaps, wrong in (
+            ("here-document bodies are compared", [("ends.append((found.group(2), RUNS_TEXT.search(statement) is not None))",
+                                                    "ends.append((found.group(2), True))"),
+                                                   ('    if "`" in text:\n', "    if False:\n")],
+             lambda m: "ok=1 " in run(m, (*writers["heredoc"], "ok"))[1]),
+            ("here-strings are compared", [('        text = PS_HERE.sub("@text@", text)\n', "        pass\n"),
+                                           ('    if "`" in text:\n', "    if False:\n")],
+             lambda m: "ok=1 " in run(m, (*writers["here-string"], "ok"))[1]),
+            ("report lines are compared", [('    if "`" in text:\n', "    if False:\n")],
+             lambda m: "ok=1 " in run(m, (*writers["python writer"], "ok"))[1]),
+            ("--cmd is compared", [('    if "ran_line" in text:\n', "    if False:\n")],
+             lambda m: "ok=1 " in run(m, (*writers["ran_line --cmd"], "ok"))[1]),
+            ("every body is dropped", [("RUNS_TEXT.search(statement) is not None", "False")],
+             lambda m: "ok=1 " not in run(m, (*ran["a script given to bash"], "ok"))[1]),
+            ("no WARN", [("    if no_run:\n", "    if False:\n")], lambda m: "WARN" not in run(m, sub_agent, asked)[1]),
+            ("no agent", [("    agents = any(", "    agents = False and any(")],
+             lambda m: "agent=w7" not in run(m, sub_agent)[1])):
+        module = mutant(TOOLS / "report_vs_audit.py", swaps, "rva_ki317")
+        killed("ki 317: " + name, module is None or wrong(module))
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -33250,7 +34296,7 @@ def test_pb2_must_read_param(tmp):
         ("pb2mr_rows", "every map row counts", [("\\*\\*每輪必讀\\*\\*\", re.M)", "\", re.M)")]),
         ("pb2mr_extra", "the --chain files are dropped", [(" + (a.chain or [])\n", "\n")]),
         ("pb2mr_nomap", "a README without the map passes", [
-            ("if resident else [\"README.md\", \"docs/(every-round must-read map)\"]", "if resident else [\"README.md\"]")]),
+            ("    if mapless:\n", "    if False:\n")]),
     ]:
         module = mutant(path, swaps, name)
         if module is not None:
@@ -35554,7 +36600,7 @@ def test_ki_170_size_limits(tmp):
     check("KI-170: a rule file of 201 lines is OVER", ("OVER", "rule_lines") in [(s, n) for s, n, _ in rows["rule_over"]],
           str(rows["rule_over"]))
     check("KI-170: a README without the 每輪必讀 map is MISSING, never OK", rows["no_map"][0][0] == "MISSING"
-          and "NOT_FOUND" in rows["no_map"][0][2], str(rows["no_map"]))
+          and "NO_MAP" in rows["no_map"][0][2], str(rows["no_map"]))
     memory = d / "MEMORY.md"
     rel_write(memory, "m" * 6144)
     at = tool.size_limits(d / "fits", memory_index=memory)[-1]
@@ -38536,7 +39582,13 @@ def only_groups(argv):
     ap = argparse.ArgumentParser(prog="selftest.py", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", action="append", metavar="NAME[,NAME]", help="only these test groups of main()")
+    ap.add_argument("--install-only", action="store_true", help="5.0.2: only check this installation (the default in a "
+                    "project that installed the tools)")
     a = ap.parse_args(argv)
+    if a.install_only:
+        if a.only:
+            ap.error("--install-only runs no test group: leave --only out")
+        return "install"
     if a.only is None:
         return None
     wanted = {name.strip() for item in a.only for name in item.split(",") if name.strip()}
@@ -39268,6 +40320,9 @@ def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
     ONLY = only_groups(sys.argv[1:] if argv is None else argv)
+    if ONLY == "install" or (ONLY is None and installed_copy()):  # 5.0.2 KI-307
+        ONLY = None
+        return install_only()
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
     try:
         guarded(test_gate, tmp)
@@ -39610,6 +40665,17 @@ def main(argv=None):
         guarded(test_ki_294_overdue_timers_and_second_file, tmp)
         guarded(test_ki_313_spec_gate_switched_off, tmp)
         guarded(test_ki_314_scope_bare_glob_any_folder, tmp)
+        guarded(test_ki_302_variable_is_no_proof, tmp)
+        guarded(test_ki_303_local_changes_shown, tmp)
+        guarded(test_ki_306_waivers, tmp)
+        guarded(test_ki_319_tool_use, tmp)
+        guarded(test_ki_305_guard_wrapper, tmp)
+        guarded(test_ki_312_mcp_terminals, tmp)
+        guarded(test_ki_307_three_small_reports, tmp)
+        guarded(test_ki_308_old_version_lines, tmp)
+        guarded(test_ki_316_missing_file_and_one_line, tmp)
+        guarded(test_ki_304_config_is_remembered, tmp)
+        guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)
