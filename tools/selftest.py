@@ -26670,6 +26670,525 @@ def test_ki_288_dispatched_items_are_waiting(tmp):
         killed("ki 288: " + name, module is None or evaluate(module, todo(line), "x")["state"] == "PASS")
 
 
+KI289_PASS = (  # what must pass: the first eight are the kinds of sentence that were blocked in real use
+    ("future, reported together later", "另外兩件做完再一起跟你報。"),
+    ("a description of this rule", "收尾時看我有沒有亂說做完了：說「做完」卻沒附實際輸出，就擋；待辦還有沒做完的也擋。"),
+    ("the user's words quoted", "你昨天說：「整個做完之後可以參考別的做法」。所以排在整個做完之後。"),
+    ("a rule quoted", "規則裡有一條「gate 做完不是停點」，我照做。"),
+    ("a table header", "| 階段 | 做什麼 | 做完的樣子 | 粗估 |\n|---|---|---|---|\n| B1 | 查證 | 每列有出處 | 小 |\n做完會附成本表給你看。"),
+    ("a table header with a status column", "| 項目 | 全部完成 | 備註 |\n|---|---|---|\n| 登入 | 否 | 缺圖 |"),
+    ("a plan for later", "計畫會照這個改：額度重置後第一件就做這件，做完用新會話問她同一題，連同成本表一起給你看。"),
+    ("an attributive in quotes", "每個「已完成」都重驗：計畫裡標「已完成」的每一項都要有證據路徑"),
+    ("part of it", "記憶整理：只做完盤點，歸檔還沒開始。"),
+    ("a bare mention in quotes", "檢查只看到「做完」兩個字，就說我宣稱完成。"),
+    ("a bare mention without quotes", "檢查只看到做完兩個字，就說我宣稱完成。"),
+    ("inline code", "欄位 `done` 改名，狀態值 `completed` 不變"),
+    ("attributive", "還沒合併、但已經做完的分支先留著"),
+    ("a condition", "等三條線都做完，我再合併"), ("a condition (2)", "如果全部完成，就發通知"),
+    ("a plan (2)", "今天要把剩下兩項做完"), ("what comes after", "全部做完後，跑比較輪"),
+    ("a definition", "做完的定義：畫面打開看過"), ("a bad habit named", "不要把沒做完的事記成做完"),
+    ("English future", "The export will be done tomorrow."), ("English condition", "I will report once it is done."),
+    ("English part", "Only done with the survey so far"), ("English definition", "A task is done when its output is shown."),
+    ("English quote", 'The status says "completed" but nothing ran'))
+KI289_BLOCK = (  # what must still block without output: the first three were right to block in real use
+    ("done, with problems listed", "兩個畫面的審查做完了，問題不少，修補已經開工。"),
+    ("everything I can do now", "交件前，我能做、又不會和它們撞到的事都已經做完了。"),
+    ("one part is done, the whole is not", "B2 做完了。整個計畫共 8 步，全部做完後，跑比較輪。"),
+    ("and so on", "登入、註冊等功能已完成"), ("words that only look like a modal", "會議記錄已完成，重要工作全部完成，功能全部完成"),
+    ("at last", "總算做完了"), ("the first three", "已完成前三項"), ("the captions", "已完成字幕"), ("set to done", "Status is set to done."),
+    ("an object that starts with a listed word", "已完成後端與會員頁"), ("a heading and a list", "## 已完成的項目：\n- 登入"),
+    ("the emphasised form", "**已完成**"), ("a labelled quote", "結果：「全部完成」"), ("a quote that is the whole line", "「全部完成」"),
+    ("a labelled code span", "狀態：`done`"), ("a table cell", "| 項目 | 狀態 |\n|---|---|\n| 登入 | 已完成 |"),
+    ("not only", "不只完成了登入，也修好註冊"), ("tested after", "做完後測試全部通過了"), ("done after a quote", "「登入」做完了"),
+    ("English", "All tests are done."), ("English labelled", "Status: completed"), ("English with a mention first",
+    'The "done" column is gone and the migration is finished.'))
+
+
+def test_ki_289_done_claim_means_now(tmp):
+    """5.0.2 (KI-289, N13): only "this work is finished now" is a done claim. A part, a plan, a condition, an
+    attributive, quoted words, inline code and a table header are not; a real claim with no output still blocks, the
+    quoted or coded word after a label and the body of a table included. Mutation tested: each of the filters taken
+    out stops a sentence that must pass, and one filter made too wide lets a real claim through."""
+    d, cfg, hook, _ = ki045_gate(tmp, "ki289", KI045_USAGE, done_needs_output=None)
+    sg = load_tool_240("stop_gate")
+    for name, text in KI289_PASS:
+        check(f"ki 289: {name} is no done claim", sg.done_claim(text) is None, f"{sg.done_claim(text)!r} in {text}")
+    for name, text in KI289_BLOCK:
+        check(f"ki 289: {name} is a done claim", sg.done_claim(text) is not None, text)
+    todo = "## TODO\n- [x] a\n"
+    code, out, err = hook(todo, {"session_id": "a", "last_assistant_message": KI289_PASS[0][1]})
+    check("ki 289: the stop hook lets a plan go", code == 0 and "N13" not in out + err, out + err)
+    code, out, err = hook(todo, {"session_id": "b", "last_assistant_message": KI289_BLOCK[0][1]})
+    check("ki 289: the stop hook blocks a claim with no output and says the ways out", code == 2 and "N13" in err
+          and "``` block" in err and "still to do" in err, out + err)
+    code, out, err = hook(todo, {"session_id": "c", "last_assistant_message":
+                                 KI289_BLOCK[0][1] + "\n```\n12 findings, 3 open\n```\n"})
+    check("ki 289: the same claim with its output goes", code == 0, out + err)
+    rule = next(r for r in sg.BLOCK_RULES if r["id"] == "N13")
+    check("ki 289: the rule names such sentences as counter-examples", sum(
+        any(w in n for w in ("做完", "已完成", "完成")) for n in rule["negatives"]) >= 6, str(rule["negatives"]))
+    passes = dict(KI289_PASS)
+    for name, swap, text in (
+            ("quotes would not be read", ("    text = own_words(message or \"\")", "    text = message or \"\""),
+             passes["a bare mention in quotes"]),
+            ("a table header would claim", ("        if TABLE_RULE.match(below):", "        if False:"),
+             passes["a table header with a status column"]),
+            ("a part or a plan would claim", ("CLAIM_BEFORE.search(clause) and not past", "False"), passes["a plan (2)"]),
+            ("a condition would claim", ("CLAIM_CONDITION.search(clause)", "False"), passes["a condition (2)"]),
+            ("what follows would not be read", ("CLAIM_AFTER.match(rest)", "False"), passes["a bare mention without quotes"]),
+            ("a later step would claim", ("CLAIM_LATER.match(rest)", "False"), passes["future, reported together later"]),
+            ("the plan around it would not be read", ("PLAN_LEAD.search(lead)", "False"), passes["a plan for later"])):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki289_" + name.split()[1])
+        killed("ki 289: " + name, module is None or module.done_claim(text) is not None)
+    module = mutant(TOOLS / "stop_gate.py", [("and not past", "")], "stop_gate_ki289_wide")
+    killed("ki 289: a modal before 已經 would hide a claim", module is None or module.done_claim(
+        "這兩項應該已完成") is None)
+
+
+def test_ki_290_week_reset_inferred(tmp):
+    """5.0.2 (KI-290, N17): after the weekly reset on record has passed, a missing week WAKE_AT is not a block: the next
+    reset is worked out as the last one + 7 days, shown as inferred (推算) and not official, with the command that
+    records the real one, and nothing is written. A week whose reset time was never read, the 5h window and a file with
+    only a 30-minute poll still block. Mutation tested."""
+    week_only = {"rate_limits": {"seven_day": {"used_percentage": 20, "resets_at": 1796745600}}}
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki290", week_only)
+    todo, say = "## TODO\n- [ ] next owner=WO-1\n", "BLOCKED_ON_PO: a choice"
+    old = "RESET_AT: 2026-11-30T09:00:00Z window=week\nWAKE_AT: 2026-11-30T09:02:00Z window=week\n"
+
+    def stop(name, text, message=say):
+        return hook(text, {"session_id": name, "last_assistant_message": message})
+
+    code, out, err = stop("a", todo + old)
+    check("ki 290: a passed weekly reset is a reminder, not a block", code == 0 and "STOP_GATE: REMIND" in out + err
+          and "N17" in out + err, out + err)
+    check("ki 290: the next reset is the last + 7 days, said to be inferred and not official",
+          "2026-12-07T09:00:00Z" in out + err and "推算" in out + err and "not an official" in out + err
+          and "--window week --reset" in out + err, out + err)
+    check("ki 290: the inferred time is not written to the wake file", "2026-12-07" not in
+          (d / "RS.md").read_text(encoding="utf-8"), (d / "RS.md").read_text(encoding="utf-8"))
+    code, out, err = stop("b", todo + old.replace("2026-11-30", "2026-11-09"))
+    check("ki 290: several weeks on, it is still the next one from now", code == 0 and "2026-12-07T09:00:00Z" in out + err,
+          out + err)
+    code, out, err = stop("c", todo + "WAKE_AT: 2026-11-30T09:02:00Z window=week\n")
+    check("ki 290: an old file with only WAKE_AT works with no change", code == 0 and "2026-12-07T09:02:00Z" in out + err,
+          out + err)
+    code, out, err = stop("d", todo + old + "WAKE_AT: 2026-12-07T09:02:00Z window=week\n")
+    check("ki 290 counter: a recorded future wake needs no inference", code == 0 and "推算" not in out + err, out + err)
+    code, out, err = stop("e", todo + old, "next I go on")
+    check("ki 290 counter: open work with no legal stop still blocks (N16)", code == 2 and "N16" in err, out + err)
+    for name, text in (("no line", ""), ("a reset never read", "RESET_AT: UNKNOWN window=week\nWAKE_AT: "
+                       "2026-12-03T09:00:00Z window=week poll=30m\n"), ("a time that cannot be read",
+                       "RESET_AT: soon window=week\n"), ("another window", "RESET_AT: 2026-12-04T09:00:00Z window=5h\n")):
+        code, out, err = stop("f" + name, todo + text)
+        check(f"ki 290 counter: {name} still blocks", code == 2 and "N17" in err and "window(s) week" in err, out + err)
+    _write_text(d / "usage.json", json.dumps(KI045_USAGE))
+    code, out, err = stop("g", todo + old + "WAKE_AT: 2026-12-04T09:02:00Z window=5h\n")
+    check("ki 290 counter: a passed 5h wake still blocks (its next reset cannot be worked out)", code == 2
+          and "window(s) 5h;" in err and "推算" in err, out + err)
+    (d / "usage.json").unlink()
+    code, out, err = stop("h", todo + old)
+    check("ki 290: no usage record either: the inferred week is enough", code == 0 and "推算" in out + err, out + err)
+    _write_text(d / "usage.json", json.dumps(week_only))
+    for name, swap, text, want in (
+            ("the last reset would not be used", ("    last = last_reset(settings, base, \"week\", now)", "    last = None"),
+             old, "BLOCK"),
+            ("a 30-minute poll would be taken for a reset", ("if hit is None or \"poll=\" in line:", "if hit is None:"),
+             "RESET_AT: UNKNOWN window=week\nWAKE_AT: 2026-12-03T09:00:00Z window=week poll=30m\n", "REMIND")):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki290_" + name.split()[1])
+        killed("ki 290: " + name, module is None or evaluate(module, todo + text, say)["state"] == want)
+
+
+def test_ki_291_reset_times_local_too(tmp):
+    """5.0.2 (KI-291): a reset or wake time is written in UTC with the same moment in local time at the end of the line
+    (old lines and their readers keep working), and an item whose UNBLOCK_AT / CHECK_BY waits for a quota reset but is
+    set before it (10:00Z read as 10:00 local) is a reminder in one merged line, never a block. An item blocked on
+    something else is not named. Mutation tested."""
+    week_only = {"rate_limits": {"seven_day": {"used_percentage": 20, "resets_at": 1796745600}}}
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki291", week_only)
+    at = datetime.datetime(2026, 12, 8, 9, tzinfo=datetime.timezone.utc)
+    local = at.astimezone().isoformat(timespec="minutes")
+    _write_text(d / "RS.md", "## TODO\n- [x] a\n")
+    code, out = run("stop_gate.py", "wake", "--window", "week", "--reset", "2026-12-08T09:00:00Z", "--write", "--config",
+                    cfg, "--now", "2026-12-04T12:00:00Z")
+    text = (d / "RS.md").read_text(encoding="utf-8")
+    check("ki 291 wake: UTC and local time together, printed and written", code == 0 and all(
+        f"RESET_AT: 2026-12-08T09:00:00Z window=week local={local}" in x for x in (out, text)), out + text)
+    run("stop_gate.py", "wake", "--window", "week", "--reset", "2026-12-08T09:00:00Z", "--write", "--config", cfg,
+        "--now", "2026-12-04T12:00:00Z")
+    text = (d / "RS.md").read_text(encoding="utf-8")
+    check("ki 291 wake: written again, the lines are replaced, not added", text.count("window=week") == 2, text)
+    expect("ki 291 reset_time: the line ends with the local time", "reset_time.py", 0, "--official", "2026-12-08T09:00:00Z",
+           "--now", "2026-12-04T12:00:00Z", says=f"source=official wake_at=2026-12-08T09:03:00Z local={local}")
+    expect("ki 291 reset_time: an unknown reset has no local time", "reset_time.py", 0, "--now", "2026-12-04T12:00:00Z",
+           says="RESET_AT: UNKNOWN poll_every=1800s", lacks="local=")
+    early, utc = load_tool_240("stop_gate").early_items, datetime.timezone.utc
+    two = {"5h": datetime.datetime(2026, 12, 4, 15, tzinfo=utc), "week": at}
+    after = "rerun BLOCKED 等額度重置 UNBLOCK_AT: 2026-12-04T15:02:00Z"
+    check("ki 291: both windows on record, no window named: set after the nearest reset is right",
+          early([(after, "blocked")], two) == {}, str(early([(after, "blocked")], two)))
+    before = after.replace("15:02", "14:00")
+    check("ki 291: both windows on record, no window named: set before the nearest reset is named once",
+          early([(before, "blocked")], two) == {"5h": [before]}, str(early([(before, "blocked")], two)))
+    timer = load_tool_240("stop_gate").both(at)
+    check("ki 291: a message shows both", timer == f"2026-12-08T09:00:00Z (local {local})", timer)
+    wake = "RESET_AT: 2026-12-08T09:00:00Z window=week\nWAKE_AT: 2026-12-08T09:02:00Z window=week\n"
+
+    def stop(name, items):
+        return hook("## TODO\n" + "".join(f"- [ ] {i}\n" for i in items) + wake,
+                    {"session_id": name, "last_assistant_message": "stopping here for now"})
+
+    wrong = "part {} BLOCKED until the machine is free UNBLOCK_AT: 2026-12-08T09:30:00+08:00"
+    code, out, err = stop("a", [wrong.format("one"), wrong.format("two")])
+    said = out + err
+    check("ki 291: UTC read as local (set hours before the reset) is one merged reminder, not a block", code == 0
+          and "REMIND" in said and "before the week quota reset" in said and said.count("before the week quota reset") == 1
+          and "part one" in said and "part two" in said and "2026-12-08T09:00:00Z (local " in said, said)
+    code, out, err = stop("b", ["rerun BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z"])
+    check("ki 291: an item that names the weekly quota and is set before its reset is named", code == 0
+          and "before the week quota reset" in out + err, out + err)
+    code, out, err = stop("c", ["rerun WAITING_ON: WO-7 (quota reset) CHECK_BY: 2026-12-06T09:00:00Z"])
+    check("ki 291: CHECK_BY is read the same way", code == 0 and "before the week quota reset" in out + err, out + err)
+    for name, item in (("set after the reset", "x BLOCKED 等額度重置 UNBLOCK_AT: 2026-12-08T17:30:00+08:00"),
+                       ("blocked on something else", "x BLOCKED waiting for the vendor UNBLOCK_AT: 2026-12-06T09:00:00Z"),
+                       ("a worker's check time", "x WAITING_ON: WO-7 CHECK_BY: 2026-12-05T09:00:00Z"),
+                       ("the 5h window, not on record", "x BLOCKED 等 5h 額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z")):
+        code, out, err = stop("d" + name, [item])
+        check(f"ki 291 counter: {name} is not named", code == 0 and "quota reset" not in out + err, out + err)
+    for name, swap, item in (
+            ("the misread time would pass", ("if quota or misread:", "if quota:"), wrong.format("one")),
+            ("the quota item would pass", ("if quota or misread:", "if misread:"),
+             "x BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z")):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki291_" + name.split()[1])
+        killed("ki 291: " + name, module is None or "before the week quota reset" not in evaluate(
+            module, f"## TODO\n- [ ] {item}\n" + wake, "x")["why"])
+
+
+def test_ki_292_blocked_expires_cancelled_inline(tmp):
+    """5.0.2 (KI-292): three holes in reading the todo list. (1) BLOCKED with `UNBLOCK_AT: <time>` is blocked until that
+    time and doable again after it; with no time it stays blocked as before and is only listed. (2) `- [-]` is
+    cancelled, counted on its own and asked for a reason, not "done". (3) a second `- [ ]` in the middle of a line is
+    named with its line number. (2) and (3) remind, never block. Mutation tested."""
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki292", KI045_USAGE)
+    sg, rt = load_tool_240("stop_gate"), load_tool_240("_runtime")
+
+    def stop(name, *lines, wake=KI045_WAKE, message="stopping here for now"):
+        return hook("## TODO\n" + "".join(x + "\n" for x in lines) + wake, {"session_id": name,
+                                                                             "last_assistant_message": message})
+
+    code, out, err = stop("a", "- [ ] rerun BLOCKED on the vendor UNBLOCK_AT: 2026-12-04T13:00:00Z")
+    check("ki 292: blocked until its UNBLOCK_AT", code == 0 and "STOP_GATE: PASS" in out, out + err)
+    passed = ("- [ ] rerun BLOCKED on the vendor UNBLOCK_AT: 2026-12-04T11:00:00Z", "- [ ] 重跑 卡住 等機器 UNBLOCK_AT：2026-12-03")
+    code, out, err = stop("b", *passed)
+    check("ki 292: once UNBLOCK_AT has passed the item is doable again, the items merged in one line", code == 2
+          and "next doable item: rerun" in err and "2 item(s) whose UNBLOCK_AT / CHECK_BY has passed" in err
+          and "重跑" in err and "new time" in err, out + err)
+    code, out, err = stop("c", *passed, message="BLOCKED_ON_PO: a choice")
+    check("ki 292: a legal stop still stands, the passed items are a reminder", code == 0 and "REMIND" in out + err
+          and "has passed" in out + err, out + err)
+    for n, line in enumerate(("- [ ] item BLOCKED on review", "- [ ] item BLOCKED UNBLOCK_AT: later",
+                              "- [ ] item BLOCKED UNBLOCK_AT: 2026-13-44T99:00")):
+        code, out, err = stop(f"d{n}", line, "- [ ] other 卡住 等回覆")
+        check(f"ki 292 counter: {line[6:]!r} stays blocked as before, only listed in one line", code == 0
+              and "STOP_GATE: PASS" in out and out.count("~ NOTE") == 1 and "2 blocked item(s) with no UNBLOCK_AT" in out,
+              out + err)
+    code, out, err = stop("e", "- [ ] x BLOCKED WAITING_ON: WO-7 CHECK_BY: 2026-12-04T13:00:00Z UNBLOCK_AT: 2026-12-04T11:00:00Z")
+    check("ki 292: WAITING_ON + a future CHECK_BY comes first", code == 0, out + err)
+    code, out, err = stop("f", "- [ ] write UNBLOCK_AT: 2026-12-04T13:00:00Z into the docs")
+    check("ki 292 counter: UNBLOCK_AT without BLOCKED does not park an item", code == 2 and "N16" in err, out + err)
+    _write_text(d / "tasks.json", json.dumps([
+        {"content": "a UNBLOCK_AT: 2026-12-04T13:00:00Z", "status": "blocked"}, {"content": "b", "status": "cancelled"},
+        {"content": "c", "status": "deleted"}, {"content": "d", "status": "completed"}]))
+    settings, base = rt.load_runtime(str(cfg))
+    listed = rt.merge(settings, {"stop_gate": {"todo_json": "tasks.json"}})
+    at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+    check("ki 292: a platform task list: the time is read, cancelled is its own state", [s for _, s in sg.todo_items(
+        listed, base, at)[0]] == ["blocked", "cancelled", "done", "done"] and sg.todo_items(
+            listed, base, at + datetime.timedelta(hours=2))[0][0][1] == "open", str(sg.todo_items(listed, base, at)))
+    check("ki 292: a platform task list is not asked for reasons", "no reason" not in sg.evaluate(
+        "x", listed, base, at + datetime.timedelta(hours=0))["why"], "")
+    code, out, err = stop("g", "- [x] a", "- [-] old export", "- [-] old import 取消：改由 WO-9 做", wake="")
+    said = out + err
+    check("ki 292: [-] is counted as cancelled and one with no reason is reminded of, not blocked", code == 0
+          and "REMIND" in said and "2 cancelled" in said and "old export" in said and "old import" not in said, said)
+    code, out, err = stop("h", "- [x] a", "- [-] old import（原因：改由 WO-9 做）", wake="")
+    check("ki 292 counter: cancelled with a reason passes", code == 0 and "STOP_GATE: PASS" in out and "1 cancelled" in out,
+          out + err)
+    code, out, err = stop("i", "- [x] checked the report - [ ] ship the variant", wake="")
+    check("ki 292: a second checkbox in the middle of a line is a reminder with its line number", code == 0
+          and "REMIND" in out + err and "TODO_INLINE" in out + err and "line 2" in out + err
+          and "ship the variant" in out + err, out + err)
+    code, out, err = stop("j", "- [x] explain that `- [ ]` opens an item", "<!-- each line: `x`", "use - [ ] item here -->",
+                          "```", "x - [ ] sample", "```", wake="")
+    check("ki 292 counter: inline code, a comment and a ``` block are not second checkboxes", code == 0
+          and "TODO_INLINE" not in out + err and "STOP_GATE: PASS" in out, out + err)
+    root = TOOLS.parent
+    check("ki 292: the template and docs/06b give the form", all("UNBLOCK_AT:" in (root / f).read_text(encoding="utf-8")
+          for f in ("templates/RESUME_STATE.md", "docs/06b_on_demand_procedures.md")))
+    for name, swap, line, wrong in (
+            ("a passed UNBLOCK_AT would stay blocked", ('        return "open" if at <= now else state',
+                                                        "        return state"), passed[0], lambda r: r["state"] != "BLOCK"),
+            ("[-] would be done", ('{"-": "cancelled"}', "{}"), "- [-] old export",
+             lambda r: "cancelled" not in r["why"]),
+            ("the middle of a line would not be read", ("INLINE_BOX.search(line)", "None"), "- [x] a - [ ] b",
+             lambda r: "TODO_INLINE" not in r["why"])):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki292_" + re.sub(r"\W", "", name.split(" would")[0]))
+        killed("ki 292: " + name, module is None or wrong(evaluate(module, f"## TODO\n{line}\n" + KI045_WAKE, "x")))
+
+
+def test_ki_293_po_status_is_not_an_instruction(tmp):
+    """5.0.2 (KI-293): the PO source reminder of the closing check is for a relayed instruction. A sentence that only
+    names why the work stopped (the pause the PO ordered) and the quoted words of another session are not one; an
+    instruction, an authorisation and the PO's own quoted words still need their source. Orders and reports
+    (dispatch_check) are checked as before. Mutation tested."""
+    d = tmp / "ki293"
+    d.mkdir()
+    (d / "RESUME_STATE.md").write_text("## TODO\n- [x] done\n", encoding="utf-8")
+    cfg = d / "director_work.json"
+    cfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False}}}), encoding="utf-8")
+    quiet = ("收尾檢查已通過：stop_gate 判定合法停止（PO 指示的暫停），沒有任何 WARN。", "目前是 PO 要求的停工期間，不動任何檔案。",
+             "依 PO 指示暫停中，等下一個指令。", "停點：PO 決定收尾。", "Paused per the PO's request.",
+             "總監回報：「PO 說先做 UI，其他往後排」，我這邊沒有動作。", "The Director wrote: \"the PO said ship the UI first\".",
+             "協調者來訊：\n\n> PO 指示改用新的資料夾\n\n我還在等工單。")
+    loud = ("PO 說今天先停。", "依 PO 指示暫停；PO 說改做 B。", "PO 要求停止使用舊工具。", "PO 指示的停止條件改成三天。",
+            "依 PO 指示暫停，改做 B。", "總監回報：「PO 已核准發版」。", "The Director wrote: \"the PO approved the release\".",
+            "總監說 PO 說「先做 B」。", "PO：「全部修完」", "Paused per the PO, use the new tool instead.",
+            "> PO 指示改用新的資料夾", "PO 說：「照總監說的做」")
+    sg = load_tool_240("stop_gate")
+    said = {t: sg.po_flagged(t, [d]) for t in quiet + loud}
+    check("ki 293: naming the pause or quoting another session is not a relayed instruction",
+          not [t for t in quiet if said[t]], str([t for t in quiet if said[t]]))
+    check("ki 293 counter: instructions, authorisations and the PO's own words still need a source",
+          all(said[t] for t in loud), str([t for t in loud if not said[t]]))
+    both_lines = sg.po_flagged("依 PO 指示暫停中。\nPO 說改做 B。", [d])
+    check("ki 293: the line number and the original words are kept", both_lines == [(2, "PO 說改做 B。")], str(both_lines))
+    expect("ki 293: the closing check passes", "stop_gate.py", 0, "check", "--config", cfg, "--message", quiet[0],
+           "--strict", says="STOP_GATE: PASS", lacks="PO:")
+    expect("ki 293 counter: --strict still blocks a new instruction", "stop_gate.py", 1, "check", "--config", cfg,
+           "--message", loud[1], "--strict", says=["STOP_GATE: BLOCK", "PO: the last message relays"])
+    order = d / "order.md"
+    order.write_text("LANG = zh-Hant-TW\n依 PO 指示暫停中。\n", encoding="utf-8")
+    expect("ki 293 counter: an order still names the source", "dispatch_check.py", 0, "--order", order,
+           says="~ WARN PO_UNSOURCED")
+    for name, swap, wrong in (
+            ("the status sentence is read as an instruction", ("PO_PAUSE.sub(blank, line)", "line"),
+             lambda m: bool(m.po_flagged(quiet[0], [d]))),
+            ("the words of another session are read as ours", ("RELAY_LEAD.search(line[:hit.start()])", "False"),
+             lambda m: bool(m.po_flagged(quiet[5], [d]))),
+            ("a relayed authorisation would pass", ("not PO_GRANT.search(hit.group(0))", "True"),
+             lambda m: not m.po_flagged(loud[5], [d])),
+            ("stopping the use of a thing would pass", ("(?!條件", "(?!沒有"), lambda m: not m.po_flagged(loud[3], [d]))):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki293_" + str(len(name)))
+        killed("ki 293: " + name, module is None or wrong(module))
+
+
+def test_ki_294_overdue_timers_and_second_file(tmp):
+    """5.0.2 (KI-294): a timer more than a day past and not done is named at every closing (a REMIND, never a block) and
+    as TIMER_OVERDUE in leftovers; open timers in a second registry of the same workspace (written without --config)
+    are named too. The wake-<window> records of stop_gate wake, a registry with a config of its own and one with
+    nothing open are left alone. Mutation tested."""
+    root = tmp / "ki294"
+    base = root / "DIRECTOR" / "claude"
+    (base / ".dw_state").mkdir(parents=True)
+    cfg = base / "director_work.json"
+    cfg.write_text(json.dumps({"runtime": {"locks": {"dir": "locks"}}}), encoding="utf-8")
+    _write_text(base / "RESUME_STATE.md", "## TODO\n- [x] done\n")
+    mine, now = base / ".dw_state" / "wake_timers.json", ("--now", "2026-12-04T12:00:00Z")
+
+    def timers(path, *rows):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(path, json.dumps({"timers": [{"id": i, "at": at, "done": done, "by": by, "what": "check"}
+                                                 for i, at, done, by in rows]}))
+
+    def check_now():
+        return run("stop_gate.py", "check", "--config", cfg, "--message", "stopping", *now)
+
+    timers(mine, ("nightly", "2026-12-02T20:30:00Z", False, "x"), ("weekly", "2026-12-01", False, "x"),
+           ("shut", "2026-12-01T00:00:00Z", True, "x"), ("today", "2026-12-04T01:00:00Z", False, "x"),
+           ("ahead", "2026-12-09T01:00:00Z", False, "x"), ("wake-5h", "2026-12-01T00:00:00Z", False, "stop_gate.py wake"))
+    code, out = check_now()
+    check("ki 294: timers over a day late are named in one line, not blocking", code == 0 and "STOP_GATE: REMIND" in out
+          and "2 timer(s)" in out and "nightly" in out and "weekly" in out and out.count("TIMER_OVERDUE") == 1
+          and "timer-done" in out and "timer-add" in out, out)
+    check("ki 294 counter: done, under a day late, ahead and wake records are not named",
+          not [w for w in ("shut", "today", "ahead", "wake-5h") if w in out], out)
+    code, out = run("stop_gate.py", "leftovers", "--config", cfg, *now)
+    check("ki 294: leftovers names them TIMER_OVERDUE, a later one stays TIMER_PAST", "TIMER_OVERDUE nightly" in out
+          and "TIMER_PAST today" in out and "TIMER ahead" in out and "wake-5h" not in out, out)
+    timers(mine, ("ahead", "2026-12-09T01:00:00Z", False, "x"))
+    code, out = check_now()
+    check("ki 294 counter: nothing late: a plain PASS", code == 0 and "STOP_GATE: PASS" in out, out)
+    second = root / ".dw_state" / "wake_timers.json"
+    timers(second, ("wake-week", "2026-12-18T10:02:00Z", False, "stop_gate.py wake"), ("old", "2026-12-01T00:00:00Z", True, "x"))
+    code, out = check_now()
+    check("ki 294: a second registry of the workspace with open timers is named with the way out", code == 0
+          and "STOP_GATE: REMIND" in out and "TIMER_FILE" in out and second.parent.parent.as_posix() in out
+          and "wake-week" in out and "old" not in out.split("TIMER_FILE")[1].split("run")[0] and "--config" in out, out)
+    code, out = run("stop_gate.py", "leftovers", "--config", cfg, *now)
+    check("ki 294: leftovers names the second registry", "TIMER_FILE" in out and "wake-week" in out, out)
+    (root / "director_work.json").write_text("{}", encoding="utf-8")
+    code, out = check_now()
+    check("ki 294 counter: a folder with its own config has its own registry", "TIMER_FILE" not in out
+          and "STOP_GATE: PASS" in out, out)
+    (root / "director_work.json").unlink()
+    timers(second, ("old", "2026-12-01T00:00:00Z", True, "x"))
+    code, out = check_now()
+    check("ki 294 counter: a second registry with nothing open is quiet", "STOP_GATE: PASS" in out, out)
+    for text in ("{broken", "[]", json.dumps({"timers": [{"id": "x", "at": "soon"}]})):
+        _write_text(mine, text)
+        code, out = check_now()
+        check(f"ki 294 counter: {text[:12]!r} in the registry never stops the closing", code == 0
+              and "STOP_GATE: PASS" in out, out)
+    timers(mine, ("nightly", "2026-12-02T20:30:00Z", False, "x"))
+    timers(second, ("wake-week", "2026-12-18T10:02:00Z", False, "x"))
+    rt = load_tool_240("_runtime")
+    settings, at_base = rt.load_runtime(str(cfg))
+    at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+    for name, swap, word in (("the limit is a year", ("timedelta(days=1)", "timedelta(days=366)"), "TIMER_OVERDUE"),
+                             ("the second file is not looked for", ("for path in other_registries(settings, base):",
+                                                                    "for path in []:"), "TIMER_FILE"),
+                             ("the closing does not say it", ("    remind += timer_reminders(settings, base, now)\n", ""),
+                              "nightly")):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki294_" + str(len(name)))
+        killed("ki 294: " + name, module is None or word not in module.evaluate("stopping", settings, at_base, at)["why"])
+
+
+def test_ki_313_spec_gate_switched_off(tmp):
+    """5.0.2 (KI-313): when the user switched the spec gate off (a platform hook keeps the record in
+    DIRECTOR/adapters/<name>/SPEC_GATE_SWITCH.json), gate_check --hash and dispatch_check --log print one
+    `SPEC_GATE: OFF` line with the user's words and the date instead of a FAIL. A record that is broken, unverified,
+    of another kind, without words or switched on again, and an approval history that was tampered with, fail as
+    before. Mutation tested."""
+    ws = tmp / "ki313" / "DIRECTOR"
+    (ws / "orders").mkdir(parents=True)
+    order, log = ws / "orders" / "WO-001.md", ws / "DIRECTOR_LOG.md"
+    order.write_text(ORDER.format(base="abc123"), encoding="utf-8")
+    log.write_text("# DIRECTOR_LOG\nDISPATCH WO-001 rev=1 sha=" + "a" * 64 + " | class=dev effort=high model=opus\n",
+                   encoding="utf-8")
+    good = {"kind": "dw-xyz-spec-gate-switch", "want": "off", "verified": True, "prompt": "關閉規格閘門\n謝謝",
+            "recorded_at": "2026-12-17T09:30:00+08:00"}
+    line = "SPEC_GATE: OFF 使用者已關閉規格閘門（原話：關閉規格閘門 謝謝，2026-12-17）"
+
+    def switch(data, name="xyz"):
+        path = ws / "adapters" / name / "SPEC_GATE_SWITCH.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def off(why):
+        code, out = run("gate_check.py", "--hash", order)
+        check(f"ki 313: gate_check prints the DISPATCH line and one OFF line ({why})", code == 0 and out.count(line) == 1
+              and "  DISPATCH WO-001 rev=" in out and "FAIL" not in out, out)
+        code, out = run("dispatch_check.py", "--log", log)
+        check(f"ki 313: dispatch_check is OK with one OFF line ({why})", code == 0 and out.count(line) == 1
+              and "DISPATCH_CHECK: OK" in out and "FAIL" not in out, out)
+
+    def fails(why, word):
+        code, out = run("gate_check.py", "--hash", order)
+        code2, out2 = run("dispatch_check.py", "--log", log)
+        check(f"ki 313 counter: {why}: both fail as before", code == code2 == 1 and "FAIL SPEC_GATE" in out
+              and "FAIL SPEC_GATE" in out2 and word in out and word in out2 and "SPEC_GATE: OFF" not in out + out2
+              and "  DISPATCH WO-001" not in out, out + out2)
+
+    fails("no switch record", "NO_BRIEF")
+    switch(good)
+    off("no brief")
+    spec_brief_300(ws, approve=False)
+    off("a card not approved")
+    for why, data in (("not verified", dict(good, verified=False)), ("verified as text", dict(good, verified="true")),
+                      ("switched on again", dict(good, want="on")), ("another kind", dict(good, kind="dw-approval/1")),
+                      ("no words", dict(good, prompt=" ")), ("not JSON", "{broken"), ("a list", "[]")):
+        switch(data)
+        fails(why, "NOT_APPROVED")
+    switch(good)
+    switch(dict(good, want="on", recorded_at="2026-12-18T09:30:00+08:00"), "other")
+    fails("a later record that switches it on", "NOT_APPROVED")
+    switch(dict(good, want="on", recorded_at="2026-12-16T09:30:00+08:00"), "other")
+    off("an older record that had it on")
+    (ws / "adapters" / "xyz").rename(ws / "adapters" / "xyz.bak-20261217")
+    fails("only a reinstall backup", "NOT_APPROVED")
+    switch(good)
+    spec_brief_300(ws)
+    code, out = run("gate_check.py", "--hash", order)
+    check("ki 313 counter: an approved card passes as before", code == 0 and "SPEC_GATE: OFF" not in out, out)
+    snap = next((ws / "brief-history").glob("1-*.md"))
+    kept = snap.read_bytes()
+    snap.write_bytes(kept + b"x\n")
+    fails("a changed approval snapshot", "APPROVAL_BROKEN")
+    snap.write_bytes(kept)
+    sg = load_tool_240("spec_gate")
+    check("ki 313: the codes it lifts are the ones for a card not settled or not approved", sg.UNAPPROVED == {
+        "NO_BRIEF", "NOT_LOCKED", "NO_CONFIRM_TIME", "NO_CONFIRM_WORDS", "OPEN_ITEMS", "INCOMPLETE_SPEC", "NO_PRIOR_ART",
+        "NOT_APPROVED", "CHANGED"}, str(sg.UNAPPROVED))
+    fail_line, brief = ["  - NOT_APPROVED: x"], ws / "BRIEF.md"
+    for name, swap, setup, wrong in (
+            ("an unverified record switches it off", ('data.get("verified") is True', "True"),
+             lambda: switch(dict(good, verified=False)), lambda m: m.switched_off(brief, fail_line) is not None),
+            ("a tampered approval passes", ("not codes <= UNAPPROVED", "False"), lambda: switch(good),
+             lambda m: m.switched_off(brief, ["  - APPROVAL_MISMATCH: x"]) is not None),
+            ("the switch is never read", ("    if newest is None or newest[1]:", "    if True:"), lambda: switch(good),
+             lambda m: m.switched_off(brief, fail_line) is None)):
+        setup()
+        module = mutant(TOOLS / "spec_gate.py", [swap], "spec_gate_ki313_" + str(len(name)))
+        killed("ki 313: " + name, module is None or wrong(module))
+
+
+def test_ki_314_scope_bare_glob_any_folder(tmp):
+    """5.0.2 (KI-314): in SCOPE / FORBIDDEN a pattern with no slash matches in any folder (as in gitignore and
+    hook_guard), one with a slash keeps its meaning, a leading slash ties it to the repo root, and a full-width note
+    after the path (`src/new.js（新）`) is not part of it. Mutation tested."""
+    sc = load_tool_240("scope_check")
+    cases = [("*.js", "a.js", True), ("*.js", "sub/deep/a.js", True), ("*.js", "sub/a.ts", False),
+             ("note?.md", "docs/note1.md", True), ("setup.py", "pkg/setup.py", True), ("build", "web/build/x.js", True),
+             ("build", "web/rebuild/x.js", False),
+             ("src/new.js（新）", "src/new.js", True), ("src/new.js （新，取代舊檔）", "src/new.js", True),
+             ("src/*.js（新）", "src/a.js", True), ("*.js（新）", "sub/a.js", True), ("docs/計畫（草稿）", "docs/計畫（草稿）/a.md", True),
+             # counter-examples: a slash keeps the pattern where it was
+             ("src/*.js", "src/a.js", True), ("src/*.js", "src/sub/a.js", False), ("src/*.js", "web/src/a.js", False),
+             ("docs/a.md", "x/docs/a.md", False), ("src/", "src/a.js", True), ("src/", "web/src/a.js", False),
+             ("/a.js", "a.js", True), ("/a.js", "sub/a.js", False), ("./a.js", "sub/a.js", False), ("/*.js", "sub/a.js", False),
+             ("\\a.js", "sub/a.js", False), ("src/**", "web/src/a.js", False), ("**/build", "web/build/x.js", False), ("src/*.js（新）", "src/sub/a.js", False),
+             ("src/new.js（新）", "src/new.json", False), ("src/（新）", "src/a.js", False), ("（新）", "a.js", False)]
+    wrong = [c for c in cases if bool(sc.glob_regex(c[0]).fullmatch(c[1])) != c[2]]
+    check("ki 314: no slash: any folder; a slash: as written; a trailing note is dropped", not wrong, str(wrong))
+    repo = tmp / "ki314"
+    for path in ("src/a.js", "web/b.js", "docs/c.md"):
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text("1\n", encoding="utf-8")
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    for path in ("src/a.js", "web/b.js"):
+        (repo / path).write_text("2\n", encoding="utf-8")
+    (repo / "src" / "new.js").write_text("1\n", encoding="utf-8")
+    order, base = tmp / "ki314.md", git("rev-parse", "HEAD")
+
+    def scope(*lines, forbidden="NONE"):
+        order.write_text(f"BASE_REF = {base}\n\nSCOPE:\n" + "".join(f"- {x}\n" for x in lines)
+                         + f"\nFORBIDDEN:\n- {forbidden}\n", encoding="utf-8")
+        return "--order", order, "--repo", repo
+
+    expect("ki 314: *.js covers the sub folders", "scope_check.py", 0, *scope("*.js"), says="outside=0")
+    expect("ki 314: the noted path is in scope", "scope_check.py", 0, *scope("src/a.js", "src/new.js（新）", "web/*.js"),
+           says="outside=0")
+    expect("ki 314 counter: src/*.js does not cover web/", "scope_check.py", 1, *scope("src/*.js"), says="web/b.js")
+    expect("ki 314 counter: /*.js is the root only", "scope_check.py", 1, *scope("/*.js"), says="outside=3")
+    expect("ki 314: FORBIDDEN reads them the same way", "scope_check.py", 1, *scope("**", forbidden="*.js"), says="forbidden=3")
+    gate = load_tool_240("gate_check")
+    for item, ok in (("src/new.js（新）", True), ("docs/new.js（新）", False)):
+        found = []
+        gate.required_changes(f"SCOPE:\n- src/new.js\n\nFORBIDDEN:\n- NONE\n\nREQUIRED_CHANGES:\n- {item}\n", found)
+        check(f"ki 314: REQUIRED_CHANGES {item} against SCOPE", (not found) == ok, str(found))
+    for name, swap, case in (("no slash stays in the root", ('if "/" not in g:', "if False:"), ("*.js", "sub/a.js", True)),
+                             ("every pattern moves", ('if "/" not in g:', "if True:"), ("src/*.js", "web/src/a.js", False)),
+                             ("the note stays", ('NOTE.sub("", g)', "g"), ("src/new.js（新）", "src/new.js", True))):
+        module = mutant(TOOLS / "scope_check.py", [swap], "scope_ki314_" + str(len(name)))
+        killed("ki 314: " + name, module is None or bool(module.glob_regex(case[0]).fullmatch(case[1])) != case[2])
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38171,6 +38690,14 @@ def main(argv=None):
         guarded(test_ki_172_clean_pack_passes, tmp)
         guarded(test_ki_280_blind_short_name, tmp)
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
+        guarded(test_ki_289_done_claim_means_now, tmp)
+        guarded(test_ki_290_week_reset_inferred, tmp)
+        guarded(test_ki_291_reset_times_local_too, tmp)
+        guarded(test_ki_292_blocked_expires_cancelled_inline, tmp)
+        guarded(test_ki_293_po_status_is_not_an_instruction, tmp)
+        guarded(test_ki_294_overdue_timers_and_second_file, tmp)
+        guarded(test_ki_313_spec_gate_switched_off, tmp)
+        guarded(test_ki_314_scope_bare_glob_any_folder, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

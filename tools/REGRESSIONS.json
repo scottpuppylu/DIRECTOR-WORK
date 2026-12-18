@@ -2663,6 +2663,70 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: a todo item with WAITING_ON: <who> CHECK_BY: <future ISO time> is waiting, not open doable work (N16), and the stop still needs a wake record (N17); a passed, missing or unreadable CHECK_BY, or waiting for the user, keeps it open"
+    },
+    {
+      "name": "test_ki_289_done_claim_means_now",
+      "ki": "KI-289",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: N13 stops only a claim that the work is finished now with no real output; a part, a plan, a condition, an attributive, quoted words, inline code and a table header are not claims; a claim after a label, in a table body, or followed by a problem list still blocks"
+    },
+    {
+      "name": "test_ki_290_week_reset_inferred",
+      "ki": "KI-290",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: once the recorded weekly reset has passed, N17 works out the next one as last + 7 days, labels it inferred (推算, not official) and only reminds; it blocks only when no weekly reset time can be read; the 5h window is unchanged"
+    },
+    {
+      "name": "test_ki_291_reset_times_local_too",
+      "ki": "KI-291",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: RESET_AT / WAKE_AT lines of stop_gate wake and reset_time end with the local time (local=<ISO with offset>); an item that waits for a quota reset with an UNBLOCK_AT / CHECK_BY before that window's recorded reset is one merged reminder, never a block"
+    },
+    {
+      "name": "test_ki_292_blocked_expires_cancelled_inline",
+      "ki": "KI-292",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: BLOCKED with UNBLOCK_AT is doable again after that time (all such items in one line), with no time it stays blocked and is listed; - [-] counts as cancelled and a missing reason reminds; a - [ ] in the middle of a line reminds with its line number"
+    },
+    {
+      "name": "test_ki_293_po_status_is_not_an_instruction",
+      "ki": "KI-293",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: the PO source reminder of the closing check skips a sentence that only names the pause the PO ordered and the quoted words of another session; a new instruction, an authorisation and the PO's own words still need a source"
+    },
+    {
+      "name": "test_ki_294_overdue_timers_and_second_file",
+      "ki": "KI-294",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: a timer more than a day past and not done is named at the closing (REMIND, never a block) and as TIMER_OVERDUE in leftovers; open timers in a second registry of the same workspace are named with the way to close them"
+    },
+    {
+      "name": "test_ki_313_spec_gate_switched_off",
+      "ki": "KI-313",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: with a verified record that the user switched the spec gate off, gate_check --hash and dispatch_check --log print one SPEC_GATE: OFF line with the user's words and date instead of FAIL; a broken, unverified or switched-on record and a tampered approval history still fail"
+    },
+    {
+      "name": "test_ki_314_scope_bare_glob_any_folder",
+      "ki": "KI-314",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: a SCOPE / FORBIDDEN pattern with no slash matches in any folder and a full-width note after a path is dropped; a pattern with a slash, also a leading one, matches exactly what it did"
     }
   ]
 }
