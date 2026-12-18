@@ -26798,6 +26798,63 @@ def test_ki_290_week_reset_inferred(tmp):
         killed("ki 290: " + name, module is None or evaluate(module, todo + text, say)["state"] == want)
 
 
+def test_ki_291_reset_times_local_too(tmp):
+    """5.0.2 (KI-291): a reset or wake time is written in UTC with the same moment in local time at the end of the line
+    (old lines and their readers keep working), and an item whose UNBLOCK_AT / CHECK_BY waits for a quota reset but is
+    set before it (10:00Z read as 10:00 local) is a reminder in one merged line, never a block. An item blocked on
+    something else is not named. Mutation tested."""
+    week_only = {"rate_limits": {"seven_day": {"used_percentage": 20, "resets_at": 1796745600}}}
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki291", week_only)
+    at = datetime.datetime(2026, 12, 8, 9, tzinfo=datetime.timezone.utc)
+    local = at.astimezone().isoformat(timespec="minutes")
+    _write_text(d / "RS.md", "## TODO\n- [x] a\n")
+    code, out = run("stop_gate.py", "wake", "--window", "week", "--reset", "2026-12-08T09:00:00Z", "--write", "--config",
+                    cfg, "--now", "2026-12-04T12:00:00Z")
+    text = (d / "RS.md").read_text(encoding="utf-8")
+    check("ki 291 wake: UTC and local time together, printed and written", code == 0 and all(
+        f"RESET_AT: 2026-12-08T09:00:00Z window=week local={local}" in x for x in (out, text)), out + text)
+    run("stop_gate.py", "wake", "--window", "week", "--reset", "2026-12-08T09:00:00Z", "--write", "--config", cfg,
+        "--now", "2026-12-04T12:00:00Z")
+    text = (d / "RS.md").read_text(encoding="utf-8")
+    check("ki 291 wake: written again, the lines are replaced, not added", text.count("window=week") == 2, text)
+    expect("ki 291 reset_time: the line ends with the local time", "reset_time.py", 0, "--official", "2026-12-08T09:00:00Z",
+           "--now", "2026-12-04T12:00:00Z", says=f"source=official wake_at=2026-12-08T09:03:00Z local={local}")
+    expect("ki 291 reset_time: an unknown reset has no local time", "reset_time.py", 0, "--now", "2026-12-04T12:00:00Z",
+           says="RESET_AT: UNKNOWN poll_every=1800s", lacks="local=")
+    timer = load_tool_240("stop_gate").both(at)
+    check("ki 291: a message shows both", timer == f"2026-12-08T09:00:00Z (local {local})", timer)
+    wake = "RESET_AT: 2026-12-08T09:00:00Z window=week\nWAKE_AT: 2026-12-08T09:02:00Z window=week\n"
+
+    def stop(name, items):
+        return hook("## TODO\n" + "".join(f"- [ ] {i}\n" for i in items) + wake,
+                    {"session_id": name, "last_assistant_message": "stopping here for now"})
+
+    wrong = "part {} BLOCKED until the machine is free UNBLOCK_AT: 2026-12-08T09:30:00+08:00"
+    code, out, err = stop("a", [wrong.format("one"), wrong.format("two")])
+    said = out + err
+    check("ki 291: UTC read as local (set hours before the reset) is one merged reminder, not a block", code == 0
+          and "REMIND" in said and "before the week quota reset" in said and said.count("before the week quota reset") == 1
+          and "part one" in said and "part two" in said and "2026-12-08T09:00:00Z (local " in said, said)
+    code, out, err = stop("b", ["rerun BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z"])
+    check("ki 291: an item that names the weekly quota and is set before its reset is named", code == 0
+          and "before the week quota reset" in out + err, out + err)
+    code, out, err = stop("c", ["rerun WAITING_ON: WO-7 (quota reset) CHECK_BY: 2026-12-06T09:00:00Z"])
+    check("ki 291: CHECK_BY is read the same way", code == 0 and "before the week quota reset" in out + err, out + err)
+    for name, item in (("set after the reset", "x BLOCKED 等額度重置 UNBLOCK_AT: 2026-12-08T17:30:00+08:00"),
+                       ("blocked on something else", "x BLOCKED waiting for the vendor UNBLOCK_AT: 2026-12-06T09:00:00Z"),
+                       ("a worker's check time", "x WAITING_ON: WO-7 CHECK_BY: 2026-12-05T09:00:00Z"),
+                       ("the 5h window, not on record", "x BLOCKED 等 5h 額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z")):
+        code, out, err = stop("d" + name, [item])
+        check(f"ki 291 counter: {name} is not named", code == 0 and "quota reset" not in out + err, out + err)
+    for name, swap, item in (
+            ("the misread time would pass", ("if quota or misread:", "if quota:"), wrong.format("one")),
+            ("the quota item would pass", ("if quota or misread:", "if misread:"),
+             "x BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z")):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki291_" + name.split()[1])
+        killed("ki 291: " + name, module is None or "before the week quota reset" not in evaluate(
+            module, f"## TODO\n- [ ] {item}\n" + wake, "x")["why"])
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38301,6 +38358,7 @@ def main(argv=None):
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
         guarded(test_ki_289_done_claim_means_now, tmp)
         guarded(test_ki_290_week_reset_inferred, tmp)
+        guarded(test_ki_291_reset_times_local_too, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

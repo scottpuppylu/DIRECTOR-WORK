@@ -36,6 +36,9 @@ Rules, in order:
        5.0.2 (KI-290): the week window only: when the RESET_AT (or WAKE_AT, not a poll= one) on record has passed, the
        next reset is worked out as that time + 7 days and this is a REMIND, labelled inferred (推算): it is not an
        official value and is never written to the file. Only a week with no readable reset time blocks.
+       5.0.2 (KI-291): an item that waits for a quota reset (it names 額度 / 重置 / quota, or its time is the reset's
+       UTC digits with the local offset) with UNBLOCK_AT / CHECK_BY before that window's recorded reset: one merged
+       REMIND line for all such items.
   N2   the last message sent a request or dispatch (DISPATCH / SendMessage / 派工 / TEST REQUEST ...) and names no
        next check and no wake is recorded: REMIND (never blocks); dispatch records past ACK_BY are listed too
        (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
@@ -86,6 +89,7 @@ reset value, read by the shared R-13 reader tools/reset_time.py (Unix seconds or
 without a zone is this computer's local time). It never infers a reset time: an unreadable value, 0, or a time already
 past (the previous window) gives `RESET_AT: UNKNOWN window=<w>` and `WAKE_AT: <now + 30 min> window=<w> poll=30m`
 (poll every 30 minutes).
+5.0.2 (KI-291): both lines end with ` local=<the same moment, this computer's time and offset>`.
 --write replaces that window's lines in the wake file. 5.0.0 S3 (KI-238): it also arms a one-time OS task at WAKE_AT
 through tools/wake_os.py (Task Scheduler / cron / launchd; `WAKE_OS: ARMED task=...`; one task per window, a new wake
 replaces it) so the session is woken even when it is closed; `wake_os.py wakes` checks afterwards that it fired. Off:
@@ -118,6 +122,10 @@ WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY
                      r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
 WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
 CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
+# 5.0.2 (KI-291, KI-292): when a blocked or waiting item is to be looked at again
+TIME_MARK = re.compile(r"\b(?:UNBLOCK_AT|CHECK_BY)\s*[:：=]\s*(?P<at>\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[0-9:.]*"
+                       r"(?:Z|[+-]\d\d:?\d\d)?)?)", re.I)
+QUOTA_ITEM = re.compile(r"額度|重置|用量|\bquota\b|\bresets?\b|\busage (?:limit|window)", re.I)
 RESET_OR_WAKE = re.compile(r"^\s*(?:[-*]\s+)?(?P<kind>RESET_AT|WAKE_AT):\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 WAKE_LINE = re.compile(r"^\s*(?:[-*]\s+)?WAKE_AT:\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 SENT = re.compile(r"\bDISPATCH\s+\S|\bSendMessage\b|\bTEST REQUEST\b|\bsent (?:the )?(?:order|request|dispatch)|"
@@ -447,6 +455,50 @@ def last_reset(settings, base, window, now):
     return last if last is not None and last <= now else None
 
 
+def both(stamp):
+    """5.0.2 (KI-291): a time for people: UTC, then the same moment in this computer's time."""
+    return f"{rt.iso(stamp)} (local {sibling('reset_time').local_iso(stamp)})"
+
+
+def next_resets(settings, base, now):
+    """5.0.2 (KI-291): {window: the recorded reset still ahead}, from the RESET_AT lines of the wake file."""
+    try:
+        text = rt.at(base, settings["stop_gate"]["wake_file"]).read_text(encoding="utf-8-sig")
+    except OSError:
+        return {}
+    hits = [m for m in map(RESET_OR_WAKE.match, text.splitlines()) if m and m["kind"] == "RESET_AT"]
+    stamps = [(m["window"], rt.parse_iso(m["at"])) for m in hits]
+    return {window: at for window, at in stamps if at is not None and at > now}
+
+
+def early_items(items, resets):
+    """5.0.2 (KI-291): {window: [item text]} of unfinished items that wait for a quota reset but are due before it: the
+    item names the quota, or its time has the reset's UTC digits and another offset (10:00Z written as 10:00+08:00)."""
+    out = {}
+    for text, state in items:
+        mark = TIME_MARK.search(text) if state in ("open", "blocked", "waiting") else None
+        stamp = rt.parse_iso(mark["at"], local=True) if mark else None
+        if stamp is None:
+            continue
+        named = "5h" if re.search(r"\b5\s*h\b|5\s*小時", text, re.I) else \
+            "week" if re.search(r"每週|週|\bweek", text, re.I) else None
+        for window, reset in sorted(resets.items(), key=lambda pair: pair[1]):
+            quota = QUOTA_ITEM.search(text) and named in (None, window)
+            digits = stamp.replace(tzinfo=datetime.timezone.utc)
+            misread = bool(stamp.utcoffset()) and datetime.timedelta(0) <= digits - reset <= datetime.timedelta(hours=2)
+            if stamp < reset:
+                if quota or misread:
+                    out.setdefault(window, []).append(text)
+                    break
+    return out
+
+
+def short_list(texts, most=3):
+    """Item texts for one merged line: each cut to 60 characters, at most MOST of them, then a count."""
+    more = f" (+{len(texts) - most} more)" if len(texts) > most else ""
+    return "; ".join(t if len(t) <= 60 else t[:59] + "…" for t in texts[:most]) + more
+
+
 def inferred_week(settings, base, now):
     """5.0.2 (KI-290): (last weekly reset, the next one worked out as last + 7 days, or more weeks on), or None. A
     worked-out time, never the platform's: every line that shows it says so."""
@@ -642,9 +694,13 @@ def closing(message, settings, base, now):
     guess = inferred_week(settings, base, now) if any("week" in w for w in missing) else None
     if guess is not None:  # 5.0.2 (KI-290): the weekly reset comes every 7 days; say so, do not stop for it
         missing = [w for w in missing if "week" not in w]
-        remind.append(f"N17: the weekly reset on record ({rt.iso(guess[0])}) has passed; the next one is inferred (推算: "
-                      f"last + 7 days) as {rt.iso(guess[1])}, not an official value; when the platform shows it, run "
+        remind.append(f"N17: the weekly reset on record ({both(guess[0])}) has passed; the next one is inferred (推算: "
+                      f"last + 7 days) as {both(guess[1])}, not an official value; when the platform shows it, run "
                       "stop_gate.py wake --window week --reset <official reset> --write")
+    resets = next_resets(settings, base, now)
+    for window, texts in early_items(items, resets).items():
+        remind.append(f"TIME: {len(texts)} item(s) are set before the {window} quota reset they wait for "
+                      f"({both(resets[window])}); UTC read as local time? {short_list(texts)}")
     if missing:
         problems.append(f"N17: work is open and no future WAKE_AT for window(s) {', '.join(missing)}; run "
                         "stop_gate.py wake --window W --reset <official reset> --write (unreadable reset: RESET_AT: "
@@ -829,9 +885,11 @@ def wake_lines(window, reset_value, now, margin):
     reset = None if plan["source"] != "official" else reader.parse_reset(plan["reset_at"])
     if reset is None:
         wake = now + datetime.timedelta(minutes=UNKNOWN_POLL_MIN)
-        return [f"RESET_AT: UNKNOWN window={window}", f"WAKE_AT: {rt.iso(wake)} window={window} poll=30m"]
-    return [f"RESET_AT: {rt.iso(reset)} window={window}",
-            f"WAKE_AT: {rt.iso(rt.suggest_wake(reset, margin))} window={window}"]
+        return [f"RESET_AT: UNKNOWN window={window}", f"WAKE_AT: {rt.iso(wake)} window={window} poll=30m "
+                f"local={reader.local_iso(wake)}"]
+    wake = rt.suggest_wake(reset, margin)
+    return [f"RESET_AT: {rt.iso(reset)} window={window} local={reader.local_iso(reset)}",
+            f"WAKE_AT: {rt.iso(wake)} window={window} local={reader.local_iso(wake)}"]
 
 
 def write_wake(path, window, lines):

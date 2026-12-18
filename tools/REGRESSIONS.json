@@ -2679,6 +2679,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: once the recorded weekly reset has passed, N17 works out the next one as last + 7 days, labels it inferred (推算, not official) and only reminds; it blocks only when no weekly reset time can be read; the 5h window is unchanged"
+    },
+    {
+      "name": "test_ki_291_reset_times_local_too",
+      "ki": "KI-291",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: RESET_AT / WAKE_AT lines of stop_gate wake and reset_time end with the local time (local=<ISO with offset>); an item that waits for a quota reset with an UNBLOCK_AT / CHECK_BY before that window's recorded reset is one merged reminder, never a block"
     }
   ]
 }
