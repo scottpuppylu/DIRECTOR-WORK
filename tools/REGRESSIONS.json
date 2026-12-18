@@ -2927,6 +2927,38 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "delete_guard notes that only the last name was found and names --no-basename; found by its path or given as a bare name, no note"
+    },
+    {
+      "name": "test_ki_327_secret_in_two_calls",
+      "ki": "KI-327",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file a secret was written to in one call cannot be shown by a later call of the same conversation (cat, Get-Content, Read, Grep content); use, move, count, delete, a file written anew, another conversation and every other file pass; the record holds no text, at most 200 files, 24 hours"
+    },
+    {
+      "name": "test_ki_328_approved_delete_and_tag_push",
+      "ki": "KI-328",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the PO's own words release exactly the named branch delete (local, remote) or tag push for 12 hours and log it; a no, a question, no name, part of a name, agent text, force, a published tag, main / the default branch, reset --hard and git clean stay stopped"
+    },
+    {
+      "name": "test_ki_329_linked_transcript_folder",
+      "ki": "KI-329",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a transcript folder that is a junction / symlink is protected at the link and at the real place (G45, G54, G56); doctor and usage_report find it by both names and count it once; an ordinary file causes no look at the links"
+    },
+    {
+      "name": "test_ki_330_proc_tree_git_bash_pid",
+      "ki": "KI-330",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "proc_tree says NOT_FOUND for a number that is no process, on Windows with /proc/$$/winpid; that number works from Git Bash"
     }
   ]
 }
