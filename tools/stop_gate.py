@@ -13,6 +13,10 @@ dispatch with no check scheduled.
 The todo list comes from runtime.stop_gate: todo_json (a platform task list: a list, or {"todos"|"tasks": [...]},
 items with status pending / in_progress / completed / blocked) or else the todo_heading section of todo_file
 (RESUME_STATE.md): `- [ ] item` open, `- [x] item` done; an open item that says BLOCKED or 卡住 is blocked.
+5.0.2 (KI-288): an item already handed to someone else is not work this session can do. `WAITING_ON: <order, worker or
+job> CHECK_BY: <ISO time>` in its text makes it waiting: N16 does not name it until CHECK_BY; from then on it is open
+again (go and check that worker). No CHECK_BY, an unreadable one, or WAITING_ON naming the user keeps it open. A time
+without a zone is this computer's local time.
 5.0.0 (KI-045): a todo source that cannot be read (no file, no `TODO` heading, a broken task list) is not "all
 done": the stop is BLOCKed once (`TODO_UNKNOWN`, saying to add the heading), unless a legal stop below applies; a guard
 that cannot see the list must not wave the stop through. templates/RESUME_STATE.md has the `## TODO` section.
@@ -23,7 +27,7 @@ act, is not one):
   2. usage stop line    usage at or over runtime.usage.stop_pct (usage_line.py reads it)
   3. all done           no open item
 Rules, in order:
-  N16  open items that are not blocked and none of the legal stops: BLOCK, naming the next doable item
+  N16  open items that are not blocked or waiting and none of the legal stops: BLOCK, naming the next doable item
   N17  any open item (a legal stop too): the wake file must hold a future `WAKE_AT: <ISO> window=<name>` for every
        window in wake_windows; missing: BLOCK. Nothing is needed when all is done. 5.0.0 (KI-046): the default
        "auto" asks only for the windows the platform's usage record reports (reset_time.reported_windows: a plan
@@ -104,6 +108,9 @@ def sibling(name):
 
 rt = sibling("_runtime")
 BLOCKED_WORDS = re.compile(r"\bBLOCKED\b|卡住")
+WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY\s*[:：]\s*"
+                     r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
+WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
 CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
 WAKE_LINE = re.compile(r"^\s*(?:[-*]\s+)?WAKE_AT:\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 SENT = re.compile(r"\bDISPATCH\s+\S|\bSendMessage\b|\bTEST REQUEST\b|\bsent (?:the )?(?:order|request|dispatch)|"
@@ -266,8 +273,24 @@ def output_missing(message, settings, base, now=None, transcript=None):
     return None if real_output(message, settings, base, now, transcript) else claim
 
 
-def todo_items(settings, base):
-    """(items, why): items [(text, state)] with state open / blocked / done, or (None, why) when unreadable."""
+def waiting_state(text, now):
+    """5.0.2 (KI-288): "waiting" for an item handed to a worker or a background job whose CHECK_BY is still ahead,
+    "due" once it has passed, None when the item does not say so (no CHECK_BY, unreadable, or it waits for the user)."""
+    hit = WAITING.search(text)
+    stamp = rt.parse_iso(hit["at"], local=True) if hit else None
+    if stamp is None or WAITING_USER.match(hit["who"].strip()):
+        return None
+    return "waiting" if stamp > now else "due"
+
+
+def item_state(text, state, now):
+    """The state of an unfinished item with its WAITING_ON mark read in: a passed CHECK_BY makes it open again."""
+    return {"waiting": "waiting", "due": "open"}.get(waiting_state(text, now), state)
+
+
+def todo_items(settings, base, now=None):
+    """(items, why): items [(text, state)] with state open / blocked / waiting / done, or (None, why) when unreadable."""
+    now = now or rt.now_utc()
     gate = settings["stop_gate"]
     if gate.get("todo_json"):
         path = rt.at(base, gate["todo_json"])
@@ -287,7 +310,7 @@ def todo_items(settings, base):
             status = str(item.get("status", "pending")).lower()
             state = "done" if status in ("completed", "done", "deleted", "cancelled") else \
                 "blocked" if status == "blocked" or item.get("blocked") or item.get("blockedBy") else "open"
-            items.append((text, state))
+            items.append((text, state if state == "done" else item_state(text, state, now)))
         return items, None
     path = rt.at(base, gate["todo_file"])
     try:
@@ -303,7 +326,8 @@ def todo_items(settings, base):
         hit = CHECKBOX.match(line) if inside else None
         if hit:
             body = hit["text"]
-            state = "done" if hit["mark"] in "xX-" else "blocked" if BLOCKED_WORDS.search(body) else "open"
+            state = "done" if hit["mark"] in "xX-" else \
+                item_state(body, "blocked" if BLOCKED_WORDS.search(body) else "open", now)
             items.append((body, state))
     if not seen:
         return None, f"todo_file {path.name}: no `{heading}` heading"
@@ -456,7 +480,7 @@ def verdict(message, settings, base, now, strict=False, transcript=None):
 def closing(message, settings, base, now):
     """The N16 / N17 / N2 part of evaluate()."""
     gate, notes = settings["stop_gate"], []
-    items, why = todo_items(settings, base)
+    items, why = todo_items(settings, base, now)
     sent = bool(SENT.search(message or "")) and not SCHEDULED.search(message or "")
     wakes = wake_windows(settings, base, now)
     remind = []
@@ -485,7 +509,8 @@ def closing(message, settings, base, now):
             f"section to {gate.get('todo_file')} (`- [ ] item owner=<order> due=<date>`, `- [x]` when done; "
             "templates/RESUME_STATE.md has it) or set runtime.stop_gate.todo_json, then stop again"] + remind)}
     open_items = [t for t, s in items if s == "open"]
-    blocked = [t for t, s in items if s == "blocked"]
+    blocked = [t for t, s in items if s in ("blocked", "waiting")]
+    waiting = sum(s == "waiting" for _, s in items)
     if not open_items and not blocked:
         return {"state": "REMIND" if remind else "PASS", "why": " | ".join(["legal stop: all done"] + remind),
                 "notes": notes}
@@ -494,7 +519,8 @@ def closing(message, settings, base, now):
     if open_items and legal is None:
         problems.append(f"N16: open work left and no legal stop; next doable item: {open_items[0]} (the only legal "
                         f"stops: {marker}, usage stop line, all done; waiting for background work, or for the user "
-                        "to open a session or act, is not one)")
+                        "to open a session or act, is not one). If that item is already with a worker or a running "
+                        "job, add `WAITING_ON: <order or job> CHECK_BY: <ISO time>` to its todo line")
     need, note = needed_windows(settings, base)
     if note:
         notes.append(note)
@@ -505,7 +531,8 @@ def closing(message, settings, base, now):
                         "UNKNOWN, poll every 30 min)")
     if problems:
         return {"state": "BLOCK", "why": " | ".join(problems + remind), "notes": notes}
-    return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or "wake recorded"] + remind),
+    held = f"wake recorded; {waiting} item(s) waiting on dispatched work" if waiting else "wake recorded"
+    return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or held] + remind),
             "notes": notes}
 
 

@@ -26618,6 +26618,58 @@ def test_ki_045_wait_for_user_not_valid_stop(tmp):
            module is None or evaluate(module, todo, "等使用者開 session 再繼續。")["state"] == "PASS")
 
 
+def test_ki_288_dispatched_items_are_waiting(tmp):
+    """5.0.2 (KI-288): an item already with a worker or a running job is not "open doable work". WAITING_ON + a future
+    CHECK_BY on its todo line lets the session stop (with a wake record); once CHECK_BY passes it is open again.
+    Counter-examples: no CHECK_BY, an unreadable one, waiting for the user, or another item nobody has yet still block.
+    Mutations: a passed CHECK_BY stays waiting; waiting for the user counts."""
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki288", KI045_USAGE)
+    held = "- [ ] fix A WAITING_ON: WO-7 worker CHECK_BY: 2026-12-04T13:00:00Z\n"
+
+    def todo(*lines, wake=KI045_WAKE):
+        return "## TODO\n" + "".join(lines) + wake
+
+    code, out, err = hook(todo(held, "- [ ] item C BLOCKED on review\n"), {"session_id": "h1", "last_assistant_message": "x"})
+    check("ki 288: every item dispatched or blocked, with a wake record, may stop and is not called all done",
+          code == 0 and "STOP_GATE: PASS" in out and "1 item(s) waiting on dispatched work" in out
+          and "all done" not in out, out + err)
+    code, out, err = hook(todo(held, wake=""), {"session_id": "h2", "last_assistant_message": "x"})
+    check("ki 288: dispatched items without a wake record still block (N17 only)",
+          code == 2 and "N17" in err and "N16" not in err, out + err)
+    for n, (name, line) in enumerate((
+            ("CHECK_BY has passed", held.replace("13:00", "11:59")),
+            ("no CHECK_BY", "- [ ] fix A WAITING_ON: WO-7 worker\n"),
+            ("an unreadable CHECK_BY", "- [ ] fix A WAITING_ON: WO-7 CHECK_BY: 2026-13-44T99:00\n"),
+            ("CHECK_BY says only later", "- [ ] fix A WAITING_ON: WO-7 CHECK_BY: later\n"),
+            ("it waits for the user", "- [ ] fix A WAITING_ON: 使用者 CHECK_BY: 2026-12-04T13:00:00Z\n"),
+            ("it waits for the user (English)", "- [ ] fix A WAITING_ON: the user CHECK_BY: 2026-12-04T13:00:00Z\n"))):
+        code, out, err = hook(todo(line), {"session_id": f"o{n}", "last_assistant_message": "x"})
+        check(f"ki 288 counter: {name}: the item is still open", code == 2 and "next doable item: fix A" in err, out + err)
+    code, out, err = hook(todo(held, "- [ ] item B\n"), {"session_id": "h3", "last_assistant_message": "x"})
+    check("ki 288 counter: an item nobody has yet blocks, and the reason says how to mark a dispatched one",
+          code == 2 and "next doable item: item B" in err and "WAITING_ON: <order or job> CHECK_BY:" in err, out + err)
+    _write_text(d / "tasks.json", json.dumps([{"content": "fix A WAITING_ON: WO-7 CHECK_BY: 2026-12-04T13:00:00Z",
+                                               "status": "in_progress"}]))
+    sg, rt = load_tool_240("stop_gate"), load_tool_240("_runtime")
+    settings, base = rt.load_runtime(str(cfg))
+    listed = rt.merge(settings, {"stop_gate": {"todo_json": "tasks.json"}})
+    at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+    check("ki 288: a platform task list reads the same mark, and reopens it after CHECK_BY",
+          [s for _, s in sg.todo_items(listed, base, at)[0]] == ["waiting"]
+          and [s for _, s in sg.todo_items(listed, base, at + datetime.timedelta(hours=2))[0]] == ["open"],
+          str(sg.todo_items(listed, base, at)))
+    template = (TOOLS.parent / "templates" / "RESUME_STATE.md").read_text(encoding="utf-8")
+    check("ki 288: the RESUME_STATE template and docs/06b give the mark", "WAITING_ON:" in template and "WAITING_ON:" in
+          (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8"))
+    for name, swap, line in (
+            ("a passed CHECK_BY would stay waiting", ('    return "waiting" if stamp > now else "due"',
+                                                      '    return "waiting"'), held.replace("13:00", "11:59")),
+            ("waiting for the user would count", (' or WAITING_USER.match(hit["who"].strip())', ""),
+             "- [ ] fix A WAITING_ON: user CHECK_BY: 2026-12-04T13:00:00Z\n")):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki288_" + name.split()[1])
+        killed("ki 288: " + name, module is None or evaluate(module, todo(line), "x")["state"] == "PASS")
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38118,6 +38170,7 @@ def main(argv=None):
         guarded(test_ki_172_verdict_without_audit_invalid, tmp)
         guarded(test_ki_172_clean_pack_passes, tmp)
         guarded(test_ki_280_blind_short_name, tmp)
+        guarded(test_ki_288_dispatched_items_are_waiting, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)
