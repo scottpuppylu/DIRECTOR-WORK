@@ -2665,6 +2665,22 @@
       "expect": "5.0.2: G51 blocks a secret variable only when it is shown (alone on a line, an output command, in a shown string, through another name), in every mode; assignments, dummy values, $maxTokens, $keys, Python in a PowerShell here-string and checks such as $env:X -ne $null pass; the message names the matched part with a value after = masked"
     },
     {
+      "name": "test_ki_297_clixml_is_a_credential_file",
+      "ki": "KI-297",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: *.clixml (Export-Clixml credentials) is in G50: showing one is blocked in every mode (Import-Clixml x | Format-List, a later $c, a pipe from Get-ChildItem, Read, Bash cat); $c = Import-Clixml x handed on without showing it, and listing file names, pass"
+    },
+    {
+      "name": "test_ki_295_search_pattern_is_not_a_path",
+      "ki": "KI-295",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: the pattern of grep / rg / findstr / Select-String is text, never a G50 path (ls | grep -v \"clixml\\|\\.env\" passes); the file a search reads is still blocked (grep x .env, grep -f .env x)"
+    },
+    {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
       "added": "5.0.2",

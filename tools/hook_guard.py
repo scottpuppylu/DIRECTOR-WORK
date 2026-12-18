@@ -3955,6 +3955,7 @@ class PsShown:
     def __init__(self, secret_name, secret_command):
         self.secret_name, self.secret_command = secret_name, secret_command
         self.known, self.values, self.found, self.level, self.steps = {}, {}, [], 0, 0
+        self.piped = []  # the paths the commands before a | hand on (Get-ChildItem *.clixml | Get-Content)
 
     def rise(self, state):
         self.level = max(self.level, self.ORDER.index(state))
@@ -4064,13 +4065,14 @@ class PsShown:
         return re.sub(r"^(?:script|global|local|private|variable):", "", name)
 
     def pipeline(self, text):
-        carried = None
+        carried, outer = None, self.piped
         for k, part in enumerate(ps_split(text, ("|",))):
             part = part.strip()
             if k == 0 and (part[:1] in tuple("$\"'([@,!+-") or part[:1].isdigit()):
                 carried = self.expression(part)
             elif part:
                 carried = self.command(part, carried)
+        self.piped = outer
         return carried
 
     def groups(self, text):
@@ -4106,9 +4108,11 @@ class PsShown:
         name, rest = command_name(words[0]), Args(words[1:])
         head = re.match(r"\s*(?:'[^']*'|\"[^\"]*\"|\S+)", text)
         args = text[head.end():] if head else ""
+        rest.piped = tuple(self.piped)
         rule = self.secret_command(name, rest)
+        self.piped = self.piped + list(piped_paths(name, rest, "powershell"))
         if rule:
-            return rule, " ".join([name] + [str(w) for w in rest if not w.startswith("-")][:1])
+            return rule, " ".join([name] + ([str(w) for w in rest if not w.startswith("-")] or list(rest.piped))[:1])
         if name in PS_HOST:
             hit = carried or self.expression(args, words=True)
             if hit:
@@ -4249,6 +4253,10 @@ class PsShown:
         are text there)."""
         if not words:
             text = self.branches(text)
+            m = re.match(r"(?i)\s*\$(?:null|true|false)\s+-[ic]?(?:eq|ne)\s", text)
+            if m:  # $null -ne $c: True or False
+                self.groups(text[m.end():])
+                return None
         hits, i, compare = [], 0, False
         while i < len(text):
             c = text[i]

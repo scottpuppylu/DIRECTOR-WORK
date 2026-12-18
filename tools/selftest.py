@@ -31495,6 +31495,121 @@ def test_ki_296_secret_variable_shown_not_named(tmp):
         killed("ki296 the note shows the value", "fake-value-2" in module.matched_note("env X_API_KEY=fake-value-2"))
 
 
+KI297_PASS = [  # names only, or read into a variable that is handed on and not shown
+    (_PS, "$c = Import-Clixml x.clixml"), (_PS, "$c = (Import-Clixml x.clixml)"),
+    (_PS, "Connect-App -Credential (Import-Clixml x.clixml)"), (_PS, "$c = Import-Clixml x.clixml; $c | Connect-App"),
+    (_PS, "$c = Import-Clixml x.clixml; Connect-App -Credential $c"), (_PS, "ls *.clixml"),
+    (_PS, "Get-ChildItem -Exclude *.clixml"), (_PS, "Get-ChildItem . -Filter *.clixml | Select-Object Name"),
+    (_PS, "Test-Path x.clixml"), (_PS, "$c = Import-Clixml x.clixml; $c.UserName"),
+    (_PS, "$p = (Import-Clixml x.clixml).GetNetworkCredential().Password; tool --login $p"),
+    (_PS, "Get-Credential | Export-Clixml x.clixml"), (_PS, "ls | Select-String clixml"),
+    (_PS, "$x = Get-Content x.clixml"), (_PS, "Remove-Variable c; $c = Import-Clixml ~/x.clixml"),
+    (_PS, "Get-Content cred.example.clixml"), (_PS, "$c = Import-Clixml x.clixml; if ($c) { 'ok' }"),
+    (_PS, "$c = Import-Clixml x.clixml; $null -ne $c"),
+    (_PS, "Get-ChildItem *.clixml | % { $c = Import-Clixml $_; Connect-App $c }"),
+    (_PS, "Get-ChildItem *.clixml | Sort-Object Name"), (_PS, "$c = Get-Content .env"), (_SH, "ls *.clixml"),
+    (_SH, 'ls | grep -v "clixml\\|\\.env"'), (_SH, "grep -rn clixml docs"), (_SH, "find . -name '*.clixml'"),
+    (_SH, "git check-ignore x.clixml"),
+]
+KI297_BLOCK = [
+    (_PS, "cat x.clixml", "G50"), (_PS, "Get-Content x.clixml", "G50"),
+    (_PS, "Get-Content x.clixml | Select-Object -First 2", "G50"), (_PS, "Import-Clixml x.clixml", "G50"),
+    (_PS, "Import-Clixml x.clixml | Format-List", "G50"), (_PS, "Import-Clixml x.clixml | Format-List *", "G50"),
+    (_PS, "(Import-Clixml x.clixml).GetNetworkCredential().Password", "G50"),
+    (_PS, "$c = Import-Clixml x.clixml; $c.GetNetworkCredential().Password", "G50"),
+    (_PS, "$c = Import-Clixml x.clixml\n$c", "G50"),
+    (_PS, "$c = Import-Clixml x.clixml; Write-Host $c.Password", "G50"),
+    (_PS, "$c = Import-Clixml -Path x.clixml; $c", "G50"),
+    (_PS, "$c = Import-Clixml -LiteralPath 'a b.clixml'; $c | Format-List *", "G50"),
+    (_PS, "$x = Get-Content x.clixml; $x", "G50"), (_PS, "Select-String Password x.clixml", "G50"),
+    (_PS, "Get-ChildItem *.clixml | Import-Clixml", "G50"), (_PS, "$f='x.clixml'; Import-Clixml $f", "G50"),
+    (_PS, "$p = (Import-Clixml x.clixml).GetNetworkCredential().Password; $p", "G50"),
+    (_PS, "ls *.clixml; cat x.clixml", "G50"), (_PS, "type x.clixml", "G50"),
+    (_PS, "$c = Import-Clixml x.clixml; $c | ConvertTo-Json", "G50"),
+    (_PS, "echo (Import-Clixml x.clixml).Password", "G50"),
+    (_PS, "Get-ChildItem *.clixml | % { Get-Content $_ }", "G50"),
+    (_PS, "powershell -c 'Import-Clixml x.clixml'", "G50"), (_PS, "$c = Get-Content .env; $c", "G50"),
+    (_PS, "gc .env", "G50"), (_PS, '$c = Import-Clixml x.clixml; "pw $($c.GetNetworkCredential().Password)"', "G50"),
+    (_SH, "cat x.clixml", "G50"), (_SH, "head -5 x.clixml", "G50"), (_SH, "grep -i password x.clixml", "G50"),
+    (_SH, "powershell -c 'Import-Clixml x.clixml'", "G50"), (_SH, 'powershell -c "cat x.clixml"', "G50"),
+    (_SH, "f=x.clixml; cat $f", "G50"), (_SH, "strings x.clixml", "G50"), (_SH, "ls *.clixml | xargs cat", "G50"),
+]
+
+
+def test_ki_297_clixml_is_a_credential_file(tmp):
+    """5.0.2 KI-297: Export-Clixml is how PowerShell keeps a Get-Credential, and *.clixml was not in G50: Import-Clixml
+    x.clixml | Format-List * went through in every mode. Showing one is blocked now (also a later $c, a pipe from
+    Get-ChildItem, Bash cat); $c = Import-Clixml x.clixml that is handed on without showing it passes, and so does a
+    list of file names."""
+    cwd = tmp / "ki297"
+    cwd.mkdir(exist_ok=True)
+    source, rules = TOOLS / "hook_guard.py", TOOLS / "guard_rules.json"
+    wrong = lambda module: ki212_wrong(module, cwd, KI297_BLOCK, KI297_PASS)
+    module = mutant(source, [], "ki297_shipped")
+    shipped = wrong(module)
+    check("ki297: a shown .clixml is blocked, one read into a variable and file names pass", not shipped, "; ".join(shipped)[:1500])
+    data = module.load_rules(str(rules))
+    for tool, given, stops in (("Read", {"file_path": "a/cred.clixml"}, True), ("Grep", {"pattern": "x", "glob": "*.clixml"}, True),
+                               ("Read", {"file_path": "a/cred.example.clixml"}, False), ("Glob", {"pattern": "**/*.clixml"}, False),
+                               ("Grep", {"pattern": "clixml", "path": "docs"}, False)):
+        hits = [h[1] for h in module.decide(data, "worker", {"tool_name": tool, "tool_input": given, "cwd": str(cwd)}, rules)]
+        check(f"ki297 {tool} {given}: {'G50' if stops else 'passes'}", hits == (["G50"] if stops else []), str(hits))
+    rule = next(r for r in data["rules"] if r["id"] == "G50")
+    check("ki297 the settings deny rule and the allowed way name it", "Read(//**/*.clixml)" in rule["permissions"]
+          and "Import-Clixml" in rule["allowed"], rule["allowed"])
+    for name, what, swaps in [
+        ("ki297_not_followed", "a pipe from Get-ChildItem *.clixml is not followed", [("rest.piped = tuple(self.piped)", "pass")]),
+        ("ki297_by_name", "every Import-Clixml is blocked, shown or not",
+         [("(unread or not (getattr(r, \"ps\", False) and (m.get(\"shown\") or r.text)))", "True")]),
+    ]:
+        module = mutant(source, swaps, name)
+        if module is not None:
+            killed(f"ki297 {what}", wrong(module))
+    old = json.loads(rules.read_text(encoding="utf-8"))
+    for r in old["rules"]:
+        r["match"] = [m for m in (r["match"] if isinstance(r["match"], list) else [r["match"]]) if "clixml" not in json.dumps(m)]
+    module = mutant(source, [], "ki297_old_rules")
+    missed = [c for t, c, _ in KI297_BLOCK if "clixml" in c and not ki212_stops(module, old, t, c, cwd)[0]]
+    killed("ki297 G50 without *.clixml", missed)
+
+
+KI295_PASS = [  # the pattern of a search is text, not a file
+    (_SH, 'ls | grep -v "clixml\\|\\.env"'), (_SH, 'grep -rn ".env" src'), (_SH, 'rg "\\.env" README.md'),
+    (_SH, 'cat a.txt | grep -E "\\.env|x"'), (_SH, 'ls -a | egrep "\\.env"'), (_SH, "find . | grep .env"),
+    (_SH, 'git grep ".env" -- src'), (_SH, "grep -e .env README.md"), (_SH, "grep -rn --exclude=.env token src"),
+    (_PS, 'ls | Select-String ".env"'), (_PS, 'Select-String -Pattern "clixml|\\.env" -Path README.md'),
+    (_PS, 'ls | findstr /v ".env"'),
+]
+KI295_BLOCK = [  # the file argument still is
+    (_SH, "grep x .env", "G50"), (_SH, "rg . .env", "G50"), (_SH, "grep -f .env x", "G50"), (_SH, "grep -e x .env", "G50"),
+    (_SH, "cat .env | grep x", "G50"), (_SH, "ls | grep .env; cat .env", "G50"),
+    (_PS, "Select-String x .env", "G50"), (_PS, "Select-String -Path .env -Pattern x", "G50"),
+    (_PS, "findstr x .env", "G50"),
+]
+
+
+def test_ki_295_search_pattern_is_not_a_path(tmp):
+    """5.0.2 KI-295: `ls | grep -v "clixml\\|\\.env"` was reported as blocked by G50 on an older version. The words of
+    a search are read (SEARCH_OPTS, 5.0.0 KI-212): the pattern is text, the files after it are paths. Pinned here with
+    the reported lines."""
+    cwd = tmp / "ki295"
+    cwd.mkdir(exist_ok=True)
+    source = TOOLS / "hook_guard.py"
+    wrong = lambda module: ki212_wrong(module, cwd, KI295_BLOCK, KI295_PASS)
+    shipped = wrong(mutant(source, [], "ki295_shipped"))
+    check("ki295: a search pattern passes, the file it reads is blocked", not shipped, "; ".join(shipped)[:1500])
+    module = mutant(source, [("""        if not given and out:
+            out = out[1:]
+        return [w for w in out if not URL_WORD.match(w)]
+    out, i, with_value""", """        return [w for w in out if not URL_WORD.match(w)]
+    out, i, with_value""")], "ki295_pattern_is_a_path")
+    if module is not None:
+        killed("ki295 the pattern is read as a file", wrong(module))
+    module = mutant(source, [("    spec = SEARCH_OPTS.get(name)\n    if spec is not None:", "    spec = None\n    if spec is not None:")], "ki295_no_options")
+    if module is not None:
+        killed("ki295 the options of a search are not read", wrong(module))
+
+
 KI228_CALL = {"tool_name": "Bash", "tool_input": {"command": "cat notes.txt"}, "session_id": "s-other"}
 
 
@@ -38378,6 +38493,8 @@ def main(argv=None):
         guarded(test_ki_226_value_without_equals, tmp)  # 5.0.0 C2A2
         guarded(test_ki_227_redirect_to_a_name, tmp)  # 5.0.0 C2A2
         guarded(test_ki_296_secret_variable_shown_not_named, tmp)  # 5.0.2
+        guarded(test_ki_297_clixml_is_a_credential_file, tmp)  # 5.0.2
+        guarded(test_ki_295_search_pattern_is_not_a_path, tmp)  # 5.0.2
         guarded(test_ki_228_hook_error_fails_closed, tmp)  # 5.0.0 C2W
         guarded(test_pb2_g40_agents_rule_entry_toml, tmp)  # 5.0.0 C2W base pullback
         guarded(test_pb2_g54_beginner_config_dir, tmp)  # 5.0.0 C2W base pullback (G54 beginner install)
