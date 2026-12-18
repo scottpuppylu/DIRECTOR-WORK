@@ -2743,6 +2743,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "memory_size_check says the README has no must-read map instead of naming a file nobody wrote; usage_mix counts compact_boundary records, subagents too; selftest in an installed copy checks the installation and skips groups that need the repo"
+    },
+    {
+      "name": "test_ki_308_old_version_lines",
+      "ki": "KI-308",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install and check list the project's rule-file lines that still name another version of the rule pack, as file:line, never a failure"
     }
   ]
 }

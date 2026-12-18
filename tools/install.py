@@ -51,6 +51,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 
@@ -345,6 +346,31 @@ def used_yet(to):
         return [f"~ NOTE tool use not checked ({type(error).__name__})"]
 
 
+RULE_DOCS = ("DIRECTOR_OPERATING_RULES.md", "INDEX.md", "DIRECTOR_STATE.md", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md",
+             "AGENTS.override.md", "GEMINI.md")
+VERSION_WORD = re.compile(r"(?<![\w.])\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")
+PACK_WORD = re.compile(r"DIRECTOR-WORK|DW_RULES|\bDW\b|規則包|規則版本|rules? pack|rules version", re.I)
+SINCE = re.compile(r"(?:>=|≥|\bsince|\bfrom)\s*\d+\.\d+\.\d+\S*|\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?\s*(?:起|以後|之後|以上|前|or later)")
+
+
+def old_versions(to, version, before=None):
+    """5.0.2 (KI-308): lines of the project's rule files that still name another version of the rule pack than `version`:
+    ["~ OLD_VERSION <file>:<line> <what it names>"]. Read: RULE_DOCS beside --to and one folder up. A line counts when it
+    names the version installed before, or names the pack and only versions other than `version`; `5.0.0 起` (since when a
+    rule holds) is no such statement. Facts only: the project's files are the project's to edit."""
+    folder, found = pathlib.Path(to).resolve().parent, []
+    for path in [base / name for base in (folder, folder.parent) for name in RULE_DOCS]:
+        try:
+            text = path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() else ""
+        except OSError:
+            continue
+        for n, line in enumerate(text.splitlines(), 1):
+            named = VERSION_WORD.findall(SINCE.sub(" ", line))
+            if named and version not in named and (before in named or PACK_WORD.search(line)):
+                found.append(f"~ OLD_VERSION {path.as_posix()}:{n} says {', '.join(dict.fromkeys(named))}, the tools are {version}")
+    return found[:20] + ([f"~ OLD_VERSION {len(found) - 20} more line(s)"] if len(found) > 20 else [])
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -367,6 +393,7 @@ def main(argv=None):
     c.add_argument("--to", required=True)
     a = ap.parse_args(argv)
     try:
+        before = (read_record(pathlib.Path(a.to)) or {}).get("version") if a.cmd == "install" else None
         if a.cmd == "manifest":
             data = manifest(a.rules)
             if a.json:
@@ -383,6 +410,9 @@ def main(argv=None):
         return 2
     if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 5.0.2 (KI-319)
         lines[-1:-1] = used_yet(a.to)
+    named = re.search(r" version=(\S+)", lines[-1]) if code == 0 and lines else None
+    if named:  # 5.0.2 (KI-308)
+        lines[-1:-1] = old_versions(a.to, named.group(1), before)
     print("\n".join(lines))
     return code
 

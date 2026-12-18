@@ -27494,6 +27494,47 @@ def test_ki_307_three_small_reports(tmp):
     check("ki307 a broken tool is a FAIL", code == 1 and "FAIL gate_check.py: SyntaxError" in out, out[-900:])
 
 
+def ki308_wrong(module, root, new):
+    """KI-308: which rule-file lines an install module names as an old version of the rule pack."""
+    (root / "D" / "tools").mkdir(parents=True, exist_ok=True)
+    def put(path, *lines):
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    put(root / "D" / "DIRECTOR_OPERATING_RULES.md", "# rules", "", "規則包：DIRECTOR-WORK 4.0.0+abc.3", f"DW_RULES = {new}",
+        f"規則包 {new}（由 3.0.0 升級）", "規則包 4.0.0 起要寫這一行", "node 20.1.0 and library 1.2.3", "tools 4.9.9-abc.1 here")
+    put(root / "D" / "INDEX.md", "a", "DW 3.1.0")
+    put(root / "D" / "NOTES.md", "DW 3.1.0")
+    put(root / "CLAUDE.local.md", "this project follows DIRECTOR-WORK 4.1.0 (rules pack)")
+    got = [line.split("~ OLD_VERSION ")[1].split(" says ")[0].rsplit("/", 1)[1] for line in module.old_versions(root / "D" / "tools", new, "4.9.9-abc.1")]
+    want = ["DIRECTOR_OPERATING_RULES.md:3", "DIRECTOR_OPERATING_RULES.md:8", "INDEX.md:2", "CLAUDE.local.md:1"]
+    return [] if got == want else [f"{got}"]
+
+
+def test_ki_308_old_version_lines(tmp):
+    """KI-308 (5.0.2): after an upgrade the project's own rule files went on naming the old version for days. install
+    (dry run, done, nothing to change) and check list those lines as file:line; they are facts, never a failure."""
+    root, new = pathlib.Path(tmp) / "ki308", (TOOLS.parent / "VERSION").read_text(encoding="utf-8").strip()
+    module = load_tool_240("install")
+    wrong = ki308_wrong(module, root / "a", new)
+    check("ki308 the lines that name an old version, and no others", not wrong, "\n".join(wrong))
+    for name, what, swaps in [
+        ("ki308_since", "since-when lines count", [("VERSION_WORD.findall(SINCE.sub(\" \", line))", "VERSION_WORD.findall(line)")]),
+        ("ki308_before", "the version installed before is not looked for", [("(before in named or PACK_WORD.search(line))", "PACK_WORD.search(line)")]),
+        ("ki308_any", "a line that names the new version too counts", [("version not in named and", "named != [version] and")]),
+    ]:
+        mod = mutant(TOOLS / "install.py", swaps, name)
+        if mod is not None:
+            killed(f"ki308 {what}", ki308_wrong(mod, root / "a", new))
+    tools = root / "b" / "DIRECTOR" / "tools"
+    tools.mkdir(parents=True)
+    (tools.parent / "INDEX.md").write_text("x\n規則包：DIRECTOR-WORK 4.0.0\n", encoding="utf-8")
+    for args, last in ((("install", "--to", tools), "DRY_RUN"), (("install", "--to", tools, "--execute"), "DONE"),
+                       (("install", "--to", tools, "--execute"), "OK"), (("check", "--to", tools), "PASS")):
+        code, out = run("install.py", *args)
+        check(f"ki308 {args[0]} {last} lists INDEX.md:2", code == 0 and last in out.splitlines()[-1] and "INDEX.md:2 says 4.0.0" in out, out[-500:])
+    (tools.parent / "INDEX.md").write_text(f"x\n規則包：DIRECTOR-WORK {new}\n", encoding="utf-8")
+    check("ki308 an up-to-date file prints nothing", "OLD_VERSION" not in run("install.py", "check", "--to", tools)[1])
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -39145,6 +39186,7 @@ def main(argv=None):
         guarded(test_ki_305_guard_wrapper, tmp)
         guarded(test_ki_312_mcp_terminals, tmp)
         guarded(test_ki_307_three_small_reports, tmp)
+        guarded(test_ki_308_old_version_lines, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
