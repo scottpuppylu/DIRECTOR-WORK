@@ -2751,6 +2751,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "install and check list the project's rule-file lines that still name another version of the rule pack, as file:line, never a failure"
+    },
+    {
+      "name": "test_ki_316_missing_file_and_one_line",
+      "ki": "KI-316",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "waiver.py check / lift / unblock on a file that is not there is NOT_FOUND with exit 2; doctor prints one settings-unread line with the number of worktrees"
     }
   ]
 }

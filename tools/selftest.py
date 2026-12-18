@@ -27535,6 +27535,46 @@ def test_ki_308_old_version_lines(tmp):
     check("ki308 an up-to-date file prints nothing", "OLD_VERSION" not in run("install.py", "check", "--to", tools)[1])
 
 
+def ki316_waiver_wrong(module, root, name):
+    """KI-316: what the actions of a waiver module do with a file that is not there."""
+    wrong = []
+    for action, more in (("check", ()), ("lift", ("--lane", "a")), ("unblock", ("--branch", "b"))):
+        path = root / f"{name}_{action}.json"
+        code, out = main_out(module, action, "--file", path, *more)
+        if code != 2 or "NOT_FOUND" not in out or path.exists():
+            wrong.append(f"{action}: {code} {out[-200:]}")
+    path = root / f"{name}_new.json"
+    for args in (("add", "--lane", "a", "--until", "x"), ("check",), ("lift", "--lane", "a"), ("check",)):
+        code, out = main_out(module, args[0], "--file", path, *args[1:])
+        if code != 0 or not path.is_file():
+            wrong.append(f"{args[0]} with a file: {code} {out[-200:]}")
+    return wrong
+
+
+def test_ki_316_missing_file_and_one_line(tmp):
+    """KI-316 (5.0.2): waiver.py check / lift / unblock on a path that does not exist said all was well (exit 0); doctor
+    printed one `settings unread` WARN for each old worktree."""
+    root = pathlib.Path(tmp) / "ki316"
+    root.mkdir()
+    wrong = ki316_waiver_wrong(load_tool_240("waiver"), root, "real")
+    check("ki316 waiver.py says the file is not there", not wrong, "\n".join(wrong))
+    module = mutant(TOOLS / "waiver.py", [('    if a.action in ("check", "lift", "unblock") and not', "    if False and not")], "ki316_exit0")
+    if module is not None:
+        killed("ki316 a missing file is an empty list", ki316_waiver_wrong(module, root, "mut"))
+    repo, home = git_fixture(root / "proj"), root / "home"
+    (home / ".claude" / "projects").mkdir(parents=True)
+    entry = load_tool_240("setup_project_settings").hook_entry(None)
+    for n in range(5):
+        tree = root / f"old{n}"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", f"b{n}", str(tree)], cwd=repo, check=True, capture_output=True)
+        (tree / ".claude").mkdir()
+        (tree / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {"PreToolUse": [entry]}}), encoding="utf-8")
+    out = run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json")[1]
+    rows = [line for line in out.splitlines() if "settings unread" in line]
+    check("ki316 doctor: one line with the number of worktrees", len(rows) == 1 and "(5 worktree(s))" in rows[0]
+          and "and 2 more" in rows[0], "\n".join(rows) or out[-900:])
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -39187,6 +39227,7 @@ def main(argv=None):
         guarded(test_ki_312_mcp_terminals, tmp)
         guarded(test_ki_307_three_small_reports, tmp)
         guarded(test_ki_308_old_version_lines, tmp)
+        guarded(test_ki_316_missing_file_and_one_line, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)

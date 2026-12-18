@@ -1033,13 +1033,14 @@ def main():
             print(f"INFO                     launch: {tree.as_posix()} sessions={n}{f' last={last}' if last else ''} "
                   f"hook_guard={'yes' if guarded[tree] else 'no'}")
         started = [t.as_posix() for t in trees if counts_by.get(t, [0])[0]] or ["none"]
+        idle = [t.as_posix() for t in trees if guarded[t] and not counts_by.get(t, [0])[0]]
+        if idle:  # 5.0.2 (KI-316): one line, however many old worktrees there are
+            item("WARN", "settings unread", f"{', '.join(idle[:3])}{f' and {len(idle) - 3} more' if len(idle) > 3 else ''} "
+                 f"({len(idle)} worktree(s)): a hook_guard entry, but no session started there in {a.launch_days} days; "
+                 f"settings are read only from the launch folder (sessions start in: {', '.join(started)})")
         for tree in trees:
             n = counts_by.get(tree, [0])[0]
-            if guarded[tree] and not n:
-                item("WARN", "settings unread", f"{tree.as_posix()} has a hook_guard entry, but no session started there in "
-                     f"{a.launch_days} days; settings are read only from the launch folder (sessions start in: "
-                     f"{', '.join(started)})")
-            elif n and not guarded[tree] and any(guarded.values()):
+            if n and not guarded[tree] and any(guarded.values()):
                 item("WARN", "launch folder unguarded", f"{n} session(s) started in {tree.as_posix()}, whose settings have "
                      "no hook_guard entry, while another worktree has one (setup_project_settings.py --session-map)")
     if a.licenses:

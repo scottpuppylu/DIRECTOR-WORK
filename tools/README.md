@@ -1098,6 +1098,7 @@ python -I -X utf8 waiver.py check   --file WAIVERS.json [--block-hours 8] [--wak
 ```
 
 - 豁免存在 JSON 檔（schema `waivers-v1`，原子寫入），每個程序重新讀，重開不會忘。`--until` 寫解除它的事件（例如授權續約、另一條線的 build 出來）；`--watch` 記那個事件會改到的檔的 SHA-256：內容沒變印 `WAIVED … (unchanged; do not wake)`，檔變了、不見了或 `snooze` 的時間到了才印 `WAKE <線>`。沒寫 until 印 `~ WARN NO_UNTIL`。
+- `check`、`lift`、`unblock` 指到不存在的檔案時印 `WAIVERS: NOT_FOUND`、exit 2（5.0.2，KI-316；路徑打錯以前會被當成沒有豁免）。`add`、`snooze`、`block` 照樣建立檔案。
 - `block` 記錄卡在整合的分支；超過 `--block-hours` 印 `~ INTEGRATION_BLOCKED`：建議在預設關閉的開關後面先合進去，不要一直等。
 - 接法：閒置監看每次跑 `check --wake-only`，有 `WAKE` 行才叫醒那條線。最後一行 `WAIVERS: lanes= wake= blocked_long=`。
 
