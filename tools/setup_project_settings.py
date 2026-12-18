@@ -274,8 +274,10 @@ def session_profiles(path, fallback):
 
 
 def rule_permissions(rules):
-    """Every permission any rule names: the ones this tool writes, moves and takes out."""
-    return {item for rule in rules["rules"] for item in rule.get("permissions", [])}
+    """Every permission any rule names: the ones this tool writes, moves and takes out. A rule's `retired_permissions`
+    are the ones an earlier version wrote for it and this one takes out (5.0.2: the plain `git push *`, which stopped
+    a push the user had approved before the hook could let it through)."""
+    return {item for rule in rules["rules"] for key in ("permissions", "retired_permissions") for item in rule.get(key, [])}
 
 
 def wanted_permissions(rules, profile, mode="block"):

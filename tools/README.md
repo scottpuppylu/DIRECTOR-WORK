@@ -243,7 +243,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
   - 不放行：force、`SRC:DST`、`HEAD`、網址、`--delete`、`--all`、`--tags`、`--no-verify`、只寫 `git push`、`worktree remove --force`、`worktree prune`；問句、有條件的話（「測過了再說」「如果…」）、轉述、否定；超過 12 小時；PO 後來說不要或停；核准後改過 git remote 或 config；指令跑在別的 repo 而 PO 沒點名。`reset --hard`、`git clean` 等照擋。
   - 同一行的 `cd 資料夾 &&`、`git -C 資料夾`、`2>&1 | tail` 不影響；同一行的其他指令照各自的規則判斷。
   - 沒放行時，訊息的 `not released:` 說缺什麼。有 `--audit` 時，每次放行寫一行 `kind=rule_override`（動作、PO 的原話、時間）。
-  - 限制：核准只在別的對話（總監轉告）時，工作線的 hook 看不到，照擋並回報總監，由 PO 說話的那個 session 執行。設定檔 `permissions.deny` 裡的 `Bash(git push *)`（block 模式安裝時寫入）由平台先判斷，hook 無法解除。
+  - 限制：核准只在別的對話（總監轉告）時，工作線的 hook 看不到，照擋並回報總監，由 PO 說話的那個 session 執行。5.0.2 起，一般推送不再寫進設定檔的 `permissions.deny`（平台會先判斷，hook 無法解除）：舊版寫入的 `Bash(git push *)` 重新安裝時自動拿掉，`doctor.py` 會指出還留著的；強制推送（`--force`、`-f`、`+分支`、`--delete`、`--mirror`）仍留在 deny。
 - MCP 的終端工具（5.0.2 KI-312）：`mcp__*` 工具的輸入有文字欄位 `command`（`args` 清單會接在後面）時，和 Bash／PowerShell 用同一套檢查，核准過的 push 也一樣放行；沒有 `command` 的 MCP 工具照舊，不多做任何事。hook 的 matcher 要包含該工具才會呼叫到。
 - G50–G52 對總監也是 deny：讀到的機密會留在對話紀錄裡，誰讀都一樣。需要憑證時回報要哪一個、做什麼用。
 - G50 只看讀取工具；寫 `.credentials.json` 仍由 G40 處理。

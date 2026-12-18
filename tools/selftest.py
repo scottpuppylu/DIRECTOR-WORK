@@ -2073,7 +2073,7 @@ def test_hook_rules(tmp):
     data = json.loads(settings.read_text(encoding="utf-8"))
     total += 1
     if ("Bash(rm *)" in data["permissions"]["deny"] or "Bash(rm *)" not in data["permissions"]["ask"]
-            or "Bash(git push *)" not in data["permissions"]["deny"] or "Read(./private/**)" not in data["permissions"]["deny"]
+            or "Bash(git push --force*)" not in data["permissions"]["deny"] or "Read(./private/**)" not in data["permissions"]["deny"]
             or len(data["hooks"]["PreToolUse"]) != 1 or "--profile director" not in data["hooks"]["PreToolUse"][0]["hooks"][0]["command"]):
         failures.append(f"setup --guard-profile director after worker: {data['permissions']} {data['hooks']}")
     expect("the Director's worktree keeps the director profile", "setup_project_settings.py", 0, *setup, "--guard-profile",
@@ -2194,7 +2194,7 @@ def test_session_profiles(tmp):
         failures.append(f"setup --session-map: command is {command!r}")
     total += 1
     perms = data.get("permissions", {})
-    if ("Bash(rm *)" in perms.get("deny", []) + perms.get("ask", []) or "Bash(git push *)" not in perms.get("deny", [])
+    if ("Bash(rm *)" in perms.get("deny", []) + perms.get("ask", []) or "Bash(git push --force*)" not in perms.get("deny", [])
             or "Bash(gh pr create *)" not in perms.get("ask", []) or "Bash(gh pr create *)" in perms.get("deny", [])):
         failures.append(f"setup --session-map: permissions are not the mildest of the mapped profiles: {perms}")
     expect("without the map the entry is not OK", "setup_project_settings.py", 1, *setup, "--guard-profile", "worker",
@@ -5725,7 +5725,7 @@ def test_guard_modes(tmp):
     expect("an unknown mode is refused", "setup_project_settings.py", 2, *base, "--hooks", "--guard-mode", "brake")
     expect("guard profile in block mode", "setup_project_settings.py", 0, *base, "--guard-profile", "worker", "--apply",
            says=["SET", "block-rule=2"])
-    check("block mode writes the deny rules", "Bash(git push *)" in perms().get("deny", []), perms())
+    check("block mode writes the deny rules", "Bash(git push --force*)" in perms().get("deny", []), perms())
     data = json.loads(settings.read_text(encoding="utf-8"))
     data["permissions"]["deny"].append("Bash(my-own-rule *)")
     settings.write_text(json.dumps(data), encoding="utf-8")
@@ -5739,7 +5739,7 @@ def test_guard_modes(tmp):
           sorted(perms().get("deny", [])) == sorted(g50 + ["Bash(my-own-rule *)"]) and not perms().get("ask"), perms())
     expect("ask mode with a profile written", "setup_project_settings.py", 0, *base, "--guard-profile", "worker",
            "--guard-mode", "ask", "--apply", says=["SET", "block-rule=ask"])
-    check("ask mode puts every rule permission under ask but the secret deny", "Bash(git push *)" in perms().get("ask", [])
+    check("ask mode puts every rule permission under ask but the secret deny", "Bash(git push --force*)" in perms().get("ask", [])
           and sorted(perms().get("deny", [])) == sorted(g50 + ["Bash(my-own-rule *)"])
           and not set(g50) & set(perms().get("ask", [])), perms())
 
@@ -27538,7 +27538,8 @@ def test_ki_303_local_changes_shown(tmp):
         ("ki303_crash", "a check that exits ends the gate's answer", [("            except BaseException as error:  # noqa: BLE001 - sys.exit() in a check",
                                                                        "            except ValueError as error:  # noqa: BLE001 - sys.exit() in a check")]),
         ("ki303_gates", "GATES is not read", [('if gate in getattr(module, "GATES", (gate,)):', "if True:")]),
-        ("ki303_noise", "what a check prints reaches the hook's stdout", [("with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):", "if True:")]),
+        ("ki303_noise", "what a check prints reaches the hook's stdout", [("with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):", "if True:"),
+                                                                         ("                module.print = lambda", "                module.unused = lambda")]),
     ]:
         module = mutant(rt_path, swaps, name)
         if module is not None:
@@ -27554,6 +27555,61 @@ def test_ki_303_local_changes_shown(tmp):
     code, out = run("guard_check.py", "--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
     check("ki303 guard_check: LOCAL_MODIFIED is a warning, not an item", "WARN    LOCAL_MODIFIED poll_hint.py (in " in out
           and "MISSING LOCAL" not in out and out.count("LOCAL_MODIFIED") == 1, out[-1500:])
+
+
+def test_ki_303_local_checks_reach_the_gates(tmp):
+    """5.0.2 KI-303 / KI-304 / KI-319, the wiring: the gates themselves run tools/local_checks/. A BLOCK stops the closing
+    and the dispatch, a WARN only reminds, no folder changes nothing. stop_gate finds the project's config by itself, says
+    the open issues once, and the pre-tool, post-tool and prompt hooks leave a record that they ran."""
+    root = pathlib.Path(tmp) / "ki303_wired"
+    repo = repo_502(root / "proj")
+    director = repo / "DIRECTOR"
+    tools = director / "tools"
+    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "local_checks"))
+    (director / "director_work.json").write_text(json.dumps({"schema_version": 1, "language": {"user": "en", "label": "English"}}), encoding="utf-8")
+    _write_text(director / "RESUME_STATE.md", "# RESUME_STATE\n\n## TODO\n- [x] the lamp\n")
+    log = _write_text(director / "DIRECTOR_LOG.md", "# LOG\n")
+
+    def tool(name, *args, given=None):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / name), *map(str, args)], cwd=repo, encoding="utf-8",
+                              input=json.dumps(given) if given is not None else None, capture_output=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def stop(text, session):
+        return tool("stop_gate.py", "--hook", "stop", given={"session_id": session, "cwd": str(repo), "hook_event_name": "Stop",
+                                                              "last_assistant_message": text})
+
+    code, out = stop("The lamp is green.", "a")
+    check("ki303 wired: no local_checks folder, the closing passes", code == 0 and "PASS" in out and "LOCAL_CHECK" not in out, out[-600:])
+    code, out = tool("dispatch_check.py", "--log", log)
+    check("ki303 wired: no local_checks folder, the dispatch passes", code == 0 and "LOCAL_CHECK" not in out, out[-600:])
+    (tools / "local_checks").mkdir()
+    (tools / "local_checks" / "lamp.py").write_text(
+        "import pathlib\ndef check(gate, context):\n    print('noise')\n    if not (pathlib.Path(context['repo']) / 'DIRECTOR').is_dir():\n"
+        "        return [('BLOCK', 'wrong repo ' + context['repo'])]\n"
+        "    said = [('BLOCK', 'say which lamp')] if 'RED' in context['text'] else []\n"
+        "    return said + ([('WARN', 'lamp seen')] if 'lamp' in context['text'].lower() else [])\n", encoding="utf-8")
+    code, out = stop("The lamp is green.", "b")
+    check("ki303 wired: a WARN reminds and does not stop the closing", code == 0 and "REMIND" in out and "lamp seen" in out
+          and "BLOCK" not in out and "noise" not in out, out[-600:])
+    code, out = stop("The lamp is RED.", "c")
+    check("ki303 wired: a BLOCK stops the closing with the project's words", "BLOCK" in out and "say which lamp" in out, f"{code} {out[-600:]}")
+    log.write_text("# LOG\nlamp\n", encoding="utf-8")
+    code, out = tool("dispatch_check.py", "--log", log)
+    check("ki303 wired: a WARN is shown at a dispatch, exit 0", code == 0 and "WARN LOCAL_CHECK lamp seen" in out, f"{code} {out[-600:]}")
+    log.write_text("# LOG\nlamp RED\n", encoding="utf-8")
+    code, out = tool("dispatch_check.py", "--log", log)
+    check("ki303 wired: a BLOCK stops the dispatch", code == 1 and "FAIL LOCAL_CHECK say which lamp" in out, f"{code} {out[-600:]}")
+    (tools / "local_checks" / "lamp.py").write_text("raise ValueError('x')\n", encoding="utf-8")
+    code, out = stop("The lamp is RED.", "d")
+    check("ki303 wired: a broken check never stops the closing", code == 0 and "LOCAL_CHECK_BROKEN lamp.py" in out and "BLOCK" not in out, out[-600:])
+    (tools / "local_checks" / "lamp.py").unlink()
+    call = {"session_id": "S", "cwd": str(repo), "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t", "tool_input": {"command": "ls"}}
+    tool("hook_guard.py", given=call)
+    tool("inject_scan.py", "hook", given={**call, "hook_event_name": "PostToolUse", "tool_response": {"stdout": "ok"}})
+    tool("poll_hint.py", "--state-dir", root / "poll", given=call)
+    seen = load_tool_240("tool_use").seen(director) or {}
+    check("ki319 wired: the three hooks note that they ran", {"hook_guard", "inject_scan", "poll_hint"} <= set(seen), str(sorted(seen)))
 
 
 def ki306_reader_wrong(rt, folder):
@@ -33517,6 +33573,42 @@ def test_ki_299_approved_push_runs_in_block_mode(tmp):
         module = mutant(source, swaps, name)
         if module is not None:
             killed(f"ki299 {what}", any(k.wrong(module, first=True)))
+
+
+def test_ki_299_plain_push_leaves_the_deny_list(tmp):
+    """5.0.2 KI-299: the platform reads permissions.deny before the hook runs, so `Bash(git push *)` there stopped the
+    push the PO had approved. Block mode now denies only the force / delete / mirror forms, and the next setup takes out
+    the plain entries an earlier version wrote. The user's own rules stay."""
+    plain = ["Bash(git push *)", "PowerShell(git push *)"]
+    repo = tmp / "ki299_perm"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".git" / "info" / "exclude").write_text(".claude/settings.local.json\n", encoding="utf-8")
+    settings = repo / ".claude" / "settings.local.json"
+    base = ("--repo", repo, "--only-this", "--guard-profile", "worker")
+
+    def perms(name="deny"):
+        return (json.loads(settings.read_text(encoding="utf-8")).get("permissions") or {}).get(name) or []
+
+    expect("ki299 block mode installs", "setup_project_settings.py", 0, *base, "--guard-mode", "block", "--apply", says="SET")
+    check("ki299 the force forms are denied, the plain push is not", "Bash(git push --force*)" in perms()
+          and "PowerShell(git push * --delete*)" in perms() and not set(plain) & set(perms()), str(perms())[:600])
+    for mode, key in (("block", "deny"), ("ask", "ask"), ("remind", "deny")):
+        expect(f"ki299 {mode} mode", "setup_project_settings.py", 0, *base, "--guard-mode", mode, "--apply")
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        data["permissions"].setdefault(key, []).extend(plain + [f"Bash(my-own-{mode} *)"])
+        settings.write_text(json.dumps(data), encoding="utf-8")
+        expect(f"ki299 {mode}: the old plain entry is reported", "setup_project_settings.py", 1, *base, says=f"permissions.{key}")
+        expect(f"ki299 {mode}: setup takes it out", "setup_project_settings.py", 0, *base, "--apply", says="SET")
+        check(f"ki299 {mode}: plain push gone from {key}, the user's own rule kept",
+              not set(plain) & set(perms(key)) and f"Bash(my-own-{mode} *)" in perms(key), str(perms(key))[:600])
+        expect(f"ki299 {mode}: the next run is OK", "setup_project_settings.py", 0, *base, says="OK")
+    bad = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+    next(r for r in bad["rules"] if r["id"] == "G02")["retired_permissions"] = "Bash(git push *)"
+    guard = mutant(TOOLS / "hook_guard.py", [], "ki299_rules")
+    rule = next(r for r in bad["rules"] if r["id"] == "G02")
+    check("ki299 retired_permissions must be a list", any("retired_permissions must be a list" in x for x in guard.rule_problems(rule, set())),
+          "accepted")
 
 
 KI312_CALLS = [  # (input of mcp__term__run, rule id or None)
@@ -40667,6 +40759,7 @@ def main(argv=None):
         guarded(test_ki_314_scope_bare_glob_any_folder, tmp)
         guarded(test_ki_302_variable_is_no_proof, tmp)
         guarded(test_ki_303_local_changes_shown, tmp)
+        guarded(test_ki_303_local_checks_reach_the_gates, tmp)  # 5.0.2
         guarded(test_ki_306_waivers, tmp)
         guarded(test_ki_319_tool_use, tmp)
         guarded(test_ki_305_guard_wrapper, tmp)
@@ -40781,6 +40874,7 @@ def main(argv=None):
         guarded(test_ki_297_clixml_is_a_credential_file, tmp)  # 5.0.2
         guarded(test_ki_295_search_pattern_is_not_a_path, tmp)  # 5.0.2
         guarded(test_ki_299_approved_push_runs_in_block_mode, tmp)  # 5.0.2
+        guarded(test_ki_299_plain_push_leaves_the_deny_list, tmp)  # 5.0.2
         guarded(test_ki_312_mcp_terminal_is_a_shell, tmp)  # 5.0.2
         guarded(test_ki_300_inject_scan_env_and_tokens, tmp)  # 5.0.2
         guarded(test_ki_315_inject_scan_names_the_field, tmp)  # 5.0.2

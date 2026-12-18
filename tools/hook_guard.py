@@ -1636,8 +1636,9 @@ def rule_problems(rule, seen):
     if "allowed" in rule and not (isinstance(rule["allowed"], str) and rule["allowed"].strip()
                                   and not re.search(r"[<>]", rule["allowed"])):
         out.append(f"{rid}: allowed must be text without angle brackets (5.0.0 KI-042: the way that is allowed)")
-    if "permissions" in rule and not string_list(rule["permissions"]):
-        out.append(f"{rid}: permissions must be a list of permission rules")
+    for key in ("permissions", "retired_permissions"):
+        if key in rule and not string_list(rule[key]):
+            out.append(f"{rid}: {key} must be a list of permission rules")
     return out
 
 
@@ -6183,6 +6184,10 @@ def checked(a, seen):
     if not isinstance(call, dict):
         return 0
     seen["call"] = original = call
+    try:
+        load_runtime().note_tool_use(call, config=a.config)  # 5.0.2 (KI-319): this hook did run
+    except Exception:  # noqa: BLE001 - a record that cannot be kept never changes the answer
+        pass
     if (call.get("tool_name") in ("Bash", "Monitor") and isinstance(call.get("tool_input"), dict)
             and isinstance(call["tool_input"].get("command"), str)):
         # a here-document body is data: every check below sees the line without it; the log keeps the call as sent

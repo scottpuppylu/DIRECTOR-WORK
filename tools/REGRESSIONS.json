@@ -2689,6 +2689,14 @@
       "expect": "5.0.2 KI-299: in block mode an approved `git push REMOTE BRANCH` or `git worktree remove PATH` runs: the yes is read from the PO's own lines of the transcript the host names, covers that remote + branch or path only, ends after 12 hours or with a later no, and is written to the log; force, other targets, reset --hard, a summary, another agent's message or a condition release nothing"
     },
     {
+      "name": "test_ki_299_plain_push_leaves_the_deny_list",
+      "ki": "KI-299",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-299: block / ask mode writes only the force, delete and mirror forms of git push into permissions.deny / ask; setup takes out the plain `git push *` an earlier version wrote (it stopped an approved push before the hook ran) and keeps the user's own rules"
+    },
+    {
       "name": "test_ki_312_mcp_terminal_is_a_shell",
       "ki": "KI-312",
       "added": "5.0.2",
@@ -2839,6 +2847,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "install, doctor and guard_check name every installed tool changed by hand (a warning); tools/local_checks/*.py is the project's own place no install touches, and a broken check there only warns"
+    },
+    {
+      "name": "test_ki_303_local_checks_reach_the_gates",
+      "ki": ["KI-303", "KI-319"],
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "tools/local_checks/*.py is really asked by stop_gate and dispatch_check: WARN reminds and lets pass, BLOCK stops with the project's words, a broken check only warns, what a check prints stays out of the answer, `repo` is the repository; hook_guard, inject_scan and poll_hint note that they ran"
     },
     {
       "name": "test_ki_306_waivers",

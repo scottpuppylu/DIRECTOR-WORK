@@ -490,6 +490,7 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
             try:
                 spec = importlib.util.spec_from_file_location(f"dw_local_{path.stem}", path)
                 module = importlib.util.module_from_spec(spec)
+                module.print = lambda *said, **how: None  # one that hangs may print after the redirect below is over
                 spec.loader.exec_module(module)
                 if gate in getattr(module, "GATES", (gate,)):
                     got["rows"] = [(str(level).upper(), str(text)) for level, text in module.check(gate, copy.deepcopy(context)) or []]

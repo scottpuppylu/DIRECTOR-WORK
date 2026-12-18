@@ -684,11 +684,25 @@ def false_block_probe(rule_id, negative):
     raise KeyError(rule_id)
 
 
+def with_local(result, message, base, config=None):
+    """5.0.2 (KI-303): the verdict with what the project's own checks say about this closing."""
+    base = pathlib.Path(base)  # the config's folder: DIRECTOR/ in most projects, and a check is told the repository
+    repo = base.parent if base.name.upper() == "DIRECTOR" else base
+    rows = rt.local_checks("stop_gate", {"repo": str(repo), "config": config, "text": message or ""})
+    if not rows:
+        return result
+    state = "BLOCK" if any(level == "BLOCK" for level, _ in rows) else \
+        "REMIND" if result["state"] == "PASS" else result["state"]
+    said = "; ".join(f"{level} {text}" for level, text in rows)
+    return {**result, "state": state, "why": f"{result['why']} | LOCAL_CHECKS: {said}"}
+
+
 def evaluate(message, settings, base, now, strict=False, transcript=None, config=None):
     """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here).
     5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
-    turn PASS into REMIND and ride along on any other state, never a BLOCK of their own."""
-    result = verdict(message, settings, base, now, strict, transcript)
+    turn PASS into REMIND and ride along on any other state, never a BLOCK of their own.
+    5.0.2 (KI-303): then the project's own checks, tools/local_checks/: their BLOCK blocks, their WARN reminds."""
+    result = with_local(verdict(message, settings, base, now, strict, transcript), message, base, config)
     plan = plan_lines(config)
     if not plan:
         return result
@@ -838,6 +852,14 @@ def hook(call, settings, base, now, fmt, config=None):
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config)
     hints = rule_hint_lines(call, settings, base, now)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
+    try:
+        note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.0.2 (KI-319): said once per change, never a block
+    except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the gate
+        note = None
+    if note and result["state"] == "PASS":
+        result = {**result, "state": "REMIND", "why": f"{result['why']} | {note}"}
+    elif note:
+        tail += "\n" + note
     for line in result["notes"]:
         print(line)
     path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
@@ -1163,6 +1185,7 @@ def main(argv=None):
     ap.add_argument("--by", default="", help="timer-add: the tool or session that set it")
     a = ap.parse_args(argv)
     try:
+        a.config = rt.config_for(os.getcwd(), a.config)  # 5.0.2 (KI-304): the project's config without --config too
         settings, base = rt.load_runtime(a.config)
         now = rt.now_utc(a.now)
     except ValueError as error:

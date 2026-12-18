@@ -280,6 +280,10 @@ def hook(stdin_text, log=None):
         return ""
     if not isinstance(call, dict):
         return ""
+    try:
+        module_of("_runtime").note_tool_use(call)  # 5.0.2 (KI-319): this hook did run
+    except Exception:  # noqa: BLE001 - a record that cannot be kept never stops the scan
+        pass
     fields = fields_of(call.get("tool_response"))
     text = "\n".join(t for _, t in fields)
     paths, spans = [], scan_spans(text)

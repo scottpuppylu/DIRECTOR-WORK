@@ -28,6 +28,7 @@ import argparse
 import datetime
 import glob
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
@@ -195,6 +196,17 @@ def report(argv):
     return 0
 
 
+def note_run(event):
+    """5.0.2 (KI-319): keep that this hook did run (tools/_runtime.py note_tool_use); never raises."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.note_tool_use(event)
+    except Exception:  # noqa: BLE001 - a record that cannot be kept never stops the hint
+        pass
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["report"]:
@@ -207,6 +219,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     try:
         event = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
+        note_run(event)  # 5.0.2 (KI-319)
         if event.get("tool_name") not in ("Bash", "PowerShell"):
             return 0
         targets = read_targets(str((event.get("tool_input") or {}).get("command", "")))
