@@ -27044,6 +27044,85 @@ def test_ki_294_overdue_timers_and_second_file(tmp):
         killed("ki 294: " + name, module is None or word not in module.evaluate("stopping", settings, at_base, at)["why"])
 
 
+def test_ki_313_spec_gate_switched_off(tmp):
+    """5.0.2 (KI-313): when the user switched the spec gate off (a platform hook keeps the record in
+    DIRECTOR/adapters/<name>/SPEC_GATE_SWITCH.json), gate_check --hash and dispatch_check --log print one
+    `SPEC_GATE: OFF` line with the user's words and the date instead of a FAIL. A record that is broken, unverified,
+    of another kind, without words or switched on again, and an approval history that was tampered with, fail as
+    before. Mutation tested."""
+    ws = tmp / "ki313" / "DIRECTOR"
+    (ws / "orders").mkdir(parents=True)
+    order, log = ws / "orders" / "WO-001.md", ws / "DIRECTOR_LOG.md"
+    order.write_text(ORDER.format(base="abc123"), encoding="utf-8")
+    log.write_text("# DIRECTOR_LOG\nDISPATCH WO-001 rev=1 sha=" + "a" * 64 + " | class=dev effort=high model=opus\n",
+                   encoding="utf-8")
+    good = {"kind": "dw-xyz-spec-gate-switch", "want": "off", "verified": True, "prompt": "關閉規格閘門\n謝謝",
+            "recorded_at": "2026-12-17T09:30:00+08:00"}
+    line = "SPEC_GATE: OFF 使用者已關閉規格閘門（原話：關閉規格閘門 謝謝，2026-12-17）"
+
+    def switch(data, name="xyz"):
+        path = ws / "adapters" / name / "SPEC_GATE_SWITCH.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def off(why):
+        code, out = run("gate_check.py", "--hash", order)
+        check(f"ki 313: gate_check prints the DISPATCH line and one OFF line ({why})", code == 0 and out.count(line) == 1
+              and "  DISPATCH WO-001 rev=" in out and "FAIL" not in out, out)
+        code, out = run("dispatch_check.py", "--log", log)
+        check(f"ki 313: dispatch_check is OK with one OFF line ({why})", code == 0 and out.count(line) == 1
+              and "DISPATCH_CHECK: OK" in out and "FAIL" not in out, out)
+
+    def fails(why, word):
+        code, out = run("gate_check.py", "--hash", order)
+        code2, out2 = run("dispatch_check.py", "--log", log)
+        check(f"ki 313 counter: {why}: both fail as before", code == code2 == 1 and "FAIL SPEC_GATE" in out
+              and "FAIL SPEC_GATE" in out2 and word in out and word in out2 and "SPEC_GATE: OFF" not in out + out2
+              and "  DISPATCH WO-001" not in out, out + out2)
+
+    fails("no switch record", "NO_BRIEF")
+    switch(good)
+    off("no brief")
+    spec_brief_300(ws, approve=False)
+    off("a card not approved")
+    for why, data in (("not verified", dict(good, verified=False)), ("verified as text", dict(good, verified="true")),
+                      ("switched on again", dict(good, want="on")), ("another kind", dict(good, kind="dw-approval/1")),
+                      ("no words", dict(good, prompt=" ")), ("not JSON", "{broken"), ("a list", "[]")):
+        switch(data)
+        fails(why, "NOT_APPROVED")
+    switch(good)
+    switch(dict(good, want="on", recorded_at="2026-12-18T09:30:00+08:00"), "other")
+    fails("a later record that switches it on", "NOT_APPROVED")
+    switch(dict(good, want="on", recorded_at="2026-12-16T09:30:00+08:00"), "other")
+    off("an older record that had it on")
+    (ws / "adapters" / "xyz").rename(ws / "adapters" / "xyz.bak-20261217")
+    fails("only a reinstall backup", "NOT_APPROVED")
+    switch(good)
+    spec_brief_300(ws)
+    code, out = run("gate_check.py", "--hash", order)
+    check("ki 313 counter: an approved card passes as before", code == 0 and "SPEC_GATE: OFF" not in out, out)
+    snap = next((ws / "brief-history").glob("1-*.md"))
+    kept = snap.read_bytes()
+    snap.write_bytes(kept + b"x\n")
+    fails("a changed approval snapshot", "APPROVAL_BROKEN")
+    snap.write_bytes(kept)
+    sg = load_tool_240("spec_gate")
+    check("ki 313: the codes it lifts are the ones for a card not settled or not approved", sg.UNAPPROVED == {
+        "NO_BRIEF", "NOT_LOCKED", "NO_CONFIRM_TIME", "NO_CONFIRM_WORDS", "OPEN_ITEMS", "INCOMPLETE_SPEC", "NO_PRIOR_ART",
+        "NOT_APPROVED", "CHANGED"}, str(sg.UNAPPROVED))
+    fail_line, brief = ["  - NOT_APPROVED: x"], ws / "BRIEF.md"
+    for name, swap, setup, wrong in (
+            ("an unverified record switches it off", ('data.get("verified") is True', "True"),
+             lambda: switch(dict(good, verified=False)), lambda m: m.switched_off(brief, fail_line) is not None),
+            ("a tampered approval passes", ("not codes <= UNAPPROVED", "False"), lambda: switch(good),
+             lambda m: m.switched_off(brief, ["  - APPROVAL_MISMATCH: x"]) is not None),
+            ("the switch is never read", ("    if newest is None or newest[1]:", "    if True:"), lambda: switch(good),
+             lambda m: m.switched_off(brief, fail_line) is None)):
+        setup()
+        module = mutant(TOOLS / "spec_gate.py", [swap], "spec_gate_ki313_" + str(len(name)))
+        killed("ki 313: " + name, module is None or wrong(module))
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38551,6 +38630,7 @@ def main(argv=None):
         guarded(test_ki_292_blocked_expires_cancelled_inline, tmp)
         guarded(test_ki_293_po_status_is_not_an_instruction, tmp)
         guarded(test_ki_294_overdue_timers_and_second_file, tmp)
+        guarded(test_ki_313_spec_gate_switched_off, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

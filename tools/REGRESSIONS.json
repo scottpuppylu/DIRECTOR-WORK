@@ -2711,6 +2711,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: a timer more than a day past and not done is named at the closing (REMIND, never a block) and as TIMER_OVERDUE in leftovers; open timers in a second registry of the same workspace are named with the way to close them"
+    },
+    {
+      "name": "test_ki_313_spec_gate_switched_off",
+      "ki": "KI-313",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: with a verified record that the user switched the spec gate off, gate_check --hash and dispatch_check --log print one SPEC_GATE: OFF line with the user's words and date instead of FAIL; a broken, unverified or switched-on record and a tampered approval history still fail"
     }
   ]
 }
