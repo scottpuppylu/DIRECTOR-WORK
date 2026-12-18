@@ -33,6 +33,9 @@ Rules, in order:
        "auto" asks only for the windows the platform's usage record reports (reset_time.reported_windows: a plan
        with no 5-hour window is not asked for one); a usage record that cannot be read, or reports no window, makes
        any one future WAKE_AT enough, with `~ WARN WAKE_WINDOWS_UNKNOWN`. A list (["5h", "week"]) is used as written.
+       5.0.2 (KI-290): the week window only: when the RESET_AT (or WAKE_AT, not a poll= one) on record has passed, the
+       next reset is worked out as that time + 7 days and this is a REMIND, labelled inferred (推算): it is not an
+       official value and is never written to the file. Only a week with no readable reset time blocks.
   N2   the last message sent a request or dispatch (DISPATCH / SendMessage / 派工 / TEST REQUEST ...) and names no
        next check and no wake is recorded: REMIND (never blocks); dispatch records past ACK_BY are listed too
        (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
@@ -115,6 +118,7 @@ WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY
                      r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
 WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
 CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
+RESET_OR_WAKE = re.compile(r"^\s*(?:[-*]\s+)?(?P<kind>RESET_AT|WAKE_AT):\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 WAKE_LINE = re.compile(r"^\s*(?:[-*]\s+)?WAKE_AT:\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 SENT = re.compile(r"\bDISPATCH\s+\S|\bSendMessage\b|\bTEST REQUEST\b|\bsent (?:the )?(?:order|request|dispatch)|"
                   r"派工|已派|送出(?:工單|請求)|發出(?:工單|請求)", re.I)
@@ -424,6 +428,35 @@ def wake_windows(settings, base, now):
     return out
 
 
+def last_reset(settings, base, window, now):
+    """5.0.2 (KI-290): the latest RESET_AT of the window in the wake file (else the latest WAKE_AT that is not a 30-minute
+    poll) when it has passed; None when there is none, it cannot be read or it is still ahead."""
+    try:
+        text = rt.at(base, settings["stop_gate"]["wake_file"]).read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    found = {"RESET_AT": [], "WAKE_AT": []}
+    for line in text.splitlines():
+        hit = RESET_OR_WAKE.match(line)
+        if hit is None or "poll=" in line:
+            continue
+        stamp = rt.parse_iso(hit["at"])
+        if stamp is not None and hit["window"] == window:
+            found[hit["kind"]].append(stamp)
+    last = max(found["RESET_AT"] or found["WAKE_AT"], default=None)
+    return last if last is not None and last <= now else None
+
+
+def inferred_week(settings, base, now):
+    """5.0.2 (KI-290): (last weekly reset, the next one worked out as last + 7 days, or more weeks on), or None. A
+    worked-out time, never the platform's: every line that shows it says so."""
+    last = last_reset(settings, base, "week", now)
+    if last is None:
+        return None
+    week = datetime.timedelta(days=7)
+    return last, last + week * ((now - last) // week + 1)
+
+
 def needed_windows(settings, base):
     """5.0.0 (KI-046): (the windows N17 asks a WAKE_AT for, or None for "any one window", note or None).
     runtime.stop_gate.wake_windows "auto" (the default) takes the windows the usage record reports."""
@@ -606,6 +639,12 @@ def closing(message, settings, base, now):
     if note:
         notes.append(note)
     missing = [w for w in need if w not in wakes] if need is not None else [] if wakes else ["any one (5h or week)"]
+    guess = inferred_week(settings, base, now) if any("week" in w for w in missing) else None
+    if guess is not None:  # 5.0.2 (KI-290): the weekly reset comes every 7 days; say so, do not stop for it
+        missing = [w for w in missing if "week" not in w]
+        remind.append(f"N17: the weekly reset on record ({rt.iso(guess[0])}) has passed; the next one is inferred (推算: "
+                      f"last + 7 days) as {rt.iso(guess[1])}, not an official value; when the platform shows it, run "
+                      "stop_gate.py wake --window week --reset <official reset> --write")
     if missing:
         problems.append(f"N17: work is open and no future WAKE_AT for window(s) {', '.join(missing)}; run "
                         "stop_gate.py wake --window W --reset <official reset> --write (unreadable reset: RESET_AT: "

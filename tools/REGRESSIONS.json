@@ -2671,6 +2671,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: N13 stops only a claim that the work is finished now with no real output; a part, a plan, a condition, an attributive, quoted words, inline code and a table header are not claims; a claim after a label, in a table body, or followed by a problem list still blocks"
+    },
+    {
+      "name": "test_ki_290_week_reset_inferred",
+      "ki": "KI-290",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: once the recorded weekly reset has passed, N17 works out the next one as last + 7 days, labels it inferred (推算, not official) and only reminds; it blocks only when no weekly reset time can be read; the 5h window is unchanged"
     }
   ]
 }

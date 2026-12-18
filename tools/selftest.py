@@ -26745,6 +26745,59 @@ def test_ki_289_done_claim_means_now(tmp):
         "這兩項應該已完成") is None)
 
 
+def test_ki_290_week_reset_inferred(tmp):
+    """5.0.2 (KI-290, N17): after the weekly reset on record has passed, a missing week WAKE_AT is not a block: the next
+    reset is worked out as the last one + 7 days, shown as inferred (推算) and not official, with the command that
+    records the real one, and nothing is written. A week whose reset time was never read, the 5h window and a file with
+    only a 30-minute poll still block. Mutation tested."""
+    week_only = {"rate_limits": {"seven_day": {"used_percentage": 20, "resets_at": 1796745600}}}
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki290", week_only)
+    todo, say = "## TODO\n- [ ] next owner=WO-1\n", "BLOCKED_ON_PO: a choice"
+    old = "RESET_AT: 2026-11-30T09:00:00Z window=week\nWAKE_AT: 2026-11-30T09:02:00Z window=week\n"
+
+    def stop(name, text, message=say):
+        return hook(text, {"session_id": name, "last_assistant_message": message})
+
+    code, out, err = stop("a", todo + old)
+    check("ki 290: a passed weekly reset is a reminder, not a block", code == 0 and "STOP_GATE: REMIND" in out + err
+          and "N17" in out + err, out + err)
+    check("ki 290: the next reset is the last + 7 days, said to be inferred and not official",
+          "2026-12-07T09:00:00Z" in out + err and "推算" in out + err and "not an official" in out + err
+          and "--window week --reset" in out + err, out + err)
+    check("ki 290: the inferred time is not written to the wake file", "2026-12-07" not in
+          (d / "RS.md").read_text(encoding="utf-8"), (d / "RS.md").read_text(encoding="utf-8"))
+    code, out, err = stop("b", todo + old.replace("2026-11-30", "2026-11-09"))
+    check("ki 290: several weeks on, it is still the next one from now", code == 0 and "2026-12-07T09:00:00Z" in out + err,
+          out + err)
+    code, out, err = stop("c", todo + "WAKE_AT: 2026-11-30T09:02:00Z window=week\n")
+    check("ki 290: an old file with only WAKE_AT works with no change", code == 0 and "2026-12-07T09:02:00Z" in out + err,
+          out + err)
+    code, out, err = stop("d", todo + old + "WAKE_AT: 2026-12-07T09:02:00Z window=week\n")
+    check("ki 290 counter: a recorded future wake needs no inference", code == 0 and "推算" not in out + err, out + err)
+    code, out, err = stop("e", todo + old, "next I go on")
+    check("ki 290 counter: open work with no legal stop still blocks (N16)", code == 2 and "N16" in err, out + err)
+    for name, text in (("no line", ""), ("a reset never read", "RESET_AT: UNKNOWN window=week\nWAKE_AT: "
+                       "2026-12-03T09:00:00Z window=week poll=30m\n"), ("a time that cannot be read",
+                       "RESET_AT: soon window=week\n"), ("another window", "RESET_AT: 2026-12-04T09:00:00Z window=5h\n")):
+        code, out, err = stop("f" + name, todo + text)
+        check(f"ki 290 counter: {name} still blocks", code == 2 and "N17" in err and "window(s) week" in err, out + err)
+    _write_text(d / "usage.json", json.dumps(KI045_USAGE))
+    code, out, err = stop("g", todo + old + "WAKE_AT: 2026-12-04T09:02:00Z window=5h\n")
+    check("ki 290 counter: a passed 5h wake still blocks (its next reset cannot be worked out)", code == 2
+          and "window(s) 5h;" in err and "推算" in err, out + err)
+    (d / "usage.json").unlink()
+    code, out, err = stop("h", todo + old)
+    check("ki 290: no usage record either: the inferred week is enough", code == 0 and "推算" in out + err, out + err)
+    _write_text(d / "usage.json", json.dumps(week_only))
+    for name, swap, text, want in (
+            ("the last reset would not be used", ("    last = last_reset(settings, base, \"week\", now)", "    last = None"),
+             old, "BLOCK"),
+            ("a 30-minute poll would be taken for a reset", ("if hit is None or \"poll=\" in line:", "if hit is None:"),
+             "RESET_AT: UNKNOWN window=week\nWAKE_AT: 2026-12-03T09:00:00Z window=week poll=30m\n", "REMIND")):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki290_" + name.split()[1])
+        killed("ki 290: " + name, module is None or evaluate(module, todo + text, say)["state"] == want)
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38247,6 +38300,7 @@ def main(argv=None):
         guarded(test_ki_280_blind_short_name, tmp)
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
         guarded(test_ki_289_done_claim_means_now, tmp)
+        guarded(test_ki_290_week_reset_inferred, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)
