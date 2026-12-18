@@ -31389,6 +31389,112 @@ def test_ki_227_redirect_to_a_name(tmp):
             killed(f"ki227 {what}", ki227_wrong(module))
 
 
+_PS, _SH = "PowerShell", "Bash"
+KI296_PASS = [  # names only, assignments, dummy values, local variables, use without showing
+    (_PS, "$piiTokens = @()"), (_PS, "$maxTokens = 4096"), (_PS, "$keys = $h.Keys"),
+    (_PS, "$env:X_API_KEY='dummy'; tool --help"), (_PS, "$piiTokens += 'x'"), (_PS, "$keys='a','b'"),
+    (_PS, '"$($i.Key)"'), (_PS, '"$($_.Key)"'), (_PS, "$h.Keys"), (_PS, "$key"), (_PS, "echo $key"),
+    (_PS, '$token = "x"'), (_PS, "$apiKey = Get-Secret x"), (_PS, "$token = @'\nabc\n'@"),
+    (_PS, "if ($token = Get-X) {1}"), (_PS, "$maxTokens"), (_PS, "$env:X_TOKEN.Length"),
+    (_PS, "$s = @'\nit's\nkey = os.environ['X']\nprintenv\n'@\npython -c $s"),
+    (_PS, '# don\'t print it\n$token = Get-Secret x\nInvoke-RestMethod $u -Headers @{ Authorization = "Bearer $token" }'),
+    (_PS, '$hd = @{ Authorization = "Bearer $env:X_TOKEN" }; Invoke-RestMethod $url -Headers $hd'),
+    (_PS, "if ($env:X_TOKEN) { 'set' } else { 'missing' }"), (_PS, "$env:X_TOKEN -ne $null"),
+    (_PS, "[string]::IsNullOrEmpty($env:X_TOKEN)"), (_PS, "[bool]$env:X_TOKEN"), (_PS, "$c | Select-Object UserName"),
+    (_PS, "foreach ($k in $h.Keys) { Write-Output $k }"),
+    (_PS, '$h.GetEnumerator() | ForEach-Object { "$($_.Key) = $($_.Value)" }'),
+    (_PS, "$r = $env:X_TOKEN | tool login --stdin"), (_PS, "$env:X_TOKEN | docker login --password-stdin"),
+    (_PS, 'Write-Host "tokens: $maxTokens"'), (_PS, "$usage.output_tokens"), (_PS, "$piiTokens.Count"),
+    (_PS, "$token.Length"), (_PS, "$tokens = Get-Content a.txt; $tokens"),
+    (_PS, 'Write-Output "$env:PATH"'), (_PS, "$x = $env:X_TOKEN; tool --key $x"),
+    (_SH, 'for key in a b; do echo "$key"; done'), (_SH, "echo $AUTHOR"), (_SH, "echo $sort_key"),
+    (_SH, "echo ${GITHUB_TOKEN:+set}"), (_SH, "echo $MAX_TOKENS"), (_SH, "X_API_KEY=dummy tool --help"),
+    (_SH, "export X_TOKEN=dummy"), (_SH, "echo $max_tokens"),
+]
+KI296_BLOCK = [  # a secret variable alone on a line, or handed to an output command
+    (_PS, "$env:X_API_KEY", "G51"), (_PS, "echo $env:X_TOKEN", "G51"), (_PS, "Write-Output $env:X_TOKEN", "G51"),
+    (_PS, 'Write-Host "k $env:X_API_KEY"', "G51"), (_PS, "$apiKey", "G51"), (_PS, '"$apiKey"', "G51"),
+    (_PS, "($token = $env:X_TOKEN)", "G51"), (_PS, "$token + '='", "G51"), (_PS, "$env:X_TOKEN | Out-Host", "G51"),
+    (_PS, "printenv", "G51"), (_PS, "$t = $env:X_TOKEN; $t", "G51"), (_PS, '"tok $env:API_TOKEN"', "G51"),
+    (_PS, "$t = $env:X_TOKEN\nWrite-Host $t", "G51"), (_PS, "if (1) { $env:X_TOKEN }", "G51"),
+    (_PS, "foreach ($k in @($env:X_TOKEN)) { $k }", "G51"), (_PS, "$env:X_TOKEN.Substring(0,4)", "G51"),
+    (_PS, "[Console]::WriteLine($env:X_TOKEN)", "G51"),
+    (_PS, "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($env:X_TOKEN))", "G51"),
+    (_PS, "[Environment]::GetEnvironmentVariable('X_TOKEN')", "G51"), (_PS, "$a = $b = $env:X_TOKEN; $b", "G51"),
+    (_PS, "$h = @{ a = $env:X_TOKEN }; $h", "G51"), (_PS, "& { $env:X_TOKEN }", "G51"),
+    (_PS, "$env:X_TOKEN | ConvertTo-Json", "G51"), (_PS, "$s = @'\nit's\n'@\n$env:X_TOKEN", "G51"),
+    (_PS, "Get-ChildItem env:", "G51"), (_PS, "$env:X_TOKEN; $env:X_TOKEN = 'a'", "G51"),
+    (_PS, "$x = 'a'; $x += $env:X_TOKEN; $x", "G51"), (_PS, "Write-Host ('a' + $env:X_TOKEN)", "G51"),
+    (_PS, "'{0}' -f $env:X_TOKEN", "G51"), (_PS, "$env:X_TOKEN -replace 'a','b'", "G51"),
+    (_PS, "Set-Variable q $env:X_TOKEN; $q", "G51"), (_PS, "[Environment]::GetEnvironmentVariables()", "G51"),
+    (_PS, "${env:X_TOKEN}", "G51"), (_PS, '$i = "$(echo $env:X_TOKEN)"; $i', "G51"),
+    (_PS, "1..3 | % { $env:X_TOKEN[$_] }", "G51"), (_PS, "try { $env:X_TOKEN } catch {}", "G51"),
+    (_PS, "function f { $env:X_TOKEN }; f", "G51"), (_PS, "switch (1) { 1 { $env:X_TOKEN } }", "G51"),
+    (_PS, "$env:X_TOKEN | % { $_ }", "G51"), (_PS, "Get-Item env:X_TOKEN", "G51"), (_PS, "gc env:X_TOKEN", "G51"),
+    (_PS, "$env:X_TOKEN > a.txt; type a.txt", "G51"), (_PS, "Write-Error $env:X_TOKEN", "G51"),
+    (_PS, "throw $env:X_TOKEN", "G51"), (_PS, "$env:X_TOKEN.ToCharArray() -join ' '", "G51"),
+    (_PS, "@($env:X_TOKEN)", "G51"), (_PS, ", $env:X_TOKEN", "G51"), (_PS, "$h.api_key", "G51"),
+    (_PS, "cmd /c set", "G51"), (_PS, "$env:MY_KEY", "G51"), (_PS, "$x = Write-Host $env:X_TOKEN", "G51"),
+    (_PS, "$a,$b = 1,$env:X_TOKEN; $b", "G51"), (_PS, "$s = $env:X_TOKEN -split ''; $s", "G51"),
+    (_PS, "$o = New-Object psobject -Property @{t=$env:X_TOKEN}; $o", "G51"),
+    (_PS, "$o = [pscustomobject]@{t=$env:X_TOKEN}; $o.t", "G51"), (_PS, "$k = $env:X_TOKEN.Trim(); $k", "G51"),
+    (_PS, "function g { return $env:X_TOKEN }; g", "G51"), (_PS, "$f = { $env:X_TOKEN }; & $f", "G51"),
+    (_PS, "$env:X_TOKEN <# c #>", "G51"), (_PS, "echo (Get-Item env:X_TOKEN).Value", "G51"),
+    (_SH, "echo $API_KEY", "G51"), (_SH, 'echo "$TOKEN"', "G51"), (_SH, "echo $GITHUB_TOKEN", "G51"),
+    (_SH, 'echo "token is ${GITHUB_TOKEN}"', "G51"), (_SH, "printenv", "G51"), (_SH, "env", "G51"),
+    (_SH, "powershell -c '$env:X_TOKEN'", "G51"), (_SH, "k=$API_KEY; echo $k", "G51"),
+    (_SH, 'printf \'%s\' "$AWS_SECRET_ACCESS_KEY"', "G51"), (_SH, "echo ${GITHUB_TOKEN:0:4}", "G51"),
+    (_SH, "echo ${api_key}", "G51"), (_SH, "echo $MY_KEY", "G51"), (_SH, "echo $db_password", "G51"),
+    (_PS, "export -p", "G51"), (_PS, "printenv AWS_SECRET_ACCESS_KEY", "G51"),
+]
+
+
+def test_ki_296_secret_variable_shown_not_named(tmp):
+    """5.0.2 KI-296: G51 is denied in every mode, and it went by the variable's name alone: $piiTokens = @(),
+    $maxTokens = 4096, $keys = $h.Keys and $env:X_API_KEY='dummy'; tool --help were blocked with no way out. A
+    PowerShell line is now read as PowerShell runs it (ps_shown): a secret counts when it is shown (alone on a line, an
+    output command, inside a string that is shown, through another name), not when it is set or used. A here-string is
+    one string (an odd ' in it made the Python lines after it commands). The other way round, $t = $env:X_TOKEN; $t
+    used to pass. The message names what matched with a value after = masked."""
+    cwd = tmp / "ki296"
+    cwd.mkdir(exist_ok=True)
+    source = TOOLS / "hook_guard.py"
+    wrong = lambda module: ki212_wrong(module, cwd, KI296_BLOCK, KI296_PASS)
+    shipped = wrong(mutant(source, [], "ki296_shipped"))
+    check("ki296: secrets shown are blocked, set or used ones pass", not shipped, "; ".join(shipped)[:1500])
+    hg = mutant(source, [], "ki296_note")
+    ids = ki212_stops(hg, hg.load_rules(str(TOOLS / "guard_rules.json")), _PS, "$env:AUTHOR", cwd)[0]
+    check("ki296 $env:AUTHOR is an environment value (G57 asks), not a secret (G51)", ids == ["G57"], str(ids))
+    for mode in ("remind", "ask", "block"):  # a secret rule: every mode
+        for tool, command, part in ((_PS, "$env:X_API_KEY", "$env:X_API_KEY"), (_SH, "env X_API_KEY=fake-value-1", "env X_API_KEY=***")):
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(source), "--mode", mode, "--rules",
+                                   str(TOOLS / "guard_rules.json")], capture_output=True, encoding="utf-8",
+                                  input=json.dumps({"tool_name": tool, "tool_input": {"command": command}}))
+            check(f"ki296 {mode}: {part} is blocked and the message names it, never the value",
+                  done.returncode == 2 and f"[matched: `{part}`]" in done.stderr and "fake-value-1" not in done.stderr
+                  and "Allowed: " in done.stderr, done.stderr[:400])
+    note = hg.matched_note("env X_API_KEY=fake-value-2 <x>")
+    check("ki296 the matched note masks what follows =", note == " [matched: `env X_API_KEY=***`]", note)
+    for name, what, swaps in [
+        ("ki296_by_name", "a PowerShell line is read by its names again",
+         [("(unread or not (getattr(r, \"ps\", False) and (m.get(\"shown\") or r.text)))", "True")]),
+        ("ki296_g57", "G57 reads a PowerShell line by its names ($env:X -ne $null asks)",
+         [("if not (read and m.get(\"shown\") and getattr(r, \"ps\", False))", "if True")]),
+        ("ki296_not_read", "what a PowerShell script shows is not read",
+         [("shown = [ps_shown(s, secret, cwd, home) for s in scripts] if secret else []", "shown = []")]),
+        ("ki296_here_string", "a here-string is cut like an ordinary line",
+         [("    m = PS_HERE.match(command, i)\n", "    m = None\n")]),
+        ("ki296_other_name", "a secret put in another Bash name is not followed",
+         [('((a, *getattr(a, "alts", ())) if m.get("shown") else (a,))', "(a,)")]),
+    ]:
+        module = mutant(source, swaps, name)
+        if module is not None:
+            killed(f"ki296 {what}", wrong(module))
+    module = mutant(source, [('re.sub(r"=.*", "=***", ', 're.sub(r"$^", "", ')], "ki296_no_mask")
+    if module is not None:
+        killed("ki296 the note shows the value", "fake-value-2" in module.matched_note("env X_API_KEY=fake-value-2"))
+
+
 KI228_CALL = {"tool_name": "Bash", "tool_input": {"command": "cat notes.txt"}, "session_id": "s-other"}
 
 
@@ -38271,6 +38377,7 @@ def main(argv=None):
         guarded(test_ki_220_substitutions_and_unknown_reads, tmp)  # 5.0.0 C2A2
         guarded(test_ki_226_value_without_equals, tmp)  # 5.0.0 C2A2
         guarded(test_ki_227_redirect_to_a_name, tmp)  # 5.0.0 C2A2
+        guarded(test_ki_296_secret_variable_shown_not_named, tmp)  # 5.0.2
         guarded(test_ki_228_hook_error_fails_closed, tmp)  # 5.0.0 C2W
         guarded(test_pb2_g40_agents_rule_entry_toml, tmp)  # 5.0.0 C2W base pullback
         guarded(test_pb2_g54_beginner_config_dir, tmp)  # 5.0.0 C2W base pullback (G54 beginner install)

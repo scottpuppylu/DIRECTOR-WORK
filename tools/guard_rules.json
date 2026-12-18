@@ -335,7 +335,7 @@
       "category": "secret",
       "decision": {"worker": "deny", "director": "deny"},
       "reason": "printing the environment or a secret variable puts credentials in the transcript (docs/08); use the variable without printing it, or report what you need to the Director",
-      "allowed": "use the variable inside the command without printing it; test -n checks that it is set",
+      "allowed": "use the variable inside the command without printing it, set it, or put it in another name; test -n \"$NAME\" and $env:NAME -ne $null check that it is set, and $env:NAME.Length gives its size",
       "purpose": "environment values never enter the transcript; names, counts and clearing a variable are fine",
       "why_not_remind": "once a token is printed it is in the transcript and the logs; a reminder comes too late",
       "unless_line": ["\\s*(?:env|printenv|(?:get-childitem|gci|dir|ls)\\s+(?:-path\\s+)?env:(?:\\\\|/)?)\\s*\\|\\s*(?:cut\\s+-d\\s*['\\\"]?=['\\\"]?\\s*-f\\s*1|sed\\s+(?:-e\\s+)?['\\\"]?s/=\\.\\*//g?['\\\"]?|awk\\s+-F\\s*['\\\"]?=['\\\"]?\\s+['\\\"]\\{\\s*print\\s+\\$1\\s*\\}['\\\"]|grep\\s+-c\\b[^|;&<>`$]*|wc(?:\\s+-[lw])?|(?:select-object|select)\\s+(?:-property\\s+)?name|(?:foreach-object|%)\\s+(?:-membername\\s+)?name|(?:foreach-object|%)\\s*\\{\\s*\\$_\\.name\\s*\\}|(?:measure-object|measure)(?:\\s+-line)?)(?:\\s*\\|\\s*(?:sort|sort-object|uniq|head|tail|wc|grep|findstr|select-string|sls|select-object\\s+-first|format-wide|fw|measure-object)\\b[^|;&<>`$]*)*\\s*",
@@ -351,18 +351,30 @@
         {"kind": "shell", "cmd": ["get-childitem", "gci", "dir", "ls", "get-item", "gi", "get-itemproperty", "gp", "get-content", "gc", "cat", "type"],
          "flags": ["(-path:|-literalpath:)?(env|variable):.*"]},
         {"kind": "shell", "cmd": ["echo", "echo.", "printf", "print", "write-output", "write", "write-host", "write-information", "out-host", "say"],
-         "arg_search": ["(?i)[$%][{(]?(env:)?\\w*(token|secret|passw(or)?d|passphrase|credential|api_?key|access_?key|private_?key|(?<![a-z])key|auth(?!or))"]},
-        {"kind": "shell", "cmd": ["[$%].*(token|secret|passw(or)?d|passphrase|credential|api_?key|access_?key|private_?key|(?<![a-z])key|auth(?!or)).*", "\\[(system\\.)?environment\\]::getenvironmentvariables?.*"]}
+         "shown": true, "arg_search": ["[$%][{(]?(?!(?<=\\{)\\w+:?\\+)(?:(?i:env:)\\w*(?<![A-Za-z])(?i:key)(?![A-Za-z])|(?i:env:)?(?!\\w*(?i:max|min|num|total|count|input|output|prompt|completion|used|budget|context)_?(?:\\w*_)?(?i:tokens)(?!\\w))\\w*(?i:token|secret|passw(?:or)?d|passphrase|credential|api_?key|access_?key|private_?key|auth(?!or|enticat|_?(?:ok|mode|type|method|status|url|enabled)))|\\w*(?<![A-Za-z])KEY(?![A-Za-z])|(?!(?:\\w*_)?(?:sort|primary|foreign|cache|row|object|public|dict|map|config|group|index|unique|hot|partition|json|registry|lookup|search|answer|parent|option|setting)_key)\\w+_key)"]},
+        {"kind": "shell", "shown": true, "cmd": ["\\$env:(?!\\w*(?i:max|min|num|total|count|input|output|prompt|completion|used|budget|context)_?(?:\\w*_)?(?i:tokens)(?!\\w))\\w*(?:token|secret|passw(?:or)?d|passphrase|credential|api_?key|access_?key|private_?key|auth(?!or|enticat|_?(?:ok|mode|type|method|status|url|enabled))|(?<![a-z])key(?![a-z])).*",
+          "\\$local:[\\w.]*?(?:(?:api|access|auth|bearer|refresh|secret|id|session)_?tokens?|(?<!cancellation)token(?!s|iz|_?(?:count|type|limit|index))|secret|passw(?:or)?d|passphrase|credential|(?:api|access|private|signing|encryption)_?key).*",
+          "[$%](?!env:|local:)(?!\\w*(?i:max|min|num|total|count|input|output|prompt|completion|used|budget|context)_?(?:\\w*_)?(?i:tokens)(?!\\w)).*(?:token|secret|passw(?:or)?d|passphrase|credential|api_?key|access_?key|private_?key|auth(?!or|enticat|_?(?:ok|mode|type|method|status|url|enabled))|(?<![a-z])key(?![a-z])).*",
+          "\\[(system\\.)?environment\\]::getenvironmentvariables?.*"]}
       ],
       "example_block": [{"tool_name": "Bash", "tool_input": {"command": "printenv"}},
                         {"tool_name": "Bash", "tool_input": {"command": "echo $GITHUB_TOKEN"}},
-                        {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem env:"}}],
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem env:"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:X_API_KEY"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$t = $env:X_TOKEN; $t"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "Write-Host \"token: $env:X_TOKEN\""}}],
       "example_allow": [{"tool_name": "Bash", "tool_input": {"command": "echo $HOME"}},
                         {"tool_name": "Bash", "tool_input": {"command": "set -e"}},
                         {"tool_name": "Bash", "tool_input": {"command": "printenv PATH"}},
                         {"tool_name": "Bash", "tool_input": {"command": "env | cut -d= -f1"}},
                         {"tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem env: | Select-Object Name"}},
-                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:GITHUB_TOKEN = $null"}}]
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:GITHUB_TOKEN = $null"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$piiTokens = @()"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$maxTokens = 4096; $maxTokens"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$keys = $h.Keys; $keys"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$env:X_API_KEY='dummy'; tool --help"}},
+                        {"tool_name": "PowerShell", "tool_input": {"command": "$hd = @{ Authorization = \"Bearer $env:X_TOKEN\" }; Invoke-RestMethod $url -Headers $hd"}},
+                        {"tool_name": "Bash", "tool_input": {"command": "for key in a b; do echo \"$key\"; done"}}]
     },
     {
       "id": "G52",
@@ -482,8 +494,8 @@
       "why_not_remind": "a printed key is in the transcript and logs at once; a reminder comes after it is out",
       "match": [
         {"kind": "shell", "cmd": ["python", "python3", "py", "python\\d(\\.\\d+)?", "node", "deno", "bun", "ruby", "perl"], "arg_search": ["(?s)\\b(?:print|pprint|dumps?|write|log)\\b.*(?:(?<!list\\()(?<!sorted\\()(?<!len\\()(?<!set\\()(?<!in )os\\.environ(?!\\s*\\.\\s*keys\\b)(?!\\s*\\[[^\\]]*\\]\\s*=)|os\\.getenv\\s*\\(|(?<!keys\\()process\\.env\\b)", "(?s)(?:(?<!list\\()(?<!sorted\\()(?<!len\\()(?<!set\\()(?<!in )os\\.environ(?!\\s*\\.\\s*keys\\b)(?!\\s*\\[[^\\]]*\\]\\s*=)|os\\.getenv\\s*\\(|(?<!keys\\()process\\.env\\b).*\\b(?:print|pprint|dumps?|write|log)\\b"]},
-        {"kind": "shell", "cmd": ["echo", "write-output", "write-host", "write", "out-host", "print", "printf"], "arg_search": ["(?i)\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+"]},
-        {"kind": "shell", "cmd": ["[\"']?\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+[\"']?"], "not_flags": ["=.*", "[+-]=.*"]}
+        {"kind": "shell", "cmd": ["echo", "write-output", "write-host", "write", "out-host", "print", "printf"], "shown": true, "arg_search": ["(?i)\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+"]},
+        {"kind": "shell", "shown": true, "cmd": ["[\"']?\\$env:(?!(?:path|pathext|home|homedrive|homepath|userprofile|temp|tmp|pwd|os|systemroot|windir|comspec|appdata|localappdata|programfiles|programdata|psmodulepath|processor_architecture|number_of_processors)\\b)\\w+[\"']?"], "not_flags": ["=.*", "[+-]=.*"]}
       ],
       "example_block": [
         {"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; print(os.environ)\""}},
@@ -495,7 +507,9 @@
         {"tool_name": "Bash", "tool_input": {"command": "python -c \"import os; print('HOME' in os.environ)\""}},
         {"tool_name": "PowerShell", "tool_input": {"command": "$env:DW_LOOP_GUARD = '1'"}},
         {"tool_name": "PowerShell", "tool_input": {"command": "cd $env:TEMP"}},
-        {"tool_name": "PowerShell", "tool_input": {"command": "Write-Output $env:PATH"}}
+        {"tool_name": "PowerShell", "tool_input": {"command": "Write-Output $env:PATH"}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "if ($env:DEPLOY_TARGET) { 'set' } else { 'missing' }"}},
+        {"tool_name": "PowerShell", "tool_input": {"command": "$env:DEPLOY_TARGET -ne $null"}}
       ]
     }
   ]

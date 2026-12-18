@@ -2657,6 +2657,14 @@
       "expect": "5.0.1: transcript_audit.inside_pack resolves both the read path and the pack folder, so a read named by the pack's Windows 8.3 short name (the CI runner's RUNNER~1) or by its long name counts as inside the pack, not BLIND_OUTSIDE_PACK"
     },
     {
+      "name": "test_ki_296_secret_variable_shown_not_named",
+      "ki": "KI-296",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: G51 blocks a secret variable only when it is shown (alone on a line, an output command, in a shown string, through another name), in every mode; assignments, dummy values, $maxTokens, $keys, Python in a PowerShell here-string and checks such as $env:X -ne $null pass; the message names the matched part with a value after = masked"
+    },
+    {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
       "added": "5.0.2",
