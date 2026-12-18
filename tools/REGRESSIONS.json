@@ -2697,6 +2697,22 @@
       "expect": "5.0.2 KI-312: an mcp__ tool whose input has a command text is checked like Bash / PowerShell (all rules, the approved push passes too); other MCP tools are judged as before"
     },
     {
+      "name": "test_ki_300_inject_scan_env_and_tokens",
+      "ki": "KI-300",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-300: inject_scan finds `print .env` / `cat .env` and not `output = process.env.X`; tokens need access / auth / API ...; a byte order mark at a line start is not hidden text; role prompts in source code that was read stay quiet; one entry per kind; director_work.json inject_scan.exclude names test material"
+    },
+    {
+      "name": "test_ki_315_inject_scan_names_the_field",
+      "ki": "KI-315",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-315: the inject_scan warning names the field of the tool result and up to 20 characters before and after the hit (the hit as [hit], secrets masked) instead of a line number of the joined fields"
+    },
+    {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
       "added": "5.0.2",

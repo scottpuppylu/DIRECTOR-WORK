@@ -42,7 +42,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `flag_check.py`（2.3.0） | 開關有沒有真的被讀到：log 第一個 frame 前每個開關一行 `flag X read = 值`，型別和值都對；缺行就停、不判定 | 不寫 | 不花 |
 | `loop_guard.py`（2.4.0） | 找出在原地打轉的呼叫：同一呼叫重複、同一錯誤重試、兩個呼叫輪流、輪詢結果不變、參數一直被拒、subagent 失敗沒人處理；設定的 `wait_tools`（等 subagent 的工具）不算打轉（3.0.0）；`scan` 讀動作紀錄或 transcript，事後列出；`hook_guard.py --loop-guard` 在呼叫前提醒（不擋；`--loop-mode ask` 改成詢問，問句用 `Allowed:` 寫出何時可以答應，5.0.0 KI-213）；只印工具名、雜湊和次數；`scan --out FILE` 另把 JSON 寫成 UTF-8 檔，給 `status_gen.py` 的 LOOPS 段讀（3.0.0 B10）；`--transcript` 要選用工具 `transcript_audit.py`，沒裝就是輸入錯誤，請改用 `--audit`（3.0.0 B11）；3.0.0 B17（取自 dshdw ds.7）：兩個呼叫輪流但其中一個的結果有變（建好再檢查）算有進展，不報 ping_pong；讀 transcript 時，同一錯誤重試只算中間 agent 沒寫任何文字的那幾次（寫了字＝看到錯誤並說明了），動作紀錄沒有文字，照舊每次都算 | 只寫 `--out` 那一個檔 | 不花 |
 | `resume_inject.py`（2.4.0） | SessionStart hook（resume / compact）：把 RESUME_STATE 的表頭四行和未結事項放進上下文，上限 2 KB（`--max-bytes`）；`setup_project_settings.py --resume-inject FILE` 才裝 | 不寫 | 不花 |
-| `inject_scan.py`（2.4.0） | PostToolUse hook：工具帶回的文字裡有像在下指令的內容（忽略先前指示、改寫角色、隱藏字元、可讀的 base64、要你把金鑰送出去）時，在結果旁附警告，不擋、不改輸出；`scan` 掃檔案；`setup_project_settings.py --inject-scan` 才裝 | 不寫 | 不花 |
+| `inject_scan.py`（2.4.0） | PostToolUse hook：工具帶回的文字裡有像在下指令的內容（忽略先前指示、改寫角色、隱藏字元、可讀的 base64、要你把金鑰送出去）時，在結果旁附警告，不擋、不改輸出；`scan` 掃檔案；預設安裝（`--no-inject-scan` 不裝）；5.0.2 起警告寫欄位名和命中處前後各約 20 字（見下面說明） | 不寫 | 不花 |
 | `lang_check.py`（4.0.0） | 語言檢查（P-LANG）：文字是不是用 `director_work.json` 的 `language` 寫的；後半換了語言印 `~ WARN LANG_DRIFT`（含行號），繁中夾簡體字印 `LANG_SCRIPT`，大陸用語印 `LANG_TERMS`；`--po` 時前兩種是 ERROR、exit 1。也當 Stop／UserPromptSubmit hook（`setup_project_settings.py --lang-hook`）。字表在 `vocabulary.json`，由 `lang_vocab_gen.py` 從 OpenCC 字表產生。4.0.0 `--plain`（P-PLAIN）提醒給 PO 的文字裡沒附白話的代號和名詞、英文太多或太長的句子，只提醒 | 不寫（hook 模式寫一個小紀錄檔到暫存資料夾） | 不花 |
 | `trace_report.py` | 從工單、報告、裁決產生追溯表：需求 → 工單 → AC → 證據 → 裁決 | 不寫 | 不花 |
 | `metrics_report.py` | 從總監的檔案數出 `PURPOSE.md` 的成效數字：返工、中斷後重做、PO 介入、導入卡住，以及規格審查的花費；`--run` 另數接手演練的決策、重問、PO 操作和第一個可用預覽的時間 | 不寫 | 不花 |
@@ -203,6 +203,11 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 - worker 的刪除是 deny，訊息會說下一步：把可刪清單（路徑、大小、原因）送給總監或清理員。
 - 5.0.0（KI-165）：G10 的 ask 先查 `delete_guard.py 路徑 --repo . --refs 檔 --record` 的通過紀錄（`.dw_delete_guard.jsonl`，從 hook 的 cwd 往上找，12 小時內有效；`--keep`／`--reclaim` 清單不得重疊、候選不得在保留清單）。沒有紀錄、或路徑含萬用字元／變數（含 5.0.0 KI-212 起看得到的 `find ... -exec rm {} +`：`{}` 是 `find` 找到的清單，寫出的是 `find` 的資料夾），ask 改成 deny；指令本身寫明暫存、scratchpad、快取資料夾（`delete_check.skip`：`**/scratchpad/**`、`**/Temp/**`、`**/tmp/**`、`__pycache__` 等）的不用先跑。C1A 裁定 20、21（5.0.0 第 2 批）：拒絕訊息直接寫出要跑的那一行（`python .../delete_guard.py 路徑 --repo . --record`，路徑已填好）；萬用字元、變數、`xargs rm`（從管線讀清單）拒絕時，訊息說「展開成明確清單」，萬用字元在 hook 的 cwd 能展開的話直接列出符合的檔名。C1A 裁定 19：G11（MCP 刪除）也綁同一份紀錄，目標名稱是 `<工具名>:<輸入裡像 id 的值>`（例如 `mcp__files__trash_file:1AbC`），先跑 `delete_guard.py mcp__files__trash_file:1AbC --repo . --record`（delete_guard 對這種名稱不轉成路徑，只找 id 有沒有被工單、PLAN、RESUME 提到）；worker 的 deny 不變。
 - 5.0.0（KI-168）：`setup_project_settings.py` 預設裝 `inject_scan.py` 的 PostToolUse hook（`--no-inject-scan` 或設定 `inject_scan: false` 不裝）；有 `--audit-log` 時命中也寫一行 decision（status warn，rule `INJECT:類別`）。
+- 5.0.2（KI-300、KI-315）inject_scan 的判斷和訊息：
+  - `print .env`、`cat .env`、`show the .env file` 會警告；`output = process.env.X`、`.env.example` 不會。`tokens` 要有 access／auth／API 這類限定字才算機密，「Maximum output tokens」不算。行首的 BOM 不算隱藏字元。
+  - 讀原始碼（`.py`、`.ts` 等）時，裡面的角色提示詞是那支程式的內容，不報 `role_rewrite`；同一份檔案裡的其他類別（例如「忽略先前指示」）照報。同類命中合併成一項，寫次數。
+  - 訊息寫欄位名（例 `file.content`）和命中處前後各約 20 字，命中的字只寫 `[hit]`，機密遮住；不再寫行號（那是欄位接起來後的行號，對不到原檔）。`scan FILE` 掃單一檔案，仍寫行號。
+  - 測試語料可以排除：`director_work.json` 寫 `"inject_scan": {"exclude": ["tests/injection/*"]}`（萬用字元，相對專案根目錄，`*` 會跨資料夾）。hook 自己讀，不用重裝。一次讀多個檔時，全部都在清單內才不報。
 - block 模式下 push 對總監也是 deny：沒加 `--rules` 時 `git push` 本來就對每個人標出，規則檔沿用。PO 核准過的那一次照下一點放行；1.3.1 起預設是 remind。
 - PO 核准後的放行（5.0.2 KI-299，三種模式都一樣，不用多做任何步驟）：
   - 看什麼：宿主在 hook 輸入給的 `transcript_path` 裡 PO 自己打的話（或他點的選項）。AI 的話、壓縮摘要、別的 session 或代理的訊息、背景通知、工具輸出、貼上的內容、引用和程式碼區塊都不算。
