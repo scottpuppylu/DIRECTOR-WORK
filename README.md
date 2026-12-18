@@ -77,11 +77,11 @@
 
 | repo | 平台 | 目前版號 | 適合什麼情況用 |
 |---|---|---|---|
-| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限 | `5.0.2` | 做新變體，或只讀規則和工具 |
-| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `5.0.2+cld.6` | 用 Claude Code（R6 有 hook 擋） |
-| dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `5.0.2+ds.12` | 用 DeepSeek |
-| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | Codex | `5.0.2+cdx.19` | 用 OpenAI Codex |
-| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `5.0.2+agy.12` | 用 Google Antigravity |
+| 基板 https://github.com/scottpuppylu/DIRECTOR-WORK | 不限 | `5.1.0` | 做新變體，或只讀規則和工具 |
+| cld https://github.com/scottpuppylu/cld-DIRECTOR-WORKER | Claude Code | `5.1.0+cld.6` | 用 Claude Code（R6 有 hook 擋） |
+| dsh https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER | DeepSeek | `5.1.0+ds.12` | 用 DeepSeek |
+| cdx https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER | Codex | `5.1.0+cdx.19` | 用 OpenAI Codex |
+| agy https://github.com/scottpuppylu/agy-DIRECTOR-WORKER | Antigravity | `5.1.0+agy.12` | 用 Google Antigravity |
 
 ## 跨變體借用
 
