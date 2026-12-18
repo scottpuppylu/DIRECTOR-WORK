@@ -17,6 +17,10 @@ items with status pending / in_progress / completed / blocked) or else the todo_
 job> CHECK_BY: <ISO time>` in its text makes it waiting: N16 does not name it until CHECK_BY; from then on it is open
 again (go and check that worker). No CHECK_BY, an unreadable one, or WAITING_ON naming the user keeps it open. A time
 without a zone is this computer's local time.
+5.0.2 (KI-292): a BLOCKED item may say when to look again, `UNBLOCK_AT: <ISO time or date>`: from then on it is open
+again, and all such items (a passed CHECK_BY too) are named in one line. With no readable time it stays blocked; those
+are listed in one `~ NOTE` line. `- [-] item` is cancelled: not open, counted on its own, and one with no reason in its
+text is a REMIND. A `- [ ]` in the middle of a line is an item nobody sees: `TODO_INLINE line <n>`, a REMIND.
 5.0.0 (KI-045): a todo source that cannot be read (no file, no `TODO` heading, a broken task list) is not "all
 done": the stop is BLOCKed once (`TODO_UNKNOWN`, saying to add the heading), unless a legal stop below applies; a guard
 that cannot see the list must not wave the stop through. templates/RESUME_STATE.md has the `## TODO` section.
@@ -125,6 +129,10 @@ CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
 # 5.0.2 (KI-291, KI-292): when a blocked or waiting item is to be looked at again
 TIME_MARK = re.compile(r"\b(?:UNBLOCK_AT|CHECK_BY)\s*[:：=]\s*(?P<at>\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[0-9:.]*"
                        r"(?:Z|[+-]\d\d:?\d\d)?)?)", re.I)
+CANCEL_REASON = re.compile(r"理由|原因|因為?|改(?:由|成|用|為)|併入|取代|不需要|不必|不用|不再|重複|撤回|撤銷|作廢|"
+                           r"\b(?:reason|because|since|superseded|replaced|duplicate|no longer|not needed|merged into)\b",
+                           re.I)
+INLINE_BOX = re.compile(r"\S\s*[-*]\s+\[ \]\s+(?P<text>\S.*)$")
 QUOTA_ITEM = re.compile(r"額度|重置|用量|\bquota\b|\bresets?\b|\busage (?:limit|window)", re.I)
 RESET_OR_WAKE = re.compile(r"^\s*(?:[-*]\s+)?(?P<kind>RESET_AT|WAKE_AT):\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 WAKE_LINE = re.compile(r"^\s*(?:[-*]\s+)?WAKE_AT:\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
@@ -369,13 +377,64 @@ def waiting_state(text, now):
     return "waiting" if stamp > now else "due"
 
 
+def item_time(text):
+    """5.0.2 (KI-291, KI-292): the UNBLOCK_AT / CHECK_BY time of an item (no zone = local), or None."""
+    mark = TIME_MARK.search(text)
+    return rt.parse_iso(re.sub(r"(:\d\d[+-]\d\d)(\d\d)$", r"\1:\2", mark["at"]), local=True) if mark else None
+
+
 def item_state(text, state, now):
-    """The state of an unfinished item with its WAITING_ON mark read in: a passed CHECK_BY makes it open again."""
-    return {"waiting": "waiting", "due": "open"}.get(waiting_state(text, now), state)
+    """The state of an unfinished item with its marks read in: a passed CHECK_BY makes a waiting item open again, a
+    passed UNBLOCK_AT a blocked one (5.0.2, KI-292)."""
+    waits = waiting_state(text, now)
+    if waits is not None:
+        return {"waiting": "waiting", "due": "open"}[waits]
+    at = item_time(text) if state == "blocked" else None
+    if at is not None:
+        return "open" if at <= now else state
+    return state
+
+
+def inline_boxes(text, heading):
+    """5.0.2 (KI-292): ["line <n>: <item>"] of every `- [ ]` in the middle of a line of the todo section (inline code,
+    ``` blocks and comments left out): the reader takes one item per line, so nobody sees that one."""
+    blank = lambda hit: re.sub(r"[^\n]", " ", hit.group(0))
+    text = re.sub(r"<!--.*?(?:-->|\Z)|^[ \t]*```.*?(?:^[ \t]*```|\Z)", blank, text, flags=re.S | re.M)
+    inside, out = False, []
+    for n, line in enumerate(text.splitlines(), 1):
+        if line.startswith("#"):
+            inside = heading.lower() in line.lower()
+            continue
+        line = re.sub(r"`[^`]*`", blank, line)
+        hit = INLINE_BOX.search(line) if inside else None
+        if hit:
+            out.append(f"line {n}: {hit['text'].strip()}")
+    return out
+
+
+def item_reminders(items, gate, now, todo_text):
+    """5.0.2 (KI-292): (REMIND lines, notes) about how the items are written; one merged line per kind, none blocks."""
+    remind, notes = [], []
+    passed = [t for t, s in items if s == "open" and (item_time(t) or now) < now]
+    if passed:
+        remind.append(f"TIME: {len(passed)} item(s) whose UNBLOCK_AT / CHECK_BY has passed can be worked on again (do "
+                      f"them, or write the new time): {short_list(passed)}")
+    bare = [] if gate.get("todo_json") else [t for t, s in items if s == "cancelled" and not CANCEL_REASON.search(t)]
+    if bare:
+        remind.append(f"TODO: {len(bare)} cancelled item(s) give no reason (write it on the line): {short_list(bare)}")
+    inline = inline_boxes(todo_text, gate.get("todo_heading") or "TODO")
+    if inline:
+        remind.append(f"TODO_INLINE: `- [ ]` in the middle of a line is not read as an item; give each its own line: "
+                      f"{short_list(inline)}")
+    timeless = [t for t, s in items if s == "blocked" and item_time(t) is None]
+    if timeless:
+        notes.append(f"~ NOTE {len(timeless)} blocked item(s) with no UNBLOCK_AT (they stay blocked until someone "
+                     f"changes them; `UNBLOCK_AT: <ISO time>` says when to look again): {short_list(timeless)}")
+    return remind, notes
 
 
 def todo_items(settings, base, now=None):
-    """(items, why): items [(text, state)] with state open / blocked / waiting / done, or (None, why) when unreadable."""
+    """(items, why): items [(text, state)] with state open / blocked / waiting / done / cancelled, or (None, why) when unreadable."""
     now = now or rt.now_utc()
     gate = settings["stop_gate"]
     if gate.get("todo_json"):
@@ -394,9 +453,10 @@ def todo_items(settings, base, now=None):
                 continue
             text = next((item[k] for k in ("content", "subject", "title", "description") if isinstance(item.get(k), str)), "?")
             status = str(item.get("status", "pending")).lower()
-            state = "done" if status in ("completed", "done", "deleted", "cancelled") else \
+            state = "done" if status in ("completed", "done", "deleted") else \
+                "cancelled" if status in ("cancelled", "canceled") else \
                 "blocked" if status == "blocked" or item.get("blocked") or item.get("blockedBy") else "open"
-            items.append((text, state if state == "done" else item_state(text, state, now)))
+            items.append((text, state if state in ("done", "cancelled") else item_state(text, state, now)))
         return items, None
     path = rt.at(base, gate["todo_file"])
     try:
@@ -412,7 +472,7 @@ def todo_items(settings, base, now=None):
         hit = CHECKBOX.match(line) if inside else None
         if hit:
             body = hit["text"]
-            state = "done" if hit["mark"] in "xX-" else \
+            state = {"-": "cancelled"}.get(hit["mark"]) or "done" if hit["mark"] in "xX-" else \
                 item_state(body, "blocked" if BLOCKED_WORDS.search(body) else "open", now)
             items.append((body, state))
     if not seen:
@@ -476,8 +536,7 @@ def early_items(items, resets):
     item names the quota, or its time has the reset's UTC digits and another offset (10:00Z written as 10:00+08:00)."""
     out = {}
     for text, state in items:
-        mark = TIME_MARK.search(text) if state in ("open", "blocked", "waiting") else None
-        stamp = rt.parse_iso(mark["at"], local=True) if mark else None
+        stamp = item_time(text) if state in ("open", "blocked", "waiting") else None
         if stamp is None:
             continue
         named = "5h" if re.search(r"\b5\s*h\b|5\s*小時", text, re.I) else \
@@ -677,8 +736,13 @@ def closing(message, settings, base, now):
     open_items = [t for t, s in items if s == "open"]
     blocked = [t for t, s in items if s in ("blocked", "waiting")]
     waiting = sum(s == "waiting" for _, s in items)
+    dropped = sum(s == "cancelled" for _, s in items)  # 5.0.2 (KI-292): not done, said on its own
+    said, listed = item_reminders(items, gate, now, todo_text)
+    remind += said
+    notes += listed
     if not open_items and not blocked:
-        return {"state": "REMIND" if remind else "PASS", "why": " | ".join(["legal stop: all done"] + remind),
+        return {"state": "REMIND" if remind else "PASS", "why": " | ".join(
+            ["legal stop: all done" + (f" ({dropped} cancelled)" if dropped else "")] + remind),
                 "notes": notes}
     legal = legal_stop(message, settings, base, now, marker, todo_text)
     problems = []
@@ -708,6 +772,7 @@ def closing(message, settings, base, now):
     if problems:
         return {"state": "BLOCK", "why": " | ".join(problems + remind), "notes": notes}
     held = f"wake recorded; {waiting} item(s) waiting on dispatched work" if waiting else "wake recorded"
+    held += f"; {dropped} cancelled" if dropped else ""
     return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or held] + remind),
             "notes": notes}
 

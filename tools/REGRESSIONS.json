@@ -2687,6 +2687,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: RESET_AT / WAKE_AT lines of stop_gate wake and reset_time end with the local time (local=<ISO with offset>); an item that waits for a quota reset with an UNBLOCK_AT / CHECK_BY before that window's recorded reset is one merged reminder, never a block"
+    },
+    {
+      "name": "test_ki_292_blocked_expires_cancelled_inline",
+      "ki": "KI-292",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: BLOCKED with UNBLOCK_AT is doable again after that time (all such items in one line), with no time it stays blocked and is listed; - [-] counts as cancelled and a missing reason reminds; a - [ ] in the middle of a line reminds with its line number"
     }
   ]
 }

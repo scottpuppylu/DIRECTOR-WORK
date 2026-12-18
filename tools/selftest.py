@@ -26855,6 +26855,78 @@ def test_ki_291_reset_times_local_too(tmp):
             module, f"## TODO\n- [ ] {item}\n" + wake, "x")["why"])
 
 
+def test_ki_292_blocked_expires_cancelled_inline(tmp):
+    """5.0.2 (KI-292): three holes in reading the todo list. (1) BLOCKED with `UNBLOCK_AT: <time>` is blocked until that
+    time and doable again after it; with no time it stays blocked as before and is only listed. (2) `- [-]` is
+    cancelled, counted on its own and asked for a reason, not "done". (3) a second `- [ ]` in the middle of a line is
+    named with its line number. (2) and (3) remind, never block. Mutation tested."""
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki292", KI045_USAGE)
+    sg, rt = load_tool_240("stop_gate"), load_tool_240("_runtime")
+
+    def stop(name, *lines, wake=KI045_WAKE, message="stopping here for now"):
+        return hook("## TODO\n" + "".join(x + "\n" for x in lines) + wake, {"session_id": name,
+                                                                             "last_assistant_message": message})
+
+    code, out, err = stop("a", "- [ ] rerun BLOCKED on the vendor UNBLOCK_AT: 2026-12-04T13:00:00Z")
+    check("ki 292: blocked until its UNBLOCK_AT", code == 0 and "STOP_GATE: PASS" in out, out + err)
+    passed = ("- [ ] rerun BLOCKED on the vendor UNBLOCK_AT: 2026-12-04T11:00:00Z", "- [ ] 重跑 卡住 等機器 UNBLOCK_AT：2026-12-03")
+    code, out, err = stop("b", *passed)
+    check("ki 292: once UNBLOCK_AT has passed the item is doable again, the items merged in one line", code == 2
+          and "next doable item: rerun" in err and "2 item(s) whose UNBLOCK_AT / CHECK_BY has passed" in err
+          and "重跑" in err and "new time" in err, out + err)
+    code, out, err = stop("c", *passed, message="BLOCKED_ON_PO: a choice")
+    check("ki 292: a legal stop still stands, the passed items are a reminder", code == 0 and "REMIND" in out + err
+          and "has passed" in out + err, out + err)
+    for n, line in enumerate(("- [ ] item BLOCKED on review", "- [ ] item BLOCKED UNBLOCK_AT: later",
+                              "- [ ] item BLOCKED UNBLOCK_AT: 2026-13-44T99:00")):
+        code, out, err = stop(f"d{n}", line, "- [ ] other 卡住 等回覆")
+        check(f"ki 292 counter: {line[6:]!r} stays blocked as before, only listed in one line", code == 0
+              and "STOP_GATE: PASS" in out and out.count("~ NOTE") == 1 and "2 blocked item(s) with no UNBLOCK_AT" in out,
+              out + err)
+    code, out, err = stop("e", "- [ ] x BLOCKED WAITING_ON: WO-7 CHECK_BY: 2026-12-04T13:00:00Z UNBLOCK_AT: 2026-12-04T11:00:00Z")
+    check("ki 292: WAITING_ON + a future CHECK_BY comes first", code == 0, out + err)
+    code, out, err = stop("f", "- [ ] write UNBLOCK_AT: 2026-12-04T13:00:00Z into the docs")
+    check("ki 292 counter: UNBLOCK_AT without BLOCKED does not park an item", code == 2 and "N16" in err, out + err)
+    _write_text(d / "tasks.json", json.dumps([
+        {"content": "a UNBLOCK_AT: 2026-12-04T13:00:00Z", "status": "blocked"}, {"content": "b", "status": "cancelled"},
+        {"content": "c", "status": "deleted"}, {"content": "d", "status": "completed"}]))
+    settings, base = rt.load_runtime(str(cfg))
+    listed = rt.merge(settings, {"stop_gate": {"todo_json": "tasks.json"}})
+    at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+    check("ki 292: a platform task list: the time is read, cancelled is its own state", [s for _, s in sg.todo_items(
+        listed, base, at)[0]] == ["blocked", "cancelled", "done", "done"] and sg.todo_items(
+            listed, base, at + datetime.timedelta(hours=2))[0][0][1] == "open", str(sg.todo_items(listed, base, at)))
+    check("ki 292: a platform task list is not asked for reasons", "no reason" not in sg.evaluate(
+        "x", listed, base, at + datetime.timedelta(hours=0))["why"], "")
+    code, out, err = stop("g", "- [x] a", "- [-] old export", "- [-] old import 取消：改由 WO-9 做", wake="")
+    said = out + err
+    check("ki 292: [-] is counted as cancelled and one with no reason is reminded of, not blocked", code == 0
+          and "REMIND" in said and "2 cancelled" in said and "old export" in said and "old import" not in said, said)
+    code, out, err = stop("h", "- [x] a", "- [-] old import（原因：改由 WO-9 做）", wake="")
+    check("ki 292 counter: cancelled with a reason passes", code == 0 and "STOP_GATE: PASS" in out and "1 cancelled" in out,
+          out + err)
+    code, out, err = stop("i", "- [x] checked the report - [ ] ship the variant", wake="")
+    check("ki 292: a second checkbox in the middle of a line is a reminder with its line number", code == 0
+          and "REMIND" in out + err and "TODO_INLINE" in out + err and "line 2" in out + err
+          and "ship the variant" in out + err, out + err)
+    code, out, err = stop("j", "- [x] explain that `- [ ]` opens an item", "<!-- each line: `x`", "use - [ ] item here -->",
+                          "```", "x - [ ] sample", "```", wake="")
+    check("ki 292 counter: inline code, a comment and a ``` block are not second checkboxes", code == 0
+          and "TODO_INLINE" not in out + err and "STOP_GATE: PASS" in out, out + err)
+    root = TOOLS.parent
+    check("ki 292: the template and docs/06b give the form", all("UNBLOCK_AT:" in (root / f).read_text(encoding="utf-8")
+          for f in ("templates/RESUME_STATE.md", "docs/06b_on_demand_procedures.md")))
+    for name, swap, line, wrong in (
+            ("a passed UNBLOCK_AT would stay blocked", ('        return "open" if at <= now else state',
+                                                        "        return state"), passed[0], lambda r: r["state"] != "BLOCK"),
+            ("[-] would be done", ('{"-": "cancelled"}', "{}"), "- [-] old export",
+             lambda r: "cancelled" not in r["why"]),
+            ("the middle of a line would not be read", ("INLINE_BOX.search(line)", "None"), "- [x] a - [ ] b",
+             lambda r: "TODO_INLINE" not in r["why"])):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki292_" + re.sub(r"\W", "", name.split(" would")[0]))
+        killed("ki 292: " + name, module is None or wrong(evaluate(module, f"## TODO\n{line}\n" + KI045_WAKE, "x")))
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38359,6 +38431,7 @@ def main(argv=None):
         guarded(test_ki_289_done_claim_means_now, tmp)
         guarded(test_ki_290_week_reset_inferred, tmp)
         guarded(test_ki_291_reset_times_local_too, tmp)
+        guarded(test_ki_292_blocked_expires_cancelled_inline, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)
