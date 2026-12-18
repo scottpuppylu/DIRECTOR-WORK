@@ -189,24 +189,32 @@ def variant_hook_gaps(repo, variant=None, director=None, home=None):
 def install_gaps(repo, variant=None, director=None, home=None):
     """5.0.0 (KI-044): [(status, detail)] from the DIRECTOR/tools install record, when there is one; 5.0.0 S5 (KI-240):
     plus [(status, detail, repair)] for the variant's hooks (variant_hook_gaps)."""
-    folder = repo / "DIRECTOR" / "tools"
+    folders = [repo / "DIRECTOR" / "tools"] + ([pathlib.Path(director) / "tools"] if director else []) + [HERE]
     try:
         hook_gaps = variant_hook_gaps(repo, variant, director, home)
     except Exception as error:  # noqa: BLE001 - never stops doctor
         hook_gaps = [("WARN", f"the variant hooks cannot be checked ({type(error).__name__}: {error})", None)]
-    if not (folder / "INSTALL_MANIFEST.json").is_file():
-        return hook_gaps
-    try:
-        _, lines = load("install").check(folder)
-    except Exception as error:  # noqa: BLE001 - never stops doctor
-        return [("WARN", f"{folder.as_posix()}: the install record cannot be checked ({error})")] + hook_gaps
-    out = []
-    for word, status, what in (("MISSING", "NOT_ENFORCED", "missing: the protections they give are off"),
-                               ("CHANGED", "WARN", "changed since the install")):
-        names = [line.split(" ", 1)[1] for line in lines if line.startswith(word + " ")]
-        if names:
-            out.append((status, f"{len(names)} file(s) of {folder.as_posix()} {what} ({', '.join(names[:5])}"
-                                f"{' ...' if len(names) > 5 else ''}); install.py install --execute, then doctor again"))
+    out, seen = [], set()
+    for folder in folders:  # 5.0.2 (KI-303): also the tools of --director and the ones doctor itself runs from
+        if folder.resolve() in seen or not (folder / "INSTALL_MANIFEST.json").is_file():
+            continue
+        seen.add(folder.resolve())
+        try:
+            _, lines = load("install").check(folder)
+        except Exception as error:  # noqa: BLE001 - never stops doctor
+            out.append(("WARN", f"{folder.as_posix()}: the install record cannot be checked ({error})"))
+            continue
+        missing = [line.split(" ", 1)[1] for line in lines if line.startswith("MISSING ")]
+        if missing:
+            out.append(("NOT_ENFORCED", f"{len(missing)} file(s) of {folder.as_posix()} missing: the protections they give "
+                                        f"are off ({', '.join(missing[:5])}{' ...' if len(missing) > 5 else ''}); "
+                                        "install.py install --execute, then doctor again"))
+        changed = [line.split(" ", 1)[1] for line in lines if line.startswith("CHANGED ")]
+        if changed:  # every name: an old copy put back over a fixed tool must not hide behind "..."
+            out.append(("WARN", f"LOCAL_MODIFIED {', '.join(changed)}: {len(changed)} file(s) of {folder.as_posix()} changed "
+                                "since the install, so a fix of this version may not be in them; a rule of your own "
+                                "belongs in tools/local_checks/*.py, install.py install --execute puts DW's files back "
+                                "(the backup keeps yours)"))
     return out + hook_gaps
 
 

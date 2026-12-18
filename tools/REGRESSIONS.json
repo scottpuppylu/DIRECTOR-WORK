@@ -2687,6 +2687,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "without --config the tools use the config remembered at the last setup --apply or the only one found; several or a missing one is a clear error; setup never says OK for an option that set nothing"
+    },
+    {
+      "name": "test_ki_303_local_changes_shown",
+      "ki": "KI-303",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install, doctor and guard_check name every installed tool changed by hand (a warning); tools/local_checks/*.py is the project's own place no install touches, and a broken check there only warns"
     }
   ]
 }

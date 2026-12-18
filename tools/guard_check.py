@@ -39,6 +39,7 @@ Project items (only with --director D; REPO defaults to the folder above D):
   guard NAME  (all only) every row of D/GUARDS.md whose 怎麼檢查 cell holds `run: COMMAND` (shell, cwd D, 300 s);
               a row without one prints a NOTE (checked by hand)
 
+`WARN    LOCAL_MODIFIED <file>` (5.0.2, KI-303): an installed tool changed since the last install; not an item.
 Each item prints `OK      name (detail)` or `MISSING name (detail)` with a `  重建:` line; NOTE lines are not items.
 Last line `GUARD_CHECK: PASS|FAIL items=N missing=M`; exit 0 PASS, 1 a missing item, 2 cannot run. Standard library.
 """
@@ -273,6 +274,13 @@ def main(argv=None):
              + (f"; {len(unseen)} more cited only by variant rows, not judged in this checkout" if unseen else ""),
              "add a regression test for one citing row (REGRESSIONS.json `ki`, or its test_ name in the 證據 cell); "
              "a lesson no program can see: a registry row of form judgment whose `ar` lists the entry")
+
+    seen = set()
+    for folder in [tools] + ([director / "tools"] if director else []):  # 5.0.2 (KI-303): a warning, not an item
+        if folder.resolve() not in seen and (folder / "INSTALL_MANIFEST.json").is_file():
+            seen.add(folder.resolve())
+            for name in _load("install").local_edits(folder):
+                print(f"WARN    LOCAL_MODIFIED {name} (in {folder.as_posix()}, not the file the last install put there)")
 
     if director is not None:
         repo = pathlib.Path(a.repo).resolve() if a.repo else director.parent

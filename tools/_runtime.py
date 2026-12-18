@@ -25,14 +25,17 @@ tools/reset_time.py (wake_plan); suggest_wake() below only adds the 2-3 minute m
 returned, and refuses when there is none. Standard library only; psutil is used when it is installed.
 """
 import argparse
+import contextlib
 import copy
 import datetime
 import importlib.util
+import io
 import json
 import os
 import pathlib
 import re
 import sys
+import threading
 
 DEFAULTS = {
     "usage": {
@@ -261,6 +264,59 @@ def config_for(folder, explicit=None):
     if problem:
         raise ValueError(problem)
     return str(path) if path else None
+
+
+# ---- 5.0.2 (KI-303): the project's own checks, tools/local_checks/*.py ----
+
+LOCAL_CHECK_SECONDS = 10
+
+
+def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
+    """[(level, text)] of the project's own checks for one gate. An install never touches tools/local_checks/, so a
+    rule written there outlives every upgrade; one written into an installed file does not.
+
+    A check is one file tools/local_checks/<name>.py (a leading _ leaves a file out) with
+
+        GATES = ("stop_gate",)                # optional: the gates it is for; without it, every gate
+        def check(gate, context):             # context: a dict, a copy; a gate fills in what it knows of
+            return [("WARN", "why, and what to do instead")]      # "repo", "config", "text", "path"
+
+    "BLOCK" makes the gate block with that text, "WARN" prints it; None or [] is nothing to say. Order: file name.
+    A check that cannot be read, raises, answers something else or takes longer than `seconds` gives one WARN
+    LOCAL_CHECK_BROKEN and nothing else: a broken local check never blocks and never stops the gate. What it prints
+    is left out (a hook's stdout is its answer)."""
+    folder = pathlib.Path(folder) if folder else pathlib.Path(__file__).resolve().parent / "local_checks"
+    out = []
+    for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
+        if path.name.startswith("_"):
+            continue
+        got = {}
+
+        def work(path=path, got=got):
+            try:
+                spec = importlib.util.spec_from_file_location(f"dw_local_{path.stem}", path)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                if gate in getattr(module, "GATES", (gate,)):
+                    got["rows"] = [(str(level).upper(), str(text)) for level, text in module.check(gate, copy.deepcopy(context)) or []]
+                else:
+                    got["rows"] = []
+            except BaseException as error:  # noqa: BLE001 - sys.exit() in a check must not end the gate either
+                got["error"] = f"{type(error).__name__}: {error}"
+
+        runner = threading.Thread(target=work, daemon=True)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            runner.start()
+            runner.join(seconds)
+        rows, problem = got.get("rows"), got.get("error")
+        if rows is None and problem is None:
+            problem = f"no answer after {seconds} s"
+        elif rows and any(level not in ("BLOCK", "WARN") for level, _ in rows):
+            rows, problem = [r for r in rows if r[0] in ("BLOCK", "WARN")], "an answer whose level is not BLOCK or WARN"
+        out += [(level, f"{text} (local check {path.name})") for level, text in rows or []]
+        if problem:
+            out.append(("WARN", f"LOCAL_CHECK_BROKEN {path.name}: {problem[:300]}; its answer is left out, repair the file"))
+    return out
 
 
 def at(base, value):

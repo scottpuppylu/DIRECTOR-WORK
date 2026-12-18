@@ -26862,6 +26862,131 @@ def test_ki_304_config_is_remembered(tmp):
     check("ki304 doctor says which config is unclear", "WARN" in out and "director_work.json files (" in out, out[-1500:])
 
 
+def ki303_install_wrong(module, root):
+    """What installing 1.1 over a 1.0 with a hand-edited file and own checks gets wrong."""
+    wrong = []
+    shutil.rmtree(root, ignore_errors=True)
+    rules, to = root / "rules", root / "DIRECTOR" / "tools"
+    for version, body in (("1.0", "a = 1\nb = 2\n"), ("1.1", "a = 1\nb = 3\nc = 4\n")):
+        (rules / "tools").mkdir(parents=True, exist_ok=True)
+        (rules / "VERSION").write_text(version + "\n", encoding="utf-8")
+        (rules / "tools" / "gate.py").write_text(body, encoding="utf-8")
+        (rules / "tools" / "other.py").write_text("x = 1\n", encoding="utf-8")
+        (rules / "tools" / "local_checks").mkdir(exist_ok=True)
+        (rules / "tools" / "local_checks" / "dw.py").write_text("# never DW's to install\n", encoding="utf-8")
+        if version == "1.1":
+            break
+        module.install(rules, to, execute=True)
+        (to / "gate.py").write_text(body + "mine = 1\n", encoding="utf-8")
+        (to / "local_checks").mkdir(exist_ok=True)
+        (to / "local_checks" / "own.py").write_text("# the project's\n", encoding="utf-8")
+    if module.local_edits(to) != ["gate.py"]:
+        wrong.append(f"local_edits {module.local_edits(to)}")
+    dry = "\n".join(module.install(rules, to)[1])
+    if "against the new version: 2 line(s) only in yours, 2 only in the new one" not in dry or "~ EDITED other.py" in dry:
+        wrong.append(f"dry run: {dry}")
+    code, lines = module.install(rules, to, execute=True)
+    kept = next((line for line in lines if line.startswith("~ EDITED_KEPT gate.py: ")), "")
+    mine = pathlib.Path(kept[len("~ EDITED_KEPT gate.py: "):].split("; compare: ")[0])
+    if code or "git diff --no-index" not in kept or not mine.is_file() or "mine = 1" not in mine.read_text(encoding="utf-8"):
+        wrong.append(f"execute: {code} {lines}")
+    if not (to / "local_checks" / "own.py").is_file() or (to / "local_checks" / "dw.py").exists():
+        wrong.append("local_checks: the project's file is gone or DW's was installed")
+    first = root / "first" / "tools"
+    (first / "local_checks").mkdir(parents=True)
+    (first / "local_checks" / "own.py").write_text("# the project's\n", encoding="utf-8")
+    (first / "stale.py").write_text("# old\n", encoding="utf-8")
+    module.install(rules, first, execute=True, clean_stale=True)
+    if not (first / "local_checks" / "own.py").is_file() or (first / "stale.py").exists():
+        wrong.append("--clean-stale: local_checks gone or stale.py kept")
+    return wrong
+
+
+def ki303_local_wrong(rt, folder):
+    """What _runtime.local_checks gets wrong on the checks test_ki_303_... wrote."""
+    import contextlib
+    import io
+    seen, said = io.StringIO(), None
+    context = {"text": "hello", "files": ["a"]}
+    try:
+        with contextlib.redirect_stdout(seen):
+            said = rt.local_checks("stop_gate", context, folder, seconds=2)
+    except BaseException as error:  # noqa: BLE001
+        return [f"the gate crashed: {type(error).__name__}: {error}"]
+    wrong = []
+    text = "\n".join(f"{level} {line}" for level, line in said)
+    for want in ("BLOCK say hello instead (local check a_block.py)", "WARN fyi (local check b_warn.py)",
+                 "WARN LOCAL_CHECK_BROKEN c_raises.py: ValueError", "WARN LOCAL_CHECK_BROKEN d_syntax.py: SyntaxError",
+                 "WARN LOCAL_CHECK_BROKEN e_exit.py: SystemExit", "WARN LOCAL_CHECK_BROKEN f_hangs.py: no answer",
+                 "WARN LOCAL_CHECK_BROKEN g_level.py"):
+        if want not in text:
+            wrong.append(f"no {want!r} in {text}")
+    if any(name in text for name in ("h_other", "_helper", "i_quiet")):
+        wrong.append(f"a check of another gate, a _ file or a quiet one spoke: {text}")
+    if [level for level, _ in said].count("BLOCK") != 1:
+        wrong.append(f"blocks: {text}")
+    if seen.getvalue() or context != {"text": "hello", "files": ["a"]}:
+        wrong.append(f"stdout {seen.getvalue()!r} or the context was changed: {context}")
+    if rt.local_checks("stop_gate", {}, folder / "none"):
+        wrong.append("no folder is not nothing")
+    return wrong
+
+
+def test_ki_303_local_changes_shown(tmp):
+    """KI-303 (5.0.2): an installed tool changed by hand is said at every turn: install names it, how it differs and
+    where the backup keeps it, doctor and guard_check print LOCAL_MODIFIED (a warning, never a failure). A project's
+    own rule has a place no install touches, tools/local_checks/*.py, and a broken one there warns and nothing else."""
+    root = pathlib.Path(tmp) / "ki303"
+    path = TOOLS / "install.py"
+    wrong = ki303_install_wrong(mutant(path, [], "ki303_install"), root / "i")
+    check("ki303 install: edits named, compared, kept; local_checks untouched", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki303_summary", "the difference is not said", [("        if path in replaced:\n            notes", "        if False:\n            notes")]),
+        ("ki303_where", "the backup of the edited file is not named", [("for path in edited if kept_in else []:", "for path in []:")]),
+        ("ki303_dw", "DW installs into local_checks", [(' if not f["path"].startswith(LOCAL_DIR)]\n    for', "]\n    for")]),
+        ("ki303_stale", "--clean-stale takes local_checks out", [("local = [p for p in local if p.startswith(LOCAL_DIR)]", "local = []")]),
+    ]:
+        module = mutant(path, swaps, name)
+        if module is not None:
+            killed(f"ki303 {what}", ki303_install_wrong(module, root / "i"))
+    folder = root / "local_checks"
+    folder.mkdir(parents=True)
+    for name, body in {
+            "a_block.py": 'GATES = ("stop_gate",)\ndef check(gate, context):\n    context["files"].append("b")\n    print("noise")\n'
+                          '    return [("block", "say " + context["text"] + " instead")]\n',
+            "b_warn.py": 'def check(gate, context):\n    return [("WARN", "fyi")]\n',
+            "c_raises.py": "def check(gate, context):\n    raise ValueError('x')\n", "d_syntax.py": "def check(:\n",
+            "e_exit.py": "def check(gate, context):\n    raise SystemExit(2)\n",
+            "f_hangs.py": "import time\ndef check(gate, context):\n    time.sleep(6)\n",
+            "g_level.py": 'def check(gate, context):\n    return [("STOP", "x")]\n',
+            "h_other.py": 'GATES = ("dispatch_check",)\ndef check(gate, context):\n    return [("BLOCK", "h_other")]\n',
+            "i_quiet.py": "def check(gate, context):\n    return None\n", "_helper.py": "raise ValueError('_helper')\n"}.items():
+        (folder / name).write_text(body, encoding="utf-8")
+    rt_path = TOOLS / "_runtime.py"
+    wrong = ki303_local_wrong(mutant(rt_path, [], "ki303_rt"), folder)
+    check("ki303 local checks: block, warn, broken ones only warn", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki303_crash", "a check that exits ends the gate's answer", [("            except BaseException as error:  # noqa: BLE001 - sys.exit() in a check",
+                                                                       "            except ValueError as error:  # noqa: BLE001 - sys.exit() in a check")]),
+        ("ki303_gates", "GATES is not read", [('if gate in getattr(module, "GATES", (gate,)):', "if True:")]),
+        ("ki303_noise", "what a check prints reaches the hook's stdout", [("with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):", "if True:")]),
+    ]:
+        module = mutant(rt_path, swaps, name)
+        if module is not None:
+            killed(f"ki303 {what}", ki303_local_wrong(module, folder))
+    # doctor and guard_check: a real install, with one tool put back by hand
+    repo = repo_502(root / "proj")
+    to = repo / "DIRECTOR" / "tools"
+    expect("ki303 fixture installed", "install.py", 0, "install", "--rules", TOOLS.parent, "--to", to, "--execute", says="INSTALL: DONE")
+    (to / "poll_hint.py").write_text("# an old copy\n", encoding="utf-8")
+    load = load_tool_240("doctor").install_gaps(repo)
+    check("ki303 doctor: LOCAL_MODIFIED names the file, a warning", [g[0] for g in load] == ["WARN"]
+          and "LOCAL_MODIFIED poll_hint.py:" in load[0][1], str(load))
+    code, out = run("guard_check.py", "--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
+    check("ki303 guard_check: LOCAL_MODIFIED is a warning, not an item", "WARN    LOCAL_MODIFIED poll_hint.py (in " in out
+          and "MISSING LOCAL" not in out and out.count("LOCAL_MODIFIED") == 1, out[-1500:])
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -38498,6 +38623,7 @@ def main(argv=None):
         guarded(test_ki_280_blind_short_name, tmp)
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
         guarded(test_ki_302_variable_is_no_proof, tmp)
+        guarded(test_ki_303_local_changes_shown, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
