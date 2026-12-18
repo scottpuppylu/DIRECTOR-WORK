@@ -2657,6 +2657,86 @@
       "expect": "5.0.1: transcript_audit.inside_pack resolves both the read path and the pack folder, so a read named by the pack's Windows 8.3 short name (the CI runner's RUNNER~1) or by its long name counts as inside the pack, not BLIND_OUTSIDE_PACK"
     },
     {
+      "name": "test_ki_296_secret_variable_shown_not_named",
+      "ki": "KI-296",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: G51 blocks a secret variable only when it is shown (alone on a line, an output command, in a shown string, through another name), in every mode; assignments, dummy values, $maxTokens, $keys, Python in a PowerShell here-string and checks such as $env:X -ne $null pass; the message names the matched part with a value after = masked"
+    },
+    {
+      "name": "test_ki_297_clixml_is_a_credential_file",
+      "ki": "KI-297",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: *.clixml (Export-Clixml credentials) is in G50: showing one is blocked in every mode (Import-Clixml x | Format-List, a later $c, a pipe from Get-ChildItem, Read, Bash cat); $c = Import-Clixml x handed on without showing it, and listing file names, pass"
+    },
+    {
+      "name": "test_ki_295_search_pattern_is_not_a_path",
+      "ki": "KI-295",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: the pattern of grep / rg / findstr / Select-String is text, never a G50 path (ls | grep -v \"clixml\\|\\.env\" passes); the file a search reads is still blocked (grep x .env, grep -f .env x)"
+    },
+    {
+      "name": "test_ki_299_approved_push_runs_in_block_mode",
+      "ki": "KI-299",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-299: in block mode an approved `git push REMOTE BRANCH` or `git worktree remove PATH` runs: the yes is read from the PO's own lines of the transcript the host names, covers that remote + branch or path only, ends after 12 hours or with a later no, and is written to the log; force, other targets, reset --hard, a summary, another agent's message or a condition release nothing"
+    },
+    {
+      "name": "test_ki_312_mcp_terminal_is_a_shell",
+      "ki": "KI-312",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-312: an mcp__ tool whose input has a command text is checked like Bash / PowerShell (all rules, the approved push passes too); other MCP tools are judged as before"
+    },
+    {
+      "name": "test_ki_300_inject_scan_env_and_tokens",
+      "ki": "KI-300",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-300: inject_scan finds `print .env` / `cat .env` and not `output = process.env.X`; tokens need access / auth / API ...; a byte order mark at a line start is not hidden text; role prompts in source code that was read stay quiet; one entry per kind; director_work.json inject_scan.exclude names test material"
+    },
+    {
+      "name": "test_ki_315_inject_scan_names_the_field",
+      "ki": "KI-315",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-315: the inject_scan warning names the field of the tool result and up to 20 characters before and after the hit (the hit as [hit], secrets masked) instead of a line number of the joined fields"
+    },
+    {
+      "name": "test_ki_301_poll_hint_counts_only_files",
+      "ki": "KI-301",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2 KI-301: poll_hint counts only files that are read: not option values (-Encoding utf8), variables, `n, +N, redirect targets or here-document text; Get-Content counts on a log-like name or with -Tail / -Wait"
+    },
+    {
+      "name": "test_ki_298_own_files_quiet_others_listed",
+      "ki": "KI-298",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: deleting files the agent itself made (shown by the host's conversation file of that agent) is not reported; a wildcard or a whole folder that takes files of others is, with their names, also in a shared scratchpad; overwritten, failed, later changed or unproven files are reported as before"
+    },
+    {
+      "name": "test_ki_296_secret_file_read_back",
+      "ki": "KI-296",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: a secret written to a file (>, >>, tee, Out-File, Set-Content, File.WriteAllText, a copy) and printed from it on the same line is blocked as shown; only writing it to a file, printing another file or handing the file's text to a program passes"
+    },
+    {
       "name": "test_ki_288_dispatched_items_are_waiting",
       "ki": "KI-288",
       "added": "5.0.2",
