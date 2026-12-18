@@ -27123,6 +27123,64 @@ def test_ki_313_spec_gate_switched_off(tmp):
         killed("ki 313: " + name, module is None or wrong(module))
 
 
+def test_ki_314_scope_bare_glob_any_folder(tmp):
+    """5.0.2 (KI-314): in SCOPE / FORBIDDEN a pattern with no slash matches in any folder (as in gitignore and
+    hook_guard), one with a slash keeps its meaning, a leading slash ties it to the repo root, and a full-width note
+    after the path (`src/new.js（新）`) is not part of it. Mutation tested."""
+    sc = load_tool_240("scope_check")
+    cases = [("*.js", "a.js", True), ("*.js", "sub/deep/a.js", True), ("*.js", "sub/a.ts", False),
+             ("note?.md", "docs/note1.md", True), ("setup.py", "pkg/setup.py", True), ("build", "web/build/x.js", True),
+             ("build", "web/rebuild/x.js", False),
+             ("src/new.js（新）", "src/new.js", True), ("src/new.js （新，取代舊檔）", "src/new.js", True),
+             ("src/*.js（新）", "src/a.js", True), ("*.js（新）", "sub/a.js", True), ("docs/計畫（草稿）", "docs/計畫（草稿）/a.md", True),
+             # counter-examples: a slash keeps the pattern where it was
+             ("src/*.js", "src/a.js", True), ("src/*.js", "src/sub/a.js", False), ("src/*.js", "web/src/a.js", False),
+             ("docs/a.md", "x/docs/a.md", False), ("src/", "src/a.js", True), ("src/", "web/src/a.js", False),
+             ("/a.js", "a.js", True), ("/a.js", "sub/a.js", False), ("./a.js", "sub/a.js", False), ("/*.js", "sub/a.js", False),
+             ("\\a.js", "sub/a.js", False), ("src/**", "web/src/a.js", False), ("**/build", "web/build/x.js", False), ("src/*.js（新）", "src/sub/a.js", False),
+             ("src/new.js（新）", "src/new.json", False), ("src/（新）", "src/a.js", False), ("（新）", "a.js", False)]
+    wrong = [c for c in cases if bool(sc.glob_regex(c[0]).fullmatch(c[1])) != c[2]]
+    check("ki 314: no slash: any folder; a slash: as written; a trailing note is dropped", not wrong, str(wrong))
+    repo = tmp / "ki314"
+    for path in ("src/a.js", "web/b.js", "docs/c.md"):
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text("1\n", encoding="utf-8")
+
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=repo,
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    git("add", "-A")
+    git("commit", "-q", "-m", "base")
+    for path in ("src/a.js", "web/b.js"):
+        (repo / path).write_text("2\n", encoding="utf-8")
+    (repo / "src" / "new.js").write_text("1\n", encoding="utf-8")
+    order, base = tmp / "ki314.md", git("rev-parse", "HEAD")
+
+    def scope(*lines, forbidden="NONE"):
+        order.write_text(f"BASE_REF = {base}\n\nSCOPE:\n" + "".join(f"- {x}\n" for x in lines)
+                         + f"\nFORBIDDEN:\n- {forbidden}\n", encoding="utf-8")
+        return "--order", order, "--repo", repo
+
+    expect("ki 314: *.js covers the sub folders", "scope_check.py", 0, *scope("*.js"), says="outside=0")
+    expect("ki 314: the noted path is in scope", "scope_check.py", 0, *scope("src/a.js", "src/new.js（新）", "web/*.js"),
+           says="outside=0")
+    expect("ki 314 counter: src/*.js does not cover web/", "scope_check.py", 1, *scope("src/*.js"), says="web/b.js")
+    expect("ki 314 counter: /*.js is the root only", "scope_check.py", 1, *scope("/*.js"), says="outside=3")
+    expect("ki 314: FORBIDDEN reads them the same way", "scope_check.py", 1, *scope("**", forbidden="*.js"), says="forbidden=3")
+    gate = load_tool_240("gate_check")
+    for item, ok in (("src/new.js（新）", True), ("docs/new.js（新）", False)):
+        found = []
+        gate.required_changes(f"SCOPE:\n- src/new.js\n\nFORBIDDEN:\n- NONE\n\nREQUIRED_CHANGES:\n- {item}\n", found)
+        check(f"ki 314: REQUIRED_CHANGES {item} against SCOPE", (not found) == ok, str(found))
+    for name, swap, case in (("no slash stays in the root", ('if "/" not in g:', "if False:"), ("*.js", "sub/a.js", True)),
+                             ("every pattern moves", ('if "/" not in g:', "if True:"), ("src/*.js", "web/src/a.js", False)),
+                             ("the note stays", ('NOTE.sub("", g)', "g"), ("src/new.js（新）", "src/new.js", True))):
+        module = mutant(TOOLS / "scope_check.py", [swap], "scope_ki314_" + str(len(name)))
+        killed("ki 314: " + name, module is None or bool(module.glob_regex(case[0]).fullmatch(case[1])) != case[2])
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38631,6 +38689,7 @@ def main(argv=None):
         guarded(test_ki_293_po_status_is_not_an_instruction, tmp)
         guarded(test_ki_294_overdue_timers_and_second_file, tmp)
         guarded(test_ki_313_spec_gate_switched_off, tmp)
+        guarded(test_ki_314_scope_bare_glob_any_folder, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

@@ -1436,7 +1436,7 @@ def required_changes(text, problems):
     scope = [scope_check.glob_regex(g) for g in parse_list(text, "SCOPE") or [] if g != "NONE"]
     forbidden = [(g, scope_check.glob_regex(g)) for g in parse_list(text, "FORBIDDEN") or [] if g != "NONE"]
     for item in required:
-        path = item.replace("\\", "/").lstrip("/")
+        path = scope_check.without_note(item).lstrip("/")
         rule = next((g for g, rx in forbidden if rx.fullmatch(path)), None)
         if rule:
             problems.append(f"REQUIRED_CHANGES: {item} is FORBIDDEN ({rule}); the order cannot be done")

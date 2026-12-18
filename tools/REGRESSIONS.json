@@ -2719,6 +2719,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: with a verified record that the user switched the spec gate off, gate_check --hash and dispatch_check --log print one SPEC_GATE: OFF line with the user's words and date instead of FAIL; a broken, unverified or switched-on record and a tampered approval history still fail"
+    },
+    {
+      "name": "test_ki_314_scope_bare_glob_any_folder",
+      "ki": "KI-314",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: a SCOPE / FORBIDDEN pattern with no slash matches in any folder and a full-width note after a path is dropped; a pattern with a slash, also a leading one, matches exactly what it did"
     }
   ]
 }
