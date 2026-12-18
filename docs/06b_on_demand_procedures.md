@@ -291,7 +291,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **跨專案鎖登記（B8c）。** `locks.registry` 指到同一台機器各專案共用的一個檔案，`dwlock.py` 拿鎖、還鎖時順便登記；`dwlock.py registry` 列出所有專案的鎖。別的專案拿著 PERF 時再拿 PERF，只警告 `LOCK_OTHER_PROJECT`，不等。登記檔壞了只警告，本專案的鎖照常。
 - **帳號對用量檔（B8c）。** 有兩個以上帳號時，`usage.accounts` 寫「帳號名 → 用量檔」，`account_file`（第一行是帳號名）或 `account_env` 說現在用哪個帳號。查不到帳號印 `NOT_AVAILABLE`，不拿別的帳號的檔來猜。`usage_line.py account` 印現在對到哪個檔。
 - **收尾豁免上限（B8c）。** `usage.exempt_pct`（例如 5）：過了停止線，收尾工作最多再用這麼多點；到 `stop_pct + exempt_pct` 只放行讀檔、寫狀態檔和 `usage.final_allow` 列的指令，其他都擋（`USAGE_EXEMPT_SPENT`）。不設就沒有上限，和以前一樣。
-- **喚醒計時要登記（B8c）。** 自己排的喚醒或檢查用 `stop_gate.py timer-add --id <名> --at <ISO 時間> --what <做什麼>` 登記，做完跑 `timer-done --id <名>`；`wake --write` 會自動登記。`stop_gate.py leftovers` 列出還沒做完的計時（時間已過的印 `TIMER_PAST`），結束前收乾淨。
+- **喚醒計時要登記（B8c）。** 自己排的喚醒或檢查用 `stop_gate.py timer-add --id <名> --at <ISO 時間> --what <做什麼>` 登記，做完跑 `timer-done --id <名>`；`wake --write` 會自動登記。`stop_gate.py leftovers` 列出還沒做完的計時（時間已過的印 `TIMER_PAST`），結束前收乾淨。過期超過一天還沒結案的印 `TIMER_OVERDUE`，收尾檢查也會合併提醒一行（不擋）；漏帶 `--config` 而在工作區另外寫出的第二份登記檔，裡面還有沒結案的計時就印 `TIMER_FILE <資料夾>`（5.0.2，KI-294）。
 - **平台設定有沒有填（B8c）。** `_runtime.py --config director_work.json --check` 列出只有平台知道的設定（打字紀錄、用量檔、帳號、豁免、鎖登記、計時登記）哪些沒填；沒填的功能印 `NOT_AVAILABLE`，不當成通過。
 - **並行上限只管 dwlock 的工作（設計限制）。** `func_max_parallel` 只數經過 `dwlock.py`（或 `run_groups.py`）拿位子的工作；平台自己開的子代理、背景指令、別的工具開的程序它看不到，也不擋。要算進去就用 `dwlock.py run` 包起來。原因：DW 看不到也不該去管平台的排程，猜別人的程序會誤擋或誤停。
 

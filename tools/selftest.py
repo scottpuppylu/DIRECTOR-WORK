@@ -26973,6 +26973,77 @@ def test_ki_293_po_status_is_not_an_instruction(tmp):
         killed("ki 293: " + name, module is None or wrong(module))
 
 
+def test_ki_294_overdue_timers_and_second_file(tmp):
+    """5.0.2 (KI-294): a timer more than a day past and not done is named at every closing (a REMIND, never a block) and
+    as TIMER_OVERDUE in leftovers; open timers in a second registry of the same workspace (written without --config)
+    are named too. The wake-<window> records of stop_gate wake, a registry with a config of its own and one with
+    nothing open are left alone. Mutation tested."""
+    root = tmp / "ki294"
+    base = root / "DIRECTOR" / "claude"
+    (base / ".dw_state").mkdir(parents=True)
+    cfg = base / "director_work.json"
+    cfg.write_text(json.dumps({"runtime": {"locks": {"dir": "locks"}}}), encoding="utf-8")
+    _write_text(base / "RESUME_STATE.md", "## TODO\n- [x] done\n")
+    mine, now = base / ".dw_state" / "wake_timers.json", ("--now", "2026-12-04T12:00:00Z")
+
+    def timers(path, *rows):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_text(path, json.dumps({"timers": [{"id": i, "at": at, "done": done, "by": by, "what": "check"}
+                                                 for i, at, done, by in rows]}))
+
+    def check_now():
+        return run("stop_gate.py", "check", "--config", cfg, "--message", "stopping", *now)
+
+    timers(mine, ("nightly", "2026-12-02T20:30:00Z", False, "x"), ("weekly", "2026-12-01", False, "x"),
+           ("shut", "2026-12-01T00:00:00Z", True, "x"), ("today", "2026-12-04T01:00:00Z", False, "x"),
+           ("ahead", "2026-12-09T01:00:00Z", False, "x"), ("wake-5h", "2026-12-01T00:00:00Z", False, "stop_gate.py wake"))
+    code, out = check_now()
+    check("ki 294: timers over a day late are named in one line, not blocking", code == 0 and "STOP_GATE: REMIND" in out
+          and "2 timer(s)" in out and "nightly" in out and "weekly" in out and out.count("TIMER_OVERDUE") == 1
+          and "timer-done" in out and "timer-add" in out, out)
+    check("ki 294 counter: done, under a day late, ahead and wake records are not named",
+          not [w for w in ("shut", "today", "ahead", "wake-5h") if w in out], out)
+    code, out = run("stop_gate.py", "leftovers", "--config", cfg, *now)
+    check("ki 294: leftovers names them TIMER_OVERDUE, a later one stays TIMER_PAST", "TIMER_OVERDUE nightly" in out
+          and "TIMER_PAST today" in out and "TIMER ahead" in out and "wake-5h" not in out, out)
+    timers(mine, ("ahead", "2026-12-09T01:00:00Z", False, "x"))
+    code, out = check_now()
+    check("ki 294 counter: nothing late: a plain PASS", code == 0 and "STOP_GATE: PASS" in out, out)
+    second = root / ".dw_state" / "wake_timers.json"
+    timers(second, ("wake-week", "2026-12-18T10:02:00Z", False, "stop_gate.py wake"), ("old", "2026-12-01T00:00:00Z", True, "x"))
+    code, out = check_now()
+    check("ki 294: a second registry of the workspace with open timers is named with the way out", code == 0
+          and "STOP_GATE: REMIND" in out and "TIMER_FILE" in out and second.parent.parent.as_posix() in out
+          and "wake-week" in out and "old" not in out.split("TIMER_FILE")[1].split("run")[0] and "--config" in out, out)
+    code, out = run("stop_gate.py", "leftovers", "--config", cfg, *now)
+    check("ki 294: leftovers names the second registry", "TIMER_FILE" in out and "wake-week" in out, out)
+    (root / "director_work.json").write_text("{}", encoding="utf-8")
+    code, out = check_now()
+    check("ki 294 counter: a folder with its own config has its own registry", "TIMER_FILE" not in out
+          and "STOP_GATE: PASS" in out, out)
+    (root / "director_work.json").unlink()
+    timers(second, ("old", "2026-12-01T00:00:00Z", True, "x"))
+    code, out = check_now()
+    check("ki 294 counter: a second registry with nothing open is quiet", "STOP_GATE: PASS" in out, out)
+    for text in ("{broken", "[]", json.dumps({"timers": [{"id": "x", "at": "soon"}]})):
+        _write_text(mine, text)
+        code, out = check_now()
+        check(f"ki 294 counter: {text[:12]!r} in the registry never stops the closing", code == 0
+              and "STOP_GATE: PASS" in out, out)
+    timers(mine, ("nightly", "2026-12-02T20:30:00Z", False, "x"))
+    timers(second, ("wake-week", "2026-12-18T10:02:00Z", False, "x"))
+    rt = load_tool_240("_runtime")
+    settings, at_base = rt.load_runtime(str(cfg))
+    at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+    for name, swap, word in (("the limit is a year", ("timedelta(days=1)", "timedelta(days=366)"), "TIMER_OVERDUE"),
+                             ("the second file is not looked for", ("for path in other_registries(settings, base):",
+                                                                    "for path in []:"), "TIMER_FILE"),
+                             ("the closing does not say it", ("    remind += timer_reminders(settings, base, now)\n", ""),
+                              "nightly")):
+        module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki294_" + str(len(name)))
+        killed("ki 294: " + name, module is None or word not in module.evaluate("stopping", settings, at_base, at)["why"])
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38479,6 +38550,7 @@ def main(argv=None):
         guarded(test_ki_291_reset_times_local_too, tmp)
         guarded(test_ki_292_blocked_expires_cancelled_inline, tmp)
         guarded(test_ki_293_po_status_is_not_an_instruction, tmp)
+        guarded(test_ki_294_overdue_timers_and_second_file, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

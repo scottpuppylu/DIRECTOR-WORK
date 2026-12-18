@@ -2703,6 +2703,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: the PO source reminder of the closing check skips a sentence that only names the pause the PO ordered and the quoted words of another session; a new instruction, an authorisation and the PO's own words still need a source"
+    },
+    {
+      "name": "test_ki_294_overdue_timers_and_second_file",
+      "ki": "KI-294",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: a timer more than a day past and not done is named at the closing (REMIND, never a block) and as TIMER_OVERDUE in leftovers; open timers in a second registry of the same workspace are named with the way to close them"
     }
   ]
 }

@@ -74,10 +74,13 @@ read only (it never deletes, frees or stops anything):
                          own reader (dwlock.snapshot, 4.0.0 B8c); alive = still held (free it with dwlock.py
                          release), dead = a stale file (dwlock.py status reclaims it)
   TIMER <id> at=<ISO> ...   (4.0.0 B8c) a wake timer in runtime.stop_gate.timer_registry not marked done: cancel the
-                         platform timer when the work is over and run timer-done; TIMER_PAST: its time has passed.
+                         platform timer when the work is over and run timer-done; TIMER_PAST: its time has passed;
+                         TIMER_OVERDUE (5.0.2, KI-294): by more than a day, also a REMIND of check / the hook.
                          stop_gate.py wake --write records its WAKE_AT there as id wake-<window> (a past one of those
                          is not listed); other wake tools add theirs with timer-add. Registry unset: a NOT_AVAILABLE
                          note; unreadable: a WARN note (notes are not counted).
+  TIMER_FILE <folder> ... (5.0.2, KI-294) a second registry of the workspace (written by a run without --config) with
+                         timers still open, also a REMIND; a folder with its own director_work.json is left alone
   PROC <pid> alive       a PID in runtime.stop_tree.pid_file that still runs (stop it with pause_ctl.py stop, or drop
                          the line when it is meant to keep running)
   DUP_HEADING <heading> x<n>   the same heading twice in runtime.leftovers.resume_file (merge them)
@@ -752,6 +755,7 @@ def closing(message, settings, base, now):
     overdue = overdue_lines(settings, base, now)
     if overdue:
         remind.append("N2: dispatch records past ACK_BY with no ACK: " + "; ".join(overdue))
+    remind += timer_reminders(settings, base, now)
     marker = gate["legal_marker"]
     todo_text = ""
     if not gate.get("todo_json"):
@@ -935,6 +939,55 @@ def set_timer(path, timer_id, change):
     return new
 
 
+def overdue_timer(timer, now):
+    """5.0.2 (KI-294): True for a timer not done whose time passed more than a day ago. A wake-<window> record of
+    stop_gate wake is left out: N17 asks for the next wake, and the next wake --write replaces the record."""
+    at = rt.parse_iso(timer.get("at"))
+    return not timer.get("done") and timer.get("by") != "stop_gate.py wake" and at is not None \
+        and now - at > datetime.timedelta(days=1)
+
+
+def other_registries(settings, base):
+    """5.0.2 (KI-294): timer registries of this workspace that are not the configured one: in the folders from base up
+    to the one that holds DIRECTOR, and in the current folder when it lies in the workspace."""
+    mine = timer_path(settings, base)
+    if mine is None:
+        return []
+    top = pathlib.Path(base).resolve()
+    chain = [top, *top.parents]
+    holds = [n for n, p in enumerate(chain[:4]) if os.path.normcase(p.name) == os.path.normcase("DIRECTOR")]
+    folders = (chain[:holds[0] + 2] if holds else [top]) + output_roots(base)[1:]
+    key = lambda p: os.path.normcase(str(p.resolve()))
+    found = {key(mine): None}
+    for folder in folders:
+        path = folder / ".dw_state" / "wake_timers.json"
+        if path.is_file() and key(path) not in found and (
+                folder == top or not (folder / "director_work.json").is_file()):
+            found[key(path)] = path
+    return [p for p in found.values() if p is not None]
+
+
+def second_registry_lines(settings, base):
+    lines = []
+    for path in other_registries(settings, base):
+        waiting = [f"{t.get('id')} at={t.get('at')}" for t in read_timers(path)[0] or [] if not t.get("done")]
+        if waiting:
+            lines.append(f"TIMER_FILE {path.parent.parent.as_posix()} has a second timer registry (a run without "
+                         f"--config) with {len(waiting)} open: {short_list(waiting)}; in that folder run stop_gate.py "
+                         "timer-done --id <id>, and add the ones still needed with timer-add --config <your config>")
+    return lines
+
+
+def timer_reminders(settings, base, now):
+    """5.0.2 (KI-294): the REMIND lines of a closing about timers nobody closed; never a block."""
+    path = timer_path(settings, base)
+    late = [f"{t.get('id')} at={t.get('at')}" for t in (read_timers(path)[0] or [] if path is not None else [])
+            if overdue_timer(t, now)]
+    lines = [f"TIMER_OVERDUE: {len(late)} timer(s) are more than a day past and not closed: {short_list(late)}; done: "
+             "stop_gate.py timer-done --id <id>, still needed: timer-add --id <id> --at <new time>"] if late else []
+    return lines + second_registry_lines(settings, base)
+
+
 def timer_lines(settings, base, now):
     """(leftover lines, notes): timers not marked done; a past wake-<window> record of stop_gate wake is skipped."""
     path = timer_path(settings, base)
@@ -951,10 +1004,10 @@ def timer_lines(settings, base, now):
         past = at is not None and at <= now
         if past and t.get("by") == "stop_gate.py wake":
             continue
-        word = "TIMER_PAST" if past else "TIMER"
+        word = "TIMER_OVERDUE" if overdue_timer(t, now) else "TIMER_PAST" if past else "TIMER"
         lines.append(f"{word} {t.get('id')} at={t.get('at')} by={t.get('by')} what={t.get('what')} (cancel the "
                      "platform timer when it is no longer needed, then stop_gate.py timer-done --id)")
-    return lines, []
+    return lines + second_registry_lines(settings, base), []
 
 
 def leftovers(settings, base, now=None, notes=None):
