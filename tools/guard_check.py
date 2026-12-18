@@ -2,7 +2,7 @@
 """Guard check (5.0.0, KI-162): are the rules and the mechanisms really in place, or only written down?
 
   python -I -X utf8 tools/guard_check.py [fixed|all] [--rules DIR] [--ledger KNOWN_ISSUES.md]
-                                         [--changed-since REV] [--director D] [--repo REPO]
+                                         [--changed-since REV] [--director D] [--repo REPO] [--config FILE]
 
 It replaces the hand-written DIRECTOR/tools/guard_check.py of BOOTSTRAP step 11 (docs/13 section 11): one tool for
 every project, the variants add their own items on top (a variant's guard_check calls this one first).
@@ -27,7 +27,8 @@ Rule items (always):
               entry whose done rows are all variant rows (變體層 not base / 全部) is a NOTE there, not MISSING;
               run it with --rules on a checkout that holds the variants to judge it.
 Project items (only with --director D; REPO defaults to the folder above D):
-  settings    setup_project_settings.py --repo REPO report mode exit 0. 5.0.0 C4B B5: a MISSING item a variant
+  settings    setup_project_settings.py --repo REPO report mode exit 0, with the config and options its last --apply
+              remembered (5.0.2, KI-304; --config FILE names another). 5.0.0 C4B B5: a MISSING item a variant
               replaced is not missing when it is declared in adapters/<x>/VARIANT.json `settings_replaced`
               ([{"item": "hooks.PostToolUse", "by": "post_tool_hook.py"}, ...]: `item` also covers "ITEM <script>"
               items, `by` is the file doing its job, relative to that VARIANT.json's folder) and that file is there;
@@ -153,7 +154,7 @@ def settings_left(report, replaced):
     for line in report.splitlines():
         word = line.split(" ", 1)[0]
         # KI-270: the report's `repo=... mode=REPORT` header and a SKIP worktree are not problem lines
-        if word in ("OK", "SET", "GONE", "SKIP", "RESULT", "STATUSLINE", "USER_LEVEL", "") or line.startswith(" ") \
+        if word in ("OK", "SET", "GONE", "SKIP", "RESULT", "CONFIG", "~", "STATUSLINE", "USER_LEVEL", "") or line.startswith(" ") \
                 or line.startswith("repo=") or line.startswith("CI_TIMEOUT NONE"):
             continue
         found = re.match(r"MISSING\s+(.*?)\s+\((.*)\)\s*$", line) if word == "MISSING" else None
@@ -197,6 +198,7 @@ def main(argv=None):
     ap.add_argument("--changed-since", metavar="REV", help="also require a registry row for each rule sentence since REV")
     ap.add_argument("--director", help="the DIRECTOR folder: adds the project items")
     ap.add_argument("--repo", help="the project's git checkout (default: the folder above --director)")
+    ap.add_argument("--config", help="5.0.2: director_work.json (default: the one the last setup --apply used)")
     a = ap.parse_args(argv)
     rules = pathlib.Path(a.rules).resolve() if a.rules else HERE.parent
     tools = rules / "tools" if (rules / "tools" / "rules_registry.py").is_file() else HERE
@@ -274,7 +276,12 @@ def main(argv=None):
 
     if director is not None:
         repo = pathlib.Path(a.repo).resolve() if a.repo else director.parent
-        code, out = run([*PY, str(tools / "setup_project_settings.py"), "--repo", str(repo)])
+        # 5.0.2 (KI-304): the config and the options of the last --apply, else the report asks for the defaults and calls
+        # what the project chose itself MISSING
+        options = _load("_runtime").read_memory(repo).get("options")
+        options = [o for o in options if isinstance(o, str)] if isinstance(options, list) else []
+        options += ["--config", a.config] if a.config else []
+        code, out = run([*PY, str(tools / "setup_project_settings.py"), "--repo", str(repo), *options])
         replaced, notes = settings_replaced(tools)  # 5.0.0 C4B B5
         for note in notes:
             print(f"NOTE    settings: {note}")
@@ -288,7 +295,7 @@ def main(argv=None):
         else:
             detail = tail(out, 2)
         item("settings", done, detail, f"python -I -X utf8 {tools.as_posix()}/setup_project_settings.py "
-             f"--repo {repo.as_posix()} --apply (with the options the project uses)")
+             f"--repo {repo.as_posix()} {' '.join([*options, '--apply'])}" + ("" if options else " (with the options the project uses)"))
         code, out = run(["git", "-C", str(repo), "check-ignore", "-q", ".claude/settings.local.json"])
         item("ignored", code == 0, f"git check-ignore exit {code}",
              f"python -I -X utf8 {tools.as_posix()}/bootstrap_repo.py --repo {repo.as_posix()}")

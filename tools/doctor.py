@@ -689,9 +689,15 @@ def main():
     data = [(name, read_layer(path)) for name, path in layers]
     print(f"repo={repo.as_posix()} layers={' '.join(f'{n}={p.as_posix()}' for n, p in layers if p.exists()) or 'none'}")
     try:  # the project's director_work.json (rules-load, runtime settings and the pre-tool WARN read it)
-        project_config = pathlib.Path(a.config) if a.config else load("lang_check").find_config(
-            *(p for p in (a.director, repo) if p))
         config_error = None
+        project_config = pathlib.Path(a.config) if a.config else load("lang_check").find_config(a.director) if a.director else None
+        if project_config is None:  # 5.0.2 (KI-304): the one the last setup --apply used, else the only one there
+            project_config, how, problem = load("_runtime").project_config(repo)
+            if problem:
+                config_error = ValueError(problem)
+                item("WARN", "config", problem)
+            elif how == "remembered":
+                print(f"INFO                     config: {project_config.as_posix()} (remembered from the last setup --apply)")
     except Exception as error:  # noqa: BLE001 - never stops doctor
         project_config, config_error = None, error
 

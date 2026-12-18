@@ -386,13 +386,37 @@ def git_said(done):
 
 
 def find_config(repo, explicit):
-    if explicit:
-        return pathlib.Path(explicit)
-    for cand in (repo / "director_work.json", repo / "DIRECTOR" / "director_work.json",
-                 repo.parent / "DIRECTOR" / "director_work.json"):
-        if cand.is_file():
-            return cand
-    return None
+    """5.0.2 (KI-304): --config, else the file remembered at the last --apply, else the one in the usual places; two
+    of them, or a --config that is not there, stop the run."""
+    path, how, problem = load_tool("_runtime").project_config(repo, explicit)
+    if problem:
+        sys.exit(f"CONFIG_UNCLEAR {problem}")
+    if how == "remembered":
+        print(f"CONFIG      {path.as_posix()} (remembered from the last --apply; --config FILE changes it)")
+    return path
+
+
+def own_options(argv):
+    """5.0.2 (KI-304): the options of this run that say what the project uses, as given, for the next check."""
+    out, skip = [], False
+    for word in argv:
+        if skip:
+            skip = False
+        elif word.split("=", 1)[0] in ("--repo", "--config", "--backup-dir"):
+            skip = "=" not in word
+        elif word not in ("--apply", "--only-this"):
+            out.append(word)
+    return out
+
+
+def no_effect(a, commands, profile, protect):
+    """5.0.2 (KI-304): (option, what it needs) for each option given by hand that this run had no use for: nothing was
+    set for it, so the run may not end in OK. commands: the wanted hook_guard command per worktree."""
+    asked = (("--guard-mode", a.guard_mode, bool(commands), "--hooks or --guard-profile"),
+             ("--guard-review", a.guard_review, any(review_arg(c) for c in commands), "--guard-profile"),
+             ("--pause-flag", a.pause_flag, bool(profile), "--guard-profile worker"),
+             ("--director-worktree", a.director_worktree, bool(profile or protect), "--protect-director or --guard-profile"))
+    return [(option, needs) for option, given, used, needs in asked if given and not used]
 
 
 def worktrees(repo):
@@ -798,7 +822,8 @@ def main():
     ap.add_argument("--repo", help="any folder inside the target git repo (default: current git repo)")
     ap.add_argument("--window", type=int, help="auto-compact window in tokens, 100000-1000000 (default 250000)")
     ap.add_argument("--plugins-off", help="comma list name@marketplace to turn off for this project only")
-    ap.add_argument("--config", help="director_work.json (default: <repo>/, <repo>/DIRECTOR/, <repo>/../DIRECTOR/)")
+    ap.add_argument("--config", help="director_work.json (default, 5.0.2: the one the last --apply used, else the one in <repo>/, "
+                    "<repo>/DIRECTOR/, <repo>/DIRECTOR/*/ or <repo>/../DIRECTOR/; two of them stop the run)")
     ap.add_argument("--backup-dir", help="where to copy existing files before writing (default: <git common dir>/director-settings-backup)")
     ap.add_argument("--hooks", action="store_true", help='also add the hook_guard.py PreToolUse hook (config: "hooks": true)')
     ap.add_argument("--protect-director", help="DIRECTOR folder: the hook also blocks Write / Edit on its orders/ and "
@@ -962,6 +987,7 @@ def main():
     home = pathlib.Path.home().resolve()
     targets = [repo] if a.only_this else list(worktrees(repo))
     problems = 0
+    guarded = []  # 5.0.2 (KI-304): the hook_guard command of each worktree looked at
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     for wt in targets:
         if any(s and s in wt.as_posix() for s in skip):
@@ -1033,6 +1059,7 @@ def main():
                               pathlib.Path(kept_pause) if kept_pause else None, wt_audit_arg,
                               review or (keep_review and bool(installed and review_arg(installed))), mode=wt_mode, loop=wt_loop,
                               loop_config=wt_loop_config, only=only_arg(installed) if installed and kept_profile else None)
+        guarded.append((hook_command(want) if want else None) or "")
         perms = (wanted_permissions(perm_rules, sorted(set(map_profiles) | {wt_profile}) if smap else wt_profile, wt_mode)
                  if wt_profile else None)
         ours = rule_permissions(rules) if rules else None
@@ -1078,6 +1105,16 @@ def main():
             problems += tested(wt, "SET", want if hooks else None, extra)
     # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes into this worktree's workflows (tracked files: --repo only)
     problems += load_tool("ci_timeout").run(repo, cfg_path, a.apply)
+    for option, needs in no_effect(a, [c for c in guarded if c], profile, protect) if guarded else []:  # 5.0.2 (KI-304)
+        print(f"NO_EFFECT   {option} was given, but nothing was set for it: it needs {needs}"
+              + ("" if cfg_path else " (no director_work.json was found either: --config FILE)"))
+        problems += 1
+    if a.apply:
+        runtime_tool = load_tool("_runtime")
+        # one worktree's options are not the project's: they are left as they were
+        options = runtime_tool.read_memory(repo).get("options") or [] if a.only_this else own_options(sys.argv[1:])
+        if not runtime_tool.remember_config(repo, cfg_path, options):
+            print(f"~ NOTE the config was not remembered in {common}: give --config again next time")
     print("RESULT", "OK" if not problems else f"{problems} worktree(s) need attention")
     return 1 if problems else 0
 

@@ -2679,6 +2679,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: report_vs_audit leaves out text a call only writes (here-document for cat, here-string for Set-Content, report lines, ran_line --cmd), names the agent on OK lines when the log has agent ids, and prints WARN no_ran when tests were ordered or claimed passed with no RAN line; scripts given to bash/python still count"
+    },
+    {
+      "name": "test_ki_304_config_is_remembered",
+      "ki": "KI-304",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "without --config the tools use the config remembered at the last setup --apply or the only one found; several or a missing one is a clear error; setup never says OK for an option that set nothing"
     }
   ]
 }

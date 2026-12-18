@@ -26709,6 +26709,159 @@ def rva502_run(module, folder, log, report, *extra):
     return main_out(module, "--report", path, "--log", log, "--utc-offset", "+00:00", *extra)
 
 
+def setup_out(module, *args):
+    """5.0.2 helper: setup_project_settings (a module, so a mutant runs the same way) with a command line of its own:
+    (exit code, output)."""
+    import contextlib
+    import io
+    out, argv = io.TextIOWrapper(io.BytesIO(), encoding="utf-8"), sys.argv
+    sys.argv = ["setup_project_settings.py", *map(str, args)]
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                code = module.main()
+            except SystemExit as done:
+                code = done.code
+                if isinstance(code, str):
+                    print(code)
+                    code = 1
+    finally:
+        sys.argv = argv
+    out.flush()
+    return code, out.buffer.getvalue().decode("utf-8").replace("\r\n", "\n")
+
+
+def repo_502(folder):
+    """5.0.2 helper: an empty git repository that ignores the local settings file."""
+    folder.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(folder)], check=True, capture_output=True)
+    (folder / ".git" / "info" / "exclude").write_text(".claude/settings.local.json\n.claude/*.bak*\n", encoding="utf-8")
+    return folder
+
+
+def ki304_finder_wrong(rt, root):
+    """The cases project_config gets wrong. root holds the fixture test_ki_304_... made."""
+    wrong = []
+    def case(name, folder, want, problem="", explicit=None):
+        path, how, said = rt.project_config(folder, explicit)
+        got = path.resolve() if path else None
+        if got != (want.resolve() if want else None) or bool(said) != bool(problem) or problem not in (said or ""):
+            wrong.append(f"{name}: {path} {how} {said}")
+    cfg = "director_work.json"
+    case("top folder", root / "top", root / "top" / cfg)
+    case("from a folder inside", root / "top" / "sub", root / "top" / cfg)
+    case("DIRECTOR/<name>/", root / "named", root / "named" / "DIRECTOR" / "web" / cfg)
+    case("none is no problem", root / "bare", None)
+    case("two are a problem naming both", root / "two", None, "--config")
+    case("two: --config settles it", root / "two", root / "two" / "DIRECTOR" / "b" / cfg, "",
+         root / "two" / "DIRECTOR" / "b" / cfg)
+    case("--config that is not there", root / "top", None, "no such file", root / "top" / "gone.json")
+    case("a linked worktree finds the main checkout's", root / "linked", root / "named" / "DIRECTOR" / "web" / cfg)
+    rt.remember_config(root / "named", root / "far" / cfg)
+    case("remembered first", root / "named", root / "far" / cfg)
+    case("remembered for every worktree", root / "linked", root / "far" / cfg)
+    case("--config before the remembered one", root / "named", root / "top" / cfg, "", root / "top" / cfg)
+    rt.remember_config(root / "named", root / "far" / "gone.json")
+    case("a remembered file that is gone is not used", root / "named", root / "named" / "DIRECTOR" / "web" / cfg)
+    (root / "named" / ".git" / rt.CONFIG_MEMORY).write_text("{broken", encoding="utf-8")
+    case("a broken note is no note", root / "named", root / "named" / "DIRECTOR" / "web" / cfg)
+    try:
+        rt.config_for(root / "two")
+        wrong.append("config_for: two configs raise nothing")
+    except ValueError:
+        pass
+    if rt.config_for(root / "bare") is not None or rt.config_for(root / "top") is None:
+        wrong.append("config_for: none / found")
+    if rt.remember_config(root / "far", root / "far" / cfg):
+        wrong.append("remember_config outside a repository says it wrote something")
+    return wrong
+
+
+def ki304_setup_wrong(module, root):
+    """The cases setup_project_settings gets wrong about a missing --config and options without effect."""
+    wrong = []
+    def case(name, code, says, lacks, *args):
+        got, out = setup_out(module, *args)
+        if got != code or any(s not in out for s in says) or any(s in out for s in lacks):
+            wrong.append(f"{name}: exit={got} {out[-600:]}")
+    repo, base = root / "setup", ("--only-this", "--no-inject-scan")
+    for name in (".git/director-work-config.json", ".claude/settings.local.json"):
+        (repo / name).unlink(missing_ok=True)
+    for given, option in ((("--guard-mode", "block"), "--guard-mode"), (("--pause-flag", root / "pause"), "--pause-flag"),
+                          (("--guard-review",), "--guard-review"), (("--director-worktree", repo), "--director-worktree")):
+        case(f"{option} alone changes nothing: not OK", 1, [f"NO_EFFECT   {option} "], ["RESULT OK"],
+             "--repo", repo, *base, "--apply", *given)
+    case("--guard-mode with --hooks is used", 0, ["RESULT OK"], ["NO_EFFECT"],
+         "--repo", repo, "--no-inject-scan", "--hooks", "--guard-mode", "block", "--config", root / "far" / "director_work.json",
+         "--apply")
+    case("the next run uses the remembered config", 0, ["CONFIG ", "far/director_work.json", "RESULT OK"], ["NO_EFFECT"],
+         "--repo", repo, *base, "--hooks", "--guard-mode", "block")
+    case("two configs stop the run", 1, ["CONFIG_UNCLEAR", "--config"], ["RESULT"], "--repo", root / "two", *base)
+    case("a --config that is not there stops the run", 1, ["CONFIG_UNCLEAR", "no such file"], ["RESULT"],
+         "--repo", repo, *base, "--config", root / "gone.json")
+    return wrong
+
+
+def test_ki_304_config_is_remembered(tmp):
+    """KI-304 (5.0.2): without --config a tool asks _runtime.project_config: the config the last setup --apply used,
+    else the only one in the usual places (DIRECTOR/<name>/ included, and the main checkout from a linked worktree); two
+    of them, or a --config that is not there, is an error that names --config. Setup never ends in RESULT OK when an
+    option given by hand set nothing. guard_check asks setup with the options the project was set up with."""
+    root = pathlib.Path(tmp) / "ki304"
+    for name in ("top", "named", "bare", "two", "setup"):
+        repo_502(root / name)
+    text = '{"hooks": false}\n'
+    (root / "top" / "sub").mkdir()
+    for path in ("top", "named/DIRECTOR/web", "two/DIRECTOR/a", "two/DIRECTOR/b", "far"):
+        (root / path).mkdir(parents=True, exist_ok=True)
+        (root / path / "director_work.json").write_text(text, encoding="utf-8")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(root / "named")]
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True, capture_output=True)
+    subprocess.run([*git, "worktree", "add", "-q", "--detach", str(root / "linked")], check=True, capture_output=True)
+    rt_path, setup_path = TOOLS / "_runtime.py", TOOLS / "setup_project_settings.py"
+    wrong = ki304_finder_wrong(mutant(rt_path, [], "ki304_rt"), root)
+    check("ki304 the config is found, remembered, or a clear problem", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki304_named", "DIRECTOR/<name>/ is not looked at", [('glob("*/" + CONFIG_NAME)', 'glob("no/" + CONFIG_NAME)')]),
+        ("ki304_first", "the first of two is picked", [("        if len(found) > 1:\n", "        if False:\n")]),
+        ("ki304_gone", "a --config that is not there is taken", [('(path, "--config", None) if path.is_file() else',
+                                                                  '(path, "--config", None) if True else')]),
+        ("ki304_forget", "the remembered one is not used", [("if isinstance(remembered, str) and remembered and",
+                                                              "if False and")]),
+        ("ki304_stale", "a remembered file that is gone is used", [(" and pathlib.Path(remembered).is_file():", ":")]),
+    ]:
+        module = mutant(rt_path, swaps, name)
+        if module is not None:
+            (root / "named" / ".git" / "director-work-config.json").unlink()
+            killed(f"ki304 {what}", ki304_finder_wrong(module, root))
+    wrong = ki304_setup_wrong(mutant(setup_path, [], "ki304_setup"), root)
+    check("ki304 setup: no OK for an option without effect, config remembered", not wrong, str(wrong))
+    for name, what, swaps in [
+        ("ki304_quiet", "an option without effect ends in OK", [("if given and not used]", "if False]")]),
+        ("ki304_noted", "the config is not remembered", [("if not runtime_tool.remember_config(", "if False and not runtime_tool.remember_config(")]),
+        ("ki304_unclear", "two configs do not stop the run", [('        sys.exit(f"CONFIG_UNCLEAR {problem}")', "        return None")]),
+    ]:
+        module = mutant(setup_path, swaps, name)
+        if module is not None:
+            killed(f"ki304 {what}", ki304_setup_wrong(module, root))
+    # guard_check: a project set up with a worker profile in block mode is not MISSING what it chose itself
+    repo = repo_502(root / "chosen")
+    (repo / "DIRECTOR").mkdir()
+    setup_path_args = ("--repo", repo, "--no-inject-scan", "--guard-profile", "worker", "--guard-mode", "block")
+    expect("ki304 fixture installed", "setup_project_settings.py", 0, *setup_path_args, "--apply", says="RESULT OK")
+    note = json.loads((repo / ".git" / "director-work-config.json").read_text(encoding="utf-8"))
+    check("ki304 the options are remembered, not --repo / --apply",
+          note == {"config": None, "options": ["--no-inject-scan", "--guard-profile", "worker", "--guard-mode", "block"]}, str(note))
+    args = ("--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
+    _, out = run("guard_check.py", *args)
+    check("ki304 guard_check asks setup with the remembered options", "OK      settings" in out, out[-1500:])
+    (repo / ".git" / "director-work-config.json").unlink()
+    _, out = run("guard_check.py", *args)
+    check("ki304 without the note the same project is MISSING (the old false alarm)", "MISSING settings" in out, out[-1500:])
+    code, out = run("doctor.py", "--repo", root / "two")
+    check("ki304 doctor says which config is unclear", "WARN" in out and "director_work.json files (" in out, out[-1500:])
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -38345,6 +38498,7 @@ def main(argv=None):
         guarded(test_ki_280_blind_short_name, tmp)
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
         guarded(test_ki_302_variable_is_no_proof, tmp)
+        guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)

@@ -17,6 +17,9 @@ Hook contract (platform-neutral; each variant wires it to its own events):
           exit 0 and {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "..."}}
 Paths in the runtime block are relative to the folder of the config file (without --config: the current folder).
 
+5.0.2 (KI-304): without --config a tool asks project_config() for the project's file; setup_project_settings.py --apply
+writes the answer (and its own options) into the repository's .git folder with remember_config().
+
 Reset time (R-13): this file does not read reset times. stop_gate.py wake uses the shared reader
 tools/reset_time.py (wake_plan); suggest_wake() below only adds the 2-3 minute margin to a reset time that reader
 returned, and refuses when there is none. Standard library only; psutil is used when it is installed.
@@ -24,6 +27,7 @@ returned, and refuses when there is none. Standard library only; psutil is used 
 import argparse
 import copy
 import datetime
+import importlib.util
 import json
 import os
 import pathlib
@@ -162,6 +166,101 @@ def load_runtime(config=None):
     if not isinstance(block, dict):
         raise ValueError(f"config {path}: runtime must be an object")
     return merge(DEFAULTS, block), path.resolve().parent
+
+
+# ---- 5.0.2 (KI-304): which director_work.json is this project's, when --config is not given ----
+
+CONFIG_NAME = "director_work.json"
+CONFIG_MEMORY = "director-work-config.json"  # in the .git folder every worktree shares: never committed, never asked
+
+
+def git_folders(folder):
+    """(top of the worktree, the .git folder all its worktrees share) for a folder inside a checkout, else
+    (None, None). Read from the files, with no git process: a hook may call this on every stop."""
+    here = pathlib.Path(folder).resolve()
+    for top in (here, *here.parents):
+        mark = top / ".git"
+        if mark.is_dir():
+            return top, mark
+        if mark.is_file():  # a linked worktree: "gitdir: <main>/.git/worktrees/<name>", and commondir beside it
+            try:
+                text = mark.read_text(encoding="utf-8", errors="replace").strip()
+                own = (top / text.split(":", 1)[1].strip()).resolve()
+                shared = own / "commondir"
+                return top, ((own / shared.read_text(encoding="utf-8").strip()).resolve() if shared.is_file() else own)
+            except (OSError, IndexError):
+                return top, None
+    return None, None
+
+
+def read_memory(folder):
+    """{"config": ..., "options": [...]} as remember_config wrote it for this repository; {} when there is none."""
+    common = git_folders(folder)[1]
+    try:
+        data = json.loads((common / CONFIG_MEMORY).read_text(encoding="utf-8-sig")) if common else {}
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def remember_config(folder, config, options=()):
+    """Write down which config (None: none) and which options this repository was set up with. False when it cannot be
+    written: the next run then looks for the config again, as before 5.0.2."""
+    common = git_folders(folder)[1]
+    if common is None:
+        return False
+    data = {"config": pathlib.Path(config).resolve().as_posix() if config else None, "options": [str(o) for o in options]}
+    try:
+        spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+        common_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(common_mod)
+        common_mod.write_json_atomic(common / CONFIG_MEMORY, data)
+    except (OSError, ImportError):
+        return False
+    return True
+
+
+def project_config(folder, explicit=None):
+    """(config path or None, where it came from, problem or None) for the project that folder belongs to.
+
+    1. --config: that file; a problem when it is not there.
+    2. the file remembered at the last setup --apply (remember_config), while it is still there.
+    3. the first of these places that holds one: the worktree's top folder and its DIRECTOR/, then DIRECTOR/<name>/,
+       then DIRECTOR/ beside the worktree, then the main checkout in the same order. Two in one place is a problem
+       that names them both: nobody can tell which one was meant, so nothing is picked.
+    None with no problem means there is no config; whether that stops the caller is the caller's question."""
+    if explicit:
+        path = pathlib.Path(explicit)
+        return (path, "--config", None) if path.is_file() else (None, "--config", f"--config {path}: no such file")
+    remembered = read_memory(folder).get("config")
+    if isinstance(remembered, str) and remembered and pathlib.Path(remembered).is_file():
+        return pathlib.Path(remembered), "remembered", None
+    top, common = git_folders(folder)
+    top = top or pathlib.Path(folder).resolve()
+    main = common.parent if common is not None and common.name == ".git" else None
+
+    def places(root):
+        yield [root / CONFIG_NAME, root / "DIRECTOR" / CONFIG_NAME]
+        yield sorted((root / "DIRECTOR").glob("*/" + CONFIG_NAME))
+
+    groups = [*places(top), [top.parent / "DIRECTOR" / CONFIG_NAME]] + (list(places(main)) if main and main != top else [])
+    for group in groups:
+        found = [path for path in group if path.is_file()]
+        if len(found) > 1:
+            return None, "found", (f"{len(found)} {CONFIG_NAME} files ({', '.join(p.as_posix() for p in found)}): give "
+                                   "the right one with --config; setup_project_settings.py --apply remembers it")
+        if found:
+            return found[0], "found", None
+    return None, "none", None
+
+
+def config_for(folder, explicit=None):
+    """project_config for a caller that hands --config on (stop_gate, a hook dispatcher): the path as text, None when the
+    project has no config, ValueError with the reason when it is not clear which one it is."""
+    path, _, problem = project_config(folder, explicit)
+    if problem:
+        raise ValueError(problem)
+    return str(path) if path else None
 
 
 def at(base, value):
