@@ -27226,6 +27226,92 @@ def test_ki_319_tool_use(tmp):
           and any("tools_not_used" in p for p in sc.check_config('{"tools_not_used": {"plan_check": ""}}', [])))
 
 
+def ki305_wrong(rt, root):
+    """KI-305: what guard_wrapper of a _runtime module gets wrong. Makes the wrapper scripts under root once."""
+    root.mkdir(parents=True, exist_ok=True)
+    good, dumb, loud = root / "my_guard.py", root / "dumb_guard.py", root / "loud_guard.py"
+    good.write_text("import json, subprocess, sys\nraw = sys.stdin.read()\ntext = json.loads(raw)['tool_input'].get('command', '')\n"
+                    "if text.startswith('git push') and 'force' not in text:\n    sys.exit(0)\n"
+                    f"sys.exit(subprocess.run([sys.executable, '-I', '-X', 'utf8', {str(TOOLS / 'hook_guard.py')!r}, '--mode', 'block'],"
+                    " input=raw, text=True, encoding='utf-8').returncode)\n", encoding="utf-8")
+    dumb.write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    loud.write_text("print('hello')\n", encoding="utf-8")
+    def entry(path, *more, matcher="*"):
+        return {"matcher": matcher, "hooks": [{"type": "command", "command": " ".join(
+            [f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{path.as_posix()}"', *more])}]}
+    mine, original, pre = entry(good), entry(TOOLS / "hook_guard.py"), entry(TOOLS / "hook_guard.py", "--hook pre-tool")
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo hi"}]}
+    wrong = []
+    def case(name, entries, wanted, wrapper="DIRECTOR/my_guard.py", trees=()):
+        data = {"hooks": {"PreToolUse": entries}}
+        state, note = rt.guard_wrapper(data, root / "tree", wrapper, trees)
+        got = state["entries"] if state else None
+        if got != wanted or (state and state["change"] != (wanted != entries)):
+            wrong.append(f"{name}: {got} {note}")
+        return note
+    (root / "tree").mkdir(exist_ok=True)
+    case("no wrapper registered", [original], None, wrapper=None)
+    case("the wrapper is there: nothing to add", [other, mine], [other, mine])
+    case("the original put back beside it is taken out, the pre-tool hook stays", [mine, original, pre], [mine, pre])
+    if "hook_guard.py is used" not in case("nobody runs it: hook_guard as always", [original], None):
+        wrong.append("no note when nobody runs the wrapper")
+    for path, why in ((dumb, "says nothing"), (loud, "git status")):
+        if why not in case(f"{path.name} is no guard: the original stays", [entry(path), original], None, wrapper=path.name):
+            wrong.append(f"{path.name}: the note does not say why")
+    case("a name that only ends like it", [entry(root / "not_my_guard.py"), original], None)
+    (root / "main" / ".claude").mkdir(parents=True, exist_ok=True)
+    (root / "main" / ".claude" / "settings.local.json").write_text(json.dumps({"hooks": {"PreToolUse": [mine]}}), encoding="utf-8")
+    case("a new worktree gets the entry of another one", [], [mine], trees=[root / "main"])
+    return wrong
+
+
+def test_ki_305_guard_wrapper(tmp):
+    """KI-305 (5.0.2): a project whose hook runs its own script in the place of hook_guard.py had the original put back by
+    each setup --apply, and doctor called it unguarded. director_work.json `guard_wrapper` names the script: setup adds
+    nothing beside it, doctor tests it. A script that guards nothing does not count."""
+    root = pathlib.Path(tmp) / "ki305"
+    wrong = ki305_wrong(load_tool_240("_runtime"), root / "w")
+    check("ki305 the wrapper cases", not wrong, "\n".join(wrong))
+    for name, what, swaps in [
+        ("ki305_dumb", "a script that guards nothing counts", [("    if not works:\n        return None, f\"~ WARN guard_wrapper", "    if False:\n        return None, f\"~ WARN guard_wrapper")]),
+        ("ki305_twice", "the original stays beside the wrapper", [("        elif left:\n            wanted.append(dict(item, hooks=left))", "        else:\n            wanted.append(item)")]),
+        ("ki305_pre", "the pre-tool hook goes too", [('                and "--hook" not in str(h.get("command", "")) and not', '                and not')]),
+    ]:
+        module = mutant(TOOLS / "_runtime.py", swaps, name)
+        if module is not None:
+            killed(f"ki305 {what}", ki305_wrong(module, root / "w"))
+    # the real setup and doctor, twice
+    repo, home = repo_502(root / "proj"), root / "home"
+    (home / ".claude" / "projects").mkdir(parents=True)
+    (repo / ".claude").mkdir()
+    local = repo / ".claude" / "settings.local.json"
+    mine = {"matcher": "*", "hooks": [{"type": "command", "command":
+            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{(root / "w" / "my_guard.py").as_posix()}"'}]}
+    local.write_text(json.dumps({"hooks": {"PreToolUse": [mine]}}), encoding="utf-8")
+    config = repo / "director_work.json"
+    config.write_text(json.dumps({"schema_version": 1, "hooks": True, "guard_wrapper": "my_guard.py"}), encoding="utf-8")
+    for turn in (1, 2):
+        code, out = run("setup_project_settings.py", "--repo", repo, "--config", config, "--apply")
+        entries = json.loads(local.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+        check(f"ki305 setup --apply leaves the wrapper alone ({turn})", code == 0 and entries == [mine]
+              and "stands in for hook_guard.py" in out, f"{entries} {out[-900:]}")
+    (root / "w" / "hook_guard.py").write_text("", encoding="utf-8")
+    (root / "w" / "INSTALL_MANIFEST.json").write_text('{"version": "3.0.0"}', encoding="utf-8")
+    text = (root / "w" / "my_guard.py").read_text(encoding="utf-8")
+    (root / "w" / "my_guard.py").write_text("OLD = 'hook_guard.py'\n" + text, encoding="utf-8")
+    def doctor():
+        return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json")[1]
+    out = doctor()
+    check("ki305 doctor tests the wrapper, counts it, and says how old the tools under it are",
+          "ENFORCED                 hook_guard: my_guard.py stands in" in out and "MISSING                  hook_guard:" not in out
+          and "under it: 3.0.0" in out and "runs on DIRECTOR-WORK 3.0.0" in out and "hook_guard=yes" in out, [x for x in out.splitlines() if "guard" in x])
+    config.write_text(json.dumps({"schema_version": 1, "hooks": True}), encoding="utf-8")
+    out = doctor()
+    check("ki305 without the key nothing changes", "MISSING                  hook_guard:" in out and "stands in" not in out, out[-1500:])
+    code, out = run("setup_project_settings.py", "--repo", repo, "--config", config)
+    check("ki305 without the key setup wants hook_guard.py", "MISSING     " in out and "hooks.PreToolUse" in out, out[-600:])
+
+
 def test_ki_302_variable_is_no_proof(tmp):
     """5.0.2 (KI-302): a log word that is only a variable ($x, value unknown) matched any claim word, so a command nobody
     ran was OK as soon as one call held enough variables. Now such a word is no evidence: the program and 2 words must be
@@ -38865,6 +38951,7 @@ def main(argv=None):
         guarded(test_ki_303_local_changes_shown, tmp)
         guarded(test_ki_306_waivers, tmp)
         guarded(test_ki_319_tool_use, tmp)
+        guarded(test_ki_305_guard_wrapper, tmp)
         guarded(test_ki_304_config_is_remembered, tmp)
         guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)

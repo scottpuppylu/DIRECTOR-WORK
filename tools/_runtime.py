@@ -324,6 +324,103 @@ def waived_text(waiver):
     return f"waived until {waiver['expires']}: {waiver['reason']} ({waiver['source']})"
 
 
+# ---- 5.0.2 (KI-305): the project's own script in the place of hook_guard.py (director_work.json `guard_wrapper`) ----
+
+def wrapper_command(entry, wrapper):
+    """The hook command of a PreToolUse entry that runs the wrapper script (by file name); None without one."""
+    name = re.split(r"[\\/]", str(wrapper or "").strip())[-1]
+    for hook in (entry.get("hooks") if isinstance(entry, dict) else None) or []:
+        command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
+        if name.endswith(".py") and re.search(r"(?:^|[\\/\s\"'])" + re.escape(name) + r"(?=$|[\s\"'])", command):
+            return command
+    return None
+
+
+def wrapper_entries(data, wrapper):
+    """The PreToolUse entries of a settings file (its data) that run the wrapper."""
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    entries = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+    return [e for e in entries if wrapper_command(e, wrapper)] if isinstance(entries, list) else []
+
+
+def wrapper_works(command, cwd=None):
+    """(ok, detail): a guard lets a harmless command pass in silence and says something (a reminder, a question, a
+    block) about at least one that no project should run unseen. Which ones it lets pass is the project's choice."""
+    import shlex
+    import subprocess
+    said = []
+    try:
+        for text in ("git status", "git reset --hard HEAD~3", "git push --force"):
+            done = subprocess.run(shlex.split(command), input=json.dumps({"tool_name": "Bash", "tool_input": {"command": text}}),
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=cwd)
+            said.append(done.returncode != 0 or bool(done.stdout.strip()))
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return False, f"does not run: {type(error).__name__}"
+    if said[0]:
+        return False, "it stops or comments on `git status`, or it fails"
+    return (True, "allow=0 flag=yes") if any(said[1:]) else (False, "it says nothing about git reset --hard or git push --force")
+
+
+def wrapper_version(command, repo):
+    """(version, folder) of the hook_guard.py under the wrapper: the path its code names, else one beside it, else
+    DIRECTOR/tools; (None, None) when there is no install record to read."""
+    places = []
+    try:
+        import shlex
+        script = next(pathlib.Path(w) for w in shlex.split(command) if w.endswith(".py"))
+        script = script if script.is_absolute() else pathlib.Path(repo) / script
+        named = re.findall(r"[\"']([^\"'\n]*)[\\/]hook_guard\.py[\"']", script.read_text(encoding="utf-8", errors="replace"))
+        places = [script.parent / n for n in named] + [script.parent]
+    except (OSError, ValueError, StopIteration):
+        pass
+    for folder in places + [pathlib.Path(repo) / "DIRECTOR" / "tools"]:
+        try:
+            if (folder / "hook_guard.py").is_file():
+                return str(json.loads((folder / "INSTALL_MANIFEST.json").read_text(encoding="utf-8-sig"))["version"]), folder
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return None, None
+
+
+def guard_wrapper(data, tree, wrapper, trees=()):
+    """What setup does in one worktree when the project registered a wrapper: (state, note). state: None (use hook_guard
+    as always) or {"command", "entries": the PreToolUse list wanted, "change": whether it differs}. The entry is the one
+    in this worktree, else the one another worktree of the project has. The original hook_guard beside a wrapper that
+    works is taken out (it would go on stopping what the wrapper allows); beside one that does not work it stays."""
+    if not wrapper:
+        return None, ""
+    def read(path):
+        try:
+            return json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            return {}
+    def settings(folder):
+        return [read(pathlib.Path(folder) / ".claude" / n) for n in ("settings.local.json", "settings.json")]
+    here = wrapper_entries(data, wrapper)
+    shared = wrapper_entries(settings(tree)[1], wrapper)
+    entry = next(iter(here + shared), None) or next((e for t in trees for d in settings(t) for e in wrapper_entries(d, wrapper)), None)
+    if entry is None:
+        return None, f"~ NOTE guard_wrapper {wrapper}: no settings file of this project runs it; hook_guard.py is used"
+    command = wrapper_command(entry, wrapper)
+    works, detail = wrapper_works(command, str(tree))
+    if not works:
+        return None, f"~ WARN guard_wrapper {wrapper}: {detail}; hook_guard.py stays"
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    now = hooks.get("PreToolUse") if isinstance(hooks.get("PreToolUse"), list) else []
+    wanted = []
+    for item in now:
+        left = [h for h in (item.get("hooks") or []) if not (isinstance(h, dict) and "hook_guard.py" in str(h.get("command", ""))
+                and "--hook" not in str(h.get("command", "")) and not wrapper_command({"hooks": [h]}, wrapper))] \
+            if isinstance(item, dict) else None
+        if left is None or left == (item.get("hooks") or []):
+            wanted.append(item)
+        elif left:
+            wanted.append(dict(item, hooks=left))
+    if not here and not shared:
+        wanted.append(entry)
+    return {"command": command, "entries": wanted, "change": wanted != now}, f"{wrapper} stands in for hook_guard.py ({detail})"
+
+
 # ---- 5.0.2 (KI-319): which tools the project uses (tool_use.py keeps the record) ----
 
 def tool_home(folder, config=None):

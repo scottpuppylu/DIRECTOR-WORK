@@ -243,6 +243,15 @@ def runtime_keys(config):
     return set(block) if isinstance(block, dict) else set()
 
 
+def config_value(config, key):
+    """One value of director_work.json; None without it or when the file cannot be read."""
+    try:
+        data = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")) if config else None
+    except (OSError, ValueError):
+        return None
+    return data.get(key) if isinstance(data, dict) else None
+
+
 def lang_mismatches(config, director, repo):
     """4.0.0 (P-LANG): LANG_MISMATCH details for the rules and INDEX.md against director_work.json's language.label."""
     lang = load("lang_check")
@@ -752,6 +761,9 @@ def main():
     pre_tool = [e for e in found if is_pre_tool(e)]  # 4.0.0 (cld ruling 4): the B7 hook is its own item
     guards = [e for e in found if not is_pre_tool(e)]
     command = setup.hook_command(guards[0]) if guards else None
+    wrapper, own = config_value(project_config, "guard_wrapper"), None  # 5.0.2 (KI-305): the project's own guard script
+    if isinstance(wrapper, str) and wrapper.strip():
+        own = next(iter(load("_runtime").wrapper_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}}, wrapper)), None)
     for layer, event, name, path in missing_hook_scripts(data, repo):  # 5.0.0 KI-044: never silent
         item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that "
              "protection is off (a partial install?)")
@@ -762,6 +774,19 @@ def main():
             print(f"{'':24} 重建: {gap[2]}")
     if disabled:
         item("NOT_ENFORCED", "hook_guard", f"disableAllHooks is true in the {', '.join(disabled)} settings")
+    elif own:
+        own_command = load("_runtime").wrapper_command(own, wrapper)
+        works, detail = load("_runtime").wrapper_works(own_command, str(repo))
+        under, _ = load("_runtime").wrapper_version(own_command, repo)
+        ours = next((v for v in (local_rules_version(HERE.parent)[0], local_rules_version(HERE)[0]) if v), None)
+        item("ENFORCED" if works else "NOT_ENFORCED", "hook_guard", f"{wrapper} stands in for hook_guard.py (director_work.json "
+             f"guard_wrapper), matcher {own.get('matcher')!r}: {detail}; DIRECTOR-WORK under it: {under or 'version unknown'}")
+        if under and ours and parse_rules_version(under) and parse_rules_version(ours) \
+                and compare_rules_versions(parse_rules_version(under), parse_rules_version(ours)) == -1:
+            item("WARN", "hook_guard", f"{wrapper} runs on DIRECTOR-WORK {under}, this doctor is {ours}: update the tools under it")
+        if guards and works:
+            item("WARN", "hook_guard", f"hook_guard.py runs beside {wrapper}, so what the wrapper allows is still stopped; "
+                 "setup_project_settings.py --apply takes it out")
     elif not guards or not command:
         item("MISSING", "hook_guard", "no PreToolUse entry runs hook_guard.py (setup_project_settings.py --runtime-guard)")
     elif guards[0].get("matcher") != "*" or setup.guard_hook(guards[0]).get("onFailure") != "block" or not setup.profile_arg(command):
@@ -797,7 +822,7 @@ def main():
         else:
             print("INFO                     hook_guard pre-tool: no PreToolUse entry runs hook_guard.py --hook pre-tool "
                   "(danger rules and DW6 not in force; docs/15)")
-    if os.name == "nt" and (guards or pre_tool) and not disabled:
+    if os.name == "nt" and (guards or pre_tool or own) and not disabled:
         bash = git_bash()
         if version and version >= GIT_BASH_FIX:
             item("ENFORCED", "hook without Git Bash", f"claude {show(version)} >= 2.1.310")
@@ -805,8 +830,9 @@ def main():
             item("ENFORCED", "hook without Git Bash", f"Git Bash found at {pathlib.Path(bash).as_posix()}")
         else:
             item("NOT_ENFORCED", "hook without Git Bash", f"claude {show(version)} < 2.1.310 and no Git Bash: some hook commands are skipped")
-    if guards and not disabled:
-        if guards[0].get("matcher") not in ("*", "Bash") and "Bash" not in str(guards[0].get("matcher")).split("|"):
+    if (guards or own) and not disabled:
+        covers = (own or guards[0]).get("matcher")
+        if covers not in ("*", "Bash", "", None) and "Bash" not in str(covers).split("|"):
             item("NOT_ENFORCED", "Monitor commands", "the hook_guard matcher does not cover Bash")
         elif version and version >= MONITOR:
             item("ENFORCED", "Monitor commands", f"claude {show(version)} >= 2.1.314 sends them through the hook")
@@ -952,7 +978,8 @@ def main():
         for tree in trees:
             local = read_layer(tree / ".claude" / "settings.local.json")
             shared = read_layer(tree / ".claude" / "settings.json")
-            guarded[tree] = bool(setup.guard_entries(local) or setup.guard_entries(shared))
+            guarded[tree] = bool(setup.guard_entries(local) or setup.guard_entries(shared) or isinstance(wrapper, str) and any(
+                load("_runtime").wrapper_entries(layer, wrapper) for layer in (local, shared)))
             n, last = counts_by.get(tree, [0, ""])
             print(f"INFO                     launch: {tree.as_posix()} sessions={n}{f' last={last}' if last else ''} "
                   f"hook_guard={'yes' if guarded[tree] else 'no'}")

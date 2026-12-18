@@ -1059,15 +1059,21 @@ def main():
                               pathlib.Path(kept_pause) if kept_pause else None, wt_audit_arg,
                               review or (keep_review and bool(installed and review_arg(installed))), mode=wt_mode, loop=wt_loop,
                               loop_config=wt_loop_config, only=only_arg(installed) if installed and kept_profile else None)
-        guarded.append((hook_command(want) if want else None) or "")
+        own, said = load_tool("_runtime").guard_wrapper(data, wt, cfg.get("guard_wrapper") if hooks else None, targets)  # 5.0.2 KI-305
+        if said:
+            print(f"GUARD       {wt} {said}")
+        want, wt_hooks = (None, False) if own else (want, hooks)
+        guarded.append((own["command"] if own else hook_command(want) if want else None) or "")
         perms = (wanted_permissions(perm_rules, sorted(set(map_profiles) | {wt_profile}) if smap else wt_profile, wt_mode)
                  if wt_profile else None)
         ours = rule_permissions(rules) if rules else None
-        miss = wanted_missing(data, window, plugins_off, hooks, want, perms, wt_audit, runtime, ours, extra)
+        miss = wanted_missing(data, window, plugins_off, wt_hooks, want, perms, wt_audit, runtime, ours, extra)
+        if own and own["change"]:
+            miss.append("hooks.PreToolUse guard_wrapper")
         if shell_settings(data) != data:  # 5.0.0 C2W (KI-205): a $ path in the old double quotes runs the wrong path
             miss.append("hook quoting (KI-205)")
         if not miss:
-            problems += tested(wt, "OK", want if hooks else None, extra)
+            problems += tested(wt, "OK", want if wt_hooks else None, extra)
             continue
         if not a.apply:
             print(f"MISSING     {wt} ({', '.join(miss)})")
@@ -1083,7 +1089,9 @@ def main():
             data["env"][SCRUB_KEY] = "1"
         if plugins_off:
             data.setdefault("enabledPlugins", {}).update({p: False for p in plugins_off})
-        if hooks and any(m.startswith("hooks.PreToolUse") for m in miss):
+        if own and own["change"]:
+            data.setdefault("hooks", {})["PreToolUse"] = own["entries"]
+        if wt_hooks and any(m.startswith("hooks.PreToolUse") for m in miss):
             install_hook(data, want or HOOK)
         for event in POST_EVENTS:
             if f"hooks.{event}" in miss:
@@ -1096,13 +1104,13 @@ def main():
         path.parent.mkdir(exist_ok=True)
         # 3.0.0 G1: fsync, unique temp name, temp removed on failure; 5.0.0 C2W (KI-205): the quoting the hook shell reads
         load_tool("_common").write_json_atomic(path, shell_settings(data))
-        again = wanted_missing(json.loads(path.read_text(encoding="utf-8")), window, plugins_off, hooks, want, perms, wt_audit,
+        again = wanted_missing(json.loads(path.read_text(encoding="utf-8")), window, plugins_off, wt_hooks, want, perms, wt_audit,
                                runtime, ours, extra)
         if again:
             print(f"FAIL        {wt} (still missing: {', '.join(again)})")
             problems += 1
         else:
-            problems += tested(wt, "SET", want if hooks else None, extra)
+            problems += tested(wt, "SET", want if wt_hooks else None, extra)
     # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes into this worktree's workflows (tracked files: --repo only)
     problems += load_tool("ci_timeout").run(repo, cfg_path, a.apply)
     for option, needs in no_effect(a, [c for c in guarded if c], profile, protect) if guarded else []:  # 5.0.2 (KI-304)

@@ -2719,6 +2719,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "doctor names a hook that is wired in settings and has no run noted, as a fact, not a failure"
+    },
+    {
+      "name": "test_ki_305_guard_wrapper",
+      "ki": "KI-305",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a registered guard_wrapper is the guard: setup adds no hook_guard.py beside it and takes a put-back one out, doctor tests it and shows the version under it; a script that guards nothing does not count"
     }
   ]
 }

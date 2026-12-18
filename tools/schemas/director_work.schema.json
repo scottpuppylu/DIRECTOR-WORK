@@ -22,6 +22,7 @@
     "plugins_off": {"type": "array", "items": {"type": "string", "pattern": "^[^@\\s]+@[^@\\s]+$"}},
     "backup_dir": {"type": ["string", "null"]},
     "skip_worktrees": {"type": "array", "items": {"type": "string"}},
+    "guard_wrapper": {"type": ["string", "null"], "pattern": "\\.py$"},
     "tools_not_used": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
     "waivers": {
       "type": "array",
