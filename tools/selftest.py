@@ -33635,6 +33635,43 @@ KI312_CALLS = [  # (input of mcp__term__run, rule id or None)
 ]
 
 
+def test_ki_337_own_status_line_stays(tmp):
+    """5.0.2 (KI-337): a project status line that records the usage also shows what the user's own statusLine command
+    prints, so installing it hides nothing. No command, our own command, a failing or a slow one: the record line."""
+    d = tmp / "ki337"
+    d.mkdir()
+    cfg, usage = d / "director_work.json", d / "usage.json"
+    cfg.write_text(json.dumps({"runtime": {"usage": {"file": str(usage)}}}), encoding="utf-8")
+    mine, theirs = d / "own status.py", d / "settings.json"
+    mine.write_text("import json, sys\ndata = json.load(sys.stdin)\nprint('MINE', data['model'])\n", encoding="utf-8")
+    stdin = json.dumps({"model": "m1", "rate_limits": {"five_hour": {"used_percentage": 12}}})
+    py = pathlib.Path(sys.executable).as_posix()
+
+    def record(command, *more):
+        theirs.write_text(json.dumps({"statusLine": {"type": "command", "command": command}} if command else {}),
+                          encoding="utf-8")
+        usage.unlink(missing_ok=True)
+        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "usage_line.py"), "record", "--config",
+                            str(cfg), *more], input=stdin, capture_output=True, text=True, encoding="utf-8")
+        saved = json.loads(usage.read_text(encoding="utf-8")) if usage.is_file() else {}
+        return r.returncode, r.stdout.strip(), saved.get("model") == "m1", r.stderr
+
+    also = ("--status-settings", str(theirs))
+    own = f'"{py}" -I "{mine.as_posix()}"'
+    check("ki 337: the user's own status line is shown and the usage is saved", record(own, *also)[:3] == (0, "MINE m1", True),
+          record(own, *also))
+    check("ki 337: without the option the record line is printed as before",
+          record(own)[:3] == (0, "USAGE_RECORDED usage.json", True), record(own))
+    for name, command in (("no command", None), ("our own command", f'"{py}" "x/usage_line.py" record --config c'),
+                          ("a failing command", f'"{py}" -c "raise SystemExit(3)"')):
+        got = record(command, *also)
+        check(f"ki 337: {name} gives the record line", got[:3] == (0, "USAGE_RECORDED usage.json", True), got)
+    start = time.time()
+    got = record(f'"{py}" -c "import time; time.sleep(20)"', *also)
+    check("ki 337: a slow command does not hold the status line", got[:3] == (0, "USAGE_RECORDED usage.json", True)
+          and time.time() - start < 15, (got, time.time() - start))
+
+
 def test_ki_321_found_by_name_only(tmp):
     """5.0.2 KI-321: a folder with a short name (red) is found in every text with that word, and the output looked as if
     somebody used the folder. The result stays REFERENCED; a note says that only the last name was found and how to look
@@ -40926,6 +40963,7 @@ def main(argv=None):
         guarded(test_ki_299_plain_push_leaves_the_deny_list, tmp)  # 5.0.2
         guarded(test_ki_312_mcp_terminal_is_a_shell, tmp)  # 5.0.2
         guarded(test_ki_321_found_by_name_only, tmp)  # 5.0.2
+        guarded(test_ki_337_own_status_line_stays, tmp)  # 5.0.2
         guarded(test_ki_300_inject_scan_env_and_tokens, tmp)  # 5.0.2
         guarded(test_ki_315_inject_scan_names_the_field, tmp)  # 5.0.2
         guarded(test_ki_301_poll_hint_counts_only_files, tmp)  # 5.0.2

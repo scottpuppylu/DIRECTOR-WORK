@@ -2927,6 +2927,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "delete_guard notes that only the last name was found and names --no-basename; found by its path or given as a bare name, no note"
+    },
+    {
+      "name": "test_ki_337_own_status_line_stays",
+      "ki": "KI-337",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "usage_line record --status-settings shows what the user's own statusLine prints and saves the usage; none, ours, failing or slow: the record line"
     }
   ]
 }
