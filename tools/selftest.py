@@ -27423,10 +27423,14 @@ def test_ki_304_config_is_remembered(tmp):
           note == {"config": None, "options": ["--no-inject-scan", "--guard-profile", "worker", "--guard-mode", "block"]}, str(note))
     args = ("--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
     _, out = run("guard_check.py", *args)
-    check("ki304 guard_check asks setup with the remembered options", "OK      settings" in out, out[-1500:])
+    by_variant = "OK      settings (replaced by a variant (VARIANT.json settings_replaced): hooks.PostToolUse inject_scan.py"
+    check("ki304 guard_check asks setup with the remembered options", "OK      settings" in out and by_variant not in out,
+          out[-1500:])
     (repo / ".git" / "director-work-config.json").unlink()
     _, out = run("guard_check.py", *args)
-    check("ki304 without the note the same project is MISSING (the old false alarm)", "MISSING settings" in out, out[-1500:])
+    # the one item missing is inject_scan.py: a variant with its own hook for it (settings_replaced) says so instead
+    check("ki304 without the note the same project is MISSING (the old false alarm)",
+          "MISSING settings" in out or by_variant in out, out[-1500:])
     code, out = run("doctor.py", "--repo", root / "two")
     check("ki304 doctor says which config is unclear", "WARN" in out and "director_work.json files (" in out, out[-1500:])
 
@@ -27550,8 +27554,10 @@ def test_ki_303_local_changes_shown(tmp):
     expect("ki303 fixture installed", "install.py", 0, "install", "--rules", TOOLS.parent, "--to", to, "--execute", says="INSTALL: DONE")
     (to / "poll_hint.py").write_text("# an old copy\n", encoding="utf-8")
     load = load_tool_240("doctor").install_gaps(repo)
-    check("ki303 doctor: LOCAL_MODIFIED names the file, a warning", [g[0] for g in load] == ["WARN"]
-          and "LOCAL_MODIFIED poll_hint.py:" in load[0][1], str(load))
+    edited = [g for g in load if "LOCAL_MODIFIED" in g[1]]  # a variant also lists its hooks: this project has none of them
+    check("ki303 doctor: LOCAL_MODIFIED names the file, a warning", [g[0] for g in edited] == ["WARN"]
+          and "LOCAL_MODIFIED poll_hint.py:" in edited[0][1]
+          and all(g[0] == "NOT_ENFORCED" and " hook adapters/" in g[1] for g in load if g not in edited), str(load))
     code, out = run("guard_check.py", "--rules", TOOLS.parent, "--director", repo / "DIRECTOR", "--repo", repo)
     check("ki303 guard_check: LOCAL_MODIFIED is a warning, not an item", "WARN    LOCAL_MODIFIED poll_hint.py (in " in out
           and "MISSING LOCAL" not in out and out.count("LOCAL_MODIFIED") == 1, out[-1500:])
