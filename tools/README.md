@@ -917,7 +917,7 @@ python -I -X utf8 round_check.py --resume <RESUME_STATE.md> ...
 ## report_vs_audit.py（1.3.0）
 
 ```text
-python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.jsonl> [--log ...] [--session <id>] [--tolerance-min 15]
+python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.jsonl> [--log ...] [--session <id>] [--tolerance-min 10] [--order <工單.md>]
 ```
 
 - 報告裡的主張來自兩處：`RAN:` 行（`` RAN: `指令` exit=0 at=19:40 ``，exit 和 at 可省），以及 TESTS / EVIDENCE / DONE 欄位裡看起來是跑 selftest、Unity、Blender 或雜湊檢查的 `` `指令` ``（同一行的 `exit=N`；PASS、OK、通過 當成 exit 0）。
@@ -954,6 +954,10 @@ python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.js
   - 主張的程式名稱，和至少 2 個詞，要在紀錄裡有寫出來的字可以對；變數可以佔一個位置，但不算數。路徑有一部分是變數（`$ROOT/tools/x.py`）照樣算。
   - 只能靠變數對上的主張印 **UNVERIFIED**（in log variables），不算 OK、不算 FAIL，exit code 不變，審查的人要自己看；連一個寫出來的字都對不到就是 FAIL（沒跑）。
   - 主張照呼叫的原文寫（連 `$x` 一起抄）時仍是 OK。主張要對到完整的詞，`ls` 不再對到 `tools` 裡面的字。
+- 5.0.2（KI-317）：寫報告的那一步不能替報告作證。
+  - 比對前去掉「只是寫出去的文字」：`cat`／`tee` 這類指令的 heredoc 內文、寫進檔案的 PowerShell here-string、腳本裡的報告行（`RAN:`、`TESTS:`、`` - `指令` ``）的反引號內容，和 `ran_line.py --cmd` 的文字。交給 bash、ssh、python 執行的 heredoc 照樣比；同一個呼叫裡真的跑過的指令也照樣算。
+  - 動作紀錄有 agent 編號時，OK 行多印 `agent=<編號>`（主 session 是 `agent=main`），看得出是誰跑的；舊紀錄沒有編號就不印。
+  - 報告沒有 `RAN:` 行時不再安靜：工單要求跑測試，或 `TESTS:`／`EVIDENCE:` 寫了通過卻沒有指令，印 `WARN no_ran`；都沒有就印一行註記，說明 NONE 是「沒東西可查」，不是通過。exit code 都不變。工單用 `--order 檔` 指定；不給就照報告的 `ORDER:` 找報告旁邊或上層的 `orders/`。
 
 ## ran_line.py（2.2.5）
 

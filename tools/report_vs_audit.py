@@ -30,6 +30,10 @@ source.by) is read the same way; a note says so and names the rebuilder (transcr
 5.0.2 (KI-302): a log word that is only a variable whose value the log does not hold ($x, $_) proves nothing: the claim's
 program and at least 2 of its words must be written in the log. A claim that only fits through such variables is
 UNVERIFIED ("in log variables"), or FAIL when no word of it is written there.
+5.0.2 (KI-317): text a call only writes out (a here-document for cat, a here-string for Set-Content, a report's own
+`commands`, ran_line.py --cmd) is left out of the comparison, so the call that wrote the report proves nothing in it. When
+the log has agent ids, an OK line shows agent=<id> or agent=main. A report with no RAN line gets a WARN when its order
+(--order, or the file its ORDER: line names) asks for tests or its TESTS: / EVIDENCE: says a pass; the exit code stays.
 
 2.2.3: a new line, ;, && and || split a command into statements on both sides (the launcher is dropped in each), so a
 claim of several statements matches a multi-line script (heredoc, multi-line python -c, PowerShell here-string) that
@@ -157,6 +161,16 @@ STAMP = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2}
 STAMP_AHEAD_MIN = 1  # 2.2.5: a stamp may be this many minutes after the call that wrote it (minute rounding)
 STAMP_COMMIT = re.compile(r"[A-Z_]*COMMIT")
 STAMP_HEX = re.compile(r"\b[0-9a-f]{7,40}\b")
+
+
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_]\w*)\1")
+PS_HERE = re.compile(r"@(['\"])[ \t]*\r?\n.*?(?:\n\1@|\Z)", re.S)
+# 5.0.2 (KI-317): a program that runs the text of a here-document or here-string it is given
+RUNS_TEXT = re.compile(r"(?:^|[\s/\\&|;(])(?:bash|sh|zsh|dash|ksh|ssh|cmd|pwsh|powershell|python[\d.]*|py|node|ruby|perl|php|"
+                       r"deno|bun|iex|invoke-expression|scriptblock|invoke-command|wsl|docker|psql|sqlite3|mysql)(?:\.exe)?\b", re.I)
+PS_WRITES = re.compile(r"(?i)\b(?:set-content|add-content|out-file|tee-object|writealltext|appendalltext|new-item)\b|>")
+REPORT_LINE = re.compile(r"^.*?(?:\b(?:RAN|TESTS|EVIDENCE|DONE)[ \t]*[:：]|^[ \t]*-[ \t]+\\?`|['\"]-[ \t]+\\?`).*$", re.M)
+TOLD_CMD = re.compile(r"""(\s--cmd(?:=|\s+))("(?:\\.|[^"\\])*"|'[^']*'|\S+)""")
 
 
 def load_audit():
@@ -448,6 +462,35 @@ def command_of(entry):
     return expand_line(command, cut)[0], cut
 
 
+def run_part(command, cut=False):
+    """5.0.2 (KI-317): a call's command without the text it only writes out, so a report cannot prove itself: the body
+    of a here-document whose reader does not run it (cat, tee, git commit -F -), a PowerShell here-string that is
+    written to a file, the `commands` of a report line (RAN: / TESTS: / - `x` exit=0) inside any other script, and the
+    --cmd text of ran_line.py, which notes a command and does not run it."""
+    out, ends = [], []  # ends: [(closing word, body is kept)]
+    for line in command.split("\n"):
+        if ends:
+            word, kept = ends[0]
+            if line.strip() == word:
+                ends.pop(0)
+            elif kept:
+                out.append(line)
+            continue
+        out.append(line)
+        for found in HEREDOC.finditer(line):
+            statement = re.split(r"&&|\|\||;", line[:found.start()])[-1] + re.split(r"&&|\|\||;", line[found.end():])[0]
+            if f"\n{found.group(2)}" in command or cut:
+                ends.append((found.group(2), RUNS_TEXT.search(statement) is not None))
+    text = "\n".join(out)
+    if PS_HERE.search(text) and PS_WRITES.search(PS_HERE.sub("", text)) and not RUNS_TEXT.search(PS_HERE.sub("", text)):
+        text = PS_HERE.sub("@text@", text)
+    if "`" in text:
+        text = REPORT_LINE.sub(lambda line: re.sub(r"\\?`[^`\n]*`", "@noted@", line.group(0)), text)
+    if "ran_line" in text:
+        text = TOLD_CMD.sub(r"\1@noted@", text)
+    return text
+
+
 def prepare(mine):
     """2.2.4: put back the variables of every shell line of the session, carrying assignments from call to call of
     the same agent (in seq order)."""
@@ -455,6 +498,7 @@ def prepare(mine):
     for entry in sorted(mine, key=lambda e: (e.get("seq") is None, e.get("seq") or 0)):
         if str(entry.get("tool") or "").lower() in SHELL_TOOLS:
             command, cut = shell_command(entry)
+            command = run_part(command, cut)  # 5.0.2 (KI-317)
             agent = entry.get("agent_id")
             expanded, envs[agent] = expand_line(command, cut, envs.get(agent))
             entry["_command"] = (expanded, cut)
@@ -735,8 +779,10 @@ def matches(claim, entry, short=None, subset=True, loose=False):
         return False
     if any(matches_form(claim, want, form, command, cut, short, loose) for form in log_forms(entry, command, have)):
         return True
-    if VAR_REF.search(claim["command"]) and held(want, canonical_command(shell_command(entry)[0])):
+    if VAR_REF.search(claim["command"]) and held(want, canonical_command(run_part(*shell_command(entry)))):
         return True  # 5.0.2 (KI-302): the claim names the variables as the call was written
+    if HEREDOC.search(claim["command"]) and held(want, canonical_command(shell_command(entry)[0])):
+        return True  # 5.0.2 (KI-317): the claim is the whole call, its here-document included
     return subset and left_out(claim, entry, short) is not None
 
 
@@ -1129,6 +1175,63 @@ def scope_warning(text, mine, backing):
             f"and ran no scope_check.py after it{before} (shadow, exit code unchanged)")
 
 
+def find_order(report, text):
+    """5.0.2 (KI-317): the order file the report's ORDER: line names, next to the report or in an orders/ folder above
+    it. Its path or None."""
+    found = re.search(r"^[ \t]*ORDER[ \t]*[:：][ \t]*`?([^\s`]+)", text, re.M)
+    if not found:
+        return None
+    given = pathlib.Path(found.group(1).replace("\\", "/"))
+    folder = pathlib.Path(report).resolve().parent
+    places = [folder, *list(folder.parents)[:3]]
+    for path in [given] * given.is_absolute() + [base / part / name for base in places for part in ("", "orders",
+                 "DIRECTOR/orders") for name in {str(given), given.name}]:
+        if path.is_file():
+            return path
+    return None
+
+
+def wants_tests(text):
+    """5.0.2 (KI-317): the line of an order that asks for a test run, or None: an entry of its TESTS_LOCKED: or CHECKS:
+    list, an acceptance row of kind AUTO, or a line that starts by saying to run tests. A template's <...> is no entry."""
+    listed = False
+    for line in text.splitlines():
+        field = re.match(r"^[ \t]*[A-Z][A-Z_]+[ \t]*[:：]", line)
+        if field:
+            listed = re.match(r"[ \t]*(?:TESTS?|TESTS_LOCKED|CHECKS)[ \t]*[:：]", line) is not None
+        elif line.strip() and not line.lstrip().startswith("-"):
+            listed = False
+        entry = re.sub(r"^[ \t]*(?:-[ \t]+)?", "", line[field.end():] if field else line).strip(" \t`")
+        if ((listed and entry and not re.match(r"(?i)(?:none\b|n/?a\b|無|沒有|<)|.*<--lock-tests", entry))
+                or re.match(r"^[ \t]*\|[^|]+\|[ \t]*AUTO[ \t]*\|", line)
+                or re.match(r"(?i)^[\W\d_]*(?:(?:run|execute)\b[^.\n]{0,40}\b(?:tests?|selftest|pytest)\b"
+                            r"|(?:跑|執行)[^。\n]{0,20}(?:測試|selftest|pytest))", line)):
+            return line.strip()
+    return None
+
+
+def no_run_warning(text, found_claims, order):
+    """5.0.2 (KI-317): what to print when the report has no RAN line: a WARN when tests were asked for (by the order) or
+    are said to have passed (TESTS: / EVIDENCE:), a note when nothing at all was checked, else None."""
+    if any(claim["explicit"] for claim in found_claims):
+        return None
+    if order is not None:
+        try:
+            line = wants_tests(pathlib.Path(order).read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeDecodeError) as error:
+            return f"WARN no_ran: the order {order} cannot be read ({type(error).__name__}), so whether it asks for tests is unknown"
+        if line:
+            return (f"WARN no_ran: the order asks for tests ({shorten(line, 80)}) and the report has no RAN line, so no run "
+                    "was checked; write it with ran_line.py (exit code unchanged)")
+    if found_claims:
+        return None
+    for field, value in re.findall(r"^[ \t]*(TESTS|EVIDENCE)[ \t]*[:：][ \t]*(.+)$", text, re.M):
+        if PASS_WORD.search(value):
+            return (f"WARN no_ran: {field}: says a pass ({shorten(value.strip(), 80)}) but names no command, so no run was "
+                    "checked; add a RAN line with ran_line.py (exit code unchanged)")
+    return "  ~ note: the report has no RAN line and no command to check, so NONE means nothing was checked, not a pass"
+
+
 def fail_classes(problems):
     """2.2.5: the classes of a claim's problems, in order: 沒跑 / 時間不符 / 結束碼不符 / 格式."""
     out = []
@@ -1245,6 +1348,8 @@ def main(argv=None):
     ap.add_argument("--log", action="append", required=True, help="action log (repeatable)")
     ap.add_argument("--session", help="session_id (default: the report's SESSION_ID: line, else the logs' only one)")
     ap.add_argument("--tolerance-min", type=int, default=10, help="at= may differ this many minutes (default 10)")
+    ap.add_argument("--order", help="5.0.2: the order of this report; when it asks for tests and the report has no RAN line "
+                                     "a WARN says so (default: the file the report's ORDER: line names, when found)")
     ap.add_argument("--utc-offset", help="offset for at= without one and for HH:MM, e.g. +08:00 (default: local)")
     ap.add_argument("--repo", help="2.2.5, with --lead: the repo whose commit times a stamped COMMIT line is compared with")
     a = ap.parse_args(argv)
@@ -1332,6 +1437,7 @@ def main(argv=None):
                                            f"does not hold; not verified")]
                     by_variable.add(index)
     unverified = 0
+    agents = any(e.get("agent_id") for e in mine)  # 5.0.2 (KI-317): older logs have no agent ids, then none is shown
     for index, (rows, claim) in enumerate(zip(results, found_claims)):
         label = f"{claim['kind']}: `{claim['command']}`".replace("\n", "; ")
         if not mine:
@@ -1362,11 +1468,15 @@ def main(argv=None):
         last = shown[-1]
         print(f"OK   {label}: seq {', '.join(str(e.get('seq')) for e in shown)} at {last.get('ts')} "
               f"status={(last.get('result') or {}).get('status')}"
+              + (f" agent={','.join(sorted({str(e.get('agent_id') or 'main') for e in shown}))}" if agents else "")
               + ("" if claim["exit"] is not None else " (exit not claimed)")
               + "".join(f" (~ {note})" for note in notes))
     for line in loose:
         print(f"WARN ran: a RAN line with no `command`, so nothing to check: {line} (shadow, exit code unchanged)")
     report_text = texts[0][1] if a.report else ""
+    no_run = no_run_warning(report_text, found_claims, a.order or find_order(a.report, report_text)) if a.report else None
+    if no_run:
+        print(no_run)
     warning = scope_warning(report_text, mine, backing) if mine and a.report else None
     if warning:
         print(f"WARN scope_check: {warning}")

@@ -26770,6 +26770,79 @@ def test_ki_302_variable_is_no_proof(tmp):
         killed("ki 302: " + name, module is None or "ok=1" in rva502_run(module, folder, used, report)[1])
 
 
+def test_ki_317_report_is_not_its_own_proof(tmp):
+    """5.0.2 (KI-317): the call that wrote the report held its commands in a here-document, so the report proved itself.
+    Text that is only written out is left out; OK lines name the agent; no RAN line where tests were asked for is a WARN.
+    Counter-examples: a script really given to bash or python, a command beside the here-document, a claim that is the
+    whole call, and a log with no agent ids. Mutations: bodies kept, report lines kept, --cmd kept, no WARN, no agent."""
+    folder = tmp / "ki317"
+    (folder / "orders").mkdir(parents=True)
+    claim = "RAN: `python tools/gate_a.py --all` exit=0\n"
+    body = "SESSION_ID: S1\n" + claim
+    writers = {
+        "heredoc": ("Bash", f"cat > out/report.md <<'EOF'\n{body}EOF"),
+        "heredoc cut off": ("Bash", {"command": f"cat > out/report.md <<'EOF'\n{body}" + "text " * 200}),
+        "here-string": ("PowerShell", f"@'\n{body}'@ | Set-Content -Encoding utf8 report.md"),
+        "python writer": ("Bash", f"python - <<'PY'\nopen('report.md', 'w').write(\'\'\'{body}\'\'\')\nPY"),
+        "echo": ("Bash", "echo '- `python tools/gate_a.py --all` exit=0' >> report.md"),
+        "ran_line --cmd": ("Bash", 'python tools/ran_line.py --to report.md --exit 0 --cmd "python tools/gate_a.py --all"')}
+    tool = load_tool_240("report_vs_audit")
+
+    def run(module, row, report=claim, *extra):
+        return rva502_run(module, folder, rva502_log(folder / "a.jsonl", [("01:00", *row)]), report, *extra)
+
+    for name, (shell, command) in writers.items():
+        code, out = run(tool, (shell, command, "ok"))
+        check(f"ki 317: the call that wrote the report is no proof ({name})", code == 1 and "not run in session S1" in out, out)
+    ran = {
+        "a script given to bash": ("Bash", "bash <<'EOF'\npython tools/gate_a.py --all\nEOF"),
+        "a script given to ssh": ("Bash", "ssh host bash -s <<EOF\npython tools/gate_a.py --all\nEOF"),
+        "run and report in one call": ("Bash", f"python tools/gate_a.py --all\ncat > r.md <<'EOF'\n{body}EOF"),
+        "run after the report": ("Bash", f"cat > r.md <<'EOF'\n{body}EOF\npython tools/gate_a.py --all"),
+        "ran_line runs it": ("Bash", "python tools/ran_line.py --to r.md -- python tools/gate_a.py --all"),
+        "here-string kept in a variable": ("PowerShell", "$x = @'\nnote\n'@\npython tools/gate_a.py --all > o.txt")}
+    for name, (shell, command) in ran.items():
+        code, out = run(tool, (shell, command, "ok"))
+        check(f"ki 317 counter: {name} is proof", code == 0 and "ok=1 " in out and "agent=" not in out, out)
+    whole = "cat > a.txt <<'EOF'\nhello\nEOF"
+    code, out = run(tool, ("Bash", whole, "ok"), "RAN:\n```\n" + whole + "\n``` exit=0\n")
+    check("ki 317 counter: a claim that is the whole call, body included, is proof", code == 0 and "ok=1 " in out, out)
+    sub_agent = ("Bash", "python tools/gate_a.py --all", "ok", "w7")
+    code, out = run(tool, sub_agent)
+    check("ki 317: the OK line names the agent that ran it", code == 0 and "status=ok agent=w7" in out, out)
+    _write_text(folder / "orders" / "WO-1-x.md", "# WO-1\n```text\nTESTS_LOCKED:\n- tests/test_a.py sha256=ab\n```\n")
+    _write_text(folder / "orders" / "WO-2-x.md", "# WO-2\nTESTS_LOCKED:\n- NONE  # only a plan\n```\nWrite the plan.\n")
+    asked = "ORDER: WO-1-x.md REVISION 1\nTESTS: all good\n"
+    code, out = run(tool, sub_agent, asked)
+    check("ki 317: tests ordered, no RAN line: a WARN, exit unchanged", code == 0 and "WARN no_ran: the order asks for tests"
+          in out and "REPORT_VS_AUDIT: NONE" in out, out)
+    code, out = run(tool, sub_agent, "TESTS: 12/12 PASS\n", "--order", folder / "orders" / "WO-2-x.md")
+    check("ki 317: a pass with no command is a WARN too", code == 0 and "WARN no_ran: TESTS: says a pass" in out, out)
+    code, out = run(tool, sub_agent, "ORDER: WO-2-x.md REVISION 1\nDONE: the plan\n")
+    check("ki 317 counter: no tests asked: a note, no WARN", code == 0 and "WARN" not in out and "nothing was checked" in out, out)
+    code, out = run(tool, sub_agent, asked + claim)
+    check("ki 317 counter: with a RAN line nothing is added", code == 0 and "no_ran" not in out and "~ note" not in out, out)
+    for name, swaps, wrong in (
+            ("here-document bodies are compared", [("ends.append((found.group(2), RUNS_TEXT.search(statement) is not None))",
+                                                    "ends.append((found.group(2), True))"),
+                                                   ('    if "`" in text:\n', "    if False:\n")],
+             lambda m: "ok=1 " in run(m, (*writers["heredoc"], "ok"))[1]),
+            ("here-strings are compared", [('        text = PS_HERE.sub("@text@", text)\n', "        pass\n"),
+                                           ('    if "`" in text:\n', "    if False:\n")],
+             lambda m: "ok=1 " in run(m, (*writers["here-string"], "ok"))[1]),
+            ("report lines are compared", [('    if "`" in text:\n', "    if False:\n")],
+             lambda m: "ok=1 " in run(m, (*writers["python writer"], "ok"))[1]),
+            ("--cmd is compared", [('    if "ran_line" in text:\n', "    if False:\n")],
+             lambda m: "ok=1 " in run(m, (*writers["ran_line --cmd"], "ok"))[1]),
+            ("every body is dropped", [("RUNS_TEXT.search(statement) is not None", "False")],
+             lambda m: "ok=1 " not in run(m, (*ran["a script given to bash"], "ok"))[1]),
+            ("no WARN", [("    if no_run:\n", "    if False:\n")], lambda m: "WARN" not in run(m, sub_agent, asked)[1]),
+            ("no agent", [("    agents = any(", "    agents = False and any(")],
+             lambda m: "agent=w7" not in run(m, sub_agent)[1])):
+        module = mutant(TOOLS / "report_vs_audit.py", swaps, "rva_ki317")
+        killed("ki 317: " + name, module is None or wrong(module))
+
+
 def test_ki_046_no_5h_window_not_blocked(tmp):
     """5.0.0 (KI-046, WO-410-21): wake_windows "auto" (the default) asks a WAKE_AT only for the windows the usage record
     reports. A plan with no 5-hour window (only seven_day) is not blocked for a 5h wake; with both windows reported a
@@ -38272,6 +38345,7 @@ def main(argv=None):
         guarded(test_ki_280_blind_short_name, tmp)
         guarded(test_ki_288_dispatched_items_are_waiting, tmp)
         guarded(test_ki_302_variable_is_no_proof, tmp)
+        guarded(test_ki_317_report_is_not_its_own_proof, tmp)
         guarded(test_ki_172_report_review_fields, tmp)
         guarded(test_ki_173_self_art_pass_warns, tmp)
         guarded(test_ki_173_po_acceptance_passes, tmp)

@@ -2671,6 +2671,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "5.0.2: report_vs_audit takes a log word that is only a variable with no known value as no evidence: a claim needs its program and 2 words written in the log, else UNVERIFIED (in log variables) or FAIL; a run through a known variable, a part-variable path or an exact quote stays OK"
+    },
+    {
+      "name": "test_ki_317_report_is_not_its_own_proof",
+      "ki": "KI-317",
+      "added": "5.0.2",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.0.2: report_vs_audit leaves out text a call only writes (here-document for cat, here-string for Set-Content, report lines, ran_line --cmd), names the agent on OK lines when the log has agent ids, and prints WARN no_ran when tests were ordered or claimed passed with no RAN line; scripts given to bash/python still count"
     }
   ]
 }
