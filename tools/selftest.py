@@ -26821,6 +26821,14 @@ def test_ki_291_reset_times_local_too(tmp):
            "--now", "2026-12-04T12:00:00Z", says=f"source=official wake_at=2026-12-08T09:03:00Z local={local}")
     expect("ki 291 reset_time: an unknown reset has no local time", "reset_time.py", 0, "--now", "2026-12-04T12:00:00Z",
            says="RESET_AT: UNKNOWN poll_every=1800s", lacks="local=")
+    early, utc = load_tool_240("stop_gate").early_items, datetime.timezone.utc
+    two = {"5h": datetime.datetime(2026, 12, 4, 15, tzinfo=utc), "week": at}
+    after = "rerun BLOCKED 等額度重置 UNBLOCK_AT: 2026-12-04T15:02:00Z"
+    check("ki 291: both windows on record, no window named: set after the nearest reset is right",
+          early([(after, "blocked")], two) == {}, str(early([(after, "blocked")], two)))
+    before = after.replace("15:02", "14:00")
+    check("ki 291: both windows on record, no window named: set before the nearest reset is named once",
+          early([(before, "blocked")], two) == {"5h": [before]}, str(early([(before, "blocked")], two)))
     timer = load_tool_240("stop_gate").both(at)
     check("ki 291: a message shows both", timer == f"2026-12-08T09:00:00Z (local {local})", timer)
     wake = "RESET_AT: 2026-12-08T09:00:00Z window=week\nWAKE_AT: 2026-12-08T09:02:00Z window=week\n"

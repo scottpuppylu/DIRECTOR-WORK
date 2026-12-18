@@ -544,8 +544,10 @@ def early_items(items, resets):
             continue
         named = "5h" if re.search(r"\b5\s*h\b|5\s*小時", text, re.I) else \
             "week" if re.search(r"每週|週|\bweek", text, re.I) else None
+        # an item that names no window waits for the nearest reset: a right 5h time is not "before the week reset"
+        nearest = min(resets, key=resets.get, default=None)
         for window, reset in sorted(resets.items(), key=lambda pair: pair[1]):
-            quota = QUOTA_ITEM.search(text) and named in (None, window)
+            quota = QUOTA_ITEM.search(text) and window == (named or nearest)
             digits = stamp.replace(tzinfo=datetime.timezone.utc)
             misread = bool(stamp.utcoffset()) and datetime.timedelta(0) <= digits - reset <= datetime.timedelta(hours=2)
             if stamp < reset:
