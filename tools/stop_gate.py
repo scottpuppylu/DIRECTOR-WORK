@@ -1600,17 +1600,17 @@ def wake_lines(window, reset_value, now, margin):
         wake = now + datetime.timedelta(minutes=UNKNOWN_POLL_MIN)
         return [f"RESET_AT: UNKNOWN window={window}", f"WAKE_AT: {rt.iso(wake)} window={window} poll=30m "
                 f"local={reader.local_iso(wake)}"]
-    wake = rt.suggest_wake(reset, margin, reader.MARGIN_MAX)
+    wake = rt.suggest_wake(reset, margin, reader.MARGIN_MAX, least=1)
     return [f"RESET_AT: {rt.iso(reset)} window={window} local={reader.local_iso(reset)}",
             f"WAKE_AT: {rt.iso(wake)} window={window} local={reader.local_iso(wake)}"]
 
 
 def wake_margin(settings, given=None):
     """5.1.0 (KI-323): (minutes after the reset to wake, note or None): --margin, else runtime.stop_gate.wake_margin_min
-    (a whole number of minutes, 2 to reset_time.MARGIN_MAX), else 2. A value that cannot be used is said, not applied."""
+    (a whole number of minutes, 2 to reset_time.MARGIN_MAX; the project's own rule wake_margin: from 1), else 2. A value that cannot be used is said, not applied."""
     if given is not None:
         return given, None
-    minutes, problem = sibling("reset_time").config_margin(settings)
+    minutes, problem = sibling("reset_time").config_margin(settings, rt.project_rule("wake_margin", os.getcwd()))  # 6.0.0: the project's rule first
     return (2 if minutes is None else minutes), (f"~ WARN WAKE_MARGIN {problem}; 2 minutes used" if problem else None)
 
 

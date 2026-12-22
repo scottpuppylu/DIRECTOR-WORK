@@ -4445,6 +4445,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a checkout, a worktree and a submodule are found from the files as git finds them; one line asks git no question twice, the next line asks again."
+    },
+    {
+      "name": "test_b3c_the_projects_own_wake_margin",
+      "ki": "KI-323",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the project's rule wake_margin (from 1 minute, with the line where the user said so) sets the wake time in both tools; without such a line DW's margin holds."
+    },
+    {
+      "name": "test_b3c_a_new_conversation_hears_of_the_handover",
+      "ki": "KI-394",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the setup wires the handover check for a new conversation beside resume_inject; it says what does not match, never fails, and a way back to a version without it takes it out."
+    },
+    {
+      "name": "test_b3c_usage_is_counted_one_way",
+      "ki": "KI-389",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "usage_report.py and usage_mix.py count a forked session and a call on two lines the same way: once, with the largest numbers."
     }
   ]
 }

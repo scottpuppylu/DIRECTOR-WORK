@@ -18,7 +18,8 @@ Output, one line:
   RESET_AT: UNKNOWN poll_every=1800s
 5.1.0 (KI-291): local= is the same reset moment in this computer's time, so 10:00Z is not read as 10:00 local.
 5.1.0 (KI-323): the margin after the reset is --margin, else runtime.stop_gate.wake_margin_min (minutes, 2-60) of the
-project's director_work.json (--config, else the one found from this folder), else 3 minutes.
+project's director_work.json (--config, else the one found from this folder), else 3 minutes. A shorter one is the project's own
+rule (6.0.0): "project_rules": [{"rule": "wake_margin", "use": "1", "source": "CLAUDE.md:12"}], where the user said so; it wins.
 --json prints the plan as JSON instead. Always exit 0: an unreadable value is the same as no value.
 Read the value again on every wake and set one one-shot timer; never carry the last value forward.
 
@@ -146,8 +147,14 @@ def margin_seconds(text, unit=1):
     return int(found.group(1)) * (unit if not found.group(2) else 1 if found.group(2)[0] == "s" else 60)
 
 
-def config_margin(settings):
-    """5.1.0 (KI-323): (minutes or None, problem or None) of runtime.stop_gate.wake_margin_min in loaded settings."""
+def config_margin(settings, own=None):
+    """5.1.0 (KI-323): (minutes or None, problem or None) of runtime.stop_gate.wake_margin_min in loaded settings. OWN (6.0.0): the project's
+    rule wake_margin (_runtime.project_rule); it comes first, and only it can go below 2 minutes."""
+    if own:
+        said = re.fullmatch(r"(\d{1,3})\s*(?:m|min|分|分鐘)?", own["use"].strip().lower())
+        if said and 1 <= int(said.group(1)) <= MARGIN_MAX:
+            return int(said.group(1)), None
+        return None, f"project_rules wake_margin {own['use']!r} is not a whole number of minutes from 1 to {MARGIN_MAX}"
     value = ((settings or {}).get("stop_gate") or {}).get("wake_margin_min")
     if value is None:
         return None, None
@@ -163,7 +170,8 @@ def project_margin(config=None):
         spec = importlib.util.spec_from_file_location("dw_reset_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
         rt = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(rt)
-        minutes, problem = config_margin(rt.load_runtime(rt.config_for(os.getcwd(), config))[0])
+        path = rt.config_for(os.getcwd(), config)
+        minutes, problem = config_margin(rt.load_runtime(path)[0], rt.project_rule("wake_margin", os.getcwd(), path))
     except (OSError, ValueError) as error:
         minutes, problem = None, str(error)
     return (WAKE_MARGIN if minutes is None else minutes * 60), problem

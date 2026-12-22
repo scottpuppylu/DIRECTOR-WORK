@@ -449,6 +449,7 @@ PROJECT_DEFAULTS = {
     "saving": ("存檔（git add／commit、寫接續檔）在用量到停止線時也放行（KI-412）", False),
     "blocked_mark": ("待辦寫 BLOCKED、「卡住：」或 UNBLOCK_AT 才算卡住（stop_gate.py）", False),
     "decided_state": ("成果的狀態欄只寫決定的字（已放進、不用…）才算決定了（request_ledger.py）", False),
+    "wake_margin": ("額度重置後隔幾分鐘才醒：2 到 3 分；use 寫分鐘數，最少 1（stop_gate.py wake、reset_time.py）", False),
     "archive_done": ("接續檔只搬標了完成的段落（resume_archive.py）", False),
 }
 SOURCE_FILE = re.compile(r"`?(?P<file>[^`]+?\.\w+)`?(?::(?P<line>\d+))?(?=$|[\s,，;；（(、#])")
@@ -1120,11 +1121,11 @@ def toml_key(text, key, default=None):
     return data.get(key, default)
 
 
-def suggest_wake(reset, margin_min=2, most=3):
-    """The wake time for a known reset time: reset + 2-3 minutes (most: a project that set a longer margin). It never computes a reset time itself."""
+def suggest_wake(reset, margin_min=2, most=3, least=2):
+    """The wake time for a known reset time: reset + 2-3 minutes (most, least: a project that set another margin). It never computes a reset time itself."""
     if reset is None:
         raise ValueError("no reset time: write RESET_AT: UNKNOWN and poll every 30 minutes instead")
-    if not 2 <= margin_min <= most:
+    if not least <= margin_min <= most:
         raise ValueError("the margin is 2 or 3 minutes" if most == 3 else f"the margin is 2 to {most} minutes")
     return reset + datetime.timedelta(minutes=margin_min)
 

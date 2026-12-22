@@ -85,7 +85,8 @@ MISSING (env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB). doctor.py then reports what is r
 entry --loop-guard [--loop-config FILE (config loop_config)] and matcher * : before a call that repeats a loop
 pattern of the action log (loop_guard.py) the agent gets a reminder. Without --loop-guard an installed one is kept.
 The hook test also runs the allowed call with --loop-guard against an empty temp log (loop=0).
---resume-inject FILE (config resume_inject; a relative FILE is taken in each worktree) adds a SessionStart hook,
+--resume-inject FILE (config resume_inject; a relative FILE is taken in each worktree) adds, for a new conversation (startup|clear), the
+handover check handoff.py takeover --hook (6.0.0 B14; a project with a DIRECTOR folder) and a SessionStart hook,
 matcher resume|compact, that runs resume_inject.py --file FILE [--max-bytes N (--resume-max-bytes, 256..10000,
 default 2048)]: after a resume or a compaction the four header lines and the open items of FILE go into context.
 --inject-scan (5.0.0 KI-168: on by default; --no-inject-scan or config inject_scan: false leaves it out) adds a PostToolUse hook (matcher Read|WebFetch|WebSearch|Bash|PowerShell|
@@ -302,6 +303,12 @@ def resume_entry(state, cap):
     return {"matcher": "resume|compact", "hooks": [{"type": "command", "command":
             f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{RESUME.as_posix()}" --file "{state.as_posix()}"'
             + (f" --max-bytes {cap}" if cap else "")}]}
+
+
+def takeover_entry(director):
+    """6.0.0 (B14, KI-394): the SessionStart entry of a new conversation (resume_inject.py has the others): what the handover leaves open."""
+    return {"matcher": "startup|clear", "hooks": [{"type": "command", "command":
+            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{GUARD.with_name("handoff.py").as_posix()}" takeover --hook --director "{pathlib.Path(director).as_posix()}"'}]}
 
 
 def scan_entry(audit=None):
@@ -1191,6 +1198,9 @@ def main():
         if resume:
             state = pathlib.Path(resume.replace("{worktree}", wt.name))
             extra.append(("SessionStart", resume_entry(state if state.is_absolute() else wt / state, resume_cap), "resume_inject.py"))
+            home = load_tool("_runtime").tool_home(wt, cfg_path)
+            if home is not None and pathlib.Path(home).is_dir():
+                extra.append(("SessionStart", takeover_entry(pathlib.Path(home).resolve()), "handoff.py"))
         if scan:
             extra.append(("PostToolUse", scan_entry(wt_audit_arg), "inject_scan.py"))
         if lang:

@@ -6,7 +6,7 @@ one sentence: 「讀 `DIRECTOR/INDEX.md`，照它接手，不要重問已確認�
   handoff.py verify [--director DIRECTOR]
   handoff.py quiz   [--director DIRECTOR] --key KEY.json [--repo REPO ...]
   handoff.py score  --key KEY.json --answers ANSWERS.md
-  handoff.py takeover [--director DIRECTOR] [--session ID]
+  handoff.py takeover [--director DIRECTOR] [--session ID] [--hook]
 
 --director defaults to DIRECTOR/ under the current folder; --repo to the checkout that holds it (R3 layout). An old
 setup with DIRECTOR outside the repo gives --repo.
@@ -32,7 +32,8 @@ score   reads `Q01: ...` or `1. ...` lines. An answer is right when it holds at 
 
 takeover 6.0.0 (KI-394): run at the start of a conversation (resume_inject.py, dw.py start). Another conversation than the last one, and a
         manifest made since: verify runs once. Another account or platform and no new manifest: it says what INDEX.md lacks and that
-        export comes first. The same hands go on: HANDOFF_TAKEOVER: OK, one line.
+        export comes first. The same hands go on: HANDOFF_TAKEOVER: OK, one line. --hook: as a SessionStart hook (setup_project_settings.py
+        puts it beside --resume-inject, for a new conversation): at most five lines when something does not match, else nothing; always exit 0.
 
 --inventory (export, verify) also runs `check_inventory.py handoff --director DIR` (5.0.0 KI-184: secrets, visibility,
         deploy cache, frozen list each have a record line); --code-inventory PLAN (repeatable) runs
@@ -491,6 +492,19 @@ def cmd_takeover(args, director):
     return code
 
 
+def takeover_hook(director):
+    """B14 (KI-394): a new conversation hears by itself what the handover leaves open; a subagent, a broken input or a broken check stops nothing."""
+    try:
+        text = "" if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
+        call = json.loads(text) if text.strip() else {}
+        load("dw_runtime", "_runtime.py").note_tool_use(call, "handoff")
+        if not call.get("agent_id") and pathlib.Path(director).is_dir():
+            print("\n".join(load("dw_resume", "resume_inject.py").taken_over(director, str(call.get("session_id") or ""))), end="")
+    except Exception as error:  # noqa: BLE001 - a hook never fails
+        print(f"~ NOTE HANDOFF 換手檢查沒跑成（{type(error).__name__}），還沒查：跑 handoff.py verify")
+    return 0
+
+
 def cell(row, n):
     cells = [c.strip() for c in row.strip().strip("|").split("|")]
     return cells[n] if len(cells) > n else ""
@@ -636,6 +650,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("action", choices=("export", "verify", "quiz", "score", "takeover"))
     ap.add_argument("--session", help="takeover: this conversation's id")
+    ap.add_argument("--hook", action="store_true", help="takeover: read the hook input; say only what does not match; never fail")
     ap.add_argument("--director", default="DIRECTOR", metavar="DIR")
     ap.add_argument("--repo", action="append", default=[], metavar="DIR")
     ap.add_argument("--key", metavar="KEY.json")
@@ -644,6 +659,8 @@ def main(argv=None):
     ap.add_argument("--code-inventory", action="append", default=[], metavar="PLAN",
                     help="export / verify: also check_inventory.py code --plan PLAN")
     a = ap.parse_args(argv)
+    if a.hook and a.action == "takeover":
+        return takeover_hook(a.director)
     tag = {"export": "HANDOFF_EXPORT", "verify": "HANDOFF_VERIFY", "quiz": "HANDOFF_QUIZ", "score": "HANDOFF_TEST", "takeover": "HANDOFF_TAKEOVER"}[a.action]
     try:
         if a.action == "score":

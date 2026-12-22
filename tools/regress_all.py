@@ -647,7 +647,7 @@ def kept(a, repo):
     if counts[0] and counts[1]:
         print(f"CHECKS_RUN old {len(counts[0])} groups / {totals[0]} checks / {sum(r[2] for r in counts[0].values())} s of work; "
               f"new {len(counts[1])} / {totals[1]} / {sum(r[2] for r in counts[1].values())} s")
-    for key in sorted(k for k in said if k not in used and k[0] not in ("group", "old test")):
+    for key in sorted(k for k in said if k not in used and k[0] not in ("group", "old test", "looser")):  # looser: --old-tests says it
         print(f"  ~ NOTE {KEPT_FILE} explains {key[0]} {key[1]}, which is the same as before: the row can go")
     print("NOT_LOOKED_AT what a tool does with its options (the earlier self-test run on the new tools shows that: --old-tests); "
           "wording of sentences; Python functions other code imports")
@@ -998,11 +998,13 @@ def old_tests(a, repo):
             return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost)
 
         def why(name, call):
-            return next((r for r in rows if r.get("kind") == "looser" and r.get("name") == name and r.get("tool") == call[1]
-                         and str(r.get("call") or "") and r["call"] in call[2]), None)
+            row = next((r for r in rows if r.get("kind") == "looser" and r.get("name") == name and r.get("tool") == call[1]
+                        and str(r.get("call") or "") and r["call"] in call[2]), None)
+            needed.append(row)
+            return row
 
         bad, explained, whole, code_only = [], [], [0, 0], 0
-        caught, passed, let, allowed, alone, newly = [0, 0], [0, 0], [], [], [], []
+        caught, passed, let, allowed, alone, newly, needed = [0, 0], [0, 0], [], [], [], [], []
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
             for at, (name, got, fails, (pairs, lost)) in enumerate(pool.map(one, names), 1):
                 stops = [(o, n) for o, n in pairs if o[3]]
@@ -1046,6 +1048,8 @@ def old_tests(a, repo):
     for word, lines in (("FAIL LOOSER", let), ("FAIL", wrong_rows), ("ALLOWED", allowed), ("STOPPED_NOW", newly), ("~ NOT_COMPARED (this version makes no such call)", [f"{c[0]} {c[1]} {c[2][:300]}" for c in alone])):
         for line in lines:
             print(f"  {word} {line}")
+    for r in (r for r in rows if r.get("kind") == "looser" and r not in needed and (r.get("name") in names or r.get("name") == "orders" and not a.only)):
+        print(f"  ~ NOTE {KEPT_FILE} explains looser {r['name']} {r['tool']} {r['call'][:60]!r}, and this version stops all the earlier one did there: the row can go")
     return 1 if bad or failed else 0
 
 

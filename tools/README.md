@@ -448,6 +448,7 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   | `plan_file` | 計畫放在 `DIRECTOR/PLAN.md`；`use` 寫檔案路徑，沒有寫 `off`（KI-420） |
   | `requests_file` | 使用者的要求清單放在 `DIRECTOR/REQUESTS.md`；`use` 寫檔案路徑，沒有寫 `off`（request_ledger.py，KI-420） |
   | `frozen_file` | 不能改的清單放在 `DIRECTOR/FROZEN_LIST.md`；`use` 寫檔案路徑，沒有寫 `off`（gate_check.py --final，KI-420）（安全） |
+  | `wake_margin` | 額度重置後隔 2 到 3 分鐘才醒；`use` 寫分鐘數，最少 `1`（stop_gate.py wake、reset_time.py） |
   | `archive_done` | 接續檔只搬標了完成的段落（resume_archive.py） |
 
 - **狀態檔放哪裡（6.0.0，KI-371）**：`_runtime.state_home`。往上找到 `DIRECTOR/`（有 `DIRECTOR_LOG.md` 或 `director_work.json`）就用它的 `.dw_state/`，不然用 git 根目錄的；停在第一個 git 根目錄，所以每個工作資料夾和裡面的小 repo 各自一份。舊位置的紀錄抄過來一次（`adopted.json` 記哪些抄過），原檔留著。

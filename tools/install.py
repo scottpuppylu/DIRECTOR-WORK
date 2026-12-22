@@ -818,7 +818,7 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
                            "give a rules checkout of it with --rules DIR"]
     for name in ("_runtime", "migrate_check", "consent", "setup_project_settings"):
         neighbour(name)  # before the folder they are in is another version's
-    has = lambda name: (source / name).is_file()  # noqa: E731
+    has = lambda name: (source / name).is_file() and (name != "handoff.py" or b"takeover" in (source / name).read_bytes())  # noqa: E731 - 5.1.0's has no hook
     trees, places = wired(to, repo), [director, *project_trees(to, repo)]
     lines.append(f"~ ROLLBACK {now or '?'} -> {version}, from {source.as_posix()}")
     if not trees:
