@@ -166,6 +166,8 @@ ONLY = None  # 5.0.0 C4B B6: the set of group names --only asked for (None: ever
 JOBS, WORKER = 1, False  # 5.2.0 KI-379: groups at a time; this process is one of them
 QUEUE = None  # the groups main() names, (function, arguments), while it names them
 GROUP_SECONDS = 3600  # a group that takes longer is stopped and fails
+SLOW, LATE = 1, []  # with --jobs a time limit of 20 s or more is this many times longer; the groups that ran out of time all the same
+FIRST = ()  # --first: the groups that go first
 ALONE = ()  # groups that share something outside their temporary folder: after the others, one at a time
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
 
@@ -184,7 +186,7 @@ CALLS = {"inside": 0, "started": 0}
 
 def can_answer(argv, more):
     """The script of a call this process can answer, or None."""
-    if REAL or not isinstance(argv, (list, tuple)) or len(argv) < 5 or set(more) - INSIDE_KEYS:
+    if REAL or threading.current_thread() is not threading.main_thread() or not isinstance(argv, (list, tuple)) or len(argv) < 5 or set(more) - INSIDE_KEYS:
         return None
     if [str(x) for x in argv[:4]] != [sys.executable, "-I", "-X", "utf8"] or not str(argv[4]).endswith(".py"):
         return None
@@ -199,6 +201,8 @@ def smart_run(argv, *rest, **more):
     script = None if rest else can_answer(argv, more)
     if script is None:
         CALLS["started"] += 1
+        if SLOW > 1 and (more.get("timeout") or 0) >= 20:
+            more["timeout"] *= SLOW
         return REAL_RUN(argv, *rest, **more)
     CALLS["inside"] += 1
     textual = more.get("encoding") or more.get("errors") or more.get("text") or more.get("universal_newlines")
@@ -11036,6 +11040,8 @@ def guarded(test, *args):
 def died(name):
     """5.2.0 KI-379: the group ended with an error: a failure that says where."""
     kind, error, trace = sys.exc_info()
+    if isinstance(error, subprocess.TimeoutExpired):
+        LATE.append(name)
     where = " < ".join(f"{pathlib.Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(trace)[-4:]))
     check(f"{name} DIED", False, f"{kind.__name__}: {error} at {where}")
 
@@ -11044,15 +11050,16 @@ def group_result(test, args):
     """Run one group: {name, total, failures, skipped, ran, seconds} of it alone."""
     start, marks = time.monotonic(), (total, len(failures), len(skipped), len(RAN_GROUPS))
     CALLS.update(inside=0, started=0)
+    LATE.clear()
     subprocess.run = smart_run
     guarded(test, *args)
     return {"name": test.__name__, "total": total - marks[0], "failures": failures[marks[1]:], "skipped": skipped[marks[2]:],
-            "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1), "calls": dict(CALLS)}
+            "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1), "calls": dict(CALLS), "late": bool(LATE)}
 
 
-def progress(done, count, got):
+def progress(done, count, got, again=False):
     bad = len(got["failures"])
-    state = "FAIL" if bad else "skip" if got["skipped"] and not got["total"] else "ok"
+    state = "LATE" if again else "FAIL" if bad else "skip" if got["skipped"] and not got["total"] else "ok"
     print(f"[{done}/{count}] {state} {got['name']} {got['total'] - bad}/{got['total']} {got['seconds']:.0f}s"
           + (f" started={got['calls']['started']} inside={got['calls']['inside']}" if got.get("calls") else ""), flush=True)
     for failure in got["failures"]:
@@ -11130,7 +11137,7 @@ def run_jobs(names, jobs):
                 why = f"no answer after {GROUP_SECONDS} s, stopped" if late else \
                     f"its process ended (exit {worker.wait() if worker and not line else '?'}, {type(error).__name__})"
                 got = {"name": name, "total": 1, "failures": [f"{name} DIED: {why}"], "skipped": [], "ran": [],
-                       "seconds": time.monotonic() - start}
+                       "seconds": time.monotonic() - start, "late": bool(late)}
                 worker = None
             done.put(got)
         if worker is not None:
@@ -11151,7 +11158,8 @@ def run_jobs(names, jobs):
 
 def run_groups(groups):
     """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
-    start, times, names = time.monotonic(), [], [test.__name__ for test, _ in groups]
+    start, times, late, names = time.monotonic(), [], [], [test.__name__ for test, _ in groups]
+    names.sort(key=lambda name: name not in FIRST)
 
     def results():
         global total
@@ -11159,8 +11167,15 @@ def run_groups(groups):
             for test, args in groups:
                 yield group_result(test, args)
             return
-        for part, jobs in (([n for n in names if n not in ALONE], JOBS), ([n for n in names if n in ALONE], 1)):
-            for got in run_jobs(part, jobs):
+        # a group that ran out of time beside the others is no failure yet: it runs again with nothing beside it, and that counts
+        for part, jobs in (([n for n in names if n not in ALONE], JOBS), ([n for n in names if n in ALONE], 1), (late, 1)):
+            if part is late and late:
+                print(f"TIMED_OUT {len(late)} group(s), now one at a time: {', '.join(late)}", flush=True)
+            for got in run_jobs(list(part), jobs):
+                if got.get("late") and part is not late:
+                    late.append(got["name"])
+                    progress(len(times), len(names), got, True)
+                    continue
                 total += got["total"]
                 failures.extend(got["failures"])
                 skipped.extend(got["skipped"])
@@ -40794,11 +40809,12 @@ def only_groups(argv):
     ap.add_argument("--jobs", type=int, default=1, metavar="N", help="5.2.0 (KI-379): run N groups at a time (default 1, one by "
                     "one); the same groups and checks")
     ap.add_argument("--real", action="store_true", help="5.2.0 (KI-379): start a process for every call of a tool; slower")
+    ap.add_argument("--first", default="", metavar="NAME[,NAME]", help="5.2.0 (KI-379): these groups go first")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.jobs < 1:
         ap.error("--jobs needs 1 or more")
-    globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real)
+    globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real, SLOW=5 if a.worker else 1, FIRST=tuple(a.first.split(",")))
     if a.worker:
         return None
     if sum((bool(a.only), a.install_only, a.quick, a.docs, a.changed is not None)) > 1 and (a.quick or a.docs or a.changed is not None):
@@ -43475,10 +43491,17 @@ def test_ki_379_many_groups_at_a_time(tmp):
         return "" if code == 1 and rest and "test_zz_beta DIED" in out and "selftest: 2/3 passed" in out else out[-600:] or "nothing"
     for name, how, args in (("an error, one by one", 'raise ValueError("x")', ()), ("a file that is not there", 'open("nowhere.txt")', ()),
                             ("sys.exit, at a time", "sys.exit(0)", ("--jobs", "2")), ("its process ends", "os._exit(0)", ("--jobs", "2")),
-                            ("it hangs", "time.sleep(300)", ("--jobs", "2"))):
+                            ("it hangs, twice", "time.sleep(300)", ("--jobs", "2"))):
         left = dies(how, *args)
         check(f"ki379 {name}: a failure, and the others run", not left, left)
     killed("ki379 without the catch the run ends", bool(dies('raise ValueError("x")', runner=[("    except (Exception, SystemExit):", "    except KeyError:")])))
+    # out of time beside the others: again alone, and that result counts
+    flag = (repo / "began.txt").as_posix()
+    slow = f'mark = pathlib.Path("{flag}")\n    if not mark.exists():\n        mark.write_text("x")\n        raise subprocess.TimeoutExpired("x", 1)\n    check("zz beta", True)'
+    suite.write_text(text.replace('    check("zz beta", "beta.py" and True)', "    " + slow), encoding="utf-8")
+    code, out = f502_tier_run(repo, "--jobs", "2", "--first", "test_zz_other")
+    check("ki379 a time-out runs again alone", code == 0 and "TIMED_OUT 1 group(s), now one at a time: test_zz_beta" in out and "LATE test_zz_beta" in out
+          and "selftest: 3/3 passed" in out and "GROUPS 3/3" in out, out[-700:])
     suite.write_text(text.replace("            done.put(got)\n", '            done.put(got) if "beta" not in name else None\n', 1), encoding="utf-8")
     code, out = f502_tier_run(repo, "--jobs", "2")
     check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])
