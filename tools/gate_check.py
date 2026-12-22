@@ -3699,6 +3699,7 @@ def main():
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
         said = project_notes("request_ledger", "note", director_base(a.final), "final", a.config, False)  # 5.2.0 (KI-347)
+        said += project_notes("consent", "used", director_base(a.final))  # 5.2.0 (KI-372): whose words let what through
         notes += [line[2:] if line.startswith("~ ") else line for line in said]
         principle_notes_400(director_base(a.final) / "PO_PENDING.md", "po_page", notes,
                             director_base(a.final) / "DECISION_REGISTER.md")  # 4.0.0 G-21

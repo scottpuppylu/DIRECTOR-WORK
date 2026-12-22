@@ -15,6 +15,10 @@ The built-in reader reads Claude Code JSONL ({"type", "message": {"role", "conte
   - a user line's typed text -> user / text. <system-reminder> blocks are dropped. A line whose text is only what the
     host put there (<task-notification>, <command-name> and the other slash-command blocks, "[Request interrupted by
     user]") stays user / text with meta.host = true, so is_user says no;
+  - 5.2.0 KI-351: what the user types while the agent works is no user line but an attachment (queued_command) whose
+    origin is human -> user / text (meta.queued); one of another session or of a background task is left out;
+  - a user line whose origin is written and is not human (another session, a task) -> user / text with meta.host;
+    an api-request-blob is a copy of a request and never read;
   - isMeta lines and side chains (a subagent's prompt and its turns, meta.sidechain) -> system / system; so is the
     summary the host writes when it compacts a conversation (isCompactSummary, KI-320): the agent wrote it, not the user;
   - a tool_result -> tool / tool_result (meta.tool_use_id, meta.is_error); so is the text of a user line that carries
@@ -162,6 +166,15 @@ def claude_messages(source):
     """The built-in reader: Claude Code JSONL (and plain role / content lines) as messages."""
     out, asked = [], {}
     for seq, entry in enumerate(lines_of(source)):
+        if entry.get("type") == "api-request-blob":
+            continue
+        attached = entry.get("attachment")
+        if entry.get("type") == "attachment" and isinstance(attached, dict):  # KI-351
+            origin = attached.get("origin") if isinstance(attached.get("origin"), dict) else {}
+            if attached.get("type") == "queued_command" and origin.get("kind") == "human" and not entry.get("isSidechain"):
+                out.append(msg("user", result_text(attached.get("prompt")), entry, "text", seq=seq, queued=True))
+            continue
+        sender = entry["origin"].get("kind") if isinstance(entry.get("origin"), dict) else None
         message = message_of(entry)
         role = message.get("role") or entry.get("type")
         if entry.get("isMeta") or entry.get("isSidechain") or entry.get("isCompactSummary"):  # KI-320
@@ -200,7 +213,7 @@ def claude_messages(source):
             out.append(msg("assistant", text, entry, "text", seq=seq))
             continue
         typed = HOST_BLOCKS.sub(" ", text).strip()
-        if typed:
+        if typed and sender in (None, "human"):
             out.append(msg("user", text, entry, "text", seq=seq))
         elif text.strip():
             out.append(msg("user", text, entry, "text", seq=seq, host=True))
@@ -212,7 +225,7 @@ def claude_tool_calls(source):
     out, seen = [], set()
     for seq, entry in enumerate(lines_of(source)):
         message = message_of(entry)
-        if (message.get("role") or entry.get("type")) != "assistant":
+        if entry.get("type") == "api-request-blob" or (message.get("role") or entry.get("type")) != "assistant":
             continue
         for part in parts_of(message.get("content")):
             if part.get("type") != "tool_use" or (part.get("id") is not None and part.get("id") in seen):

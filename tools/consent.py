@@ -45,6 +45,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 
@@ -75,6 +76,23 @@ def digest(text):
 
 # ---- the transcript ----
 
+_READER = []
+
+
+def platform_reader():
+    """The module of a platform whose transcript is not Claude Code's: "consent_reader": "adapters/<x>/<file>.py" in its
+    VARIANT.json. It has spoken(entry) and may have words_of(entry) and transcript_of(session); one JSON object a line."""
+    if not _READER:
+        named = [v for v in _load("variant_info").variant_values("consent_reader")[0].values() if isinstance(v, str)]
+        module = None
+        if named:
+            spec = importlib.util.spec_from_file_location("dw_consent_reader", HERE.parent / named[0])
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        _READER.append(module)
+    return _READER[0]
+
+
 def text_of(content):
     if isinstance(content, str):
         return content
@@ -84,6 +102,8 @@ def text_of(content):
 def spoken(entry):
     """{"id", "text", "sure", "at"} when this line of the transcript is something the user said or chose, else None.
     sure is False for a queued line that does not say yet who sent it."""
+    if platform_reader():
+        return platform_reader().spoken(entry) if isinstance(entry, dict) else None
     if not isinstance(entry, dict) or entry.get("type") == "api-request-blob" or entry.get("isSidechain") \
             or entry.get("isMeta") or entry.get("isCompactSummary"):
         return None
@@ -149,7 +169,7 @@ def said_since(path, start):
     found, end = [], start
     for offset, raw in lines_from(path, start):
         end = offset + len(raw)
-        if len(raw) > 200 and b'"api-request-blob"' in raw[:400] or not any(word in raw for word in WORTH):
+        if len(raw) > 200 and b'"api-request-blob"' in raw[:400] or not (platform_reader() or any(word in raw for word in WORTH)):
             continue
         said = spoken(entry_of(raw))
         if said and said["text"]:
@@ -172,28 +192,26 @@ def once(messages):
 
 
 def find(path, ident):
-    """(offset, raw line) of the entry with this id, by reading the file for it once; None when it is not there."""
+    """(offset, raw line) of the entry with this id, by reading the file backwards for it once; None when it is not there."""
     want = str(ident).encode("utf-8")
     if not re.fullmatch(rb"[0-9A-Za-z_-]{8,}", want):
         return None
     with open(path, "rb") as fh:
-        start, keep = 0, b""
-        while True:
-            block = fh.read(CHUNK)
-            if not block:
-                return None
-            data, base, at = keep + block, start - len(keep), 0
-            while True:
-                at = data.find(want, at)
-                if at < 0:
-                    break
-                line, raw = line_at(path, base + at)
-                entry = entry_of(raw)
-                if entry and entry.get("type") != "api-request-blob" and (entry.get("uuid") == ident or same_id(entry, ident)):
-                    return line, raw
-                at += len(want)
-            start += len(block)
-            keep = data[-len(want):]
+        end, seen = fh.seek(0, os.SEEK_END), None
+        while end > 0:  # from the end: what is cited was mostly said lately
+            start = max(0, end - CHUNK)
+            fh.seek(start)
+            data = fh.read(end - start + len(want))
+            at = data.rfind(want)
+            while at >= 0:
+                line, raw = line_at(path, start + at)
+                if line != seen:
+                    seen, entry = line, entry_of(raw)
+                    if entry and entry.get("type") != "api-request-blob" and (entry.get("uuid") == ident or same_id(entry, ident)):
+                        return line, raw
+                at = data.rfind(want, 0, at)
+            end = start
+    return None
 
 
 def same_id(entry, ident):
@@ -223,6 +241,8 @@ def words_of(entry):
     said = spoken(entry)
     if said:
         return said["text"]
+    if hasattr(platform_reader(), "words_of"):
+        return platform_reader().words_of(entry)
     message = entry.get("message") if isinstance(entry.get("message"), dict) else entry
     out = [text_of(message.get("content"))]
     for part in message.get("content") if isinstance(message.get("content"), list) else []:
@@ -306,6 +326,13 @@ def books(folders):
     return list(out.values())
 
 
+def mark(path, offset):
+    """What stands right before byte OFFSET, to see later whether the file is still the same up to there."""
+    with open(path, "rb") as fh:
+        fh.seek(max(0, offset - 400))
+        return hashlib.sha256(fh.read(min(offset, 400))).hexdigest()[:16]
+
+
 def catch_up(book):
     """Read what was added to the conversation since the last look; the user's messages in it join the book."""
     path = book["transcript"]
@@ -313,9 +340,18 @@ def catch_up(book):
         size = os.path.getsize(path)
     except OSError as error:
         raise NoConsent(f"讀不到對話紀錄（{type(error).__name__}）") from None
-    if size < book["looked"]:
-        raise NoConsent("對話紀錄變短了，上次讀到的位置失效：請重新記錄（consent.py messages，再 grant）")
+    if size < book["looked"] or mark(path, book["looked"]) != book.get("mark"):
+        # compacted or continued: the place is not the one it was. Find the cited messages again and read on from the first
+        rest = [g for g in book["grants"] if g["state"] == "open"]
+        for g in rest:
+            try:
+                for record in (g["message"], *g["context"]):
+                    cited(record, path)
+            except NoConsent:
+                g["state"] = "lost"  # not there any more, or another text: no yes; the other grants go on
+        book["looked"], book["messages"] = min((g["message"]["offset"] for g in rest if g["state"] == "open"), default=size), []
     new, book["looked"] = said_since(path, book["looked"])
+    book["mark"] = mark(path, book["looked"])
     known = {m["id"] for m in book["messages"]}
     merged = once(book["messages"] + [m for m in new if m["id"] not in known])
     changed = merged != book["messages"]
@@ -333,10 +369,12 @@ def unread(book, grant):
 
 # ---- the question the hook asks ----
 
-def whole_name(text, word):
-    """WORD stands in TEXT as a whole name: main is not in main2, main/x or my-main."""
+def whole_name(text, word, path=False):
+    """WORD stands in TEXT as a whole name: main is not in main2, main/x or my-main. path: Windows compares without case."""
     text, word = text.replace("\\", "/"), word.replace("\\", "/")
-    return bool(re.search(r"(?<![A-Za-z0-9_./-])" + re.escape(word) + r"(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])", text, re.A))
+    edge = "A-Za-z0-9_" if word.isascii() else r"\w"
+    return bool(re.search(rf"(?<![{edge}./#@-])" + re.escape(word) + rf"(?![{edge}/#@-]|\.[A-Za-z0-9])", text,
+                          re.I if path and os.name == "nt" else 0))
 
 
 def evidence(book, grant):
@@ -361,10 +399,11 @@ def evidence(book, grant):
 
 
 def fits(grant, action):
-    """Is this the action of the grant? action: {"kind", "gone", "repo", "remote", "url", "names", "at"}."""
+    """Is this the action of the grant? action: what hook_guard.consent_action gives. git branch -D (hard) needs a grant
+    that says -D; -d stops by itself when commits would be lost."""
     mine = grant["action"]
     return all(mine.get(key) == action.get(key) for key in ("kind", "gone", "repo", "remote")) \
-        and set(action["names"]) <= set(mine["names"])
+        and set(action["names"]) <= set(mine["names"]) and (mine.get("hard") or not action.get("hard"))
 
 
 def differs(grant, action):
@@ -373,19 +412,36 @@ def differs(grant, action):
     if mine.get("url") != action.get("url"):
         return f"遠端 {action.get('remote')} 的網址在核准後改過（{mine.get('url')} -> {action.get('url')}）"
     moved = [n for n in action["names"] if (mine.get("at") or {}).get(n) != (action.get("at") or {}).get(n)]
-    if (action.get("gone") or action["kind"] != "push") and moved:
+    if deletion(action) and moved:
         return f"{'、'.join(moved)} 在核准後又有新的提交：先告訴使用者，再重新記錄"
     return None
 
 
 def deletion(action):
-    return action["kind"] != "push" or bool(action.get("gone"))
+    return action["kind"] in ("branch", "worktree") or bool(action.get("gone"))
 
 
 def not_named(action, texts):
     """Names of a deletion that stand in none of the texts."""
-    called = action.get("called") or {}
-    return [n for n in action["names"] if not any(whole_name(t, w) for t in texts for w in [n, *called.get(n, [])])]
+    called, path = action.get("called") or {}, action["kind"] == "worktree"
+    return [n for n in action["names"] if not any(whole_name(t, w, path) for t in texts for w in [n, *called.get(n, [])])]
+
+
+def who_names(path, offset, action, names):
+    """[(id, text)] of the newest lines before byte OFFSET that name one of these, from the last 64 MB: what to cite."""
+    found = []
+    for at, raw in lines_from(path, line_at(path, max(0, offset - 8 * CHUNK))[0]):
+        if at >= offset:
+            break
+        if b'"api-request-blob"' in raw[:400] or b'"tool_result"' in raw:
+            continue
+        entry = entry_of(raw)
+        if not entry or not entry.get("uuid") or entry.get("isSidechain"):
+            continue
+        text = words_of(entry)
+        if text and len(not_named(dict(action, names=names), [text])) < len(names):
+            found.append((entry["uuid"], text))
+    return found[-3:]
 
 
 def root_of(transcript):
@@ -409,6 +465,9 @@ def check(action, call, now=None):
                 continue
             try:
                 changed = catch_up(book)
+                if grant["state"] != "open":
+                    save(book)
+                    raise NoConsent(f"對話紀錄裡找不到 {grant['id']} 引用的訊息（對話壓縮過或換了檔）：請重新記錄（consent.py messages，再 grant）")
                 changed_what = differs(grant, action)
                 if changed_what:
                     raise NoConsent(changed_what)
@@ -453,6 +512,10 @@ def transcript_of(session=None, given=None):
         return path.resolve()
     if not session or not re.fullmatch(r"[\w-]+", session):
         raise NoConsent("不知道是哪個對話：平台沒有給 session 編號，請用 --transcript 指定這個對話的紀錄檔")
+    if hasattr(platform_reader(), "transcript_of"):
+        given = platform_reader().transcript_of(session)
+        if given and pathlib.Path(given).is_file():
+            return pathlib.Path(given).resolve()
     top = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
     found = sorted(top.glob(f"*/{session}.jsonl"), key=lambda p: p.stat().st_mtime) if top.is_dir() else []
     if not found:
@@ -481,7 +544,7 @@ def place(path, ident):
 def resolve(words, cwd):
     """The action of a command line, as hook_guard.py understands it, with the facts about it now."""
     guard = _load("hook_guard")
-    line = subprocess.list2cmdline(words) if os.name == "nt" else " ".join(words)
+    line = " ".join(shlex.quote(w) for w in words)
     actions = [(text, action, note) for _, text, action, note, _ in guard.release_pieces(line, "bash", cwd) if action or note]
     if len(actions) != 1 or not actions[0][1]:
         raise NoConsent((actions[0][2] if actions else None)
@@ -490,7 +553,10 @@ def resolve(words, cwd):
     why = guard.action_facts(action)
     if why:
         raise NoConsent(why)
-    return guard.consent_action(action, actions[0][0])
+    found = guard.consent_action(action, actions[0][0])
+    if deletion(found):
+        found["only_here"] = guard.only_here(action)
+    return found
 
 
 def grant(message, words, cwd, session=None, transcript=None, context=(), list_file=None, now=None):
@@ -504,21 +570,31 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
         raise NoConsent(f"訊息 {message} 不是使用者說的（可能是助理、背景通知或別的對話）")
     if not said["sure"]:
         raise NoConsent(f"訊息 {message} 還沒標明是誰送的：等這一輪交到你手上，再用 consent.py messages 看新的編號")
-    record = {"id": f"G-{len(book['grants']) + 1}", "state": "open", "message": cite, "context": [place(path, c)[1] for c in context], "action": action,
+    if said.get("card") and entry.get("sourceToolAssistantUUID"):  # the options of the card the user answered
+        context = [*context, entry["sourceToolAssistantUUID"]]
+    record = {"id": f"G-{len(book['grants']) + 1}", "state": "open", "message": dict(cite, at=said["at"]), "action": action,
+              "context": [place(path, c)[1] for c in dict.fromkeys(context)],
               "at": (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")}
+    late = [c["id"] for c in record["context"] if c["offset"] > cite["offset"]]
+    if late:
+        raise NoConsent(f"{'、'.join(late)} 是使用者那則之後才出現的，他回答的時候還沒看到")
     if list_file:
         file = pathlib.Path(cwd, list_file).resolve()
         if not file.is_file():
             raise NoConsent(f"沒有這個清單檔：{file}")
+        when = _load("_runtime").parse_iso(said["at"]) if isinstance(said["at"], str) else None
+        if when is not None and file.stat().st_mtime > when.timestamp() + 2:
+            raise NoConsent(f"清單檔 {file.name} 在使用者說完之後改過：把現在的清單給他看，再記錄他的回覆")
         record["list"] = {"path": str(file), "sha": hashlib.sha256(file.read_bytes()).hexdigest()}
     left = not_named(action, evidence(book, record)) if deletion(action) else evidence(book, record) and []
     if left:
+        near = "\n".join(f"  [{i}] {shown(t, 120)}" for i, t in who_names(path, cite["offset"], action, left))
         raise NoConsent(f"刪除要點名：使用者那則和你引用的訊息都沒有提到 {'、'.join(left)}。列出名稱的那則（你的清單、選項卡）用 --context <編號> 帶上，"
-                        "或用 --list <清單檔>")
+                        "或用 --list <清單檔>" + (f"。之前提到它的有：\n{near}" if near else "。之前的對話也沒有提到：先列給使用者看"))
     if remote_changed(path, cite["offset"]):
         raise NoConsent("使用者說完之後改過 git 遠端設定：先告訴使用者現在會推到哪裡，等他回覆再記錄")
     if book["looked"] is None or cite["offset"] < book["looked"] and not any(g["state"] == "open" for g in book["grants"]):
-        book["looked"], book["messages"] = cite["offset"], []
+        book["looked"], book["messages"], book["mark"] = cite["offset"], [], mark(path, cite["offset"])
     elif cite["offset"] < min((m["offset"] for m in book["messages"]), default=book["looked"]):
         before, _ = said_since(path, cite["offset"])
         book["messages"] = once([m for m in before if m["id"] not in {x["id"] for x in book["messages"]} and m["offset"] < book["looked"]] + book["messages"])
@@ -564,6 +640,25 @@ def mark_read(book, upto, verdict, only=(), now=None):
     book["log"].append({"at": stamp, "read": [m["id"] for m in done], "verdict": verdict, "ended": ended, "words": [m["text"][:300] for m in done]})
     save(book)
     return done, ended
+
+
+def used(folder, last=12):
+    """What was let through in this project and the words it rests on: note lines for the final report (gate_check --final)."""
+    out = []
+    for book in books(places(str(folder))):
+        for g in book["grants"]:
+            ran = [row for row in book["log"] if row.get("grant") == g["id"]]
+            if ran:
+                out.append((ran[-1]["at"], f"~ 依使用者的話做過：{ran[-1].get('ran') or g['action']['text']}（{ran[-1]['at']}，{len(ran)} 次）"
+                                           f" 原話：「{shown(g['message']['text'], 160)}」"))
+    out = [line for _, line in sorted(out)]
+    return out if len(out) <= last else [f"~ 更早還有 {len(out) - last} 項：consent.py status", *out[-last:]]
+
+
+def standing(folder):
+    """The open grants of this project as {action, words, scope, source, at}, for the reminder not to ask twice."""
+    return [{"action": g["action"]["text"], "words": g["message"]["text"][:200], "scope": g["action"]["text"], "at": g["at"],
+             "source": f"consent.py {g['id']}"} for b in books(places(str(folder))) for g in b["grants"] if g["state"] == "open"]
 
 
 def shown(text, limit=200):
@@ -613,6 +708,8 @@ def main(argv=None):
             book, record = grant(a.message, words, a.cwd, a.session, a.transcript, a.context, a.list)
             waiting = unread(book, record)
             print(f"CONSENT: GRANTED {record['id']} {record['action']['text']}\n  使用者原話：{shown(record['message']['text'], 300)}")
+            if record["action"].get("only_here"):
+                print(f"  ~ NOTE {'、'.join(record['action']['only_here'])} 的提交不在別的分支上（squash 合併也會這樣），刪掉就只剩提交編號；使用者若以為已經合併，先告訴他")
             if waiting:
                 print(unread_text(waiting))
             return 0

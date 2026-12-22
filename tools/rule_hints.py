@@ -31,7 +31,7 @@ state_dir defaults to <repo>/.dw_state.
                 list of {"tool": NAME, "prompt_field": FIELD or [FIELD, ...]}, e.g. Codex spawn_agent reads
                 `message`; Agent / Task reading `prompt` always count; agent_tools(problems) lists bad entries)
   H-183   183   a PO_PENDING*.md line just written that the Director may decide alone (docs/06b list)      PostToolUse
-  H-185   185   an action that was approved before (approvals.json): cite the approval; the same kind of action
+  H-185   185   an action that was approved before (approvals.json, consent.py): cite the approval; the same kind of action
                 beyond its scope: H-185S, the approval does not extend                                 PreToolUse
   H-343   343   the user's new message is much like a correction on record (said by lang_check.py --hook prompt)
   H-344   344   work handed over with no order named and no have_it.py look this round                  PreToolUse
@@ -497,22 +497,24 @@ def _kind(command, patterns):
     return None
 
 
-def approval_hint(state_dir, command, patterns):
+def approval_hint(state_dir, command, patterns, repo=None):
     """(rule id, text): H-185 citing an approval of this exact action, or H-185S saying the approval of the same kind does
-    not extend to this one. None for other commands."""
+    not extend to this one. None for other commands. 5.2.0 (KI-372): the open grants of consent.py count too."""
     path = pathlib.Path(state_dir) / APPROVALS
-    if not path.is_file():
-        return None
     action = _norm(command)
     kind = _kind(action, patterns)
     if not kind:
         return None
-    approvals = _read_json(path, [])
+    approvals = _read_json(path, []) if path.is_file() else []
+    try:
+        approvals = [*approvals, *(_load("consent").standing(repo) if repo else [])]
+    except Exception:  # noqa: BLE001 - a reminder
+        pass
     for entry in reversed(approvals):
         if isinstance(entry, dict) and entry.get("action") == action:
             named = f"，項目：{'、'.join(entry['items'])}" if entry.get("items") else "，沒有點名項目"
             return "H-185", (f"這個動作 {entry['at']} 已核准（原話：「{entry['words']}」，範圍：{entry['scope']}{named}，出處 "
-                    f"{entry['source']}），範圍內照做、不必重問")
+                    f"{entry['source']}），範圍內照做、不必重問；使用者之後說過別的，先讀那幾則")
     for entry in reversed(approvals):
         if isinstance(entry, dict) and _kind(entry.get("action", ""), patterns) == kind:
             return "H-185S", (f"上次核准只到「{entry['scope']}」（{entry['action']}），這次是 {action}：核准一次一件、"
@@ -573,7 +575,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                 if not live_go(board, now):
                     found.append(("H-181", "這是重度 build／擷取指令，排程看板上現在沒有有效的 GO：先送 TEST REQUEST、"
                                            "等 GO 再跑"))
-            cited = approval_hint(state_dir, command, conf.get("approval_patterns") or [])
+            cited = approval_hint(state_dir, command, conf.get("approval_patterns") or [], repo)
             if cited:
                 found.append(cited)
     elif event == "PostToolUse":

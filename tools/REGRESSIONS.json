@@ -3245,6 +3245,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an order file that is not there stops the dispatch check; a number another order has, and a finished order overwritten by another job, are pointed out with the next free number."
+    },
+    {
+      "name": "test_ki_372_facts_not_words",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the programs look up facts about what the user said and never what it means: the message is his and unchanged, the action and its target are the recorded ones, and nothing he said since is unread."
+    },
+    {
+      "name": "test_ki_372_what_changed_and_who_records",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a changed remote or a new commit ends the yes; a worker or a subagent records nothing and may use what the director recorded; only the new part of a long conversation is read; a platform without one says so."
+    },
+    {
+      "name": "test_ki_372_files_hold_words_remind",
+      "ki": "KI-372",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."
     }
   ]
 }

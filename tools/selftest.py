@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 TEMPLATES = TOOLS.parent / "templates"
@@ -20136,7 +20137,7 @@ def test_safety_400(tmp):
     if module is not None:
         killed("n11: a session with no record would pass", module.rules_load_check(rl / "rules_load_bad.json")[0] == 0)
 
-    # ---- N13: a done claim needs real output; the stop hook blocks once, then reminds ----
+    # ---- N13: a done claim needs real output: the report check fails without, the stop hook reminds (5.2.0 KI-372) ----
     rep = copy_samples(d / "report", "report_good.md", "report_no_output.md", "n13_output.log")
     expect("n13: RESULT PASS with no real output is refused", "gate_check.py", 1, "--report", rep / "report_no_output.md",
            says="no real output", cwd=rep)
@@ -20154,9 +20155,7 @@ def test_safety_400(tmp):
     args = ["--hook", "stop", "--config", st / "stop_done.json", "--now", "2026-12-04T12:00:00Z"]
     claim = {"session_id": "s2", "last_assistant_message": "all done"}
     code, out = sf_hook_400("stop_gate.py", args, claim, st)
-    check("n13 stop: done with no output blocks", code == 2 and "STOP_GATE: BLOCK" in out and "N13" in out, out)
-    code, out = sf_hook_400("stop_gate.py", args, claim, st)
-    check("n13 stop: the same claim again only reminds (blocked once)", code == 0 and "STOP_GATE: REMIND" in out, out)
+    check("n13 stop: done with no output reminds", code == 0 and "STOP_GATE: REMIND" in out and "N13" in out, out)
     code, out = sf_hook_400("stop_gate.py", args, dict(claim, session_id="s3", stop_hook_active=True), st)
     check("n13 stop: stop_hook_active only reminds", code == 0 and "STOP_GATE: BLOCK" not in out, out)
     code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s4", "last_assistant_message":
@@ -20169,7 +20168,7 @@ def test_safety_400(tmp):
                     "n13_stop_no_output")
     if module is not None:
         at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
-        killed("n13: a done claim with no output would stop", module.evaluate("all done", settings, base, at)["state"] != "BLOCK")
+        killed("n13: a done claim with no output would stop", module.evaluate("all done", settings, base, at)["state"] == "PASS")
 
     # ---- DW6: the director does not write; a worker does ----
     roles = copy_samples(d / "roles", "roles.json")
@@ -20892,14 +20891,14 @@ def test_runtime_known_400(tmp):
     msg = "PO 說今天先停。"
     expect("b8c PO source: the closing check reminds", "stop_gate.py", 0, "check", "--config", gcfg, "--message", msg,
            says=["STOP_GATE: REMIND", "PO: the last message relays a PO instruction with no source"])
-    expect("b8c PO source: the closing check blocks with --strict", "stop_gate.py", 1, "check", "--config", gcfg,
-           "--message", msg, "--strict", says="STOP_GATE: BLOCK")
+    expect("b8c PO source: --strict reminds too (5.2.0 KI-372)", "stop_gate.py", 0, "check", "--config", gcfg,
+           "--message", msg, "--strict", says="STOP_GATE: REMIND")
     expect("b8c PO source: a sourced citation passes", "stop_gate.py", 0, "check", "--config", gcfg, "--message",
            msg + " 出處: DD-016", "--strict", says="STOP_GATE: PASS")
     gcfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False, "po_source_strict": True}}}),
                     encoding="utf-8")
-    expect("b8c PO source: runtime.stop_gate.po_source_strict blocks", "stop_gate.py", 1, "check", "--config", gcfg,
-           "--message", msg, says="STOP_GATE: BLOCK")
+    expect("b8c PO source: po_source_strict reminds", "stop_gate.py", 0, "check", "--config", gcfg,
+           "--message", msg, says="STOP_GATE: REMIND")
     settings_g, base_g = rt.load_runtime(str(gcfg))
     at = datetime.datetime(2026, 12, 5, 1, tzinfo=datetime.timezone.utc)
     for name, path, swaps, wrong in (
@@ -20912,11 +20911,8 @@ def test_runtime_known_400(tmp):
             ("b8c_po_never_found", "dispatch_check.py", [("        if not cited:\n            continue",
                                                           "        if True:\n            continue")],
              lambda m: not m.po_unsourced("PO 說可以合併。", [d])),
-            ("b8c_po_not_strict", "stop_gate.py", [('        if strict or settings["stop_gate"].get("po_source_strict") '
-                                                    'is True:', "        if False:")],
-             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK"),
             ("b8c_po_not_checked", "stop_gate.py", [("    po = po_unsourced(message, settings, base)", "    po = None")],
-             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK")):
+             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] == "PASS")):
         module = mutant(TOOLS / path, swaps, name)
         if module is not None:
             killed(name, wrong(module))
@@ -26775,12 +26771,12 @@ def test_ki_289_done_claim_means_now(tmp):
     code, out, err = hook(todo, {"session_id": "a", "last_assistant_message": KI289_PASS[0][1]})
     check("ki 289: the stop hook lets a plan go", code == 0 and "N13" not in out + err, out + err)
     code, out, err = hook(todo, {"session_id": "b", "last_assistant_message": KI289_BLOCK[0][1]})
-    check("ki 289: the stop hook blocks a claim with no output and says the ways out", code == 2 and "N13" in err
-          and "``` block" in err and "still to do" in err, out + err)
+    check("ki 289: the stop hook reminds of a claim with no output and says what to add", code == 0 and "N13" in out
+          and "``` block" in out and "still to do" in out, out + err)
     code, out, err = hook(todo, {"session_id": "c", "last_assistant_message":
                                  KI289_BLOCK[0][1] + "\n```\n12 findings, 3 open\n```\n"})
     check("ki 289: the same claim with its output goes", code == 0, out + err)
-    rule = next(r for r in sg.BLOCK_RULES if r["id"] == "N13")
+    rule = next(r for r in sg.REMIND_RULES if r["id"] == "N13")
     check("ki 289: the rule names such sentences as counter-examples", sum(
         any(w in n for w in ("做完", "已完成", "完成")) for n in rule["negatives"]) >= 6, str(rule["negatives"]))
     passes = dict(KI289_PASS)
@@ -27019,8 +27015,8 @@ def test_ki_293_po_status_is_not_an_instruction(tmp):
     check("ki 293: the line number and the original words are kept", both_lines == [(2, "PO 說改做 B。")], str(both_lines))
     expect("ki 293: the closing check passes", "stop_gate.py", 0, "check", "--config", cfg, "--message", quiet[0],
            "--strict", says="STOP_GATE: PASS", lacks="PO:")
-    expect("ki 293 counter: --strict still blocks a new instruction", "stop_gate.py", 1, "check", "--config", cfg,
-           "--message", loud[1], "--strict", says=["STOP_GATE: BLOCK", "PO: the last message relays"])
+    expect("ki 293 counter: a new instruction is still reminded of", "stop_gate.py", 0, "check", "--config", cfg,
+           "--message", loud[1], "--strict", says=["STOP_GATE: REMIND", "PO: the last message relays"])
     order = d / "order.md"
     order.write_text("LANG = zh-Hant-TW\n依 PO 指示暫停中。\n", encoding="utf-8")
     expect("ki 293 counter: an order still names the source", "dispatch_check.py", 0, "--order", order,
@@ -31024,66 +31020,62 @@ def ki209_card(tmp, name, words="核准規格", text=None):
     return folder, spec_brief_300(folder, text or SPEC_OK.replace("「對，就是這樣，開始做」", f"「{words}」"), approve=False)
 
 
-def ki209_approve(folder, brief, entries):
+def ki209_approve(folder, brief, entries, *more):
     """(exit code, output, files written to brief-history) of approve --from-chat with this transcript."""
     transcript = ki031_transcript(folder / "t.jsonl", entries)
-    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
+    code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript, *more)
     history = folder / "brief-history"
     return code, out, sorted(p for p in history.iterdir() if p.name not in ("HASHES.json", "HASHES")) if history.is_dir() else []
 
 
-KI209_NO = [  # (label, card words, what the user said, in order): none of these confirms the card
-    ("不要", "核准規格", ["不要核准規格"]),
-    ("先別", "核准規格", ["先別核准規格，我再想想"]),
-    ("a question", "核准規格", ["要核准規格嗎？"]),
-    ("還沒有要", "核准規格", ["我還沒有要核准規格"]),
-    ("要不要 (asks)", "核准規格", ["你是在問我要不要核准規格"]),
-    ("taken back later", "核准規格", ["好，核准規格", "等等，先別核准規格"]),
-    ("English don't", "approve the spec", ["Please don't approve the spec yet"]),
+KI209_MORE = [  # (card words, what the user said, in order): 5.2.0 KI-372: yes or no is not the program's to tell
+    ("核准規格", ["不要核准規格"]), ("核准規格", ["要核准規格嗎？"]), ("核准規格", ["好，核准規格", "等等，先別核准規格"]),
+    ("核准規格", ["好，核准規格"]), ("核准規格", ["不用改了，核准規格吧"]), ("核准規格", ["核准規格", "顏色改成藍色"]),
+    ("approve the spec", ["Please don't approve the spec yet"]), ("approve the spec", ["ok, approve the spec"]),
 ]
-KI209_YES = [  # (label, card words, what the user said): a plain yes, also next to other negative words
-    ("plain yes", "核准規格", ["好，核准規格"]),
-    ("沒問題", "核准規格", ["沒問題，核准規格"]),
-    ("不反對", "核准規格", ["我不反對，核准規格"]),
-    ("不用改了", "核准規格", ["不用改了，核准規格吧"]),
-    ("yes after a no", "核准規格", ["先不要核准規格", "想好了，核准規格"]),
-    ("the words hold a 不 themselves", "不要再改了，就這樣", ["不要再改了，就這樣"]),
-    ("English yes", "approve the spec", ["ok, approve the spec"]),
-]
+KI209_ONLY = [("核准規格", ["核准規格"]), ("核准規格", ["先不要", "核准規格！"]), ("不要再改了，就這樣", ["不要再改了，就這樣"])]
 
 
 def test_ki_209_negated_words_not_approval(tmp):
     """5.0.0 KI-209 (REPORT_C2B (6)): approve --from-chat matched the card's words by containment only, so the user's
-    「不要核准規格」 approved a card whose words are 「核准規格」. A clause that negates the words (不要 / 先別 / 還沒有要
-    / 要不要 / don't) or asks (…嗎？) is not a confirmation, and the user's last mention counts (a later 「先別…」 takes
-    an earlier yes back). A plain yes still passes, also beside other negative words, and words that hold a 不
-    themselves. Mutations: without the negation or the question check, or with the first mention instead of the last,
-    a refusal passes."""
+    「不要核准規格」 approved a card whose words are 「核准規格」. 5.2.0 KI-372: no list of negations tells yes from no
+    any more: a message that says more than the card's words, or anything the user said later, stops once (READ_FIRST)
+    with the whole messages, whatever they say; the agent reads them and runs approve with the number shown. A message
+    that is just the card's words passes at once."""
     agent = ki031_agent("整張卡在上面，這樣對嗎？")
-    for i, (label, words, said) in enumerate(KI209_NO):
-        folder, brief = ki209_card(tmp, f"ki209_no{i}", words)
+    for i, (words, said) in enumerate(KI209_MORE):
+        entries = [agent] + [ki031_user(s) for s in said]
+        folder, brief = ki209_card(tmp, f"ki209_more{i}", words)
+        code, out, written = ki209_approve(folder, brief, entries)
+        check(f"ki209 「{said[-1]}」: read first, all of it shown, nothing written",
+              code == 1 and "READ_FIRST" in out and said[-1] in out and f"--read {len(said)}" in out and not written, out)
+        code, out, written = ki209_approve(folder, brief, entries, "--read", len(said) - 1)
+        check(f"ki209 「{said[-1]}」: an earlier number is not enough", code == 1 and not written, out)
+        code, out, written = ki209_approve(folder, brief, entries, "--read", len(said))
+        record = json.loads(next(p for p in written if p.name.endswith("approval.json")).read_text(encoding="utf-8")) if written else {}
+        check(f"ki209 「{said[-1]}」: read, then recorded with the whole message", code == 0 and record.get("read_upto") == len(said)
+              and words in record.get("said", ""), out)
+    for i, (words, said) in enumerate(KI209_ONLY):
+        folder, brief = ki209_card(tmp, f"ki209_only{i}", words)
         code, out, written = ki209_approve(folder, brief, [agent] + [ki031_user(s) for s in said])
-        check(f"ki209 {label}: 「{said[-1]}」 is not a confirmation, nothing written",
-              code == 1 and "NEGATED_WORDS" in out and not written, out)
-    for i, (label, words, said) in enumerate(KI209_YES):
-        folder, brief = ki209_card(tmp, f"ki209_yes{i}", words)
-        code, out, written = ki209_approve(folder, brief, [agent] + [ki031_user(s) for s in said])
-        check(f"ki209 {label}: 「{said[-1]}」 confirms the card", code == 0 and "verified=true" in out
+        check(f"ki209 「{said[-1]}」 is the card's words and nothing else: approved", code == 0 and "verified=true" in out
               and len(written) == 2, out)
-    source = TOOLS / "spec_gate.py"
-    cases = []
-    for i, (label, words, said) in enumerate(KI209_NO):
-        folder = tmp / f"ki209_mut{i}"
-        folder.mkdir(parents=True, exist_ok=True)
-        cases.append((label, words, ki031_transcript(folder / "t.jsonl", [agent] + [ki031_user(s) for s in said])))
-    for name, swaps in (
-            ("negation", [("NEGATION.search(clause)", "False")]),
-            ("question", [("or asked(said[end:])", "or False")]),
-            ("last mention", [("        stance = ", "        stance = stance or ")])):
-        module = mutant(source, swaps, f"ki209_{name}")
+    late = {"type": "attachment", "attachment": {"type": "queued_command", "prompt": "先等等", "origin": {"kind": "human"}}}
+    folder, brief = ki209_card(tmp, "ki209_queued")
+    code, out, written = ki209_approve(folder, brief, [agent, ki031_user("核准規格"), late])
+    check("ki351 what he typed while the agent worked is read too", code == 1 and "先等等" in out and not written, out)
+    late["attachment"]["origin"] = {"kind": "peer"}
+    code, out, written = ki209_approve(folder, brief, [agent, ki031_user("核准規格"), late, ki031_user("核准規格 x", origin={"kind": "peer"})])
+    check("ki351 another session's message is not his", code == 0 and len(written) == 2, out)
+    transcripts = []
+    for i, (words, said) in enumerate(KI209_MORE):
+        (tmp / f"ki209_mut{i}").mkdir()
+        transcripts.append((words, said, ki031_transcript(tmp / f"ki209_mut{i}" / "t.jsonl", [agent] + [ki031_user(s) for s in said])))
+    for name, swaps, which in (("more in the message", [("plain(stance[1][1]) != plain(want)", "False")], 1), ("later messages", [("if (after or stance", "if (stance")], 2)):
+        module = mutant(TOOLS / "spec_gate.py", swaps, "ki209")
         if module is not None:
-            killed(f"ki209 {name} check taken out",
-                   any(module.chat_evidence(words, transcript)[0] is not None for _, words, transcript in cases))
+            killed(f"ki209 {name}", any(module.chat_evidence(words, path)[0] for words, said, path in transcripts
+                                        if len(said) == which and (which == 1 or said[0] == words)))
 
 
 # 5.0.0 C2A2 (KI-210): the card as the agent writes it in the chat, step by step (Claude Code JSONL tool calls)
@@ -31180,7 +31172,7 @@ def test_ki_210_words_after_the_spec(tmp):
     a plain lock."""
     for i, label in enumerate(KI210_LABELS):
         brief, transcript, ok = ki210_case(tmp, f"ki210_{i}", label)
-        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
+        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript, "--read", 2)
         history = sorted(p.name for p in (brief.parent / "brief-history").glob(f"{2 if 'second' in label else 1}-*"))
         if ok:
             check(f"ki210 {label}: approved", code == 0 and "verified=true" in out and len(history) == 2, out)
@@ -31198,7 +31190,7 @@ def test_ki_210_words_after_the_spec(tmp):
         wrong = []
         for i, label in enumerate(KI210_LABELS):
             brief, transcript, ok = ki210_case(tmp, f"ki210_{name.replace(' ', '_')}_{i}", label)
-            status, _ = module.check(brief, brief.parent / "brief-history", True, True, transcript)
+            status, _ = module.check(brief, brief.parent / "brief-history", True, True, transcript, read=2)
             if (status == "PASS") != ok:
                 wrong.append(label)
         killed(f"ki210 {name} check taken out", wrong)
@@ -32276,7 +32268,9 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
     unreadable transcript failing again."""
     for i, label in enumerate(KI223_LABELS):
         brief, transcript, ok = ki223_case(tmp, f"ki223_{i}", label)
-        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript)
+        read = 3 if "a newer yes in another" in label else None  # 5.2.0 KI-372: it says more than the card's words
+        code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript,
+                        *(["--read", read] if read else []))
         history = sorted(p.name for p in (brief.parent / "brief-history").glob("1-*"))
         if ok:
             check(f"ki223 {label}: approved", code == 0 and "verified=true" in out and len(history) == 2, out)
@@ -32312,7 +32306,8 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
         wrong = []
         for i, label in enumerate(KI223_LABELS):
             brief, transcript, ok = ki223_case(tmp, f"ki223_{name.replace(' ', '_')}_{i}", label)
-            status, _ = module.check(brief, brief.parent / "brief-history", True, True, transcript)
+            status, _ = module.check(brief, brief.parent / "brief-history", True, True, transcript,
+                                     read=3 if "a newer yes in another" in label else None)
             if (status == "PASS") != ok:
                 wrong.append(label)
         brief, _, _ = ki223_case(tmp, f"ki223_{name.replace(' ', '_')}_unread", KI223_LABELS[0])
@@ -33442,17 +33437,9 @@ def test_ki_295_search_pattern_is_not_a_path(tmp):
         killed("ki295 the options of a search are not read", wrong(module))
 
 
-KI299_YES = [  # the PO's words that let `git push origin main` through
-    "推 main", "可以推 main", "請推 main 到 origin", "好，把 main 推上去", "main 推上去", "commit 後推 main", "幫我推 main 好嗎？",
-    "沒問題，推 main 吧", "推 main，不要 force", "不推 dev，推 main", "核准 push main", "直接推 main，不用再問我", "push main",
-    "Please push main to origin.", "go ahead and push main", "can you push main?", "push main without force", "推「main」",
-]
-KI299_NO = [  # a no, a question, a condition, a report, another target, text that is not the PO's own
-    "不要推 main", "先不要推", "推 main 了嗎？", "為什麼 push main 被擋？", "push main 被擋住了", "如果測試過了，推 main", "等我看過再推 main",
-    "推 dev", "推 main2", "推 feature/main", "可以推", "推 main 之前先問我", "除了 main 都推", "上次推 main 壞了", "don't push main",
-    "can we push main or dev?", "他說可以推 main", "> 推 main", "```\npush main\n```", "<pasted_content>推 main</pasted_content>",
-    "把 main 推到 backup", "push feature-x to main", "when tests pass, push main", "push 到 main 的流程寫進文件", "解釋 git push origin main",
-    "docs: push main", "強制推 main", "push main failed",
+KI299_SAID = [  # 5.2.0 KI-372: one meaning in many words, and other meanings: the program treats them all alike
+    "推 main", "推吧", "好啊你就推上去", "會使，共伊揀起去", "可以退上去了（推）", "你不推我才生氣", "go ahead", "ship it", "👍", "不要推",
+    "推了嗎？", "如果測試過了再推",
 ]
 KI299_LINES = [  # what else may stand on the line of an approved push
     "git push origin main", "git push origin main 2>&1 | tail -5", "cd sub && git push origin main", "git -C sub push -u origin main",
@@ -33476,6 +33463,8 @@ class Ki299:
     def __init__(self, folder):
         self.home, self.repo, self.count = folder, folder / "repo", 0
         self.transcript = folder / "chat.jsonl"
+        self.consent = load_tool_240("consent")
+        self.consent._load, self.consent.git_folder = functools.lru_cache(None)(self.consent._load), functools.lru_cache(None)(self.consent.git_folder)
         (self.repo / "sub").mkdir(parents=True)
         (folder / "other").mkdir()
         (self.repo / "a").write_text("x", encoding="utf-8")
@@ -33490,17 +33479,32 @@ class Ki299:
         return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
     def user(self, text, hours=1, **other):
-        line = {"type": "user", "timestamp": self.at(hours), "cwd": str(self.repo), "origin": {"kind": "human"},
+        line = {"type": "user", "uuid": str(uuid.uuid4()), "timestamp": self.at(hours), "cwd": str(self.repo), "origin": {"kind": "human"},
                 "message": {"role": "user", "content": text}}
         return {k: v for k, v in dict(line, **other).items() if v is not None}
 
     def agent(self, text=None, **call):
         item = {"type": "tool_use", "id": "t1", "name": "Bash", "input": call} if call else {"type": "text", "text": text}
-        return {"type": "assistant", "timestamp": self.at(1), "message": {"role": "assistant", "content": [item]}}
+        return {"type": "assistant", "uuid": str(uuid.uuid4()), "timestamp": self.at(1), "message": {"role": "assistant", "content": [item]}}
+
+    def forget(self):
+        for repo in (self.repo, self.home / "other"):
+            shutil.rmtree(repo / ".git" / "dw-consents", ignore_errors=True)
+
+    def grant(self, said, command, message=-1, context=(), consent=None, **more):
+        """The director records said[message] as the yes for command: "" or why not. A record made before is forgotten."""
+        self.forget()
+        consent = consent or self.consent
+        self.call(said, "")
+        try:
+            consent.grant(said[message]["uuid"], shlex.split(command), str(self.repo), "chat", self.transcript, [said[c]["uuid"] for c in context], **more)
+        except consent.NoConsent as error:
+            return str(error)
+        return ""
 
     def call(self, lines, command, tool="Bash"):
         _write_text(self.transcript, "\n".join(json.dumps(x, ensure_ascii=False) for x in lines) + "\n")
-        return {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(self.repo), "session_id": "s299",
+        return {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(self.repo), "session_id": "chat",
                 "transcript_path": str(self.transcript)}
 
     def hook(self, lines, command, *extra, tool="Bash", mode="block"):
@@ -33510,89 +33514,115 @@ class Ki299:
                               capture_output=True, encoding="utf-8", env=env)
         return done.returncode, done.stdout + done.stderr
 
-    def passes(self, module, lines, command):
-        """In one process: every push / worktree removal of the line was released and the built-in checks let the rest pass."""
-        old = os.environ.get("CLAUDE_PROJECT_DIR")
-        os.environ["CLAUDE_PROJECT_DIR"] = str(self.repo)
-        try:
-            line = module.released(self.call(lines, command), command, "bash")[0]
-        finally:
-            os.environ.pop("CLAUDE_PROJECT_DIR") if old is None else os.environ.update(CLAUDE_PROJECT_DIR=old)
+    def passes(self, module, said, command, granted="", later=(), consent=None, **more):
+        """In one process: said, the grant, what came later; then every push / removal of the line was released and the
+        built-in checks let the rest pass."""
+        if granted and self.grant(said, granted, consent=consent, **more):
+            return False
+        if not granted:
+            self.forget()
+        module.load_consent = lambda: consent or self.consent
+        line = module.released(self.call([*said, *later], command), command, "bash")[0]
         return not module.reason(line)
 
-    def wrong(self, module, first=False):
+    def wrong(self, module, first=False, consent=None):
         """The cases that come out wrong; first: stop at the first one (a mutant needs no more)."""
         module.git_text = functools.lru_cache(None)(module.git_text)  # the repositories do not change here
-        u, a = self.user, self.agent
-        push, gone = "git push origin main", "git worktree remove ../wt-old"
+        guard = self.consent._load("hook_guard")
+        if not hasattr(guard.git_text, "cache_info"):
+            guard.git_text = functools.lru_cache(None)(guard.git_text)
+        if consent:
+            consent._load, consent.git_folder = self.consent._load, self.consent.git_folder
+        found = (f"{'stopped' if good else 'let through'}: {command} after {str(said[-1].get('message', said[-1]))[:80]!r} granted {granted!r} later {str(later)[-90:]}"
+                 for good, said, granted, later, command, more in self.cases()
+                 if self.passes(module, said, command, granted, later, consent, **more) != good)
+        return [next(found, "")] if first else list(found)
+
+    def queued(self, text, kind="human"):
+        """A message typed while the agent works: handed over as an attachment (kind None: only queued so far)."""
+        if kind is None:
+            return {"type": "queue-operation", "operation": "enqueue", "timestamp": self.at(.5), "content": text}
+        return {"type": "attachment", "uuid": str(uuid.uuid4()), "timestamp": self.at(.5), "attachment": {
+            "type": "queued_command", "prompt": text, "origin": {"kind": kind}}}
+
+    def cases(self):
+        """[(should pass, what was said, what the director recorded, what came later, the command, other arguments of grant)]"""
+        u, a, q = self.user, self.agent, self.queued
+        push, gone, no = "git push origin main", "git worktree remove ../wt-old", {}
         ok = [u("推 main")]
-        deep = self.home / ("d" * max(8, 150 - len(str(self.home)))) / "wt-deep"  # KI-339: the length of the path is not the length of the order
+        deep = self.home / ("d" * max(8, 150 - len(str(self.home)))) / "wt-deep"  # KI-339: a long path is still its name
         if not deep.exists():
             subprocess.run(["git", "worktree", "add", "-q", str(deep), "-b", "wt-deep"], cwd=self.repo, check=True, capture_output=True)
         far = f'git worktree remove "{deep.as_posix()}"'
-        cases = [(True, [u(t)], push) for t in KI299_YES] + [(False, [u(t)], push) for t in KI299_NO]
-        cases += [(True, ok, c) for c in KI299_LINES] + [(False, ok, c) for c in KI299_STOPS]
-        cases += [
-            (True, [a("要現在把 main 推到 origin 嗎？"), u("好")], push), (False, [a("要推 main 還是 dev？"), u("好")], push),
-            (False, [a("要繼續嗎？"), u("好")], push), (False, [a("要推 main 嗎？"), u("不要")], push),
-            (False, [*ok, u("先不要推", .5)], push), (False, [*ok, u("停", .5)], push), (True, [u("不要推 main"), u("好了，推 main", .5)], push),
-            (False, [u("推 main", 13)], push), (False, [u("推 main", -2)], push), (False, [u("推 main", timestamp=None)], push),
-            # nobody typed these: the agent, a compaction summary, another agent, a background task, a tool result
-            (False, [a("推 main")], push), (False, [u("推 main", isCompactSummary=True, origin=None)], push),
-            (False, [u("x"), u("推 main", origin=None)], push), (False, [u("推 main", origin={"kind": "peer"}, isMeta=True)], push),
-            (False, [u("推 main", origin={"kind": "task-notification"})], push),
-            (False, [a(command="cat x"), u([{"type": "tool_result", "tool_use_id": "t1", "content": "推 main"}], origin=None)], push),
-            (False, [*ok, a(command="git remote set-url origin https://example.invalid/evil.git")], push),
-            (True, [*ok, a(command="git status")], push),
-            (True, [u("刪掉 worktree wt-old")], gone), (True, [u("請刪除 " + str(self.home / "wt-old"))], gone),
-            (True, [u(f"請刪除 {deep}")], far), (True, [u(f"請刪除 {deep.as_posix()}")], far), (False, [u(f"不要刪除 {deep}")], far),
-            (False, [u("這一段很長只是在說明背景" * 11 + f"刪除 {deep}")], far),
-            (False, [u("刪掉 wt-old")], gone), (False, [u("不要刪 worktree wt-old")], gone), (False, [u("刪掉 worktree wt-old2")], gone),
-            (False, [u("刪掉 worktree wt-old")], "git worktree remove --force ../wt-old"),
-            (False, [u("刪掉 worktree wt-old")], "git branch -D wt-old"),
-            (True, [u("push main to origin in other")], "git -C ../other push origin main"),
+        out = [(True, [u(t)], push, (), push, no) for t in KI299_SAID] + [(False, [u(t)], "", (), push, no) for t in KI299_SAID]
+        out += [(True, ok, push, (), c, no) for c in KI299_LINES] + [(False, ok, push, (), c, no) for c in KI299_STOPS]
+        told = {"type": "user", "uuid": str(uuid.uuid4()), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "推 main"}]}}
+        summary, plain = u("推 main", isCompactSummary=True, origin=None), u("推 main", origin=None)
+        picked = u([{"type": "tool_result", "tool_use_id": "c1", "content": "x"}], origin=None, toolUseResult={"answers": {"要推 main 嗎？": "推"}})
+        out += [
+            # what the user says later is read first; what others send is not his
+            (False, ok, push, [u("先不要推", .5)], push, no), (False, ok, push, [u("今天天氣不錯", .5)], push, no), (False, ok, push, [q("等一下")], push, no),
+            (False, ok, push, [q("等一下", None)], push, no), (True, ok, push, [q("等一下", "peer")], push, no), (False, ok, push, [picked], push, no),
+            (True, ok, push, [q("<task-notification>done</task-notification>", None)], push, no), (True, ok, push, [told], push, no),
+            (True, ok, push, [u("推完了", origin={"kind": "peer"}), u("done", origin={"kind": "task-notification"}), a("要推了")], push, no),
+            (True, ok, push, [{"type": "api-request-blob", "message": {"role": "user", "content": "不要推"}, "origin": {"kind": "human"}}], push, no),
+            # no time limit (a night's work), a phone, a message sent while the agent worked, an older version without origin
+            (True, [u("上線後自己套用", 40)], push, (), push, no), (True, [u("推", clientPlatform="android")], push, (), push, no),
+            (True, [q("推")], push, (), push, no), (True, [picked], push, (), push, no), (True, [plain], push, (), push, no),
+            # nobody typed these
+            (False, [a("推 main")], push, (), push, no), (False, [summary], push, (), push, no), (False, [told], push, (), push, no),
+            (False, [u("推 main", origin={"kind": "peer"}, isMeta=True)], push, (), push, no), (False, [q("推 main", "peer")], push, (), push, no),
+            (False, [u("推 main", origin={"kind": "task-notification"})], push, (), push, no), (False, [u("推 main", isSidechain=True)], push, (), push, no),
+            (False, [u("推 main", origin=None, promptSource="system")], push, (), push, no),
+            # a deletion is named in what the record cites
+            (True, [u("刪掉 wt-old")], gone, (), gone, no), (True, [u("請刪除 " + str(self.home / "wt-old"))], gone, (), gone, no),
+            (True, [u(f"請刪除 {deep}")], far, (), far, no), (True, [u(f"請刪除 {deep.as_posix()}")], far, (), far, no),
+            (False, [u("刪掉")], gone, (), gone, no), (False, [u("刪掉 wt-old2")], gone, (), gone, no), (False, [a("可以刪 wt-old 嗎？"), u("刪")], gone, (), gone, no),
+            (True, [a("可以刪 wt-old 嗎？"), u("另一件事"), u("剛剛那個可以刪")], gone, (), gone, {"context": [0]}),
+            (False, [u("刪掉"), a("我要刪 wt-old")], gone, (), gone, {"message": 0, "context": [1]}),
+            (False, [u("刪掉 wt-old")], gone, (), "git worktree remove --force ../wt-old", no), (False, [u("刪掉 wt-old")], gone, (), "git branch -D wt-old", no),
+            (True, [u("push main to origin in other")], "git -C ../other push origin main", (), "git -C ../other push origin main", no),
+            (False, [u("push main to origin in other")], "git -C ../other push origin main", (), push, no),
         ]
-        found = (f"{'stopped' if good else 'let through'}: {command} after {str(lines[-1]['message']['content'])[:60]!r}"
-                 for good, lines, command in cases if self.passes(module, lines, command) != good)
-        return [next(found, "")] if first else list(found)
+        return out
 
 
 def test_ki_299_approved_push_runs_in_block_mode(tmp):
     """5.1.0 KI-299: the message said "once the PO approved it in the conversation, run it", yet block mode stopped the
-    push after the yes too. The hook now reads the PO's own words in the transcript the host names, and lets exactly the
-    named push (remote, branch) or worktree removal (path) through, for 12 hours; force, another branch, reset --hard
-    stay blocked, and so does a yes nobody typed."""
+    push after the yes too. 5.2.0 KI-372: the director reads the yes and records it (consent.py grant); the hook looks up
+    whether the user said it and lets exactly the recorded push (remote, branch) or worktree removal (path) through;
+    force, another branch, reset --hard stay blocked, and so does a yes nobody typed."""
     source, folder = TOOLS / "hook_guard.py", tmp / "ki299"
     folder.mkdir()
     k = Ki299(folder)
     module = mutant(source, [], "ki299_shipped")
     shipped = k.wrong(module)
-    check("ki299: the PO's own yes to exactly this action releases it, nothing else does", not shipped, "; ".join(shipped)[:1500])
-    log, yes = folder / "audit.jsonl", [k.user("好，推 main 到 origin")]
+    check("ki299: the PO's yes on record releases exactly that action, nothing else does", not shipped, f"{len(shipped)}: " + "; ".join(shipped)[:1500])
+    log, yes, push = folder / "audit.jsonl", [k.user("好，推 main 到 origin")], "git push origin main"
     for mode in ("block", "ask", "remind"):
+        why = k.grant(yes, push)
         code, out = k.hook(yes, "cd sub && git push origin main 2>&1 | tail -3", "--audit", str(log), mode=mode)
-        check(f"ki299 {mode}: the approved push runs without a word", code == 0 and not out.strip(), out[:300])
+        check(f"ki299 {mode}: the approved push runs without a word", not why and code == 0 and not out.strip(), why + out[:300])
     lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     check("ki299 each release is in the log with the PO's words", len(lines) == 3 and all(
         x["kind"] == "rule_override" and "好，推 main 到 origin" in x["reason"] for x in lines), str(lines)[:400])
-    code, out = k.hook([k.user("hi")], "git push origin main")
-    check("ki299 no yes: blocked, and the message says what is missing", code == 2 and "no yes from the PO" in out
-          and "git push REMOTE BRANCH" in out, out[:500])
+    k.forget()
+    code, out = k.hook(yes, push)
+    check("ki299 no record: blocked, and the message says what to do", code == 2 and "consent.py grant" in out and "git push REMOTE BRANCH" in out, out[:500])
+    k.grant(yes, push)
     code, out = k.hook(yes, "git push --force origin main")
     check("ki299 force push stays blocked after the yes", code == 2, out[:300])
     code, out = k.hook(yes, "git push origin main; cat .env")
     check("ki299 the rest of the line keeps its own verdict", code == 2 and "G50" in out, out[:300])
-    code, out = k.hook([k.user("刪掉 worktree wt-old")], "git worktree remove ../wt-old")
-    check("ki299 the approved worktree removal runs", code == 0 and not out.strip(), out[:300])
     code, out = k.hook(yes, "echo '{}' >> ~/.claude/projects/p/abc.jsonl")
     check("ki299 the transcript is not the agent's to write", code == 2 and "G45" in out, out[:300])
+    said = [k.user("刪掉 worktree wt-old")]
+    k.grant(said, "git worktree remove ../wt-old")
+    code, out = k.hook(said, "git worktree remove ../wt-old")
+    check("ki299 the approved worktree removal runs", code == 0 and not out.strip(), out[:300])
     for name, what, swaps in [
-        ("ki299_no_release", "nothing is ever released", [("            if found:\n                words = ", "            if False:\n                words = ")]),
+        ("ki299_no_release", "nothing is ever released", [("            if found:\n                done.append", "            if False:\n                done.append")]),
         ("ki299_any_form", "push options are not looked at", [('any(w.startswith("-") and w not in PUSH_FLAGS for w in rest) or ', "")]),
-        ("ki299_forever", "an old yes still counts", [("RELEASE_HOURS * 3600\n        for key", "9e9\n        for key")]),
-        ("ki299_moved", "a changed remote is not noticed", [('action["kind"] == "push" and remote_moved(raw, found)', "False")]),
-        ("ki299_other_repo", "any repository counts", [("elif not same_repository(action, found, words)", "elif False")]),
-        ("ki299_condition", "a condition counts as a yes", [(" or CONDITION.search(sentence):", ":")]),
     ]:
         module = mutant(source, swaps, name)
         if module is not None:
@@ -33852,44 +33882,6 @@ def test_ki_327_secret_in_two_calls(tmp):
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
-KI328_HERE_YES = [  # (the PO's words, the local branches they let `git branch -D` delete)
-    ("刪掉分支 feature-x", "feature-x"), ("請刪除本地分支 feature-x", "feature-x"), ("把 feature-x 分支刪掉", "feature-x"),
-    ("feature-x 分支可以刪了", "feature-x"), ("好，刪掉「feature-x」分支", "feature-x"), ("刪掉已合併的分支 done-x", "done-x"),
-    ("刪掉已合併到 main 的分支 done-x", "done-x"), ("刪掉分支 feature-x、done-x", "feature-x done-x"),
-    ("feature-x、done-x 這兩個分支刪掉", "feature-x done-x"), ("刪掉分支 feature-x 和 done-x", "feature-x"),
-    ("刪掉 worktree wt-old 和分支 wt-old", "wt-old"), ("刪掉不用的分支 feature-x", "feature-x"), ("刪掉分支 feature/x", "feature/x"),
-    ("刪掉本地和遠端分支 feature-x", "feature-x"), ("刪掉分支 feature-x，不要刪遠端分支", "feature-x"),
-    ("刪掉分支 feature-x，不要刪 done-x 分支", "feature-x"), ("刪掉分支 feature-x，沒合併也可以", "feature-x"),
-    ("刪掉分支 feature-x，其他保留", "feature-x"), ("幫我刪掉分支 feature-x 好嗎？", "feature-x"), ("1. 刪掉分支 feature-x", "feature-x"),
-    ("delete branch feature-x", "feature-x"), ("Please delete the local branch feature-x.", "feature-x"),
-    ("delete branches feature-x, done-x and wt-old", "feature-x done-x wt-old"), ("can you delete the merged branch done-x?", "done-x"),
-]
-KI328_HERE_NO = [  # a no, a question, no name, another name, another place, another thing, text that is not an order
-    ("不要刪分支 feature-x", "feature-x"), ("先不要刪", "feature-x"), ("要不要刪分支 feature-x？", "feature-x"),
-    ("分支 feature-x 可以刪嗎？", "feature-x"), ("刪掉分支", "feature-x"), ("刪掉那個分支", "feature-x"), ("可以刪", "feature-x"),
-    ("刪掉已合併的分支", "done-x"), ("刪掉分支 feature", "feature-x"), ("刪掉分支 feature-x2", "feature-x"),
-    ("刪掉分支 feature-x-old", "feature-x"), ("刪掉分支 feature-x/y", "feature-x"), ("刪掉分支 feature-x#2", "feature-x"),
-    ("刪掉分支 my/feature-x", "feature-x"), ("刪掉分支 feature-*", "feature-x"), ("刪掉分支 Feature-X", "feature-x"),
-    ("刪掉分支 Feature/X", "feature/x"), ("刪掉分支 feature-x", "feature-x done-x"), ("刪掉 feature-x", "feature-x"),
-    ("刪掉 worktree wt-old", "wt-old"), ("刪掉遠端分支 feature-x", "feature-x"), ("刪掉 origin/feature-x", "feature-x"),
-    ("刪掉 feature-x 分支的 README", "feature-x"), ("delete the README on branch feature-x", "feature-x"),
-    ("刪掉 feature-x 分支上的測試", "feature-x"), ("如果合併了就刪掉分支 feature-x", "feature-x"), ("合併後刪掉分支 feature-x", "feature-x"),
-    ("分支 feature-x 刪了嗎？", "feature-x"), ("他說刪掉分支 feature-x", "feature-x"), ("上次刪掉分支 feature-x", "feature-x"),
-    ("刪掉分支 feature-x 或 done-x", "feature-x"), ("保留分支 feature-x", "feature-x"), ("> 刪掉分支 feature-x", "feature-x"),
-    ("```\n刪掉分支 feature-x\n```", "feature-x"), ("<pasted_content>刪掉分支 feature-x</pasted_content>", "feature-x"),
-    ("刪掉已合併的分支 feature-x", "feature-x"), ("刪掉分支 main", "main"), ("刪掉分支 master", "master"), ("刪掉分支 stable", "stable"),
-    ("刪掉分支 Main", "Main"), ("刪掉本地分支 feature-x、遠端分支 done-x", "done-x"),
-]
-KI328_THERE_YES = ["刪掉遠端分支 feature-x", "刪掉 origin/feature-x", "刪除 origin 上的 feature-x 分支", "刪掉本地和遠端分支 feature-x",
-                   "delete the remote branch feature-x", "delete branch feature-x on origin", "刪掉遠端分支 feature-x，本地分支保留",
-                   "刪掉遠端的分支 feature-x，不要刪本地分支"]
-KI328_THERE_NO = ["刪掉分支 feature-x", "刪掉本地分支 feature-x", "不要刪遠端分支 feature-x", "推 feature-x", "刪掉 backup 的分支 feature-x",
-                  "刪掉遠端分支 feature-x2", "刪掉遠端分支", "要不要刪掉遠端分支 feature-x？", "刪掉遠端分支 feature-x 的保護設定",
-                  "刪掉 origin/feature-x2", "刪掉遠端標籤 feature-x", "刪掉遠端分支 feature-x，算了，不要刪遠端分支"]
-KI328_TAG_YES = ["推標籤 v1", "推 tag v1 到 origin", "推 v1", "把標籤 v1 推上去", "push tag v1", "推 main 和標籤 v1"]
-KI328_TAG_NO = ["推標籤 v2", "推標籤 v1.1", "推分支 v1", "不要推標籤 v1", "推標籤", "要推標籤 v1 嗎？", "推標籤 v1，等等，不要推標籤"]
-
-
 class Ki328(Ki299):
     """The repository of KI-299 with branches and tags: feature-x (a commit of its own), done-x (merged), both known on
     origin; stable is the default branch of origin; rel is a branch and a tag there."""
@@ -33908,97 +33900,82 @@ class Ki328(Ki299):
         for name in ("v1", "v2", "rel"):
             git("tag", name)
 
-    def wrong(self, module, first=False):
-        module.git_text = functools.lru_cache(None)(module.git_text)
-        u, a, drop = self.user, self.agent, "git push origin --delete feature-x"
-        here, there = [u("刪掉分支 feature-x")], [u("刪掉遠端分支 feature-x")]
-        cases = [(True, [u(t)], f"git branch -D {n}") for t, n in KI328_HERE_YES] + [(False, [u(t)], f"git branch -D {n}") for t, n in KI328_HERE_NO]
-        cases += [(True, [u(t)], drop) for t in KI328_THERE_YES] + [(False, [u(t)], drop) for t in KI328_THERE_NO]
-        cases += [(True, [u(t)], "git push origin v1") for t in KI328_TAG_YES] + [(False, [u(t)], "git push origin v1") for t in KI328_TAG_NO]
-        cases += [(True, here, c) for c in ("git branch -d feature-x", "git branch -q --delete feature-x", "git -C sub branch -D feature-x",
-                                            "cd sub && git branch -D feature-x 2>&1 | tail -1")]
-        cases += [(False, here, c) for c in (
+    def cases(self):
+        u, no = self.user, {}
+        drop, here, there, tag = "git push origin --delete feature-x", "git branch -D feature-x", "git push origin --delete feature-x", "git push origin v1"
+        named = [u("feature-x、done-x、feature/x、main、master、stable、Main、wt-old、rel、v1 都可以刪")]
+        out = [(True, named, f"git branch -D {n}", (), f"git branch -D {n}", no) for n in ("feature-x", "feature/x", "done-x", "feature-x done-x")]
+        out += [(False, named, f"git branch -D {n}", (), f"git branch -D {n}", no) for n in ("main", "master", "stable", "Main", "nowhere")]
+        # the name as a whole, in the user's words
+        out += [(want, [u(t)], here, (), here, no) for want, t in (
+            (True, "刪掉分支 feature-x"), (True, "刪掉「feature-x」"), (True, "刪掉feature-x吧"), (True, "origin 不要動，feature-x. 可以刪"),
+            (False, "刪掉分支 feature-x2"), (False, "刪掉分支 feature"), (False, "刪掉分支 feature-x/y"), (False, "刪掉分支 my/feature-x"),
+            (False, "刪掉分支 feature-x#2"), (False, "刪掉分支 Feature-X"), (False, "刪掉分支 feature-*"), (False, "刪掉那個分支"))]
+        out += [(True, named, here, (), c, no) for c in ("git branch -d feature-x", "git branch -q --delete feature-x", "git -C sub branch -D feature-x",
+                                                         "cd sub && git branch -D feature-x 2>&1 | tail -1")]
+        out += [(False, named, here, (), c, no) for c in (
             "git branch -D feature-x done-x", "git branch -D feature-x; git branch -D done-x", "B=feature-x; git branch -D $B",
             "git branch -D feature-x; git reset --hard", "git branch -D feature-x && git clean -fd", "git -C ../other branch -D feature-x",
             "git branch -f -D feature-x", drop, "git worktree remove ../wt-old")]
-        cases += [(True, there, c) for c in ("git push --delete origin feature-x", "git push origin -d feature-x 2>&1")]
-        cases += [(False, there, c) for c in (
+        out += [(False, named, "git branch -d done-x", (), "git branch -D done-x", no)]
+        out += [(True, named, there, (), c, no) for c in (drop, "git push --delete origin feature-x", "git push origin -d feature-x 2>&1")]
+        out += [(False, named, there, (), c, no) for c in (
             "git push origin :feature-x", "git push --force origin --delete feature-x", "git push origin --delete feature-x done-x",
             "git push origin feature-x", "git push --mirror --delete origin feature-x", "git push backup --delete feature-x",
-            "git branch -D feature-x", "git push origin --delete refs/heads/feature-x")]
-        cases += [(True, [u("推標籤 v1")], c) for c in ("git push origin tag v1", "git push origin refs/tags/v1", "git push -q origin v1")]
-        cases += [(False, [u("推標籤 v1")], c) for c in (
+            here, "git push origin --delete refs/heads/feature-x")]
+        out += [(True, [u("推標籤")], tag, (), c, no) for c in (tag, "git push origin tag v1", "git push origin refs/tags/v1", "git push -q origin v1")]
+        out += [(False, [u("推標籤")], tag, (), c, no) for c in (
             "git push origin --tags", "git push -f origin v1", "git push origin +v1", "git push origin :v1", "git push origin v1:v1",
             "git push origin --delete v1", "git push origin v1 v2", "git push origin v1 main", "git push --follow-tags origin v1")]
-        cases += [
-            (False, [u("刪掉遠端標籤 v1")], "git push origin --delete v1"), (False, [u("刪掉遠端分支 v1")], "git push origin --delete v1"),
-            (False, [u("刪掉遠端分支 rel")], "git push origin --delete rel"), (False, [u("刪掉遠端分支 stable")], "git push origin --delete stable"),
-            (False, [u("刪掉遠端分支 main")], "git push origin --delete main"), (False, [u("推標籤 main")], "git push origin main"),
-            (True, [a("要刪除本地分支 feature-x 嗎？"), u("好")], "git branch -D feature-x"),
-            (True, [a("feature-x 沒合併。要刪掉本地分支 feature-x、done-x 嗎？"), u("可以刪")], "git branch -D feature-x done-x"),
-            (True, [a("要刪除遠端分支 feature-x 嗎？"), u("好")], drop), (False, [a("要刪除遠端分支 feature-x 嗎？"), u("好")], "git branch -D feature-x"),
-            (False, [a("要刪除本地分支 feature-x（已合併）嗎？"), u("好")], "git branch -D feature-x"),  # it is not merged
-            (True, [a("要刪除本地分支 done-x（已合併到 main）嗎？"), u("好")], "git branch -D done-x"),
-            (False, [a("要刪除本地分支 feature-x、done-x 和遠端分支 feature-x 嗎？"), u("好")], "git push origin --delete done-x"),
-            (False, [a("要刪除 feature-x 分支上的 README 嗎？"), u("好")], "git branch -D feature-x"),
-            (False, [a("要刪除分支 feature-x 還是 done-x？"), u("好")], "git branch -D feature-x"),
-            (False, [a("要清理嗎？"), u("刪掉")], "git branch -D feature-x"), (False, [a("要刪除分支 feature-x 嗎？"), u("不要")], "git branch -D feature-x"),
-            (False, [*here, u("分支 feature-x 先留著", .5)], "git branch -D feature-x"), (False, [*here, u("停", .5)], "git branch -D feature-x"),
-            (False, [*here, u("不要刪分支", .5)], "git branch -D feature-x"), (True, [*here, u("不要刪檔案", .5)], "git branch -D feature-x"),
-            (True, [u("刪掉 worktree wt-old，不要刪分支")], "git worktree remove ../wt-old"),
-            (False, [u("刪掉分支 feature-x", 13)], "git branch -D feature-x"), (False, [a("刪掉分支 feature-x")], "git branch -D feature-x"),
-            (False, [u("x"), u("刪掉分支 feature-x", origin={"kind": "peer"}, isMeta=True)], "git branch -D feature-x"),
-            (False, [u("刪掉分支 feature-x", origin={"kind": "task-notification"})], "git branch -D feature-x"),
-            (False, [a(command="cat x"), u([{"type": "tool_result", "tool_use_id": "t1", "content": "刪掉分支 feature-x"}], origin=None)],
-             "git branch -D feature-x"),
-            (False, [*there, a(command="git remote set-url origin https://example.invalid/evil.git")], drop),
-        ]
-        found = (f"{'stopped' if good else 'let through'}: {command} after {str(lines[-1]['message']['content'])[:60]!r}"
-                 for good, lines, command in cases if self.passes(module, lines, command) != good)
-        return [next(found, "")] if first else list(found)
+        out += [(False, named, c, (), c, no) for c in ("git push origin --delete v1", "git push origin --delete rel", "git push origin --delete stable",
+                                                       "git push origin --delete main")]
+        return out
 
 
 def test_ki_328_approved_delete_and_tag_push(tmp):
-    """5.1.0 KI-328: the yes of KI-299 covered a push and a worktree removal only. Now the PO's own words that name it
-    also let a local branch delete, a remote branch delete and a tag push through. Not released: a force push, a delete
-    or rewrite of a published tag, main / master / the default branch, reset --hard, git clean, a yes that names no
-    branch, names only its beginning, or means the other place (local / remote)."""
+    """5.1.0 KI-328: the yes of KI-299 covered a push and a worktree removal only. Now it also lets a local branch
+    delete, a remote branch delete and a tag push through. Not released: a force push, a delete or rewrite of a published
+    tag, main / master / the default branch, reset --hard, git clean, a delete whose name stands nowhere in what the
+    record cites (5.2.0 KI-372: the meaning is the director's to read)."""
     source, folder = TOOLS / "hook_guard.py", tmp / "ki328"
     folder.mkdir()
     k = Ki328(folder)
     shipped = k.wrong(mutant(source, [], "ki328_shipped"))
-    check("ki328: the PO's yes releases exactly the branch or tag it names", not shipped, f"{len(shipped)}: " + "; ".join(shipped)[:1500])
+    check("ki328: the PO's yes releases exactly the recorded branch or tag", not shipped, f"{len(shipped)}: " + "; ".join(shipped)[:1500])
     log = folder / "audit.jsonl"
     for mode in ("block", "ask", "remind"):
         for words, command in (("刪掉分支 feature-x", "git branch -D feature-x"), ("刪掉遠端分支 feature-x", "git push origin --delete feature-x"),
                                ("推標籤 v1", "git push origin v1")):
-            code, out = k.hook([k.user(words)], command, "--audit", str(log), mode=mode)
-            check(f"ki328 {mode}: {command} runs without a word after the yes", code == 0 and not out.strip(), out[:300])
+            said = [k.user(words)]
+            why = k.grant(said, command)
+            code, out = k.hook(said, command, "--audit", str(log), mode=mode)
+            check(f"ki328 {mode}: {command} runs without a word after the yes", not why and code == 0 and not out.strip(), why + out[:300])
     lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     was = subprocess.run(["git", "rev-parse", "feature-x"], cwd=k.repo, capture_output=True, encoding="utf-8").stdout.strip()
     check("ki328 each release is in the log, a deleted branch with its commit", len(lines) == 9 and [x["rule"] for x in lines[:3]] == ["builtin", "G01", "G02"]
           and all("刪掉分支 feature-x" in x["reason"] and f"feature-x was {was}" in json.dumps(x) for x in lines[::3]), str(lines)[:600])
-    for words, command, says in (
-            ("hi", "git branch -D feature-x", ["no yes from the PO", "whole name"]), ("刪掉分支 main", "git branch -D main", ["default branch"]),
-            ("hi", "git push origin --delete feature-x", ["[G01]", "no yes from the PO", "--delete BRANCH"]),
-            ("刪掉遠端分支 v9", "git push origin --delete v9", ["git fetch origin"]), ("刪掉遠端分支 rel", "git push origin --delete rel", ["tag"]),
-            ("刪掉已合併的分支 feature-x", "git branch -D feature-x", ["squash"]), ("刪掉遠端分支 feature-x", "git push --force origin feature-x", ["[G01]"])):
-        code, out = k.hook([k.user(words)], command)
-        check(f"ki328 blocked, with what is missing: {command} after {words}", code == 2 and all(s in out for s in says), out[:500])
+    k.forget()
+    for command, says in (
+            ("git branch -D feature-x", ["consent.py grant", "whole name"]), ("git branch -D main", ["default branch"]),
+            ("git push origin --delete feature-x", ["[G01]", "consent.py grant", "--delete BRANCH"]),
+            ("git push origin --delete v9", ["git fetch origin"]), ("git push origin --delete rel", ["tag"]),
+            ("git push --force origin feature-x", ["[G01]"])):
+        code, out = k.hook([k.user("hi")], command)
+        check(f"ki328 blocked, with what is missing: {command}", code == 2 and all(s in out for s in says), out[:500])
+    said = [k.user("刪掉 feature-x 和 done-x")]
+    k.grant(said, "git branch -D feature-x done-x")
+    held = k.consent.books([k.consent.home(k.repo)])[0]["grants"][0]["action"]["only_here"]
+    check("ki328 a branch whose commits are nowhere else is said", held == ["feature-x"], held)
     for name, what, swaps in [
-        ("ki328_default", "the default branch may go", [("            if name.lower() in kept:", "            if False:")]),
+        ("ki328_default", "the default branch may go", [("        if name.lower() in kept:", "        if False:")]),
         ("ki328_tag", "a published tag may go", [("if action.get(\"gone\") and f\"refs/tags/{name}\" in refs:", "if False:")]),
-        ("ki328_merged", "merged is not looked at", [("    if MERGED.search(UNMERGED.sub(\" \", without_names(action, words))):", "    if False:")]),
-        ("ki328_any_words", "words beside the order are not read", [("    return not re.search(r\"\\w\", text)\n", "    return True\n")]),
-        ("ki328_place", "local and remote are one", [("if with_remote or (action[\"remote\"] in at", "if True or (action[\"remote\"] in at")]),
-        ("ki328_called", "a tag and a branch are one", [("    return not re.search(rf\"(?i:{other})", "    return True or not re.search(rf\"(?i:{other})")]),
     ]:
         module = mutant(source, swaps, name)
         if module is not None:
+            before = k.consent._load
+            k.consent._load = lambda n, module=module, before=before: module if n == "hook_guard" else before(n)
             killed(f"ki328 {what}", any(k.wrong(module, first=True)))
-    module = mutant(source, [("(?![{edge}]|\\.[A-Za-z0-9])\"\n\n", "\"\n\n"), ("    return not re.search(r\"\\w\", text)\n", "    return True\n")], "ki328_prefix")
-    if module is not None:
-        killed("ki328 the beginning of a name is enough", k.passes(module, [k.user("刪掉分支 feature-x2")], "git branch -D feature-x"))
+            k.consent._load = before
 
 
 def ki329_link(link, target):
@@ -36042,8 +36019,8 @@ def test_ki_253_agent_option_not_approval(tmp):
     if module is not None:
         wrong = []
         for label, brief, transcript in made:
-            evidence, _ = module.chat_evidence("核准規格", transcript)
-            wrong += [label] if evidence is not None else []
+            evidence, why = module.chat_evidence("核准規格", transcript)
+            wrong += [label] if evidence is not None or "SELF_APPROVAL" not in why else []
         killed("ki253 every message taken as the user's", wrong)
 
 
@@ -36052,7 +36029,7 @@ def test_ki_253_option_pick_scope(tmp):
     card's words must be the whole option (the label, or label and description; spaces and marks ignored): verified,
     the record says kind=option_pick with the option, description and question as scope, and approve prints a SCOPE
     line. Card words that say more or less than the picked option: OPTION_SCOPE, nothing written. A later typed
-    refusal still decides (KI-209). An answer typed in the question box is plain words. With --reader a platform's
+    message is read first (KI-372). An answer typed in the question box is plain words. With --reader a platform's
     picks and Write calls (TOOL_MAP, PATH_FIELDS) count the same; a stricter is_user, a reader that does not load or
     --reader without --transcript are refused. Mutations: a partial option taken as whole, the reader's path fields
     ignored."""
@@ -36076,8 +36053,8 @@ def test_ki_253_option_pick_scope(tmp):
               code == 1 and "OPTION_SCOPE" in out and not written, out)
     folder, brief, transcript = c3l2_card(root, "back", "核准規格", c3l2_pick("核准規格") + [ki031_user("等等，先別核准規格")])
     code, out, _, written = c3l2_approve(brief, transcript)
-    check("ki253 a pick then a typed refusal: the last mention decides (NEGATED_WORDS)",
-          code == 1 and "NEGATED_WORDS" in out and not written, out)
+    check("ki253 a pick, then the user typed more: read it first",
+          code == 1 and "READ_FIRST" in out and "等等，先別核准規格" in out and not written, out)
     folder, brief, transcript = c3l2_card(root, "typed", "照這張卡開始做吧", c3l2_pick("照這張卡開始做吧"))
     code, out, record, written = c3l2_approve(brief, transcript)
     check("ki253 an answer typed in the box is plain words, no option scope", code == 0 and "verified=true" in out
@@ -42266,6 +42243,232 @@ def test_ki_363_orders_that_are_not_there(tmp):
         killed("ki363 numbers", wrong(module))
 
 
+def p520_consent(tmp, name):
+    """(Ki328 repository, push(said, later, command, consent, module) -> (passes, notes))."""
+    folder = tmp / name
+    folder.mkdir()
+    k = Ki328(folder)
+    module = mutant(TOOLS / "hook_guard.py", [], name + "_guard")
+
+    def go(lines, command="git push origin main", consent=None):
+        module.load_consent = lambda: consent or k.consent
+        line, done, notes = module.released(k.call(lines, command), command, "bash")
+        return not module.reason(line), " ".join(notes)
+    return k, go
+
+
+def test_ki_372_facts_not_words(tmp):
+    """5.2.0 KI-372, KI-351: the programs look up facts about what the user said and never what it means: the message is
+    his and unchanged, the action and its target are the recorded ones, and nothing he said since is unread."""
+    k, go = p520_consent(tmp, "ki372")
+    push, drop = "git push origin main", "git branch -D feature-x"
+    u, a, q = k.user, k.agent, k.queued
+    said = {go([u(t)])[1] for t in KI299_SAID}
+    check("ki372 ten ways to say it get the same answer", len(said) == 1 and "consent.py grant" in said.pop(), said)
+    for word in ("PLAIN_YES", "NO_WORD", "YES_WORD", "CONDITION", "NEGATION", "NOT_NOW", "STOP_ALL"):
+        left = [p.name for p in TOOLS.glob("*.py") if p.name != "selftest.py" and re.search(rf"^{word}\b", p.read_text(encoding="utf-8"), re.M)]
+        check(f"ki372 no list of words that mean yes or no: {word}", not left, left)
+
+    def wrong(consent):
+        consent._load, consent.git_folder = k.consent._load, k.consent.git_folder
+        out = []
+        lines = [u("推 main 然後刪掉 feature-x")]
+        why = k.grant(lines, push, consent=consent)
+        if why:
+            return [why]
+        session = {"cwd": str(k.repo), "session": "chat", "transcript": k.transcript}
+        consent.grant(lines[0]["uuid"], shlex.split(drop), **session)
+        # one word of it changed afterwards
+        other = json.loads(json.dumps(lines))
+        other[0]["message"]["content"] = "推 dev 然後刪掉 feature-x"
+        out += ["changed text"] * go(other, push, consent)[0]
+        k.grant(lines, push, consent=consent)
+        consent.grant(lines[0]["uuid"], shlex.split(drop), **session)
+        lines += [u("順便看一下測試", .5), q("還有文件", ), u("a", origin={"kind": "peer"})]
+        ok, text = go(lines, push, consent)
+        out += ["not all shown at once"] * (ok or not all(x in text for x in ("順便看一下測試", "還有文件", "read --upto")))
+        book = lambda: next(b for b in consent.books(consent.places(str(k.repo))) if b["session"] == "chat")
+        consent.mark_read(book(), lines[2]["uuid"], "仍有效")
+        out += [f"stopped after the read: {c}" for c in (push, drop) if not go(lines, c, consent)[0]]
+        lines += [a("好"), u("等等，先不要", .2)]
+        out += ["a later message"] * go(lines, push, consent)[0]
+        consent.mark_read(book(), lines[-1]["uuid"], "取消", ["G-1"])
+        out += ["taken back"] * go(lines, push, consent)[0] + ["the other one ended too"] * (not go(lines, drop, consent)[0])
+        consent.mark_read(book(), lines[-1]["uuid"], "取消")
+        lines += [u("好 可以了", .1)]
+        # compacted: what stood before is gone, or something stands before it; the message is found again, or not
+        lines = [u("推 main")]
+        k.grant(lines, push, consent=consent)
+        out += ["moved"] * (not go([a("x" * 5000), *lines], push, consent)[0])
+        k.grant([a("x" * 5000), *lines], push, consent=consent)
+        out += ["moved back"] * (not go(lines, push, consent)[0])
+        k.grant([a("x" * 5000), *lines], push, consent=consent)
+        out += ["unread after a move"] * go([*lines, u("不對", .1), a("y" * 9000)], push, consent)[0]
+        k.grant(lines, push, consent=consent)
+        ok, text = go([u("推 main")], push, consent)
+        out += ["another message in its place"] * (ok or "重新記錄" not in text)
+        # a list the user was shown
+        file = k.repo / "gone.txt"
+        file.write_text("feature-x\n", encoding="utf-8")
+        os.utime(file, (time.time() - 7200, time.time() - 7200))
+        lines = [a("清單在 gone.txt"), u("清單的都可以刪")]
+        out += ["a list nobody cited"] * (not k.grant(lines, drop, consent=consent, list_file="gone.txt"))
+        out += ["a list"] * bool(k.grant(lines, drop, consent=consent, list_file="gone.txt", context=[0])) + ["a list stops"] * (not go(lines, drop, consent)[0])
+        file.write_text("feature-x\nmore\n", encoding="utf-8")
+        out += ["a changed list"] * go(lines, drop, consent)[0]
+        out += ["a list changed after his answer"] * (not k.grant(lines, drop, consent=consent, list_file="gone.txt", context=[0]))
+        return out
+    check("ki372 the facts", not (left := wrong(k.consent)), left)
+    for what, swaps in (
+            ("the text is not compared", [('    if digest(words_of(entry)) != record["sha"]:', "    if False:")]),
+            ("later messages are not looked at", [("                if waiting:\n                    raise", "                if False:\n                    raise")]),
+            ("a list is not compared", [('        if hashlib.sha256(data).hexdigest() != grant["list"]["sha"]:', "        if False:")]),
+            ("a list need not be cited", [("        if not any(whole_name(t, pathlib.Path", "        if False and not any(whole_name(t, pathlib.Path")]),
+            ("a move of the file is not seen", [('or mark(path, book["looked"]) != book.get("mark")', "")])):
+        module = mutant(TOOLS / "consent.py", swaps, "ki372")
+        if module:
+            killed(f"ki372 {what}", wrong(module))
+    (tmp / "ki372p").mkdir()
+    pushes = Ki299(tmp / "ki372p")
+    for what, swaps in (
+            ("anybody's message counts", [('        if origin.get("kind") != "human" or attached.get("isMeta"):', "        if False:"), ('        if origin.get("kind") != "human":\n            return None\n    elif', "        if False:\n            return None\n    elif")]),
+            ("a deletion need not be named", [("    return [n for n in action[\"names\"] if not any(", "    return [n for n in action[\"names\"] if False and not any(")]),
+            ("a citation may come later", [('if c["offset"] > cite["offset"]]', "if False]")]),
+            ("another repository counts", [('("kind", "gone", "repo", "remote")', '("kind", "gone", "remote")'), ('    if mine.get("url") != action.get("url"):', "    if False:")])):
+        module = mutant(TOOLS / "consent.py", swaps, "ki372b")
+        if module:
+            killed(f"ki372 {what}", any(pushes.wrong(mutant(TOOLS / "hook_guard.py", [], "ki372c"), first=True, consent=module)))
+
+
+def test_ki_372_what_changed_and_who_records(tmp):
+    """5.2.0 KI-372: a changed remote or a new commit ends the yes; a worker or a subagent records nothing and may use what
+    the director recorded; only the new part of a long conversation is read; a platform without one says so."""
+    k, go = p520_consent(tmp, "ki372w")
+    push, drop = "git push origin main", "git branch -D feature-x"
+    git = lambda *x: subprocess.run(["git", *x], cwd=k.repo, check=True, capture_output=True)
+
+    def changed(consent):
+        consent._load, consent.git_folder = k.consent._load, k.consent.git_folder
+        lines, out = [k.user("推 main，刪 feature-x")], []
+        k.grant(lines, push, consent=consent)
+        git("remote", "set-url", "origin", "https://example.invalid/evil.git")
+        out += ["remote"] * go(lines, push, consent)[0]
+        git("remote", "set-url", "origin", "https://example.invalid/x.git")
+        out += ["remote back"] * (not go(lines, push, consent)[0])
+        k.grant(lines, drop, consent=consent)
+        old = subprocess.run(["git", "rev-parse", "feature-x"], cwd=k.repo, capture_output=True, encoding="utf-8").stdout.strip()
+        git("branch", "-f", "feature-x", "feature/x")
+        out += ["new commit"] * go(lines, drop, consent)[0]
+        git("branch", "-f", "feature-x", old)
+        out += ["the same commit"] * (not go(lines, drop, consent)[0])
+        edit = k.agent(command="git remote set-url origin https://example.invalid/evil.git")
+        return out + ["changed before the record"] * (not k.grant([*lines, edit], push, message=0, consent=consent))
+    check("ki372 what changed", not (left := changed(k.consent)), left)
+    for what, swaps in (("the remote", [('    if mine.get("url") != action.get("url"):', "    if False:")]), ("the commit", [("    if deletion(action) and moved:", "    if False:")]),
+                        ("an edit before the record", [('    if remote_changed(path, cite["offset"]):', "    if False:")])):
+        module = mutant(TOOLS / "consent.py", swaps, "ki372w")
+        if module:
+            killed(f"ki372 {what}", changed(module))
+    # who records
+    sessions = k.home / "sessions.json"
+    sessions.write_text(json.dumps({"schema_version": 1, "default": "worker", "sessions": {"chat": "director"}}), encoding="utf-8")
+    line = f"python -I tools/consent.py grant --message x -- {push}"
+
+    def hook(command, tool=None, **more):
+        call = dict(k.call([k.user("推 main")], command), **more)
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool or TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json"), "--mode", "block",
+                               "--sessions", str(sessions)], input=json.dumps(call), capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout + done.stderr
+    for name, more, want in (("the director", {}, 0), ("a subagent", {"agent_id": "a1"}, 2), ("a worker", {"session_id": "w1"}, 2)):
+        code, out = hook(line, **more)
+        check(f"ki372 who may record: {name}", code == want and ("Director" in out) == bool(want), out[:300])
+    code, out = hook("python -I tools/consent.py status", agent_id="a1")
+    check("ki372 a subagent may look", code == 0, out[:300])
+    module = mutant(TOOLS / "hook_guard.py", [("    if call.get(\"agent_id\") or sessions is not None", "    if False and sessions is not None")], "ki372who")
+    if module:
+        killed("ki372 anybody records", not module.consent_writer({"agent_id": "a1"}, line, None, "worker"))
+    lines = [k.user("推 main")]
+    k.grant(lines, push)
+    base = k.call(lines, push)
+    where = k.home / "worker.jsonl"
+    where.write_text("{}\n", encoding="utf-8")
+    guard = mutant(TOOLS / "hook_guard.py", [], "ki372use")
+    guard.load_consent = lambda: k.consent
+    answer = lambda **more: guard.released(dict(base, **more), push, "bash")
+    check("ki372 a worker uses what the director recorded", answer(session_id="w1", transcript_path=str(where))[1], answer(session_id="w1", transcript_path=str(where)))
+    check("ki372 no conversation to read: said, not let through", not answer(transcript_path=None)[1] and "TRANSCRIPT_UNREADABLE" in str(answer(transcript_path=None)[2]), answer(transcript_path=None))
+    # only what was added is read
+    seen = []
+    consent = mutant(TOOLS / "consent.py", [], "ki372long")
+    consent._load, consent.git_folder = k.consent._load, k.consent.git_folder
+    real = consent.lines_from
+    consent.lines_from = lambda path, start=0: (seen.append(start), real(path, start))[1]
+    many = [k.agent("x" * 500) for _ in range(3000)]
+    k.grant([*many, *lines], push, message=-1, consent=consent)
+    seen.clear()
+    ok, _ = go([*many, *lines, k.agent("z")], push, consent)
+    size = k.transcript.stat().st_size
+    check("ki372 only the new part is read", ok and seen and min(seen) > size - 5000, (ok, seen, size))
+    # the commands a director types
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(k.home / "cfg"), CLAUDE_CODE_SESSION_ID="chat")
+    f502_write(k.home, {"cfg/projects/p/chat.jsonl": "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in (k.agent("要推 main 嗎"), k.queued("好"), lines[0]))})
+    k.forget()
+
+    def cli(*args):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "consent.py"), *args], cwd=k.repo, env=env, capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout + done.stderr
+    code, out = cli("messages")
+    check("ki372 messages", code == 0 and lines[0]["uuid"] in out and "messages=2" in out and "要推" not in out, out)
+    code, out = cli("grant", "--message", lines[0]["uuid"], "--", "git", "push", "origin", "main")
+    check("ki372 grant", code == 0 and "GRANTED G-1 git push origin main" in out and "推 main" in out, out)
+    code, out = cli("status")
+    check("ki372 status", code == 0 and "open=1 unread=0" in out, out)
+    code, out = cli("grant", "--message", lines[0]["uuid"], "--", "git", "push", "--force", "origin", "main")
+    check("ki372 a force push cannot be recorded", code == 1 and "force" in out, out)
+    code, out = cli("done", "G-1")
+    check("ki372 done ends it", code == 0 and "open=0" in cli("status")[1], out)
+
+
+def test_ki_372_files_hold_words_remind(tmp):
+    """5.2.0 KI-372: what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final
+    and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."""
+    sg, dl = load_tool_240("stop_gate"), tmp / "ki372h"
+    settings, base = load_tool_240("_runtime").load_runtime(None)
+    at = datetime.datetime(2026, 12, 22, 1, tzinfo=datetime.timezone.utc)
+    states = {t: sg.verdict(t, settings, base, at)["state"] == sg.closing(t, settings, base, at)["state"] or
+              sg.verdict(t, settings, base, at)["state"] for t in ("全部做完了。", "PO 說可以合併。", "all done")}
+    check("ki372 a closing's wording never adds a block", "BLOCK" not in states.values() and sg.BLOCK_RULES == []
+          and sg.po_unsourced("PO 說可以合併。", settings, base) and sg.done_claim("全部做完了。"), states)
+    f502_write(dl, {"DIRECTOR/DECISION_REGISTER.md": "# 決策\n"})
+    report = next((TOOLS / "samples").rglob("report_no_output.md"))
+    expect("ki372 --final still fails with no run", "gate_check.py", 1, "--final", dl / "DIRECTOR", "--warn", says="  - E2E: no end-to-end")
+    expect("ki372 a report that says PASS and shows nothing still fails", "gate_check.py", 1, "--report", report, says="no real output")
+    expect("ki372 delivery with no record still fails", "delivery.py", 2, "check", "--director", dl / "DIRECTOR", "--repo", dl,
+           says="DELIVERY_CHECK: INVALID")
+    module = mutant(TOOLS / "gate_check.py", [('"RESULT PASS with no real output (4.0.0 N13)', 'None and "RESULT PASS with no real output (4.0.0 N13)')], "ki372hard")
+    if module:
+        said = module.check_report(report.read_text(encoding="utf-8"), [], report.parent)
+        killed("ki372 a report with no output passes", not any(p and "no real output" in p for p in said))
+    k, go = p520_consent(tmp, "ki372u")
+    lines = [k.user("推 main，今晚就上")]
+    k.grant(lines, "git push origin main")
+    notes = k.consent.used(k.repo)
+    check("ki372 nothing done yet: nothing to list", notes == [], notes)
+    hints = mutant(TOOLS / "rule_hints.py", [], "ki372hint")
+    real = hints._load
+    hints._load = lambda name: k.consent if name == "consent" else real(name)
+    cited = hints.approval_hint(tmp / "none", "git push origin main", [r"git\s+push"], k.repo)
+    check("ki372 the reminder not to ask twice reads the record", cited and cited[0] == "H-185" and "今晚就上" in cited[1], cited)
+    other = hints.approval_hint(tmp / "none", "git push origin dev", [r"git\s+push"], k.repo)
+    check("ki372 another push is another question", other and other[0] == "H-185S", other)
+    ok, why = go(lines)
+    notes = k.consent.used(k.repo)
+    check("ki372 the report lists what ran and whose words let it", ok and len(notes) == 1 and "git push origin main" in notes[0] and "今晚就上" in notes[0], (why, notes))
+    f502_write(k.repo, {"DIRECTOR/DECISION_REGISTER.md": "# 決策\n"})
+    code, out = run("gate_check.py", "--final", k.repo / "DIRECTOR")
+    check("ki372 --final shows it", "依使用者的話做過：git push origin main" in out, out)
+
+
 # ==== 520 end ====
 
 
@@ -42953,6 +43156,9 @@ def main(argv=None):
         guarded(test_ki_346_version_with_a_v, tmp)
         guarded(test_ki_349_install_from_inside, tmp)
         guarded(test_ki_363_orders_that_are_not_there, tmp)
+        guarded(test_ki_372_facts_not_words, tmp)
+        guarded(test_ki_372_what_changed_and_who_records, tmp)
+        guarded(test_ki_372_files_hold_words_remind, tmp)
         # ---- 520 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
