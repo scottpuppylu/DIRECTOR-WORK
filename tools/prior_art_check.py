@@ -355,6 +355,8 @@ def new_files(text, order_path):
 
 def read_by_director(problems, order_path, text):
     """6.0.0 (KI-404): (what still stops, notes): too few candidates, or one search tool, and that is all there is: the Director reads it and says why."""
+    if not problems or not pathlib.Path(__file__).with_name("_runtime.py").is_file():  # copied out alone (KI-159): it checks as before, and nothing goes
+        return problems, []
     return runtime().director_read("survey", pathlib.Path(order_path).resolve().parent, problems, r"PRIOR_ART_TOO_THIN|C0_NONE_FOUND_NO_LOG", text)
 
 
