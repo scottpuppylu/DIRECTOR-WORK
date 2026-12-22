@@ -1323,6 +1323,10 @@ def thought_problems(text):
         rows = [l for l in part.group(1).splitlines() if l.lstrip().startswith("|")][2:] if part else []
         if part and no_words("\n".join(said)) and all(no_words(c) for l in rows for c in split_cells(l)):
             problems.append(f"第 {number} 欄 {name}: empty（真的沒有就寫「沒有，因為…」）")
+    for key in ("ISSUED_BY", "PRIMARY_WORKER", "MODEL / EFFORT", "FALLBACK", "BASE_REF"):
+        said = (order_value(text, key) or "").strip()
+        if said and re.fullmatch(r"(?i)TODO|TBD|待補|待確認|未定|x|[-—?？]+", said):
+            problems.append(f"{key}: {said} says nothing yet")
     index = re.search(r"^\|[^\n]*這張要用的重點[^\n]*\n\|[-| :\t]+\n((?:\|[^\n]*\n?)*)", text, re.M)
     for row in index.group(1).splitlines() if index else []:
         cells = split_cells(row)
@@ -2484,6 +2488,15 @@ BLOCK_RULES = [
          "REVIEW_PACK: NONE\n",
          "REFERENCES_TRIED: 試過 <canvas> 截圖和 `<video>` 標籤，都不行\n",
          "BLOCKED_BY_GUARD: G50 擋了 cat <檔>；Allowed 的寫法試過，要總監決定\n"]},
+    {"id": "ORDER_SAYS_NOTHING", "purpose": "an order for DW 6 says why, what was compared, what is known and how the result is looked at "
+     "(KI-398, KI-384): whoever does it never heard the user", "why_not_remind": "after it has gone out the work is done to the letter of an "
+     "empty line, and the user finds out from the result", "allowed": "write it; `照他說的：<原話>` when he said how, `不用，只跑驗證` for a check; "
+     "a small thing needs no order; an order for older rules is not asked",
+     "negatives": [
+         "DW_RULES = 6.0.0\n想過：照他說的：「草換成短一點的」\n",
+         "DW_RULES = 6.0.0\n想過：不用，只跑驗證\n",
+         "DW_RULES = 6.0.0\n想過：無障礙和一般兩種都比過，選一般\n",
+         "DW_RULES = 5.1.0\n把右外野的燈補亮。\n"]},
 ]
 
 
@@ -2980,6 +2993,7 @@ def skeleton_worktree_line(root):
 # placeholder it gets (NONE or N/A answers one that does not apply), and the template fields it leaves out, each
 # written only in a case the order does not fix. selftest checks that every template field is in one or the other.
 SKELETON_FIELDS = {
+    "SIBLINGS_CHECKED": "<NONE 或同類查了哪些、有沒有一樣的問題（修錯或改既有的東西時）>",
     "PO_ACCEPTANCE": "<NONE 或 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
     "RESEARCH": "<C0 檔路徑或「工單 C0 節」；ROUTINE 寫 N/A>",
     "REFERENCES_TRIED": "<NONE 或試過的外部做法和結果（回報做不到、GAP 時必填）>",
@@ -3077,7 +3091,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "  STABILITY: <既有功能有沒有動到>",
         "DONE:",
         "- <完成項目，附證據路徑>",
-        "SIBLINGS_CHECKED: <修錯或改既有的東西時：同類查了哪些、有沒有一樣的問題；沒有同類寫 NONE>",
+        skeleton_line("SIBLINGS_CHECKED"),
         "TESTS:",
     ]
     for ac in acs:

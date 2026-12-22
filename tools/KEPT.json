@@ -1295,12 +1295,10 @@
    "because": "KI-384：空白範本沒寫語言照樣提醒，另外因為欄位空白派不出去（結束碼 1），比 5.1.0 嚴"
   },
   {
-   "kind": "old test",
-   "name": "test_ki_167_purpose_edit_asks",
-   "checks": [
-    "ki167 director Write PURPOSE.md asks (G55)"
-   ],
-   "because": "KI-406：使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」。總監加一條或改寫直接做、記原話、告訴他；拿掉一條、用 shell 寫、工作線改，照樣先問（test_b2a_purpose_by_the_director）"
+   "kind": "section",
+   "name": "docs/05_models_effort.md#可用的模型（名稱會更新，以官方為準）",
+   "now": "docs/05_models_effort.md#可用的模型",
+   "because": "KI-425：名字和版號寫了一定過期，改成看平台現在的選單、官方連結和怎麼挑；角色表的級別也改成形容詞"
   },
   {
    "kind": "old test",

@@ -89,11 +89,16 @@ def test_b2a_one_command_reads_the_whole_order(tmp):
         if (code == 0) != ok:
             wrong[words] = out[-500:]
     check("b2a 398 blank words do not go, a reason does", not wrong, wrong)
+    code, out = b2a_send(root, B2A_ORDER.replace("session「甲」", "待確認"))
+    check("b2a 384 a worker still to be found is no worker", code == 1 and "PRIMARY_WORKER: 待確認" in out, out[-1500:])
     old = B2A_ORDER.replace(line + "\n", "").replace("DW_RULES       = 6.0.0", "DW_RULES       = 5.1.0").replace("| 近處看得到草葉", "| 適當")
     code, out = b2a_send(root, old)
     check("b2a 384 an older order is told, not held", code == 0 and "想過" not in out.split("ORDER_LOOKED_AT")[0].split("ORDER_FIELDS")[1] and "vague" in out, out[-1500:])
     code, out = b2a_send(root, B2A_ORDER.replace("- 這次只做：貼圖和近處的草\n", ""))
     check("b2a 425 no step named: said, not held", code == 0 and "WARN ORDER_STEP" in out, out[-1500:])
+    plain = load_tool_240("gate_check")
+    rule = next(r for r in plain.BLOCK_RULES if r["id"] == "ORDER_SAYS_NOTHING")
+    check("b2a 398 what the rule must not stop", len(rule["negatives"]) >= 3 and not any(plain.thought_problems(n) for n in rule["negatives"]), rule)
     gate = mutant(TOOLS / "gate_check.py", [("    return problems + thought_problems(text)", "    return problems")], "b2a398")
     if gate:
         killed("b2a 398 the blank line is not looked at", not any("想過" in p for p in gate.check_order(B2A_ORDER.replace(line, "想過：無"), [])))
@@ -232,4 +237,6 @@ def test_b2a_purpose_by_the_director(tmp):
     more, other, gone = edit("品質。\n", "品質。\n3. 先查再做。\n"), edit("一條連結就能開工。", "一條連結就能開工，不用裝東西。"), edit("2. 省額度，不犧牲品質。\n", "")
     got = {name: ki67_hook(root, call, who)[0] for name, call, who in (
         ("more", more, "director"), ("other words", other, "director"), ("gone", gone, "director"), ("a worker", more, "worker"), ("shell", ki67_sh("echo goal >> PURPOSE.md"), "director"))}
-    check("b2a 406 purpose", got == {"more": "allow", "other words": "allow", "gone": "ask", "a worker": "ask", "shell": "ask"}, got)
+    (root / "PURPOSE.md").unlink()
+    got["the first one"] = ki67_hook(root, {"tool_name": "Write", "tool_input": {"file_path": str(root / "PURPOSE.md"), "content": "1. 新的\n"}}, "director")[0]
+    check("b2a 406 purpose", got.pop("the first one") == "ask" and got == {"more": "allow", "other words": "allow", "gone": "ask", "a worker": "ask", "shell": "ask"}, got)

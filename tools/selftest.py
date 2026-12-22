@@ -26653,8 +26653,7 @@ def test_ki_167_purpose_edit_asks(tmp):
                      {"tool_name": "Write", "tool_input": {"file_path": str(folder / "docs" / "PURPOSE.md"), "content": "x"}},
                      ki67_sh("echo goal >> PURPOSE.md")):
             decision, why = ki67_hook(folder, call, profile)
-            free = profile == "director" and call["tool_name"] == "Write"  # 6.0.0 KI-406: he keeps it up to date; what goes, and an edit of a file that cannot be read, is asked (test_b2a_purpose_by_the_director)
-            check(f"ki167 {profile} {call['tool_name']} PURPOSE.md {'goes' if free else 'asks (G55)'}", decision == ("allow" if free else "ask") and (free or "[G55]" in why),
+            check(f"ki167 {profile} {call['tool_name']} PURPOSE.md asks (G55)", decision == "ask" and "[G55]" in why,
                   (decision, why[:160]))
     for call in ({"tool_name": "Edit", "tool_input": {"file_path": str(folder / "PURPOSE_NOTES.md"), "old_string": "a",
                                                       "new_string": "b"}},

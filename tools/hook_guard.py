@@ -6067,8 +6067,8 @@ def purpose_kept(call):
     """6.0.0 KI-406: this edit of PURPOSE.md can be read and leaves every item it had (reworded is not gone)."""
     import difflib
     done = edited(call)
-    if done is None or done[2] is None or call.get("agent_id"):
-        return False
+    if done is None or not (done[1] or "").strip() or done[2] is None or call.get("agent_id"):
+        return False  # the first one is the PO's to confirm, as the first card is
     rows = [[line.strip() for line in text.splitlines() if re.match(r"\s*(?:[-*]|\d+\.)\s+\S", line)] for text in done[1:]]
     left = [row for row in rows[1] if row not in rows[0]]
     return bool(done[2].strip()) and all(row in rows[1] or any(difflib.SequenceMatcher(None, row, new).ratio() >= 0.5 for new in left) for row in rows[0])
