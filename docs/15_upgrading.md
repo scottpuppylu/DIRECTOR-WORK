@@ -18,6 +18,13 @@
 4. 換成新版檔案後先跑 `python -I -X utf8 tools/migrate_check.py --project <專案>`（5.1.0，KI-332）：只讀，列出總監檔、工單、設定裡還用舊寫法的地方和每一項怎麼改。看過沒問題再加 `--write`，它先備份再改標 `auto` 的項目；標 `manual` 的自己改。
 5. 每一版做完跑：`tools/doctor.py`、`tools/selftest.py`（5.1.0 起在專案裡只驗安裝，一分鐘內；加 `--quick` 再跑基本測試，一兩分鐘；兩種都不能當發版證據）、專案的 guard_check。都過了，在 `DIRECTOR_OPERATING_RULES.md` 改版本號和 commit（5.1.0 起 `install.py` 以 `~ OLD_VERSION <檔>:<行>` 列出還寫著舊版號的規則檔，照單改完），在 `DECISION_REGISTER.md` B 節記一列。
 
+### 5.2.0：這次要看的（KI-347、KI-351、KI-372）
+
+- 5.1.0 時手動放的臨時檢查 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，留著不會重複提醒，`install.py` 會印 `~ OLD_COPY` 列出它。確認檔頭寫著 `5.1.0 interim check (KI-347`，就把它移到 `_trash_pending/` 交給清理員；沒有這一行的是專案自己的檢查，不要動。
+- `DIRECTOR/REQUESTS.md` 由安裝建立空表，已經有的不會改。升級後把還沒做完的使用者要求補記進去。
+- 使用者以前在對話裡的同意不會自動帶過來。要執行推送、刪除時，總監用 `consent.py grant` 記一次原來那則訊息就好，不用再問使用者。
+- 收尾檢查不再擋「說完成」和「使用者說過」這兩種字面判斷，改成提醒；交件的檢查（`gate_check.py --final`、`--report`、`delivery.py`）照樣擋。設定裡的 `po_source_strict` 不再有作用，可以拿掉。
+
 ### 升級後檢查
 
 - 防護沒有變弱：guard_check 每一項都還在，hook 和設定沒有被拿掉（`tools/setup_check.py`）。
