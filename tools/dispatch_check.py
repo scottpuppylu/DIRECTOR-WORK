@@ -23,6 +23,8 @@ DIRECTOR/tools/): the table above.
 
   dispatch_check.py --log DIRECTOR_LOG.md [--table FILE] [--strict] [--config director_work.json]
   dispatch_check.py --order WO-012.md ...                (4.0.0: the LANG line of order files)
+                                                         (6.0.0, KI-384: NOT the fields and the acceptance: gate_check.py
+                                                         --order reads those; the last lines say what was looked at)
   dispatch_check.py --review-request MSG.md ...          (5.0.0: conclusion words in a dispatch / review request)
 
 Review request (5.0.0, KI-172): a dispatch or review-request message that tells the reviewer the score, the verdict or
@@ -81,7 +83,7 @@ they were not used) or `BORROWED: NONE <reason>` on the line. Without one it pri
 exit 1 like every other warning); a report with no RESEARCH line or RESEARCH: N/A is not asked.
 
 Exit 0 (warnings included) unless --strict, then 1 on a warning; the warnings read from words (PO_UNSOURCED, REVIEW_REQUEST,
-HAVE_IT_MISSING, STOPPED_WORK) never count for it (6.0.0, KI-383); 1 on a spec gate failure; 2 on an input error
+HAVE_IT_MISSING, STOPPED_WORK) and ORDER_BLANK never count for it (6.0.0, KI-383); 1 on a spec gate failure; 2 on an input error
 (missing, empty or non-UTF-8 --log, bad table, no --log, --dup or --order, a --repo that git cannot read).
 """
 import argparse
@@ -409,13 +411,31 @@ def project_says(log, config=None):
     return rows, note
 
 
+# 6.0.0 (KI-384): the names an order gives these three things, anywhere on a line: a project may have its own form
+ORDER_PARTS = (r"\bWORKER|OWNER|ASSIGNEE|負責|執行|工作線|分工", r"\bSCOPE\b|MUST HAVE|\bGOALS?\b|範圍|目標|可以改|要做|做法",
+               r"ACCEPTANCE|\bAC-?\d+|DONE WHEN|驗收|完成|交件|交付|怎麼算")
+
+
+def blank_order(path):
+    """[WARN ORDER_BLANK] when the order says nothing about any of the three (who, what may change, how it is accepted): no
+    such name with words beside it or below it. A <placeholder> is no content. One is enough: this is not a form check."""
+    text = re.sub(r"<!--.*?-->|<[^<>\n]*>", "", pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace"), flags=re.S)
+    rows = [row.strip() for row in text.splitlines() if row.strip()]
+    for n, row in enumerate(rows):
+        named = re.search("(?i)" + "|".join(ORDER_PARTS), row)
+        if named and (re.search(r"\w", row[:named.start()] + row[named.end():]) and not row.startswith("#")
+                      or n + 1 < len(rows) and not rows[n + 1].startswith("#") and re.search(r"\w", rows[n + 1])):
+            return []
+    return [f"WARN ORDER_BLANK {pathlib.Path(path).name}: 沒看到負責人、範圍、驗收的任何內容；派出前先補，或確認這份就是工單"]
+
+
 def about_order(path):
     """6.0.0: lines about one order file before it goes out: what the project has already (looked up and attached for new
     work), the user's stopped work, an order number another file has. Never raises."""
     try:
         have = neighbour("have_it")
         line = have.attach(path)
-        return ([line] if line else []) + have.order_notes(path) + same_number(path)
+        return blank_order(path) + ([line] if line else []) + have.order_notes(path) + same_number(path)
     except Exception as error:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
         return [f"~ NOTE order lookups not made ({type(error).__name__})"]
 
@@ -618,7 +638,7 @@ def review_request_warnings(paths):
 
 def counts(line):
     """6.0.0 (KI-383): whether --strict fails on this warning: not when it is read from the words of a sentence."""
-    return re.search(r"\bWARN (?:PO_UNSOURCED|REVIEW_REQUEST|HAVE_IT_MISSING|STOPPED_WORK)\b", line) is None
+    return re.search(r"\bWARN (?:PO_UNSOURCED|REVIEW_REQUEST|HAVE_IT_MISSING|STOPPED_WORK|ORDER_BLANK)\b", line) is None
 
 
 def main(argv=None):
@@ -754,6 +774,11 @@ def main(argv=None):
             print(w)
         print(f"DUP_CHECK: {'WARN' if dups else 'OK'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
         warned = warned or bool(dups)
+    if a.order:  # 6.0.0 (KI-384): the name of this check made people think the order itself had been read
+        print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、LANG 行、轉述的話有沒有出處、改防護時的誤擋說明")
+        files = " ".join(f'"{pathlib.Path(p).as_posix()}"' for p in a.order)
+        print("ORDER_NOT_LOOKED_AT: 欄位和驗收內容。要查請跑 python -I -X utf8 "
+              f'"{pathlib.Path(__file__).with_name("gate_check.py").as_posix()}" --order {files}（專案用自己的工單格式時，由總監自己看）')
     return 1 if fb_failed or (warned and a.strict) else 0
 
 

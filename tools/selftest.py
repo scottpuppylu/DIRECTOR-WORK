@@ -16,6 +16,7 @@ the test groups have nothing to read: without --only it checks the installation 
 against the manifest, each tool's syntax, and hook_guard.py on a harmless and a dangerous command. --only still runs a
 group there; one that needs a file of the rule pack's own repo is a named SKIP. --install-only does the same anywhere.
 """
+import atexit
 import base64
 import datetime
 import functools
@@ -31,6 +32,7 @@ import shlex
 import shutil
 import signal
 import queue
+import random
 import socket
 import sqlite3
 import subprocess
@@ -169,6 +171,8 @@ GROUP_SECONDS = 3600  # a group that takes longer is stopped and fails
 SLOW, LATE = 1, []  # with --jobs a time limit of 20 s or more is this many times longer; the groups that ran out of time all the same
 FIRST = ()  # --first: the groups that go first
 ALONE = ()  # groups that share something outside their temporary folder: after the others, one at a time
+PART, WITHOUT_GIT, SHUFFLE = None, False, None  # 6.0.0 KI-391: (k, n) of --part k/n; --without-git; the number of --shuffle
+GROUP_FACTS = TOOLS / "SELFTEST_GROUPS.json"  # {"groups": {name: [seconds, mark of the files when it was seen not to look for git, or null]}}
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
 
 
@@ -8222,10 +8226,10 @@ def test_metrics_run(tmp):
     expect("metrics needs --director or --run", "metrics_report.py", 2)
 
 
-def mutant(path, swaps, name):
+def mutant(path, swaps, name, source=None):
     """A copy of a tool module with one check taken out (a mutation test): each (old, new) must occur exactly once.
     Returns the module, or None after recording a failure when an anchor moved (so the mutation still means something)."""
-    source = pathlib.Path(path).read_text(encoding="utf-8")
+    source = source or pathlib.Path(path).read_text(encoding="utf-8")
     for old, new in swaps:
         if source.count(old) != 1:
             failures.append(f"mutation {name}: anchor found {source.count(old)} times, not once: {old!r}")
@@ -11049,13 +11053,145 @@ def died(name):
     check(f"{name} DIED", False, f"{kind.__name__}: {error} at {where}")
 
 
+class git_watch:  # noqa: N801 - used as `with git_watch() as saw`
+    """6.0.0 KI-391: whether a group looked for git: one git program that ran anywhere below it (git's own GIT_TRACE2_EVENT
+    leaves a file for each), git started or looked up in this process, a tool started that looks it up, or a process started
+    without that variable, of which nobody can tell. saw() is True / False, None in a run that cannot see it."""
+    notes = None  # the folder of this process
+
+    def __enter__(self):
+        self.folder, self.seen = None, False
+        if GIT is None or os.environ.get("GIT_TRACE2_EVENT"):
+            return lambda: None
+        if git_watch.notes is None:
+            git_watch.notes = tempfile.mkdtemp(prefix="director_work_git_")
+            atexit.register(shutil.rmtree, git_watch.notes, True)
+        self.folder = os.environ["GIT_TRACE2_EVENT"] = git_watch.notes
+        self.before, self.which, self.start = len(os.listdir(self.folder)), shutil.which, subprocess.Popen.__init__
+        watch, start, which = self, self.start, self.which
+
+        def started(process, argv, *rest, **more):
+            watch.seen = watch.seen or watch.finds(argv, more.get("env"))
+            return start(process, argv, *rest, **more)
+
+        def looked_up(name, *rest, **more):
+            watch.seen = watch.seen or str(name).lower() in ("git", "git.exe")
+            return which(name, *rest, **more)
+        subprocess.Popen.__init__, shutil.which = started, looked_up
+        return lambda: self.seen or len(os.listdir(self.folder)) > self.before
+
+    def finds(self, argv, env):
+        words = [str(x) for x in argv] if isinstance(argv, (list, tuple)) else [str(argv)]
+        if re.fullmatch(r"(?:.*[\\/])?git(?:\.exe)?", words[0] if words else "", re.I):
+            return True
+        if (os.environ if env is None else {str(k): v for k, v in env.items()}).get("GIT_TRACE2_EVENT") != self.folder:
+            return True
+        tools = [TOOLS / pathlib.PurePath(word).name for word in words[1:] if word.endswith(".py")]
+        return any(tool.is_file() and tool != pathlib.Path(__file__).resolve()
+                   and 'which("git")' in tool.read_text(encoding="utf-8") for tool in tools)
+
+    def __exit__(self, *exc):
+        if self.folder is not None:
+            subprocess.Popen.__init__, shutil.which = self.start, self.which
+            os.environ.pop("GIT_TRACE2_EVENT", None)
+        return False
+
+
+def group_facts():
+    """{group: [seconds, mark]} as the runs of --learn saw it; a group nobody measured is not in it."""
+    try:
+        return json.loads(GROUP_FACTS.read_text(encoding="utf-8"))["groups"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def group_marks():
+    """{group: mark}: its text, that of the helpers it uses and of the tools it names. What was seen of a group is only true
+    as long as these stay the same."""
+    tools = {p.stem: digest_of(p.read_text(encoding="utf-8", errors="replace")) for p in TOOLS.glob("*.py")}
+    return {name: digest_of(text + "".join(tools.get(tool, "") for tool in sorted(tools_named(text)) if tool != "selftest"))
+            for name, (_, text) in group_texts(pathlib.Path(__file__).read_text(encoding="utf-8")).items()}
+
+
+def digest_of(text):
+    return hashlib.sha256(text.replace("\r\n", "\n").encode("utf-8")).hexdigest()[:12]
+
+
+def never_git(facts):
+    """The groups that --learn saw on Windows and on Linux never look for git, and that are still what they were then."""
+    marks = group_marks() if any(row[1] for row in facts.values()) else {}
+    return {name for name, row in facts.items() if row[1] and row[1] == marks.get(name)}
+
+
+def split_groups(names, count, facts):
+    """--part: count lists that take about as long as each other; the longest group first, to the list with the least so far."""
+    known = sorted(facts[name][0] for name in names if name in facts)
+    usual = known[len(known) // 2] if known else 1
+    parts, load = [[] for _ in range(count)], [0] * count
+    for seconds, name in sorted(((facts[n][0] if n in facts else usual, n) for n in names), key=lambda x: (-x[0], x[1])):
+        k = load.index(min(load))
+        parts[k].append(name)
+        load[k] += seconds + 0.2
+    return parts
+
+
+def groups_of_this_run(groups):
+    """6.0.0 KI-391: what --without-git and --part leave of the groups main() names, the longest first when they run at a time.
+    Without git: a group of never_git() takes the same way there, so only the others run, and every group nobody has seen or
+    that changed since. A split is added up again: a group in no part, or in two, is a failure."""
+    facts, left = group_facts(), groups
+    if WITHOUT_GIT:
+        never = never_git(facts)
+        left = [g for g in groups if g[0].__name__ not in never]
+        print(f"WITHOUT_GIT groups={len(left)} of {len(groups)}: the other {len(groups) - len(left)} never look for git ({GROUP_FACTS.name})", flush=True)
+    names = [test.__name__ for test, _ in left]
+    if PART:
+        parts = split_groups(names, PART[1], facts)
+        lost = sorted(set(names) - {n for part in parts for n in part})
+        check(f"the {PART[1]} parts add up to every group", sorted(n for part in parts for n in part) == sorted(names),
+              f"{sum(map(len, parts))} of {len(names)}; in none: {lost[:9]}")
+        mine = set(parts[PART[0] - 1])
+        left = [g for g in left if g[0].__name__ in mine]
+        print(f"PART {PART[0]}/{PART[1]} groups={len(left)} of {len(names)}; all parts: {'+'.join(str(len(p)) for p in parts)}", flush=True)
+    if SHUFFLE is not None:
+        left = sorted(left, key=lambda g: g[0].__name__)
+        random.Random(SHUFFLE).shuffle(left)
+        print(f"ORDER --shuffle {SHUFFLE} (the same number gives the same order again)", flush=True)
+    elif JOBS > 1:
+        left = sorted(left, key=lambda g: -facts.get(g[0].__name__, [0])[0])
+    return left
+
+
+def learn(logs):
+    """--learn LOG ...: write SELFTEST_GROUPS.json from the printed lines of runs: the most seconds of each group, and whether
+    it looks for git: yes when one run saw it, no only when a Windows and a Linux run both saw that it does not."""
+    seen = {}
+    for log in logs:
+        text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
+        system = re.search(r"\bRUN_ON (\w+)", text)
+        for state, name, seconds, git in re.findall(r"\[\d+/\d+\] (\w+) (test_\w+) \d+/\d+ (\d+)s\b[^\n]*?(?: git=(\w+))?\s*$", text, re.M):
+            row = seen.setdefault(name, [0, set()])
+            row[0] = max(row[0], int(seconds))
+            if git and system and state != "skip":
+                row[1].add(("yes" if git == "yes" else system.group(1)) if git in ("yes", "no") else "?")
+    marks = group_marks()
+    groups = {name: [row[0], marks.get(name) if row[1] == {"win32", "linux"} else None] for name, row in sorted(seen.items())}
+    lines = ",\n".join(f"  {json.dumps(name)}: {json.dumps(row)}" for name, row in groups.items())
+    GROUP_FACTS.write_bytes(('{"schema": "dw-selftest-groups/1", "what": "seconds; the mark of its text when it was seen not to look for git, on Windows and on Linux. Written by selftest.py --learn, from logs of runs of this very version", "groups": {\n'
+                           + lines + "\n}}\n").encode("utf-8"))
+    print(f"LEARNED {len(groups)} groups from {len(logs)} log(s): {sum(row[1] is not None for row in groups.values())} never look for git")
+    return 0 if groups else 1
+
+
 def group_result(test, args):
     """Run one group: {name, total, failures, skipped, ran, seconds} of it alone."""
     start, marks = time.monotonic(), (total, len(failures), len(skipped), len(RAN_GROUPS))
     CALLS.update(inside=0, started=0)
     LATE.clear()
     subprocess.run = smart_run
-    guarded(test, *args)
+    with git_watch() as saw:
+        guarded(test, *args)
+        CALLS["git"] = {True: "yes", False: "no", None: "?"}[saw()]
     return {"name": test.__name__, "total": total - marks[0], "failures": failures[marks[1]:], "skipped": skipped[marks[2]:],
             "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1), "calls": dict(CALLS), "late": bool(LATE)}
 
@@ -11064,7 +11200,7 @@ def progress(done, count, got, again=False):
     bad = len(got["failures"])
     state = "LATE" if again else "FAIL" if bad else "skip" if got["skipped"] and not got["total"] else "ok"
     print(f"[{done}/{count}] {state} {got['name']} {got['total'] - bad}/{got['total']} {got['seconds']:.0f}s"
-          + (f" started={got['calls']['started']} inside={got['calls']['inside']}" if got.get("calls") else ""), flush=True)
+          + (f" started={got['calls']['started']} inside={got['calls']['inside']} git={got['calls']['git']}" if got.get("calls") else ""), flush=True)
     for failure in got["failures"]:
         print(f"    {failure}", flush=True)
 
@@ -11161,7 +11297,8 @@ def run_jobs(names, jobs):
 
 def run_groups(groups):
     """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
-    start, times, late, names = time.monotonic(), [], [], [test.__name__ for test, _ in groups]
+    start, times, late, names, facts, stale = time.monotonic(), [], [], [test.__name__ for test, _ in groups], never_git(group_facts()), []
+    print(f"RUN_ON {sys.platform} python={sys.version.split()[0]} jobs={JOBS} groups={len(names)}", flush=True)
     names.sort(key=lambda name: name not in FIRST)
 
     def results():
@@ -11186,8 +11323,13 @@ def run_groups(groups):
                 yield got
     for got in results():
         times.append((got["seconds"], got["name"]))
+        if (got.get("calls") or {}).get("git") == "yes" and got["name"] in facts:
+            stale.append(got["name"])
         progress(len(times), len(names), got)
     missing = set(names) - {name for _, name in times}
+    if facts:
+        check("the groups left out without git never look for git", not stale,
+              f"{stale[:9]} did: write {GROUP_FACTS.name} again from the logs of new runs (--learn)")
     if missing or len(times) != len(names):
         check("every group gave one result", False, f"{len(times)} of {len(names)}; none from {sorted(missing)[:9]}")
     if len(times) > 1:
@@ -29817,7 +29959,8 @@ def test_ki_065_ci_timeout_present(tmp):
         check(f"KI-065: every job of {flow.name} has timeout-minutes", bool(names) and not missing, str(missing))
         windows = [n for n, b in zip(names, blocks) if re.search(r"^    runs-on: *windows", b, re.M)]
         if flow.name == "selftest.yml":
-            check("KI-065: selftest.yml has its Windows job (and it is covered above)", windows == ["selftest"], str(windows))
+            check("KI-065: selftest.yml has its Windows jobs (and they are covered above)",
+                  windows == ["selftest", "selftest-new", "selftest-without-git"], str(windows))
 
 
 def test_ki_014_b8g_mutation_detected(tmp):
@@ -32352,7 +32495,8 @@ def test_ki_222_groups_build_own_fixtures(tmp):
     order (test_dispatch, test_acceptance, test_gate) in one folder. Mutations: the old order, the old report or the
     brief not written by the group itself."""
     d = tmp / "ki222"
-    module = mutant(TOOLS / "selftest.py", [], "ki222_selftest")
+    small = small_suite("test_gate", "test_acceptance", "test_dispatch")
+    module = mutant(TOOLS / "selftest.py", [], "ki222_selftest", small)
     if module is None:
         return
     for name in ("test_acceptance", "test_dispatch"):
@@ -32371,7 +32515,7 @@ def test_ki_222_groups_build_own_fixtures(tmp):
          [("    spec_brief_300(tmp)  # 5.0.0 KI-" "222", "    pass  #")]),
     )
     for label, group, swaps in mutations:
-        wrong_module = mutant(TOOLS / "selftest.py", swaps, "ki222_" + label.replace(" ", "_"))
+        wrong_module = mutant(TOOLS / "selftest.py", swaps, "ki222_" + label.replace(" ", "_"), small)
         if wrong_module is None:
             continue
         error, new = ki222_groups(wrong_module, d / label.replace(" ", "_"), [group])
@@ -40830,8 +40974,22 @@ def only_groups(argv):
                     "one); the same groups and checks")
     ap.add_argument("--real", action="store_true", help="6.0.0 (KI-379): start a process for every call of a tool; slower")
     ap.add_argument("--first", default="", metavar="NAME[,NAME]", help="6.0.0 (KI-379): these groups go first")
+    ap.add_argument("--part", metavar="K/N", help="6.0.0 (KI-391): part K of N of the groups, split by the time they took; the N "
+                    "parts together are the full run")
+    ap.add_argument("--without-git", action="store_true", help="6.0.0 (KI-391): on a machine with no git, the groups that look for it")
+    ap.add_argument("--shuffle", type=int, metavar="N", help="6.0.0 (KI-391): the groups in an order of chance; N is printed and "
+                    "gives the same order again")
+    ap.add_argument("--learn", nargs="+", metavar="LOG", help="6.0.0 (KI-391): write SELFTEST_GROUPS.json from the logs of full runs")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    if a.learn:
+        raise SystemExit(learn(a.learn))
+    part = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", a.part) if a.part is not None else None
+    if a.part is not None and not (part and int(part.group(1)) <= int(part.group(2))):
+        ap.error("--part needs K/N with K from 1 to N")
+    if a.without_git and GIT is not None:
+        ap.error(f"--without-git is for a machine where git is missing; here it is {GIT}")
+    globals().update(PART=part and tuple(map(int, part.groups())), WITHOUT_GIT=a.without_git, SHUFFLE=a.shuffle)
     if a.jobs < 1:
         ap.error("--jobs needs 1 or more")
     globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real, SLOW=5 if a.worker else 1, FIRST=tuple(a.first.split(",")))
@@ -41589,7 +41747,7 @@ NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
 DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_300", "test_readme_prompt_first",
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
-RUNNER = {"smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
+RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
           "main_groups", "git_lines"}  # a change here can change every result
 
 
@@ -41616,7 +41774,8 @@ def top_level(source):
 def group_texts(source):
     """{group: (names, text)}: each test group of main() with every helper and constant it uses, directly or not."""
     parts = top_level(source)
-    uses = {name: (set(re.findall(r"[A-Za-z_]\w*", text)) & set(parts)) - RUNNER - {"main", name}
+    known = set(parts)
+    uses = {name: (set(re.findall(r"[A-Za-z_]\w*", text)) & known) - RUNNER - {"main", name}
             for name, text in parts.items()}
     out = {}
     for group in main_groups(parts.get("main", "")):
@@ -41766,18 +41925,47 @@ F502_TOOLS = {"alpha.py": "A = 1\n", "beta.py": "B = 1\n", "gamma.py": "import a
               **{f"fill{n}.py": "F = 1\n" for n in range(6)}}
 
 
-def f502_tier_repo(folder):
-    """The repo, committed. Its selftest.py is this one with every guarded() line but the three probes taken out."""
+@functools.lru_cache(maxsize=None)
+def small_suite(*groups):
+    """6.0.0 KI-391: the text of this file with only the named groups, the runner and what they use, line by line as it is here.
+    What tests the runner starts it many times, and each start read all 44,000 lines."""
+    import ast
     source = SELFTEST_FILE.read_text(encoding="utf-8")
+    source = re.sub(r"^[ \t]+guarded\((test_\w+).*\n", lambda m: m.group() if m.group(1) in groups else "", source, flags=re.M)
+    lines, parts, todo, kept, seen = source.splitlines(True), {}, ["main", *RUNNER], set(), set()
+    for node in ast.parse(source).body:
+        targets = getattr(node, "targets", [getattr(node, "target", None)]) if isinstance(node, (ast.Assign, ast.AnnAssign)) else []
+        names = [node.name] if hasattr(node, "name") else [n.id for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)]
+        part = (min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])]) - 1, node.end_lineno,
+                {n.id for n in ast.walk(node) if isinstance(n, ast.Name)})
+        for name in names:
+            parts.setdefault(name, []).append(part)
+        if not names or any(not isinstance(t, (ast.Name, ast.Tuple)) for t in targets):  # an import, a call: always
+            kept.update(range(part[0], part[1]))
+            todo += part[2]
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            for first, last, uses in parts.get(name, ()):
+                kept.update(range(first, last))
+                todo += uses
+    gone = {n for rows in parts.values() for first, last, _ in rows for n in range(first, last)} - kept
+    return "".join(line for n, line in enumerate(lines) if n not in gone)
+
+
+def f502_tier_repo(folder):
+    """The repo, committed. Its selftest.py is small_suite() with three probes."""
+    source = small_suite()
     source = re.sub(r"^QUICK = \([^)]*\)", 'QUICK = ("test_zz_alpha",)', source, count=1, flags=re.M)
-    source = re.sub(r"^[ \t]+guarded\(test_\w+.*\n", "", source, flags=re.M)
     source = source.replace("        # ---- 502F begin ----\n", "        # ---- 502F begin ----\n" + "".join(
         f"        guarded(test_zz_{name}, tmp)\n" for name in ("alpha", "beta", "other")), 1)
     source = source.replace("# ==== 502F end ====\n", F502_PROBES + "# ==== 502F end ====\n", 1)
     f502_write(folder, {"tools/selftest.py": source, "notes_zz.md": "x\n", "orphan.md": "x\n", ".gitignore": "__pycache__/\n",
                         **{f"tools/{name}": text for name, text in F502_TOOLS.items()}})
     for path in TOOLS.glob("*.json"):
-        shutil.copy2(path, folder / "tools" / path.name)
+        if path != GROUP_FACTS:
+            shutil.copy2(path, folder / "tools" / path.name)
     for name in ("_runtime.py", "_common.py", "install.py"):
         if (TOOLS / name).is_file():
             shutil.copy2(TOOLS / name, folder / "tools" / name)
@@ -41785,7 +41973,8 @@ def f502_tier_repo(folder):
 
 
 def f502_tier_run(repo, *args):
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(repo / "tools" / "selftest.py"), *args], cwd=repo,
+    env = {k: v for k, v in os.environ.items() if k != "GIT_TRACE2_EVENT"}  # the run under test watches its groups itself
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(repo / "tools" / "selftest.py"), *args], cwd=repo, env=env,
                           capture_output=True, encoding="utf-8", errors="replace", timeout=600)
     return done.returncode, done.stdout + done.stderr
 
@@ -41868,6 +42057,9 @@ def f502_release_wrong(module, root):
     case("--quick", "python tools/selftest.py --quick", full, True)
     case("--changed BASE", "python tools/selftest.py --changed v1", full, True)
     case("--only", "python tools/selftest.py --only test_a", full, True)
+    case("--part", "python tools/selftest.py --jobs 4 --part 1/2", full, True)
+    case("--without-git", "python tools/selftest.py --without-git", full, True)
+    case("the full run, groups at a time", "python tools/selftest.py --jobs 4", full, False)
     case("a variant's partial run", "python adapters/x/selftest_x.py --quick", full, True)
     case("a wrapper around a partial run", "python tools/project_tests.py", full + "; mode=quick groups=9/600 NOT_RELEASE_EVIDENCE", True)
     case("a wrapper around an installed copy", "python tools/project_tests.py", full + "; INSTALL_ONLY", True)
@@ -41886,7 +42078,7 @@ def test_ki_331_partial_run_is_no_release_evidence(tmp):
         if module is not None:
             killed(f"ki331 {what}", f502_release_wrong(module, root))
     options = re.compile(r"selftest\w*\.py[^\n]*--(?:quick|changed|only|install-only)\b")
-    check("ki331 the release's default is the full run", not options.search(load_tool_240("release").DEFAULTS["selftest"]))
+    check("ki331 the release's default is the full run", not re.search(options.pattern + r"|--(?:part|without-git)\b", load_tool_240("release").DEFAULTS["selftest"]))
     for flow in sorted((TOOLS.parent / ".github" / "workflows").glob("*.yml")):
         check(f"ki331 CI {flow.name} runs no partial self-test", not options.search(flow.read_text(encoding="utf-8")))
 
@@ -43572,6 +43764,9 @@ def test_ki_379_many_groups_at_a_time(tmp):
     suite.write_text(text.replace("            done.put(got)\n", '            done.put(got) if "beta" not in name else None\n', 1), encoding="utf-8")
     code, out = f502_tier_run(repo, "--jobs", "2")
     check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])
+    # once with this very file, not a small one
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), "--jobs", "2", "--only", "test_table,test_py39_newline"], capture_output=True, encoding="utf-8")
+    check("ki379 the real self-test, two groups at a time", done.returncode == 0 and "GROUPS 2/2 jobs=2" in done.stdout and done.stdout.count(" ok test_") == 2, done.stdout[-500:])
     code, out = f502_tier_run(repo, "--jobs", "0")
     check("ki379 --jobs 0 is an error", code == 2, out[-300:])
 
@@ -44003,6 +44198,345 @@ def test_ki_383_a_way_out_of_the_blind_check(tmp):
     _wt260(record, json.dumps(kept))
     _wt260(pack / "notes.md", "\n".join((lines[0] + " This version is improved.", *lines[1:])) + "\n")
     check("ki383 a changed line is a finding again", len(module.blind_text_findings(pack, data, 50, module.allowed_lines(record), [])) == 1, "")
+
+
+def test_ki_384_what_the_order_check_looked_at(tmp):
+    """6.0.0 KI-384: dispatch_check --order says at its end what it looked at and what it did not; an order with nobody, no scope
+    and no acceptance is named. It never stops one, and an order in a project's own form is not named."""
+    d = f502_write(tmp / "ki384 單", {
+        "WO-1.md": "# WO-1\nLANG = zh-Hant-TW\n", "WO-2.md": "# WO-2\nLANG = zh-Hant-TW\n負責：<誰>\n## 驗收\n<寫這裡>\n",
+        "WO-3.md": "# WO-3 球場補燈\nLANG = zh-Hant-TW\n負責：球場線\n把右外野的燈補亮。\n",
+        "WO-4.md": "# WO-4\nLANG = zh-Hant-TW\n## 怎麼算做到\n夜場截圖裡五根燈柱都亮。\n",
+        "WO-5.md": ORDER.format(base="abc123") + "\nLANG = zh-Hant-TW\n"})
+    names, blank = [f"WO-{n}.md" for n in range(1, 6)], ["WO-1.md", "WO-2.md"]
+    for name in names:
+        code, out = run("dispatch_check.py", "--order", d / name, "--strict")
+        check(f"ki384 {name}: said, never stopped", ("WARN ORDER_BLANK" in out) == (name in blank) and "FAIL" not in out and code == 0, (code, out[-500:]))
+        tail = out.strip().splitlines()[-2:]
+        check(f"ki384 {name}: the end says what was looked at", tail[0].startswith("ORDER_LOOKED_AT:") and tail[1].startswith("ORDER_NOT_LOOKED_AT:")
+              and f'gate_check.py" --order "{(d / name).as_posix()}"' in tail[1], tail)
+
+    def wrong(module):
+        return [n for n in names if bool(module.blank_order(d / n)) != (n in blank)]
+    check("ki384 which orders are blank", not (left := wrong(load_tool_240("dispatch_check"))), left)
+    for name, swap in (("a placeholder is content", ('r"<!--.*?-->|<[^<>\\n]*>"', 'r"<!--.*?-->"')),
+                       ("nothing is blank", ('    return [f"WARN ORDER_BLANK', '    return [] and [f"WARN ORDER_BLANK'))):
+        module = mutant(TOOLS / "dispatch_check.py", [swap], "ki384" + name[:3].strip())
+        if module:
+            killed("ki384 " + name, wrong(module))
+
+
+def test_ki_385_no_hook_no_record(tmp):
+    """6.0.0 KI-385: a project without hooks is told that its record of tool use is empty for that reason, with the tools the director
+    has to run himself; one with a hook, a wrapper or settings nobody looked at is not told so."""
+    root = f502_write(tmp / "ki385", {"DIRECTOR/director_work.json": "{}", "wrapped/director_work.json": json.dumps({"guard_wrapper": "own/guard.py"})})
+    d = root / "DIRECTOR"
+    hooked = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "python tools/hook_guard.py --hook pre-tool"}]}]}}
+    cases = (("no hook", [{}], None, True), ("switched off", [hooked, {"disableAllHooks": True}], None, True),
+             ("another program's hook", [{"hooks": {"Stop": [{"hooks": [{"command": "beep.exe"}]}]}}], None, True),
+             ("a hook", [hooked], None, False), ("a wrapper", [{}], root / "wrapped" / "director_work.json", False), ("not looked at", None, None, False))
+
+    def wrong(module):
+        said = {name: "\n".join(module.lines(d, config, TOOLS, None, settings)) for name, settings, config, _ in cases}
+        return [(name, said[name]) for name, _, _, want in cases if ("因為沒裝 hook" in said[name]) != want]
+    tool = load_tool_240("tool_use")
+    check("ki385 who is told", not (left := wrong(tool)), left)
+    out = "\n".join(tool.lines(d, None, TOOLS, None, [{}]))
+    before, after = (next((l for l in out.splitlines() if w in l), "") for w in ("派工前", "收工前"))
+    check("ki385 the tools of both moments, without the ones another runs along", all(n in before for n in ("dispatch_check", "gate_check", "plan_check"))
+          and "have_it" not in before and all(n in after for n in ("scope_check", "report_vs_audit")), out)
+    module = mutant(TOOLS / "tool_use.py", [("if settings is not None and no_hook(settings, rows, config):", "if False:")], "ki385")
+    if module:
+        killed("ki385 the reason is said", wrong(module))
+    subprocess.run(["git", "init", "-q", str(root)], capture_output=True, timeout=120)
+    code, out = run("doctor.py", "--repo", root, "--director", d)
+    check("ki385 doctor prints it", "因為沒裝 hook" in out and "派工前" in out, (code, out[-900:]))
+
+
+def test_ki_391_parts_add_up_to_the_full_run(tmp):
+    """6.0.0 KI-391: --part K/N runs one part of the groups and says it is no release evidence; the parts together run every group
+    once, and a split that loses one fails; CI runs every part on every Python version of its matrix."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki391")
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8")
+    ran = lambda out: re.findall(r"^\[\d+/\d+\] ok test_zz_(\w+)", out, re.M)
+    f502_write(repo, {"tools/SELFTEST_GROUPS.json": json.dumps({"groups": {"test_zz_alpha": [1, None], "test_zz_beta": [9, None], "test_zz_other": [2, None]}})})
+    parts = [f502_tier_run(repo, "--part", f"{k}/2") for k in (1, 2)]
+    check("ki391 the parts run every group once, the longest alone", [ran(out) for _, out in parts] == [["beta"], ["alpha", "other"]] and all(code == 0 for code, _ in parts), parts)
+    last = [out.strip().splitlines()[-1] for _, out in parts]
+    check("ki391 a part says what it is", [re.sub(r"^selftest: ", "", x) for x in last] == [f"{n}/{n} passed; skipped=0; part={k}/2 groups={g}/3 NOT_RELEASE_EVIDENCE" for n, k, g in ((2, 1, 1), (3, 2, 2))], last)
+    for value in ("0/2", "3/2", "2", "a/b", "1/0"):
+        code, out = f502_tier_run(repo, "--part", value)
+        check(f"ki391 --part {value} is an error", code == 2 and "--part needs" in out, out[-200:])
+    code, out = f502_tier_run(repo, "--jobs", "2")
+    check("ki391 at a time, the longest goes first; still the full run", code == 0 and "jobs=2 groups=3" in out and out.strip().endswith("selftest: 3/3 passed; skipped=0"), out[-500:])
+    orders = [[ran(f502_tier_run(repo, "--shuffle", str(n))[1]) for _ in range(2)] for n in (1, 2, 3)]
+    check("ki391 an order of chance: the same number, the same order", all(a == b and sorted(a) == ["alpha", "beta", "other"] for a, b in orders)
+          and len({tuple(a) for a, _ in orders}) > 1, orders)
+    suite.write_text(text.replace("        parts[k].append(name)\n", '        parts[k].append(name) if "other" not in name else None\n'), encoding="utf-8")
+    code, out = f502_tier_run(repo, "--part", "1/2")
+    check("ki391 a group in no part fails the run", code == 1 and "FAIL the 2 parts add up to every group" in out and "in none: ['test_zz_other']" in out, out[-500:])
+    # the split itself: every group once, whatever is known of the times
+    names = [f"test_{n}" for n in range(97)]
+    for facts in ({}, {name: [n * n % 41, None] for n, name in enumerate(names) if n % 5}):
+        got = split_groups(names, 4, facts)
+        loads = [sum(facts.get(name, [0])[0] for name in part) for part in got]
+        check("ki391 four parts, about as long as each other", sorted(sum(got, [])) == sorted(names) and max(map(len, got)) and max(loads) - min(loads) <= 41, loads)
+    # what CI starts
+    flow = (TOOLS.parent / ".github" / "workflows" / "selftest.yml").read_text(encoding="utf-8")
+
+    def wrong(flow):
+        out, whole = [], {"windows": 0, "ubuntu": 0}
+        for name, job in re.findall(r"^  ([\w-]+):[ \t]*\n((?:(?:    .*|[ \t]*|  #.*)\n)+)", flow.split("\njobs:\n", 1)[1] + "\n", re.M):
+            system = re.search(r"runs-on: (\w+)", job).group(1)
+            for options in re.findall(r"^[^#\n]*tools/selftest\.py([^\n|]*)", job, re.M):
+                part = re.search(r"--part (\S+ \S+ \S+|\S+)/(\d+)", options)
+                listed = re.search(r"^        part: \[([\d, ]+)\]", job, re.M)
+                if part and (part.group(1) != "${{ matrix.part }}" or not listed or [int(x) for x in listed.group(1).split(",")] != list(range(1, int(part.group(2)) + 1))):
+                    out.append(f"{name}: not every part")
+                whole[system] += "--without-git" not in options
+            out += [f"{name}: always the same order"] * ("--jobs" in job and "--without-git" not in job and "--shuffle" not in job)
+        return out + [f"{system}: no full run" for system, n in whole.items() if not n]
+    check("ki391 CI runs every part on both systems", not wrong(flow), wrong(flow))
+    for what, old, new in (("a part is missing", "part: [1, 2]", "part: [1]"), ("one part only", "--part ${{ matrix.part }}/2", "--part 1/2"),
+                           ("nobody mixes the order", "--shuffle", "--first"), ("more parts than jobs", "${{ matrix.part }}/2", "${{ matrix.part }}/3"), ("no full run", "selftest.py --jobs 4 --part", "selftest.py --without-git --part")):
+        killed(f"ki391 CI: {what}", old in flow and wrong(flow.replace(old, new, 1)))
+
+
+def test_ki_391_without_git_only_who_looks_for_it(tmp):
+    """6.0.0 KI-391: which groups run on a machine with no git is what earlier runs saw, on Windows and on Linux; a group nobody
+    saw runs; a group left out there that looks for git in the full run fails that run."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki391g")
+    suite, facts = repo / "tools" / "selftest.py", repo / "tools" / "SELFTEST_GROUPS.json"
+    text = suite.read_text(encoding="utf-8")
+    probe = '\n    check("zz beta", "beta.py" and True)'
+    saw = lambda out: dict(re.findall(r"^\[\d+/\d+\] \w+ test_zz_(\w+) .* git=(\S+)$", out, re.M))
+    tool = (repo / "tools" / "looks.py")
+    tool.write_text('import shutil\nprint(shutil.which("git") is None)\n', encoding="utf-8")
+    start = "subprocess.run([sys.executable, '-c', \"import subprocess; subprocess.run(['git', '--version'])\"]{})"
+    logs = []
+    for what, line, want in (("nothing", "", "no"), ("git", 'subprocess.run(["git", "--version"], capture_output=True)', "yes"), ("looked up", 'shutil.which("git")', "yes"),
+                             ("a program that starts git", start.format(""), "yes"), ("a program with another environment", "subprocess.run([sys.executable, '-c', ''], env={'PATH': ''})", "yes"),
+                             ("a tool that looks it up", "subprocess.run([sys.executable, str(TOOLS / 'looks.py')])", "yes"),
+                             ("a program that has nothing to do with it", "subprocess.run([sys.executable, '-c', ''])", "no")):
+        suite.write_text(text.replace(probe, f"\n    {line or 'pass'}{probe}"), encoding="utf-8")
+        code, out = f502_tier_run(repo)
+        check(f"ki391 who looks for git: {what}", code == 0 and saw(out) == {"alpha": "no", "beta": want, "other": "no"}, out[-500:])
+        logs = logs or [out]
+        if what == "git":
+            logs.append(out)
+    # --learn: no only when both systems saw it, yes when one did
+    this = re.search(r"RUN_ON (\w+)", logs[0]).group(1)
+    other = "linux" if this == "win32" else "win32"
+    a, b = (pathlib.Path(tmp) / f"ki391_{x}.log" for x in "ab")
+    suite.write_text(text, encoding="utf-8")
+    for second, want in ((None, [False] * 3), (logs[1], [True, False, True]),
+                         (re.sub(r"ok (test_zz_other) 1/1", r"skip \1 0/0", logs[0]), [True, True, False]), (logs[0], [True] * 3)):
+        a.write_text(logs[0], encoding="utf-8")
+        b.write_text((second or logs[0]).replace(f"RUN_ON {this}", f"RUN_ON {other if second else this}"), encoding="utf-8")
+        code, out = f502_tier_run(repo, "--learn", str(a), str(b))
+        got = json.loads(facts.read_text(encoding="utf-8"))["groups"] if facts.exists() else {}
+        check(f"ki391 --learn {want}", code == 0 and [bool(row[1]) for row in got.values()] == want and sorted(got) == ["test_zz_alpha", "test_zz_beta", "test_zz_other"], (out[-300:], got))
+    # no git here: the groups that never look for it stay out, the one nobody knows runs
+    learnt = json.loads(facts.read_text(encoding="utf-8"))["groups"]
+    f502_write(repo, {"tools/SELFTEST_GROUPS.json": json.dumps({"groups": {"test_zz_alpha": learnt["test_zz_alpha"], "test_zz_beta": [1, None]}})})
+    bare = {k: v for k, v in os.environ.items() if k.upper() != "PATH"}
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(suite), "--without-git"], cwd=repo, env=dict(bare, PATH=str(repo)), capture_output=True, encoding="utf-8")
+    check("ki391 without git: who looks for it, and who nobody knows", done.returncode == 0 and set(saw(done.stdout)) == {"beta", "other"} and "WITHOUT_GIT groups=2 of 3" in done.stdout
+          and done.stdout.strip().endswith("without_git groups=2/3 NOT_RELEASE_EVIDENCE"), done.stdout[-600:] + done.stderr[-300:])
+    (repo / "tools" / "alpha.py").write_text("A = 2\n", encoding="utf-8")  # the tool that alpha names
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(suite), "--without-git"], cwd=repo, env=dict(bare, PATH=str(repo)), capture_output=True, encoding="utf-8")
+    check("ki391 a group whose tool changed since runs again", set(saw(done.stdout)) == {"alpha", "beta", "other"}, done.stdout[-600:])
+    (repo / "tools" / "alpha.py").write_text("A = 1\n", encoding="utf-8")
+    code, out = f502_tier_run(repo, "--without-git")
+    check("ki391 --without-git where git is there is an error", code == 2 and "where git is missing" in out, out[-300:])
+    # the list is old: alpha looks for git now
+    looks = text.replace('\n    check("zz alpha"', '\n    shutil.which("git")\n    check("zz alpha"')
+    looks = looks.replace("    return hashlib.sha256(", "    return 'x' or hashlib.sha256(")  # as if nothing had changed: what it looks for depends on more than its text
+    f502_write(repo, {"tools/SELFTEST_GROUPS.json": json.dumps({"groups": {"test_zz_alpha": [1, "x"]}})})
+    suite.write_text(looks, encoding="utf-8")
+    code, out = f502_tier_run(repo)
+    check("ki391 a group left out that looks for git fails the full run", code == 1 and "FAIL the groups left out without git never look for git: ['test_zz_alpha']" in out, out[-500:])
+    suite.write_text(looks.replace("            stale.append(", "            (lambda name: None)("), encoding="utf-8")
+    killed("ki391 nobody compares the list with the run", f502_tier_run(repo)[0] == 0)
+
+
+KI407_TOOL = '''"""A tool."""
+import argparse, sys
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--fix", action="store_true")
+    ap.add_argument("--mode", choices=("ask", "block"))
+    ap.add_argument("text", nargs="?")
+    a = ap.parse_args(argv)
+    if a.text == "bad":
+        print("FAIL BAD_TEXT")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+'''
+KI407_TREE = {
+    "VERSION": "1.0.0\n", "tools/a.py": KI407_TOOL, "docs/one.md": "# One\n\n## How it is done\n", "templates/T.md": "# T\n\nOWNER: \n",
+    "tools/guard_rules.json": json.dumps({"rules": [{"id": "G1", "decision": {"worker": "deny"}, "reason": "why"}]}),
+    "tools/schemas/x.schema.json": json.dumps({"properties": {"mode": {"properties": {"deep": {}}}}}),
+    "web/a.test.ts": "it('adds up', () => {})\n",
+    "tests/test_a.py": "def test_a():\n    check('a stays', True)\n    check('b stays', True)\n    check('b stays', True)\n"}
+
+
+def p520_main(module, args):
+    """(exit code, output) of a tool's main(), in this process."""
+    import contextlib
+    import io
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = module.main([str(x) for x in args])
+    return code, out.getvalue()
+
+
+def test_ki_407_nothing_gets_lost(tmp):
+    """6.0.0 KI-407: `regress_all.py --kept OLD` names each thing the earlier version offered and this one does not, for any
+    project; what moved or changed on purpose is written in KEPT.json, and the place it names must exist."""
+    top = pathlib.Path(tmp) / "ki407"
+    old, new = top / "old", top / "new"
+
+    def look(files, rows=None, calls=(), start="1.0.0", module=None, more=()):
+        now = {**KI407_TREE, "VERSION": "1.1.0\n", **files}
+        if rows is not None:
+            now["tools/KEPT.json"] = json.dumps({"schema": "dw-kept/1", "from": start, "rows": rows, "calls": list(calls)})
+        module = module or tool
+        module.tree_of = lambda place, repo: {k: v.encode("utf-8") for k, v in (KI407_TREE if str(place) == str(old) else now).items() if v is not None}
+        return p520_main(module, ["--kept", str(old), "--repo", str(new), *more])
+
+    def wrong(module):
+        out = []
+        for name, files, says in cases:
+            code, text = look(files, module=module)
+            if code != (1 if says else 0) or any(s not in text for s in says):
+                out.append(f"{name}: exit {code}: {text[:400]}")
+        return out
+
+    top.mkdir(parents=True)
+    tool = load_tool_240("regress_all")
+    a, words = KI407_TOOL, KI407_TREE["tests/test_a.py"]
+    cases = (
+        ("all still there, with more", {"tools/b.py": a, "docs/one.md": "# One\n\n## New\n\n## How it is done\n"}, ()),
+        ("more to choose from", {"tools/a.py": a.replace('("ask", "block")', '("ask", "block", "warn")')}, ()),
+        ("other words in a rule", {"tools/guard_rules.json": KI407_TREE["tools/guard_rules.json"].replace("why", "because")}, ()),
+        ("an option", {"tools/a.py": a.replace("--fix", "--mend")}, ["option tools/a.py --fix: gone"]),
+        ("a choice", {"tools/a.py": a.replace(', "block")', ', "warn")')}, ["option tools/a.py --mode: was"]),
+        ("an exit code", {"tools/a.py": a.replace("return 1", "return 3")}, ["exit code tools/a.py 1: gone"]),
+        ("what it can report", {"tools/a.py": a.replace("BAD_TEXT", "BAD_WORD")}, ["report tools/a.py BAD_TEXT: gone"]),
+        ("a tool", {"tools/a.py": None}, ["tool tools/a.py: gone", "option tools/a.py --fix: gone"]),
+        ("a section", {"docs/one.md": "# One\n"}, ["section docs/one.md#How it is done: gone"]),
+        ("a field of a template", {"templates/T.md": "# T\n"}, ["field templates/T.md OWNER: gone"]),
+        ("a rule does less", {"tools/guard_rules.json": KI407_TREE["tools/guard_rules.json"].replace("deny", "ask")}, ["rule tools/guard_rules.json G1: was"]),
+        ("a setting inside a setting", {"tools/schemas/x.schema.json": '{"properties": {"mode": {}}}'}, ["x.schema.json mode.deep: gone"]),
+        ("a test of another language", {"web/a.test.ts": ""}, ["test adds up: gone"]),
+        ("a check", {"tests/test_a.py": words.replace("a stays", "a")}, ["check a stays: gone"]),
+        ("one of two checks with one name", {"tests/test_a.py": words.replace("    check('b stays', True)\n", "", 1)}, ["check b stays: 2 checks, now 1"]))
+    check("ki407 names what got lost, and nothing else", not (left := wrong(tool)), "; ".join(left)[:900])
+    gone = {"tools/a.py": a.replace("--fix", "--mend")}
+    row = {"kind": "option", "name": "tools/a.py --fix"}
+    for name, rows, code, says in (
+            ("moved to a place that exists", [dict(row, to="tools/a.py --mend")], 0, "moved=1"),
+            ("moved to a place that does not", [dict(row, to="tools/a.py --other")], 1, "and that is not there"),
+            ("changed, and why", [dict(row, changed="done always", because="the user said so")], 0, "changed=1"),
+            ("changed, and what replaced it is not there", [dict(row, now="tools/a.py --other", because="the user said so")], 1, "and that is not there"),
+            ("changed, without a reason", [dict(row, changed="done always")], 1, "gives no reason"),
+            ("only reminds now, and where that is seen", [dict(row, changed="shown", because="the user said so", seen="the output", **{"as": "reminder"})], 0, "seen: the output"),
+            ("only reminds now, and nobody says where", [dict(row, changed="shown", because="the user said so", **{"as": "reminder"})], 1, "where the reminder is seen"),
+            ("nobody has shown that it gets there", [dict(row, changed="shown", because="the user said so", not_proven="not seen yet")], 0, "not_proven=1")):
+        got, text = look(gone, rows)
+        check(f"ki407 {name}", got == code and says in text, text[:500])
+    got, text = look(gone, [dict(row, to="tools/a.py --mend")], start="0.9.0")
+    check("ki407 rows about another earlier version explain nothing", got == 1 and "not since this version" in text, text[:600])
+    got, text = look({}, [dict(row, to="tools/a.py --mend")])
+    check("ki407 a row nobody needs is named", got == 0 and "the row can go" in text, text[:600])
+    quiet = {"tools/a.py": a.replace('        print("FAIL BAD_TEXT")\n        return 1\n', '        why = "FAIL BAD_TEXT"\n        return 0 if why else 1\n')}
+    call = {"args": ["tools/a.py", "bad"]}
+    check("ki407 a name that is still there and does something else: only the call shows it",
+          look(quiet, [])[0] == 0 and look(quiet, [], [call])[0] == 1 and look({}, [], [call])[0] == 0, look(quiet, [], [call])[1][:500])
+    logs = [top / "old.txt", top / "new.txt"]
+    logs[0].write_text("[1/2] ok test_x 3/3 4s\n[2/2] ok test_y 2/2 1s\n", encoding="utf-8")
+    for words_, code in (("[1/1] ok test_x 3/3 4s\n[1/1] ok test_y 2/2 1s\n", 0), ("[1/1] ok test_x 2/2 4s\n[1/1] ok test_y 2/2 1s\n", 1), ("[1/1] ok test_x 3/3 4s\n", 1)):
+        logs[1].write_text(words_, encoding="utf-8")
+        got, text = look({}, more=["--old-logs", str(logs[0]), "--new-logs", str(logs[1])])
+        check("ki407 the checks that ran are compared too", got == code and "CHECKS_RUN old 2 groups / 5 checks" in text, text[:500])
+    check("ki407 no such version: not checked, never passed", p520_main(load_tool_240("regress_all"), ["--kept", "v0.0.1-none", "--repo", str(top)])[0] == 2)
+    path = TOOLS / "regress_all.py"
+    for tag, old_text, new_text in (
+            ("options", 'out[key] = sorted(', 'out[("option", "x")] = sorted('),
+            ("fewer checks", "now is not None and now < detail\n", "False\n"),
+            ("choices", "and now != detail and wider(detail, now):", "and now != detail:"),
+            ("rules", 'if "guard_rules" in path else ""', 'if False else ""'),
+            ("settings", 'yield from schema_keys(sub, f"{at}{name}.")', "pass"),
+            ("exit codes", 'out[("exit code", f"{path} {c.value}")] = ""', "pass"),
+            ("reports", 'out[("report", f"{path} {code}")] = ""', "pass"),
+            ("sections", 'out[("section", f"{path}#{line.lstrip(\'# \').strip()}")] = ""', "pass"),
+            ("fields", 'out[("field", f"{path} {name}")] = ""', "pass"),
+            ("other languages", 'out[("test", name[1])] = ""', "pass")):
+        module = mutant(path, [(old_text, new_text)], f"ki407 {tag}")
+        module and killed(f"ki407 {tag}", wrong(module))
+
+
+def test_ki_407_the_old_tests_on_the_new_tools(tmp):
+    """6.0.0 KI-407: `--kept OLD --old-tests` runs OLD's own self-test on the tools of this version."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki407b")
+    f502_write(repo, {"VERSION": "1.0.0\n", "tools/alpha.py": "A = 1\n"})
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8")
+    suite.write_text(text.replace('    check("zz alpha"', '    check("zz alpha is one", "A = 1" in (TOOLS / "alpha.py").read_text(encoding="utf-8"))\n    check("zz alpha"'), encoding="utf-8")
+    for argv in (["add", "-A"], ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid", "-c", "commit.gpgsign=false",
+                                 "commit", "-q", "-m", "old"], ["tag", "v1.0.0"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    suite.write_text(text, encoding="utf-8")
+    tool = TOOLS / "regress_all.py"
+
+    def run_old(*more):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "--kept", "v1.0.0", "--repo", str(repo), "--old-tests", *more],
+                              capture_output=True, encoding="utf-8", errors="replace", cwd=repo)
+        return done.returncode, done.stdout + done.stderr
+    code, out = run_old()
+    check("ki407 the old tests pass on tools that do the same", code == 0 and "KEPT_BEHAVIOUR: PASS from=v1.0.0 groups=3" in out, out[-600:])
+    (repo / "tools" / "alpha.py").write_text("A = 2\n", encoding="utf-8")
+    code, out = run_old("--only", "test_zz_alpha", "test_zz_beta")
+    check("ki407 an old test that fails now is named", code == 1 and "FAIL test_zz_alpha" in out and "zz alpha is one" in out and "ok test_zz_beta" in out
+          and "NOT_THE_WHOLE" in out, out[-600:])
+    f502_write(repo, {"tools/KEPT.json": json.dumps({"schema": "dw-kept/1", "from": "1.0.0", "rows": [
+        {"kind": "old test", "name": "test_zz_alpha", "because": "the user wants two"}]})})
+    code, out = run_old("--only", "test_zz_alpha")
+    check("ki407 explained, with its reason", code == 0 and "explained=1" in out, out[-600:])
+
+
+
+def test_ki_407_the_log_keeps_the_whole_message(tmp):
+    """6.0.0 KI-407: the action log holds the whole message the agent saw, in a project with a remote too, where it is longest (the
+    cloud run of 6.0.0 found it cut at 500 characters)."""
+    repo = pathlib.Path(tmp) / "ki407log"
+    repo.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(repo)], capture_output=True, timeout=120)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://example.invalid/someone/some-project.git"], capture_output=True, timeout=120)
+    for mode in ("block", "ask", "remind"):
+        log = repo / f"{mode}.jsonl"
+        subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", mode, "--audit", str(log), "--rules",
+                        str(TOOLS / "guard_rules.json"), "--profile", "worker"], input=json.dumps({
+                            "tool_name": "Bash", "session_id": "s407", "cwd": str(repo), "tool_input": {"command": "git push origin main"}}),
+                       capture_output=True, encoding="utf-8", timeout=300, cwd=str(repo))
+        last = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+        reason, result = last["reason"], last["result"]
+        check(f"ki407 {mode}: the log has all of the message", len(reason) == result["length"] and hashlib.sha256(reason.encode("utf-8")).hexdigest() == result["sha256"]
+              and "TRANSCRIPT_UNREADABLE" in reason, (len(reason), result, reason[-200:]))
+    audit = load_tool_240("audit_log")
+    entry = audit.decision_entry({"tool_name": "Bash", "tool_input": {"command": "x"}}, "deny", "G02", "y" * 5000)
+    check("ki407 a log line stays short all the same", len(entry["reason"]) == audit.REASON_LIMIT and entry["result"]["length"] == 5000)
+    module = mutant(TOOLS / "audit_log.py", [("REASON_LIMIT = 2000", "REASON_LIMIT = 500")], "ki407log")
+    if module is not None:
+        killed("ki407 the limit", len(module.decision_entry({"tool_name": "Bash", "tool_input": {}}, "deny", "G02", "y" * 900)["reason"]) < 900)
 
 
 # ==== 520 end ====
@@ -44727,11 +45261,20 @@ def main(argv=None):
         guarded(test_ki_383_a_busy_pc_changes_no_answer, tmp)
         guarded(test_ki_383_git_that_does_not_answer, tmp)
         guarded(test_ki_383_a_way_out_of_the_blind_check, tmp)
+        guarded(test_ki_384_what_the_order_check_looked_at, tmp)
+        guarded(test_ki_385_no_hook_no_record, tmp)
+        guarded(test_ki_391_parts_add_up_to_the_full_run, tmp)
+        guarded(test_ki_391_without_git_only_who_looks_for_it, tmp)
+        guarded(test_ki_407_nothing_gets_lost, tmp)
+        guarded(test_ki_407_the_old_tests_on_the_new_tools, tmp)
+        guarded(test_ki_407_the_log_keeps_the_whole_message, tmp)
         # ---- 520 end ----
         groups, QUEUE = QUEUE, None
         if WORKER:
             worker_loop(groups)
             return 0
+        count = len(groups)
+        groups = groups_of_this_run(groups)
         run_groups(groups)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -44740,6 +45283,8 @@ def main(argv=None):
     note = ", see SKIP lines" if skipped else ""  # 2.2.4: every SKIP counted on its own, never inside passed
     note += f"; only={len(ONLY)} group(s)" if ONLY is not None else ""  # 5.0.0 C4B B6
     note += tier_report(tier) if tier else ""  # 5.1.0 KI-331
+    if PART or WITHOUT_GIT:
+        note += f"; {'without_git ' * WITHOUT_GIT}{f'part={PART[0]}/{PART[1]} ' if PART else ''}groups={len(groups)}/{count} {NOT_EVIDENCE}"
     print(f"selftest: {total - len(failures)}/{total} passed; skipped={len(skipped)}{note}")
     return 1 if failures else 0
 

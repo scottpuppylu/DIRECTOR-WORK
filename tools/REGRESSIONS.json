@@ -3501,6 +3501,62 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a plain sentence that holds a stopped word gets through the blind check when somebody names its file and line and says why; the record lies beside the pack, never in it, and holds for that text only."
+    },
+    {
+      "name": "test_ki_384_what_the_order_check_looked_at",
+      "ki": "KI-384",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "dispatch_check --order says at its end what it looked at and what it did not; an order with nobody, no scope and no acceptance is named. It never stops one, and an order in a project's own form is not named."
+    },
+    {
+      "name": "test_ki_385_no_hook_no_record",
+      "ki": "KI-385",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a project without hooks is told that its record of tool use is empty for that reason, with the tools the director has to run himself; one with a hook, a wrapper or settings nobody looked at is not told so."
+    },
+    {
+      "name": "test_ki_391_parts_add_up_to_the_full_run",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "--part K/N runs one part of the groups and says it is no release evidence; the parts together run every group once, and a split that loses one fails; CI runs every part on every Python version of its matrix."
+    },
+    {
+      "name": "test_ki_391_without_git_only_who_looks_for_it",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "which groups run on a machine with no git is what earlier runs saw, on Windows and on Linux; a group nobody saw runs; a group left out there that looks for git in the full run fails that run."
+    },
+    {
+      "name": "test_ki_407_nothing_gets_lost",
+      "ki": "KI-407",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "`regress_all.py --kept OLD` names each thing the earlier version offered and this one does not, for any project; what moved or changed on purpose is written in KEPT.json, and the place it names must exist."
+    },
+    {
+      "name": "test_ki_407_the_old_tests_on_the_new_tools",
+      "ki": "KI-407",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "`--kept OLD --old-tests` runs OLD's own self-test on the tools of this version."
+    },
+    {
+      "name": "test_ki_407_the_log_keeps_the_whole_message",
+      "ki": "KI-407",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the action log holds the whole message the agent saw, in a project with a remote too, where it is longest (the cloud run of 6.0.0 found it cut at 500 characters)."
     }
   ]
 }

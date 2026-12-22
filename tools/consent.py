@@ -569,6 +569,7 @@ def place(path, ident):
 def resolve(words, cwd):
     """The action of a command line, as hook_guard.py understands it, with the facts about it now."""
     guard = _load("hook_guard")
+    guard.GIT_WAIT = max(guard.GIT_WAIT, 60)  # nobody waits for a hook here: a busy PC gets the time it needs
     line = " ".join(shlex.quote(w) for w in words)
     actions = [(text, action, note) for _, text, action, note, _ in guard.release_pieces(line, "bash", cwd) if action or note]
     if len(actions) != 1 or not actions[0][1]:

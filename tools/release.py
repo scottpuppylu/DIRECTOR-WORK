@@ -749,7 +749,7 @@ class Release:
         # 5.1.0 (KI-331). Purpose: a release is backed by the full self-test, never by --quick / --changed / --only.
         # Not stopped: the full run, also with skipped groups; a project's own test program, whatever its options and
         # words; a partial run outside the release. Way out: run the full self-test (the default command).
-        partial = next((arg for arg in command if re.match(r"--(?:quick|changed|only|install-only)(?:=|$)", arg)), None) \
+        partial = next((arg for arg in command if re.match(r"--(?:quick|changed|only|install-only|part|without-git)(?:=|$)", arg)), None) \
             if any(re.search(r"(?:^|[\\/])(?:tools[\\/]selftest|adapters[\\/]\w+[\\/]selftest\w*)\.py$", arg)
                    for arg in command) else None
         if partial:
@@ -786,6 +786,30 @@ class Release:
                        "fix the failing test; a test that differs between runs is flaky: register it in "
                        "FLAKY_REGISTER.md and find the cause (docs/07), never rerun until it passes; commit, run again")
         self.step("regress", "OK", f"{verdict} (tests added after {since}, 3 runs each)")
+
+    def kept(self, version):
+        """6.0.0 KI-407: everything the previous release offered is still there, or tools/KEPT.json says where it went and why."""
+        since, tag = self.previous_version(version), None
+        for rev in (f"v{since}", since) if since else ():
+            if run(["git", "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], self.repo).returncode == 0:
+                tag = tag or rev
+        if tag is None or not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/regress_all.py"):
+            self.step("kept", "SKIP", f"no tag of the previous release ({since or 'none'}) or no tools/regress_all.py: nothing to compare with")
+            return
+        proc = run([sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--repo", str(self.repo), "--kept", tag], self.repo)
+        lines = [l for l in (proc.stdout or "").splitlines() if l.strip()]
+        if proc.returncode != 0 or not lines or not lines[0].startswith("KEPT: PASS"):
+            for line in [l for l in lines if l.startswith("  FAIL ")][:40]:
+                print(f"  - {line.strip()}")
+            raise Stop(f"since {tag} something got lost: {lines[0] if lines else (proc.stderr or '').strip()[-300:] or 'no KEPT line'}",
+                       "bring it back, or write in tools/KEPT.json where it went (to) or what it does now and why (now, because); "
+                       f"commit, run again. The whole list: regress_all.py --kept {tag}")
+        if not re.search(r"\bnot_proven=0\b", lines[0]):
+            for line in [l for l in lines if "NOT_PROVEN" in l][:40]:
+                print(f"  - {line.strip()}")
+            raise Stop(f"since {tag} something that used to stop only reminds now, and nobody has shown that the agent gets it: {lines[0]}",
+                       "show it (a test that finds the reminder in what the agent was given), take not_proven out of tools/KEPT.json, commit, run again")
+        self.step("kept", "OK", lines[0])
 
     def previous_version(self, version):
         """The next version heading of CHANGELOG.md at HEAD under VERSION (the regress step's rule), or None."""
