@@ -7353,8 +7353,7 @@ def rule_hint_lines(call, settings, base):
                                                       pathlib.Path(__file__).with_name("rule_hints.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        state = pathlib.Path((settings.get("stop_gate") or {}).get("state_dir") or ".dw_state")
-        state = state if state.is_absolute() else base / state
+        state = module._load("_runtime").at(base, (settings.get("stop_gate") or {}).get("state_dir") or ".dw_state")
         pending = []
         lines = module.hook_lines("PreToolUse", call, base, state_dir=state, pending=pending)
         return lines, lambda: module.delivered(pending, state)

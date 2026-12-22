@@ -38,6 +38,7 @@ state_dir defaults to <repo>/.dw_state.
   H-355   355   the text said before this tool call is not in the project's language                   PostToolUse
   H-403   403   a design or decision was just changed (design_files, design_min characters or more, or a new DD row; by an edit or by a
                 command) and nothing was asked outside since the user last spoke (LOOK_HOURS at most): once a day for one file        PostToolUse
+  H-420   420   director_work.json was just written and a file its project_rules name gives nothing when read     PostToolUse
   H-405   405   an order was handed out this round and dispatch_check.py --order never ran on it                     Stop
   H-177   177   (5.0.0 C3W hook #4) an IN_FLIGHT row of resume_file whose process is gone and done file missing
                 (proc_tree.interrupted_hint); once a session for the same text, also from resume_inject       Stop
@@ -688,7 +689,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
     delivered(pending, state_dir), so a hook whose output does not reach the model never uses a reminder up."""
     payload = payload if isinstance(payload, dict) else {}
     repo = pathlib.Path(repo or ".")
-    state_dir = pathlib.Path(state_dir) if state_dir else repo / ".dw_state"
+    state_dir = pathlib.Path(state_dir) if state_dir else _load("_runtime").state_home(repo)
     tool = str(payload.get("tool_name") or "")
     tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     session = str(payload.get("session_id") or "-")
@@ -782,6 +783,10 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                 if stamps:
                     found.append(("H-179", f"剛寫進 {path.rsplit('/', 1)[-1]} 的時間 {stamps[0][1]} 晚於現在：時間請讀"
                                            f"時鐘（date）再寫"))
+            if path.rsplit("/", 1)[-1] == "director_work.json" and "project_rules" in text + str(payload.get("tool_response") or ""):  # KI-420
+                unread = _load("gate_check").papers_read((pathlib.Path(payload.get("cwd") or ".") / path).resolve().parent)[0]
+                if unread:
+                    found.append(("H-420", f"剛登記的檔讀不出東西：{unread[0]}"))
             if PO_PENDING.search(path) and text:
                 items = po_pending_self_items(text, conf.get("self_decide"))
                 if items:
@@ -947,9 +952,13 @@ def resume_hint(resume_path, session, state_dir=None, audit=None):
     if not text:
         return None
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
-    state_dir = pathlib.Path(state_dir) if state_dir else pathlib.Path(resume_path).parent / ".dw_state"
+    state_dir = pathlib.Path(state_dir) if state_dir else _load("_runtime").state_home(pathlib.Path(resume_path).parent)
     return _load("hints").hint("H-177", text, round_key=f"{session or '-'}:H-177:{digest}", state_dir=state_dir,
                                audit=audit)
+
+
+def state_of(a):
+    return _load("_runtime").at(pathlib.Path(getattr(a, "repo", None) or "."), a.state_dir)
 
 
 def hook_lines(event, payload, repo, *, state_dir=None, audit=None, now=None, pending=None):
@@ -966,7 +975,7 @@ def three_lines(lines, payload, repo, state_dir, pending):
     """6.0.0 (KI-388): at most three lines a call while work goes on: first what is about this very call, then what waited; the rest comes
     with the next calls. Kept once the hook has printed (pending) or right away."""
     notices = _load("notices")
-    state = notices.home(repo) or pathlib.Path(state_dir or pathlib.Path(repo or ".") / ".dw_state")
+    state = notices.home(repo) or pathlib.Path(state_dir or _load("_runtime").state_home(repo))
     who = str(payload.get("agent_id") or payload.get("session_id") or "-")
     shown, left = notices.few(state, who, sorted(lines, key=lambda line: not line.startswith("HINT ")))
     if pending is None:
@@ -1041,11 +1050,11 @@ def main(argv=None):
             now = _parse_time(a.now) if a.now else None
         except (OSError, ValueError):
             return 0  # a reminder never fails the hook
-        for line in for_event(a.event, payload, a.repo, state_dir=a.state_dir, audit=a.audit, now=now):
+        for line in for_event(a.event, payload, a.repo, state_dir=state_of(a), audit=a.audit, now=now):
             print(line)
         return 0
     if a.cmd == "approve":
-        entry = record_approval(a.state_dir, a.action, a.words, a.scope, a.source, a.audit, a.session_id,
+        entry = record_approval(state_of(a), a.action, a.words, a.scope, a.source, a.audit, a.session_id,
                                 [i for i in a.items.split(",") if i.strip()])
         print(f"APPROVAL_KEPT action={entry['action']} scope={entry['scope']} items={','.join(entry['items']) or '-'}")
         if not entry["items"]:
@@ -1053,7 +1062,7 @@ def main(argv=None):
                   "name, so no item counts as approved by it (5.0.0 R-4; recorded, not blocked)")
         return 0
     if a.cmd == "covers":
-        found = approval_covers(a.state_dir, a.item)
+        found = approval_covers(state_of(a), a.item)
         for e in found:
             print(f"  APPROVED_BY {e.get('at')} 「{e.get('words')}」 scope={e.get('scope')}")
         print(f"COVERS: {'YES' if found else 'NO'} item={a.item} approvals={len(found)}")

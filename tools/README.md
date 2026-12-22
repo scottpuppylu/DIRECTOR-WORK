@@ -447,6 +447,8 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   | `plan_file` | 計畫放在 `DIRECTOR/PLAN.md`；`use` 寫檔案路徑，沒有寫 `off`（KI-420） |
   | `archive_done` | 接續檔只搬標了完成的段落（resume_archive.py） |
 
+- **狀態檔放哪裡（6.0.0，KI-371）**：`_runtime.state_home`。往上找到 `DIRECTOR/`（有 `DIRECTOR_LOG.md` 或 `director_work.json`）就用它的 `.dw_state/`，不然用 git 根目錄的；停在第一個 git 根目錄，所以每個工作資料夾和裡面的小 repo 各自一份。舊位置的紀錄抄過來一次（`adopted.json` 記哪些抄過），原檔留著。
+- **自動跑的檢查（6.0.0）**：`gate_check.py --papers DIRECTOR` 試讀登記的總表、索引、計畫（`setup_check.py`、`dw.py list` 和寫設定檔時會跑）；`handoff.py takeover` 對換手清單（開對話和 `dw.py start` 會跑）；`trap_export.py KNOWN_TRAPS.md --order 工單` 掃這張單改過的檔（`gate_check.py --match`、`dw.py done` 會跑）。
 - **看文字判斷的檢查（6.0.0，KI-404）**：下面這些檢查看到某些字就擋，程式分不出真正的意思。照舊擋；擋下時印 `READ_AND_GO` 和一行指令，總監讀過、確定沒有問題，跑 `consent.py judged J-編號 同意 --note "理由"` 就放行。
   - 16 種（`consent.READ_AND_GO`）：工單含糊字和句子裡的輪數、送審圖包、改防護工單的反例、同一件事的工作、交接前四件事、交接小考、交件報告、找現成做法、計畫表理由、規則檔改動、規則登記、回覆裡照抄的外文、用量到停止線的大工作、同樣呼叫再來一次、完成度表、外來文字。
   - 理由寫進規則改動紀錄（`rule_change.py overrides` 看得到）；寫不進去就不放行。內容、檔案或工單一改，就要重讀。大工作和重複呼叫只算 12 小時。

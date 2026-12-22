@@ -4213,6 +4213,62 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "Items 30, 32 to 35, 38, 39."
+    },
+    {
+      "name": "test_b3a_registered_files_are_read_at_once",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "N2 (KI-420): a registered file in another format says that nothing is read from it; one that is read gives its number; none is needed."
+    },
+    {
+      "name": "test_b3a_own_checks_are_tried",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B12 (KI-420): doctor.py --local-checks runs each of the project's own checks once: one that loads and then fails is BROKEN."
+    },
+    {
+      "name": "test_b3a_a_handover_is_checked",
+      "ki": "KI-394",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B14 (KI-394): the first conversation after an export runs verify by itself, once; the same hands going on hear nothing; another account with no export is told."
+    },
+    {
+      "name": "test_b3a_traps_are_searched_at_hand_in",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B16 (KI-405): the files an order changed are searched for the known traps; other files are not."
+    },
+    {
+      "name": "test_b3a_three_small_tools",
+      "ki": "KI-371",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "KI-371: a scan inside the project's own hook program is in place; status_gen reads director_work.json; a margin has a unit."
+    },
+    {
+      "name": "test_b3a_one_state_folder",
+      "ki": "KI-371",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "The same place from every folder of the project; a worktree, a repo inside a repo and a folder of its own name keep theirs."
+    },
+    {
+      "name": "test_b3a_older_state_is_taken_over",
+      "ki": "KI-371",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "notices_rest.json, problems.json, hints_count.json, tool_talks.json, approvals and line-by-line logs from the older folder: nothing is lost, the newer record wins, the older files stay, and it happens once."
     }
   ]
 }

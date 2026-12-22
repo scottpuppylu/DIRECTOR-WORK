@@ -1094,7 +1094,7 @@ def keep_approval(folder, brief, text, rev, sha, evidence, lines):
         scope = (f"BRIEF 版次 {rev}（sha {sha[:12]}）" + (f"；選項「{evidence['scope'].get('option')}」"
                  if evidence.get("kind") == "option_pick" else ""))
         load_sibling("rule_hints").record_approval(
-            root / ".dw_state", f"spec_gate approve {pathlib.Path(brief).name} rev={rev}",
+            load_sibling("_runtime").state_home(root), f"spec_gate approve {pathlib.Path(brief).name} rev={rev}",
             field(strip_comments(text), "使用者確認原話") or "", scope,
             f"spec_gate approve --from-chat {evidence.get('message_time') or ''}".strip(),
             items=[f"{pathlib.Path(brief).name}@rev{rev}"])  # 5.0.0 R-4: the approval names what it settles

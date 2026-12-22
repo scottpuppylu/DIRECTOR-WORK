@@ -46,7 +46,8 @@ templates/status_director.json is a Director config to copy.
 A missing path prints MISSING; a missing path, a disk below the threshold, an unreadable PO page or a process that does
 not run makes status.py exit 1.
 
-Settings come from --config FILE (JSON, below) and/or the flags; a flag replaces the config's value.
+Settings come from --config FILE (JSON, below; 6.0.0: or the project's director_work.json, whose `status` block holds the same keys) and/or
+the flags; a flag replaces the config's value.
 
   {"schema_version": 1, "name": "line-a", "logs": ["run/out.log"], "log_lines": 8, "hash_files": ["run/hashes.txt"],
    "checksum": ["build/app.zip"], "outputs": ["run/frames"], "output_count": 5, "disk": ".", "disk_min_gib": 20,
@@ -622,6 +623,10 @@ def load_config(path):
     data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         raise ValueError("schema_version must be 1")
+    if pathlib.Path(path).name == "director_work.json":  # 6.0.0 (KI-371): the project's own settings file, its `status` block
+        if not isinstance(data.get("status"), dict):
+            raise ValueError("director_work.json has no `status` block: copy the keys of templates/status_director.json (without schema_version) into it")
+        data = data["status"]
     unknown = sorted(set(data) - set(KEYS) - {"schema_version"})
     if unknown:
         raise ValueError(f"unknown key(s): {', '.join(unknown)}")

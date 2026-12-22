@@ -354,6 +354,12 @@ def protected_summary(repo, order_text, order_path, config, candidate=None):
     locked, globs = safety.protected_paths(order_text, config)
     if not (locked or globs):
         return None
+    root, since, commit, paths = order_files(repo, order_text, order_path, candidate)
+    return check_protected(root, since, commit, paths, locked, globs)
+
+
+def order_files(repo, order_text, order_path, candidate=None):
+    """(root, merge base, candidate commit or None, the paths the order changed). RuntimeError when git cannot tell."""
     base = order_base(order_text)
     if not base:
         raise RuntimeError("no usable BASE_REF in the work order")
@@ -374,7 +380,7 @@ def protected_summary(repo, order_text, order_path, config, candidate=None):
     else:
         paths = {p for p in git(root, *names, since).split("\0") if p}
         paths |= {p for p in git(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0") if p}
-    return check_protected(root, since, commit, paths, locked, globs)
+    return root, since, commit, paths
 
 
 # 2.2.5 (B10) the WORKTREE line; 5.0.0 (KI-099): _common.worktree_line is the one copy (worktree.py status uses it too)

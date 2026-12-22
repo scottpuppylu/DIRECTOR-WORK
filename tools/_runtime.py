@@ -506,6 +506,20 @@ def project_rule(name, folder, config=None):
         return None
 
 
+PAPER_FILES = {"known_issues_file": "KNOWN_ISSUES.md", "anti_repeat_file": "ANTI_REPEAT_INDEX.md", "plan_file": "PLAN.md"}
+
+
+def registered(rule, base):
+    """6.0.0 (KI-420): the file the project registered for RULE (project_rules), else DW's own name in BASE, the DIRECTOR folder; None: the
+    project says it has none. The file may not be there."""
+    base = pathlib.Path(base)
+    use = (project_rule(rule, str(base)) or {}).get("use", "")
+    if use.lower() == "off":
+        return None
+    tried = [base / use, base.parent / use] if use else [base / PAPER_FILES[rule]]
+    return next((p for p in tried if p.is_file()), tried[0])
+
+
 NOT_CHECKED = 3  # not 0 (passed), 1 (failed) or 2 (could not start): it ran and found nothing to look at
 
 
@@ -731,11 +745,92 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
 
 
 def at(base, value):
-    """A configured path, relative to base; None stays None."""
+    """A configured path, relative to base; None stays None. 6.0.0 (KI-371): `.dw_state` and what is in it is in the one state folder of the
+    project (state_home); a project that names another folder keeps it."""
     if value in (None, ""):
         return None
     path = pathlib.Path(value)
-    return path if path.is_absolute() else base / path
+    if path.is_absolute():
+        return path
+    return state_home(base).joinpath(*path.parts[1:]) if path.parts[:1] == (STATE_DIR_NAME,) else base / path
+
+
+def project_state(folder):
+    """The state folder of the project FOLDER is in: that of its DIRECTOR folder (the one with the log, else with director_work.json), or None.
+    Looked for from FOLDER up to the top of its checkout, so a worktree and a repo inside a repo keep their own."""
+    folder = pathlib.Path(folder or ".").resolve()
+    for place in [folder, *folder.parents]:
+        for name in ("DIRECTOR_LOG.md", CONFIG_NAME):
+            for director in (place, place / "DIRECTOR"):
+                if (director / name).is_file():
+                    return director / STATE_DIR_NAME
+        if (place / ".git").exists():
+            break
+    return None
+
+
+ADOPTED = "adopted.json"  # {an older state folder: when its files were taken over}
+
+
+def state_home(folder):
+    """6.0.0 (KI-371): the one state folder for FOLDER: the project's (project_state), else the one at the top of the checkout, else FOLDER's own.
+    Before, each hook used the folder it was started in. What is kept in FOLDER/.dw_state from then is taken over once and stays there;
+    when that cannot be done, the older folder goes on being used, so no record is lost."""
+    folder = pathlib.Path(folder or ".").resolve()
+    old, new = folder / STATE_DIR_NAME, project_state(folder)
+    if new is None:
+        top = git_folders(folder)[0]
+        new = (top or folder) / STATE_DIR_NAME
+    if new == old or not old.is_dir():
+        return new
+    try:
+        taken = json.loads((new / ADOPTED).read_text(encoding="utf-8")) if (new / ADOPTED).is_file() else {}
+        if old.as_posix() not in taken:
+            adopt(old, new)
+            taken[old.as_posix()] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+            whole_file(new / ADOPTED, json.dumps(taken, ensure_ascii=False, indent=1))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return old
+    return new
+
+
+def taken_over(folder):
+    """Were the records of this older state folder copied into the project's one? Then they are read there."""
+    folder = pathlib.Path(folder).resolve()
+    try:
+        return folder.as_posix() in json.loads((state_home(folder.parent) / ADOPTED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+
+
+def whole_file(path, text):
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    common = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(common)
+    common.write_text_atomic(path, text)
+
+
+def both(old, new):
+    """Two records of the same kind as one: what only one has is kept; what both have is as in NEW."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        return {**old, **{k: both(old[k], v) if k in old else v for k, v in new.items()}}
+    return [x for x in old if x not in new] + new if isinstance(old, list) and isinstance(new, list) else new
+
+
+def adopt(old, new):
+    """Copy every state file of OLD into NEW; where NEW has one of that name, both() of them. OLD is not touched."""
+    ready_state_dir(new)
+    for path in sorted(p for p in old.rglob("*") if p.is_file() and p.name not in (".gitignore", ADOPTED)):
+        there = new / path.relative_to(old)
+        there.parent.mkdir(parents=True, exist_ok=True)
+        text = path.read_text(encoding="utf-8")
+        if there.is_file():
+            kept = there.read_text(encoding="utf-8")
+            if path.suffix == ".json":
+                text = json.dumps(both(json.loads(text), json.loads(kept)), ensure_ascii=False, indent=1)
+            else:  # a record line by line
+                text = "".join(f"{x}\n" for x in [*[x for x in text.splitlines() if x not in kept.splitlines()], *kept.splitlines()])
+        whole_file(there, text)
 
 
 def dig(data, dotted):

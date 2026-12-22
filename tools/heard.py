@@ -38,7 +38,7 @@ def _load(name):
 
 
 def state_file(director):
-    return pathlib.Path(director) / ".dw_state" / STATE
+    return _load("_runtime").state_home(director) / STATE
 
 
 def load_state(director):

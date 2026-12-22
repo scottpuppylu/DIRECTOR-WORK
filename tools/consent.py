@@ -458,7 +458,7 @@ def home(folder):
     common = git_folder(folder)
     if common:
         return common / FOLDER
-    return (_load("notices").home(folder) or pathlib.Path(folder) / ".dw_state") / FOLDER
+    return _load("_runtime").state_home(folder) / FOLDER
 
 
 def places(cwd, *others):

@@ -527,7 +527,7 @@ def worktrees(repo):
 def check_worktrees(repo, conf, director, records, today, quick=False):
     """KI-373: (texts, worktrees looked at, not finished, not readable). quick: what was looked at lately is taken from the last
     time, and the time is short; the ones left come first the next time."""
-    trees, state = worktrees(repo), pathlib.Path(director) / ".dw_state" / TREES
+    trees, state = worktrees(repo), _load("_runtime").state_home(director) / TREES
     try:
         kept = json.loads(state.read_text(encoding="utf-8"))
         kept = kept if isinstance(kept, dict) else {}

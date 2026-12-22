@@ -16,6 +16,9 @@ pre-commit documentation and source, 2026-12-04).
 
   trap_export.py KNOWN_TRAPS.md                  print the hooks (a `repos:` block of .pre-commit-config.yaml)
   trap_export.py KNOWN_TRAPS.md --out FILE       write them to FILE (a new file; --force to replace)
+  trap_export.py KNOWN_TRAPS.md --order ORDER [--repo REPO] [--candidate SHA]
+                                                 6.0.0 (KI-405): search the files the order changed; `dw.py done` and
+                                                 `gate_check.py --match` do it at every hand-in
   trap_export.py KNOWN_TRAPS.md --scan PATH...   search these files / folders with the pygrep rules, without
                                                  pre-commit: each hit prints `TRAP <ID> <file>:<line>`
 
@@ -187,6 +190,16 @@ def scan(traps, paths):
     return hits
 
 
+def of_order(order, repo=".", candidate=None):
+    """The files an order changed that are still there (scope_check.py order_files). RuntimeError when git cannot tell."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_scope_check", pathlib.Path(__file__).with_name("scope_check.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    root, _, _, paths = module.order_files(repo, pathlib.Path(order).read_text(encoding="utf-8-sig"), order, candidate)
+    return [p for p in (pathlib.Path(root) / name for name in sorted(paths)) if p.is_file()]
+
+
 def nothing_checked(name, why, folder=None):
     """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
     import importlib.util  # noqa: PLC0415
@@ -203,7 +216,18 @@ def main(argv=None):
     ap.add_argument("--out", help="write the hooks to this new file instead of printing them")
     ap.add_argument("--force", action="store_true", help="with --out: replace an existing file")
     ap.add_argument("--scan", nargs="+", metavar="PATH", help="search these files or folders with the pygrep rules")
+    ap.add_argument("--order", help="search the files this work order changed")
+    ap.add_argument("--repo", default=".", help="with --order: its checkout")
+    ap.add_argument("--candidate", help="with --order: the commit handed in (default: the working files)")
     a = ap.parse_args(argv)
+    if a.order:
+        try:
+            a.scan = [str(p) for p in of_order(a.order, a.repo, a.candidate)]
+        except (OSError, UnicodeDecodeError, RuntimeError) as error:
+            print(f"TRAPS: NOT_RUN cannot tell which files the order changed ({error})")
+            return 2
+        if not a.scan:
+            return nothing_checked("TRAPS", "the order changed no file", pathlib.Path(a.traps).resolve().parent)
     if a.out and a.scan:
         ap.error("--out and --scan do not go together")
     path = pathlib.Path(a.traps)
