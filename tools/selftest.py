@@ -45610,9 +45610,17 @@ def test_ki_421_only_the_user_makes_a_rule_a_yes(tmp):
     subprocess.run(["git", "remote", "set-url", "origin", url], cwd=elsewhere, check=True, capture_output=True)
     before = os.environ.get("CLAUDE_CONFIG_DIR")
     guard = mutant(TOOLS / "hook_guard.py", [], "ki421_guard")
-    count = iter(range(10 ** 6))
+    count, known = iter(range(10 ** 6)), {}
+
+    def remember(module):  # 6.0.0 (KI-391): between two commits of this test git says the same about branches and remotes
+        ask = module.git_text
+        module.git_text = lambda folder, *args: ask(folder, *args) if args[0] not in ("remote", "for-each-ref", "rev-parse") else \
+            known[folder, args] if (folder, args) in known else known.setdefault((folder, args), ask(folder, *args))
+    remember(guard)
+    remember(k.consent._load("hook_guard"))
 
     def commit():
+        known.clear()
         f502_write(k.repo, {"new.txt": str(next(count))})
         for argv in (["add", "new.txt"], ["-c", "user.name=s", "-c", "user.email=s@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "more"]):
             subprocess.run(["git", *argv], cwd=k.repo, check=True, capture_output=True)

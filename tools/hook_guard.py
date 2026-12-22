@@ -180,6 +180,7 @@ import binascii
 import bisect
 import datetime
 import fnmatch
+import functools
 import glob
 import importlib.util
 import json
@@ -5871,6 +5872,7 @@ BRANCH_DELETE = {"-d", "-D", "--delete"}
 
 
 GIT_WAIT = 10  # seconds: a hook has little time; consent.py, which the Director runs, gives git more
+ROUND = {}  # "asked": what git said while one line is looked at (released); nothing runs in between, so the same question is asked once (KI-387)
 
 
 class GitSilent(Exception):
@@ -5880,6 +5882,9 @@ class GitSilent(Exception):
 def git_text(folder, *args):
     """Output of a read-only git command in folder, or None when git says no. GitSilent when git gave no answer (6.0.0,
     KI-383): on a busy PC a slow `git remote` was reported as `no remote named origin`."""
+    asked, question = ROUND.get("asked"), (str(folder), args)
+    if asked is not None and question in asked:
+        return asked[question]
     try:
         done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, encoding="utf-8", errors="replace",
                               timeout=GIT_WAIT, stdin=subprocess.DEVNULL)
@@ -5891,7 +5896,22 @@ def git_text(folder, *args):
                         "let through: run the same command again") from None
     except ValueError:
         return None
-    return done.stdout.strip() if done.returncode == 0 else None
+    said = done.stdout.strip() if done.returncode == 0 else None
+    if asked is not None:
+        asked[question] = said
+    return said
+
+
+def push_urls(folder):
+    """{remote: where a push to it goes} as `git remote` and `git remote get-url --push` say it, in one git call (a remote with no
+    address is its name, as git has it)."""
+    urls = {}
+    for line in (git_text(folder, "remote", "-v") or "").splitlines():
+        name, _, rest = line.partition("\t")
+        urls.setdefault(name.strip(), None)
+        if rest.endswith(" (push)") and urls[name.strip()] is None:
+            urls[name.strip()] = rest[:-len(" (push)")]
+    return {name: url or name for name, url in urls.items()}
 
 
 def common_dir(folder):
@@ -6027,16 +6047,17 @@ def action_facts(action):
     if action["kind"] == "run":
         return ""
     if action["kind"] == "push":
-        if action["remote"] not in (git_text(action["folder"], "remote") or "").split():
+        urls = push_urls(action["folder"])
+        if action["remote"] not in urls:
             return f"this repository has no remote named {action['remote']}"
+        action["url"] = urls[action["remote"]]
         if action["gone"]:
             return branch_refs(action)
         # a plain name is a tag when the repository has one of that name and no such branch
-        heads = (git_text(action["folder"], "for-each-ref", "--format=%(refname)", *(
-            f"refs/{kind}/{n}" for n in action["names"] for kind in ("heads", "tags"))) or "").split()
+        heads = {ref: sha for sha, _, ref in (line.partition(" ") for line in (git_text(action["folder"], "for-each-ref", "--format=%(objectname) %(refname)", *(
+            f"refs/{kind}/{n}" for n in action["names"] for kind in ("heads", "tags"))) or "").splitlines())}
         action["tags"] |= {n for n in action["names"] if f"refs/tags/{n}" in heads and f"refs/heads/{n}" not in heads}
-        action["at"] = {n: (git_text(action["folder"], "rev-parse", "-q", "--verify", f"refs/{'tags' if n in action['tags'] else 'heads'}/{n}") or "").strip()
-                        for n in action["names"]}  # 6.0.0 (KI-418): the user agreed to what was there
+        action["at"] = {n: heads.get(f"refs/{'tags' if n in action['tags'] else 'heads'}/{n}", "") for n in action["names"]}  # 6.0.0 (KI-418): the user agreed to what was there
         return ""
     if action["kind"] == "branch":
         return branch_refs(action)
@@ -6061,7 +6082,7 @@ def consent_action(action, text):
     remote = action.get("remote")
     return {"kind": "tag" if action["kind"] == "push" and action["tags"] else action["kind"], "gone": bool(action.get("gone")),
             "hard": bool(action.get("hard")), "folder": action["folder"], "repo": common_dir(action["folder"]), "remote": remote,
-            "url": git_text(action["folder"], "remote", "get-url", "--push", remote) if remote else None,
+            "url": action.get("url") if remote else None,
             "names": [action["path"]] if tree else list(action["names"]), "at": action.get("at") or {},
             "called": {action["path"]: [action["names"][0]] + ([action["path"].rsplit("/", 1)[-1]] if action["unique"] else [])} if tree else {},
             "text": " ".join(text.split())}
@@ -6074,6 +6095,19 @@ def load_consent():
     return module
 
 
+def one_round(look):
+    """look, asking git the same question only once while it runs. A question git did not answer is asked again."""
+    @functools.wraps(look)
+    def inside(*args, **kwargs):
+        ROUND["asked"] = {}
+        try:
+            return look(*args, **kwargs)
+        finally:
+            ROUND.clear()
+    return inside
+
+
+@one_round
 def released(call, command, shell, now=None, data=None, profile="worker"):
     """data (6.0.0, KI-418): the rules, so that a yes also covers a line that publishes or deletes files (run_action). (the line with each approved action replaced by `git version`, [(action text, the user's words, time)], notes).
     The line as it is when nothing on it is approved."""

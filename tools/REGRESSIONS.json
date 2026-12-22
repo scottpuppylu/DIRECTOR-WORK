@@ -4437,6 +4437,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a folder with no repository above it costs no git process; a bare repository is still asked about; without git a project that is no checkout hands over."
+    },
+    {
+      "name": "test_b3c_the_repository_is_found_as_git_finds_it",
+      "ki": "KI-387",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a checkout, a worktree and a submodule are found from the files as git finds them; one line asks git no question twice, the next line asks again."
     }
   ]
 }
