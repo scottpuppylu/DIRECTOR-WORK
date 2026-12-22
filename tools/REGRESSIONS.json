@@ -4061,6 +4061,110 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an import that names no file, a mode unlike the settings and programs still open are told."
+    },
+    {
+      "name": "test_b2b2_one_way_in",
+      "ki": "KI-386",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "seven words, each runs the tools of its moment, says first what is due, ends the same way and names what it did not look at."
+    },
+    {
+      "name": "test_b2b2_one_broken_tool_does_not_stop_the_rest",
+      "ki": "KI-386",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool that breaks, is missing or takes too long is named as not checked, and the others still run; pretest runs only what is set up."
+    },
+    {
+      "name": "test_b2b2_what_was_not_compared_is_said",
+      "ki": "KI-411",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "each used to end with OK, or with nothing at all."
+    },
+    {
+      "name": "test_b2b2_examples_that_must_go_through_are_tried",
+      "ki": "KI-371",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the no-false-block examples of an order are judged by the guards, not only counted; a report field that says nothing is named."
+    },
+    {
+      "name": "test_b2b2_looks_at_running_work",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the two ways of looking that nothing saw - the Read tool, and a wait in front of the look - and work in the background whose end is announced."
+    },
+    {
+      "name": "test_b2b2_normal_looks_stay_quiet",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a fresh start, finding out why, the call's own output and a look beside other work bring no reminder."
+    },
+    {
+      "name": "test_b2b2_the_weekly_line",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "poll_hint.py report says how much was looking again and how much was standing still."
+    },
+    {
+      "name": "test_b2b2_a_design_changed_and_nobody_asked_outside",
+      "ki": "KI-403",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a design or a decision changed and nothing was looked up outside: said once; a small repair, a lookup, another file: silence."
+    },
+    {
+      "name": "test_b2b2_sent_again_and_what_went_out_unchecked",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what is still open goes out again after a compaction; an order handed out that was never checked is named at the end of the turn."
+    },
+    {
+      "name": "test_b2b2_evidence_in_the_new_test_folder",
+      "ki": "KI-423",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A test file of tools/selftests is found from the project's folder or a --repo; one that is nowhere still fails."
+    },
+    {
+      "name": "test_b2b2_an_answer_is_late_after_working_hours",
+      "ki": "KI-386",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "ACK_BY is 6 hours unless the project says otherwise; a pause and a usage stop do not count, other hours do."
+    },
+    {
+      "name": "test_b2b2_groups_close_to_a_change",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "always the groups of the foundation, the groups that use what changed, and how many did not run; no release evidence."
+    },
+    {
+      "name": "test_b2b2_a_changed_document_runs_who_reads_it",
+      "ki": "KI-362",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "two groups that quote docs/03 and docs/07 were red in the cloud after --docs had passed."
     }
   ]
 }

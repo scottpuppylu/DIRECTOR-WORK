@@ -241,6 +241,8 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
         notices = load("notices")
         state = notices.home(path.resolve().parent)
         if isinstance(call, dict) and state is not None and not call.get("agent_id"):
+            if call.get("source") == "compact":  # KI-405
+                notices.forget(state, str(call.get("session_id") or "-"))
             out += notices.take(state, str(call.get("session_id") or "-"))
         if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
             reader = load("transcript_reader")

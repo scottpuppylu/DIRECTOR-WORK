@@ -5,6 +5,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 
 | 工具 | 做什麼 | 會寫檔嗎 | 花額度嗎 |
 |---|---|---|---|
+| `dw.py`（6.0.0） | **一個入口**：開工、派工、看清單、交件、健康檢查、用量、測試前，各一個指令，幫你叫該跑的工具；先說到期的事，最後說哪些沒查（見下面「dw.py」） | 自己不寫；叫到的工具照原樣（例如派工檢查會把查到的附進工單） | 不花 |
 | `setup_project_settings.py` | 在一個 git repo 的每個 worktree 寫入壓縮門檻（`autoCompactWindow` + 環境變數）、要關掉的使用者 plugin，以及可選的 `hook_guard` hook；`--runtime-guard` 一次寫入整組執行期防護；`--guard-only G54 --guard-mode block` 是小白安裝，只擋刪對話紀錄（5.0.0） | 只有加 `--apply` 才寫，只寫 `<worktree>/.claude/settings.local.json` | 不花 |
 | `bootstrap_repo.py`（3.0.0） | 5.0.0：寫 `/DIRECTOR/`（有 `/` 字首，更深的 `DIRECTOR/` 不受影響），DIRECTOR/ 資料夾存在、沒有自己的 `.gitignore` 時寫一個內容 `*` 的；把只在本機用的檔（預設 `.claude/settings.local.json` 和總監資料夾 `DIRECTOR/`（R3），`--add` 加別的，例如 `CLAUDE.local.md`）寫進 git 真正讀的 exclude 檔（`git rev-parse --git-path info/exclude`，所有 worktree 共用；在 linked worktree 裡 `.git` 是檔案，`.git/info/exclude` 不存在）；寫完用 `git check-ignore` 確認才算 DONE；已被追蹤的檔 FAIL（要 PO）；`--check` 只回報。3.0.0 B13：`--add` 開頭的 `/` 是錨定專案根目錄（寫進 exclude 照原樣保留），問 git 時用專案相對路徑；Windows 的 `\` 和專案內的絕對路徑也可以，專案外的路徑是用法錯誤（exit 2，提示 Git Bash 會把開頭的 `/` 換成 Git 安裝資料夾） | 只有沒加 `--check` 才寫，只寫那份 exclude 檔（附加，不刪原有行）；不 commit、不改 `.gitignore` | 不花 |
 | `context_probe.py` | 免費探測每輪固定成本：類別 token、`autoCompactThreshold`、記憶檔、skill | 不寫（`--json-out` 除外） | **不花**：只送 control request，不呼叫模型 |
@@ -57,7 +58,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `hook_guard.py` | PreToolUse hook：六件先問的事動手那一刻停，有同意紀錄才過（每個模式都一樣，6.0.0，`asks_first`）；其他標出的呼叫預設只提醒（`--mode remind`，照跑），`--mode ask` 交給使用者，`--mode block` 才擋；對象是 push、`reset --hard`、`git clean`、裸 stash、刪 worktree / 分支 / tag、依名稱結束程序；加 `--protect` 時另擋 Write / Edit 改工單和 `DIRECTOR_LOG.md`；加 `--rules` 時依 `guard_rules.json` 對每個工具呼叫回 deny / ask / 不出聲；加 `--review` 時先把部分 ask 交給第二個模型看；加 `--sessions` 時依 `session_id` 選 director / worker / cleaner | 不寫 | 不花；放行時不輸出。`--review` 每次審查用一次 `claude -p`（不花錢，但吃訂閱額度） |
 | `doctor.py` | 2.3.0 `--licenses` 列出快到期的授權和持有的工具。報告一個 worktree 實際生效的防護：claude 版本（生效的那個和 PATH 上每一個）、各設定層合併後的 hook、動作紀錄、權限規則、`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`、隔離、worktree、各 worktree 最近有沒有 session 從那裡啟動（專案資料夾是連結時，連結位置和實際位置都認，只算一次，5.1.0 KI-329）；每項標 ENFORCED / CONFIGURED_NOT_VERIFIED / NOT_ENFORCED / MISSING | 不寫 | 不花：`claude --version` 只在本機印版本 |
 | `status_gen.py`（1.3.0） | 產生一支工作線的 `status.py`：log 尾段、雜湊、磁碟 GiB、git、最新輸出；總監版再加待決頁計數、未結案工單、未送出訊息、最近 1 小時的動作紀錄、常駐程序、LOOPS（`loop_guard.py scan --out` 的結果，3.0.0 B10） | 只寫 `--out` 那一支（已存在要 `--force`）；產生的 `status.py` 不寫 | 不花 |
-| `poll_hint.py`（1.3.0） | PostToolUse hook：同一個 session 10 分鐘內讀同一份 log 第 3 次時，提示「等完成通知」，不擋；`report` 從動作紀錄算各 session 讀 log 的次數 | hook 只寫暫存資料夾的小狀態檔；`report` 不寫 | 不花 |
+| `poll_hint.py`（1.3.0） | PostToolUse hook：同一個對話 10 分鐘內第 3 次看同一份紀錄時，提示「等完成通知」，不擋；6.0.0（KI-426）：做完會通知的背景工作第 2 次看就提示，停在前面乾等 20 秒以上第 2 次也提示。`report` 從動作紀錄算各對話看紀錄的次數、重看和乾等各占多少 | hook 只寫暫存資料夾的小狀態檔；`report` 不寫 | 不花 |
 | `secret_mask.py` | 把文字裡的私鑰、token、API key、JWT、`password=` 這類值換成 `[MASKED:種類]`；`--check` 只列出找到的種類（2.4.0 起 `--check` 可給多個檔，給 pre-commit 用） | 不寫 | 不花 |
 | `pause_ctl.py` | 暫停開關：`on` / `off` 寫入或移除 `<DIRECTOR>/PAUSE` 並記進 `DIRECTOR_LOG.md`，`status` 印目前狀態；`procs` 依 CPU 增量列出停機後程序樹還剩哪些 | `on` / `off` 只寫旗標檔和 LOG 一行；`procs` 不寫、不結束任何程序 | 不花 |
 | `audit_log.py` | 動作紀錄：PostToolUse / PostToolUseFailure hook 把每個工具呼叫寫成一行有雜湊鏈的 JSONL；`verify` 檢查鏈和總監的錨點，`head` 印錨點，`cite` 印 TASK REPORT 引用的區段；`recover`（2.2.0）留複本後接著寫 | `append` 只寫紀錄檔和它的 `.lock`；其他不寫 | 不花 |
@@ -1031,13 +1032,34 @@ python -I -X utf8 round_check.py --resume <RESUME_STATE.md> ...
 - 每個缺陷印 OK / FAIL，最後一行 `ROUNDS: PASS|FAIL files= defects= failed=`；有 FAIL 或找不到 RESUME_STATE 就 exit 1。專案的 guard_check 對每個 worktree 跑它。
 - 2.5.0：第 2 組（之後每組）沒過，研究檔那一節要寫獨立診斷 `DIAGNOSIS_BY:`（不同的審查者或模型）和 `DIAGNOSIS_RESULT:`；有寫 `IMPLEMENTER:` 時兩者要不同。沒寫或相同印 `~ WARN NO_INDEPENDENT_DIAGNOSIS`，不改 exit。
 
+## dw.py（6.0.0，KI-386）
+
+```text
+python -I -X utf8 tools/dw.py start                     開工：接續檔、要求和到期的事、沒收尾的工作
+python -I -X utf8 tools/dw.py dispatch <工單 ...>        派工前：dispatch_check --order、以前的結論、問題總表、派工行
+python -I -X utf8 tools/dw.py list                      要求、問題、計劃、完成表
+python -I -X utf8 tools/dw.py done <報告> <工單>         交件：報告對工單、改了哪些、對實際動作、語言、幾輪、沒收尾的、交付紀錄
+python -I -X utf8 tools/dw.py health                    環境、專案自己的檢查、防護、升級、工具有沒有用、接了哪些 hook
+python -I -X utf8 tools/dw.py usage [--days 7]          額度花在哪、重看紀錄和乾等
+python -I -X utf8 tools/dw.py pretest [改到的檔 ...]     只跑專案設定的測試前檢查
+```
+
+- 共用選項：`--repo`、`--config`、`--all`（每支工具的完整輸出）、`--dry-run`（只列會叫什麼）、`--timeout`（一支最久幾秒，預設 120）。
+- 每個指令先列到期的事。結尾一定是 `CHECKED`、`NOT_CHECKED`（沒查什麼、為什麼）、`TODO`，最後一行 `DW <指令>: OK|TODO|NOT_CHECKED ran= not_checked= todo=`。結束碼 0 沒事、1 有事、2 什麼都沒查到，或該跑的工具沒跑成（不會印 `OK`）。
+- 它不做判斷，只叫別的工具。一支壞掉或太久，其他照跑，那一支寫在 `NOT_CHECKED`。原來的工具名字和參數都照用。
+- 沒裝 hook 的專案，工作途中沒有提醒也擋不到動作；收尾的檢查在 `dispatch` 和 `done` 裡跑（KI-405）。
+- `pretest` 的設定在 `director_work.json`：`"pretest": {"pre_tr": ["--config", "PRE_TR.json"], "hash_check": [...], "自己的檢查": {"cmd": [...]}}`；`{python}`、`{repo}`、`{director}` 會換成實際位置。`DIRECTOR/PRE_TR.json` 在，就不用設。
+
 ## poll_hint.py（1.3.0）
 
-- PostToolUse hook（matcher `Bash|PowerShell`）。`tail`、`Get-Content`（`gc`、`cat`、`type`，以及 `head` / `less` 讀 .log .out .err .txt）算一次讀 log。同一個 session 在 `--window` 秒（預設 600）內第 3 次讀同一份檔，就回一段提示「等完成通知」，計數歸零。永遠 exit 0，不擋。
+- PostToolUse hook（matcher `Bash|PowerShell|Read|TaskOutput`）。`tail`、`Get-Content`（`gc`、`cat`、`type`，以及 `head` / `less` 讀 .log .out .err .txt）算一次讀 log。同一個 session 在 `--window` 秒（預設 600）內第 3 次讀同一份檔，就回一段提示「等完成通知」，計數歸零。永遠 exit 0，不擋。
 - 安裝（專案的 `.claude/settings.local.json`）：
   ```json
-  "PostToolUse": [{"matcher": "Bash|PowerShell", "hooks": [{"type": "command", "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/poll_hint.py\""}]}]
+  "PostToolUse": [{"matcher": "Bash|PowerShell|Read|TaskOutput", "hooks": [{"type": "command", "command": "\"<PYTHON>\" -I -X utf8 \"<DW>/tools/poll_hint.py\""}]}]
   ```
+- 6.0.0（KI-426）也算：用 Read 看 `.log`／`.out`／`.err`／`.output`（往下翻頁不算），看背景工作的工具。這個對話自己放到背景的工作，做完平台會通知，第 2 次看就提示。`sleep 45; tail run.log` 這種停在前面等 20 秒以上，10 分鐘內第 2 次就提示，半小時最多一次；平台有給實際秒數就照實際算，馬上結束的迴圈不算。
+- 不提示：同一個指令還做了別的事、使用者中間說過話、那件工作已經結束、紀錄是這個指令自己寫的、內容沒變而換個角度看（查原因）。
+- `report` 多一行 `POLL_WASTE`：重看和乾等各幾次、占指令的幾 %、一共停了幾分鐘。每週看一次。
 - 什麼算讀 log（5.1.0 KI-301）：`tail` 任何檔（`tail -n +200 a.py` 這種翻頁不算）；`Get-Content`／`gc` 要檔名像 log（`.log`、`.out`、`.err`、`.txt`）或有 `-Tail`／`-Wait`；`cat`、`type`、`head`、`less`、`more` 只算像 log 的檔。參數的值（`-Encoding utf8`）、含 `$` 或反引號的字、導向目標、heredoc 內文都不當檔名；所以 `tail $LOG` 這種寫在變數裡的檔不會計數。
 - 報告：`poll_hint.py report --log <動作紀錄或 glob> [--log ...] [--since 2026-11-01 | --days 7] [--sessions <sessions 檔>] [--json]`，每個 session 一列：讀幾次、幾份檔、最常讀的檔、提示會出現幾次。最後一行 `POLL_REPORT: sessions= log_reads= hints= lines= logs= since=`。只讀。
 
@@ -1274,7 +1296,7 @@ python -I -X utf8 flag_check.py --flags 開關.json --log 執行.log [--before "
 
 ## selftest.py
 
-6.0.0（KI-350、KI-362）：`--docs` 只跑讀必讀文件的測試，並量必讀大小的餘量（規則檔和小白模式都算進去），一分鐘內；不是發版證據。
+6.0.0（KI-350、KI-362）：`--docs` 跑所有會讀 `docs/`、`templates/`、README 的測試（程式自己找，不是固定名單），並量必讀大小的餘量（規則檔和小白模式都算進去），一分鐘內；不是發版證據。
 
 ```text
 python -I -X utf8 selftest.py                     # 完整測試，一組一組跑；發版只認完整測試

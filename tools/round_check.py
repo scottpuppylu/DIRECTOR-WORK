@@ -383,7 +383,7 @@ def main(argv=None):
         print(f"ROUNDS: {'FAIL' if failed else 'PASS'} files={len(files)} defects={defects} failed={failed} across=yes")
         return 1 if failed else 0
     files = [pathlib.Path(p) for p in a.resume] or sorted(pathlib.Path(a.dir).glob("RESUME_STATE*.md"))
-    defects = failed = 0
+    defects = failed = told = 0
     if not files:
         print(f"ROUNDS: FAIL no RESUME_STATE*.md in {a.dir}")
         return 1
@@ -402,6 +402,7 @@ def main(argv=None):
         if rows is None:
             print(f"OK   {f}: no FIX_ROUNDS field")
             continue
+        told += 1
         for defect, fields, raw in rows:
             defects += 1
             problems = check_defect(defect, fields, f.parent, prior_art_found(text, f.parent))
@@ -410,6 +411,9 @@ def main(argv=None):
             print(f"{'FAIL' if hard else 'OK  '} {f}: {raw.lstrip('- ')}")
             for p in problems:
                 print(p if p.startswith("~") else f"  - {p}")
+    if not told and not failed:  # 6.0.0 (KI-411): no file says how many rounds, so nothing was looked at
+        print(f"ROUNDS: NOT_CHECKED files={len(files)} defects=0: no file has a FIX_ROUNDS field")
+        return 0
     print(f"ROUNDS: {'FAIL' if failed else 'PASS'} files={len(files)} defects={defects} failed={failed}")
     return 1 if failed else 0
 

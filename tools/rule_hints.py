@@ -36,6 +36,9 @@ state_dir defaults to <repo>/.dw_state.
   H-343   343   the user's new message is much like a correction on record (said by lang_check.py --hook prompt)
   H-344   344   work handed over with no order named and no have_it.py look this round                  PreToolUse
   H-355   355   the text said before this tool call is not in the project's language                   PostToolUse
+  H-403   403   a design or decision was just changed (design_files, design_min characters or more, or a new DD row; by an edit or by a
+                command) and nothing was asked outside since the user last spoke (LOOK_HOURS at most): once a day for one file        PostToolUse
+  H-405   405   an order was handed out this round and dispatch_check.py --order never ran on it                     Stop
   H-177   177   (5.0.0 C3W hook #4) an IN_FLIGHT row of resume_file whose process is gone and done file missing
                 (proc_tree.interrupted_hint); once a session for the same text, also from resume_inject       Stop
 
@@ -90,6 +93,9 @@ DEFAULTS = {
     "approval_patterns": [r"^\s*git\s+push\b", r"^\s*gh\s+(?:release|repo\s+(?:create|edit|delete)|pr\s+merge)\b",
                           r"^\s*(?:npm|pnpm|yarn)\s+publish\b", r"^\s*twine\s+upload\b", r"^\s*firebase\s+deploy\b",
                           r"^\s*vercel\b"],
+    # KI-403: what counts as a design or a decision is the kind of file, not its words
+    "design_files": [r"(?:^|/)DECISION_REGISTER[^/]*\.md$", r"(?:^|/)[^/]*(?:DESIGN|PLAN|PROPOSAL|設計|計劃|計畫|方案)[^/]*\.md$", r"(?:^|/)adr/[^/]+\.md$"],
+    "design_min": 300,
     # docs/06b 總監自決清單: the cases the Director decides alone (reversible); words that send a line to the PO anyway
     "self_decide": {"cases": {"修正輪數或卡關": r"輪數|卡關|根因研究",
                               "技術方案選一個": r"方案\s*[ＡＢＣA-Z一二三]?\s*(?:還是|或|選)|選哪個方案|技術方案",
@@ -110,9 +116,15 @@ WRITE_TOOLS = re.compile(r"^(?:Write|Edit|MultiEdit|NotebookEdit|apply_patch|mcp
 RECORD_FILE = re.compile(r"(?:^|/)[^/]*(?:RESUME|(?<![a-z])LOG)[^/]*\.md$", re.I)  # not CHANGELOG / BLOG
 PO_PENDING = re.compile(r"(?:^|/)PO_PENDING[^/]*\.md$", re.I)
 DISPATCH = re.compile(r"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]+WO-")
+DISPATCHED = re.compile(r"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]+(WO-[\w.-]*\w)")
 LOOK_RUN = re.compile(r"\bhave_it(?:\.py)?\b")
 ORDER_NAMED = re.compile(r"\b[A-Z]{2,}(?:-[A-Za-z]+)*-\d+|orders[\\/]|已有的東西|專案裡已經有的")
 READ_ONLY_AGENTS = re.compile(r"(?i)explore|plan|review|guide|fetch|search")
+MD_NAMED = re.compile(r"[^\s\"'<>|;&()=,]+\.md\b")
+# asking how others do it: a search or a page fetched; driving a browser, a health check of a local server and `gh api` are other work
+OUTSIDE = re.compile(r"^(?:WebSearch|WebFetch|web_search|web_fetch)$|^mcp__.*__(?:web_?(?:search|fetch)\w*|search_\w*doc\w*|search_repo|deep_?research\w*)$", re.I)
+OUTSIDE_RUN = re.compile(r"\bgh\s+(?:search|repo\s+(?:view|clone))\b|\bgit\s+clone\s+(?:-\S+\s+)*https?://")
+LOOK_HOURS, LOOK_BYTES = 6, 12_000_000
 DUP_RUN = re.compile(r"\bdispatch_check(?:\.py)?\b.*\s--dup\b")
 CHECK_AT = re.compile(r"^\s*(?:[-*|]\s*)?CHECK_AT\s+(\S+)\s+(\S+)")
 CHECKED = re.compile(r"^\s*(?:[-*|]\s*)?(?:CHECKED|REVIEWED)\s+(\S+)")
@@ -527,6 +539,76 @@ LOOSE = re.compile(r"(?<![&>|<\d])&(?![&>\d])|(?<![\w./-])(?:nohup|setsid|disown
 SERVER = re.compile(r"http\.server|(?<![\w-])(?:serve|preview|dev|start|watch)(?![\w-])|--(?:port|watch)\b|localhost")
 
 
+def outside_looks(transcript, now, hours=LOOK_HOURS):
+    """How often this conversation and the subagents it started asked something outside since the user last spoke (what was looked up before
+    that was for another question), HOURS at most: the calls that were made, not what a text says about them. None: it cannot be read."""
+    if not transcript:
+        return None
+    path, count = pathlib.Path(transcript), 0
+    if not path.is_file():
+        return None
+    since = now.timestamp() - hours * 3600
+    said = [m.get("timestamp") for m in read_messages(path, TAIL_BYTES * 8) if is_user(m) and m.get("timestamp")]
+    asked_at = datetime.datetime.fromisoformat(str(said[-1]).replace("Z", "+00:00")).timestamp() if said else since
+    since = max(since, asked_at)
+
+    def begun(file):
+        try:
+            with open(file, encoding="utf-8", errors="replace") as fh:
+                return datetime.datetime.fromisoformat(str(json.loads(fh.readline()).get("timestamp")).replace("Z", "+00:00")).timestamp()
+        except (OSError, ValueError, AttributeError):
+            return 0
+    helpers = [p for p in (path.with_suffix("") / "subagents").glob("*.jsonl") if p.stat().st_mtime >= since and begun(p) >= since]
+    for n, file in enumerate([path, *helpers[:20]]):
+        for line in _tail_lines(file, LOOK_BYTES if n == 0 else 1_000_000):
+            if '"tool_use"' not in line:
+                continue
+            try:
+                entry = json.loads(line)
+                if datetime.datetime.fromisoformat(str(entry.get("timestamp")).replace("Z", "+00:00")).timestamp() < since:
+                    continue
+                blocks = entry["message"]["content"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            for block in blocks if isinstance(blocks, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    asked = (block.get("input") or {}).get("command") if isinstance(block.get("input"), dict) else None
+                    count += bool(OUTSIDE.search(str(block.get("name") or "")) or asked and OUTSIDE_RUN.search(str(asked)))
+    return count
+
+
+def design_changed(tool_input, command, cwd, conf, now):
+    """The design or decision file this call changed by more than a small repair, or "". An edit is measured by what it adds; for a command the
+    file it names was written within the last minute, and the command itself is long enough to hold more than a repair."""
+    files, least = [re.compile(p, re.I) for p in conf.get("design_files") or []], int(conf.get("design_min") or 300)
+    path = _path_of(tool_input)
+    if path:
+        new, old = _new_text(tool_input), str(tool_input.get("old_string") or "")
+        if not any(p.search(path) for p in files):
+            return ""
+        rows = set(re.findall(r"\bDD-\d+", new)) - set(re.findall(r"\bDD-\d+", old))
+        return path if len(new) - len(old) >= least or rows and "REGISTER" in path.upper() else ""
+    if not command or len(command) < least:
+        return ""
+    here = [pathlib.Path(cwd or "."), *(pathlib.Path(cwd or ".", m.strip("\"'")) for m in re.findall(r"\bcd\s+(\"[^\"]+\"|'[^']+'|\S+)", command))]
+    for name in dict.fromkeys(m.replace("\\", "/") for m in MD_NAMED.findall(command)):
+        if any(p.search(name) for p in files):
+            for folder in here:
+                try:
+                    if now.timestamp() - (folder / name).stat().st_mtime < 60:
+                        return name
+                except (OSError, ValueError):
+                    continue
+    return ""
+
+
+def unchecked_orders(repo, orders):
+    """The orders handed out this round that dispatch_check.py --order never looked at (its own record, orders_checked.json)."""
+    state = _load("notices").home(repo)
+    known = _read_json(state / "orders_checked.json", {}) if state else {}
+    return [order for order in orders if order not in known]
+
+
 def left_running(command, tool, tool_input):
     """6.0.0 (KI-361): the reminder for a Bash command that puts work behind (&, nohup) by itself: the platform gives no notice
     when that ends, so the wait for it never does. Not for work it waits for itself (wait), with run_in_background, with a
@@ -625,7 +707,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
     # cheap gate: most calls trigger nothing and must not even read the settings
     if event == "PreToolUse" and not (START_TOOLS.match(tool) or SEND_TOOLS.match(tool) or tool in agent_tools() or command):
         return box
-    if event == "PostToolUse" and not (SEND_TOOLS.match(tool) or is_write or (command and (DUP_RUN.search(command) or LOOK_RUN.search(command)))):
+    if event == "PostToolUse" and not (SEND_TOOLS.match(tool) or is_write or (command and (DUP_RUN.search(command) or LOOK_RUN.search(command) or DISPATCH.search(command)
+                                                                                 or len(command) > 299 and MD_NAMED.search(command)))):
         return box
     if event not in ("Stop", "PreToolUse", "PostToolUse"):
         return []
@@ -674,6 +757,16 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             _bump(state_dir, session, dup=1)
         if command and LOOK_RUN.search(command):
             _bump(state_dir, session, look=1)
+        design = "" if payload.get("agent_id") else design_changed(tool_input if is_write else {}, command, payload.get("cwd"), conf, now)
+        if design and outside_looks(payload.get("transcript_path"), now) == 0:  # 6.0.0 (KI-403)
+            found.append(("H-403", f"剛改了 {design.rsplit('/', 1)[-1]}，使用者上次說話之後，外部查詢 0 次：方向或做法有變，就先查別人怎麼做"
+                                   "（要不要查由你判斷）；不查就在給使用者的方案寫「這次沒查外部做法」和原因"))
+        handed = DISPATCHED.findall(_new_text(tool_input) if is_write else command if DISPATCH.search(command) else "")
+        if handed:  # 6.0.0 (KI-405)
+            rounds, entry = _round(state_dir, session)
+            entry["orders"] = sorted({*(entry.get("orders") or []), *handed})[:20]
+            rounds[session] = entry
+            _write_json(pathlib.Path(state_dir) / ROUNDS, rounds)
         if is_write:
             path, text = _path_of(tool_input), _new_text(tool_input)
             dispatch = bool(DISPATCH.search(text))
@@ -704,6 +797,9 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
         if counts.get("edits") and not counts.get("dispatch") and _is_director(payload, roles):
             found.append(("H-180P", f"這一輪總監改了 {counts['edits']} 個檔、沒有派工（DISPATCH）：實作請派工，"
                                     f"總監做規劃"))
+        missed = unchecked_orders(repo, entry.get("orders") or [])
+        if missed:  # 6.0.0 (KI-405)
+            found.append(("H-405", f"這一輪派出 {'、'.join(missed[:5])}，沒跑過派工前檢查：現在補跑 dw.py dispatch <工單>，看有沒有做過、踩過、叫停過的"))
         if "H-177" not in off:  # 5.0.0 C3W hook #4: its own key (once a session for the same text), not the round's
             resume = pathlib.Path(conf.get("resume_file") or "RESUME_STATE.md")
             line = resume_hint(resume if resume.is_absolute() else repo / resume, session, state_dir, audit)
@@ -724,6 +820,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
         key = round_key
         if rule_id == "H-176":  # a due review shows once a day, not at every Stop until it is checked
             key = f"{session}:H-176:{now.astimezone().date().isoformat()}"
+        elif rule_id == "H-403":  # one file, one day
+            key = f"{session}:H-403:{design.rsplit('/', 1)[-1]}:{now.astimezone().date().isoformat()}"
         if pending is None:
             line = hints.hint(rule_id, text, round_key=key, state_dir=state_dir, audit=audit)
         else:  # 5.0.0 C4B B4: marked by delivered() once handed out

@@ -470,6 +470,10 @@ def main(argv=None):
         print(f"  - {p}")
     for w in warnings:
         print(f"  ~ {w}")
+    loose = ([f"{counts['ar']} 條引用的結論沒有對過（給 --index）"] if counts["ar"] and not a.index else []) + (
+        ["已知問題沒有對過（給 --ledger）"] if not a.ledger else [])
+    if loose:  # 6.0.0 (KI-411): a number in the last line is not a check
+        print("NOT_CHECKED PLAN: " + "；".join(loose))
     print(f"PLAN: {'FAIL' if problems else 'PASS'} items={counts['items']} ar={counts['ar']} "
           f"open_ki={counts['open_ki']} carried={counts['carried']} disposed={counts['disposed']} "
           f"research={counts['research']}")

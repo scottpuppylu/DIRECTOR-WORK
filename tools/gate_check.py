@@ -1649,6 +1649,10 @@ def check_match(report, order, notes, evidence_dir=None, dispatch=None, order_pa
     EVIDENCE_EQUIVALENT lines of --dispatch-log, brief: load_brief of --brief, history: the --order-history folder
     (both only add notes on carried-over evidence)."""
     problems = []
+    empty = re.findall(r"^[ \t]*(?:[-*][ \t]+)?([A-Z][A-Z_ /]{2,40}?)[ \t]*[:：=][ \t]*(?:TODO|TBD|待補|待確認|未定|[xX]|[-—]+)[ \t]*$",
+                       report if isinstance(report, str) else report.decode("utf-8-sig", "replace"), re.M)
+    if empty:  # 6.0.0: a word that stands for nothing is an empty field; a note, the Director reads it
+        notes.append(f"WARN REPORT_SAYS_NOTHING: {', '.join(empty[:8])}: 整格只有「待確認」「x」「-」這類字，等於沒寫")
     order_text = order.decode("utf-8-sig")
     binding = {"ids": order_ids(order_text, order_path), "rev": int(order_revision(order_text)), "sha": order_hash(order),
                "path": str(order_path) if order_path is not None else None, "equivalent": equivalent or [],
@@ -3389,6 +3393,7 @@ def coordinator_review_problems(folder, notes, config=None):
         data = json.loads(read_or_none(record) or "{}") if record.is_file() else {}
     except ValueError:
         data = {}
+        notes.append("NOT_CHECKED COORDINATOR review: DELIVERY.json cannot be read")  # 6.0.0 (KI-411)
     data = data if isinstance(data, dict) else {}
     order, delivered = str(data.get("order") or ""), str(data.get("candidate") or "").lower()
     coordinators = coordinator_aliases(base, config, notes)
@@ -3399,6 +3404,8 @@ def coordinator_review_problems(folder, notes, config=None):
         rx = re.compile(re.escape(order) + r"(?!\d)", re.I)
         orders = sorted(p for p in (base / "orders").glob("*.md") if rx.search(p.name)) \
             if (base / "orders").is_dir() else []
+        if len(orders) != 1:
+            notes.append(f"NOT_CHECKED COORDINATOR review: {len(orders)} order files match {order}, wanted one")
         author = person(order_value(read_or_none(orders[0]) or "", "PRIMARY_WORKER") or "") if len(orders) == 1 else ""
         verdict = base / str(data.get("verdict") or "") if data.get("verdict") else None
         if verdict is None or not verdict.is_file():
@@ -4318,8 +4325,8 @@ def project_notes(tool, name, *values):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         said = getattr(module, name)(*values)
-    except Exception:  # noqa: BLE001 - a note never fails the gate
-        return []
+    except Exception as error:  # noqa: BLE001 - a note never fails the gate; what broke is said (KI-411)
+        return [f"NOT_CHECKED {tool}.{name}: {type(error).__name__}"]
     return said.splitlines() if isinstance(said, str) else list(said or [])
 
 
@@ -4333,6 +4340,7 @@ def unlisted_notes_400(folder, repo, config, notes):
     register = base / "DECISION_REGISTER.md"
     text = read_or_none(register) if register.is_file() else None
     if text is None:
+        notes.append("NOT_CHECKED unlisted branches and worktrees: no DECISION_REGISTER.md to compare with")  # 6.0.0 (KI-411)
         return
     spec = importlib.util.spec_from_file_location("dw_worktree", pathlib.Path(__file__).with_name("worktree.py"))
     module = importlib.util.module_from_spec(spec)

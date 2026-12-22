@@ -122,6 +122,18 @@ def given(state_dir, session, sources):
         pass
 
 
+def forget(state_dir, session):
+    """KI-405: SESSION was compacted, so it no longer has what it was given: what is still open goes out again."""
+    try:
+        box = read_box(state_dir)
+        if any(session in (entry.get("given") or []) for entry in box.values()):
+            for entry in box.values():
+                entry["given"] = [s for s in entry.get("given") or [] if s != session]
+            write_box(state_dir, box)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def take(state_dir, session, most=2):
     """The texts of waiting(), marked as given."""
     try:

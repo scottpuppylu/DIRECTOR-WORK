@@ -622,6 +622,35 @@ def overdue(text, now, state=None):
     return due
 
 
+def note_checked(order):
+    """KI-405: keep that this order was looked at before it went out (.dw_state/orders_checked.json); rule_hints.py compares it with what was
+    handed out. No project, or a record that cannot be written: nothing."""
+    try:
+        import datetime, importlib.util, json  # noqa: PLC0415,E401
+        def load(name):
+            spec = importlib.util.spec_from_file_location(f"dw_{name}_nc", pathlib.Path(__file__).with_name(name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        state = load("notices").home(pathlib.Path(order).resolve().parent)
+        text = pathlib.Path(order).read_text(encoding="utf-8", errors="replace")
+        ids = re.findall(r"(?m)^[\s>*#-]*(?:WORK_ORDER_ID|WO)\W{0,4}\s*(WO-[\w.-]*\w)", text)[:1] or re.findall(r"^(WO-[A-Za-z0-9]+(?:-\d+)?)", pathlib.Path(order).stem)
+        if state is None or not ids:
+            return
+        book = state / "orders_checked.json"
+        try:
+            known = json.loads(book.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            known = {}
+        known = known if isinstance(known, dict) else {}
+        known.pop(ids[0], None)
+        known[ids[0]] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+        load("_runtime").ready_state_dir(state)
+        load("_common").write_json_atomic(book, dict(list(known.items())[-500:]))
+    except Exception:  # noqa: BLE001 - a record that cannot be kept never stops the check
+        pass
+
+
 def sibling_state(log):
     """The state folder of the project whose dispatch log this is; None when it cannot be told."""
     import importlib.util  # noqa: PLC0415
@@ -651,8 +680,9 @@ def overdue_main(a):
     due = overdue(text, now, sibling_state(a.log))
     for wo, stamp in due:
         print(f"OVERDUE {wo} ack_by={stamp.isoformat(timespec='minutes')} (no ACK / DONE line)")
-    print(f"ACK_CHECK: {'OVERDUE ' + str(len(due)) if due else 'OK'} records_with_ack_by="
-          f"{sum(1 for line in text.splitlines() if DISPATCH.match(line.rstrip()) and ACK_BY.search(line))}")
+    asked = sum(1 for line in text.splitlines() if DISPATCH.match(line.rstrip()) and ACK_BY.search(line))
+    print(f"ACK_CHECK: {'OVERDUE ' + str(len(due)) if due else 'OK' if asked else 'NOT_CHECKED'} records_with_ack_by={asked}"
+          + ("" if asked else ": 沒有一筆派工寫 ACK_BY，不知道有沒有人回應（gate_check.py --hash 印的派工行會帶）"))  # 6.0.0 (KI-411)
     return 1 if due else 0
 
 
@@ -834,6 +864,7 @@ def main(argv=None):
                 said, stops = order_fields(path)
                 print("\n".join(said))
                 fb_failed = fb_failed or stops
+                note_checked(path)
     if a.order:  # 4.0.0 (P-LANG): order files given by hand
         said = [w for w in (order_lang_warning(path) for path in a.order) if w]
         for w in said:
@@ -882,7 +913,7 @@ def main(argv=None):
         dups = dup_warnings(a.dup, pool, a.threshold)
         for w in dups:
             print(w)
-        print(f"DUP_CHECK: {'WARN' if dups else 'OK'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
+        print(f"DUP_CHECK: {'WARN' if dups else 'OK' if pool else 'NOT_CHECKED'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
         warned = warned or bool(dups)
     if a.order:  # 6.0.0 (KI-384): the name of this check made people think the order itself had been read
         print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、最像的同類、以前的結論、引用的決定、欄位和驗收內容、LANG 行、轉述的話有沒有出處、改防護時的誤擋說明")

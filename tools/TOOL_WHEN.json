@@ -20,6 +20,7 @@
     "delivery": {"when": "release", "via": ["release"]},
     "dispatch_check": {"when": "dispatch"},
     "doctor": {"when": "setup"},
+    "dw": {"when": "on_demand"},
     "dwlock": {"when": "on_demand"},
     "evidence_record": {"when": "stop"},
     "flag_check": {"when": "on_demand"},
