@@ -38,6 +38,7 @@ MINOR：修實際專案用 5.1.0 時遇到的問題（KI-340～383）。重點�
 - 時間：只有紀錄欄位（`UPDATED:`、`ts:`、`RAN` 等）晚於現在才擋；其他行可能是計畫，只提醒。
 - `plan_rows_check.py` 的「沒工單」「等 PO」、`manual_step_scan.py` 的句子、工單裡的含糊字眼：都改成提醒，exit 0。
 - `dispatch_check.py --strict` 和 `completion.py --strict` 不再因為字句提醒而失敗。
+- `pack_check.py` 盲審包的字照擋（審查者先看到答案就收不回來），但多了出口：訊息說明哪個檔、哪一行、哪個字，`allow` 指定那一行並寫理由就放行；紀錄放在包外面。
 - 電腦很忙時答案不變：`consent.py` 直接讀檔找紀錄位置，不等 git；`hook_guard.py` 分得出「git 逾時」和「真的沒有這個遠端」，逾時不放行，並請你再跑一次；`pause_ctl.py stop` 讀不到程序清單時說沒停任何東西，不再印 `DONE`。
 
 使用者的同意（KI-351、KI-372）：

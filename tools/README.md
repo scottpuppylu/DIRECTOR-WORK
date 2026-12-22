@@ -1215,6 +1215,7 @@ python -I -X utf8 pack_check.py readme <審查包> [--out README.md]
 
 - 審查包要有渲染腳本寫的 `manifest.json`（schema `review-pack-v1`：fps、sampled_frames、events、min_phase_frames、period_frames、images 每張的 camera / frame / subject_bbox / part / part_bbox、render、reference_render）。bbox 是渲染器投影出來的，不是從圖猜的。
 - 檢查：事件影格有抽到、最大間隔不超過最短階段的一半、均勻間隔不是動作週期的倍數；主體每格在畫面內（寬高讀 PNG 檔頭）；近景的部位在圖內且佔至少 2%；檔名不帶版本或結論字樣；manifest 和實際檔案一致；動態模糊、景深、非 100% 解析度、有損格式、和參考不同的設定都 FAIL；README 只能列包裡真的有的檔。
+- 盲審包的字（已修、更好、新版、PASS、分數）會擋，訊息印出檔名、第幾行、哪個字。句子不會洩漏答案時（例如畫面裡招牌寫「新版」）有出口：`pack_check.py allow <審查包> --file notes.md --line 3 --reason "為什麼不會洩漏"`。紀錄寫在審查包旁邊的 `<審查包>.blind_allow.json`，不在包裡，不要一起送給審查者；放在包裡會被拒絕。沒寫理由不收；那一行改過就要重新放行；檢查時印 `~ ALLOWED`（5.2.0）。
 
 ## hash_check.py（2.3.0，F2 + F3 + F4）
 

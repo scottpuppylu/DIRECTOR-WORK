@@ -3485,6 +3485,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again; it is never reported as a remote or a branch that does not exist, and never lets a line through."
+    },
+    {
+      "name": "test_ki_383_a_way_out_of_the_blind_check",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a plain sentence that holds a stopped word gets through the blind check when somebody names its file and line and says why; the record lies beside the pack, never in it, and holds for that text only."
     }
   ]
 }

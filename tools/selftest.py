@@ -26542,12 +26542,13 @@ def ki68_verdict(folder, extra):
 
 
 def test_ki_172_blind_text_with_score_fails(tmp):
-    """5.0.0 KI-172: a score or the author's conclusion in the blind layer fails pack_check, without printing it."""
+    """5.0.0 KI-172: a score or the author's conclusion in the blind layer fails pack_check. 5.2.0: the line says which words."""
     pack = ki68_pack(tmp / "ki172a", "pack", "Glove close-up. This version is fixed, score 8/10.\n手套已修好。\n")
     code, out = ki68_run("pack_check.py", "check", pack)
     check("KI-172: score / conclusion in the pack fails", code == 1 and "blind text: notes.md line 1 holds a score"
           in out and "notes.md line 2 holds a conclusion" in out, out[-300:])
-    check("KI-172: the words themselves are not printed", "8/10" not in out and "已修好" not in out, out[-300:])
+    check("KI-172: the words found and the way out are printed (5.2.0)", "'score 8'" in out and "'已修'" in out
+          and '--file "notes.md" --line 2 --reason' in out, out[-600:])
     data = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
     data["note"] = "PASS after the fix"
     _wt260(pack / "manifest.json", json.dumps(data))
@@ -43904,6 +43905,49 @@ def test_ki_383_git_that_does_not_answer(tmp):
     check("ki383 recording the yes says what happened", "再跑一次同一行" in told and "no remote" not in told, told)
 
 
+def test_ki_383_a_way_out_of_the_blind_check(tmp):
+    """5.2.0 KI-383: a plain sentence that holds a stopped word gets through the blind check when somebody names its file and line
+    and says why; the record lies beside the pack, never in it, and holds for that text only."""
+    s = "pack_check.py"
+    lines = ("The sign behind first base reads 新版.", "Is the word PASS on the scoreboard readable?", "看板上寫「更好的淡水」，字清楚嗎？")
+    pack = ki68_pack(tmp / "ki383 包", "pack", "\n".join(lines) + "\n")
+    before = sorted(p.name for p in pack.rglob("*"))
+    code, out = ki68_run(s, "check", pack)
+    check("ki383 the message names file, line, word and way out", code == 1 and "notes.md line 1 holds a conclusion: '新版'" in out
+          and "notes.md line 2 holds a verdict word: 'PASS'" in out and f'allow "{pack.as_posix()}" --file "notes.md" --line 3' in out, out[-900:])
+    record = pack.with_name("pack.blind_allow.json")
+    for why in ((), ("--reason", " "), ("--reason", "<why>")):
+        code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", "1", *why)
+        check(f"ki383 no reason, no record: {why}", code == 2 and "NOT_RECORDED" in out and not record.exists(), out)
+    code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", "1", "--reason", "招牌", "--record", pack / "allow.json")
+    check("ki383 a record in the pack is refused", code == 2 and "would lie in the pack" in out and not (pack / "allow.json").exists(), out)
+    check("ki383 a line that holds nothing", ki68_run(s, "allow", pack, "--file", "README.md", "--line", "1", "--reason", "x")[0] == 2, "")
+    for n in (1, 2, 3):
+        code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", str(n), "--reason", "畫面裡的字，不是結論")
+        check(f"ki383 line {n} is allowed", code == 0 and "RECORDED" in out, out)
+    code, out = ki68_run(s, "check", pack)
+    check("ki383 three plain sentences pass and are shown", code == 0 and out.count("~ ALLOWED notes.md line") == 3 and "findings=0 allowed=3 unique=3" in out, out[-600:])
+    check("ki383 nothing was added to the pack", sorted(p.name for p in pack.rglob("*")) == before and record.is_file(), before)
+    module = load_tool_240("pack_check")
+    data, kept = module.load(pack), json.loads(record.read_text(encoding="utf-8"))
+
+    def wrong(tool, book):
+        _wt260(record, json.dumps(book))
+        return not tool.blind_text_findings(pack, data, 50, tool.allowed_lines(record), [])
+    check("ki383 the record as it is lets the lines through", wrong(module, kept), "")
+    blank = {**kept, "allowed": [{**row, "reason": "<why>"} for row in kept["allowed"]]}
+    check("ki383 a row without a reason does not count", not wrong(module, blank), "")
+    loose = mutant(TOOLS / s, [('return bool(re.search(r"\\w", text or "")) and', "return True or")], "ki383why")
+    if loose:
+        killed("ki383 a reason is asked for", wrong(loose, blank))
+    inside = mutant(TOOLS / s, [("if path == pack or pack in path.parents:", "if False:")], "ki383in")
+    if inside:
+        killed("ki383 the record stays out of the pack", pack in inside.allow_file(pack, pack / "allow.json").parents)
+    _wt260(record, json.dumps(kept))
+    _wt260(pack / "notes.md", "\n".join((lines[0] + " This version is improved.", *lines[1:])) + "\n")
+    check("ki383 a changed line is a finding again", len(module.blind_text_findings(pack, data, 50, module.allowed_lines(record), [])) == 1, "")
+
+
 # ==== 520 end ====
 
 
@@ -44624,6 +44668,7 @@ def main(argv=None):
         guarded(test_ki_383_words_only_remind, tmp)
         guarded(test_ki_383_a_busy_pc_changes_no_answer, tmp)
         guarded(test_ki_383_git_that_does_not_answer, tmp)
+        guarded(test_ki_383_a_way_out_of_the_blind_check, tmp)
         # ---- 520 end ----
         groups, QUEUE = QUEUE, None
         if WORKER:
