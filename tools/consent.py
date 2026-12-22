@@ -1505,6 +1505,9 @@ def main(argv=None):
             if record["action"]["kind"] == "worktree":  # KI-376: what goes with the folder
                 notes = [_load("check_scope").ignored_note(name) for name in record["action"]["names"]]
                 print("".join(f"  ~ NOTE {note}\n" for note in notes if note), end="")
+            if record["action"].get("gone"):  # KI-376: a folder with a .git folder in it
+                notes = [_load("check_scope").repo_note(name) for name in record["action"]["names"] if os.path.isdir(name)]
+                print("".join(f"  ~ NOTE {note}\n" for note in notes if note), end="")
             if waiting:
                 print(unread_text(book, waiting))
                 save(book)

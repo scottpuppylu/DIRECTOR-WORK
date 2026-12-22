@@ -3813,6 +3813,30 @@
       "layer": "base",
       "suite": "tools/selftests/test_b1_flaky.py",
       "expect": "a group that only passed when it ran again is in the register; the second time without a cause fails the run, the third without a work order; a stable group never gets there."
+    },
+    {
+      "name": "test_b1_error_action_is_no_file",
+      "ki": "KI-369",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_stops.py",
+      "expect": "-ErrorAction SilentlyContinue and its kind are no file for a copy, a write, a move or a delete, and the file really written is looked at."
+    },
+    {
+      "name": "test_b1_what_goes_with_a_repo",
+      "ki": "KI-376",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_stops.py",
+      "expect": "before a folder with a .git folder is deleted the worktrees elsewhere, the commits no remote has, stashes and open changes are named, at the first try and with the yes; a pushed clean clone or a plain folder brings no line."
+    },
+    {
+      "name": "test_b1_bad_examples_stop_and_normal_work_goes_on",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_old_and_new.py",
+      "expect": "what the audit found looser than 5.1.0, one by one, and the commands DW is there for stop; normal work that looks like them goes on; the same list is read by the older version for the comparison."
     }
   ]
 }

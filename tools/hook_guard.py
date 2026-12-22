@@ -2143,6 +2143,26 @@ def edit_script_words(name, rest):
     return words if script_given else words[1:]
 
 
+# 6.0.0: the parameters every cmdlet has that take a value, and their short names
+PS_COMMON = ("erroraction", "warningaction", "informationaction", "progressaction", "errorvariable", "warningvariable",
+             "informationvariable", "outvariable", "outbuffer", "pipelinevariable")
+PS_COMMON_SHORT = {"ea", "wa", "infa", "proga", "ev", "wv", "iv", "ov", "ob", "pv"}
+
+
+def without_common(rest):
+    """REST without `-ErrorAction SilentlyContinue`, `-ea 0` and the like: that value is no file. Read as one it was the destination
+    of `Copy-Item a b -ErrorAction Stop`, so the real one was not looked at. The short names only on a PowerShell line."""
+    out, words, ps = [], list(rest), getattr(rest, "ps", False)
+    while words:
+        word = words.pop(0)
+        key = word[1:].lower() if word.startswith("-") and not getattr(word, "quoted", False) else ""
+        if key in PS_COMMON or ps and key and (key in PS_COMMON_SHORT or len([p for p in PS_COMMON if p.startswith(key)]) == 1):
+            words = words[1:]
+        else:
+            out.append(word)
+    return out
+
+
 def cmdlet_words(name, rest):
     """A PowerShell-style write verb: the values of -Path / -LiteralPath / -FilePath / -NewName and the positional
     words, without the values of parameters that are not paths (-ItemType File, -Value x, -Encoding utf8);
@@ -2179,6 +2199,7 @@ def written_words(name, rest, cwd):
         return edit_script_words(name, rest)
     if name in OUTPUT_OPTIONS:
         return option_outputs(name, rest)
+    rest = without_common(rest)
     if "-" in name or name in FIRST_PATH_ONLY or any(a.lower() in PS_PATH_PARAMS | PS_VALUE_PARAMS | {"-name"} for a in rest):
         if name not in COPY_VERBS:
             return cmdlet_words(name, rest)
@@ -3516,6 +3537,7 @@ def path_words(name, rest):
         if not given and out:
             out = out[1:]
         return [w for w in out if not URL_WORD.match(w)]
+    rest = without_common(rest)
     out, i, with_value = [], 0, OPTS_WITH_VALUE.get(name, set())
     while i < len(rest):
         if rest[i].startswith("-") and len(rest[i]) > 1:
@@ -5910,6 +5932,9 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
             if action["kind"] == "worktree" and action.get("path"):  # 6.0.0 (KI-376): before it goes, not after
                 note = load_consent()._load("check_scope").ignored_note(action["path"])
                 notes += [note] if note else []
+            if action["kind"] == "run" and action["gone"]:
+                scope = load_consent()._load("check_scope")
+                notes += [note for note in (scope.repo_note(n) for n in action["names"] if os.path.isdir(n)) if note]
         out += text
     return out, done, notes
 

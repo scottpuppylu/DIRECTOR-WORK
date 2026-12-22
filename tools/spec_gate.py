@@ -523,7 +523,8 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
     if stance and stance[0] in (False, "whole"):  # KI-372: anything beside the card's words is read first
         after = [(at, m) for at, m in order if at > at_last and tr.is_user(m, own)]
         newest = max([at_last] + [at for at, _ in after])
-        if (after or stance[0] is False and plain(stance[1][1]) != plain(want)) and read not in (newest, "shown"):
+        asks = re.search(r"[?？]", stance[1][1]) and not re.search(r"[?？]", want)  # 6.0.0: `核准規格？` asks, it does not say yes
+        if (after or asks or stance[0] is False and plain(stance[1][1]) != plain(want)) and read not in (newest, "shown"):
             shown = "\n".join(f"    [{at}] {' '.join(tr.HOST_BLOCKS.sub(' ', str(m.get('content') or '')).split())[:600]}"
                               for at, m in [(at_last, stance[2]), *after[-10:]])
             return None, (f"READ_FIRST: 使用者說的不只是卡上那句確認原話，或之後又說了話；先讀完整原文：\n{shown}\n    讀完確定是核准這張卡，"

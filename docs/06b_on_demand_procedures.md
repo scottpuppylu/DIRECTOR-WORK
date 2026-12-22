@@ -160,7 +160,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 
 ### 清掉工作樹之前（6.0.0，KI-376）
 
-`git worktree remove` 會把被 git 忽略的檔一起刪掉，而且不說。本機測試資料和紀錄常放在那裡。先跑 `git status --ignored`，有要留的先備份。hook 和 `consent.py grant` 會列出有哪些；只有 `__pycache__`、`node_modules` 這類可以重建的不提。
+`git worktree remove` 會把被 git 忽略的檔一起刪掉，而且不說。本機測試資料和紀錄常放在那裡。先跑 `git status --ignored`，有要留的先備份。hook 和 `consent.py grant` 會列出有哪些；只有 `__pycache__`、`node_modules` 這類可以重建的不提。要刪的資料夾裡有 `.git` 時，也會列出別處靠它的工作夾、沒推上遠端的提交、暫存和沒提交的修改；列了就先處理完再刪。
 
 ### 說「沒有」之前（6.0.0，KI-377）
 
