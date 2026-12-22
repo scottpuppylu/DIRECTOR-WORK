@@ -13,73 +13,73 @@
    "kind": "check",
    "name": "ki209 {}: 「{}」 confirms the card",
    "now": "ki209 「{}」: read, then recorded with the whole message",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki209 {}: 「{}」 is not a confirmation, nothing written",
    "now": "ki209 「{}」: read first, all of it shown, nothing written",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki253 a pick then a typed refusal: the last mention decides (NEGATED_WORDS)",
    "now": "ki253 a pick, then the user typed more: read it first",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki299 no yes: blocked, and the message says what is missing",
    "now": "ki299 no record: blocked, and the message says what to do",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki299: the PO's own yes to exactly this action releases it, nothing else does",
    "now": "ki299: the PO's yes on record releases exactly that action, nothing else does",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki328 blocked, with what is missing: {} after {}",
    "now": "ki328 blocked, with what is missing: {}",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "check",
    "name": "ki328: the PO's yes releases exactly the branch or tag it names",
    "now": "ki328: the PO's yes releases exactly the recorded branch or tag",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "report",
    "name": "tools/hook_guard.py CLAUDE_PROJECT_DIR",
    "changed": "同意屬於哪個專案，改看總監登記的紀錄（consent.py），不看環境變數",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "rule",
    "name": "tools/guard_rules.json G21",
    "changed": "送出類的外掛工具：從「看名字就擋／問」改成第一次用時停一次請代理看清楚，總監記一句判斷後不再問",
-   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 的決定）"
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 原話：「提醒和記錄」）"
   },
   {
    "kind": "rule",
    "name": "tools/guard_rules.json G30",
    "changed": "付費類的外掛工具：同 G21；多認 refund。真正付款、下單仍要使用者同意（docs/08）",
-   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 的決定）"
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 原話：「提醒和記錄」）"
   },
   {
    "kind": "rule",
    "name": "tools/guard_rules.json G42",
    "changed": "改設定：確定會改設定的兩個工具照擋；其他名字像的改由 G58 問一次",
-   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 的決定）"
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 原話：「提醒和記錄」）"
   },
   {
    "kind": "report",
    "name": "tools/spec_gate.py NEGATED_WORDS",
    "changed": "不再猜否定句；使用者又說了話時，先請總監讀完再登記",
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -87,7 +87,7 @@
    "checks": [
     "D1 strength light the PO answered passes:"
    ],
-   "because": "KI-408：使用者的回答要由總監讀過並記下判斷才算同意（使用者 12-22 的決定）"
+   "because": "KI-408：使用者的回答要由總監讀過並記下判斷才算同意（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -112,7 +112,7 @@
    "checks": [
     "ki042 a rules deny names its rule"
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -138,7 +138,7 @@
     "ki209 ",
     "no result: "
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -146,7 +146,7 @@
    "checks": [
     "ki210 open item settled after the words:"
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -154,7 +154,7 @@
    "checks": [
     "ki223 an old yes, a newer yes"
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -162,7 +162,7 @@
    "checks": [
     "ki253 a pick then a typed refusal"
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -170,7 +170,7 @@
    "checks": [
     "mutation ki253 every message taken as the user's:"
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -179,7 +179,7 @@
     "ki299",
     "no result: "
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -187,7 +187,7 @@
    "checks": [
     "ki312 an approved push runs there too:"
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -196,7 +196,7 @@
     "ki328",
     "no result: "
    ],
-   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
    "kind": "old test",
@@ -398,187 +398,187 @@
    "kind": "check",
    "name": "KI-074: docs/06b's copier row points to the evaluation",
    "now": "KI-074: the copier row points to the evaluation",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "check",
    "name": "b8c docs: 06b explains why the parallel cap only covers dwlock work, and the new commands",
    "now": "b8c docs: tools/README explains why the parallel cap only covers dwlock work, and the new commands",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "check",
    "name": "gaps 4.0.0: docs/08 says frozen is not verified correct, the README map names docs/07 section 5a",
    "now": "gaps 4.0.0: the frozen list says frozen is not verified correct, the README map names docs/07 section 5a",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "check",
    "name": "hook #7: docs/06b 談需求 still sends the BRIEF.md DRAFT to the PO",
    "now": "hook #7: docs/12a still shows the user the whole card before work",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "check",
    "name": "ki106: docs/15 points to the list",
    "now": "ki106: the 4.0.0 migration says what the hook cannot stop",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "check",
    "name": "ki148 WORK_ORDER has the 維持條件 line with its form",
    "now": "ki148 the goals page has the 維持條件 line with its form",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "check",
    "name": "ki148: WORK_ORDER has the optional 維持條件",
    "now": "ki148: the goals page has the optional 維持條件",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "check",
    "name": "ki159: docs/06b says {}",
    "now": "ki159: docs/06b or tools/README says {}",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "check",
    "name": "ki160: WORK_ORDER has 測試計畫",
    "now": "ki160: the worker's page says when to run which tests",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "check",
    "name": "ki187 docs/07 writes the R-7 method",
    "now": "ki187 tools/README writes the R-7 method",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "check",
    "name": "ki189: WORK_ORDER has 程式／AI",
    "now": "ki189: the worker's page has 程式／AI",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "check",
    "name": "prior art 4.0.0: STOP_RULES ask for REFERENCES_TRIED and say 未查證",
    "now": "prior art 4.0.0: the worker's page asks for REFERENCES_TRIED and says 未查證",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "check",
    "name": "prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and a C0 section before C.",
    "now": "prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and names the C0 page",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md BORROWED_FROM",
    "changed": "欄位照用，寫法在 templates/work_order/research.md，用到才加進工單第 7 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md BRIEF_FINGERPRINTS_V1",
    "changed": "欄位照用，寫法在 templates/work_order/header.md，用到才加進工單第 7 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md CHECKS",
    "changed": "欄位照用，寫法在 templates/work_order/acceptance.md，用到才加進工單第 7 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md DECISION",
    "changed": "欄位照用，寫法在 templates/work_order/research.md，用到才加進工單第 7 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md QUESTIONS",
    "changed": "欄位照用，寫法在 templates/work_order/research.md，用到才加進工單第 7 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md RELEASE",
    "changed": "欄位照用，寫法在 templates/work_order/user_decision.md，用到才加進工單第 7 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md REQUIRED_CHANGES",
    "changed": "欄位照用，寫法在 templates/work_order/paths.md，用到才加進工單第 7 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md TESTS_LOCKED",
    "changed": "欄位照用，寫法在 templates/work_order/tests_locked.md，用到才加進工單第 7 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "field",
    "name": "templates/WORK_ORDER.md OPTIONAL",
    "changed": "可有可無的寫在第 2 欄最後一行「有空再做：…」（templates/work_order/acceptance.md）",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "docs/01_roles_authority.md#為什麼",
    "changed": "這一節只有一句「其他理由見 docs/10」，改由 README 檔案地圖指到 docs/10",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/01_roles_authority.md#規則",
    "changed": "只拿掉這一行標題，底下的規則和小標題都在",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/03_communication.md#為什麼",
    "changed": "這一節只有一句「其他理由見 docs/10」，改由 README 檔案地圖指到 docs/10",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/03_communication.md#規則",
    "changed": "只拿掉這一行標題，底下的規則和小標題都在",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/06_resume_lossless.md#為什麼",
    "changed": "這一節只有一句「其他理由見 docs/10」，改由 README 檔案地圖指到 docs/10",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/06_resume_lossless.md#規則",
    "changed": "只拿掉這一行標題，底下的規則和小標題都在",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/08_safety_rules.md#為什麼",
    "changed": "這一節只有一句「其他理由見 docs/10」，改由 README 檔案地圖指到 docs/10",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/08_safety_rules.md#規則",
    "changed": "只拿掉這一行標題，底下的規則和小標題都在",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/04_quota_efficiency.md#按需程序要不要改成 skill（2.4.0 實測，結論：不採用）",
    "changed": "搬到 docs/14「進階」的同名問答",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
@@ -629,13 +629,13 @@
    "kind": "section",
    "name": "docs/14_user_guide.md#跨變體借用（從 README 移來）",
    "changed": "表上的做法 3.0.0 都已併進基板，歷史在 CHANGELOG 3.0.0「跨變體補齊」",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
    "name": "docs/15_upgrading.md#copier 評估（5.0.0；4.0.0 決定先不用、下一版再評估）",
    "changed": "結論和追蹤行留在 docs/15「copier 評估」，理由搬到 CHANGELOG「copier 評估」",
-   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（使用者 12-22）"
+   "because": "KI-414：同一件事只寫一處，細節搬到用到時才讀的檔；意思沒少（怎麼搬是總監的做法；使用者 12-22 原話：「很多可以整合可以一起用一個工具解決或是用更好的方法的解決要優化」「原本該有的東西不能缺喔」）"
   },
   {
    "kind": "section",
@@ -651,67 +651,67 @@
    "kind": "section",
    "name": "templates/WORK_ORDER.md#A. 背景",
    "changed": "搬到第 1、3 欄",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#B. 目標",
    "changed": "搬到第 1、2 欄；數字目標在 goals.md",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#C. 執行前檢查",
    "changed": "搬到work_rules.md「開工前」",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#C0. 既有做法調查（RESEARCH_CLASS = NEEDS_RESEARCH 時必填，開工前交）",
    "changed": "搬到research.md，寫進第 7 欄；檢查照舊",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#C1. 不誤擋（SCOPE 列了會擋下動作的檔案時必填：hook_guard.py、guard_rules.json、stop_gate.py、safety_gate.py、delete_guard.py、dispatch_check.py、_runtime.py）",
    "changed": "搬到no_false_block.md，寫進第 7 欄；檢查照舊",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#D. 實作要求",
    "changed": "搬到第 4 欄和 work_rules.md「做的時候」",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#E. 驗收條件",
    "changed": "搬到第 2 欄的表；說明在 acceptance.md",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#F. 安全與版控",
    "changed": "搬到第 4 欄和 work_rules.md「不能做」",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#G. 交付與停止規則",
    "changed": "搬到第 6 欄和 work_rules.md「什麼時候停」「交件」",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#H. 變更紀錄",
    "changed": "搬到change_log.md",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "section",
    "name": "templates/WORK_ORDER.md#WO-<編號> — <短名>",
    "changed": "標題改成「WO-<編號> <做好後看得到什麼，一句話>」",
-   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（使用者 12-22：目標是完整，不是短）"
+   "because": "KI-416：工單只留這件事的內容，細項搬到 templates/work_order 的說明頁（怎麼搬是總監的做法；使用者 12-22 原話：「工單有些內容可以給檔案索引，像是研究結果之類的等等等，不然工單太短內容不完整，結果不符合預期要一直改反而更嚴重」）"
   },
   {
    "kind": "looser",
