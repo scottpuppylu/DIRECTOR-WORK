@@ -3509,7 +3509,8 @@ def test_auto_pause(tmp):
         bad = folder / f"bad_{name.replace(' ', '_')}.json"
         bad.write_text(json.dumps(dict(data, auto_pause=value)), encoding="utf-8")
         done = hook(push, rules_file=bad, flag_file=folder / "unused_PAUSE")
-        check(f"bad auto_pause ({name}) is refused", done.returncode == 1 and "auto_pause" in done.stderr, done.stderr)
+        # 6.0.0 (KI-419): exit 2, the call is not run; exit 1 only told it to the host, which then ran the call
+        check(f"bad auto_pause ({name}) is refused", done.returncode == 2 and "auto_pause" in done.stderr, done.stderr)
 
 
 def test_audit(tmp):
@@ -20701,7 +20702,7 @@ def test_safety_400(tmp):
         saved = os.environ.pop("DW_SESSION_ROLE", None)
         try:
             got = rg_quiet_400(module.pre_tool_hook, str(roles / "roles.json"), "exit2",
-                               stdin=hg_input(write("dir-1")))[0]
+                               stdin=hg_input(dict(write("dir-1"), cwd=str(roles))))[0]  # not in this repository: a worker's change there needs an order (KI-344)
         finally:
             if saved is not None:
                 os.environ["DW_SESSION_ROLE"] = saved
@@ -31595,7 +31596,7 @@ def test_ki_209_negated_words_not_approval(tmp):
     for i, (words, said) in enumerate(KI209_MORE):
         (tmp / f"ki209_mut{i}").mkdir()
         transcripts.append((words, said, ki031_transcript(tmp / f"ki209_mut{i}" / "t.jsonl", [agent] + [ki031_user(s) for s in said])))
-    for name, swaps, which in (("more in the message", [("plain(stance[1][1]) != plain(want)", "False")], 1), ("later messages", [("if (after or stance", "if (stance")], 2)):
+    for name, swaps, which in (("more in the message", [("plain(stance[1][1]) != plain(want)", "False")], 1), ("later messages", [("if (after or asks or stance", "if (asks or stance")], 2)):
         module = mutant(TOOLS / "spec_gate.py", swaps, "ki209")
         if module is not None:
             killed(f"ki209 {name}", any(module.chat_evidence(words, path)[0] for words, said, path in transcripts
@@ -32845,7 +32846,7 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
             ("latest rule out", [("        if index < locked and index != latest:", "        if False:")]),
             ("host lines count", []),
             ("locked write not noted", [("locked = -1 if changed else index", "locked = -1")]),
-            ("unreadable fails", [('if why and (why.startswith("NO_TRANSCRIPT")', 'if why and (False')])):
+            ("unreadable fails", [('if why and why.startswith("NO_TRANSCRIPT"):', 'if False:')])):
         module = mutant(source, swaps, f"ki223_{name.replace(' ', '_')}")
         if module is not None and not swaps:  # 5.0.0 KI-253: the host-line rule is transcript_reader.is_user now
             host_reader = mutant(TOOLS / "transcript_reader.py", [(
@@ -33980,8 +33981,8 @@ def test_ki_295_search_pattern_is_not_a_path(tmp):
     module = mutant(source, [("""        if not given and out:
             out = out[1:]
         return [w for w in out if not URL_WORD.match(w)]
-    out, i, with_value""", """        return [w for w in out if not URL_WORD.match(w)]
-    out, i, with_value""")], "ki295_pattern_is_a_path")
+    rest = without""", """        return [w for w in out if not URL_WORD.match(w)]
+    rest = without""")], "ki295_pattern_is_a_path")
     if module is not None:
         killed("ki295 the pattern is read as a file", wrong(module))
     module = mutant(source, [("    spec = SEARCH_OPTS.get(name)\n    if spec is not None:", "    spec = None\n    if spec is not None:")], "ki295_no_options")
