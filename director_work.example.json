@@ -10,7 +10,7 @@
     "min_units": 20,
     "plain": {"long_sentence": 60, "english_ratio": 0.4, "english_min_units": 10}
   },
-  "window": 250000,
+  "window": 400000,
   "plugins_off": [
     "example-plugin@example-marketplace"
   ],

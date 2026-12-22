@@ -1876,9 +1876,9 @@ def test_hook(tmp):
     if len(data["hooks"]["PreToolUse"]) != 1:
         failures.append("setup_project_settings --hooks added the hook twice")
     future = tmp / "future.json"
-    future.write_text('{"schema_version": 2, "window": 250000}', encoding="utf-8")
+    future.write_text('{"schema_version": 2, "window": 400000}', encoding="utf-8")
     expect("unknown config version is refused", *setup[:1], 1, "--repo", repo, "--only-this", "--config", future)
-    future.write_text('{"window": 250000}', encoding="utf-8")
+    future.write_text('{"window": 400000}', encoding="utf-8")
     expect("config without a version counts as 1", *setup[:1], 0, "--repo", repo, "--only-this", "--config", future, says="OK")
 
 
@@ -8488,18 +8488,18 @@ SETUP_RESUME_CASES = [
     ("no UPDATED date", RESUME_OK.replace("2026-11-14 03:00 +08:00", "today"), True)]
 SETUP_CONFIG_CASES = [
     ("empty object", "{}", False),
-    ("a full good config", json.dumps({"_comment": "x", "schema_version": 1, "mode": "beginner", "window": 250000,
+    ("a full good config", json.dumps({"_comment": "x", "schema_version": 1, "mode": "beginner", "window": 400000,
                                        "plugins_off": ["a@b"], "backup_dir": None, "skip_worktrees": [], "hooks": True,
                                        "guard_profile": "director", "guard_mode": "block", "audit_log": "x/{worktree}.jsonl",
                                        "trace_id_pattern": "^(B|DD)-\\d+$", "po_pending_files": ["PO_PENDING.md"]}), False),
     ("the example plugin and an unknown key are notes", '{"plugins_off": ["example-plugin@example-marketplace"], "windw": 1}',
      False),
-    ("not JSON", "{window: 250000}", True),
+    ("not JSON", "{window: 400000}", True),
     ("a list, not an object", "[1]", True),
     ("schema_version 2", '{"schema_version": 2}', True),
     ("schema_version true", '{"schema_version": true}', True),
     ("window too small", '{"window": 50000}', True),
-    ("window as text", '{"window": "250000"}', True),
+    ("window as text", '{"window": "400000"}', True),
     ("mode unknown", '{"mode": "expert"}', True),
     ("plugin without @", '{"plugins_off": ["foo"]}', True),
     ("plugins_off a string", '{"plugins_off": "a@b"}', True),
@@ -8616,7 +8616,7 @@ def test_setup_check_221(tmp):
     (good / "DIRECTOR_STATE.md").write_text(SETUP_CASES[0][1], encoding="utf-8")
     (good / "PO_PENDING.md").write_text("## 未關閉\n" + PO_ENTRY, encoding="utf-8")
     (good / "RESUME_STATE.md").write_text(RESUME_OK, encoding="utf-8")
-    (good / "director_work.json").write_text('{"schema_version": 1, "window": 250000}', encoding="utf-8")
+    (good / "director_work.json").write_text('{"schema_version": 1, "window": 400000}', encoding="utf-8")
     expect("setup_check 2.2.1: a good folder passes --strict", "setup_check.py", 0, "--strict", good,
            says="OK   setup", lacks=["shadow", "not there yet"])
     bad = folder / "bad" / "DIRECTOR"
@@ -27097,7 +27097,7 @@ def test_ki_045_setup_check_flags_missing_todo(tmp):
     _write_text(folder / "DIRECTOR_STATE.md", SETUP_CASES[0][1])
     _write_text(folder / "PO_PENDING.md", "## 未關閉\n" + PO_ENTRY)
     _write_text(folder / "RESUME_STATE.md", RESUME_OK)
-    _write_text(folder / "director_work.json", '{"schema_version": 1, "window": 250000}')
+    _write_text(folder / "director_work.json", '{"schema_version": 1, "window": 400000}')
     for strict in ([], ["--strict"]):
         expect(f"ki 045 setup{' --strict' if strict else ''}: no TODO section is a TODO_MISSING note, exit 0",
                "setup_check.py", 0, *strict, folder, says=["OK   setup", "  ~ TODO_MISSING", "add a `## TODO` section"])

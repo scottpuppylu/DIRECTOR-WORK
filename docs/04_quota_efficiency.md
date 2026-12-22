@@ -46,15 +46,17 @@
 
 ## 規則（依效益排序）
 
-1. **自動壓縮門檻 25 萬（每個專案、每個 worktree）**
+1. **自動壓縮門檻 40 萬（每個專案、每個 worktree；6.0.0，以前是 25 萬）**
+   - 為什麼是 40 萬：同一批紀錄試算，25 萬比 40 萬多花兩到四成，50 萬以上又變貴；這是試算，不是實測。專案可以自己改；模型的上下文比 40 萬小，就照模型的上限。
+   - 舊專案不會自己變：升級時列出 DW 以前寫的 25 萬，使用者同意才改；他自己訂的別的數字不動（`docs/15`「升級時問一次」）。
    - 在專案的 `.claude/settings.local.json` **同時**寫：
      ```json
-     { "autoCompactWindow": 250000, "env": { "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "250000" } }
+     { "autoCompactWindow": 400000, "env": { "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000" } }
      ```
    - 單獨跑 CLI 時，只寫 `autoCompactWindow` 就有效；桌面版只有環境變數確定有效（桌面版的原因是推論，沒有隔離證明）。兩個都寫最保險。官方允許 10 萬到 100 萬。
    - `settings.local.json` 通常被 git 排除，所以每個新 worktree 都要重新寫入。用工具：`tools/setup_project_settings.py`，不要手寫。
    - 使用者層設定不動。
-   - 驗證：用 `tools/context_probe.py` 看 `autoCompactThreshold`；桌面版看 session 回報的上下文視窗是不是 250000（如果是 100 萬就是沒生效）。
+   - 驗證：用 `tools/context_probe.py` 看 `autoCompactThreshold`；桌面版看 session 回報的上下文視窗是不是 400000（專案自己訂了別的數字，就看那個數字；如果是 100 萬就是沒生效）。
 2. **不為了縮上下文換新 session**：長上下文交給規則 1 的壓縮；壓縮前先更新 RESUME_STATE 四行和工單進度，讓摘要可以短。實測重開比留著貴（上面「開新 session 划不划算」）。只在卡死、需要獨立觀點（`docs/01`），或 session 本來就要結束（額度重置、重開機）時換。壓縮或重開後先跑該線的 `status.py`（`tools/status_gen.py` 產生），一次看完狀態，不逐項重查（L-042）。
 3. **大量閱讀交給 subagent**：長 log、整份文件、大量搜尋結果，交給 subagent 讀完回傳結論，主 session 不吞原文。subagent 選工具最少、做得完的類型：只讀檔、看圖就用只帶 Read / Glob / Grep 的；general-purpose 帶全部工具，每次呼叫多付幾萬，只在真的要寫檔或跑指令時用（L-040）。
 4. **一次做完多步**：互不依賴的工具呼叫放在同一則回覆；多步檢查寫成一支腳本一次跑完。每多一次呼叫，就多付一次整段上下文。
@@ -102,7 +104,7 @@
 
 ## 週期性複查
 
-- 每週一次（或額度重置時）：跑 `usage_report.py` 和 `context_probe.py`，和上週的 `BASELINE_METRICS.md` 比較：每次呼叫上下文中位數、≥25 萬的讀入比例、固定成本、圖片數、Bash 輸出量。
+- 每週一次（或額度重置時）：跑 `usage_report.py` 和 `context_probe.py`，和上週的 `BASELINE_METRICS.md` 比較：每次呼叫上下文中位數、≥25 萬的讀入比例（量測用的固定分界，不是壓縮門檻）、固定成本、圖片數、Bash 輸出量。
 - 同一次加跑 `usage_mix.py --since <上週一> --check`（五大類對門檻、各 session 的比例、RESTART 行）和 `poll_hint.py report --log <動作紀錄> --days 7 --sessions <sessions 檔>`（各線手動讀 log 的次數）。
 - 壓縮太頻繁、工作線一直重讀同樣的檔案，就調整門檻（10 萬到 100 萬之間）。6.0.0（KI-360）起工具會自己說：壓縮後的內容（摘要加固定載入的規則和工具）離門檻不到 8 萬 token，或兩次壓縮相隔不到 25 分鐘時，`resume_inject.py` 和 `usage_mix.py` 印 `COMPACT_TOO_OFTEN` 和建議的門檻。照建議改 `director_work.json` 的 `window`，再跑 `setup_project_settings.py --apply`；或減少固定載入的內容。
 - 新 session 第一次呼叫就很大（原專案中位數 22 萬），代表恢復時帶了太長的摘要：壓縮前先把狀態寫進 RESUME_STATE，讓摘要可以短。

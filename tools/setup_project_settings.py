@@ -103,6 +103,10 @@ sample input and must exit 0. --lang-hook-user (5.0.0 KI-035) merges the two ent
 (~/.claude/settings.json) with --apply: the hooks already there are kept, an older lang_check entry is replaced, a copy
 of the old file is kept beside it (settings.json.bak-dw-<time>); without --apply it prints what it would merge and
 the one line to run (C1A ruling 9: the agent prints it, the user runs --apply).
+6.0.0 (KI-360): without --window or a `window` in the config a worktree keeps the threshold it has; only a project without
+any gets 400000. A 250000 an older DW wrote is changed when the user said yes (migrate_check.py --answer window=change).
+6.0.0 (KI-426): a poll_hint.py entry with the matcher of an older DW gets the new one; a hook of the project in the same
+entry stays, with the matcher it had.
 --no-guard-review (5.0.0 KI-033) takes an installed --review off (config guard_review: false); without either flag
 an installed one is kept. --apply also sets core.longpaths=true in each repository's own git config when it is not
 set yet (5.0.0 KI-034: paths over 260 characters on Windows), one LONGPATHS line; the global git config is not touched.
@@ -123,6 +127,7 @@ import tempfile
 
 REL = pathlib.Path(".claude") / "settings.local.json"
 CONFIG_VERSION = 1  # director_work.json without schema_version counts as 1
+DEFAULT_WINDOW = 400000  # 6.0.0 (KI-360): 250000 before; an old project keeps the number it has until the user says yes
 ENV_KEY = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 SCRUB_KEY = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"
 GUARD = pathlib.Path(__file__).resolve().parent / "hook_guard.py"
@@ -200,6 +205,45 @@ def hook_scripts(data):
     return {(event, name) for event, entries in hooks.items() if event != "PreToolUse" for e in entries or [] if isinstance(e, dict)
             for h in e.get("hooks") or [] if isinstance(h, dict)
             for name in re.findall(r"[\w.-]+\.py(?![\w.])", str(h.get("command", "")))}
+
+
+POLL_MATCHER = "Bash|PowerShell|Read|TaskOutput"  # 6.0.0 (KI-426): what poll_hint.py looks at
+POLL_BEFORE = ("Bash|PowerShell", "PowerShell|Bash")  # what tools/README.md gave before 6.0.0
+
+
+def poll_wider(data):
+    """6.0.0 (KI-426): the PostToolUse list with the poll_hint.py entry of an older version on the new matcher, or None when
+    there is nothing to change. Only the matcher DW gave is replaced: another one is the project's choice. A hook of the
+    project that shares the entry stays in an entry of its own with the matcher it had; nothing is taken out."""
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    entries, out = hooks.get("PostToolUse"), []
+    for entry in entries if isinstance(entries, list) else []:
+        ours = [h for h in entry.get("hooks") or [] if isinstance(h, dict) and "poll_hint.py" in str(h.get("command", ""))
+                and not runs_more(h, "poll_hint.py")] if isinstance(entry, dict) and entry.get("matcher") in POLL_BEFORE else []
+        rest = [h for h in entry["hooks"] if h not in ours] if ours else []
+        out += ([dict(entry, hooks=rest)] if rest else []) + ([dict(entry, matcher=POLL_MATCHER, hooks=ours)] if ours else [entry])
+    return out if out != (entries or []) else None
+
+
+def installed_window(data):
+    """The threshold a settings file has, as a number, or None."""
+    env = data.get("env") if isinstance(data.get("env"), dict) else {}
+    for value in (data.get("autoCompactWindow"), env.get(ENV_KEY)):
+        if str(value).isdigit() and 100000 <= int(value) <= 1000000:
+            return int(value)
+    return None
+
+
+def project_window(trees):
+    """The threshold the worktrees of this project already have (the first one that has any), or None."""
+    for tree in trees:
+        try:
+            data = json.loads((tree / REL).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and installed_window(data):
+            return installed_window(data)
+    return None
 
 
 def audit_entries(data, event):
@@ -853,7 +897,8 @@ def wanted_missing(data, window, plugins_off, hooks=False, want=None, perms=None
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", help="any folder inside the target git repo (default: current git repo)")
-    ap.add_argument("--window", type=int, help="auto-compact window in tokens, 100000-1000000 (default 250000)")
+    ap.add_argument("--window", type=int, help="auto-compact window in tokens, 100000-1000000 (default: the number the "
+                    "project has already, else 400000)")
     ap.add_argument("--plugins-off", help="comma list name@marketplace to turn off for this project only")
     ap.add_argument("--config", help="director_work.json (default, 5.1.0: the one the last --apply used, else the one in <repo>/, "
                     "<repo>/DIRECTOR/, <repo>/DIRECTOR/*/ or <repo>/../DIRECTOR/; two of them stop the run)")
@@ -917,7 +962,8 @@ def main():
     cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig")) if cfg_path else {}
     if cfg.get("schema_version", 1) != CONFIG_VERSION:
         sys.exit(f"{cfg_path}: schema_version {cfg['schema_version']} is not {CONFIG_VERSION}; see CHANGELOG.md for how to migrate")
-    window = a.window or cfg.get("window") or 250000
+    given = a.window or cfg.get("window")
+    window = given or project_window([repo, *worktrees(repo)]) or DEFAULT_WINDOW  # 6.0.0 (KI-360)
     if not 100000 <= window <= 1000000:
         sys.exit(f"--window {window} outside 100000-1000000")
     if a.plugins_off is not None:
@@ -1057,6 +1103,7 @@ def main():
             done = git(["config", "--local", "core.longpaths", "true"], wt)
             print(f"LONGPATHS   {wt} core.longpaths=true (this repository's git config)" if done.returncode == 0
                   else f"LONGPATHS   {wt} not set: git config {git_said(done)}")
+        wt_window = given or installed_window(data) or window  # nobody said another number: the one that is there stays
         is_director = bool(director_wt and wt.resolve() == director_wt)
         wt_profile = ("director" if is_director else profile) if profile else None
         installed = [hook_command(e) for e in guard_entries(data)]
@@ -1100,9 +1147,11 @@ def main():
         perms = (wanted_permissions(perm_rules, sorted(set(map_profiles) | {wt_profile}) if smap else wt_profile, wt_mode)
                  if wt_profile else None)
         ours = rule_permissions(rules) if rules else None
-        miss = wanted_missing(data, window, plugins_off, wt_hooks, want, perms, wt_audit, runtime, ours, extra)
+        miss = wanted_missing(data, wt_window, plugins_off, wt_hooks, want, perms, wt_audit, runtime, ours, extra)
         if own and own["change"]:
             miss.append("hooks.PreToolUse guard_wrapper")
+        if poll_wider(data) is not None:
+            miss.append("hooks.PostToolUse poll_hint.py matcher")
         if shell_settings(data) != data:  # 5.0.0 C2W (KI-205): a $ path in the old double quotes runs the wrong path
             miss.append("hook quoting (KI-205)")
         if not miss:
@@ -1117,8 +1166,8 @@ def main():
             tag = hashlib.sha1(str(wt.resolve()).encode("utf-8")).hexdigest()[:8]
             shutil.copy2(path, backup / f"{wt.name}-{tag}-{stamp}.settings.local.json")
         before = hook_scripts(data)
-        data["autoCompactWindow"] = window
-        data.setdefault("env", {})[ENV_KEY] = str(window)
+        data["autoCompactWindow"] = wt_window
+        data.setdefault("env", {})[ENV_KEY] = str(wt_window)
         if runtime:
             data["env"][SCRUB_KEY] = "1"
         if plugins_off:
@@ -1127,6 +1176,9 @@ def main():
             data.setdefault("hooks", {})["PreToolUse"] = own["entries"]
         if wt_hooks and any(m.startswith("hooks.PreToolUse") for m in miss):
             install_hook(data, want or HOOK)
+        wider = poll_wider(data)
+        if wider is not None:
+            data["hooks"]["PostToolUse"] = wider
         for event in POST_EVENTS:
             if f"hooks.{event}" in miss:
                 install_post(data, event, post_entry(wt_audit))
@@ -1139,7 +1191,8 @@ def main():
         # 3.0.0 G1: fsync, unique temp name, temp removed on failure; 5.0.0 C2W (KI-205): the quoting the hook shell reads
         load_tool("_common").write_json_atomic(path, shell_settings(data))
         written = json.loads(path.read_text(encoding="utf-8"))
-        again = wanted_missing(written, window, plugins_off, wt_hooks, want, perms, wt_audit, runtime, ours, extra)
+        again = wanted_missing(written, wt_window, plugins_off, wt_hooks, want, perms, wt_audit, runtime, ours, extra)
+        again += ["hooks.PostToolUse poll_hint.py matcher"] if poll_wider(written) is not None else []
         again += [f"{event} no longer runs {name}: {backup.as_posix()} has the settings from before"  # 6.0.0 (KI-358)
                   for event, name in sorted(before - hook_scripts(written))]
         if again:

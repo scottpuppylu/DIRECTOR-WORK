@@ -91,6 +91,6 @@ PLAN_APPROVED 要早於 worker 在這張工單的第一個 commit（標題以 `W
 ```text
 # BASELINE_METRICS
 | 日期（讀 date） | 指令 | 指標 | 數值 | 證據等級（VERIFIED_LOCAL / ESTIMATED / UNKNOWN） |
-固定成本：context_probe 的 totalTokens 與各類別；歷史用量：usage_report 的上下文中位數、≥25 萬讀入比例。
+固定成本：context_probe 的 totalTokens 與各類別；歷史用量：usage_report 的上下文中位數、≥25 萬讀入比例（量測用的固定分界，不是壓縮門檻）。
 沒有資料寫 UNKNOWN，不寫 0。
 ```
