@@ -118,6 +118,7 @@ import threading
 HERE = pathlib.Path(__file__).resolve().parent
 SCHEMA = "dw-regressions/1"
 DEFAULT_SUITE = "tools/selftest.py"
+EXTRA_SUITES = "tools/selftests/"  # 6.0.0: test files DEFAULT_SUITE runs too
 REQUIRED = ("name", "ki", "added", "expect")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 KI_RE = re.compile(r"^KI-\d+$")
@@ -177,9 +178,11 @@ def suite_layer(suite):
 
 
 def defines(path, name):
-    """5.1.0 (KI-336): the file has a function of that name (read, never loaded: another checkout's code)."""
+    """5.1.0 (KI-336): the file has a function of that name (read, never loaded: another checkout's code). 6.0.0: selftest.py
+    runs the groups of selftests/ beside it, so they are its own."""
+    more = sorted(path.parent.glob("selftests/test_*.py")) if path.name == "selftest.py" else []
     try:
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
+        text = "\n".join(p.read_text(encoding="utf-8-sig", errors="replace") for p in [path, *more])
     except OSError:
         return False
     return bool(re.search(rf"^[ \t]*(?:async[ \t]+)?def[ \t]+{re.escape(name)}[ \t]*\(", text, re.M))
@@ -200,7 +203,7 @@ def layer_notes(entry, held):
 
 def elsewhere(repo, suite, name):
     """5.1.0 (KI-336): where a name that its suite lacks is: another self-test of this checkout, or nowhere."""
-    files = [repo / "tools" / "selftest.py", *sorted((repo / "adapters").glob("*/selftest*.py"))]
+    files = [repo / "tools" / "selftest.py", *sorted((repo / "tools" / "selftests").glob("test_*.py")), *sorted((repo / "adapters").glob("*/selftest*.py"))]
     found = [f.relative_to(repo).as_posix() for f in files if f != suite and defines(f, name)]
     return f"it is in {', '.join(found)}: fix the row's layer / suite" if found else "in no self-test of this checkout"
 
@@ -286,6 +289,8 @@ def runs_in_main(module, name):
     main = getattr(module, "main", None)
     if not callable(main):
         return False
+    if name in getattr(module, "EXTRA_GROUPS", ()):  # 6.0.0: a group of selftests/, which main() runs all of
+        return True
     named = re.compile(r"(?<![\w])" + re.escape(name) + r"(?![\w])")
     try:
         source = inspect.getsource(main)
@@ -953,12 +958,14 @@ def old_tests(a, repo):
         old = {line.split(": anchor found")[0] + ":" for line in fails if line.startswith("mutation ") and ": anchor found" in line}
         rest = [line for line in fails if not line.startswith(tuple(old))]
         return [line for line in rest if not line.startswith(tuple(said.get(name, ())))], len(old)
-    names = [n for n in a.only if n != "orders"] if a.only else re.findall(r"^    +guarded\((test_\w+)", old_tree[DEFAULT_SUITE].decode("utf-8"), re.M)
+    names = [n for n in a.only if n != "orders"] if a.only else re.findall(r"^    +guarded\((test_\w+)", old_tree[DEFAULT_SUITE].decode("utf-8"), re.M) + [
+        name for file in sorted(old_tree) if file.startswith(EXTRA_SUITES) for name in re.findall(r"^def (test_\w+)\(", old_tree[file].decode("utf-8"), re.M)]
+    new_tree = {n: raw for n, raw in new_tree.items() if not n.startswith(EXTRA_SUITES)}  # 6.0.0: the old self-test has its own, or none
     k, n = (int(x) for x in (a.part or "1/1").split("/"))
     names = list(dict.fromkeys(names))[k - 1::n]
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dw_old_tests_")).resolve()
     try:
-        for side, tree in (("old", old_tree), ("dw", {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES}})):
+        for side, tree in (("old", old_tree), ("dw", {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}})):
             for name, raw in tree.items():
                 (tmp / side / name).parent.mkdir(parents=True, exist_ok=True)
                 (tmp / side / name).write_bytes(raw)

@@ -112,7 +112,7 @@ def callers(repo, found, base=None, since=None):
     out, read, same = [], 0, 0
     for path in sorted(pathlib.Path(repo).rglob("*.py")):
         file = path.relative_to(repo).as_posix()
-        if ".git/" in file or "/samples/" in file or file.startswith("tools/samples/") or file == "tools/selftest.py":
+        if ".git/" in file or "/samples/" in file or file.startswith("tools/samples/") or file.startswith("tools/selftests/") or file == "tools/selftest.py":
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         if base is not None and file.startswith("tools/") and any(re.search(rf"(?<!\w){re.escape(m)}(?!\w)", text) for m in found):

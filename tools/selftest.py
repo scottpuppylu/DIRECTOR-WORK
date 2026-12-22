@@ -11,6 +11,9 @@ and passes.
 6.0.0 (KI-379): --jobs N runs the same groups N at a time, in N processes with a temporary folder each; without it they
 run one by one. Either way each group prints a line when it ends, and a group that dies is a failure, not the end of the run.
 
+6.0.0: new test groups go into tools/selftests/test_*.py, not into this file. Every top-level `def test_*` there is a group,
+with the names of this file at hand (check, run, git ...); nobody has to write it down in main().
+
 5.1.0 (KI-307): in a project that installed the tools (INSTALL_MANIFEST.json beside this file, no PURPOSE.md above it)
 the test groups have nothing to read: without --only it checks the installation alone (under a minute): the files
 against the manifest, each tool's syntax, and hook_guard.py on a harmless and a dangerous command. --only still runs a
@@ -11165,7 +11168,7 @@ def group_marks():
     as long as these stay the same."""
     tools = {p.stem: digest_of(p.read_text(encoding="utf-8", errors="replace")) for p in TOOLS.glob("*.py")}
     return {name: digest_of(text + "".join(tools.get(tool, "") for tool in sorted(tools_named(text)) if tool != "selftest"))
-            for name, (_, text) in group_texts(pathlib.Path(__file__).read_text(encoding="utf-8")).items()}
+            for name, (_, text) in group_texts(suite_source(TOOLS)).items()}
 
 
 def digest_of(text):
@@ -41115,7 +41118,7 @@ def only_groups(argv):
     wanted = {name.strip() for item in a.only for name in item.split(",") if name.strip()}
     if not wanted:
         ap.error("--only names no test group")
-    known = set(re.findall(r"^\s*guarded\((test_\w+)", inspect.getsource(main), re.M))
+    known = set(re.findall(r"^\s*guarded\((test_\w+)", inspect.getsource(main), re.M)) | set(EXTRA_GROUPS)
     unknown = sorted(wanted - known)
     if unknown:
         ap.error("no such test group: " + ", ".join(unknown) + " (main() does not run it)")
@@ -41853,7 +41856,38 @@ DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
 RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
-          "main_groups", "git_lines"}  # a change here can change every result
+          "main_groups", "git_lines", "suite_files", "suite_source", "extra_groups"}  # a change here can change every result
+
+
+def suite_files(tools):
+    """6.0.0: selftest.py and the files of selftests/ beside it."""
+    return [pathlib.Path(tools) / "selftest.py", *sorted((pathlib.Path(tools) / "selftests").glob("test_*.py"))]
+
+
+def suite_source(tools):
+    """The text of all of them as one module whose main() runs every group: what group_texts and main_groups read."""
+    first, *rest = [p.read_text(encoding="utf-8") for p in suite_files(tools)]
+    names = [name for text in rest for name in re.findall(r"^def (test_\w+)\(", text, re.M)]
+    at = first.rindex("\ndef main(")
+    at = first.index("\n        groups, QUEUE = QUEUE, None\n", at) if names else at
+    return "\n".join([first[:at] + "".join(f"\n        guarded({name})" for name in names) + first[at:], *rest])
+
+
+def extra_groups(tools):
+    """{name: test} of selftests/test_*.py, each file loaded with the names of this one. A name used twice would hide a group."""
+    import inspect
+    out = {}
+    for path in suite_files(tools)[1:]:
+        spec = importlib.util.spec_from_file_location(f"dw_selftests_{path.stem}", path)
+        module = importlib.util.module_from_spec(spec)
+        vars(module).update({k: v for k, v in globals().items() if not k.startswith("__") and not k.startswith("test_")})
+        spec.loader.exec_module(module)
+        for name, test in vars(module).items():
+            if name.startswith("test_") and inspect.isfunction(test):
+                if name in out or name in globals():
+                    raise SystemExit(f"selftest: {name} is in {path.name} and in another file of the suite; give it a name of its own")
+                out[name] = test
+    return out
 
 
 def main_groups(source):
@@ -41920,7 +41954,7 @@ def changed_groups(base, root=None):
     if not files:
         return None, f"nothing changed since {base}"
     source = (root / "tools" / "selftest.py").read_text(encoding="utf-8")
-    texts = group_texts(source)
+    texts = group_texts(suite_source(root / "tools"))
     named = {group: tools_named(text) for group, (_, text) in texts.items()}
     every_tool = {group for group, (_, text) in texts.items() if re.search(r"glob\(\s*[\"'](?:\*\*/)?\*\.py[\"']", text)}
     tools = {p.stem: p.read_text(encoding="utf-8", errors="replace") for p in (root / "tools").glob("*.py")
@@ -41941,6 +41975,8 @@ def changed_groups(base, root=None):
             if edited & (RUNNER | {"main", ""}):
                 return None, f"the test runner itself changed ({', '.join(sorted(edited & (RUNNER | {'main', ''})))})"
             chosen |= {group for group, (names, _) in texts.items() if names & edited}
+        elif path.parent.as_posix() == "tools/selftests" and path.suffix == ".py":  # its own groups, all of them
+            chosen |= set(re.findall(r"^def (test_\w+)\(", (root / file).read_text(encoding="utf-8"), re.M)) if (root / file).is_file() else set()
         elif str(path.parent) == "tools" and path.suffix == ".py":
             users = {stem for stem, text in tools.items() if stem != path.stem
                      and re.search(rf"[\"']{path.stem}(?:\.py)?[\"']|^\s*(?:import|from) {path.stem}\b", text, re.M)}
@@ -41987,7 +42023,7 @@ def tier_report(tier):
         code, lines = docs_chain()
         check("must-read chain keeps 2,048 bytes (beginner mode, rules file counted)", code == 0, " ".join(lines)[-300:])
         print("\n".join(lines))
-    texts = group_texts(pathlib.Path(__file__).read_text(encoding="utf-8"))
+    texts = group_texts(suite_source(TOOLS))
     ran = [group for group in texts if group in RAN_GROUPS]
     named = set().union(*(tools_named(texts[group][1]) for group in ran)) if ran else set()
     left = sorted(p.name for p in TOOLS.glob("*.py") if p.stem not in named and p.name != "selftest.py")
@@ -46930,6 +46966,8 @@ def main(argv=None):
         guarded(test_ki_427_the_readers_keep_little, tmp)
         guarded(test_ki_427_no_test_meets_a_real_conversation, tmp)
         # ---- 520 end ----
+        for extra in EXTRA_GROUPS.values():  # 6.0.0: selftests/test_*.py
+            guarded(extra, *([tmp] if extra.__code__.co_argcount else []))
         groups, QUEUE = QUEUE, None
         if WORKER:
             worker_loop(groups)
@@ -46948,6 +46986,10 @@ def main(argv=None):
         note += f"; {'without_git ' * WITHOUT_GIT}{f'part={PART[0]}/{PART[1]} ' if PART else ''}groups={len(groups)}/{count} {NOT_EVIDENCE}"
     print(f"selftest: {total - len(failures)}/{total} passed; skipped={len(skipped)}{note}")
     return 1 if failures else 0
+
+
+EXTRA_GROUPS = extra_groups(TOOLS)
+globals().update(EXTRA_GROUPS)  # for what looks a group up by its name (regress_all.py, repeat_groups.py)
 
 
 if __name__ == "__main__":

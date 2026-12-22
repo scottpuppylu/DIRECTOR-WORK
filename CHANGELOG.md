@@ -27,6 +27,7 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 - 對話紀錄的專案資料夾是連結（junction、symlink，例如搬到別的磁碟）時，記錄過的同意照樣算數（KI-380）：兩邊都用真實位置比對，只認平台自己 `projects/` 底下列出的連結，別處的檔案、別的專案的同意仍然不算。同一類的比對一起改：`delete_guard.py` 的保留／回收清單、`usage_line.py` 的收尾檔、`audit_log.py` 的紀錄檔、`inject_scan.py` 的排除清單。
 - 印給人照跑的指令，路徑都加雙引號（KI-381）：專案路徑有空白時照樣能跑。改了 `heard.py`、`guard_check.py`、`release.py`、`prior_art_check.py`、`audit_log.py`、`gate_check.py`。
 - `REQUESTS.md` 同一列兩欄寫同一個開關、提交或檢查時，只看一次、只提醒一次（KI-382）。
+- `tools/selftests/test_*.py`：新測試組放這裡，`selftest.py` 會自己找到並一起算。
 - `selftest.py --jobs N`（KI-379）：同時跑 N 組，組別和檢查不變；每組跑完就印進度；一組當掉算那一組失敗，其他照跑。`release.py` 預設同時跑 6 組。
 - `selftest.py --part K/N`、`--without-git`、`--learn`（KI-391）：雲端測試分成幾份並行，沒有 git 的那一輪只跑會找 git 的組；名單和分法都由程式從實際紀錄算出，漏一組就失敗。檢查一個都沒少。
 - 防重犯（KI-420）：同樣的錯記一條結論、為什麼、靠什麼守住；動手前先對（`docs/02`「不再犯同樣的錯」、`templates/ANTI_REPEAT_INDEX.md` 多三欄）。

@@ -199,7 +199,7 @@ def _defined(repo, rel, func):
 def suite_tests(repo):
     repo = pathlib.Path(repo)
     names = set()
-    for path in [repo / "tools" / "selftest.py"] + sorted((repo / "adapters").glob("*/selftest*.py")):
+    for path in [repo / "tools" / "selftest.py"] + sorted(repo.glob("tools/selftests/test_*.py")) + sorted((repo / "adapters").glob("*/selftest*.py")):
         if path.is_file():
             # KI-272: unittest class methods (indented, maybe async) count too, as in known_issues_check (KI-269)
             names |= set(re.findall(r"^[ \t]*(?:async[ \t]+)?def (test_[A-Za-z0-9_]+)\s*\(", path.read_text(encoding="utf-8", errors="replace"), re.M))
