@@ -22,6 +22,7 @@ import ast
 import importlib.util
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -257,7 +258,12 @@ def main():
         if name == "tests":
             p.add_argument("--max", type=float, default=900.0, help="longest run of one test file in seconds (default 900)")
     a = ap.parse_args()
-    return {"callers": cmd_callers, "tests": cmd_tests, "version": cmd_version}[a.action](a)
+    try:
+        return {"callers": cmd_callers, "tests": cmd_tests, "version": cmd_version}[a.action](a)
+    except FileNotFoundError as error:
+        if shutil.which("git"):
+            raise
+        return nothing_checked(f"SERIES_{a.action.upper()}", f"there is no git on this PC ({type(error).__name__})")
 
 
 if __name__ == "__main__":

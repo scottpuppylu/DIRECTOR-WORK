@@ -1030,10 +1030,11 @@ def main(argv=None):
     ap.add_argument("--new-logs", nargs="+", default=[], metavar="LOG", help="with --kept: the same of this version; compares the checks that ran")
     ap.add_argument("--old-tests", action="store_true", help="with --kept: run OLD's own self-test on the tools of this version")
     ap.add_argument("--part", metavar="K/N", help="with --old-tests: only the K-th of N shares")
-    ap.add_argument("--jobs", type=int, default=2, help="with --old-tests: groups at a time; with --new: runs at a time (default 2)")
+    ap.add_argument("--jobs", type=int, help="with --old-tests: groups at a time (default 2); with --new: runs at a time (default 1)")
     if argv is None and sys.argv[1:2] == ["--record"]:
         return record(sys.argv[2], sys.argv[3], sys.argv[4:])
     a = ap.parse_args(argv)
+    a.jobs = a.jobs or (2 if a.old_tests else 1)
     if a.kept == "previous":
         a.kept = f"v{previous_release(pathlib.Path(a.repo).resolve())[0]}"
     if a.kept:

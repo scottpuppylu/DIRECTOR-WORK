@@ -106,8 +106,29 @@ def header_value(text, key):
 
 def rules_version(text):
     """DW_RULES = <major.minor[.patch]> as a tuple, or None when the order has no such line (written before 4.0.0)."""
-    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?", header_value(text, "DW_RULES") or "")
+    line = re.search(r"^[ \t>*|`-]*DW_RULES[ \t`*]*[:=：＝|]([^\r\n]*)", text, re.M)  # 6.0.0 (KI-411): also `- DW_RULES: 5.1.0`
+    m = re.match(r"v?(\d+)\.(\d+)(?:\.(\d+))?", line.group(1).strip(" \t`*") if line else "")
     return tuple(int(n or 0) for n in m.groups()) if m else None
+
+
+def rules_held(text, order_path=None):
+    """(held to the checks of 4.0.0 and later, why nobody can tell). An order without a version that can be read is held to all of
+    them when the project already had DW 6 when it was written (_runtime.order_age, KI-411); else the checks only warn, and why
+    says that this is no pass."""
+    have = rules_version(text)
+    if have is not None:
+        return have >= RULES_FROM, ""
+    if order_path is not None and runtime().order_age(order_path) == "new":
+        return True, ""
+    return False, "NOT_CHECKED DW_RULES: 工單沒有寫 DW 版本，或寫法認不得，4.0.0 以後的檢查只提醒、不算通過。補一行 DW_RULES = <版本>"
+
+
+def runtime():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def c0_section(text):
@@ -321,7 +342,7 @@ def check(text, order_path, strict=False, notes=None):
     """The standalone check of one order: (problems, notes). The policy gate_check.py --order applies too."""
     notes = [] if notes is None else notes
     over = grace_over(order_path)
-    enforced = strict or (rules_version(text) or (0,)) >= RULES_FROM or over
+    enforced = strict or rules_held(text, order_path)[0] or over
     problems = rules_header_problems(text, order_path, over)
     survey(text, order_path, enforced, PRIOR_ART_MIN, problems, notes, problems if strict else None)
     return problems, notes
@@ -398,11 +419,7 @@ def lookup(source, fetch=None):
 
 def nothing_checked(name, why, folder=None):
     """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
-    import importlib.util  # noqa: PLC0415
-    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.nothing_checked(name, why, folder)
+    return runtime().nothing_checked(name, why, folder)
 
 
 def main(argv=None):

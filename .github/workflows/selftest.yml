@@ -61,9 +61,9 @@ jobs:
       - name: regression registry
         run: python -I -X utf8 tools/regress_all.py --check
       - name: new tests, 3 runs
-        run: python -I -X utf8 tools/regress_all.py --new --count 3 --jobs 3 --since previous
+        run: python -I -X utf8 tools/regress_all.py --new --count 3 --since previous --jobs 3
       # 5.0.0 C3L4 (KI-257, from the dsh adapter workflow; KI-040 / KI-038): no sentence of the pack hands the user a
-      # manual step (README, docs, templates, tools/README.md, guard_rules.json). 6.0.0 (KI-383): a hit is shown, not failed.
+      # manual step (README, docs, templates, tools/README.md, guard_rules.json).
       - name: manual_step_scan
         run: python -I -X utf8 tools/manual_step_scan.py --summary
 
@@ -131,7 +131,7 @@ jobs:
         working-directory: "dw 專案 路徑"
         run: |
           python -I -X utf8 tools/regress_all.py --check
-          python -I -X utf8 tools/regress_all.py --new --count 3 --jobs 3 --since previous
+          python -I -X utf8 tools/regress_all.py --new --count 3 --since previous --jobs 3
 
   # 6.0.0 (KI-407): nothing the previous release offered gets lost. First the list (tools, options, reports, rules, settings,
   # document sections, tests, each check), then that release's own self-test on the tools of this version. What is different

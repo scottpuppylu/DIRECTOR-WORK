@@ -11,143 +11,6 @@
   },
   {
    "kind": "check",
-   "name": "KI-172: the words themselves are not printed",
-   "now": "KI-172: the words found and the way out are printed (6.0.0)",
-   "because": "KI-383：訊息要說得出是哪個字，總監才能判斷是不是誤判；審查者看不到這份輸出"
-  },
-  {
-   "kind": "check",
-   "name": "KI-173 C2A: both strict checks are in BLOCK_RULES with purpose and 3+ negatives, and the probe still stops a bare ART_PASS",
-   "now": "KI-173 C2A: {}: --strict fails a record that leads nowhere (with the allowed line), never a word",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
-   "name": "KI-173 C2A: {}: --strict fails it (with the allowed line) only then",
-   "now": "KI-173 C2A: {}: --strict fails a record that leads nowhere (with the allowed line), never a word",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
-   "name": "b8c PO source: --strict blocks it",
-   "now": "b8c PO source: --strict reminds too (6.0.0 KI-383)",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
-   "name": "b8c PO source: runtime.stop_gate.po_source_strict blocks",
-   "now": "b8c PO source: po_source_strict reminds",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "b8c PO source: the closing check blocks with --strict",
-   "now": "b8c PO source: --strict reminds too (6.0.0 KI-372)",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "b9a P2-4: the stop hook blocks a done claim that names only an old file",
-   "now": "b9a P2-4: the stop hook reminds of a done claim that names only an old file",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "c1a15 turn-it-off advice in {} fails",
-   "now": "c1a15 turn-it-off advice in {} is shown",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "completion visibility: --strict fails it",
-   "now": "completion visibility: --strict reminds too (6.0.0 KI-383)",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
-   "name": "hook #2: a doc that hands a step to the user stops at the manual step",
-   "now": "hook #2: a doc that hands a step to the user is shown at the manual step",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP",
-   "now": "hook #8: a record field a day ahead of now fails FUTURE_TIMESTAMP",
-   "because": "KI-383：紀錄欄位的時間照擋；句子裡的日期可能是計畫，改提醒"
-  },
-  {
-   "kind": "check",
-   "name": "ki 289: the stop hook blocks a claim with no output and says the ways out",
-   "now": "ki 289: the stop hook reminds of a claim with no output and says what to add",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "ki 293 counter: --strict still blocks a new instruction",
-   "now": "ki 293 counter: a new instruction is still reminded of",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "ki040 every kind of manual step fails",
-   "now": "ki040 every kind of manual step is shown",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "ki043 a rules file whose allowed text says to turn the hook off fails",
-   "now": "ki043 a rules file whose allowed text says to turn the hook off is shown",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "ki043 every piece of turn-it-off advice fails as GUARD_OFF",
-   "now": "ki043 every piece of turn-it-off advice is shown as GUARD_OFF",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
-   "kind": "check",
-   "name": "ki152: {} alone fails",
-   "now": "ki152: {} alone is shown",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，跑指令的代理讀得到"
-  },
-  {
-   "kind": "check",
    "name": "ki209 {}: 「{}」 confirms the card",
    "now": "ki209 「{}」: read, then recorded with the whole message",
    "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
@@ -189,32 +52,6 @@
    "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
   },
   {
-   "kind": "check",
-   "name": "n13 stop: done with no output blocks",
-   "now": "n13 stop: done with no output reminds",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "check",
-   "name": "n13 stop: the same claim again only reminds (blocked once)",
-   "now": "n13 stop: done with no output reminds",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "收工 hook 寫進 notices 信箱；同一個對話的下一次工具呼叫前後（hook_guard.py、audit_log.py），或接續時（resume_inject.py）交給模型",
-   "not_proven": "提醒送達未驗（KI-405）"
-  },
-  {
-   "kind": "exit code",
-   "name": "tools/manual_step_scan.py 1",
-   "changed": "找到要使用者動手的句子時印 MANUAL_SCAN: WARN，結束碼 0",
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）",
-   "as": "reminder",
-   "seen": "指令自己的輸出，每一行都列；release.py 的 manual 步驟也逐行列出"
-  },
-  {
    "kind": "report",
    "name": "tools/hook_guard.py CLAUDE_PROJECT_DIR",
    "changed": "同意屬於哪個專案，改看總監登記的紀錄（consent.py），不看環境變數",
@@ -246,35 +83,6 @@
   },
   {
    "kind": "old test",
-   "name": "test_gate",
-   "checks": [
-    "order_vague:",
-    "order_etc:",
-    "an old file still fails without flags:",
-    "--warn reports and does not block:",
-    "--since still checks a new order:",
-    "--since skips an undated file and counts it:"
-   ],
-   "because": "KI-383：工單裡的含糊字眼改成提醒；其餘幾項的測試工單就是靠含糊字眼才不過，--since、--warn 的作用沒變（新版自測用別的缺漏測同一件事）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_222_groups_build_own_fixtures",
-   "checks": [
-    "ki222 test_dispatch, test_acceptance, test_gate pass in this order"
-   ],
-   "because": "KI-383：工單裡的含糊字眼改成提醒；其餘幾項的測試工單就是靠含糊字眼才不過，--since、--warn 的作用沒變（新版自測用別的缺漏測同一件事）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_completion_visibility_230",
-   "checks": [
-    "completion visibility: --strict fails it:"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
    "name": "test_safety_gate_300",
    "checks": [
     "D1 strength light the PO answered passes:"
@@ -283,142 +91,12 @@
   },
   {
    "kind": "old test",
-   "name": "test_safety_gate_300",
-   "checks": [
-    "D1 strict: STOP_RULES allowing 2 rounds fails:"
-   ],
-   "because": "KI-404：修幾輪要停，改讀 STOP_AFTER_ROUNDS 欄位；沒有這欄時列出原句請總監看，不從句子裡猜數字（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
    "name": "test_lang_check_400",
    "checks": [
-    "lang 4.0.0 hook: stop reads last_assistant_message before the transcript:"
+    "lang 4.0.0 hook: stop reads last_assistant_message before the transcript:",
+    "lang 4.0.0: an empty file exits 0 (SKIP):"
    ],
    "because": "KI-355：工作途中的說明也檢查語言，多一則提醒；最後一則的檢查沒變"
-  },
-  {
-   "kind": "old test",
-   "name": "test_safety_400",
-   "checks": [
-    "n5: every good / bad sample",
-    "n13 stop: done with no output blocks:"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_runtime_known_400",
-   "checks": [
-    "b8c PO source:"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_guard_fixes_400b9a",
-   "checks": [
-    "b9a P2-4: the stop hook blocks a done claim"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_040_manual_scan_fails_on_step",
-   "checks": [
-    "ki040 every kind of manual step fails:",
-    "ki040 an ok marker without a reason"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_043_no_disable_hook_advice",
-   "checks": [
-    "ki043 every piece of turn-it-off advice",
-    "ki043 a rules file whose allowed text"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_c1a_15_guard_rules_all_prose",
-   "checks": [
-    "c1a15 turn-it-off advice in "
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_258_pay_is_not_a_step",
-   "checks": [
-    "KI-258: a step is found:"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_c3w_hook2_release_rules_manual",
-   "checks": [
-    "hook #2: a doc that hands a step"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_c3w_hook8_line_requests",
-   "checks": [
-    "hook #8: a record time a day ahead"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_p20_future_timestamp_fails",
-   "checks": [
-    "p20 a future record time fails:"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_152_plan_orphan_row_fails",
-   "checks": [
-    "ki152: "
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_152_wait_owner_needs_reason",
-   "checks": [
-    "ki152: "
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_152_row_with_wo_passes",
-   "checks": [
-    "ki152: problems() is callable for stop_gate"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_289_done_claim_means_now",
-   "checks": [
-    "no result: StopIteration"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）；規則從 BLOCK_RULES 移到 REMIND_RULES，舊測試在那裡中斷，同名的檢查都在新版自測裡"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_293_po_status_is_not_an_instruction",
-   "checks": [
-    "ki 293 counter: --strict still blocks"
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
   },
   {
    "kind": "old test",
@@ -426,15 +104,7 @@
    "checks": [
     "KI-173: ART_PASS with PO_ACCEPTANCE does not warn:"
    ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）；改成查指到的紀錄在不在"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_173_po_acceptance_field_strict",
-   "checks": [
-    "KI-173 C2A: "
-   ],
-   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）；改成查指到的紀錄在不在"
+   "because": "附錄一：找不到使用者的驗收紀錄就不過；舊測試寫的紀錄檔不在，所以現在不過（比以前嚴）"
   },
   {
    "kind": "old test",
@@ -527,6 +197,220 @@
     "no result: "
    ],
    "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_rules",
+   "checks": [
+    "hook_guard rules G20 example_block",
+    "hook_guard rules G21 example_block",
+    "hook_guard rules G30 example_block",
+    "hook_guard rules G42 example_block",
+    "hook_guard rules G45 example_block",
+    "hook_guard rules G53 example_block",
+    "hook_guard rules G58 example_block",
+    "hook_guard rules MCP mcp__",
+    "hook_guard rules not deterministic for {'tool_name': 'mcp__shop__buy_and_send'",
+    "hook_guard rules deny beats ask whatever the order",
+    "hook_guard rules Write ",
+    "hook_guard rules self-protection ",
+    "hook_guard rules G00 shell write ",
+    "hook_guard rules G00 brace redirect ",
+    "hook_guard rules G40 shell write ",
+    "hook_guard rules Monitor ",
+    "hook_guard rules two ask rules: the lowest id wins",
+    "guard profile written and tested:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_guard_modes",
+   "checks": [
+    "guard modes rules in remind mode:",
+    "guard modes remind with rules: git push",
+    "remind mode with a profile written and tested:",
+    "setup --runtime-guard in remind mode:",
+    "ask mode with a profile written:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_guard_fixes_400b9a",
+   "checks": [
+    "b9a P1-1: 'git push origin main -o --force'",
+    "b9a P2-5: the safe look-alike 'git push",
+    "mutation b9a P1-1: git -C . reset --hard would pass"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_400",
+   "checks": [
+    "n7 danger: the safe look-alike 'git push origin main'",
+    "n7 danger: a project can switch one rule off by id:",
+    "mutation n7: a force push would pass without the danger table"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_298_own_files_quiet_others_listed",
+   "checks": [
+    "ki298 remind mode:",
+    "ki298 ask mode:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_review",
+   "checks": [
+    "review the prompt has the tool input masked:",
+    "review the prompt masks a secret-named field whole:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）；送出類先停，不再送第二個模型審，遮罩改用仍會詢問的指令測"
+  },
+  {
+   "kind": "old test",
+   "name": "test_doctor",
+   "checks": [
+    "setup --runtime-guard back to remind:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_pb2_denial_shared",
+   "checks": [
+    "pb2 shared denial: a real ask of hook_guard"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_protect",
+   "checks": [
+    "a protected install tests the hook:"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_pre_tr_230",
+   "checks": [
+    "pre_tr: an unclassified file warns:"
+   ],
+   "because": "KI-411：沒有東西可查時說「沒查」，不算通過（變嚴）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_runtime_known_400",
+   "checks": [
+    "b8c exempt: past the cap a commit is blocked:",
+    "mutation b8c exempt: past the cap light work would still pass"
+   ],
+   "because": "KI-412：計劃附錄二「存檔永遠放行」；其他工作到上限照樣停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_130_run_folder_and_usage_floor",
+   "checks": [
+    "ki130 floor: only the safety floor"
+   ],
+   "because": "KI-412：計劃附錄二「存檔永遠放行」；其他工作到上限照樣停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_292_blocked_expires_cancelled_inline",
+   "checks": [
+    "ki 292 counter: 'item BLOCKED"
+   ],
+   "because": "KI-404：待辦要寫明 BLOCKED、卡住： 或 UNBLOCK_AT 才算卡住（變嚴）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_resume_archive_222",
+   "checks": [
+    "resume_archive 2.2.2: "
+   ],
+   "because": "KI-404：只搬標了完成的段落，沒標的列成 ASK 等總監指定（變嚴：不會把沒做完的搬走）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_188_new_block_states_why_not_remind",
+   "checks": [
+    "ki188 why: a rule that never stops needs no fields:"
+   ],
+   "because": "KI-410：舊測試自己加的假規則編號 G58，現在是真的規則，編號重複所以不過；新版測試改用別的編號"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_162_guard_check_rules",
+   "checks": [
+    "ki162 a registry problem is a missing item:"
+   ],
+   "because": "KI-381：印出來的指令路徑加了引號，檢查照樣不過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_242_since_previous",
+   "checks": [
+    "KI-242: both CI jobs run the new tests"
+   ],
+   "because": "KI-391：雲端測試分成幾個工作，每個都查"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_294_overdue_timers_and_second_file",
+   "checks": [
+    "ki 294: a second registry of the workspace"
+   ],
+   "because": "舊測試用 run 這個字切訊息，暫存資料夾名稱剛好也有；提醒的內容沒變"
+  },
+  {
+   "kind": "check",
+   "name": "remind with rules: git push still runs with a reminder",
+   "now": "remind with rules: a call that can be undone still runs with a reminder",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "rules in remind mode: a rule hit is a reminder",
+   "now": "rules in remind mode: what deletes stops until somebody has read what it does",
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "check",
+   "name": "lang 4.0.0: an empty file exits 0 (SKIP)",
+   "now": "lang 4.0.0: an empty file is NOT_CHECKED (6.0.0 KI-411)",
+   "because": "KI-411：沒有東西可查時說「沒查」，不算通過（變嚴）"
+  },
+  {
+   "kind": "check",
+   "name": "pre_tr: an unclassified file warns",
+   "now": "pre_tr: an unclassified file warns; no check ran, so it is no pass (6.0.0 KI-411)",
+   "because": "KI-411：沒有東西可查時說「沒查」，不算通過（變嚴）"
+  },
+  {
+   "kind": "looser",
+   "name": "test_runtime_known_400",
+   "tool": "usage_line.py",
+   "call": "git commit -m",
+   "false_stop": "KI-412",
+   "happened": "真的發生過停下來的時候進度存不了，壓縮或重開後工作不見（計劃第 8 節、附錄二「存檔永遠放行」）",
+   "still_caught": "b8c exempt: past the cap {}"
+  },
+  {
+   "kind": "looser",
+   "name": "test_ki_130_run_folder_and_usage_floor",
+   "tool": "usage_line.py",
+   "call": "git commit -m",
+   "false_stop": "KI-412",
+   "happened": "同上：到用量上限時進度存不了",
+   "still_caught": "ki130 floor: only the safety floor (stop + exempt) blocks light work too"
   }
  ],
  "calls": []

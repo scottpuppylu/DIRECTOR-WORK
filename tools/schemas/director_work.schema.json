@@ -177,6 +177,17 @@
         "synonyms": {"type": "object"},
         "roots": {"type": "array", "items": {"type": "string"}}
       }
+    },
+    "project_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule": {"type": "string"},
+          "use": {"type": "string"},
+          "source": {"type": "string"}
+        }
+      }
     }
   }
 }

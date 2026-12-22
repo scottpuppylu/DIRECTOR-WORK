@@ -794,6 +794,68 @@ def is_saving(call):
 
 # ---- time ----
 
+LEVELS = ("Direct", "Standard", "Strict")
+LEVEL_LINE = re.compile(r"^[ \t>*|`-]*GOVERNANCE[ \t`*]*[:=：＝|]([^\r\n]*)", re.M)
+LEVEL_WORD = re.compile(r"(?<![A-Za-z])(?:Direct|Standard|Strict)(?![A-Za-z])", re.I)
+
+
+def upgraded_at(tools=None):
+    """(seconds, sure): when this project got DW 6. sure: install.py wrote it down (INSTALL_MANIFEST.json, `since`); otherwise the
+    date of the VERSION file, which only proves that an older file is older."""
+    here = pathlib.Path(tools or pathlib.Path(__file__).parent)
+    try:
+        said = parse_iso((json.loads((here / "INSTALL_MANIFEST.json").read_text(encoding="utf-8")).get("since") or {}).get("6") or "", local=True)
+        if said is not None:
+            return said.timestamp(), True
+    except (OSError, ValueError, AttributeError):
+        pass
+    for path in (here / "VERSION", here.parent / "VERSION"):
+        with contextlib.suppress(OSError):
+            return path.stat().st_mtime, False
+    return None, False
+
+
+def made_at(path):
+    """When a file was first there: its first commit or its own date, the earlier one; None when it is gone."""
+    import subprocess
+    path = pathlib.Path(path)
+    try:
+        dates = [path.stat().st_mtime]
+        done = subprocess.run(["git", "-C", str(path.resolve().parent), "log", "--format=%ct", "--", path.name], capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=30)
+        dates += [int(line) for line in done.stdout.split() if line.isdigit()]
+    except (OSError, subprocess.SubprocessError):
+        return dates[0] if "dates" in locals() else None
+    return min(dates)
+
+
+def order_age(path, tools=None):
+    """"old": the order was there before the project got DW 6; "new": it was not; "" when nobody can tell."""
+    when, sure = upgraded_at(tools)
+    made = made_at(path) if path is not None and when is not None else None
+    if made is None:
+        return ""
+    return "old" if made < when else "new" if sure else ""
+
+
+def order_level(text, path=None, tools=None):
+    """6.0.0 (KI-411): (level, why). level: Direct, Standard or Strict as the order's GOVERNANCE line says it; why is then "".
+    A line that names none, or more than one, cannot be read: such an order is checked as Strict and why says so. Only an order
+    that was there before the project got DW 6 stays as it was: level None, and why says what is not checked."""
+    values = [m.group(1).split(" #")[0].strip(" \t`*|") for m in LEVEL_LINE.finditer(text)]
+    if any(re.match(r"Strict\b", v) for v in values):
+        return "Strict", ""
+    said = values[0] if values else None
+    names = LEVEL_WORD.findall(said or "")
+    if len({n.lower() for n in names}) == 1 and said.lower().startswith(names[0].lower()):
+        return names[0].capitalize(), ""
+    what = "工單沒有 GOVERNANCE 這一行" if said is None else f"等級寫成「{said[:60]}」，認不得"
+    fix = "把那行寫成 GOVERNANCE = Direct、Standard 或 Strict 其中一個"
+    if order_age(path, tools) == "old":
+        return None, f"NOT_CHECKED GOVERNANCE: {what}；這是升級前的舊工單，Strict 才有的檢查沒有做，不算通過。要查就{fix}"
+    return "Strict", f"GOVERNANCE: {what}，照最嚴的 Strict 查。{fix}"
+
+
 def now_utc(override=None):
     """Now (aware, UTC), or the --now ISO text a test passes."""
     if override:

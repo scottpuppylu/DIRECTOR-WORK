@@ -554,6 +554,8 @@ def fits(grant, action):
     """Is this the action of the grant? action: what hook_guard.consent_action gives. git branch -D (hard) needs a grant
     that says -D; -d stops by itself when commits would be lost."""
     mine = grant["action"]
+    if grant.get("always") and mine.get("head") and action.get("head"):  # gh release create, each time with another version
+        return mine["head"] == action["head"] and (mine["repo"] or mine["args"]) == (action["repo"] or action["args"])
     return all(mine.get(key) == action.get(key) for key in ("kind", "gone", "repo", "remote")) and mine.get("args") in (None, action.get("args")) \
         and set(action["names"]) <= set(mine["names"]) and (mine.get("hard") or not action.get("hard"))
 
@@ -701,7 +703,8 @@ def look_up(action, call, now=None):
     if not isinstance(source, str) or not os.path.isfile(source):
         return None, ("TRANSCRIPT_UNREADABLE 這個平台沒有給對話紀錄，程式查不到使用者的話：這一步救不回來，先問使用者一次，再請他自己執行")
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
-    why = "沒有記錄使用者同意這個動作" + ("" if action["kind"] == "mcp" else "：使用者說過的話，用 consent.py messages 找到那則的編號，再 consent.py grant --message <編號> -- <這個指令>")
+    why = "沒有記錄使用者同意這個動作" + ("" if action["kind"] == "mcp" else "：使用者說過的話，用 consent.py messages 找到那則的編號，再 consent.py grant --message 編號 -- 這個指令")
+    ident = call.get("tool_use_id")
     for book in books(places(cwd, action.get("folder"))):
         if not same_host(book["transcript"], source):
             continue  # not a conversation of this host: a file anybody can write is no transcript
@@ -709,6 +712,8 @@ def look_up(action, call, now=None):
         if ended and ended["state"] in ANSWERS[1:] and ended.get("last"):
             why = f"總監讀過使用者後來的話，記的是{cell_line(ended['last'])}。不照做：{ASK_AGAIN}（新的 grant）"
         for grant in reversed(book["grants"]):
+            if ident and grant.get("call") == ident and fits(grant, action):
+                return grant, ""  # two guards ask about one call: it is one use
             if grant["state"] != "open" or not fits(grant, action):
                 continue
             try:
@@ -748,6 +753,7 @@ def look_up(action, call, now=None):
             book["log"].append({"at": stamp, "grant": grant["id"], "ran": action.get("text"), "by": call.get("session_id")})
             book["log"] = book["log"][-500:]
             grant.setdefault("first", stamp)
+            grant["call"] = ident
             if grant.get("limit"):
                 grant["spent"] += call["tool_input"][grant["field"]]
             if grant.get("times"):
@@ -827,10 +833,17 @@ def resolve(words, cwd):
     guard = _load("hook_guard")
     guard.GIT_WAIT = max(guard.GIT_WAIT, 60)  # nobody waits for a hook here: a busy PC gets the time it needs
     line = " ".join(shlex.quote(w) for w in words)
-    actions = [(text, action, note) for _, text, action, note, _ in guard.release_pieces(line, "bash", cwd) if action or note]
+    actions = [(text, action, note) for _, text, action, note, _, _ in guard.release_pieces(line, "bash", cwd) if action or note]
+    if not actions:  # 6.0.0 (KI-418): a line that publishes or deletes files, or the change of one guarded file
+        if len(words) == 2 and words[0] == "edit":
+            return guard.consent_action(guard.edit_action(guard.arg_path(words[1], str(cwd)), str(cwd)), line)
+        rules = guard.load_rules(str(HERE / "guard_rules.json"))
+        found, note = guard.run_action(line, "bash", str(cwd), rules, "director")
+        if found or note:
+            actions = [(line, found, note)]
     if len(actions) != 1 or not actions[0][1]:
         raise NoConsent((actions[0][2] if actions else None)
-                        or "只能記錄一個動作：git push <遠端> <分支或標籤>、git push <遠端> --delete <分支>、git branch -d <分支>、git worktree remove <路徑>")
+                        or "只能記錄一個動作：git push <遠端> <分支或標籤>、git push <遠端> --delete <分支>、git branch -d <分支>、git worktree remove <路徑>、gh／npm 等發布指令、刪檔（寫完整檔名）")
     action = actions[0][1]
     try:
         why = guard.action_facts(action)
@@ -867,10 +880,11 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
         if not sentence:
             raise NoConsent("這則很長，要寫依據的是哪一句：--words \"那一句\"")
     kept = cell("同意", sentence or said["text"], message, action.get("text") or "", note, [said["text"]], now)
-    if after and (always or deletion(action) or action["kind"] == "mcp"):
-        raise NoConsent("「做完就發」只用在推送，而且不能和 --always 一起寫")
-    if always and (action["kind"] == "worktree" or action.get("args")):
-        raise NoConsent("刪整個資料夾不能登記成以後都不用問：每次先列清單問" if deletion(action) else "登記長期的要寫整個工具，不寫 C- 編號")
+    if after and (always or deletion(action) or action["kind"] == "mcp" or action["kind"] == "run" and not action.get("head")):
+        raise NoConsent("「做完就發」只用在推送和發布，而且不能和 --always 一起寫")
+    if always and (action["kind"] == "worktree" or action["kind"] == "run" and (not action.get("head") and not action["gone"] or any(
+            os.path.isdir(n) for n in action["names"])) or action["kind"] == "mcp" and action.get("args")):
+        raise NoConsent("刪整個資料夾、丟掉修改、改守門設定不能登記成以後都不用問：每次先列清單問" if deletion(action) or action["kind"] == "run" else "登記長期的要寫整個工具，不寫 C- 編號")
     kind = tool_kind(cwd, action["names"][0]) if always and action["kind"] == "mcp" else ""
     if kind in (None, DELETES):
         raise NoConsent("這個工具會刪東西，不能登記成以後都不用問：每次先列清單問" if kind else "先登記這個工具是哪一類：consent.py tool")
@@ -917,7 +931,7 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
         near = "\n".join(f"  [{i}] {shown(t, 120)}" for i, t in who_names(path, cite["offset"], action, left))
         raise NoConsent(f"刪除要點名：使用者那則和你引用的訊息都沒有提到 {'、'.join(left)}。列出名稱的那則（你的清單、選項卡）用 --context <編號> 帶上，"
                         "或用 --list <清單檔>" + (f"。之前提到它的有：\n{near}" if near else "。之前的對話也沒有提到：先列給使用者看"))
-    if action["kind"] != "mcp" and remote_changed(path, cite["offset"]):
+    if action["kind"] not in ("mcp", "run") and remote_changed(path, cite["offset"]):
         raise NoConsent("使用者說完之後改過 git 遠端設定：先告訴使用者現在會推到哪裡，等他回覆再記錄")
     if book["looked"] is None or cite["offset"] < book["looked"] and not any(g["state"] == "open" for g in book["grants"]):
         book["looked"], book["messages"], book["mark"] = cite["offset"], [], mark(path, cite["offset"])
@@ -1165,6 +1179,16 @@ def ask_to_read(cwd, about, words, context=(), now=None):
              f"  請讀完自己判斷，記一格（總監記）：同意／不同意／不確定。只有「同意」算數；不同意、不確定：{ASK_AGAIN}。",
              f"  python -I -X utf8 \"{tool}\" judged {key} 同意|不同意|不確定 {place}（話很長時加 --words \"依據的那一句\"）"]
     return None, "\n".join(lines)
+
+
+def kept_words(cwd, about, words, now=None):
+    """(key, row) of words a check stops at: row holds what the Director judged about exactly these words, else it only waits for it."""
+    key, data = "J-" + digest(f"{about}\n{words}")[:8], judgements(cwd)
+    if key not in data["rows"]:
+        data["rows"][key] = {"about": about, "at": stamp_of(now), "seen": {}, "texts": {key: words.strip()}, "message": ""}
+        piece(data["rows"][key]["seen"], key, words.strip())  # the check prints them whole beside the key
+        keep_judgements(cwd, data)
+    return key, data["rows"][key]
 
 
 def judged(cwd, key, judgement, sentence=None, note="", now=None):

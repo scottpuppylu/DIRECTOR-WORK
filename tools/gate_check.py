@@ -336,6 +336,17 @@ def _load_prior_art():
 
 
 PRIOR_ART = _load_prior_art()
+
+
+def _load_runtime():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+RUNTIME = _load_runtime()
 RESEARCH_CLASSES, PRIOR_ART_FIELDS = PRIOR_ART.RESEARCH_CLASSES, PRIOR_ART.PRIOR_ART_FIELDS
 PRIOR_ART_VERDICTS, PRIOR_ART_ADOPTED = PRIOR_ART.PRIOR_ART_VERDICTS, PRIOR_ART.PRIOR_ART_ADOPTED
 PRIOR_ART_MIN = 3  # candidates a C0 lists at least
@@ -347,6 +358,28 @@ prior_art_table, prior_art_notes, _StrictNotes = PRIOR_ART.prior_art_table, PRIO
 
 def blank(value):
     return value.strip() in ("", "...", "…")
+
+
+def vague_read(problems, notes, path):
+    """6.0.0 (KI-419): a vague word in an order fails it, as in 5.1.0. When the word is no evasion (the button is called that), the Director reads
+    that very entry and keeps one line why (consent.py judged --note): then it is a note. Another entry, or changed words, fails again."""
+    left = []
+    for problem in problems:
+        if not re.match(r"(?:SCOPE|FORBIDDEN|REQUIRED_CHANGES): vague entry: |AC-\d+ [a-z ]+: vague: ", problem):
+            left.append(problem)
+            continue
+        folder = pathlib.Path(path).resolve().parent
+        try:
+            consent = safety_module().consent_tool()
+            key, row = consent.kept_words(folder, "工單裡的含糊字", f"{pathlib.Path(path).stem} {problem}")
+            command = f"python -I -X utf8 \"{pathlib.Path(__file__).with_name('consent.py').as_posix()}\" judged {key} 同意 --cwd \"{folder.as_posix()}\" --note \"為什麼看得懂\""
+        except (OSError, ValueError) as error:  # nothing can be kept there: the word has to go
+            row, command = None, f"（{type(error).__name__}：這裡記不了）"
+        if row and consent.agreed(row) and str(row.get("note") or "").strip():
+            notes.append(f"{problem}; read by the Director: {row['note']}")
+        else:
+            left.append(f"{problem}（改寫成檔名、資料夾，或看得到的結果；真的就叫這個名字，總監讀過記一句：{command}）")
+    problems[:] = left
 
 
 def filled(name, value, problems):
@@ -399,8 +432,8 @@ def check_paths(key, text, problems, notes):
         for item in items:
             if not filled(key, item, problems):
                 continue
-            if VAGUE.search(item):  # 6.0.0 (KI-383): a guess from words; what the entry covers is compared with the diff
-                notes.append(f"WARN VAGUE {key}: vague entry: {item} (scope_check compares the changed files with it)")
+            if VAGUE.search(item):
+                problems.append(f"{key}: vague entry: {item}")
             if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
@@ -1223,7 +1256,7 @@ def check_order(text, notes):
         for name in ("requirement", "how verified", "expected"):
             cell = row.get(name, "")
             if filled(f"{ac} {name}", cell, problems) and VAGUE.search(cell):
-                notes.append(f"WARN VAGUE {ac} {name}: vague: {cell.strip()} (write what a reader can check)")
+                problems.append(f"{ac} {name}: vague: {cell.strip()}")
         if "type" in row and row["type"] not in AC_STATUSES:
             problems.append(f"{ac} 類型: must be one of {', '.join(AC_STATUSES)}, got: {row['type'] or 'empty'}")
     sample = next(iter(rows.values()), {})
@@ -1238,7 +1271,7 @@ def check_order(text, notes):
             problems.append(f"CHECKS: {ac} is not an acceptance criterion of this order")
         elif kind != "AUTO" and kind in AC_STATUSES:  # a type outside the vocabulary is reported above
             problems.append(f"CHECKS: {ac} is {kind}; only an AUTO criterion has a check to rerun")
-    if re.search(r"^\s*GOVERNANCE\s*=\s*Strict\b", text, re.M):
+    if RUNTIME.order_level(text)[0] == "Strict":
         unchecked = [ac for ac, row in rows.items() if (row.get("type") or "AUTO") == "AUTO" and ac not in (checks or {})]
         if unchecked:
             notes.append(f"CHECKS: Strict order without an approved check for AUTO {', '.join(unchecked)}; add "
@@ -1270,7 +1303,9 @@ def prior_art_problems(text, order_path, strict, notes):
     Held for an order with DW_RULES = 4.0.0 or later, with --strict, or once DIRECTOR_LOG.md has DW4_GRACE_END
     (then an order without DW_RULES also fails DW_RULES_MISSING); an older order in the grace only gets WARN notes."""
     over = PRIOR_ART.grace_over(order_path)
-    enforced = strict or (rules_version(text) or (0,)) >= RULES_FROM or over
+    held, unclear = PRIOR_ART.rules_held(text, order_path)
+    enforced = strict or held or over
+    notes += [unclear] if unclear and not enforced else []
     problems = PRIOR_ART.rules_header_problems(text, order_path, over)
     return PRIOR_ART.survey(text, order_path, enforced, PRIOR_ART_MIN, problems, notes, problems if strict else None)
 
@@ -1584,7 +1619,10 @@ def check_match(report, order, notes, evidence_dir=None, dispatch=None, order_pa
     wanted, got = ac_table(order_text, order_problems), ac_table(report, problems)
     checks = order_checks(order_text, order_problems) or {}
     problems.extend(f"order: {p}" for p in order_problems)
-    strict = bool(re.search(r"^\s*GOVERNANCE\s*=\s*Strict\b", order_text, re.M))
+    level, unclear = RUNTIME.order_level(order_text, order_path)  # 6.0.0 (KI-411): a level nobody can read is not a lax one
+    strict = level == "Strict"
+    if unclear:
+        notes.append(unclear)
     head_value = check_head(report, problems, notes, strict)
     check_header_once(report, problems)
     hashlike = head_value.lower() if head_value and SHA.fullmatch(head_value) else None
@@ -1630,6 +1668,8 @@ def check_match(report, order, notes, evidence_dir=None, dispatch=None, order_pa
     if strict and auto_pass and not evidence_dir:
         problems.append(f"EVIDENCE: Strict order checked without --evidence-dir; the records of AUTO PASS rows "
                         f"{', '.join(auto_pass)} were not read")
+    elif auto_pass and not evidence_dir:
+        notes.append(f"NOT_CHECKED EVIDENCE: 沒有給 --evidence-dir，{'、'.join(auto_pass)} 的證據沒有讀")
     if report_fields(report).get("RESULT", "").strip() == "PASS":
         open_rows = sorted(ac for ac, row in got.items() if row.get("status", "") in UNFINISHED)
         if open_rows:
@@ -1995,14 +2035,14 @@ def safety_module():
 def safety_problems(kind, order_text, order_path, repo, config_path, log_text, log_path, candidate, notes):
     """3.0.0 (D1): the safety gates of one Standard / Strict order for --order or --match (see safety_gate.py)."""
     safety = safety_module()
-    if safety.governance(order_text) not in safety.GOVERNED:
+    if safety.governance(order_text, order_path) not in safety.GOVERNED:
         return []
     config, problems = safety.load_config(order_path, config_path)
     gates = [key for key in safety.SWITCHES if safety.on(config, key)]
     if config["strength"] != safety.DEFAULT_STRENGTH or config["_set"]:  # the default (standard, nothing set) is quiet
         notes.append(f"SAFETY strength {config['strength']} ({'director_work.json' if config['_path'] else 'default'}): "
                      f"{', '.join(gates) or 'no gate on'}")
-    problems += safety.order_problems(order_text, repo, config, notes, candidate if kind == "match" else None)
+    problems += safety.order_problems(order_text, repo, config, notes, candidate if kind == "match" else None, order_path)
     if kind != "match":
         return problems
     ids = id_prefixes(order_ids(order_text, order_path)) or {pathlib.Path(order_path).stem.upper()}
@@ -2382,17 +2422,16 @@ BLOCK_RULES = [
          + "".join(f"| {n} | q | OK |\n" for n in range(1, 11)) + "PO_FOUND_MISSES: NONE\nREVIEW_SYSTEM_FAILURES: NONE\n",
          "不用盲審：只改說明文字。\nRESULT: PASS\n"]},
     # 5.0.0 C2A (C1A rulings 5 and 28): these two only warn; under --strict they fail.
-    # 6.0.0 (KI-383): what fails is the PO_ACCEPTANCE record; the words ART_PASS / 已驗收 in a sentence only remind.
-    {"id": "SELF_ACCEPTANCE", "purpose": "only the PO accepts: a filled `PO_ACCEPTANCE:` line leads to the PO's words (a date "
-     "and a source that is there, or a PO_ACCEPTANCE.json with an accepted record bound to a product and a reply)",
-     "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because an acceptance on "
-     "record that leads to no words of the PO reads as the PO's own decision",
+    {"id": "SELF_ACCEPTANCE", "purpose": "a report or verdict that says ART_PASS / 已驗收 names the PO's acceptance: a "
+     "`PO_ACCEPTANCE:` line with the date and where the PO's own words are (or a PO_ACCEPTANCE.json record). 6.0.0 (KI-383): "
+     "and what the line names is there: the file and line, or an accepted record bound to a product and a reply",
+     "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because a self-declared "
+     "acceptance shown to the PO reads as the PO's own decision",
      "negatives": [
          "RESULT: PASS\nART_PASS 不由 worker 宣告；成品尚未驗收。\n",
          "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS（PO）\n",
          "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\n已驗收\n",
-         "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n",
-         "RESULT: PASS\nPO_ACCEPTANCE: PENDING_PO\n這條規則管的是「已驗收」三個字。\n"]},
+         "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n"]},
     {"id": "DOWNSTREAM_SYNC", "purpose": "a report on a P0 / P1 fix in a project with DOWNSTREAMS says whether the "
      "downstream copies got the fix", "why_not_remind": "a warning is the default; --strict makes it fail, because a P0 "
      "fixed upstream and not in the copies came back as the same crash downstream",
@@ -2535,10 +2574,10 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
     accept = field_value(text, "PO_ACCEPTANCE")
     gap = acceptance_gap(accept, folder)
     worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text))
-    if gap or worded:  # 6.0.0 (KI-383): the record can fail; the words alone remind, --strict too
+    if gap or worded:  # 6.0.0 (KI-383): the words with no record as before, and a record that leads nowhere
         said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \
             "ART_PASS / 已驗收 written with no PO's words on record in `PO_ACCEPTANCE:`"
-        (out if gap else notes).append(f"{tag if gap else 'WARN '}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
+        out.append(f"{tag}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
                    " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` (e.g. "
                    "`PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
                    "before the PO answers write 建議 PO 驗收")
@@ -2598,7 +2637,7 @@ def verdict_binding(text, orders, candidate, notes, reports=None):
     hits = [(t, p) for t, p in orders if named_ids & id_prefixes(order_ids(t, p))]
     if not hits and not named_ids and len(orders) == 1:
         hits = orders
-    strict = any(re.search(r"^\s*GOVERNANCE\s*=\s*Strict\b", t, re.M) for t, _ in (hits or orders))
+    strict = any(RUNTIME.order_level(t, p)[0] == "Strict" for t, p in (hits or orders))
     if orders and not named_ids:
         (problems if strict else notes).append(
             "ORDER: the verdict names no order; write `ORDER: <order file> REVISION n` at the top")
@@ -2984,7 +3023,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
     code, out = base_git(checkout, "rev-parse", "--abbrev-ref", "HEAD")
     if code == 0 and out and out != "HEAD":
         branch = out
-    strict = (order_value(text, "GOVERNANCE") or "").split()[:1] == ["Strict"]
+    strict = RUNTIME.order_level(text)[0] == "Strict"
     revision = order_revision(text)
     lines = [
         "# TASK REPORT",
@@ -3407,12 +3446,12 @@ def oracle_names(cell):
     return [w.upper() for w in words if w], cited
 
 
-def ac_fields_problems(text, strict, notes):
+def ac_fields_problems(text, strict, notes, order_path=None):
     """4.0.0 (R-02): WARN notes (`✗` problems under --strict, except AC_UNITLESS) for an order with DW_RULES = 4.0.0 or later whose
     acceptance table lacks 測試層級 / 測試類型 / 預期來源 / 參考樣本, leaves one empty or outside the vocabulary,
     has only SELF oracles (ORACLE_SELF_ONLY), a visual or real-data AC without a reference sample, or an expected
     number without a unit (AC_UNITLESS); also a missing CONTINUES_ROUNDS_OF line. An older order is not checked."""
-    if (rules_version(text) or (0,)) < RULES_FROM:
+    if not PRIOR_ART.rules_held(text, order_path)[0]:
         return []
     problems = []
     sink = _StrictNotes(problems) if strict else notes
@@ -3498,11 +3537,11 @@ def sibling_tool(name):
     return module
 
 
-def future_time_problems(text, now=None, notes=None):
+def future_time_problems(text, now=None):
     """5.0.0 C3W (KI-179 + WO-60 P-20, lessons 16, 93, 120): a record time in a RESUME_STATE later than now (10 minutes
-    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. 6.0.0 (KI-383): only the time in a record field
-    (UPDATED:, ts:, RAN ...) fails, with （未來）/(future) on the line as the legal exit; whether any other line is a plan
-    or a record is a guess from its words, so it is a WARN in notes. DW_NOW (ISO, for tests) sets now."""
+    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. What counts as a record time, and the legal exit
+    (a plan word or （未來）/(future) on the line; 6.0.0: only the mark in a record field such as UPDATED:), are
+    check_future_time.py's. DW_NOW (ISO, for tests) sets now."""
     now = now or os.environ.get("DW_NOW")
     now = (datetime.datetime.fromisoformat(now) if isinstance(now, str) else now) or datetime.datetime.now()
     now = now if now.tzinfo else now.astimezone()
@@ -3510,10 +3549,8 @@ def future_time_problems(text, now=None, notes=None):
                                 f"{now.isoformat(timespec='minutes')}; read the time from the clock (`date`); a planned "
                                 "time says 預計 / （未來） on its line")
     checker = sibling_tool("check_future_time")
-    fields = [(line, stamp) for line, stamp, _ in checker.future_stamps(text, now, fields=True)]
-    if notes is not None:
-        notes += ["WARN " + said(line, stamp) for line, stamp, _ in checker.future_stamps(text, now) if (line, stamp) not in fields]
-    return [said(*row) for row in fields]
+    found = {(line, stamp) for fields in (False, True) for line, stamp, _ in checker.future_stamps(text, now, fields=fields)}
+    return [said(*row) for row in sorted(found)]
 
 
 def known_issues_problems(folder, repo, notes):
@@ -3720,17 +3757,18 @@ def main():
         sequence_log = pathlib.Path(a.dispatch_log).read_text(encoding="utf-8-sig")
         for path in a.sequence:
             notes, text = [], read_or_none(pathlib.Path(path)) if pathlib.Path(path).is_file() else None
-            mode = re.search(r"^\s*GOVERNANCE\s*=\s*(\w+)", text or "", re.M)
+            mode, unclear = RUNTIME.order_level(text or "", path)
+            notes += [unclear] if unclear else []
             if text is None:
                 problems = ["file not found (or not UTF-8 text)"]
-            elif not mode or mode.group(1) not in ("Standard", "Strict"):
-                print(f"SKIP sequence {path} (GOVERNANCE {mode.group(1) if mode else 'not set'}: only Standard / Strict)")
+            elif mode not in ("Standard", "Strict"):
+                print(f"SKIP sequence {path} (GOVERNANCE {mode or 'not readable'}: only Standard / Strict)" + (f"\n  ~ {unclear}" if unclear else ""))
                 continue
             else:
                 problems = sequence_problems(text, path, sequence_log, a.dispatch_log, a.repo, notes)
             late_failed += bool(problems) and not a.warn
             print(f"{('WARN' if a.warn else 'FAIL') if problems else 'OK  '} sequence {path}"
-                  + (f" (GOVERNANCE {mode.group(1)})" if mode else ""))
+                  + (f" (GOVERNANCE {mode})" if mode else ""))
             for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
                 print(line)
     if a.final:  # 2.2.5 (B5)
@@ -3819,11 +3857,11 @@ def main():
             print(f"FAIL preflight {report_path} against {order_path}\n  - file not found")
             continue
         order = files[1].read_bytes()
-        mode = re.search(r"^\s*GOVERNANCE\s*=\s*(\w+)", order.decode("utf-8-sig"), re.M)
+        mode = RUNTIME.order_level(order.decode("utf-8-sig"), order_path)[0]
         lacks, unchecked = preflight(files[0].read_text(encoding="utf-8-sig"), order, files[1], a.evidence_dir, dispatch,
                                      a.dispatch_log, a.repo)
         failed += bool(lacks)
-        print(f"PREFLIGHT {report_path} against {order_path} (GOVERNANCE {mode.group(1) if mode else 'not set'}): "
+        print(f"PREFLIGHT {report_path} against {order_path} (GOVERNANCE {mode or 'not readable'}): "
               + (f"{len(lacks)} item(s) to migrate" if lacks else "nothing lacking") + "; only read")
         for line in [f"  LACKS {item}" for item in lacks] + [f"  NOT_CHECKED {item}" for item in unchecked]:
             print(line)
@@ -3872,14 +3910,16 @@ def main():
                     problems.append(size)
                 elif size:
                     notes.append(f"shadow: {size}")
-                problems += future_time_problems(text, notes=notes)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
+                problems += future_time_problems(text)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
+            if kind == "order":
+                vague_read(problems, notes, files[0])
             if kind == "order":  # 2.2.2: BASE_REF freshness, WARN unless --strict-base
                 base = base_config(files[0], a.config, notes)
                 base["strict"] = base["strict"] or a.strict_base
                 problems += base_ref_problems(text, pathlib.Path(a.repo) if a.repo else files[0].resolve().parent, base,
                                               notes, fetched)
                 problems += prior_art_problems(text, files[0], a.strict, notes)  # 4.0.0 (P-RESEARCH)
-                problems += ac_fields_problems(text, a.strict, notes)  # 4.0.0 (R-02)
+                problems += ac_fields_problems(text, a.strict, notes, files[0])  # 4.0.0 (R-02)
                 principle_notes_400(files[0], "order", notes)  # 4.0.0 G-21: checked against the PO's principles
                 notes += project_notes("have_it", "order_notes", files[0], text)  # 6.0.0 (KI-340, KI-341)
         if text is not None and kind in ("order", "match"):  # 3.0.0 (D1): the safety gates (safety_gate.py)
@@ -3894,13 +3934,18 @@ def main():
         if text is not None and kind in LANG_KINDS:  # 4.0.0 (P-LANG): a note, never a failure
             lang_notes(text, files[0], a.config, notes)
         failed += bool(problems)
-        print(f"{('WARN' if a.warn else 'FAIL') if problems else 'OK  '} {kind} {name}")
-        for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
+        unread = any(n.startswith("NOT_CHECKED GOVERNANCE") for n in notes)
+        print(f"{('WARN' if a.warn else 'FAIL') if problems else 'NOT_CHECKED' if unread else 'OK  '} {kind} {name}")
+        for line in [f"  - {p}" for p in problems] + [f"  {'?' if n.startswith(NOT_LOOKED_AT) else '~'} {n}" for n in notes]:
             print(line)
     if a.warn or a.since:
         print(f"checked {len(jobs) - skipped - undated}, {'warned' if a.warn else 'failed'} {failed}, skipped {skipped}"
               + (f", UNDATED {undated} (not checked)" if undated else ""))
     return 1 if (failed and not a.warn) or late_failed else 0
+
+
+# 6.0.0 (KI-411): what was not looked at has its own mark `?`: `~` is something seen that needs a look
+NOT_LOOKED_AT = ("NOT_CHECKED GOVERNANCE", "NOT_CHECKED EVIDENCE", "NOT_CHECKED DW_RULES")
 
 
 def not_utf8(error, argv=None):

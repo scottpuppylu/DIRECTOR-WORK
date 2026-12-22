@@ -724,17 +724,19 @@ def hook_works(command, protect):
     argv = [w for w in argv if w not in ("--review", "--loop-guard")]  # a test call never starts a second-model review
     flag = FLAGGED.get(mode_arg(command), 2)
     calls = [("allow", {"tool_name": "Bash", "tool_input": {"command": "git status"}}, 0),
-             ("block", {"tool_name": "Bash", "tool_input": {"command": "git push"}}, flag)]
+             ("block", {"tool_name": "Bash", "tool_input": {"command": "taskkill /F /IM dw-sample.exe"}}, flag)]
     if protect:
         calls.append(("block-write", {"tool_name": "Write", "tool_input": {"file_path": str(pathlib.Path(protect) / "orders" / "hook-test.md")}}, flag))
     if profile_arg(command) and only_arg(command):  # 5.0.0 C2W: --only checks its rules alone; git push is allowed
         ids, rules = only_arg(command).split(","), load_guard().load_rules(hook_option(command, "--rules") or RULES)
         sample = next((c for r in rules["rules"] if r.get("id") in ids for c in r.get("example_block", [])), None)
-        calls[1] = ("allow-other", calls[1][1], 0)
+        calls[1] = ("allow-other", {"tool_name": "Bash", "tool_input": {"command": "git push"}}, 0)
         if sample:
             calls.append(("block-rule", sample, flag))
     elif profile_arg(command):
-        calls.append(("block-rule", {"tool_name": "mcp__ccd_session_mgmt__delete_session", "tool_input": {}}, flag))
+        calls.append(("block-rule", {"tool_name": "mcp__ccd_session_mgmt__delete_session", "tool_input": {}}, 2))  # in every mode (KI-418)
+    if not only_arg(command):  # 6.0.0 (KI-418): no yes on record, so it stops in every mode
+        calls.append(("push", {"tool_name": "Bash", "tool_input": {"command": "git push"}}, 2))
     results, ok = [], True
     for name, call, code in calls:
         try:

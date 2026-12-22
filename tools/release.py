@@ -846,8 +846,7 @@ class Release:
 
     def manual_steps(self):
         """5.0.0 C3W hook #2 (KI-040, L4 ruling): manual_step_scan.py on the pack of the checkout (README, docs/,
-        templates/, tools/README.md, guard_rules.json). 6.0.0 (KI-383): a hit is a guess from words, so it is shown as
-        WARN for the agent who releases to read, and does not stop; a scan that could not run does."""
+        templates/, tools/README.md, guard_rules.json); any hit (a step handed to the user) stops."""
         if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/manual_step_scan.py"):
             self.step("manual", "SKIP", "HEAD has no tools/manual_step_scan.py: no manual-step scan")
             return
@@ -863,14 +862,12 @@ class Release:
         if verdict.startswith("MANUAL_SCAN: EMPTY"):  # 5.0.0 R-1: nothing scanned is said as such, not as OK
             self.step("manual", "SKIP", verdict)
             return
-        if proc.returncode != 0 or not verdict.startswith(("MANUAL_SCAN: OK", "MANUAL_SCAN: WARN")):
+        if proc.returncode != 0 or not verdict.startswith("MANUAL_SCAN: OK"):
+            for line in [l for l in lines if l.startswith("MANUAL_STEP ")][:40]:
+                print(f"  - {line}")
             raise Stop(f"manual_step_scan: exit {proc.returncode}, {verdict or 'no MANUAL_SCAN line'}",
-                       "run tools/manual_step_scan.py by itself, repair what it cannot read, run again")
-        hits = [l for l in lines if l.startswith("MANUAL_STEP ")]
-        for line in hits[:40]:
-            print(f"  - {line}")
-        self.step("manual", "WARN" if hits else "OK", verdict + (
-            " (read each line above: a step a tool or the agent can do is not the user's, P-06)" if hits else ""))
+                       "let a tool or the agent do each step above instead of the user (P-06), commit, run again")
+        self.step("manual", "OK", verdict)
 
     def scan(self):
         base = None if self.first_release else self.upstream

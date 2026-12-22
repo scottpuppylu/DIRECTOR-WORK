@@ -3,10 +3,10 @@
   python -I -X utf8 tools/check_future_time.py scan FILE ... [--now ISO] [--tz +08:00] [--slack-min 10]
 
 One line per record time later than now (plus the slack), `~ WARN FUTURE_TIMESTAMP <file>:<line> <time> is later than
-now <now>`, then the last line `FUTURE_TIME: OK|WARN files=n stamps=n future=n`. Exit 1 when the time in a record field
-(UPDATED: / 更新時間 / ts / timestamp / RAN / 寫於 / 記錄於) is later than now (gate_check --resume fails on it, P-20), else 0:
-6.0.0 (KI-383), whether any other line is a record or a plan is read from its words, so it only warns. 2 when no file can
-be read. A record field has one legal exit, （未來） / (future) on its line; plan words do not excuse it.
+now <now>`, then the last line `FUTURE_TIME: OK|WARN files=n stamps=n future=n fields=n`. Exit 0 when none, 1 when any (the
+caller decides: doctor only shows it; gate_check --resume fails on it, FUTURE_TIMESTAMP, P-20), 2 when no file can be read.
+6.0.0 (KI-383): the time in a record field (UPDATED: / 更新時間 / ts / timestamp / RAN / 寫於 / 記錄於) is a record whatever plan
+words follow on its line (UPDATED: <tomorrow> next: tests); only （未來） / (future) excuses it.
 A missing file is skipped with `~ SKIP <file>: not found`.
 
 What counts as a record time (only these, so a plan or a deadline is never reported):
@@ -36,8 +36,7 @@ KEY = re.compile(r"(?:\bUPDATED|更新(?:時間)?|時間|\bTIME|\bDATE|日期|\"
                  r"\s*[:=：]\s*\"?\s*$", re.I)
 PLAN = re.compile(r"預計|預定|截止|到期|期限|之前|以前|排程|喚醒|下次|計畫|（未來）|\(future\)|\buntil\b|\bdue\b|"
                   r"\bdeadline\b|\bETA\b|\bwake|\bschedul|\bresets?\b|\bresetsAt\b|\bnext\b", re.I)
-# 6.0.0 (KI-383): the fields whose value is the time something was written; MEANT is their legal exit. PLAN above only
-# decides what a reminder leaves out, and gets no more words.
+# 6.0.0 (KI-383): the fields whose value is the time something was written; MEANT is their legal exit.
 FIELD = re.compile(r"(?:(?<![\w-])(?:UPDATED|ts|timestamp|RAN)|更新時間|寫於|記錄於)\"?\s*[:=：]\s*\"?\s*$", re.I)
 MEANT = re.compile(r"（未來）|\(future\)", re.I)
 FENCE = re.compile(r"^\s{0,3}(```|~~~)")
@@ -182,11 +181,18 @@ def main(argv=None):
     fields = 0
     for path in map(pathlib.Path, a.files):
         if path.is_file():
-            fields += len(future_stamps(path.read_text(encoding="utf-8", errors="replace"), now, tz, a.slack_min, fields=True))
+            text = path.read_text(encoding="utf-8", errors="replace")
+            said = {row[:2] for row in future_stamps(text, now, tz, a.slack_min)}
+            found = future_stamps(text, now, tz, a.slack_min, fields=True)
+            fields += len(found)
+            for line, stamp, _ in found:
+                if (line, stamp) not in said:
+                    print(f"~ WARN FUTURE_TIMESTAMP {path.name}:{line} {stamp} is later than now {now.isoformat(timespec='minutes')} "
+                          "(a record field; plan words on its line do not excuse it, （未來） does)")
     if not (stamps or future or fields):
         return nothing_checked("FUTURE_TIME", f"files={read} stamps=0: no record time in what was read", pathlib.Path(a.files[0]).resolve().parent)
     print(f"FUTURE_TIME: {'WARN' if future or fields else 'OK'} files={read} stamps={stamps} future={future} fields={fields}")
-    return 1 if fields else 0
+    return 1 if future or fields else 0
 
 
 if __name__ == "__main__":

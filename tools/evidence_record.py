@@ -518,7 +518,7 @@ def approved_check(a, record):
     # the same identity gate_check --match hands check_binding, so both tools judge a record's `order` alike (G03b)
     binding = {"ids": ids, "rev": int(gate.order_revision(text)), "sha": now, "path": a.order,
                "equivalent": gate.equivalent_records(log),
-               "strict": bool(re.search(r"^\s*GOVERNANCE\s*=\s*Strict\b", text, re.M))}
+               "strict": gate.RUNTIME.order_level(text, a.order)[0] == "Strict"}
     if a.brief or a.order_history:  # v2.1.0 known issue: the brief comparison gate_check --match makes, same functions
         brief_lines = []
         try:

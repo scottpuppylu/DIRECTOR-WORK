@@ -309,7 +309,10 @@ def _swap(new, rules, to, lines, local):
             dest = staging / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(to / path, dest)
-        record = dict(new, installed=datetime.datetime.now().isoformat(timespec="seconds"))
+        now = datetime.datetime.now().isoformat(timespec="seconds")
+        before = (read_record(to) if to.exists() else None) or {}
+        # 6.0.0 (KI-411): when the project first got this major version; what was there before is an old order
+        record = dict(new, installed=now, since={str(new["version"]).split(".")[0]: now, **(before.get("since") or {})})
         common.write_json_atomic(staging / RECORD, record)
     except OSError as error:
         shutil.rmtree(staging, ignore_errors=True)

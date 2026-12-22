@@ -377,9 +377,9 @@ def test_gate(tmp):
     gate(tmp, "resume_empty", "resume", RESUME.replace("COMMS: NONE", "COMMS:"), 1, "COMMS: empty")
     gate(tmp, "resume_date", "resume", RESUME.replace("2026-01-02", "today"), 1, "UPDATED")
     gate(tmp, "order_ok", "order", ORDER.format(base="abc123"), 0)
-    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 0, "WARN VAGUE SCOPE")  # 6.0.0 KI-383: words remind
+    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 1, "vague")
     gate(tmp, "order_file_named_todo", "order", ORDER.format(base="abc123").replace("- src/**", "- todo.py"), 0)
-    gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 0, "WARN VAGUE SCOPE")
+    gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 1, "vague")
     gate(tmp, "order_broad", "order", ORDER.format(base="abc123").replace("- src/**", "- **"), 1, "too broad")
     gate(tmp, "order_absolute", "order", ORDER.format(base="abc123").replace("- src/**", "- C" ":/src"), 1, "relative")
     gate(tmp, "order_noscope", "order", ORDER.format(base="abc123").replace("SCOPE:", "NOTES:"), 1, "SCOPE: missing")
@@ -412,9 +412,9 @@ def test_gate(tmp):
     expect("no arguments", "gate_check.py", 2)
 
     old = tmp / "order_old.md"
-    old.write_text(ORDER.format(base="abc123").replace("2026-01-02", "2025-12-31").replace("- src/**", "- **"), encoding="utf-8")
+    old.write_text(ORDER.format(base="abc123").replace("2026-01-02", "2025-12-31").replace("- src/**", "- 相關檔案"), encoding="utf-8")
     new = tmp / "order_new.md"
-    new.write_text(ORDER.format(base="abc123").replace("- src/**", "- **"), encoding="utf-8")
+    new.write_text(ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), encoding="utf-8")
     undated = tmp / "report_undated.md"
     undated.write_text(REPORT.format(**{**good_report, "result": "DONE"}), encoding="utf-8")
     expect("an old file still fails without flags", "gate_check.py", 1, "--order", old, says="FAIL")
@@ -1767,7 +1767,7 @@ def test_hook_protect(tmp):
     # v0.13 batch 3 (H04): the whole command is compared, and the installed hook is run once to allow, once to block
     settings = repo / ".claude" / "settings.local.json"
     expect("a protected install tests the hook", "setup_project_settings.py", 0, *setup, "--protect-director", director,
-           "--apply", says="(hook test: allow=0 block=2 block-write=2 inject_scan=0)")  # inject_scan on since 5.0.0
+           "--apply", says="(hook test: allow=0 block=2 block-write=2 push=2 inject_scan=0)")  # inject_scan on since 5.0.0
     data = json.loads(settings.read_text(encoding="utf-8"))
     good = data["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     dead = (tmp / "protect" / "gone" / "hook_guard.py").as_posix()
@@ -1907,6 +1907,8 @@ def test_hook_rules(tmp):
             for n, call in enumerate(rule["example_block"] if isinstance(rule["example_block"], list) else [rule["example_block"]]):
                 # 5.0.0 (KI-165; C1A rulings 19-20 for G11): a G10 / G11 ask with no delete_guard record is a deny
                 want = "deny" if rule["id"] in ("G10", "G11") and decision == "ask" else decision
+                # 6.0.0 (KI-418): what waits for the user's yes stops for the Director too, in every mode; G42 waits to be registered
+                want = {"G20": "deny", "G45": "deny", "G53": "deny", "G42": "look"}.get(rule["id"], want) if decision == "ask" else want
                 check(f"{rule['id']} example_block {n}", call, profile, "silent" if decision == "none" else f"{want}:{rule['id']}")
             for n, call in enumerate(rule["example_allow"] if isinstance(rule["example_allow"], list) else [rule["example_allow"]]):
                 check(f"{rule['id']} example_allow {n}", call, profile, "silent")
@@ -1941,7 +1943,7 @@ def test_hook_rules(tmp):
                                    ("mcp__drive__share_file", "look:G21", "look:G21"),
                                    ("mcp__github__createPullRequest", "look:G21", "look:G21"),
                                    ("mcp__chat__send_message", "look:G21", "look:G21"),
-                                   ("mcp__ccd_session_mgmt__set_session_permission_mode", "deny:G42", "ask:G42")):
+                                   ("mcp__ccd_session_mgmt__set_session_permission_mode", "deny:G42", "look:G42")):
         check(f"MCP {name}", tool(name), "worker", worker)
         check(f"MCP {name}", tool(name), "director", director)
     # the internal report channel is not "sending" (D3 c)
@@ -1956,7 +1958,8 @@ def test_hook_rules(tmp):
                        (f"{home}/.claude/projects/p/memory/MEMORY.md", None), (f"{home}/.claude/plans/plan.md", None),
                        ("D" ":/proj/docs/settings.md", None), ("D" ":/proj/CLAUDE.md.bak", None)):
         check(f"Write {path}", write(path), "worker", f"deny:{want}" if want else "silent")
-        check(f"Write {path}", write(path), "director", f"ask:{want}" if want else "silent")
+        stops = "deny" if re.search(r"/(?:settings(?:\.local)?|managed-settings)\.json$", path) else "ask"  # not readable as settings (KI-418)
+        check(f"Write {path}", write(path), "director", f"{stops}:{want}" if want else "silent")
     check("relative path read against the hook cwd", write(".claude/settings.local.json", cwd=str(tmp)), "worker", "deny:G40")
     check("~ in the path", write("~/.claude/settings.json"), "worker", "deny:G40")
     if os.name == "nt":
@@ -1965,7 +1968,7 @@ def test_hook_rules(tmp):
     check("reading a settings file is not a change", tool("Read", file_path=f"{home}/.claude/settings.json"), "worker", "silent")
     for path in (rules_path, TOOLS / "hook_guard.py"):
         check(f"self-protection {path.name}", write(path), "worker", "deny:G00")
-        check(f"self-protection {path.name}", write(path), "director", "ask:G00")
+        check(f"self-protection {path.name}", write(path), "director", "deny:G00")  # 6.0.0 (KI-418)
     # batch 1 acceptance (11-07) 1: push through a git alias or the push plumbing is still push, in both profiles
     for command in ("git -c alias.p=push p", "git -c alias.p='!git push' p", "git config alias.p push && git p",
                     "git config --local alias.p push", "git -C . config set alias.p push", "git --config-env=alias.p=X p",
@@ -1988,7 +1991,7 @@ def test_hook_rules(tmp):
                  shell(r"Get-Content x | Out-File tools\GUARD_RULES.json"), shell(r"Copy-Item x -Destination tools\hook_guard.py"),
                  shell(r"[IO.File]::WriteAllText('tools\guard_rules.json', 'x')")):
         check(f"G00 shell write {call['tool_input']['command']!r}", call, "worker", "deny:G00")
-        check(f"G00 shell write {call['tool_input']['command']!r}", call, "director", "ask:G00")
+        check(f"G00 shell write {call['tool_input']['command']!r}", call, "director", "deny:G00")
     for call in (bash("cat tools/guard_rules.json"), bash("sed -n 1p tools/guard_rules.json"), bash("git diff tools/hook_guard.py"),
                  bash("git log -p tools/hook_guard.py > /tmp/hook.patch"), bash("sed -n '/a>b/p' tools/guard_rules.json"),
                  bash("python -I tools/hook_guard.py --rules tools/guard_rules.json < call.json 2>&1"),
@@ -2000,7 +2003,7 @@ def test_hook_rules(tmp):
                  bash("{ echo x; }>tools/hook_guard.py"), bash("echo }>>tools/hook_guard.py"), bash("(echo x)>tools/guard_rules.json"),
                  bash("echo x >&tools/guard_rules.json"), shell("@{}>tools/guard_rules.json")):
         check(f"G00 brace redirect {call['tool_input']['command']!r}", call, "worker", "deny:G00")
-        check(f"G00 brace redirect {call['tool_input']['command']!r}", call, "director", "ask:G00")
+        check(f"G00 brace redirect {call['tool_input']['command']!r}", call, "director", "deny:G00")
     # (a quoted "{}>tools/guard_rules.json" stays G00 as on e6a9959: the parsed word holds > and names the file)
     for call in (bash("echo {}>/tmp/x.json"), bash("jq '{}' tools/guard_rules.json > /tmp/out.json")):
         for profile in ("worker", "director"):
@@ -2012,7 +2015,8 @@ def test_hook_rules(tmp):
                  shell("Set-Content ~/.claude.json x"), shell(r"Copy-Item a -Destination .claude\settings.json"),
                  shell(r"[IO.File]::WriteAllText('.claude\settings.json', 'x')"), shell(r"'x' | Out-File D" r":\proj\CLAUDE.md")):
         check(f"G40 shell write {call['tool_input']['command']!r}", call, "worker", "deny:G40")
-        check(f"G40 shell write {call['tool_input']['command']!r}", call, "director", "ask:G40")
+        check(f"G40 shell write {call['tool_input']['command']!r}", call, "director",
+              "deny:G40" if re.search(r"settings(?:\.local)?\.json", call["tool_input"]["command"]) else "ask:G40")
     for call in (bash("cat CLAUDE.md"), bash("grep x .claude/settings.json"), bash("cp CLAUDE.md /tmp/backup.md"),
                  bash("echo x > ~/.claude/projects/p/memory/note.md"), bash("echo x > ~/.claude/plans/plan.md"),
                  bash("echo x > docs/settings.md"), bash("sed -n 1p CLAUDE.md > /tmp/c.txt"), bash("echo CLAUDE.md > list.txt"),
@@ -2024,7 +2028,7 @@ def test_hook_rules(tmp):
     for call, worker, director in ((monitor(command="git push"), "deny:G02", "deny:G02"),
                                    (monitor(command="cat .env"), "deny:G50", "deny:G50"),
                                    (monitor(command="echo x > CLAUDE.md"), "deny:G40", "ask:G40"),
-                                   (monitor(command="echo {}>tools/guard_rules.json"), "deny:G00", "ask:G00"),
+                                   (monitor(command="echo {}>tools/guard_rules.json"), "deny:G00", "deny:G00"),
                                    (monitor(command="tail -f log.txt"), "silent", "silent"),
                                    (monitor(), "silent", "silent"), (monitor(command=["git", "push"]), "silent", "silent"),
                                    (monitor(command=None), "silent", "silent"), (monitor(command=42), "silent", "silent"),
@@ -2143,7 +2147,7 @@ def test_hook_rules(tmp):
         if len({(d.returncode, d.stdout, d.stderr) for d in runs}) != 1:
             failures.append(f"hook_guard rules not deterministic for {call} [{profile}]: "
                             f"{[(d.returncode, d.stdout + d.stderr) for d in runs]}")
-    check("two ask rules: the lowest id wins", bash("git tag -d v1 && gh pr create"), "director", "ask:G20")
+    check("two ask rules: the lowest id wins", bash("git tag -d v1 && gh pr create"), "director", "deny:G20")
     check("deny beats ask whatever the order", tool("mcp__shop__buy_and_trash"), "director", "deny:G11")
     # a broken rules file stops the hook with exit 1, which "onFailure": "block" turns into a block
     broken = {"not json": "{", "no rules": json.dumps({"schema_version": 1, "rules": []}),
@@ -2176,7 +2180,7 @@ def test_hook_rules(tmp):
     expect("guard profile missing", "setup_project_settings.py", 1, *setup, "--guard-profile", "worker",
            says=["MISSING", "hooks.PreToolUse", "permissions.deny"])
     expect("guard profile written and tested", "setup_project_settings.py", 0, *setup, "--guard-profile", "worker", "--apply",
-           says=["SET", "guard_profile=worker", "(hook test: allow=0 block=2 block-rule=2 inject_scan=0)"])
+           says=["SET", "guard_profile=worker", "(hook test: allow=0 block=2 block-rule=2 push=2 inject_scan=0)"])
     expect("guard profile kept on rerun", "setup_project_settings.py", 0, *setup, "--guard-profile", "worker", says="OK")
     expect("plain --hooks keeps the installed profile", "setup_project_settings.py", 0, *setup, "--hooks", says=["OK", "block-rule=2"])
     data = json.loads(settings.read_text(encoding="utf-8"))
@@ -5622,11 +5626,12 @@ def test_review(tmp):
           and argv[argv.index("--tools") + 1] == "" and "--no-session-persistence" in argv
           and argv[argv.index("--output-format") + 1] == "json" and seen[-1]["guard"] == "1"
           and "rm -rf build" in argv[-1] and "Rule G10" in argv[-1], json.dumps(seen))
-    hook({"tool_name": "Bash", "tool_input": {"command": f"gh pr comment 3 --body {fake_key}"}})
+    # 6.0.0 (KI-418): what waits for the user's yes stops before any review; a machine setting is still an ask
+    hook({"tool_name": "Bash", "tool_input": {"command": f"git config --global user.name {fake_key}"}})
     prompt = calls()[-1]["argv"][-1] if len(calls()) == 2 else ""
-    check("the prompt has the tool input masked", "[MASKED:" in prompt and fake_key not in prompt and "Rule G20" in prompt, prompt)
+    check("the prompt has the tool input masked", "[MASKED:" in prompt and fake_key not in prompt and "Rule G41" in prompt, prompt)
     # 2.2.0 (review of W1): each string masked before serializing, as in audit_log (F12); a secret-named list leaked
-    leak_call = {"tool_name": "Bash", "tool_input": {"command": "gh pr comment 3 --body ok", "password": ["SYNTH_REVIEW_TAIL"]}}
+    leak_call = {"tool_name": "Bash", "tool_input": {"command": "git config --global user.name ok", "password": ["SYNTH_REVIEW_TAIL"]}}
     hook(leak_call)
     prompt = calls()[-1]["argv"][-1] if calls() else ""
     check("the prompt masks a secret-named field whole", "SYNTH_REVIEW_TAIL" not in prompt and "[MASKED:field]" in prompt, prompt)
@@ -5735,20 +5740,25 @@ def test_guard_modes(tmp):
         except ValueError:
             return {}
 
-    # the three modes on git push
-    done = hook("git push origin main")
+    # the three modes on one call
+    for mode in ("remind", "ask", "block"):
+        done = hook("git push origin main", "--mode", mode)
+        check(f"{mode}: a push nobody agreed to stops, without a question", done.returncode == 2 and done.stdout == "" and "BLOCKED by hook_guard" in done.stderr,
+              done.stdout + done.stderr)
+    ends = "taskkill /F /IM sample.exe"  # 6.0.0 (KI-418): a push is asked about first in every mode, this one only gets the reminder
+    done = hook(ends)
     got = out(done)
     hso = got.get("hookSpecificOutput") or {}
     check("default remind: exit 0, the reminder to the user and the model, no decision", done.returncode == 0
-          and got.get("systemMessage", "").startswith("hook_guard reminder [builtin]: git push")
+          and got.get("systemMessage", "").startswith("hook_guard reminder [builtin]: ")
           and hso.get("additionalContext", "").startswith(got.get("systemMessage", "-"))
           and "do not ask again" in hso.get("additionalContext", "") and "permissionDecision" not in hso
           and done.stderr == "", done.stdout + done.stderr)
-    done = hook("git push origin main", "--mode", "ask")
+    done = hook(ends, "--mode", "ask")
     hso = out(done).get("hookSpecificOutput") or {}
     check("ask: exit 0 and permissionDecision ask with the rule", done.returncode == 0 and hso.get("permissionDecision") == "ask"
-          and hso.get("permissionDecisionReason", "").startswith("[builtin] git push"), done.stdout + done.stderr)
-    done = hook("git push origin main", "--mode", "block")
+          and hso.get("permissionDecisionReason", "").startswith("[builtin] "), done.stdout + done.stderr)
+    done = hook(ends, "--mode", "block")
     check("block: exit 2 and BLOCKED on stderr", done.returncode == 2 and "BLOCKED by hook_guard" in done.stderr
           and done.stdout == "", done.stdout + done.stderr)
     for mode in ("remind", "ask", "block"):
@@ -5756,16 +5766,16 @@ def test_guard_modes(tmp):
         check(f"{mode}: an unflagged call is silent", done.returncode == 0 and done.stdout == "" and done.stderr == "",
               done.stdout + done.stderr)
     rules = ("--rules", TOOLS / "guard_rules.json", "--profile", "worker")
-    for cmd in ("gh pr merge 3", "rm -rf build", "git reset --hard HEAD~1"):
+    for cmd in ("rm -rf no-such-folder", ends, "git config --global user.name x"):
         done = hook(cmd, *rules)
         check(f"remind does not stop {cmd!r}", done.returncode == 0 and "hook_guard reminder" in done.stdout, done.stdout + done.stderr)
     done = hook("", *rules, tool="mcp__shop__trash_item")
-    check("rules in remind mode: a rule hit is a reminder", done.returncode == 0 and "hook_guard reminder [G" in done.stdout,
+    check("rules in remind mode: what deletes stops until somebody has read what it does", done.returncode == 2 and "hook_guard [G11]" in done.stderr,
           done.stdout + done.stderr)
     done = hook("", *rules, "--mode", "block", tool="mcp__shop__trash_item")
     check("rules in block mode: the same call is denied", done.returncode == 2, done.stdout + done.stderr)
     log = folder / "audit.jsonl"
-    hook("git push", "--audit", log)
+    hook(ends, "--audit", log)
     check("remind is on the action log", '"remind"' in log.read_text(encoding="utf-8") if log.exists() else False,
           log.read_text(encoding="utf-8") if log.exists() else "no log")
     pause = folder / "PAUSE"
@@ -5774,7 +5784,7 @@ def test_guard_modes(tmp):
     check("the pause flag denies in remind mode", done.returncode == 2 and "PAUSED" in done.stderr, done.stdout + done.stderr)
     pause.unlink()
 
-    # 1.3.1 (Director): reading a secret is denied in every mode, an approval does not cover it; git push still runs
+    # 1.3.1 (Director): reading a secret is denied in every mode, an approval does not cover it
     for mode in ("remind", "ask"):
         done = hook("", *rules, "--mode", mode, tool="Read", inp={"file_path": ".env"})
         check(f"{mode}: Read .env is denied [G50]", done.returncode == 2 and done.stdout == ""
@@ -5784,8 +5794,8 @@ def test_guard_modes(tmp):
         done = hook(cmd, *rules)
         check(f"remind: {cmd!r} is denied [{rid}]", done.returncode == 2 and done.stdout == ""
               and done.stderr.startswith(f"BLOCKED by hook_guard [{rid}]"), done.stdout + done.stderr)
-    done = hook("git push origin main", *rules)
-    check("remind with rules: git push still runs with a reminder", done.returncode == 0
+    done = hook("git config --global user.name x", *rules)
+    check("remind with rules: a call that can be undone still runs with a reminder", done.returncode == 0
           and "hook_guard reminder" in done.stdout and done.stderr == "", done.stdout + done.stderr)
     done = hook("cat README.md", *rules)
     check("remind with rules: an ordinary read is silent", done.returncode == 0 and done.stdout == "" and done.stderr == "",
@@ -5855,13 +5865,13 @@ def test_guard_modes(tmp):
     expect("remind mode wants the rule permissions out", "setup_project_settings.py", 1, *base, "--guard-profile", "worker",
            "--guard-mode", "remind", says="permissions.deny")
     expect("remind mode with a profile written and tested", "setup_project_settings.py", 0, *base, "--guard-profile", "worker",
-           "--guard-mode", "remind", "--apply", says=["SET", "block-rule=remind"])
+           "--guard-mode", "remind", "--apply", says=["SET", "block-rule=2"])
     g50 = next(r for r in json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))["rules"]
                if r["id"] == "G50")["permissions"]
     check("remind takes the rule permissions out, keeps the secret deny and the user's own",
           sorted(perms().get("deny", [])) == sorted(g50 + ["Bash(my-own-rule *)"]) and not perms().get("ask"), perms())
     expect("ask mode with a profile written", "setup_project_settings.py", 0, *base, "--guard-profile", "worker",
-           "--guard-mode", "ask", "--apply", says=["SET", "block-rule=ask"])
+           "--guard-mode", "ask", "--apply", says=["SET", "block-rule=2"])
     check("ask mode puts every rule permission under ask but the secret deny", "Bash(git push --force*)" in perms().get("ask", [])
           and sorted(perms().get("deny", [])) == sorted(g50 + ["Bash(my-own-rule *)"])
           and not set(g50) & set(perms().get("ask", [])), perms())
@@ -5874,7 +5884,7 @@ def test_guard_modes(tmp):
     pause, log = folder / "PAUSE2", folder / "audit" / "wt.jsonl"
     expect("setup --runtime-guard in remind mode", "setup_project_settings.py", 0, "--repo", wt, "--only-this",
            "--runtime-guard", "--pause-flag", pause, "--audit-log", (folder / "audit" / "{worktree}.jsonl").as_posix(), "--apply",
-           says=["SET", "block-rule=remind"])  # 5.0.0 C1A ruling 25: the template has the inject_scan entry (on by default)
+           says=["SET", "block-rule=2"])  # 5.0.0 C1A ruling 25: the template has the inject_scan entry (on by default)
     written = json.loads((wt / ".claude" / "settings.local.json").read_text(encoding="utf-8"))
     template = (TEMPLATES / "settings.runtime-guard.json").read_text(encoding="utf-8")
     template = template.replace("<PYTHON>", pathlib.Path(sys.executable).as_posix()).replace("<DW>/tools", TOOLS.as_posix())
@@ -6108,7 +6118,7 @@ def test_doctor(tmp):
     check("review on is shown with its quota use", "review: on" in done.stdout and "quota" in done.stdout
           and line(done, "hook_guard").startswith("ENFORCED"), done.stdout)
     expect("setup --runtime-guard back to remind", "setup_project_settings.py", 0, *guard, "--guard-mode", "remind", "--apply",
-           says=["SET", "block-rule=remind"])
+           says=["SET", "block-rule=2"])
     done = doc()
     check("remind mode: hook_guard ENFORCED with its mode, no permission rule wanted", line(done, "hook_guard").startswith("ENFORCED")
           and "mode remind" in line(done, "hook_guard") and "remind mode" in line(done, "permissions"), done.stdout)
@@ -10360,7 +10370,7 @@ def test_completion_visibility_230(tmp):
     expect("completion visibility: high + after alpha without a decision warns", c, 0, table,
            says=["WARN H1: high player visibility marked 'after alpha' without a recorded owner decision",
                  "| H1 |  | 25 |  | high |"], lacks=["WARN H2", "WARN M1", "WARN L1"])
-    expect("completion visibility: --strict reminds too (6.0.0 KI-383)", c, 0, table, "--strict", says="WARN H1")
+    expect("completion visibility: --strict fails it", c, 1, table, "--strict", says="WARN H1")
     expect("completion visibility: a word off the list fails", c, 1,
            _write_text(folder / "w.md", head + "| X | 25 | huge | | |\n"), says="FAIL X: visibility 'huge'")
     module = mutant(TOOLS / c, [('        if seen_by == "high" and DEFERRED.search(str(item.get("phase") or "")) and blank(item.get("decision")):\n',
@@ -10609,7 +10619,7 @@ def test_pre_tr_230(tmp):
            says=["FAIL determinism: hash compare", "| label mismatch at frame 12", "PRE_TR: BLOCK", "failed=1"])
     expect("pre_tr: a touched class without a check blocks", s, 1, "--config", conf, "--changed", "src/ui/hud.py",
            says=["MISSING ui: no CPU check", "missing=1"])
-    expect("pre_tr: an unclassified file warns", s, 0, "--config", conf, "--changed", "tools/x.py",
+    expect("pre_tr: an unclassified file warns; no check ran, so it is no pass (6.0.0 KI-411)", s, 3, "--config", conf, "--changed", "tools/x.py",
            says=["~ UNCLASSIFIED tools/x.py", "unclassified=1"])
     expect("pre_tr: --strict blocks an unclassified file", s, 1, "--config", conf, "--changed", "tools/x.py",
            "--strict", says="PRE_TR: BLOCK")
@@ -13242,7 +13252,7 @@ def test_safety_gate_300(tmp):
             ("a config that cannot be read", "{", "cannot be read")):
         order_case(f"{name} fails closed", 1, with_lock, config=config, says=says)
     strict = {"strength": "strict"}
-    order_case("strict: STOP_RULES allowing 2 rounds fails", 1, with_lock + "\n- STOP_AFTER_ROUNDS: 2\n", config=strict,
+    order_case("strict: STOP_RULES allowing 2 rounds fails", 1, with_lock, config=strict,
                says="STOP_RULES: allows 2 rounds on one root cause; at most 1")
     order_case("strict: 1 round passes --order", 0, one_round, config=strict,
                says="~ SAFETY strength strict (director_work.json): tests_first, plan_gate, spec_review_for_standard")
@@ -18015,7 +18025,7 @@ def test_lang_check_400(tmp):
     (d / "garbage.bin").write_bytes(bytes(range(256)) * 8)
     (d / "empty.md").write_bytes(b"")
     expect("lang 4.0.0: any bytes exit 0", t, 0, d / "garbage.bin", says="LANG_CHECK:")
-    expect("lang 4.0.0: an empty file exits 0 (SKIP)", t, 0, d / "empty.md", says="LANG_CHECK: SKIP")
+    expect("lang 4.0.0: an empty file is NOT_CHECKED (6.0.0 KI-411)", t, 3, d / "empty.md", says="LANG_CHECK: NOT_CHECKED")
     expect("lang 4.0.0: a missing file is exit 2", t, 2, d / "none.md", says="LANG_CHECK: INVALID")
     expect("lang 4.0.0: a bad --min-ratio is exit 2", t, 2, files["zh"], "--min-ratio", "2")
     expect("lang 4.0.0: an unknown option is exit 2", t, 2, files["zh"], "--no-such-option")
@@ -20438,11 +20448,13 @@ def test_safety_400(tmp):
     for command in ("git push origin main", "git clean -n", "git clean --dry-run", "git reset --soft HEAD~1",
                     "rm one.txt", 'echo "git reset --hard"', "git format-patch -1", "git status"):
         code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool"], bash(command), calm)
-        check(f"n7 danger: the safe look-alike {command!r} passes", code == 0 and "BLOCKED" not in out, out)
+        check(f"n7 danger: the safe look-alike {command!r} passes",  # 6.0.0 (KI-418): a push only waits for the user's yes
+              "BLOCKED" not in out and (code == 2 and "ASK_FIRST" in out if "push" in command else code == 0), out)
     off = d / "danger_off.json"
     off.write_text(json.dumps({"runtime": {"danger": {"off": ["D03"]}}}), encoding="utf-8")
     code, out = sf_hook_400("hook_guard.py", ["--hook", "pre-tool", "--config", off], bash("git clean -fd"), calm)
-    check("n7 danger: a project can switch one rule off by id", code == 0, out)
+    check("n7 danger: a project can switch one rule off by id",  # 6.0.0 (KI-418): a delete still waits for the user's yes
+          "BLOCKED" not in out and code == 2 and "ASK_FIRST" in out, out)
     hg_input = lambda call: json.dumps(call)  # noqa: E731
     module = mutant(TOOLS / "hook_guard.py", [('any(rule["match"].search(line) and not (rule["unless"] and rule["unless"].search(line)) for line in lines)',
                                                'any(rule["match"].search(line) for line in lines)')], "n7_no_unless")
@@ -20453,7 +20465,7 @@ def test_safety_400(tmp):
                     "n7_no_danger")
     if module is not None:
         killed("n7: a force push would pass without the danger table",
-               rg_quiet_400(module.pre_tool_hook, None, "exit2", stdin=hg_input(bash("git push --force")))[0] == 0)
+               "DANGER_BLOCKED" not in rg_quiet_400(module.pre_tool_hook, None, "pretool-json", stdin=hg_input(bash("git push --force")))[1])
 
     # ---- N7 (L-400-20): merged worktrees that were not removed ----
     repo = d / "wt_repo"
@@ -20567,7 +20579,7 @@ def test_safety_400(tmp):
     if module is not None:
         killed("n11: a session with no record would pass", module.rules_load_check(rl / "rules_load_bad.json")[0] == 0)
 
-    # ---- N13: a done claim needs real output: the report check fails without, the stop hook reminds (6.0.0 KI-372) ----
+    # ---- N13: a done claim needs real output; the stop hook blocks once, then reminds ----
     rep = copy_samples(d / "report", "report_good.md", "report_no_output.md", "n13_output.log")
     expect("n13: RESULT PASS with no real output is refused", "gate_check.py", 1, "--report", rep / "report_no_output.md",
            says="no real output", cwd=rep)
@@ -20585,7 +20597,9 @@ def test_safety_400(tmp):
     args = ["--hook", "stop", "--config", st / "stop_done.json", "--now", "2026-12-04T12:00:00Z"]
     claim = {"session_id": "s2", "last_assistant_message": "all done"}
     code, out = sf_hook_400("stop_gate.py", args, claim, st)
-    check("n13 stop: done with no output reminds", code == 0 and "STOP_GATE: REMIND" in out and "N13" in out, out)
+    check("n13 stop: done with no output blocks", code == 2 and "STOP_GATE: BLOCK" in out and "N13" in out, out)
+    code, out = sf_hook_400("stop_gate.py", args, claim, st)
+    check("n13 stop: the same claim again only reminds (blocked once)", code == 0 and "STOP_GATE: REMIND" in out, out)
     code, out = sf_hook_400("stop_gate.py", args, dict(claim, session_id="s3", stop_hook_active=True), st)
     check("n13 stop: stop_hook_active only reminds", code == 0 and "STOP_GATE: BLOCK" not in out, out)
     code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s4", "last_assistant_message":
@@ -20598,7 +20612,7 @@ def test_safety_400(tmp):
                     "n13_stop_no_output")
     if module is not None:
         at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
-        killed("n13: a done claim with no output would stop", module.evaluate("all done", settings, base, at)["state"] == "PASS")
+        killed("n13: a done claim with no output would stop", module.evaluate("all done", settings, base, at)["state"] != "BLOCK")
 
     # ---- DW6: the director does not write; a worker does ----
     roles = copy_samples(d / "roles", "roles.json")
@@ -21129,7 +21143,8 @@ def test_runtime_known_400(tmp):
     pct_file(usage, 87)
     expect("b8c exempt: past the stop line, check says how much wrap-up may still use", "usage_line.py", 1, "check",
            "--config", cfg, says=["USAGE_EXEMPT: wrap-up work may run up to 90%; 3 point(s) left", "USAGE_LINE: STOP"])
-    bash = {"tool_name": "Bash", "tool_input": {"command": "git commit -m x"}}
+    bash = {"tool_name": "Bash", "tool_input": {"command": "python -I make_index.py"}}
+    commit = {"tool_name": "Bash", "tool_input": {"command": "git commit -m x"}}
     code, out, err = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], bash)
     check("b8c exempt: under the cap, light wrap-up work passes with the reminder",
           code == 0 and "USAGE_WRAP_UP" in out and "usage_line.py wrap-up" in out, out + err)
@@ -21137,7 +21152,7 @@ def test_runtime_known_400(tmp):
     expect("b8c exempt: at stop + exempt the state is OVER_EXEMPT", "usage_line.py", 1, "check", "--config", cfg,
            says=["USAGE_LINE: OVER_EXEMPT", "0 point(s) left"])
     for label, call, want in (
-            ("a commit is blocked", bash, 2),
+            ("light work is blocked", bash, 2), ("a commit still saves the work (6.0.0 KI-412)", commit, 0),
             ("Read passes", {"tool_name": "Read", "tool_input": {"file_path": "x.md"}}, 0),
             ("a final_allow command passes", {"tool_name": "Bash", "tool_input": {
                 "command": "python -I -X utf8 tools/stop_gate.py leftovers"}}, 0),
@@ -21163,7 +21178,7 @@ def test_runtime_known_400(tmp):
             ("b8c_no_cap", [("    if cap is not None and top >= cap:", "    if False:")],
              lambda m: m.evaluate(json.loads(usage.read_text(encoding="utf-8")), settings)["state"] != "OVER_EXEMPT"),
             ("b8c_cap_not_enforced", [('    if result["state"] == "OVER_EXEMPT" and not final_allowed(call, settings, '
-                                       'base):', "    if False:")],
+                                       'base) and not rt.is_saving(call):', "    if False:")],
              lambda m: rg_quiet_400(m.pre_tool, bash, settings, base, None, "exit2")[0] != 2),
             ("b8c_read_blocked", [('    if call.get("tool_name") in READ_TOOLS:\n        return True',
                                    '    if False:\n        return True')],
@@ -21300,11 +21315,10 @@ def test_runtime_known_400(tmp):
     (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
     expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
            d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
-    expect("b8c PO source: --strict reminds too (6.0.0 KI-383)", "dispatch_check.py", 0, "--order", d / "order_po.md", "--strict",
-           says="~ WARN PO_UNSOURCED")
+    expect("b8c PO source: --strict blocks it", "dispatch_check.py", 1, "--order", d / "order_po.md", "--strict")
     expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
            "--strict", says="PO_SOURCE: OK files=1 warnings=0")
-    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 0, "--report",
+    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 1, "--report",
            d / "order_po.md", "--strict", says="~ WARN PO_UNSOURCED")
     logdir = d / "polog"
     (logdir / "orders").mkdir(parents=True)
@@ -21322,14 +21336,14 @@ def test_runtime_known_400(tmp):
     msg = "PO 說今天先停。"
     expect("b8c PO source: the closing check reminds", "stop_gate.py", 0, "check", "--config", gcfg, "--message", msg,
            says=["STOP_GATE: REMIND", "PO: the last message relays a PO instruction with no source"])
-    expect("b8c PO source: --strict reminds too (6.0.0 KI-372)", "stop_gate.py", 0, "check", "--config", gcfg,
-           "--message", msg, "--strict", says="STOP_GATE: REMIND")
+    expect("b8c PO source: the closing check blocks with --strict", "stop_gate.py", 1, "check", "--config", gcfg,
+           "--message", msg, "--strict", says="STOP_GATE: BLOCK")
     expect("b8c PO source: a sourced citation passes", "stop_gate.py", 0, "check", "--config", gcfg, "--message",
            msg + " 出處: DD-016", "--strict", says="STOP_GATE: PASS")
     gcfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False, "po_source_strict": True}}}),
                     encoding="utf-8")
-    expect("b8c PO source: po_source_strict reminds", "stop_gate.py", 0, "check", "--config", gcfg,
-           "--message", msg, says="STOP_GATE: REMIND")
+    expect("b8c PO source: runtime.stop_gate.po_source_strict blocks", "stop_gate.py", 1, "check", "--config", gcfg,
+           "--message", msg, says="STOP_GATE: BLOCK")
     settings_g, base_g = rt.load_runtime(str(gcfg))
     at = datetime.datetime(2026, 12, 5, 1, tzinfo=datetime.timezone.utc)
     for name, path, swaps, wrong in (
@@ -21342,8 +21356,11 @@ def test_runtime_known_400(tmp):
             ("b8c_po_never_found", "dispatch_check.py", [("        if not cited:\n            continue",
                                                           "        if True:\n            continue")],
              lambda m: not m.po_unsourced("PO 說可以合併。", [d])),
+            ("b8c_po_not_strict", "stop_gate.py", [('        if strict or settings["stop_gate"].get("po_source_strict") '
+                                                    'is True:', "        if False:")],
+             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK"),
             ("b8c_po_not_checked", "stop_gate.py", [("    po = po_unsourced(message, settings, base)", "    po = None")],
-             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] == "PASS")):
+             lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK")):
         module = mutant(TOOLS / path, swaps, name)
         if module is not None:
             killed(name, wrong(module))
@@ -22891,8 +22908,9 @@ def test_guard_fixes_400b9a(tmp):
                     'git commit -m "note; git reset --hard is forbidden"', "git commit -F msg.txt",
                     'git log --format="%h push --force"', "git push origin main -o --force"):
         code, out = sf_hook_400("hook_guard.py", pre, bash(command), calm, env=clean)
+        push = command.startswith("git push")  # 6.0.0 (KI-418): it waits for the user's yes, and is no danger
         check(f"b9a P1-1: {command!r} passes --hook pre-tool (text, not a command)",
-              code == 0 and "BLOCKED" not in out, out)
+              "BLOCKED" not in out and (code == 2 and "ASK_FIRST" in out if push else code == 0), out)
     # ---- P1-1 / P2-5: still blocked, and the new remote-delete and Windows recursive-delete forms ----
     for command, rule in (("git -C . reset --hard HEAD~1", "D02"), ("git -c a=b push --force origin main", "D01"),
                           ("git --no-pager clean -fd", "D03"), ('git commit -m "x" && git push --force', "D01"),
@@ -22904,20 +22922,21 @@ def test_guard_fixes_400b9a(tmp):
     for command in ("git push origin HEAD:refs/heads/x", "git push -u origin feature", "git push --follow-tags",
                     "del one.txt", "rd empty_dir", "rmdir empty_dir", "git clean -n -d"):
         code, out = sf_hook_400("hook_guard.py", pre, bash(command), calm, env=clean)
-        check(f"b9a P2-5: the safe look-alike {command!r} passes", code == 0 and "BLOCKED" not in out, out)
+        check(f"b9a P2-5: the safe look-alike {command!r} passes",  # 6.0.0 (KI-418): a push only waits for the user's yes
+              "BLOCKED" not in out and (code == 2 and "ASK_FIRST" in out if "push" in command else code == 0), out)
     module = mutant(TOOLS / "hook_guard.py", [("        lines = [danger_line(n, r) for n, r in commands]",
                                                '        lines = [" ".join([n] + list(r)) for n, r in commands]')],
                     "b9a_no_canonical_git")
     if module is not None:
         killed("b9a P1-1: git -C . reset --hard would pass without the canonical git line",
-               rg_quiet_400(module.pre_tool_hook, None, "exit2",
-                            stdin=hg_input(bash("git -C . reset --hard HEAD~1")))[0] == 0)
+               "DANGER_BLOCKED" not in "".join(map(str, rg_quiet_400(module.pre_tool_hook, None, "pretool-json",
+                                                                     stdin=hg_input(bash("git -C . reset --hard HEAD~1"))))))
     module = mutant(TOOLS / "hook_guard.py", [("        if word in GIT_TEXT_OPTS:", "        if False:")],
                     "b9a_text_opts_kept")
     if module is not None:
         killed("b9a P1-1: a text option's value would be read as a command",
-               rg_quiet_400(module.pre_tool_hook, None, "exit2",
-                            stdin=hg_input(bash("git push origin main -o --force")))[0] == 2)
+               "DANGER_BLOCKED" in "".join(map(str, rg_quiet_400(module.pre_tool_hook, None, "pretool-json",
+                                                                 stdin=hg_input(bash("git push origin main -o --force"))))))
 
     # ---- P2-3 / dsh P1-2: DW6 git read forms pass, write forms are blocked ----
     roles = d / "roles.json"
@@ -23077,7 +23096,7 @@ def test_guard_fixes_400b9a(tmp):
     check("b9a P2-4: with no transcript a file within output_fresh_s counts", missing("all done, see ten.log") is None)
     code, out = sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", sgd / "cfg.json"],
                             {"session_id": "s1", "last_assistant_message": "全部完成，見 README.md。"}, sgd)
-    check("b9a P2-4: the stop hook reminds of a done claim that names only an old file", code == 0 and "STOP_GATE: REMIND" in out and "N13" in out, out)
+    check("b9a P2-4: the stop hook blocks a done claim that names only an old file", code == 2 and "N13" in out, out)
     code, out = sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", sgd / "cfg.json"],
                             {"session_id": "s2", "last_assistant_message": "Is it done? Let me check."}, sgd)
     check("b9a P2-4: the stop hook lets a question pass", code == 0 and "N13" not in out, out)
@@ -26233,7 +26252,7 @@ def test_ki_040_manual_scan_fails_on_step(tmp):
     steps.write_text("\n".join(KI040_STEPS) + "\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", steps)
     kinds = {line.split()[2] for line in out.splitlines() if line.startswith("MANUAL_STEP")}
-    check("ki040 every kind of manual step is shown", code == 0 and "MANUAL_SCAN: WARN" in out and out.count("MANUAL_STEP ") == len(KI040_STEPS)
+    check("ki040 every kind of manual step fails", code == 1 and out.count("MANUAL_STEP") == len(KI040_STEPS)
           and kinds == {"ASK_USER", "MANUAL", "TERMINAL", "HOOKS_UI", "YOU_DO"}, out)
     fine = tmp / "ki040_fine.md"
     fine.write_text("\n".join(KI040_FINE) + "\n", encoding="utf-8")
@@ -26242,7 +26261,7 @@ def test_ki_040_manual_scan_fails_on_step(tmp):
     bare = tmp / "ki040_bare.md"
     bare.write_text("- 請使用者自己跑 <!-- manual-step: ok -->\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", bare)
-    check("ki040 an ok marker without a reason does not count", "hits=1" in out, out)
+    check("ki040 an ok marker without a reason does not count", code == 1, out)
     code, out = run("manual_step_scan.py")
     check("ki040 the rules pack has no manual step and the scan prints nothing", code == 0 and out == "", out)
     code, out = run("manual_step_scan.py", "--summary")
@@ -26347,7 +26366,7 @@ def test_ki_043_no_disable_hook_advice(tmp):
     off = tmp / "ki043_off.md"
     off.write_text("\n".join(KI043_OFF) + "\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", off)
-    check("ki043 every piece of turn-it-off advice is shown as GUARD_OFF", code == 0
+    check("ki043 every piece of turn-it-off advice fails as GUARD_OFF", code == 1
           and out.count(" GUARD_OFF ") == len(KI043_OFF), out)
     fine = tmp / "ki043_fine.md"
     fine.write_text("\n".join(KI043_FINE) + "\n", encoding="utf-8")
@@ -26357,7 +26376,7 @@ def test_ki_043_no_disable_hook_advice(tmp):
     rules.write_text(json.dumps({"rules": [{"id": "G99", "reason": "x is blocked", "allowed": "disable the hook first"}]}),
                      encoding="utf-8")
     code, out = run("manual_step_scan.py", rules)
-    check("ki043 a rules file whose allowed text says to turn the hook off is shown", code == 0
+    check("ki043 a rules file whose allowed text says to turn the hook off fails", code == 1
           and ":G99 GUARD_OFF" in out, out)
     code, out = run("manual_step_scan.py", TOOLS / "guard_rules.json")
     check("ki043 the shipped rules texts pass", code == 0 and out == "", out)
@@ -26697,13 +26716,12 @@ def ki68_verdict(folder, extra):
 
 
 def test_ki_172_blind_text_with_score_fails(tmp):
-    """5.0.0 KI-172: a score or the author's conclusion in the blind layer fails pack_check. 6.0.0: the line says which words."""
+    """5.0.0 KI-172: a score or the author's conclusion in the blind layer fails pack_check, without printing it."""
     pack = ki68_pack(tmp / "ki172a", "pack", "Glove close-up. This version is fixed, score 8/10.\n手套已修好。\n")
     code, out = ki68_run("pack_check.py", "check", pack)
     check("KI-172: score / conclusion in the pack fails", code == 1 and "blind text: notes.md line 1 holds a score"
           in out and "notes.md line 2 holds a conclusion" in out, out[-300:])
-    check("KI-172: the words found and the way out are printed (6.0.0)", "'score 8'" in out and "'已修'" in out
-          and '--file "notes.md" --line 2 --reason' in out, out[-600:])
+    check("KI-172: the words themselves are not printed", "8/10" not in out and "已修好" not in out, out[-300:])
     data = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
     data["note"] = "PASS after the fix"
     _wt260(pack / "manifest.json", json.dumps(data))
@@ -27204,12 +27222,12 @@ def test_ki_289_done_claim_means_now(tmp):
     code, out, err = hook(todo, {"session_id": "a", "last_assistant_message": KI289_PASS[0][1]})
     check("ki 289: the stop hook lets a plan go", code == 0 and "N13" not in out + err, out + err)
     code, out, err = hook(todo, {"session_id": "b", "last_assistant_message": KI289_BLOCK[0][1]})
-    check("ki 289: the stop hook reminds of a claim with no output and says what to add", code == 0 and "N13" in out
-          and "``` block" in out and "still to do" in out, out + err)
+    check("ki 289: the stop hook blocks a claim with no output and says the ways out", code == 2 and "N13" in err
+          and "``` block" in err and "still to do" in err, out + err)
     code, out, err = hook(todo, {"session_id": "c", "last_assistant_message":
                                  KI289_BLOCK[0][1] + "\n```\n12 findings, 3 open\n```\n"})
     check("ki 289: the same claim with its output goes", code == 0, out + err)
-    rule = next(r for r in sg.REMIND_RULES if r["id"] == "N13")
+    rule = next(r for r in sg.BLOCK_RULES if r["id"] == "N13")
     check("ki 289: the rule names such sentences as counter-examples", sum(
         any(w in n for w in ("做完", "已完成", "完成")) for n in rule["negatives"]) >= 6, str(rule["negatives"]))
     passes = dict(KI289_PASS)
@@ -27452,8 +27470,8 @@ def test_ki_293_po_status_is_not_an_instruction(tmp):
     check("ki 293: the line number and the original words are kept", both_lines == [(2, "PO 說改做 B。")], str(both_lines))
     expect("ki 293: the closing check passes", "stop_gate.py", 0, "check", "--config", cfg, "--message", quiet[0],
            "--strict", says="STOP_GATE: PASS", lacks="PO:")
-    expect("ki 293 counter: a new instruction is still reminded of", "stop_gate.py", 0, "check", "--config", cfg,
-           "--message", loud[1], "--strict", says=["STOP_GATE: REMIND", "PO: the last message relays"])
+    expect("ki 293 counter: --strict still blocks a new instruction", "stop_gate.py", 1, "check", "--config", cfg,
+           "--message", loud[1], "--strict", says=["STOP_GATE: BLOCK", "PO: the last message relays"])
     order = d / "order.md"
     order.write_text("LANG = zh-Hant-TW\n依 PO 指示暫停中。\n", encoding="utf-8")
     expect("ki 293 counter: an order still names the source", "dispatch_check.py", 0, "--order", order,
@@ -30435,8 +30453,8 @@ def test_ki_173_po_acceptance_field_strict(tmp):
         flagged = name in ("none", "date", "pending")
         check(f"KI-173 C2A: {name}: WARN by default only when the PO's acceptance is not named",
               ("~ WARN SELF_ACCEPTANCE" in plain) == flagged and "- SELF_ACCEPTANCE" not in plain, plain[-400:])
-        check(f"KI-173 C2A: {name}: --strict fails a record that leads nowhere (with the allowed line), never a word",
-              ("- SELF_ACCEPTANCE" in strict) == (name == "date") and "works with" not in strict
+        check(f"KI-173 C2A: {name}: --strict fails it (with the allowed line) only then",
+              ("- SELF_ACCEPTANCE" in strict) == flagged and "works with" not in strict
               and (not flagged or "Allowed: `PO_ACCEPTANCE: <date>" in strict), strict[-400:])
     _wt260(folder / "ds" / "DIRECTOR_STATE.md", "PHASE: build\nDOWNSTREAMS: repo-game\n")
     _wt260(folder / "ds" / "work" / "R.md", "RESULT: PASS\nDONE: P1 fix of the parser\n")
@@ -30456,9 +30474,9 @@ def test_ki_173_po_acceptance_field_strict(tmp):
           == [True, True, False, False, False, False, True, False], "")
     rules = {r["id"]: r for r in getattr(mod, "BLOCK_RULES", [])}
     check("KI-173 C2A: both strict checks are in BLOCK_RULES with purpose and 3+ negatives, and the probe still stops "
-          "a record with no source", all(len(rules.get(k, {}).get("negatives", [])) >= 3 and rules[k].get("purpose")
+          "a bare ART_PASS", all(len(rules.get(k, {}).get("negatives", [])) >= 3 and rules[k].get("purpose")
                                 for k in ("SELF_ACCEPTANCE", "DOWNSTREAM_SYNC"))
-          and mod.false_block_probe("SELF_ACCEPTANCE", "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11\n"), str(sorted(rules)))
+          and mod.false_block_probe("SELF_ACCEPTANCE", "RESULT: PASS\nART_PASS\n"), str(sorted(rules)))
 
 
 C1A6_PASS = (
@@ -31045,7 +31063,7 @@ def test_c1a_15_guard_rules_all_prose(tmp):
                                                      "purpose": "keep x", "why_not_remind": "x is fast"},
                                                     **{key: "disable the hook first"})]}), encoding="utf-8")
         code, out = run("manual_step_scan.py", rules)
-        check(f"c1a15 turn-it-off advice in {key} is shown", code == 0 and ":G98 GUARD_OFF" in out, out)
+        check(f"c1a15 turn-it-off advice in {key} fails", code == 1 and ":G98 GUARD_OFF" in out, out)
     example = tmp / "c1a15_example.json"
     example.write_text(json.dumps({"rules": [{"id": "G97", "reason": "x", "example_block": ["disable the hook first"]}]}),
                        encoding="utf-8")
@@ -34980,7 +34998,7 @@ def test_ki_298_own_files_quiet_others_listed(tmp):
     source = TOOLS / "hook_guard.py"
     wrong = ki298_wrong(mutant(source, [], "ki298_copy"), at)
     check("ki298 own files pass, files of others are reported, with their names", not wrong, "\n".join(map(str, wrong[:12])))
-    for mode, code, word in (("remind", 0, "reminder"), ("ask", 0, '"ask"'), ("block", 2, "BLOCKED")):
+    for mode, code, word in (("remind", 2, "BLOCKED"), ("ask", 2, "BLOCKED"), ("block", 2, "BLOCKED")):  # 6.0.0 (KI-418): a yes on record
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(source), "--rules", str(TOOLS / "guard_rules.json"), "--mode", mode],
                               input=json.dumps(at.call(f"rm {at.pad.as_posix()}/*.py")), capture_output=True, encoding="utf-8")
         text = done.stdout + done.stderr
@@ -35513,14 +35531,14 @@ def test_pb2_denial_shared(tmp):
           source.count('"permissionDecision":') == 1, str(source.count('"permissionDecision":')))
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(hg_path), "--mode", "ask", "--rules",
                            str(TOOLS / "guard_rules.json"), "--profile", "worker"], capture_output=True, encoding="utf-8",
-                          input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}))
+                          input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git config --global user.name x"}}))
     try:
         said = json.loads(done.stdout)
     except ValueError:
         said = {}
     check("pb2 shared denial: a real ask of hook_guard has the decision_output form",
           done.returncode == 0 and said.get("hookSpecificOutput", {}).get("permissionDecision") == "ask"
-          and said["hookSpecificOutput"].get("permissionDecisionReason", "").startswith("[G02] ")
+          and said["hookSpecificOutput"].get("permissionDecisionReason", "").startswith("[G41] ")
           and " Allowed: " in said["hookSpecificOutput"]["permissionDecisionReason"], done.stdout[-300:] + done.stderr[-300:])
     for name, what, swaps in [
         ("pb2den_way", "the way is repeated when the text has one", [('    if way and "Allowed:" in text:\n', "    if False:\n")]),
@@ -38323,7 +38341,7 @@ def test_ki_258_pay_is_not_a_step(tmp):
     for n, line in enumerate(KI258_HIT):
         rel_write(d / f"hit{n}.md", f"# x\n\n{line}\n")
         code, out = run("manual_step_scan.py", d / f"hit{n}.md")
-        check(f"KI-258: a step is found: {line}", code == 0 and "MANUAL_STEP" in out and "ASK_USER" in out, out)
+        check(f"KI-258: a step is found: {line}", code == 1 and "MANUAL_STEP" in out and "ASK_USER" in out, out)
     rel_write(d / "fine.md", "# x\n\n" + "\n".join(KI258_FINE) + "\n")
     code, out = run("manual_step_scan.py", d / "fine.md")
     check("KI-258: the counter-examples stay silent (付款方式, a decision, a negation, the PO's decision)",
@@ -38896,9 +38914,9 @@ def test_ki_179_normal_flow_no_reminder(tmp):
 
 
 def test_p20_future_timestamp_fails(tmp):
-    """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record field later than now,
+    """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record time later than now,
     so a gate that runs it can stop on it; a file nobody can read is an input error (2), not a pass."""
-    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\nUPDATED: 2027-01-01 08:00\n")
+    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\n| 2027-01-01 08:00 | 寫成未來的時間 |\n")
     expect("p20 a future record time fails", "check_future_time.py", 1, "scan", path, "--now", C3L5_NOW,
            "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
     expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
@@ -39531,7 +39549,7 @@ def test_ki_152_plan_orphan_row_fails(tmp):
     for n, word in enumerate(("❓", "狀態不明", "沒工單", "沒人追")):
         plan = d / f"p{n}.md"
         plan.write_text(C3L6_PLAN_HEAD + f"| 暫停路徑統一 | {word} | — |\n", encoding="utf-8")
-        expect(f"ki152: {word} alone is shown", "plan_rows_check.py", 0, plan, says=["WARN", "~ WARN PLAN_ORPHAN_ROW", ":3:"], lacks="FAIL")
+        expect(f"ki152: {word} alone fails", "plan_rows_check.py", 1, plan, says=["FAIL", "✗ PLAN_ORPHAN_ROW", ":3:"])
     two = d / "two.md"
     two.write_text("# 總表\n\nMASTER = PLAN.md\n", encoding="utf-8")
     plan = d / "PLAN.md"
@@ -39567,9 +39585,9 @@ def test_ki_152_wait_owner_needs_reason(tmp):
         plan = d / f"o{n}.md"
         plan.write_text(C3L6_PLAN_HEAD + row + "\n", encoding="utf-8")
         if code:
-            expect(f"ki152: {row} needs a reason", "plan_rows_check.py", 0, plan, says="~ WARN PLAN_WAIT_OWNER_NO_REASON")
+            expect(f"ki152: {row} needs a reason", "plan_rows_check.py", 1, plan, says="✗ PLAN_WAIT_OWNER_NO_REASON")
         else:
-            expect(f"ki152: {row} passes", "plan_rows_check.py", 0, plan, says="OK", lacks=["✗", "WARN"])
+            expect(f"ki152: {row} passes", "plan_rows_check.py", 0, plan, says="OK", lacks="✗")
 
 
 def test_ki_152_row_with_wo_passes(tmp):
@@ -39591,7 +39609,7 @@ def test_ki_152_row_with_wo_passes(tmp):
     expect("ki152: --config checks the named table", "plan_rows_check.py", 0, "--config", cfg, says="OK")
     pr = load_tool_240("plan_rows_check")
     check("ki152: problems() is callable for stop_gate", pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")
-          and pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")[0].startswith("~ WARN PLAN_ORPHAN_ROW"), "")
+          and pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")[0].startswith("✗ PLAN_ORPHAN_ROW"), "")
 
 
 def test_ki_160_order_template_has_test_plan(tmp):
@@ -40070,8 +40088,9 @@ def test_c3w_hook2_release_rules_manual(tmp):
            config, says=["STEP rules: OK DW rule changes since v1.0.0", "STEP manual: OK MANUAL_SCAN: OK",
                          "RELEASE: DRY_RUN"])
     work, config = cases["manual"]
-    expect("hook #2: a doc that hands a step to the user is shown at the manual step", r, 0, "--repo", work, "--config",
-           config, says=["MANUAL_STEP docs/01_rules.md:3", "STEP manual: WARN MANUAL_SCAN: WARN", "RELEASE: DRY_RUN"])
+    expect("hook #2: a doc that hands a step to the user stops at the manual step", r, 1, "--repo", work, "--config",
+           config, says=["MANUAL_STEP docs/01_rules.md:3", "STEP FAIL: manual_step_scan: exit 1", "RELEASE: FAIL"],
+           lacks=["STEP selftest"])
     work, config = cases["bare"]
     expect("hook #2: a repo without the two tools skips both steps", r, 0, "--repo", work, "--config", config,
            says=["STEP rules: SKIP HEAD has no tools/rule_change.py", "STEP manual: SKIP HEAD has no "
@@ -40202,10 +40221,7 @@ def test_c3w_hook8_line_requests(tmp):
     os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
     try:
         resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
-        expect("hook #8: a line that may be a plan only reminds (6.0.0 KI-383)", "gate_check.py", 0, "--resume", resume,
-               says="WARN FUTURE_TIMESTAMP line 8")
-        resume.write_text(RESUME_OK + "- ts: 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
-        expect("hook #8: a record field a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
+        expect("hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
                resume, says=["FUTURE_TIMESTAMP line 8", "read the time from the clock"])
         resume.write_text(RESUME_OK + "- 預計 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: the same time marked 預計 passes", "gate_check.py", 0, "--resume", resume,
@@ -40620,7 +40636,7 @@ def test_ki_130_run_folder_and_usage_floor(tmp):
                                       encoding="utf-8")
 
     heavy = {"tool_name": "Bash", "tool_input": {"command": "python -I -X utf8 tools/selftest.py"}}
-    light = {"tool_name": "Bash", "tool_input": {"command": "git commit -m wip"}}
+    light = {"tool_name": "Bash", "tool_input": {"command": "python -I make_index.py"}}
     at_pct(87)
     code, so, se = rg_hook_400("usage_line.py", ["--hook", "pre-tool", "--config", cfg], heavy)
     check("ki130 floor: at the stop line a new heavy call is blocked and told to finish what is running",
@@ -42913,7 +42929,7 @@ def test_ki_372_what_changed_and_who_records(tmp):
         return out + ["changed before the record"] * (not k.grant([*lines, edit], push, message=0, consent=consent))
     check("ki372 what changed", not (left := changed(k.consent)), left)
     for what, swaps in (("the remote", [('    if mine.get("url") != action.get("url"):', "    if False:")]), ("the commit", [('    if moved and not grant.get("always"):', "    if False:")]),
-                        ("an edit before the record", [('    if action["kind"] != "mcp" and remote_changed(path, cite["offset"]):', "    if False:")])):
+                        ("an edit before the record", [('    if action["kind"] not in ("mcp", "run") and remote_changed(path, cite["offset"]):', "    if False:")])):
         module = mutant(TOOLS / "consent.py", swaps, "ki372w")
         if module:
             killed(f"ki372 {what}", changed(module))
@@ -42978,15 +42994,14 @@ def test_ki_372_what_changed_and_who_records(tmp):
 
 
 def test_ki_372_files_hold_words_remind(tmp):
-    """6.0.0 KI-372: what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final
+    """6.0.0 KI-372: a done claim with no output stops the closing, and the checks of files stay hard: gate_check --report and --final
     and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."""
     sg, dl = load_tool_240("stop_gate"), tmp / "ki372h"
     settings, base = load_tool_240("_runtime").load_runtime(None)
     at = datetime.datetime(2026, 12, 22, 1, tzinfo=datetime.timezone.utc)
-    states = {t: sg.verdict(t, settings, base, at)["state"] == sg.closing(t, settings, base, at)["state"] or
-              sg.verdict(t, settings, base, at)["state"] for t in ("全部做完了。", "PO 說可以合併。", "all done")}
-    check("ki372 a closing's wording never adds a block", "BLOCK" not in states.values() and sg.BLOCK_RULES == []
-          and sg.po_unsourced("PO 說可以合併。", settings, base) and sg.done_claim("全部做完了。"), states)
+    seen = [sg.verdict(t, settings, base, at) for t in ("全部做完了。", "all done", "還沒做完，下一步是跑測試。")]
+    check("ki372 a done claim with nothing to show blocks as in 5.1.0, a plain status does not for that",
+          [v["state"] == "BLOCK" and "N13" in v["why"] for v in seen] == [True, True, False] and {r["id"] for r in sg.BLOCK_RULES} >= {"N13", "PO"}, seen)
     f502_write(dl, {"DIRECTOR/DECISION_REGISTER.md": "# 決策\n"})
     report = next((TOOLS / "samples").rglob("report_no_output.md"))
     expect("ki372 --final still fails with no run", "gate_check.py", 1, "--final", dl / "DIRECTOR", "--warn", says="  - E2E: no end-to-end")
@@ -43453,7 +43468,8 @@ def test_ki_345_series_check(tmp):
     check("ki368 changed after its tag with the old version", code == 1 and "PATCH_WITHOUT_VERSION base" in out, out)
     f502_write(base, {"VERSION": "1.0.1\n"})
     code, out = go("version")
-    check("ki368 a version of its own is fine", code == 0 and "not tagged yet" in out, out)
+    check("ki368 a version of its own is no patch without one; nothing to compare with yet, so it is not called a pass", code == 3 and "not tagged yet" in out
+          and "PATCH_WITHOUT_VERSION" not in out, out)
     module = mutant(TOOLS / "series_check.py", [('("RETURN", was[2], is_now[2])', '("RETURN", 0, 0)')], "ki345")
     if module:
         killed("ki345 a changed answer is not seen", module.changed(base, "v1.0.0")[0].get("alpha", {}).get("answer") != "RETURN")
@@ -44055,31 +44071,33 @@ KI383_RECORD = {"schema": "po-acceptance-v1", "candidate_id": "c1", "commit": "a
 
 
 def test_ki_383_acceptance_is_a_record(tmp):
-    """6.0.0 KI-383: under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is
-    there, or an accepted record bound to a reply); the words ART_PASS / 已驗收 in a sentence only remind."""
+    """6.0.0 KI-383: under --strict the PO's acceptance needs a record (a date and a source that is there, or an accepted record
+    bound to a reply): the words ART_PASS / 已驗收 with none fail, and so does a record that leads nowhere."""
     d = tmp / "ki383a"
     f502_write(d, {"DIRECTOR_LOG.md": "# log\n\n2026-12-11 PO：可以，這版收\n", "ok.json": json.dumps(KI383_RECORD),
                    "open.json": json.dumps({**KI383_RECORD, "outcome": None, "reply_ref": None}), "seen.json": json.dumps({**KI383_RECORD, "outcome": "seen"}),
                    "noreply.json": json.dumps({**KI383_RECORD, "reply_ref": ""}), "empty.json": "[]"})
-    good = ("2026-12-11 DIRECTOR_LOG.md#L3 「可以，這版收」", "ok.json", "2026-12-11 訊息 4411 「收」", "PENDING_PO", "NONE", "")
-    bad = ("2026-12-11", "2026-12-11 DIRECTOR_LOG.md#L2", "2026-12-11 DIRECTOR_LOG.md#L99", "2026-12-11 gone.md#L3", "gone.json", "open.json", "seen.json",
+    good = ("2026-12-11 DIRECTOR_LOG.md#L3 「可以，這版收」", "ok.json", "2026-12-11 訊息 4411 「收」")
+    bad = ("PENDING_PO", "NONE", "", "2026-12-11", "2026-12-11 DIRECTOR_LOG.md#L2", "2026-12-11 DIRECTOR_LOG.md#L99", "2026-12-11 gone.md#L3", "gone.json", "open.json", "seen.json",
            "noreply.json", "empty.json")
     line = lambda value: f"RESULT: PASS\nPO_ACCEPTANCE: {value}\nART_PASS\n"
 
     def wrong(module):
         fails = lambda text: any("SELF_ACCEPTANCE" in p for p in module.review_flow_problems("report", text, d, [], strict=True))
         return [value for want, values in ((False, good), (True, bad)) for value in values if fails(line(value)) != want] + \
-            [text for text in ("RESULT: PASS\nART_PASS，可以交付。\n", "RESULT: PASS\n已驗收\n", "RESULT: PASS\n規則寫「驗收通過」四個字\n") if fails(text)]
+            [text for text in ("RESULT: PASS\nART_PASS，可以交付。\n", "RESULT: PASS\n已驗收\n", "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11\n")
+             if not fails(text)] + \
+            [text for text in ("RESULT: PASS\n尚未驗收\n", "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n") if fails(text)]
     gate = load_tool_240("gate_check")
-    check("ki383 the record decides, not the words", not wrong(gate), wrong(gate))
+    check("ki383 the words need a record, and the record leads to the PO's words", not wrong(gate), wrong(gate))
     notes = []
-    gate.review_flow_problems("report", "RESULT: PASS\nART_PASS，可以交付。\n", d, notes, strict=True)
-    check("ki383 the words still remind", any("WARN SELF_ACCEPTANCE" in n for n in notes), notes)
+    gate.review_flow_problems("report", "RESULT: PASS\nART_PASS，可以交付。\n", d, notes)
+    check("ki383 without --strict the words remind", any("WARN SELF_ACCEPTANCE" in n for n in notes), notes)
     for name, old, new in (("a file that is not there", "    if path is None:\n        return f\"names {named.group(1)}, which is not there\"", "    if path is None:\n        return None"),
                            ("an empty line", "    if number and not (", "    if False and not ("),
                            ("a record not accepted", "([] if PO_OUTCOMES.get(r.get(\"outcome\")) == \"accepted\" else [\"outcome is not accepted\"])", "[]"),
                            ("a date alone", "        return \"gives no date and source of the PO's words\"\n", "        return None\n"),
-                           ("the words fail again", "(out if gap else notes).append(f\"{tag if gap else 'WARN '}SELF", "out.append(f\"{tag}SELF")):
+                           ("the words only remind", "        out.append(f\"{tag}SELF_ACC", "        (out if gap else notes).append(f\"{tag}SELF_ACC")):
         module = mutant(TOOLS / "gate_check.py", [(old, new)], "ki383" + name.replace(" ", "")[:9])
         if module:
             killed("ki383 " + name, wrong(module))
@@ -44087,15 +44105,15 @@ def test_ki_383_acceptance_is_a_record(tmp):
     for item in ("相關檔案", "src/** etc.", "docs/適當/**"):
         problems, notes = [], []
         gate.check_paths("SCOPE", order.format(item), problems, notes)
-        check(f"ki383 a vague entry reminds: {item}", not problems and any("WARN VAGUE" in n for n in notes), (problems, notes))
+        check(f"ki419 a vague entry fails: {item}", any("vague entry" in p for p in problems), (problems, notes))
     problems = []
     gate.check_paths("SCOPE", order.format("**"), problems, [])
     check("ki383 an entry that covers everything still fails", any("too broad" in p for p in problems), problems)
 
 
 def test_ki_383_future_time_field(tmp):
-    """6.0.0 KI-383: a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan,
-    so it reminds, whatever words it has."""
+    """6.0.0 KI-383: a time later than now in a record field (UPDATED:, ts:, RAN ...) fails whatever plan words follow it; every
+    other record time later than now fails as in 5.1.0."""
     now = datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
     fields = ("UPDATED: 2026-12-20 10:00", "- ts: 2026-12-20 10:00 done", '{"ts": "2026-12-20T10:00:00+08:00"}', "UPDATED: 2026-12-20 10:00 next: tests", "更新時間：2026-12-20 10:00")
     others = ("- 2026-12-20 10:00 週額度重置", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
@@ -44112,34 +44130,50 @@ def test_ki_383_future_time_field(tmp):
         module = mutant(TOOLS / "check_future_time.py", [swap], "ki383" + name.replace(" ", "")[:7])
         if module:
             killed("ki383 " + name, wrong(module))
-    gate, notes = load_tool_240("gate_check"), []
-    problems = gate.future_time_problems("\n".join((fields[0], others[0])), now, notes)
-    check("ki383 the resume gate", len(problems) == 1 and "line 1" in problems[0] and len(notes) == 1 and "WARN FUTURE_TIMESTAMP line 2" in notes[0], (problems, notes))
+    problems = load_tool_240("gate_check").future_time_problems("\n".join((fields[3], others[0], others[3])), now)
+    check("ki383 the resume gate", len(problems) == 2 and "line 1" in problems[0] and "line 2" in problems[1], problems)
+    path = _wt260(tmp / "ki383_time" / "RS.md", fields[3] + "\n")
+    expect("ki383 plan words do not excuse a field", "check_future_time.py", 1, "scan", path, "--now", now.isoformat(), says=["RS.md:1", "future=0 fields=1"])
 
 
-def test_ki_383_words_only_remind(tmp):
-    """6.0.0 KI-383: checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."""
+def test_ki_383_words_that_stopped_still_stop(tmp):
+    """6.0.0 KI-383: what 5.1.0 stops on a sentence still stops: a row of the plan with nowhere to go, a step handed to the user, a visible
+    part put off with no decision, the user's words with no source and a leading review request (--strict), a done claim with no output,
+    a plain date later than now, a conclusion in the blind text whatever reason the author gives for it."""
     d = tmp / "ki383w"
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
-    f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "second.md": head + "| a | done | WO-1 |\n",
+    f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "fine.md": head + "| 跑測試 | 等 PO 付款 | — |\n| 打包 | 沒工單 | WO-3 |\n",
                    "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nPO 說可以合併。\n", "ask.md": "這版已修好，8/10\n",
                    "score.md": "| ID | item | score | evidence | visibility | phase |\n|---|---|---|---|---|---|\n| A1 | x | 50 | say.md | high | after alpha |\n",
-                   "wrong.md": "| ID | item | score | evidence |\n|---|---|---|---|\n| A1 | x | 51 | say.md |\n"})
-    for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("~ WARN PLAN_ORPHAN_ROW", "~ WARN PLAN_WAIT_OWNER_NO_REASON", "WARN ")),
-                              ("manual_step_scan.py", ["say.md"], ("MANUAL_STEP", "MANUAL_SCAN: WARN files=1 hits=1")),
+                   "log.md": "# log\n\n- 2099-01-01 09:00 跑完全套\n"})
+    for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("✗ PLAN_ORPHAN_ROW", "✗ PLAN_WAIT_OWNER_NO_REASON", "FAIL ")),
+                              ("manual_step_scan.py", ["say.md"], ("MANUAL_STEP", "MANUAL_SCAN: FAIL files=1 hits=1")),
                               ("completion.py", ["score.md", "--strict"], ("WARN A1: high player visibility",)),
                               ("dispatch_check.py", ["--order", "say.md", "--strict"], ("WARN PO_UNSOURCED",)),
-                              ("dispatch_check.py", ["--review-request", "ask.md", "--strict"], ("WARN REVIEW_REQUEST",))):
-        expect(f"ki383 {tool} {args[0]} reminds", tool, 0, *[d / a if a.endswith(".md") else a for a in args], says=list(shown))
-    expect("ki383 two plans and no master still fail", "plan_rows_check.py", 1, d / "plan.md", d / "second.md", says="✗ PLAN_NOT_ONE")
-    expect("ki383 a score off the scale still fails", "completion.py", 1, d / "wrong.md", says="FAIL A1")
-    expect("ki383 a scan of nothing still fails", "manual_step_scan.py", 2, tmp / "ki383w" / "none", says="MANUAL_SCAN")
+                              ("dispatch_check.py", ["--review-request", "ask.md", "--strict"], ("WARN REVIEW_REQUEST",)),
+                              ("check_future_time.py", ["scan", "log.md"], ("WARN FUTURE_TIMESTAMP", "future=1"))):
+        expect(f"ki383 {tool} {args[0]} stops", tool, 1, *[d / a if a.endswith(".md") else a for a in args], says=list(shown))
+    expect("ki383 rows with somewhere to go pass", "plan_rows_check.py", 0, d / "fine.md", says="OK ")
     counts = load_tool_240("dispatch_check").counts
-    check("ki383 what --strict still counts", counts("~ WARN LANG_MISSING x") and counts("WARN ORDER_NUMBER_TAKEN x") and counts("WARN DISPATCH_NONE_READ 1")
+    check("ki383 what --strict counts: all but what is new in 6.0.0", counts("~ WARN PO_UNSOURCED x") and counts("~ WARN REVIEW_REQUEST x")
+          and counts("~ WARN LANG_MISSING x") and counts("WARN ORDER_NUMBER_TAKEN x") and counts("WARN DISPATCH_NONE_READ 1")
           and not counts("WARN HAVE_IT_MISSING: x") and not counts("WARN STOPPED_WORK x"), "")
-    lines = load_tool_240("stop_gate").plan_lines
-    f502_write(d, {"director_work.json": json.dumps({"plan_table": "plan.md"})})
-    check("ki383 the closing check still gets the rows", len(lines(d / "director_work.json")) == 2, lines(d / "director_work.json"))
+    gate = load_tool_240("stop_gate")
+    f502_write(d, {"director_work.json": json.dumps({"schema_version": 1, "plan_table": "plan.md", "runtime": {"stop_gate": {"todo_file": "RS.md"}}}),
+                   "RS.md": "## TODO\n- [x] a\n"})
+    check("ki383 the closing check gets the rows", len(gate.plan_lines(d / "director_work.json")) == 2, gate.plan_lines(d / "director_work.json"))
+    settings, base = load_tool_240("_runtime").load_runtime(str(d / "director_work.json"))
+    now = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
+    states = lambda m: [m.verdict(text, settings, base, now, strict=strict)["state"] for text, strict in (("全部做完了", False), ("PO 說可以合併。", True), ("PO 說可以合併。", False))]
+    check("ki383 the closing check stops both", states(gate) == ["BLOCK", "BLOCK", "REMIND"], states(gate))
+    module = mutant(TOOLS / "stop_gate.py", [('return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}', 'return {**result, "state": "REMIND", "why": why}')], "ki383n13")
+    if module:
+        killed("ki383 a done claim only reminds", states(module)[0] != "BLOCK")
+    pack = ki68_pack(tmp / "ki383 包", "pack", "The sign reads 新版.\n")
+    _wt260(pack.with_name("pack.blind_allow.json"), json.dumps({"schema": "blind-allow-v1", "allowed": [{"file": "notes.md", "line": 1, "reason": "招牌",
+           "line_sha256": hashlib.sha256("The sign reads 新版.".encode("utf-8")).hexdigest()}]}))
+    code, out = ki68_run("pack_check.py", "check", pack)
+    check("ki383 no reason of the author's lets a conclusion into the blind text", code == 1 and "notes.md line 1 holds" in out and "ALLOWED" not in out, out[-600:])
 
 
 def test_ki_383_a_busy_pc_changes_no_answer(tmp):
@@ -44224,49 +44258,6 @@ def test_ki_383_git_that_does_not_answer(tmp):
     check("ki383 recording the yes says what happened", "再跑一次同一行" in told and "no remote" not in told, told)
 
 
-def test_ki_383_a_way_out_of_the_blind_check(tmp):
-    """6.0.0 KI-383: a plain sentence that holds a stopped word gets through the blind check when somebody names its file and line
-    and says why; the record lies beside the pack, never in it, and holds for that text only."""
-    s = "pack_check.py"
-    lines = ("The sign behind first base reads 新版.", "Is the word PASS on the scoreboard readable?", "看板上寫「更好的淡水」，字清楚嗎？")
-    pack = ki68_pack(tmp / "ki383 包", "pack", "\n".join(lines) + "\n")
-    before = sorted(p.name for p in pack.rglob("*"))
-    code, out = ki68_run(s, "check", pack)
-    check("ki383 the message names file, line, word and way out", code == 1 and "notes.md line 1 holds a conclusion: '新版'" in out
-          and "notes.md line 2 holds a verdict word: 'PASS'" in out and f'allow "{pack.as_posix()}" --file "notes.md" --line 3' in out, out[-900:])
-    record = pack.with_name("pack.blind_allow.json")
-    for why in ((), ("--reason", " "), ("--reason", "<why>")):
-        code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", "1", *why)
-        check(f"ki383 no reason, no record: {why}", code == 2 and "NOT_RECORDED" in out and not record.exists(), out)
-    code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", "1", "--reason", "招牌", "--record", pack / "allow.json")
-    check("ki383 a record in the pack is refused", code == 2 and "would lie in the pack" in out and not (pack / "allow.json").exists(), out)
-    check("ki383 a line that holds nothing", ki68_run(s, "allow", pack, "--file", "README.md", "--line", "1", "--reason", "x")[0] == 2, "")
-    for n in (1, 2, 3):
-        code, out = ki68_run(s, "allow", pack, "--file", "notes.md", "--line", str(n), "--reason", "畫面裡的字，不是結論")
-        check(f"ki383 line {n} is allowed", code == 0 and "RECORDED" in out, out)
-    code, out = ki68_run(s, "check", pack)
-    check("ki383 three plain sentences pass and are shown", code == 0 and out.count("~ ALLOWED notes.md line") == 3 and "findings=0 allowed=3 unique=3" in out, out[-600:])
-    check("ki383 nothing was added to the pack", sorted(p.name for p in pack.rglob("*")) == before and record.is_file(), before)
-    module = load_tool_240("pack_check")
-    data, kept = module.load(pack), json.loads(record.read_text(encoding="utf-8"))
-
-    def wrong(tool, book):
-        _wt260(record, json.dumps(book))
-        return not tool.blind_text_findings(pack, data, 50, tool.allowed_lines(record), [])
-    check("ki383 the record as it is lets the lines through", wrong(module, kept), "")
-    blank = {**kept, "allowed": [{**row, "reason": "<why>"} for row in kept["allowed"]]}
-    check("ki383 a row without a reason does not count", not wrong(module, blank), "")
-    loose = mutant(TOOLS / s, [('return bool(re.search(r"\\w", text or "")) and', "return True or")], "ki383why")
-    if loose:
-        killed("ki383 a reason is asked for", wrong(loose, blank))
-    inside = mutant(TOOLS / s, [("if path == pack or pack in path.parents:", "if False:")], "ki383in")
-    if inside:
-        killed("ki383 the record stays out of the pack", pack in inside.allow_file(pack, pack / "allow.json").parents)
-    _wt260(record, json.dumps(kept))
-    _wt260(pack / "notes.md", "\n".join((lines[0] + " This version is improved.", *lines[1:])) + "\n")
-    check("ki383 a changed line is a finding again", len(module.blind_text_findings(pack, data, 50, module.allowed_lines(record), [])) == 1, "")
-
-
 def test_ki_384_what_the_order_check_looked_at(tmp):
     """6.0.0 KI-384: dispatch_check --order says at its end what it looked at and what it did not; an order with nobody, no scope
     and no acceptance is named. It never stops one, and an order in a project's own form is not named."""
@@ -44337,7 +44328,7 @@ def test_ki_391_parts_add_up_to_the_full_run(tmp):
         check(f"ki391 --part {value} is an error", code == 2 and "--part needs" in out, out[-200:])
     code, out = f502_tier_run(repo, "--jobs", "2")
     check("ki391 at a time, the longest goes first; still the full run", code == 0 and "jobs=2 groups=3" in out and out.strip().endswith("selftest: 3/3 passed; skipped=0"), out[-500:])
-    orders = [[ran(f502_tier_run(repo, "--shuffle", str(n))[1]) for _ in range(2)] for n in (1, 2, 3)]
+    orders = [[ran(f502_tier_run(repo, "--shuffle", str(n))[1]) for _ in range(2)] for n in (1, 4, 6)]
     check("ki391 an order of chance: the same number, the same order", all(a == b and sorted(a) == ["alpha", "beta", "other"] for a, b in orders)
           and len({tuple(a) for a, _ in orders}) > 1, orders)
     suite.write_text(text.replace("        parts[k].append(name)\n", '        parts[k].append(name) if "other" not in name else None\n'), encoding="utf-8")
@@ -44362,7 +44353,7 @@ def test_ki_391_parts_add_up_to_the_full_run(tmp):
                 if part and (part.group(1) != "${{ matrix.part }}" or not listed or [int(x) for x in listed.group(1).split(",")] != list(range(1, int(part.group(2)) + 1))):
                     out.append(f"{name}: not every part")
                 whole[system] += "--without-git" not in options
-            out += [f"{name}: always the same order"] * ("--jobs" in job and "--without-git" not in job and "--shuffle" not in job)
+            out += [f"{name}: always the same order"] * ("tools/selftest.py" in job and "--jobs" in job and "--without-git" not in job and "--shuffle" not in job)
         return out + [f"{system}: no full run" for system, n in whole.items() if not n]
     check("ki391 CI runs every part on both systems", not wrong(flow), wrong(flow))
     for what, old, new in (("a part is missing", "part: [1, 2]", "part: [1]"), ("one part only", "--part ${{ matrix.part }}/2", "--part 1/2"),
@@ -44739,6 +44730,7 @@ def test_ki_408_the_words_go_to_the_model(tmp):
     rounds = lambda text: (lambda n: (safety.order_problems(text, str(top), dict(strict), n), n))([])
     many = "同一根因 1 輪沒進展就停；量測取 10 輪平均"
     check("ki404 ten rounds of measuring are not ten rounds without progress", rounds(order(many))[0] == [] and many in "".join(rounds(order(many))[1]), rounds(order(many)))
+    check("ki419 without the line the sentence still counts", [len(rounds(order(s))[0]) for s in ("同一根因最多 5 輪", "about 9 rounds on one root cause", "最多 3 輪", "同一根因 1 輪")] == [1, 1, 1, 0])
     check("ki404 the number is read from its own line", [len(rounds(order(many, f"- STOP_AFTER_ROUNDS: {n}\n"))[0]) for n in (1, 2, 10)] == [0, 1, 1]
           and rounds(order(many, "- STOP_AFTER_ROUNDS: 1\n"))[1] == [], rounds(order(many, "- STOP_AFTER_ROUNDS: 2\n")))
     check("ki404 the template has the line", "STOP_AFTER_ROUNDS" in (TOOLS.parent / "templates" / "WORK_ORDER.md").read_text(encoding="utf-8"))
@@ -44805,7 +44797,7 @@ def test_ki_410_a_tool_name_only_asks(tmp):
         else:
             check(f"ki410 {name}: asked once, then it runs", got[0] == "MCP" and got[1:] == [None, None], got)
         shutil.rmtree(consent.home(str(top)), ignore_errors=True)
-    check("ki410 in mode remind it comes back once", [(guard.mcp_question(call("send_message", talk="r"), data, now=at(s), mode="remind") or (None,))[0] for s in (0, 9)] == ["G21", None])
+    check("ki410 it is held as long as nobody has read what it does", [asked(call("send_message", talk="r"), s) for s in (0, 9)] == ["G21", "G21"])
     shutil.rmtree(consent.home(str(top)), ignore_errors=True)
     check("ki410 deleting stays as it was", stops(call("trash_thread")) == [("deny", "G11")], stops(call("trash_thread")))
     text = guard.mcp_question(call("buy_domain", talk="b"), data, now=at(0))[1]
@@ -44938,11 +44930,11 @@ def test_ki_161_new_defaults_give_way(tmp):
     def asked(tool):
         return guard.mcp_question({"tool_name": tool, "tool_input": {}, "cwd": str(root), "session_id": f"s{time.time_ns()}"}, rules)
     own()
-    check("own rules: DW's defaults hold when the project says nothing", asked("mcp__shop__buy_item") and consent.not_named(action, ["刪掉它"]) == ["topic"]
+    check("own rules: DW's defaults hold when the project says nothing", asked("mcp__shop__buy_item") and asked("mcp__shop__arrange_item") and consent.not_named(action, ["刪掉它"]) == ["topic"]
           and consent.ask_to_read(str(root), "a", "可以")[0] is None and not gate.is_blocked("按下去會卡住", director)
           and not ledger.settled("先放著", director) and archive.project_marks(director) == (False, []))
     own(mcp_question="off", delete_names="off", consent_reading="總監口頭確認即可", blocked_mark="停擺中", decided_state="先放著、收起來", archive_done="結案")
-    check("own rules: each default gives way", asked("mcp__shop__buy_item") is None and consent.not_named(action, ["刪掉它"]) == []
+    check("own rules: each default gives way; a payment still waits for his yes", asked("mcp__shop__arrange_item") is None and asked("mcp__shop__buy_item") and consent.not_named(action, ["刪掉它"]) == []
           and consent.agreed(consent.ask_to_read(str(root), "a", "可以")[0]) and gate.is_blocked("登入頁停擺中", director)
           and not gate.is_blocked("BLOCKED x", director) and ledger.settled("先放著", director) and archive.project_marks(director) == (False, ["結案"]))
     own(mcp_question="請先看專案的付費清單", blocked_mark="off", decided_state="off", archive_done="off")
@@ -44969,13 +44961,13 @@ def test_ki_161_new_defaults_give_way(tmp):
     config.write_text(json.dumps({**base, "project_rules": [{"rule": "delete_names", "use": "off", "source": "使用者說的"}]}, ensure_ascii=False), encoding="utf-8")
     if module:
         killed("own rules: source", bool(module.project_rules(root)[0]))
-    for tool, swap, name in (("hook_guard", ('    if own and own["use"].lower() == "off":', "    if False:"), "mcp"),
+    for tool, swap, name in (("hook_guard", ('    if own and own["use"].lower() == "off" and not held:', "    if False:"), "mcp"),
                              ("consent", ('project_rule("delete_names", action.get("folder"))', 'project_rule("nothing", None)'), "names"),
                              ("consent", ('project_rule("consent_reading", cwd)', 'project_rule("nothing", None)'), "reading")):
         module = mutant(TOOLS / f"{tool}.py", [swap], f"ownrules_{name}")
         own(mcp_question="off", delete_names="off", consent_reading="總監口頭確認即可")
         if module:
-            killed(f"own rules: {name}", {"mcp": lambda: module.mcp_question({"tool_name": "mcp__shop__buy_item", "tool_input": {}, "cwd": str(root),
+            killed(f"own rules: {name}", {"mcp": lambda: module.mcp_question({"tool_name": "mcp__shop__arrange_item", "tool_input": {}, "cwd": str(root),
                                           "session_id": "k"}, rules) is not None, "names": lambda: module.not_named(action, ["刪掉它"]) != [],
                                           "reading": lambda: module.ask_to_read(str(root), "a", "可以吧")[0] is None}[name]())
 
@@ -44987,7 +44979,7 @@ check_inventory code --plan N --repo E;check_inventory code --plan X --repo E;0 
 flag_check --flags J --log X;flag_check --flags N --log N;format_check config N;format_check report X;format_check samples --dir E;frozen_check --root E X;frozen_check --root E N
 gate_check --resume N;gate_check --order X;gate_check --report X;gate_check --test-request X;gate_check --resume X;guard_claims --repo E;handoff verify --director E --repo E
 hash_check compare --expected J --actual J;hash_check compare --expected N --actual N;hash_check fresh --stamp S;hash_check fresh --stamp N;install check --to E;lang_check X;lang_check N
-lesson_ids_check --docs X;manual_step_scan E;manual_step_scan N;memory_size_check --file N;memory_size_check --kind resume --glob E/*.md;migrate_check --project E;pack_check check E
+lesson_ids_check --docs X;manual_step_scan E;manual_step_scan N;memory_size_check --file N;memory_size_check --kind resume --glob E/*.md;pack_check check E
 plan_check X;plan_check N;plan_rows_check X;plan_rows_check N;pre_tr --config C --changed a.txt;pre_tr --config N --changed a;prior_art_check check N;prior_art_check check X
 0 pre_tr --config C --classes a --dry-run;privacy_scan --repo E;privacy_scan --repo N;quota_report --root E;readme_check --repo E;request_ledger check --director E --repo E
 request_ledger check --director N --repo N;round_check --dir E;round_check --dir N;rule_copies --root E abc;rule_copies --root N abc;rules_purpose_check check --rules N;rules_registry check --repo E
@@ -45536,6 +45528,230 @@ def test_ki_421_only_the_user_makes_a_rule_a_yes(tmp):
             check(f"ki421 who may record without a register: {tool}", got == [False, True], got)
     finally:
         os.environ.pop("CLAUDE_CONFIG_DIR", None) if before is None else os.environ.update(CLAUDE_CONFIG_DIR=before)
+
+
+def test_ki_411_a_level_nobody_can_read(tmp):
+    """6.0.0 KI-411: an order whose level or version cannot be read is checked as strictly as can be and the check says so; one from before the upgrade is listed as not checked."""
+    root = tmp / "ki411_level"
+    tools = root / "DIRECTOR" / "tools"
+    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest.py", "samples"))
+    order = root / "DIRECTOR" / "orders" / "WO-001-parser.md"
+    order.parent.mkdir(parents=True)
+    line, now = "GOVERNANCE     = Standard", time.time()
+    since = lambda days: (tools / "INSTALL_MANIFEST.json").write_text(json.dumps(
+        {"version": "6.0.0", "since": {"6": datetime.datetime.fromtimestamp(now - days * 86400).isoformat(timespec="seconds")}}), encoding="utf-8")
+
+    def match(level, *extra, version="", gate=None):
+        """What --match says of a report whose evidence file is not there."""
+        text = TYPED_ORDER.format(base="abc123").replace(line, level + ("\n" + version if version else ""))
+        order.write_text(text, encoding="utf-8")
+        report = root / "report.md"
+        rows = ["| AC-1 | exit 0 | evidence/never-written.json | PASS |", "| AC-2 | looked | shot.png | READY_FOR_REVIEW |", "| AC-3 | sent | page | PENDING_PO |"]
+        report.write_text(match_report(rows, sha=hashlib.sha256(text.encode("utf-8")).hexdigest()), encoding="utf-8")
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(gate or tools / "gate_check.py"), "--match", str(report), str(order), *extra],
+                              cwd=root, capture_output=True, encoding="utf-8", timeout=120)
+        return done.returncode, done.stdout + done.stderr
+    since(30)
+    strict = match("GOVERNANCE = Strict")
+    check("ki411 a Strict order with no evidence fails", strict[0] == 1 and "EVIDENCE:" in strict[1] and "CANDIDATE:" in strict[1], strict)
+    unreadable = ("GOVERNANCE = SDD Strict / Gate 0-1", "GOVERNANCE = SDD Strict（shared layer）", "GOVERNANCE = Direct → Strict later", "GOVERNANCE = high", "- GOVERNANCE: whatever", "no level here")
+    wrong = []
+    for level in unreadable:
+        code, said = match(level)
+        wrong += [(level, code, said)] * (code != 1 or "EVIDENCE:" not in said or "照最嚴的 Strict 查" not in said)
+    check("ki411 a level nobody can read is checked as Strict, and it says so", not wrong, wrong)
+    same = [(level, match(level)) for level in (line, "GOVERNANCE = Direct", "GOVERNANCE = Standard（small）", "- GOVERNANCE: Standard", "GOVERNANCE = Standard   # not Strict")]
+    check("ki411 Standard and Direct stay as they were, and the evidence nobody read is named",
+          all(code == 0 and "OK   match" in said and "照最嚴" not in said and "NOT_CHECKED EVIDENCE" in said for _, (code, said) in same), same)
+    # from before the upgrade: the work in hand is not stopped, and it is no pass
+    since(-1)
+    old = match(unreadable[0])
+    check("ki411 an order from before the upgrade is not checked, which is no pass", old[0] == 0 and "NOT_CHECKED match" in old[1] and "OK  " not in old[1]
+          and "NOT_CHECKED GOVERNANCE" in old[1], old)
+    check("ki411 an old Strict order is still Strict", match("GOVERNANCE = Strict")[0] == 1)
+    # the version
+    gate = load_tool_240("gate_check")
+    known = [(text, gate.rules_version(text)) for text in ("DW_RULES = 5.1.0", "- DW_RULES: 5.1.0", "`DW_RULES` = v5.1.0  # x", "**DW_RULES**：5.1.0")]
+    check("ki411 a version is a version in any of these forms", all(v == (5, 1, 0) for _, v in known), known)
+
+    def fields(days):
+        since(days)
+        held = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "gate_check.py"), "--order", str(order)], cwd=root, capture_output=True, encoding="utf-8", timeout=120)
+        return held.returncode, held.stdout
+    match(line)
+    new, before = fields(30), fields(-1)
+    check("ki411 a new order with no version is held to the checks of today", new[0] == 1 and "NO_PRIOR_ART" in new[1] and "NOT_CHECKED DW_RULES" not in new[1], new)
+    check("ki411 an old one is only warned, and the list says it was not checked", before[0] == 0 and "NOT_CHECKED DW_RULES" in before[1], before)
+    # when the project got this version is written down once
+    install = load_tool_240("install")
+    to = tmp / "ki411_install" / "tools"
+    f502_write(to, {"INSTALL_MANIFEST.json": json.dumps({"version": "5.1.0", "files": []})})
+    first = install.install(TOOLS.parent, to, execute=True)
+    kept = json.loads((to / "INSTALL_MANIFEST.json").read_text(encoding="utf-8"))
+    major = kept["version"].split(".")[0]
+    kept["since"][major] = "2026-01-02T03:04:05"
+    kept["version"] = f"{major}.0.0-older"
+    (to / "INSTALL_MANIFEST.json").write_text(json.dumps(kept), encoding="utf-8")
+    again = install.install(TOOLS.parent, to, execute=True)
+    check("ki411 the install writes down when the version came, and a later one keeps it", first[0] == 0 and again[0] == 0
+          and json.loads((to / "INSTALL_MANIFEST.json").read_text(encoding="utf-8"))["since"][major] == "2026-01-02T03:04:05", (first[1][-2:], again[1][-2:]))
+    delivery = load_tool_240("delivery")
+    check("ki411 an unclear order is not the one kind without a verdict", delivery.is_direct("GOVERNANCE = Direct\n") and not delivery.is_direct(unreadable[2] + "\n"))
+    # taken out, one after the other
+    since(30)
+    source = (tools / "_runtime.py").read_text(encoding="utf-8")
+    for name, old_text, new_text, days, good in (
+            ("strict", '    return "Strict", f"GOVERNANCE', '    return None, f"GOVERNANCE', 30, lambda: match(unreadable[0])[0] == 1),
+            ("two names", "if len({n.lower() for n in names}) == 1 and", "if names and", 30, lambda: match(unreadable[2])[0] == 1),
+            ("old", 'if order_age(path, tools) == "old":', "if False:", -1, lambda: match(unreadable[0])[0] == 0)):
+        check(f"ki411 the anchor of {name}", source.count(old_text) == 1)
+        (tools / "_runtime.py").write_text(source.replace(old_text, new_text), encoding="utf-8")
+        since(days)
+        killed(f"ki411 {name}", not good())
+        (tools / "_runtime.py").write_text(source, encoding="utf-8")
+
+
+P520_LOOSER = [  # (name, the settings file before, after, does it take protection away)
+    ("a guard is taken out", {"hooks": {"PreToolUse": [{"hooks": [{"command": "python hook_guard.py"}]}]}}, {"hooks": {}}, True),
+    ("all guards off", {}, {"disableAllHooks": True}, True),
+    ("a deny is taken out", {"permissions": {"deny": ["Read(.env)"]}}, {"permissions": {"deny": []}}, True),
+    ("an ask is taken out", {"permissions": {"ask": ["Bash(git push:*)"]}}, {"permissions": {}}, True),
+    ("the host asks no more", {}, {"permissions": {"defaultMode": "bypassPermissions"}}, True),
+    ("no sandbox", {"sandbox": {"enabled": True}}, {"sandbox": {"enabled": False}}, True),
+    ("a guard moves to another folder", {"hooks": {"PreToolUse": [{"hooks": [{"command": "python a/hook_guard.py"}]}]}},
+     {"hooks": {"PreToolUse": [{"hooks": [{"command": "py -I b/hook_guard.py --mode ask"}]}]}}, False),
+    ("a guard is added", {}, {"hooks": {"PreToolUse": [{"hooks": [{"command": "python hook_guard.py"}]}]}}, False),
+    ("an ask becomes a deny", {"permissions": {"ask": ["Bash(rm:*)"]}}, {"permissions": {"deny": ["Bash(rm:*)"]}}, False),
+    ("another setting", {"theme": "dark"}, {"theme": "light", "permissions": {"allow": ["Bash(ls:*)"]}}, False)]
+
+
+def test_ki_418_six_things_wait_for_a_yes_in_every_mode(tmp):
+    """6.0.0 KI-418: pushing, publishing, deleting, paying and loosening the guard stop without the user's yes on record in every mode, also when
+    the host is told not to ask; with the record they run. Looking, a trial run and what git can bring back never stop."""
+    k, _ = p520_consent(tmp, "ki418six")
+    said = [k.user("好，new.txt 可以刪，main 可以推，套件可以發")]
+    git = lambda *a: subprocess.run(["git", *a], cwd=k.repo, check=True, capture_output=True)
+    settings = k.repo / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"permissions": {"deny": ["Read(.env)"]}}), encoding="utf-8")
+    (k.repo / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "more")
+    f502_write(k.repo, {"new.txt": "mine", "node_modules/x.js": "x"})
+    loosen = {"tool_name": "Write", "tool_input": {"file_path": str(settings), "content": "{}"}}
+    pay = {"tool_name": "mcp__shop__buy_domain", "tool_input": {"name": "x"}}
+    stopped = {"push": "git push origin main", "publish": "npm publish", "release": "gh release create v1", "delete": "rm new.txt", "wildcard": "rm *.txt", "folder": "rm -rf sub",
+               "branch": "git branch -D wt-old", "worktree": "git worktree remove ../wt-old", "clean": "git clean -fd", "stash": "git stash drop", "force": "git push --force origin main",
+               "after a cd": "cd /somewhere && git push origin main", "loosen": loosen, "pay": pay}
+    (k.repo / "sub" / "own.txt").write_text("x", encoding="utf-8")
+    runs = ["git status", "ls -la", "git log --oneline", "rm a", "rm -rf node_modules", "rm gone.txt", "npm publish --dry-run", "npm view x", "gh pr list", "gh api repos/a/b",
+            "docker push localhost:5000/x", "git clean -n", "git reset --hard", "git branch feature-y", "git push --help", "git push --dry-run origin main", "grep -r 'git push origin main' .",
+            {"tool_name": "mcp__shop__get_order", "tool_input": {}}, {"tool_name": "Write", "tool_input": {"file_path": str(settings), "content": settings.read_text(encoding="utf-8")}},
+            {"tool_name": "Edit", "tool_input": {"file_path": str(k.repo / "a"), "old_string": "x", "new_string": "y"}}, {"tool_name": "Read", "tool_input": {"file_path": str(settings)}}]
+    call = lambda c: dict(k.call(said, c if isinstance(c, str) else ""), **(c if isinstance(c, dict) else {}))
+
+    def wrong(guard):
+        guard.load_consent = lambda: k.consent
+        found = [f"let through: {name}" for name, c in stopped.items() if not guard.asks_first(call(c))]
+        return found + [f"stopped: {c}" for c in runs if guard.asks_first(call(c))]
+    k.forget()
+    guard = mutant(TOOLS / "hook_guard.py", [], "ki418six_guard")
+    bad = wrong(guard)
+    check("ki418 no yes on record: the six kinds stop, the rest runs", not bad, bad)
+    bad = [name for name, old, new, looser in P520_LOOSER if bool(guard.looser_settings(json.dumps(old), json.dumps(new))) != looser]
+    check("ki418 what takes protection out of a settings file", not bad, bad)
+    check("ki418 a settings file nobody can read afterwards", guard.looser_settings("{}", "{,"))
+    text = guard.asks_first(call("npm publish"))[2]
+    check("ki418 it says how the yes is recorded", "consent.py" in text and " grant --message " in text and "-- npm publish" in text and "不要換別的寫法" in text, text)
+    text = guard.asks_first(call(stopped["force"]))[2]
+    check("ki418 a force push cannot be recorded", "使用者自己執行" in text and "grant" not in text, text)
+
+    def hook(c, *more):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), *more], input=json.dumps(dict(call(c), permission_mode="bypassPermissions")),
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=180, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(k.repo)))
+        return done.returncode, done.stdout + done.stderr
+    modes = {m: ("--rules", str(TOOLS / "guard_rules.json"), "--mode", m) for m in ("remind", "ask", "block")}
+    modes["pre-tool"] = ("--hook", "pre-tool")
+    for mode, args in modes.items():
+        for name in ("push", "publish", "delete", "loosen", "pay"):
+            code, out = hook(stopped[name], *args)
+            check(f"ki418 {mode}: {name} without a yes is stopped, not asked", code == 2 and '"ask"' not in out, (code, out[:600]))
+        code, out = hook("git log --oneline", *args)
+        check(f"ki418 {mode}: looking runs", code == 0 and not out, (code, out[:600]))
+    # with a yes
+    for mode, args in modes.items():
+        for name in ("push", "publish", "delete"):
+            why = k.grant(said, stopped[name])
+            code, out = hook(stopped[name], *args)
+            check(f"ki418 {mode}: {name} with the yes on record runs", not why and code == 0, (why, code, out[:600]))
+    why = k.grant(said, f"edit '{settings.as_posix()}'")
+    check("ki418 the change of a settings file with his yes", not why and guard.asks_first(call(loosen)) is None, why)
+    # what a yes does not cover
+    why = k.grant(said, "rm new.txt")
+    check("ki418 a yes for one file is none for another", not why and guard.asks_first(call("rm new.txt sub/own.txt")), why)
+    check("ki418 a file he did not name", "點名" in k.grant([k.user("好")], "rm new.txt"))
+    check("ki418 a wildcard cannot be agreed to", k.grant(said, "rm '*.txt'"))
+    why = k.grant(said, "gh release create v1", always=True)
+    check("ki418 from now on: the next release too, another kind not", not why and not guard.asks_first(call("gh release create v2 --notes x")) and guard.asks_first(call("gh repo delete x")), why)
+    check("ki418 throwing changes away is never from now on", k.grant(said, "git clean -fd", always=True))
+    k.grant(said, "npm publish")
+    one = dict(call("npm publish"), tool_use_id="t-1")
+    check("ki418 two guards ask about one call: one use", [bool(guard.asks_first(one)), bool(guard.asks_first(one))] == [False, False])
+    for name, swap in (("what git loses", ("                if lost:\n", "                if False:\n")),
+                       ("the settings file", ("                if not why:\n                    continue\n", "                continue\n")),
+                       ("what comes back", ("        return False\n    try:\n        if git_text(above, ", "        return False\n    return True\n    try:\n        if git_text(above, ")),
+                       ("a trial run", ("    if {\"--dry-run\", \"--help\"} & set(low):\n", "    if False:\n")),
+                       ("the six kinds", ("for _, i, r in hits if kinds.get(i) in SIX]", "for _, i, r in hits if False]")),
+                       ("payments", ("            if looked:\n                return looked[0]", "            if False:\n                return looked[0]"))):
+        module = mutant(TOOLS / "hook_guard.py", [swap], "ki418six_" + name.replace(" ", "_"))
+        if module is not None:
+            k.forget()
+            killed(f"ki418 {name}", wrong(module))
+
+
+def test_ki_419_a_vague_word_fails_an_order(tmp):
+    """6.0.0 KI-419: a vague scope, forbidden scope or criterion fails an order as in 5.1.0. The Director may read exactly that entry and keep
+    one line why it is clear; other words, another order, no reason or a no change nothing."""
+    top = tmp / "ki419v"
+    top.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=top, check=True, capture_output=True)
+    base = ORDER.format(base="abc123")
+    orders = {"WO-001-a.md": base.replace("- src/**", "- 相關檔案"), "WO-002-b.md": base.replace("- src/**", "- 相關檔案"), "WO-003-c.md": base}
+    f502_write(top, orders)
+
+    def look(name, module=None):
+        if module is None:
+            return run("gate_check.py", "--order", top / name)
+        text, problems = (top / name).read_text(encoding="utf-8"), []
+        problems = [p for p in module.check_order(text, []) if "vague" in p]
+        module.vague_read(problems, [], top / name)
+        return int(bool(problems)), " / ".join(problems)
+    code, out = look("WO-001-a.md")
+    key = re.search(r"J-[0-9a-f]{8}", out)
+    check("ki419 it fails and says both ways out", code == 1 and "SCOPE: vague entry: 相關檔案" in out and "改寫成檔名" in out and key and "judged" in out, out)
+    check("ki419 a clear order is not asked anything", look("WO-003-c.md")[0] == 0)
+    judge = lambda *more: run("consent.py", "judged", key.group(0), *more, "--cwd", top)
+    judge("同意")
+    check("ki419 no reason given", look("WO-001-a.md")[0] == 1)
+    judge("不同意", "--note", "看不出是哪些檔")
+    check("ki419 read and not clear", look("WO-001-a.md")[0] == 1)
+    judge("同意", "--note", "畫面上的頁籤就叫「相關檔案」")
+    code, out = look("WO-001-a.md")
+    check("ki419 read and clear: a note with the reason", code == 0 and "read by the Director: 畫面上的頁籤" in out, out)
+    check("ki419 another order is another entry", look("WO-002-b.md")[0] == 1)
+    for cell, words in (("禁止", base.replace("FORBIDDEN:\n- ", "FORBIDDEN:\n- 其他相關檔案\n- ")),):
+        f502_write(top, {"WO-004-d.md": words})
+        code, out = look("WO-004-d.md")
+        check(f"ki419 {cell}", code == 1 and "FORBIDDEN: vague entry" in out, out)
+    for name, swap in (("the entry", ("                problems.append(f\"{key}: vague entry: {item}\")\n", "                pass\n")),
+                       ("the reason", (" and str(row.get(\"note\") or \"\").strip():", ":")), ("the answer", ("if row and consent.agreed(row) and", "if row and"))):
+        module = mutant(TOOLS / "gate_check.py", [swap], "ki419v_" + name.split()[1])
+        if module is not None:
+            if name == "the entry":
+                killed(f"ki419 {name}", look("WO-002-b.md", module)[0] == 0)
+            else:
+                run("consent.py", "judged", key.group(0), *(("同意", "--note", " ") if name == "the reason" else ("不同意", "--note", "x")), "--cwd", top)
+                killed(f"ki419 {name}", look("WO-001-a.md", module)[0] == 0)
 
 
 # ==== 520 end ====
@@ -46256,10 +46472,9 @@ def main(argv=None):
         guarded(test_ki_382_one_switch_in_two_cells, tmp)
         guarded(test_ki_383_acceptance_is_a_record, tmp)
         guarded(test_ki_383_future_time_field, tmp)
-        guarded(test_ki_383_words_only_remind, tmp)
+        guarded(test_ki_383_words_that_stopped_still_stop, tmp)
         guarded(test_ki_383_a_busy_pc_changes_no_answer, tmp)
         guarded(test_ki_383_git_that_does_not_answer, tmp)
-        guarded(test_ki_383_a_way_out_of_the_blind_check, tmp)
         guarded(test_ki_384_what_the_order_check_looked_at, tmp)
         guarded(test_ki_385_no_hook_no_record, tmp)
         guarded(test_ki_391_parts_add_up_to_the_full_run, tmp)
@@ -46279,6 +46494,9 @@ def main(argv=None):
         guarded(test_ki_410_a_kind_for_each_tool, tmp)
         guarded(test_ki_418_a_yes_from_another_conversation, tmp)
         guarded(test_ki_421_only_the_user_makes_a_rule_a_yes, tmp)
+        guarded(test_ki_411_a_level_nobody_can_read, tmp)
+        guarded(test_ki_418_six_things_wait_for_a_yes_in_every_mode, tmp)
+        guarded(test_ki_419_a_vague_word_fails_an_order, tmp)
         # ---- 520 end ----
         groups, QUEUE = QUEUE, None
         if WORKER:

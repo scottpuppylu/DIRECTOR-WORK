@@ -153,6 +153,7 @@ def main(argv=None):
     base = pathlib.Path(a.config).resolve().parent
     checks = failed = missing = 0
     bad_inputs = input_findings(a.config, repo)
+    inputs = json.loads(pathlib.Path(a.config).read_text(encoding="utf-8-sig")).get("inputs")
     for line in bad_inputs:
         print(line)
     for name in sorted(hit):
@@ -185,9 +186,9 @@ def main(argv=None):
     if blocked:
         print("BLOCK: the test request waits until every check passes and every touched class has a check")
     if a.dry_run and not blocked:
-        print(f"PRE_TR: DRY_RUN classes={len(hit)} checks={checks} unclassified={len(free)}: listed, nothing was run")
+        print(f"PRE_TR: DRY_RUN classes={len(hit)} checks={checks} unclassified={len(free)}: listed, nothing was run (dry run)")
         return 0
-    if not checks and not blocked:
+    if not checks and not blocked and not inputs:  # an input that was looked at is a check
         why = f"classes={len(hit)} checks=0 unclassified={len(free)}: no check ran"
         if hit:  # each class says why it has none: the project decided that
             print(f"PRE_TR: NOT_CHECKED {why} (by design, see the reasons above)")
