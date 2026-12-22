@@ -6,10 +6,10 @@ ISSUED_BY      = 總監  <YYYY-MM-DD HH:MM，讀 date>
 REVISION       = 1
 TRACES_TO      = <初衷卡、需求或決定編號，例如 B-2, DD-03；沒有寫 NONE>
 PRIMARY_WORKER = session「<名稱>」
-MODEL / EFFORT = <模型> / <medium|high|xhigh>
+MODEL / EFFORT = <從平台現在的選單挑：查找、數數量、對數字、換格式用較便宜但夠準的，不用最小的；要判斷的用最強的> / <medium|high|xhigh>
 FALLBACK       = <同 session 新對話，從 RESUME_STATE 接續 | 其他 worker>
 GOVERNANCE     = <Direct | Standard | Strict>
-DW_RULES       = 4.0.0
+DW_RULES       = 6.0.0
 RESEARCH_CLASS = <ROUTINE | NEEDS_RESEARCH>
 PRIOR_ART      = <選用：C0 另寫一檔時的路徑；寫在第 7 欄就刪掉這行>
 PRINCIPLE_CHECK = <標「原則」的決定逐條寫有沒有衝突；沒有寫 NONE>
@@ -52,6 +52,8 @@ FORBIDDEN:
 
 **6. 誰做、做到哪先停**
 <負責人；交什麼；先交哪一段給我看；遇到什麼就停。中途不用先看就寫「不用停」，下面共用的照樣有效>
+- 這次只做：<哪一步；做完就結束，下一步開新的>
+- 交接寫在：<檔案>
 - DELIVERABLES：<檔案、commit、審查包；一則 TASK REPORT>
 - STOP_AFTER_ROUNDS: 2
 - STOP_RULES：同一根因到上一行的輪數還沒進展就停手找根因（只能調低）；要超出 SCOPE 先問；到 WORKER_LIMIT 就停、換人接
@@ -65,7 +67,7 @@ FORBIDDEN:
 
 **目標是接手的人不用猜，也不用回頭一直改。** 該寫多長就寫多長。寫完用這一題檢查：沒看過我們對話的人，只拿這張單和索引到的檔案，哪裡還要猜？有就補。
 
-**六欄都要有內容，空白就不派。** 真的沒有，寫「沒有，因為…」。第 2、4、6 欄缺了，`gate_check.py --order` 不過；第 1、3、5 欄、「想過」和索引的重點空白，或只寫「無」「-」「待確認」，沒有程式擋，總監派工前檢查。
+**六欄都要有內容，空白就不派。** 真的沒有，寫「沒有，因為…」。派工前跑一個指令就全部查：`dispatch_check.py --order <工單>`。六欄、「想過」和索引的重點空白，或只寫「無」「-」「x」「待確認」，派不出去（6.0.0 以前的舊單不補）；寫得好不好由總監看。它也列出最像的三個同類檔、以前的結論和引用的決定原話。
 
 **這三種不用補**：改錯字（不用開單）；他直接給了做法（想過寫「照他說的：<原話>」）；只跑驗證（想過寫「不用，只跑驗證」）。
 

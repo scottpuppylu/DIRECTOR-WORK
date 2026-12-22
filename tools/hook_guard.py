@@ -5531,6 +5531,8 @@ def decide(data, profile, call, rules_path, full=None, held=None):
         hits = [(d, i, r + SSH_WAYS) if i in files else (d, i, r) for d, i, r in hits]
     dropped = {o for r in data["rules"] if any(h[1] == r.get("id") for h in hits) for o in r.get("overrides", [])}
     hits = [h for h in hits if h[1] not in dropped]
+    if any(h[1] == "G55" for h in hits) and base_profile(profile) == "director" and not shell_call and purpose_kept(call):
+        hits = [h for h in hits if h[1] != "G55"]  # KI-406: more, or other words; what takes an item away is still asked
     if unresolved:
         hits.append(("ask", "INDIRECT", f"the command name comes from ${unresolved}, which this line does not set and "
                      "which is not a known interpreter variable, so no rule can see what runs. Allowed: set it on the "
@@ -6059,6 +6061,17 @@ def edited(call):
             return path, old, None
         new = new.replace(a, b) if step.get("replace_all") else new.replace(a, b, 1)
     return path, old, new
+
+
+def purpose_kept(call):
+    """6.0.0 KI-406: this edit of PURPOSE.md can be read and leaves every item it had (reworded is not gone)."""
+    import difflib
+    done = edited(call)
+    if done is None or done[2] is None or call.get("agent_id"):
+        return False
+    rows = [[line.strip() for line in text.splitlines() if re.match(r"\s*(?:[-*]|\d+\.)\s+\S", line)] for text in done[1:]]
+    left = [row for row in rows[1] if row not in rows[0]]
+    return bool(done[2].strip()) and all(row in rows[1] or any(difflib.SequenceMatcher(None, row, new).ratio() >= 0.5 for new in left) for row in rows[0])
 
 
 def looser_settings(old, new):

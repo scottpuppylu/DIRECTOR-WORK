@@ -13,6 +13,7 @@
 - 目前進度和下一步：RESUME_STATE.md 頂部四行
 - 未決事項：PO_PENDING.md（待決頁網址見 DIRECTOR_STATE.md）
 - 日誌：DIRECTOR_LOG.md
+- 使用者要的、之後再做的：REQUESTS.md；問題：KNOWN_ISSUES.md；舊結論：ANTI_REPEAT_INDEX.md（專案用別的檔就寫那一份，每種只有一份正本）
 - 換手清單：HANDOFF_MANIFEST.md（`handoff.py export` 產生）
 - 其他：DIRECTOR_STATE.md、ACTIVE_WORKSTREAMS.md、GUARDS.md、orders/
 ```

@@ -54,7 +54,12 @@ Rules, in order:
        hour earlier than the line before it: REMIND, never a block. Ten minutes of slack; times with an offset are
        compared as moments; a plan, a deadline, a quoted line, code and a time inside the sentence are not record
        times (check_future_time.py). Fix the time, or write （更正） / （補記） on the line when it is meant.
-  N13  (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
+  N13  6.0.0: read from the conversation, not from the words of the message: work of this conversation (or of an agent it started that has
+       ended) was changed and since then nothing was run without an error, opened as a picture or a page, or, for a small change, read
+       again: BLOCK, once per change. Ways on: do the check, or a line `沒測：<reason>` (UNVERIFIED: <reason>). Nothing changed: never. Not
+       work: DIRECTOR records, what git ignores, logs, a note git does not hold, a word mended in a document. Below is what holds where no
+       conversation can be read (no transcript_path, or a platform with another form):
+       (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
        finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
        output: BLOCK. 5.1.0 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
        a condition (等…做完, once it is done), a name for something (做完的樣子), quoted words, inline code and a table
@@ -119,6 +124,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 
 
@@ -433,6 +439,245 @@ def output_missing(message, settings, base, now=None, transcript=None):
     return None if real_output(message, settings, base, now, transcript) else claim
 
 
+# ---- 6.0.0 N13 from facts: was something of the work changed, and was anything run or looked at after that. Nothing here reads what a message means. ----
+WRITERS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+DOC_FILES = (".md", ".rst", ".txt")
+DOC_BIG = 500  # characters changed in a document before it counts as a piece of work of its own
+LOOKING = {"ls", "dir", "cat", "head", "tail", "grep", "egrep", "rg", "find", "echo", "printf", "cd", "pwd", "wc", "sed", "awk", "sort", "uniq", "diff", "cmp", "stat", "file",
+           "which", "type", "mkdir", "touch", "cp", "mv", "rm", "rmdir", "ln", "tee", "chmod", "sleep", "export", "set", "unset", "test", "[", "true", "false", "date", "cut",
+           "tr", "xargs", "basename", "dirname", "realpath", "env", "read", "git", "gh", "pushd", "popd", "source", "local", "kill", "taskkill", "tasklist", "ps", "for", "while"}
+NOT_TESTED = re.compile(r"^[\s>*_`-]*(?:沒測|未測|UNVERIFIED|NOT TESTED)[*_`]*\s*[:：]\s*(?P<why>\S.*?)[*_`\s]*$", re.I | re.M)
+NO_REASON = re.compile(r"[-—–.。?？\s]*|無|沒有|待確認|待補|未定|x+|n/?a|none|tbd|todo", re.I)
+SEEN_BYTES, MOST_BYTES = 8 << 20, 96 << 20
+SHOWS = re.compile(r"(?:^|[\s;&|(])(?:cat|head|tail|sed|awk|e?grep|rg|diff|cmp|nl|less|more|type|get-content|gc|select-string|git(?:\s+-\S+(?:\s+\S+)?)*\s+(?:diff|show))(?=\s)", re.I)  # shows what stands in a file
+
+
+class Did:
+    """One tool call: when it started and ended, what it was given, whether it failed, what came back."""
+
+    def __init__(self, name, given, at, cwd):
+        self.name, self.given, self.at, self.cwd, self.end, self.failed, self.text, self.image, self.later = name, given, at, cwd, None, False, "", False, None
+
+
+def last_lines(path, least, most=MOST_BYTES):
+    """The lines of the end of a conversation, back to where this turn began (at least LEAST bytes, never more than MOST); the requests some
+    platforms keep in the same file are left out, so a file of many gigabytes costs a few megabytes."""
+    out, rest, read, begun = [], b"", 0, False
+    with open(path, "rb") as handle:
+        at = handle.seek(0, 2)
+        while at > 0 and read < most and not (begun and read >= least):
+            step = min(4 << 20, at)
+            at, read = at - step, read + step
+            handle.seek(at)
+            lines = (handle.read(step) + rest).split(b"\n")
+            rest = lines[0]
+            for line in reversed(lines[1:] if at else lines):
+                if b'"api-request-blob"' not in line[:400] and (b'"role"' in line or b"<task-notification>" in line):
+                    out.append(line.decode("utf-8", "replace"))
+                    begun = begun or b'"tool_result"' not in line and re.search(rb'"role":\s*"user"', line) is not None
+    return out[::-1]
+
+
+def calls_of(path, limit=SEEN_BYTES):
+    """([Did] in order, start of the turn, is the last entry an answer with no tool call), or None when the file is not a conversation of
+    role / content messages (a platform with another form, no file)."""
+    if not isinstance(path, (str, pathlib.Path)) or not str(path).strip():
+        return None
+    try:
+        lines = last_lines(path, limit)
+    except OSError:
+        return None
+    calls, known, start, ended = {}, False, None, False
+    for line in lines:
+        note = re.search(r"<tool-use-id>([^<]+)</tool-use-id>.*?<status>(\w+)</status>(.*)", line) if "<task-notification>" in line else None
+        if note and note[1] in calls and calls[note[1]].later:
+            stamp = re.search(r'"timestamp":\s*"([^"]+)"', line)
+            did = calls[note[1]]
+            did.later, did.end = None, rt.parse_iso(stamp[1]) if stamp else did.end
+            did.failed = note[2] != "completed" or re.search(r"exit code (?!0\b)\d", note[3][:600]) is not None
+        if '"role"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get("message") if isinstance(entry, dict) else None
+        if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
+            continue
+        known, at, content = True, rt.parse_iso(entry.get("timestamp") or ""), message.get("content")
+        parts = [c for c in content if isinstance(c, dict)] if isinstance(content, list) else []
+        if message["role"] == "assistant":
+            ended = not any(c.get("type") == "tool_use" for c in parts)
+        elif not any(c.get("type") == "tool_result" for c in parts):
+            start, ended = at or start, False
+        for c in parts:
+            if c.get("type") == "tool_use" and at is not None:
+                given = c.get("input") if isinstance(c.get("input"), dict) else {}
+                calls[c.get("id")] = Did(str(c.get("name")), given, at, entry.get("cwd"))
+            elif c.get("type") == "tool_result" and c.get("tool_use_id") in calls:
+                did, inner = calls[c["tool_use_id"]], c.get("content")
+                blocks = [b for b in inner if isinstance(b, dict)] if isinstance(inner, list) else []
+                did.end, did.failed, did.image = at or did.at, c.get("is_error") is True, any(b.get("type") == "image" for b in blocks)
+                did.text = inner if isinstance(inner, str) else "\n".join(str(b.get("text") or "") for b in blocks)
+                did.later = did.given.get("run_in_background") is True or None
+    return (list(calls.values()), start, ended) if known else None
+
+
+class Work:
+    """Which files are part of the work: files of a git working tree or of the project's folder; not DIRECTOR records, what git ignores, what a
+    run prints, or a document git does not hold (a note, a handover)."""
+
+    def __init__(self, settings, base):
+        self.guard, base = sibling("hook_guard"), pathlib.Path(base).resolve()
+        self.home = base.parent if base.name.upper() == "DIRECTOR" else base
+        self.own = {rt.at(base, settings["stop_gate"][k]).resolve() for k in ("todo_file", "wake_file") if settings["stop_gate"].get(k)}
+        self.known = {}
+
+    def top(self, path):
+        return next((p for p in path.parents if (p / ".git").exists()), self.home if self.home in path.parents else None)
+
+    def git(self, top, *args):
+        try:
+            out = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(top), *args], capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return out.stdout.decode("utf-8", "replace") if out.returncode in (0, 1) else None
+
+    def has(self, path):
+        path = pathlib.Path(path)
+        if path not in self.known:
+            top = self.top(path)
+            parts = [p.lower() for p in path.relative_to(top).parts] if top else []
+            out = top is None or not parts or {"director", ".git", ".dw_state"} & set(parts[:-1]) or path in self.own or parts[-1].endswith(self.guard.RUN_OUTPUT)
+            if not out and (top / ".git").exists():
+                listed = (self.git(top, *(("ls-files",) if path.name.lower().endswith(DOC_FILES) else ("check-ignore",)), "--", str(path)) or "").strip()
+                out = not listed if path.name.lower().endswith(DOC_FILES) else listed
+            self.known[path] = not out
+        return self.known[path]
+
+    def files(self, did):
+        """(files of the work this call wrote, commands in it that run something) of one call."""
+        call = {"tool_name": did.name, "tool_input": did.given, "cwd": did.cwd}
+        command, runs = did.given.get("command"), 0
+        if did.name in ("Bash", "PowerShell", "Monitor") and isinstance(command, str):
+            shell = "powershell" if did.name == "PowerShell" else "bash"
+            try:
+                runs = sum(n.lower() not in LOOKING and not re.match(r"[a-z]+-[a-z]+$", n.lower()) and not self.guard.writes_file(n, r)
+                           for n, r in self.guard.simple_commands(self.guard.strip_heredocs(command) if shell == "bash" else command, shell))
+            except Exception:  # noqa: BLE001 - a line nobody can read did run something
+                runs = 1
+        elif did.name not in WRITERS:
+            return [], 0
+        try:
+            words = self.guard.call_facts(call, list(WRITERS))[1]
+            paths = [pathlib.Path(self.guard.arg_path(w, did.cwd)) for w in words if isinstance(w, str) and not re.search(r"[*?$]", w)]
+        except Exception:  # noqa: BLE001
+            paths = []
+        return [p for p in dict.fromkeys(paths) if self.has(p)], runs
+
+    def small(self, did, path):
+        """Too small to be a piece of work: a document changed a little, or only Chinese words changed (no code can change by that)."""
+        if did.name not in ("Edit", "MultiEdit"):
+            return False
+        edits = did.given.get("edits") if isinstance(did.given.get("edits"), list) else [did.given]
+        size = 0
+        for one in edits:
+            old, new = str(one.get("old_string") or ""), str(one.get("new_string") or "")
+            head = len(os.path.commonprefix([old, new]))
+            tail = len(os.path.commonprefix([old[head:][::-1], new[head:][::-1]]))
+            gone, come = old[head:len(old) - tail], new[head:len(new) - tail]
+            size += max(len(gone), len(come))
+            if not path.name.lower().endswith(DOC_FILES) and not re.fullmatch(r"[\u3400-\u9fff，。、；：！？]*", gone + come):
+                return False
+        return size < DOC_BIG
+
+    def changed_since(self, did):
+        """Files of the work git sees as changed whose time lies inside this call: what a program it ran wrote without saying so."""
+        top = self.top(pathlib.Path(did.cwd) / "x") if isinstance(did.cwd, str) else None
+        text = self.git(top, "status", "--porcelain", "-z", "--untracked-files=all") if top and (top / ".git").exists() else None
+        first, last, out = did.at.timestamp() - 0.5, (did.end or did.at).timestamp() + 0.5, []
+        for row in (text or "").split("\0"):
+            path = top / row[3:] if len(row) > 3 else None
+            try:
+                if path and path.is_file() and first <= path.stat().st_mtime <= last and not path.name.lower().endswith(DOC_FILES) and self.has(path.resolve()):
+                    out.append(path.resolve())
+            except (OSError, ValueError):
+                pass
+        return out
+
+
+def last_change(calls, work):
+    """(the call, the files) of the last change of the work nothing was run or looked at after, or (None, []). From the end back, so a
+    long conversation costs what its last piece of work costs."""
+    looked = []
+    for did in reversed(calls):
+        if did.end is None or did.failed and did.name in WRITERS:
+            continue
+        files, runs = work.files(did)
+        files = [f for f in files if not work.small(did, f)]
+        if did.given.get("run_in_background") is True and did.later:
+            runs = 0  # still running: it has not said anything yet
+        elif runs and not files and not did.failed:
+            files = work.changed_since(did)
+            runs = 1 + (runs > 1) if files else runs
+            if not files:
+                return None, []
+        if files:
+            if not did.failed and (runs > 1 or runs and "<<" in str(did.given.get("command")) and not re.search(r"(?:^|[\s;&|/])py(?:thon)?[\d.]*(?:\.exe)?\s[^\n|;&]*<<", str(did.given.get("command")))):
+                return None, []  # wrote it, then ran it, in one line
+            shown = [f for f in files if any(f.name in text for text in looked)]
+            small = all(f.name.lower().endswith(DOC_FILES) for f in files) or did.name == "Edit" and len(str(did.given.get("new_string") or "")) < DOC_BIG
+            return (None, []) if small and len(shown) == len(files) else (did, files)
+        if did.image and not did.failed or did.name.startswith("mcp__") and not did.failed:
+            return None, []  # a picture, a page or an outside tool was looked at after the change
+        if not did.failed and (did.name not in ("Bash", "PowerShell", "Glob") or SHOWS.search(str(did.given.get("command") or ""))):
+            looked.append(json.dumps(did.given, ensure_ascii=False) + did.text[:20000])
+    return None, []
+
+
+def unverified(message, settings, base, transcript):
+    """6.0.0 (N13): None when the conversation cannot be read; else {} or {"id", "files", "at"}: work of this conversation, or of an agent it
+    started that has ended, changed with nothing run or looked at since, and this message does not say so or show it."""
+    main = calls_of(transcript)
+    if main is None:
+        return None
+    work, calls = Work(settings, base), main[0]
+    found = [last_change(calls, work)]
+    agents = pathlib.Path(transcript).with_suffix("") / "subagents"
+    since = (calls[0].at if calls else main[1] or rt.now_utc()).timestamp()
+    newest = sorted((p for p in agents.glob("agent-*.jsonl") if p.stat().st_mtime >= since), key=lambda p: -p.stat().st_mtime)[:8] if agents.is_dir() else []
+    for path in newest:
+        theirs = calls_of(path, SEEN_BYTES // 4)
+        did, files = last_change(theirs[0], work) if theirs and theirs[2] else (None, [])
+        if did and last_change([did, *(c for c in calls if c.at > did.at)], work)[0] is did:
+            found.append((did, files))
+    did, files = max((f for f in found if f[0]), key=lambda f: f[0].at, default=(None, []))
+    if did is None:
+        return {}
+    said = NOT_TESTED.search(message or "")
+    if said and not NO_REASON.fullmatch(said["why"]):
+        return {}
+    gate, names = sibling("gate_check"), {f.name for f in files}
+    results = "\n".join(c.text for c in calls if c.at > did.at and c.name not in WRITERS)
+    for block in gate.OUTPUT_FENCE.finditer(message or ""):
+        if any(len(x.strip()) >= 4 and x.strip() in results for x in block.group(1).splitlines()):
+            return {}
+    for word in set(gate.FILE_WORD.findall(message or "")):
+        name = pathlib.Path(word.strip(".").replace("\\", "/"))
+        if name.name in names and name.suffix.lower() in DOC_FILES and len(names) == 1:
+            return {}  # the document is the work, and the message says where it is
+        for path in [name] if name.is_absolute() else [root / name for root in output_roots(base)]:
+            try:
+                if name.name not in names and path.is_file() and path.stat().st_mtime >= did.at.timestamp() - 2 and (evidence_record(path) or path.suffix.lower() not in CODE_FILES):
+                    return {}
+            except (OSError, ValueError):
+                pass
+    return {"id": f"{rt.iso(did.at)} {files[0].as_posix()}", "files": [f.name for f in files], "at": did.at}
+
+
+CODE_FILES = (".py", ".js", ".ts", ".tsx", ".jsx", ".cs", ".c", ".cpp", ".h", ".java", ".go", ".rs", ".rb", ".php", ".html", ".css", ".sh", ".ps1", ".sql", *DOC_FILES)
+
+
 def waiting_state(text, now):
     """5.1.0 (KI-288): "waiting" for an item handed to a worker or a background job whose CHECK_BY is still ahead,
     "due" once it has passed, None when the item does not say so (no CHECK_BY, unreadable, or it waits for the user)."""
@@ -732,8 +977,8 @@ def po_unsourced(message, settings, base):
 # 5.0.0 (KI-156): the stops of this file, each with its purpose, why a reminder is not enough and closings it must let
 # through (rules_purpose_check.py check runs every negative through false_block_probe).
 BLOCK_RULES = [
-    {"id": "N13", "purpose": "a closing that says done must show the real output (a command block, a file or an "
-     "evidence record)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
+    {"id": "N13", "purpose": "work that was changed is run or looked at before the turn ends, or the answer says it was not (6.0.0: from the "
+     "conversation; with none to read, a closing that says done must show the real output)", "why_not_remind": "a done claim with nothing to check is what made the PO redo work; the "
      "turn can still add the output", "negatives": ["做到一半，下一步是跑測試", "Is it done?", "沒有完成，卡在登入",
                                                   "the build is half done; next I add the tests",
                                                   # 5.1.0 (KI-289): a plan, a part, quoted words, a name for something
@@ -776,12 +1021,12 @@ def with_local(result, message, base, config=None):
     return {**result, "state": state, "why": f"{result['why']} | LOCAL_CHECKS: {said}"}
 
 
-def evaluate(message, settings, base, now, strict=False, transcript=None, config=None):
+def evaluate(message, settings, base, now, strict=False, transcript=None, config=None, stopped=None):
     """{"state": PASS|BLOCK|REMIND, "why": text, "notes": [lines]} for one closing (no state kept here).
     5.0.0 C3W hook #5 (KI-152): with config, the plan table(s) it names in `plan_table` are read too; their problems
     turn PASS into REMIND and ride along on any other state, never a BLOCK of their own.
     5.1.0 (KI-303): then the project's own checks, tools/local_checks/: their BLOCK blocks, their WARN reminds."""
-    result = with_local(verdict(message, settings, base, now, strict, transcript), message, base, config)
+    result = with_local(verdict(message, settings, base, now, strict, transcript, stopped), message, base, config)
     plan = plan_lines(config)
     if not plan:
         return result
@@ -814,8 +1059,9 @@ def rule_hint_lines(call, settings, base, now):
         return []
 
 
-def verdict(message, settings, base, now, strict=False, transcript=None):
-    """evaluate() without the plan tables: N16 / N17 / N2, the PO source check and N13."""
+def verdict(message, settings, base, now, strict=False, transcript=None, stopped=None):
+    """evaluate() without the plan tables: N16 / N17 / N2, the PO source check and N13. stopped: the change this conversation was already
+    stopped for; it is not stopped for the same one again. "changed": the change N13 stops for now."""
     result = closing(message, settings, base, now)
     po = po_unsourced(message, settings, base)
     if po is not None:
@@ -826,6 +1072,16 @@ def verdict(message, settings, base, now, strict=False, transcript=None):
             result = {**result, "state": "REMIND", "why": result["why"] + " | " + po}
         else:
             result = {**result, "why": result["why"] + " | " + po}
+    try:
+        fact = None if settings["stop_gate"].get("done_needs_output") is False else unverified(message, settings, base, transcript)
+    except Exception as error:  # noqa: BLE001 - facts nobody can read: the check by words still stands
+        fact, result = None, {**result, "notes": [*result["notes"], f"~ WARN N13 the conversation could not be read ({type(error).__name__}: {error}); judged by the words of the message"]}
+    if fact is not None:
+        if not fact or fact["id"] == stopped:
+            return result
+        names = "、".join(fact["files"][:3]) + (f" 等 {len(fact['files'])} 個檔案" if len(fact["files"]) > 3 else "")
+        why = (f"N13: 改了 {names} 之後（{fact['at'].astimezone():%H:%M}），還沒有跑過、開起來看過，或跑過但失敗。補一次驗證，或在回覆裡寫一行「沒測：原因」，兩種都會放行；同一次修改只停這一次")
+        return {**result, "state": "BLOCK", "changed": fact["id"], "why": why + " | " + result["why"] if result["state"] != "BLOCK" else result["why"] + " | " + why}
     claim = output_missing(message, settings, base, now, transcript)
     if claim is None:
         return result
@@ -943,7 +1199,13 @@ def keep_for_agent(call, base, lines, now):
 
 def hook(call, settings, base, now, fmt, config=None):
     message = call.get("last_assistant_message") if isinstance(call.get("last_assistant_message"), str) else ""
-    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config)
+    path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        state = state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        state = {}
+    result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"))
     hints = rule_hint_lines(call, settings, base, now)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
     try:
@@ -957,12 +1219,6 @@ def hook(call, settings, base, now, fmt, config=None):
         tail += "\n" + note
     for line in result["notes"]:
         print(line)
-    path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
-    try:
-        state = json.loads(path.read_text(encoding="utf-8"))
-        state = state if isinstance(state, dict) else {}
-    except (OSError, ValueError):
-        state = {}
     digest = hashlib.sha256(message.encode("utf-8", "replace")).hexdigest()[:16]
     if result["state"] != "BLOCK":
         if state.get("consecutive"):
@@ -973,11 +1229,11 @@ def hook(call, settings, base, now, fmt, config=None):
         print(f"STOP_GATE: PASS {result['why']}{tail}")
         return 0
     max_blocks = settings["stop_gate"]["max_blocks"]
-    again = state.get("hash") == digest and state.get("blocks", 0) >= max_blocks
+    again = state.get("hash") == digest and state.get("blocks", 0) >= max_blocks and not result.get("changed")  # another change: asked about again
     if call.get("stop_hook_active") is True or again or state.get("consecutive", 0) >= CONSECUTIVE:
         return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
-             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now)}
+             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "changed": result.get("changed") or state.get("changed")}
     sibling("_common").write_json_atomic(path, state)
     return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}{tail}", fmt)
 

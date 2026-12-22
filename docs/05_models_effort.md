@@ -1,13 +1,12 @@
 # 05 模型與思考程度（effort）
 
-## 可用的模型（名稱會更新，以官方為準）
+## 可用的模型
 
-| 名稱 | 模型 ID |
-|---|---|
-| Opus 5.6 | `claude-opus-5-6` |
-| Sonnet 5.5 | `claude-sonnet-5-5` |
-| Haiku 5.5 | `claude-haiku-5-5` |
-| Fable 5.1 | `claude-fable-5-1` |
+看平台現在的選單，以官方說明為準（Claude：https://code.claude.com/docs/en/model-config ；其他平台看它自己的官方頁）。這裡不寫名字和版號，寫了一定過期（KI-425）。
+
+怎麼挑：找檔案、數數量、對數字、換格式，用較便宜但夠準的，不要用最小最便宜的那一級；要判斷的用最強的；同一級有新版就用新版。總監在工單寫一句挑了哪個。
+
+一個子代理只做一步，做完寫交接就結束，下一步開新的；不拿已交件的去接不相干的事。這是子代理；工作線自己的 session 不為了縮上下文重開（`docs/04`「開新 session 划不划算」）。
 
 effort 等級：`low / medium / high / xhigh / max`。
 
@@ -42,13 +41,13 @@ effort 等級：`low / medium / high / xhigh / max`。
 | 角色 | 建議模型 | 建議 effort | 說明 |
 |---|---|---|---|
 | 總監 | 最強可用模型 | high | 和 PO 一起想成品、分派、裁決；大量閱讀和大量看圖交給 subagent，聊長相時自己看少數代表圖 |
-| 總管（排程） | Sonnet 級 | medium | routine 排程；規則判斷交總監 |
-| 清理員 | Sonnet 級 | low–medium | 照清單盤點與比對；刪除前的保護檢查要寫清楚 |
+| 總管（排程） | 較便宜但夠準的 | medium | routine 排程；規則判斷交總監 |
+| 清理員 | 較便宜但夠準的 | low–medium | 照清單盤點與比對；刪除前的保護檢查要寫清楚 |
 | Worker：關鍵路徑、架構決策、困難除錯 | 最強可用模型 | xhigh | 例如核心演算法、資料格式、品質最落後的領域 |
 | Worker：重要但做法已知 | 最強可用模型 | high | |
-| Worker：一般實作、截圖、參數實驗 | 最強可用模型或 Sonnet 級 | medium | 卡在根因時個別調高 |
+| Worker：一般實作、截圖、參數實驗 | 要判斷的用最強的，其他用較便宜但夠準的 | medium | 卡在根因時個別調高 |
 | 盲審 reviewer（subagent） | 最強可用模型 | 預設 | 品質判斷不省；工具只給 Read / Glob / Grep |
-| 機械性 subagent（搜尋、彙整 log、格式轉換） | Haiku 或 Sonnet 級 | 預設 | 只回傳結論 |
+| 機械性 subagent（搜尋、彙整 log、格式轉換） | 較便宜但夠準的，不用最小的那一級 | 預設 | 只回傳結論 |
 
 ### 選用角色（2.1.0 從 `docs/01` 移來）
 

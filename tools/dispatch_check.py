@@ -23,8 +23,9 @@ DIRECTOR/tools/): the table above.
 
   dispatch_check.py --log DIRECTOR_LOG.md [--table FILE] [--strict] [--config director_work.json]
   dispatch_check.py --order WO-012.md ...                (4.0.0: the LANG line of order files)
-                                                         (6.0.0, KI-384: NOT the fields and the acceptance: gate_check.py
-                                                         --order reads those; the last lines say what was looked at)
+                                                         (6.0.0, KI-384: everything that is looked at before an order goes
+                                                         out, the fields and the acceptance (gate_check.py --order) too; an
+                                                         order for DW 6 with a blank part fails, exit 1)
   dispatch_check.py --review-request MSG.md ...          (5.0.0: conclusion words in a dispatch / review request)
 
 Review request (5.0.0, KI-172): a dispatch or review-request message that tells the reviewer the score, the verdict or
@@ -445,13 +446,40 @@ def about_order(path):
         return [line] if line else []
     out = []
     for what, look in (("內容是不是空的", lambda: blank_order(path)), ("有沒有做過", attached),
-                       ("停做的項目", lambda: neighbour("have_it").order_notes(path)), ("同號的工單", lambda: same_number(path))):
+                       ("停做的項目", lambda: neighbour("have_it").order_notes(path)), ("同號的工單", lambda: same_number(path)),
+                       ("最像的同類", lambda: neighbour("have_it").siblings(path)), ("以前的結論", lambda: neighbour("have_it").order_lessons(path)),
+                       ("引用的決定", lambda: neighbour("have_it").order_decisions(path)), ("這次做哪一步", lambda: order_steps(path))):
         try:
             out += look()
         except Exception as error:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
             no_git = isinstance(error, FileNotFoundError) and shutil.which("git") is None
             out.append(f"~ NOTE NOT_CHECKED {what}：" + ("這台電腦沒有 git，這項沒查" if no_git else f"查的時候出錯（{type(error).__name__}）"))
     return out
+
+
+def order_fields(path):
+    """6.0.0 (KI-384): (lines, does it stop the dispatch) of gate_check.py --order on this file. An order in a project's own form, or for older
+    rules, is told what is missing and goes: the Director reads it."""
+    gate, whole = neighbour("gate_check"), pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).with_name("gate_check.py")), "--order", str(path)],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    code, lines = done.returncode, [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    new = (gate.rules_version(whole) or (0,)) >= gate.NEW_FORM
+    if code and not new:
+        left = [line.strip().removeprefix("~").strip() for line in lines if not line.startswith(("GATE_CHECK:", "FAIL"))]
+        lines = [f"  ~ {line}" for line in left[:8]] + ([f"  ~ 還有 {len(left) - 8} 行：gate_check.py --order"] if len(left) > 8 else []) + ["~ NOTE ORDER_FIELDS 這份是舊版或專案自己的格式：上面只列出來，不擋，總監自己看"]
+    return [f"ORDER_FIELDS {pathlib.Path(path).name}:", *lines], bool(code) and new
+
+
+def order_steps(path):
+    """[WARN ...] once per order (KI-425): which step this one is for and where the handover goes are not written."""
+    text = pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
+    gate = neighbour("gate_check")
+    if (gate.rules_version(text) or (0,)) < gate.NEW_FORM:
+        return []
+    left = [name for name, words in (("這次只做哪一步", "這次只做"), ("交接寫在哪", "交接寫在"))
+            if not (m := re.search(rf"{words}[^:：\n]*[:：][ \t]*(.*)", text)) or gate.no_words(m.group(1))]
+    return [f"WARN ORDER_STEP {pathlib.Path(path).name}: 沒寫{'、'.join(left)}；一個子代理只做一步，做完寫交接就結束，下一步開新的（只提醒）"] if left else []
 
 
 DISPATCH_WORD = re.compile(r"^(?:[^|`]*\|[ \t]*)*DISPATCH[ \t]+[^\s<]")
@@ -744,6 +772,10 @@ def main(argv=None):
             for line in [] if path in absent else about_order(path):
                 print(line)
                 warned = warned or ("WARN " in line and counts(line))
+            if path not in absent:  # KI-384: one command looks at all of it
+                said, stops = order_fields(path)
+                print("\n".join(said))
+                fb_failed = fb_failed or stops
     if a.order:  # 4.0.0 (P-LANG): order files given by hand
         said = [w for w in (order_lang_warning(path) for path in a.order) if w]
         for w in said:
@@ -795,10 +827,8 @@ def main(argv=None):
         print(f"DUP_CHECK: {'WARN' if dups else 'OK'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
         warned = warned or bool(dups)
     if a.order:  # 6.0.0 (KI-384): the name of this check made people think the order itself had been read
-        print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、LANG 行、轉述的話有沒有出處、改防護時的誤擋說明")
-        files = " ".join(f'"{pathlib.Path(p).as_posix()}"' for p in a.order)
-        print("ORDER_NOT_LOOKED_AT: 欄位和驗收內容。要查請跑 python -I -X utf8 "
-              f'"{pathlib.Path(__file__).with_name("gate_check.py").as_posix()}" --order {files}（專案用自己的工單格式時，由總監自己看）')
+        print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、最像的同類、以前的結論、引用的決定、欄位和驗收內容、LANG 行、轉述的話有沒有出處、改防護時的誤擋說明")
+        print("ORDER_NOT_LOOKED_AT: 寫的內容好不好、對不對：總監自己讀")
     return 1 if fb_failed or (warned and a.strict) else 0
 
 

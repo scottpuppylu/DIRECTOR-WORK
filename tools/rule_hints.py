@@ -541,6 +541,63 @@ def left_running(command, tool, tool_input):
             "或用 tools/wait_for.py 等（完成檔、程序結束、log 太久沒動、最長時間，到了會說是哪一個）")
 
 
+LONG_STEPS, LONG_SQUEEZED = 150, 2  # KI-425: 13 of 94 agents went on past 100 steps and used 70% of what all of them used
+
+
+def steps_from(path, at=0, last=""):
+    """(answers of the agent, times its conversation was compacted, where the file ended, the last answer's id) from byte AT on."""
+    steps = squeezed = 0
+    with open(path, "rb") as handle:
+        handle.seek(at)
+        for line in handle:
+            if not line.endswith(b"\n"):
+                break
+            at += len(line)
+            if b'"api-request-blob"' in line[:400]:
+                continue
+            if b'"compact_boundary"' in line:
+                squeezed += 1
+            elif re.search(rb'"type":\s*"assistant"', line):
+                found = re.search(rb'"id":\s*"(msg_[^"]+)"', line)
+                mark = found.group(1).decode() if found else str(at)
+                steps, last = steps + (mark != last), mark
+    return steps, squeezed, at, last
+
+
+def long_agent(payload, state_dir, now=None):
+    """KI-425: [line] once for a subagent that has made LONG_STEPS answers or was compacted twice: finish the piece in hand, write the handover,
+    end. The Director gets a note too. Only a reminder: nothing is stopped, and saving never waits for it."""
+    agent, main = str(payload.get("agent_id") or ""), payload.get("transcript_path")
+    if not re.fullmatch(r"[\w-]+", agent) or not isinstance(main, str):
+        return []
+    path = pathlib.Path(main)
+    path = path if path.name == f"agent-{agent}.jsonl" else path.with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
+    if not path.is_file():
+        return []
+    book = pathlib.Path(state_dir) / "agent_steps.json"
+    data = _read_json(book, {})
+    old = data.get(agent) or {"steps": 0, "squeezed": 0, "at": 0, "last": "", "told": False}
+    if old["told"] or path.stat().st_size - old["at"] < 200_000 and old["at"]:
+        return []  # looked at again only when it has grown
+    steps, squeezed, at, last = steps_from(path, old["at"], old["last"])
+    new = {"steps": old["steps"] + steps, "squeezed": old["squeezed"] + squeezed, "at": at, "last": last, "told": False}
+    new["told"] = new["steps"] >= LONG_STEPS or new["squeezed"] >= LONG_SQUEEZED
+    data.pop(agent, None)
+    _write_json(book, dict([*list(data.items())[-60:], (agent, new)]))
+    if not new["told"]:
+        return []
+    size = f"已經做了 {new['steps']} 步" + (f"、壓縮過 {new['squeezed']} 次" if new["squeezed"] else "")
+    notices = _load("notices")
+    notices.post(notices.home(payload.get("cwd") or ".") or state_dir, f"long:{agent}", f"子代理 {agent} {size}。已提醒它做完手上這件、寫交接、結束；下一步開新的子代理接，不要用它接不相干的事（快做完就讓它做完）", now)
+    return [f"HINT H-425 {size}：做完手上這件、寫交接、結束，剩下的寫進交接給下一位。快完成就做完；存檔照常，這行只提醒一次、不擋"]
+
+
+def long_agents(folder, since=0):
+    """[(steps, times compacted, file)] of every subagent conversation under FOLDER changed after SINCE, longest first."""
+    found = [(*steps_from(p)[:2], p) for p in sorted(pathlib.Path(folder).rglob("agent-*.jsonl")) if p.stat().st_mtime >= since]
+    return sorted(found, key=lambda x: (-x[0], x[2].name))
+
+
 def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pending=None):
     """The reminder lines for this hook event (empty when nothing triggers). 5.0.0 C4B B4: with pending (a list) the
     once-a-round lines are not marked shown: each goes into pending, and the caller hands them out and then calls
@@ -557,6 +614,11 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
     command = str(tool_input.get("command") or "") if tool in ("Bash", "PowerShell") else ""
     is_write = bool(WRITE_TOOLS.match(tool))
     box = waiting_notes(event, payload, repo, session, pending, now)  # 6.0.0 (KI-359)
+    if event == "PreToolUse" and payload.get("agent_id"):
+        try:
+            box = box + long_agent(payload, state_dir, now)  # KI-425
+        except Exception:  # noqa: BLE001 - a reminder never costs the call
+            pass
     if event == "PostToolUse" and not payload.get("agent_id"):
         box += middle_language(payload, repo, session, state_dir, audit, pending)  # 6.0.0 (KI-355)
     # cheap gate: most calls trigger nothing and must not even read the settings
@@ -815,7 +877,19 @@ def main(argv=None):
     c = sub.add_parser("check-at", help="the CHECK_AT lines (24h, 7d) of a setting change")
     c.add_argument("item")
     c.add_argument("--at")
+    g = sub.add_parser("long-agents", help="6.0.0 (KI-425): the subagents below FOLDER that made more than --over answers")
+    g.add_argument("folder", nargs="+")
+    g.add_argument("--over", type=int, default=LONG_STEPS)
+    g.add_argument("--since", help="only files changed since this day (YYYY-MM-DD)")
     a = ap.parse_args(argv)
+    if a.cmd == "long-agents":
+        since = datetime.datetime.fromisoformat(a.since).timestamp() if a.since else 0
+        rows = sorted((r for folder in a.folder for r in long_agents(folder, since)), key=lambda r: -r[0])
+        long = [r for r in rows if r[0] > a.over or r[1] >= LONG_SQUEEZED]
+        for steps, squeezed, path in long:
+            print(f"  {steps} steps, compacted {squeezed}: {path.name}")
+        print(f"LONG_AGENTS: {'NOT_CHECKED no agent file' if not rows else 'WARN' if long else 'OK'} agents={len(rows)} over={len(long)} limit={a.over}")
+        return 0
     if a.cmd == "event":
         try:
             raw = sys.stdin.read() if a.payload == "-" else pathlib.Path(a.payload).read_text(encoding="utf-8")

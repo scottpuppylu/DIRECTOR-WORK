@@ -1272,6 +1272,38 @@
   },
   {
    "kind": "old test",
+   "name": "test_pb2_hook_quote_shell",
+   "checks": [
+    "pb2 hook quoting: the shipped setup gets every case right:"
+   ],
+   "because": "KI-419：指令改成啟動 safe_hook_guard.py，舊測試這一項在指令裡找 hook_guard.py 這個檔名，所以只有「找檔名」不對；它經過 shell 真的執行、找暫停旗標、改掉舊寫法的幾項都過。新測試 test_b2a_hook_runs_from_a_folder_the_shell_would_change 把工具和專案都放進名字有 $、反引號的資料夾（Linux 再加反斜線）經過 shell 跑：一般指令放行、強制推送擋下、暫停旗標和動作紀錄都找得到；改回雙引號就壞掉"
+  },
+  {
+   "kind": "old test",
+   "name": "test_prior_art_gate_400",
+   "checks": [
+    "prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and names the C0 page"
+   ],
+   "because": "KI-384：範本的規則版本改寫 6.0.0，新工單才查六欄和「想過」；其他欄位都在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_lang_check_400",
+   "checks": [
+    "lang 4.0.0: dispatch_check --order warns on the template's unfilled LANG"
+   ],
+   "because": "KI-384：空白範本沒寫語言照樣提醒，另外因為欄位空白派不出去（結束碼 1），比 5.1.0 嚴"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_167_purpose_edit_asks",
+   "checks": [
+    "ki167 director Write PURPOSE.md asks (G55)"
+   ],
+   "because": "KI-406：使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」。總監加一條或改寫直接做、記原話、告訴他；拿掉一條、用 shell 寫、工作線改，照樣先問（test_b2a_purpose_by_the_director）"
+  },
+  {
+   "kind": "old test",
    "name": "test_safety_400",
    "checks": [
     "mutation dw6: the director session would write:"

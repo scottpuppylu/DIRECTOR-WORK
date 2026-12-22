@@ -75,7 +75,7 @@ DEFAULTS = {
                   # 5.1.0 (KI-323): minutes after the reset to wake, 2-60; None = the tools' own (stop_gate 2, reset_time 3)
                   "wake_margin_min": None,
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
-                  # 4.0.0 B7 (N13): a done claim with no real output is reminded of (None = stop_gate.DONE_CLAIM)
+                  # N13: work changed and not checked stops once (false: off); done_claim: the words where no conversation can be read
                   "done_needs_output": True, "done_claim": None,
                   # 4.0.0 B9a (P2-4): with no transcript, a file named as output must be newer than this many seconds
                   "output_fresh_s": 3600,

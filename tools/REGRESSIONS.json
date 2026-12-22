@@ -3853,6 +3853,150 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "push, release and a named branch can get a lasting yes, a force push, a history rewrite, a whole folder, throwing changes away and a git setting cannot; two candidates fail whatever reason is written; an order without a known level fails."
+    },
+    {
+      "name": "test_b2a_hook_runs_from_a_folder_the_shell_would_change",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the hook the setup writes runs through the hook shell when the tools and the project stand in a folder named with $, a backtick or (where possible) a backslash: normal work goes, a forced push stops, pause flag and log are found."
+    },
+    {
+      "name": "test_b2a_every_put_off_item_has_an_end",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "each item of a registered list of put-off work needs a result, a person and a moment anybody can see; what has none is named."
+    },
+    {
+      "name": "test_b2a_a_list_nobody_registered_is_not_looked_at",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a list of put-off work nobody registered is named, not read as fine."
+    },
+    {
+      "name": "test_b2a_what_waits_for_a_cancelled_moment",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a cancelled decision or moment lists what waits for it."
+    },
+    {
+      "name": "test_b2a_no_result_does_not_go_to_the_user",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a release for the user stops while something has no result; an internal test version is only reminded."
+    },
+    {
+      "name": "test_b2a_what_python_does_is_asked_like_the_plain_command",
+      "ki": "KI-430",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete, push, release or history rewrite Python code really calls is asked about like the command; code that prints, reads or only names it runs."
+    },
+    {
+      "name": "test_b2a_python_deletes_its_own_file_and_what_was_agreed",
+      "ki": "KI-430",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the same yes and the same exceptions as for the plain command."
+    },
+    {
+      "name": "test_b2a_done_is_read_from_what_was_done",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "work changed with nothing run or looked at since stops the closing whatever the words; checked work, or nothing changed, does not."
+    },
+    {
+      "name": "test_b2a_done_two_real_answers",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a list of what is left goes; 今晚已上線 after an unchecked change stops once; a line 沒測：reason lets it go."
+    },
+    {
+      "name": "test_b2a_done_by_an_agent",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what an ended agent of the conversation changed counts; one still at work does not."
+    },
+    {
+      "name": "test_b2a_done_without_a_conversation",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with no readable conversation the check by words stands as in 5.1.0."
+    },
+    {
+      "name": "test_b2a_done_in_a_very_long_turn",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a change is found back to where the turn began, however much the platform wrote after it."
+    },
+    {
+      "name": "test_b2a_one_command_reads_the_whole_order",
+      "ki": "KI-384",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 7
+    },
+    {
+      "name": "test_b2a_what_is_like_it_and_what_was_found_before",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 8
+    },
+    {
+      "name": "test_b2a_a_long_agent_is_told_once",
+      "ki": "KI-425",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 4
+    },
+    {
+      "name": "test_b2a_no_model_name_in_the_rules",
+      "ki": "KI-425",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 1
+    },
+    {
+      "name": "test_b2a_the_director_keeps_the_card",
+      "ki": "KI-406",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 10
+    },
+    {
+      "name": "test_b2a_purpose_by_the_director",
+      "ki": "KI-406",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": 1
     }
   ]
 }

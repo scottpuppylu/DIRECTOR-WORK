@@ -17110,7 +17110,7 @@ def test_prior_art_gate_400(tmp):
     task_report = (TEMPLATES / "TASK_REPORT.md").read_text(encoding="utf-8")
     c0_template = (TEMPLATES / "work_order" / "research.md").read_text(encoding="utf-8")  # 6.0.0 (KI-416): C0 is a page of its own
     check("prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and names the C0 page",
-          "DW_RULES       = 4.0.0" in work_order and f"RESEARCH_CLASS = <{' | '.join(vocab['research_classes'])}>"
+          "DW_RULES       = 6.0.0" in work_order and f"RESEARCH_CLASS = <{' | '.join(vocab['research_classes'])}>"
           in work_order and "PRIOR_ART      = <" in work_order and "先找現成（C0） | `research.md`" in work_order
           and "寫在工單第 7 欄，標題 `## C0`" in c0_template)
     for name, text in (("WORK_ORDER C0", c0_template or ""), ("PRIOR_ART.md", prior_art)):
@@ -18248,7 +18248,7 @@ def test_lang_check_400(tmp):
     (d / "order_ok.md").write_text("```text\nLANG           = zh-Hant-TW\nISSUED_BY = x\n```\n", encoding="utf-8")
     expect("lang 4.0.0: dispatch_check --order passes an order with LANG", dc, 0, "--order", d / "order_ok.md",
            says="ORDER_LANG: OK orders=1 warnings=0")
-    expect("lang 4.0.0: dispatch_check --order warns on the template's unfilled LANG", dc, 0, "--order",
+    expect("lang 4.0.0: dispatch_check --order warns on the template's unfilled LANG", dc, 1, "--order",  # 6.0.0 (KI-384): and its blank fields do not go
            TEMPLATES / "WORK_ORDER.md", says=["~ WARN LANG_MISSING", "ORDER_LANG: WARN"])
 
     # doctor: the rules' 語言 line and INDEX's 回報語言 must hold language.label
@@ -26653,7 +26653,8 @@ def test_ki_167_purpose_edit_asks(tmp):
                      {"tool_name": "Write", "tool_input": {"file_path": str(folder / "docs" / "PURPOSE.md"), "content": "x"}},
                      ki67_sh("echo goal >> PURPOSE.md")):
             decision, why = ki67_hook(folder, call, profile)
-            check(f"ki167 {profile} {call['tool_name']} PURPOSE.md asks (G55)", decision == "ask" and "[G55]" in why,
+            free = profile == "director" and call["tool_name"] == "Write"  # 6.0.0 KI-406: he keeps it up to date; what goes, and an edit of a file that cannot be read, is asked (test_b2a_purpose_by_the_director)
+            check(f"ki167 {profile} {call['tool_name']} PURPOSE.md {'goes' if free else 'asks (G55)'}", decision == ("allow" if free else "ask") and (free or "[G55]" in why),
                   (decision, why[:160]))
     for call in ({"tool_name": "Edit", "tool_input": {"file_path": str(folder / "PURPOSE_NOTES.md"), "old_string": "a",
                                                       "new_string": "b"}},
@@ -44398,7 +44399,7 @@ def test_ki_383_git_that_does_not_answer(tmp):
 
 def test_ki_384_what_the_order_check_looked_at(tmp):
     """6.0.0 KI-384: dispatch_check --order says at its end what it looked at and what it did not; an order with nobody, no scope
-    and no acceptance is named. It never stops one, and an order in a project's own form is not named."""
+    and no acceptance is named. It never stops one that is not written for DW 6 (test_b2a_dispatch.py), and an order in a project's own form is not named."""
     d = f502_write(tmp / "ki384 單", {
         "WO-1.md": "# WO-1\nLANG = zh-Hant-TW\n", "WO-2.md": "# WO-2\nLANG = zh-Hant-TW\n負責：<誰>\n## 驗收\n<寫這裡>\n",
         "WO-3.md": "# WO-3 球場補燈\nLANG = zh-Hant-TW\n負責：球場線\n把右外野的燈補亮。\n",
@@ -44410,7 +44411,7 @@ def test_ki_384_what_the_order_check_looked_at(tmp):
         check(f"ki384 {name}: said, never stopped", ("WARN ORDER_BLANK" in out) == (name in blank) and "FAIL" not in out and code == 0, (code, out[-500:]))
         tail = out.strip().splitlines()[-2:]
         check(f"ki384 {name}: the end says what was looked at", tail[0].startswith("ORDER_LOOKED_AT:") and tail[1].startswith("ORDER_NOT_LOOKED_AT:")
-              and f'gate_check.py" --order "{(d / name).as_posix()}"' in tail[1], tail)
+              and "欄位和驗收內容" in tail[0], tail)
 
     def wrong(module):
         return [n for n in names if bool(module.blank_order(d / n)) != (n in blank)]

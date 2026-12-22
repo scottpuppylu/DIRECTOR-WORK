@@ -1294,6 +1294,40 @@ def check_order(text, notes):
             problems.append(f"{key}: missing")
         else:
             filled(key, m.group(1), problems)
+    return problems + thought_problems(text)
+
+
+NEW_FORM = (6, 0, 0)  # an order written for these rules or later has the six parts and the 想過 line; an older one is not asked for them
+THOUGHT = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:想過|THOUGHT)(?:\*\*)?[ \t]*[:：=][ \t]*(.*(?:\n(?![ \t]*(?:$|\||#|\*\*\d|---)).+)*)", re.M)
+NO_WORDS = re.compile(r"[\s\-—–.。?？…]*|TODO|TBD|待補|待確認|未定|無|沒有|不用|不需要|x|n/?a|none", re.I)
+SIX_PARTS = {1: "為什麼做", 3: "已經知道什麼", 5: "怎麼看成品"}  # 2, 4 and 6 are held by the acceptance table, SCOPE / FORBIDDEN and STOP_RULES
+
+
+def no_words(value):
+    """Nothing is said there: empty, only <placeholders>, or one of the words that stand for nothing."""
+    return NO_WORDS.fullmatch(PLACEHOLDER.sub("", re.sub(r"<!--.*?-->", "", value, flags=re.S)).strip(" \t\r\n，,;；。*`")) is not None
+
+
+def thought_problems(text):
+    """6.0.0 (KI-398, KI-384): what an order for DW 6 leaves blank of the parts no other check holds: 想過 (what was compared, why this way, what
+    else has the same problem), why, what is known, how the result is looked at, and why each file of the index is to be read. Whether the
+    words are good is the Director's to judge; here only that there are any."""
+    if (rules_version(text) or (0,)) < NEW_FORM:
+        return []
+    problems, thought = [], THOUGHT.search(text)
+    if thought is None or no_words(thought.group(1)):
+        problems.append("想過: " + ("missing" if thought is None else "empty") + "（寫比過哪些做法、為什麼選這個、同樣的問題還有哪些；他直接給了做法就寫「照他說的：<原話>」；只跑驗證就寫「不用，只跑驗證」；改錯字這種小東西不用開工單）")
+    for number, name in SIX_PARTS.items():
+        part = re.search(rf"^\*\*{number}\.[^\n]*\*\*[ \t]*\n(.*?)(?=^\*\*\d\.|^---|^#|\Z)", text, re.M | re.S)
+        said = [l for l in part.group(1).splitlines() if not THOUGHT.match(l) and not l.lstrip().startswith("|")] if part else []
+        rows = [l for l in part.group(1).splitlines() if l.lstrip().startswith("|")][2:] if part else []
+        if part and no_words("\n".join(said)) and all(no_words(c) for l in rows for c in split_cells(l)):
+            problems.append(f"第 {number} 欄 {name}: empty（真的沒有就寫「沒有，因為…」）")
+    index = re.search(r"^\|[^\n]*這張要用的重點[^\n]*\n\|[-| :\t]+\n((?:\|[^\n]*\n?)*)", text, re.M)
+    for row in index.group(1).splitlines() if index else []:
+        cells = split_cells(row)
+        if len(cells) >= 3 and not no_words(cells[0]) and no_words(cells[2]):
+            problems.append(f"資料索引 {cells[0].strip()}: 沒寫這張要用它的哪個重點")
     return problems
 
 
@@ -3043,6 +3077,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "  STABILITY: <既有功能有沒有動到>",
         "DONE:",
         "- <完成項目，附證據路徑>",
+        "SIBLINGS_CHECKED: <修錯或改既有的東西時：同類查了哪些、有沒有一樣的問題；沒有同類寫 NONE>",
         "TESTS:",
     ]
     for ac in acs:

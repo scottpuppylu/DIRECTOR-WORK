@@ -1050,7 +1050,11 @@ class Release:
             return
         for line in found["lines"] + found["scope"]:
             print(f"  ~ {line}")
-        if final and found["stops"]:
+        spec = importlib.util.spec_from_file_location("dw_release_gate", HERE / "gate_check.py")
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        older = bool(found["stops"]) and not gate.unread_blocks(self.director)  # no order for DW 6 yet: told, as gate_check.py tells it
+        if final and found["stops"] and not older:
             raise Stop(f"requests or put-off work with no result: {', '.join(found['stops'])}",
                        "give each a result (done and what shows it / not done and why / who and the version, order or day that wakes it), or "
                        "release a test version (1.2.0-beta.1)")
