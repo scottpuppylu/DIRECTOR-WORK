@@ -22646,7 +22646,7 @@ def test_guard_fixes_400b9a(tmp):
     check("b9a P2-4: with no transcript a file within output_fresh_s counts", missing("all done, see ten.log") is None)
     code, out = sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", sgd / "cfg.json"],
                             {"session_id": "s1", "last_assistant_message": "全部完成，見 README.md。"}, sgd)
-    check("b9a P2-4: the stop hook blocks a done claim that names only an old file", code == 2 and "N13" in out, out)
+    check("b9a P2-4: the stop hook reminds of a done claim that names only an old file", code == 0 and "STOP_GATE: REMIND" in out and "N13" in out, out)
     code, out = sf_hook_400("stop_gate.py", ["--hook", "stop", "--config", sgd / "cfg.json"],
                             {"session_id": "s2", "last_assistant_message": "Is it done? Let me check."}, sgd)
     check("b9a P2-4: the stop hook lets a question pass", code == 0 and "N13" not in out, out)
