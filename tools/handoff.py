@@ -135,8 +135,9 @@ def default_repo(director):
     try:
         top = git(director.parent, "rev-parse", "--show-toplevel")
     except Invalid as error:
-        if "not a git repository" in str(error):  # the folder above is simply not a checkout: no default repo
-            return []
+        if "not a git repository" in str(error) or (shutil.which("git") is None
+                                                    and load("dw_runtime", "_runtime.py").git_folders(director.parent)[0] is None):
+            return []  # the folder above is simply not a checkout, seen without git too: no default repo
         raise
     return [pathlib.Path(top.strip())] if top.strip() else []
 

@@ -94,11 +94,17 @@ def wiring(repo, config):
     return have, [name for name in hooks if name not in have and name not in no_use]
 
 
+def lacking(path):
+    """Why a file the project may register under another name is not looked at (None: the project says it has none)."""
+    return Skip(f"沒有 {path.name}" if path else "專案寫明不用")
+
+
 def plan(what, args, repo, director, config, days):
     """[(what it looks at, tool, its arguments or Skip)] of one moment."""
     log, resume = director / "DIRECTOR_LOG.md", resume_of(repo, director)
     own = _load("_runtime").registered  # KI-420: the files this project registered, not only DW's names
-    ledger, no_ledger = own("known_issues_file", director) or director / "-", Skip("沒有問題總表，或專案寫明不用")
+    named = own("known_issues_file", director)
+    ledger, no_ledger = named or director / "-", lacking(named)
     conf = ["--config", str(config)] if config else []
     index = own("anti_repeat_file", director) or director / "-"
     issues = ("問題總表", "known_issues_check", [str(ledger), "--root", str(director)] if ledger.is_file() else no_ledger)
@@ -113,10 +119,11 @@ def plan(what, args, repo, director, config, days):
         return rows + [("派工行", "gate_check", ["--hash", *args, *conf])]
     if what == "list":
         table = first(director / "COMPLETION.md", director / "COMPLETION_TABLE.md")
-        plans = first(own("plan_file", director) or director / "-", director / "MASTER_PLAN.md")
+        planned = own("plan_file", director)
+        plans = first(planned or director / "-", director / "MASTER_PLAN.md")
         return [("登記的檔讀不讀得懂", "gate_check", ["--papers", str(director)]), ("使用者的要求", "request_ledger", ["check", "--director", str(director), "--repo", str(repo), *conf]), issues,
                 ("計劃", "plan_check", [str(plans), "--root", str(director), *(["--ledger", str(ledger)] if ledger.is_file() else []),
-                                      *(["--index", str(index)] if index.is_file() else [])] if plans else Skip("沒有 PLAN.md")),
+                                      *(["--index", str(index)] if index.is_file() else [])] if plans else lacking(planned)),
                 ("完成表", "completion", [str(table), "--root", str(director)] if table else Skip("沒有 COMPLETION.md"))]
     if what == "done":
         report, order = args

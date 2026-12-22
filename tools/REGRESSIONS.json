@@ -4429,6 +4429,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "asked once at an upgrade when hooks run without it; yes adds that one hook and nothing else."
+    },
+    {
+      "name": "test_b3c_no_git_is_not_asked",
+      "ki": "KI-387",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a folder with no repository above it costs no git process; a bare repository is still asked about; without git a project that is no checkout hands over."
     }
   ]
 }

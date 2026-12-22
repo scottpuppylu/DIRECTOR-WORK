@@ -45478,9 +45478,13 @@ def test_ki_410_a_kind_for_each_tool(tmp):
     check("ki410 the kinds", not (left := wrong(load_tool_240("hook_guard"), load_tool_240("consent"), [])), left)
     own = {"schema_version": 1, "project_rules": [{"rule": "mcp_question", "use": "off", "source": "CLAUDE.md:1"}]}
     f502_write(top, {"CLAUDE.md": "這個專案的外掛工具不用問\n", "DIRECTOR/director_work.json": json.dumps(own)})
-    guard = load_tool_240("hook_guard")
-    check("ki410 the project's own rule wins here too", guard.mcp_question({"tool_name": "mcp__bank__wire", "tool_input": {}, "cwd": str(top), "session_id": "x"}, data,
-                                                                         config=str(top / "DIRECTOR" / "director_work.json")) is None)
+    guard, config = load_tool_240("hook_guard"), str(top / "DIRECTOR" / "director_work.json")
+    asks = lambda tool, **k: guard.mcp_question({"tool_name": tool, "tool_input": {}, "cwd": str(top), "session_id": "x"}, data, **k) is not None  # noqa: E731
+    check("ki410 the project's own rule wins here too", not asks("mcp__depot__wire", config=config))
+    # 6.0.0 (KI-371): what wrong() registered before there was a project goes along to its state folder; it used to be lost there, and this one went through
+    check("ki410 registered as one that pays: it still waits for a yes", asks("mcp__bank__wire", config=config))
+    (top / "DIRECTOR" / "director_work.json").write_text('{"schema_version": 1}', encoding="utf-8")
+    check("ki410 without the project's rule it is asked", asks("mcp__depot__wire", config=config))
     shutil.rmtree(top / "DIRECTOR")
     for tool, name, swap in (("hook_guard", "every time", ("    if kind and consent.KINDS[kind]:", "    if False:")),
                              ("consent", "this input", ('mine.get("args") in (None, action.get("args"))', "True")),

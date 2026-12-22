@@ -34,8 +34,8 @@ def test_b2b2_one_way_in(tmp):
     last = out.strip().splitlines()
     check("b2b2 386 what is due comes first", "DUE_ACK WO-9" in last[0], out[:600])
     check("b2b2 386 the state is shown", "做到第三步" in out, out[-900:])
-    check("b2b2 386 the same end everywhere", any(line.startswith("CHECKED dw start: 3 項") for line in last) and re.match(
-        r"DW start: TODO ran=3 not_checked=\d+ todo=\d+$", last[-1]) and code == 1, "\n".join(last[-4:]))
+    check("b2b2 386 the same end everywhere", any(line.startswith("CHECKED dw start: 4 項") and "、換手、" in line for line in last) and re.match(
+        r"DW start: TODO ran=4 not_checked=\d+ todo=\d+$", last[-1]) and code == 1, "\n".join(last[-4:]))
     check("b2b2 405 no hook is wired: said, with what that means", "GUARDS 接了：" in out and "沒接：" in out, out[-900:]) if not entry.wiring(root, None)[0] else None
     code, out = b2b2_dw(root, "list")
     check("b2b2 386 what is not there is not checked, with the reason", "NOT_CHECKED dw list:" in out and "沒有 KNOWN_ISSUES.md" in out and "沒有 PLAN.md" in out, out[-700:])
@@ -58,7 +58,7 @@ def test_b2b2_one_broken_tool_does_not_stop_the_rest(tmp):
     done = ask("start", "--timeout", "8")
     end = done.stdout.strip().splitlines()[-1]
     check("b2b2 386 a broken one and a slow one are named, the third ran", "做到哪：x" in done.stdout and "要求和到期的事（" in done.stdout
-          and "沒收尾的工作（超過 8 秒）" in done.stdout and "NOT_CHECKED ran=1" in end and done.returncode == 2, done.stdout[-900:] + done.stderr[-300:])
+          and "沒收尾的工作（超過 8 秒）" in done.stdout and "NOT_CHECKED ran=2" in end and "2 項：接續檔、換手\n" in done.stdout and done.returncode == 2, done.stdout[-900:] + done.stderr[-300:])
     done = ask("pretest")
     check("b2b2 386 pretest: what is set up runs, the rest is not checked", "== own ok" in done.stdout and "TODO dw pretest: 1 own bad" in done.stdout
           and "hash_check（專案沒有設定）" in done.stdout and done.returncode == 1, done.stdout[-900:])

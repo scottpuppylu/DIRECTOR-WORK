@@ -444,6 +444,9 @@ def git_folder(folder):
         common = _load("_runtime").git_folders(folder)[1]
         if common is not None and (common / "HEAD").is_file() and (common / "objects").is_dir():
             return pathlib.Path(os.path.realpath(common))
+        here = pathlib.Path(folder).resolve()
+        if not any((p / ".git").exists() or (p / "HEAD").is_file() and (p / "objects").is_dir() for p in (here, *here.parents)):
+            return None  # no .git and no bare repository above it: git has nothing to say, and every hook call paid for asking (KI-387)
     try:
         done = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                               capture_output=True, timeout=10)
