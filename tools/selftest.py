@@ -41831,6 +41831,444 @@ def test_ki_336_registered_test_exists_in_its_layer(tmp):
 # ==== 502F end ====
 
 
+# ==== 520 begin ==== the issues of 5.2.0, base layer
+def p520_project(root, files=None):
+    """A git project with a DIRECTOR folder; the files are committed."""
+    f502_write(root, {"DIRECTOR/DIRECTOR_LOG.md": "log\n", "DIRECTOR/DECISION_REGISTER.md": "# 決定\n", "src/login.py": "x\n", **(files or {})})
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True, capture_output=True)
+    p520_git(root, "config", "user.name", "selftest")
+    p520_git(root, "config", "user.email", "selftest@example.invalid")
+    p520_git(root, "config", "commit.gpgsign", "false")
+    p520_commit(root, "start")
+    return root
+
+
+def p520_git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True).stdout.decode("utf-8").strip()
+
+
+def p520_commit(root, title, files=None):
+    f502_write(root, files or {})
+    p520_git(root, "add", "-A")
+    p520_git(root, "commit", "-q", "--allow-empty", "-m", title)
+    return p520_git(root, "rev-parse", "HEAD")
+
+
+P520_REQ = "| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |\n|---|---|---|---|---|---|---|\n"
+
+
+def test_ki_347_requests_in_the_delivered_version(tmp):
+    """5.2.0 KI-347: a request marked as live is looked for in the version the user has, by commit and by switch; switches
+    that are off and undecided are listed; an old table (words only) still reads."""
+    root = p520_project(tmp / "ki347", {"config/flags.json": '{"newMenu": false, "darkMode": true, "chosen": false}\n'})
+    inside = p520_commit(root, "make the login button larger")
+    p520_git(root, "tag", "v1.0.0")
+    p520_git(root, "switch", "-q", "-c", "side")
+    outside = p520_commit(root, "sort the menu by last use", {"src/menu.py": "y\n"})
+    p520_git(root, "switch", "-q", "main")
+    director, day = root / "DIRECTOR", datetime.date(2026, 12, 22)
+
+    def rows(*lines):
+        (director / "REQUESTS.md").write_text(P520_REQ + "".join(f"| {line} |\n" for line in lines), encoding="utf-8")
+
+    def wrong(module):
+        bad = []
+
+        def case(name, want, *lines, **more):
+            rows(*lines)
+            got = {line.split()[1] for line in module.look(director, today=day, **more)["lines"]} - {"SWITCH_UNDECIDED", "RESULT_UNDECIDED"}
+            if got != set(want.split()):
+                bad.append(f"{name}: {sorted(got)}")
+        case("in the version", "", f"R-1 | 按鈕大一點 | 登入頁 | 已生效 | 提交 {inside[:9]} | 甲 | 2026-12-01")
+        case("not in the version", "REQUEST_NOT_DELIVERED", f"R-1 | 選單排序 | 選單 | 已生效 | 提交 {outside[:9]} | 甲 | 2026-12-01")
+        case("switch off", "REQUEST_SWITCH_OFF", "R-1 | 新選單 | 選單 | 已生效 | 開關 config/flags.json:newMenu=true | 甲 | 2026-12-01")
+        case("switch on", "", "R-1 | 深色 | 設定 | 已生效 | 開關 config/flags.json:darkMode=true | 甲 | 2026-12-01")
+        case("words only, an old table", "", "R-1 | 深色 | 設定 | 已生效 | 1.0.0 的設定頁看得到 | 甲 | 2026-12-01")
+        case("late", "REQUEST_OVERDUE", "R-1 | 深色 | 設定 | 未生效 | | 甲 | 2026-12-01")
+        case("in time", "", "R-1 | 深色 | 設定 | 未生效 | | 甲 | 2026-12-30")
+        case("no owner", "REQUEST_INCOMPLETE", "R-1 | 深色 | 設定 | 未生效 | | | 2026-12-30")
+        case("live with no proof", "REQUEST_NO_EVIDENCE", "R-1 | 深色 | 設定 | 已生效 | | 甲 | 2026-12-01")
+        case("not done, with a reason", "", "R-1 | 深色 | 設定 | 不做 | 使用者改用系統主題 | 甲 | 2026-12-01")
+        case("a request number is no commit", "", "R-1 | 深色 | 設定 | 已生效 | 看單號 1234567 | 甲 | 2026-12-01")
+        rows("R-1 | 深色 | 設定 | 已生效 | 1.0.0 看得到 | 甲 | 2026-12-01")
+        said = "\n".join(module.look(director, today=day)["lines"])
+        if "newMenu" not in said or "darkMode" in said:
+            bad.append(f"an undecided switch: {said}")
+        return bad
+    tool = TOOLS / "request_ledger.py"
+    check("ki347 what is live is in the version", not (left := wrong(load_tool_240("request_ledger"))), left)
+    for name, swap in {"commit": ("            if not held:\n", "            if False:\n"),
+                       "switch": ("            if got != want.lower():", "            if False:"),
+                       "undecided": ("    left += [n for n in off", "    left += [] and [n for n in off") if False else
+                                    ("return list(dict.fromkeys(left)), read_files", "return [], read_files"),
+                       "late": ("            elif date < today:", "            elif False:")}.items():
+        module = mutant(tool, [swap], f"ki347_{name}")
+        if module:
+            killed(f"ki347 {name}", wrong(module))
+    rows(f"R-1 | 選單排序 | 選單 | 已生效 | 提交 {outside[:9]} | 甲 | 2026-12-01")
+    expect("ki347 says what it did not look at", "request_ledger.py", 0, "check", "--director", director, "--repo", root,
+           says=["REQUEST_NOT_DELIVERED", "CHECKED REQUESTS", "NOT_CHECKED REQUESTS", "REQUESTS: WARN"])
+    p520_git(root, "cherry-pick", "side")
+    expect("ki347 a cherry-picked commit is in, by its title", "request_ledger.py", 0, "check", "--director", director, "--repo", root,
+           "--rev", "main", lacks="REQUEST_NOT_DELIVERED")
+    empty = p520_project(tmp / "ki347new")
+    made = load_tool_240("request_ledger")
+    check("ki347 init makes the table once", bool(made.init(empty / "DIRECTOR")) and made.init(empty / "DIRECTOR") is None)
+    check("ki347 a new project is not told off", not [l for l in made.look(empty / "DIRECTOR")["lines"] if "REQUESTS_NONE" in l])
+
+
+def test_ki_347_interim_copy(tmp):
+    """5.2.0 KI-347: the 5.1.0 interim copy in local_checks/ is left out (nothing said twice); another file of that name runs."""
+    folder, rt = tmp / "ki347c", load_tool_240("_runtime")
+    body = "GATES = (\"dispatch_check\",)\ndef check(gate, context):\n    return [(\"WARN\", \"said\")]\n"
+    old = f502_write(folder / "old", {"request_ledger.py": f'"""{rt.INTERIM_LEDGER})"""\n' + body})
+    own = f502_write(folder / "own", {"request_ledger.py": '"""our own table"""\n' + body})
+    context = {"text": "", "repo": None, "config": None}
+    check("ki347 the interim copy is left out", rt.local_checks("dispatch_check", context, old) == [], rt.local_checks("dispatch_check", context, old))
+    check("ki347 the project's own check runs", ("WARN", "request_ledger.py: said") in rt.local_checks("dispatch_check", context, own)
+          or any("said" in text for _, text in rt.local_checks("dispatch_check", context, own)), rt.local_checks("dispatch_check", context, own))
+
+
+def test_ki_342_results_need_an_end(tmp):
+    """5.2.0 KI-342: work that lies on a branch or in the 成果 table past its time with no decision is listed."""
+    root = p520_project(tmp / "ki342")
+    p520_git(root, "switch", "-q", "-c", "topic")
+    p520_commit(root, "a new walking animation", {"src/walk.py": "w\n"})
+    p520_git(root, "switch", "-q", "main")
+    director, today = root / "DIRECTOR", datetime.date.today()
+    head = "# 決定\n\n## G. 成果去向\n| 成果 | 交出日期 | 狀態 | 負責 | 期限 | 理由 |\n|---|---|---|---|---|---|\n"
+
+    def wrong(module):
+        bad = []
+
+        def case(name, want, days, *lines):
+            (director / "DECISION_REGISTER.md").write_text(head + "".join(f"| {l} |\n" for l in lines), encoding="utf-8")
+            got = [l for l in module.look(director, today=today + datetime.timedelta(days=days))["lines"] if "RESULT_UNDECIDED" in l]
+            if bool(got) != want:
+                bad.append(f"{name}: {got}")
+        ahead = (today + datetime.timedelta(days=30)).isoformat()
+        case("a new branch has time", False, 3)
+        case("an old one does not", True, 9)
+        case("decided: not used", False, 9, "topic | | 不用 | 甲 | | 走路改用另一套")
+        case("an owner and a date", False, 9, f"topic | | 等決定 | 甲 | {ahead} | ")
+        case("the date has passed", True, 40, f"topic | | 等決定 | 甲 | {ahead} | ")
+        return bad
+    check("ki342 results with no decision", not (left := wrong(load_tool_240("request_ledger"))), left)
+    module = mutant(TOOLS / "request_ledger.py", [("            left.append(f\"分支 {branch}（{stamp}）\")", "            pass")], "ki342")
+    if module:
+        killed("ki342 branches", wrong(module))
+
+
+def p520_order(root, name, title, scope, more=""):
+    path = root / "DIRECTOR" / "orders" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"# {name[:-3]} — {title}\n**目標：{title}**\nLANG = zh-Hant-TW\n\nSCOPE:\n" + "".join(f"- {s}\n" for s in scope) + more, encoding="utf-8")
+    return path
+
+
+def test_ki_340_look_before_new_work(tmp):
+    """5.2.0 KI-340 / KI-344: an order that names a path the project does not have is new work: the lookup is made and
+    attached by the dispatch check. What the title says does not count; work on what is there needs no lookup."""
+    root = p520_project(tmp / "ki340", {"assets/old_glove.obj": "v\n"})
+
+    def wrong(module):
+        bad = []
+        for name, want, args in (("a new file", True, ("棒球手套", ["src/glove.obj"])), ("a new folder", True, ("手套", ["src/gloves/**"])),
+                                 ("fix a file that is there", False, ("新增登入按鈕", ["src/login.py"])),
+                                 ("a pattern that fits files", False, ("調整", ["src/**"])), ("a query", False, ("製作清單", ["NONE"])),
+                                 ("asked for again", False, ("手套", ["src/glove.obj"], "已有的東西: N/A 使用者要求重做\n"))):
+            path = p520_order(root, "WO-1.md", *args)
+            if any("HAVE_IT_MISSING" in line for line in module.order_notes(path)) != want:
+                bad.append(name)
+        return bad
+    check("ki340 new work is a path that is not there", not (left := wrong(load_tool_240("have_it"))), left)
+    module = mutant(TOOLS / "have_it.py", [("        if not any(fits(f) for f in files):", "        if False:")], "ki340")
+    if module:
+        killed("ki340 new path", wrong(module))
+    path = p520_order(root, "WO-2.md", "棒球手套", ["src/glove.obj"])
+    expect("ki340 dispatch check attaches the lookup", "dispatch_check.py", 0, "--order", path, says=["HAVE_IT WO-2.md", "找到"], lacks="HAVE_IT_MISSING")
+    text = path.read_text(encoding="utf-8")
+    check("ki340 the order holds what was found and what was not looked at", all(w in text for w in ("assets/old_glove.obj", "NOT_CHECKED HAVE_IT")), text)
+    expect("ki340 attached once", "dispatch_check.py", 0, "--order", path, lacks="HAVE_IT WO-2.md")
+    check("ki340 attached once: the text", path.read_text(encoding="utf-8") == text)
+
+
+def test_ki_341_stopped_work(tmp):
+    """5.2.0 KI-341: an order or a to-do that names what the user stopped is flagged, until a 重啟 row; taking the thing out
+    is no such work."""
+    root = p520_project(tmp / "ki341")
+    register = root / "DIRECTOR" / "DECISION_REGISTER.md"
+    stop = "| PO-1 | 使用者：不做了 | 停做：故事模式、story mode |\n"
+
+    def wrong(module):
+        bad = []
+        for name, want, rows, args in (("the stopped thing", True, stop, ("故事模式第二章", ["src/login.py"])),
+                                       ("its other name, in a path", True, stop, ("第二章", ["src/story_mode/ch2.py"])),
+                                       ("other work", False, stop, ("登入", ["src/login.py"])),
+                                       ("taking it out", False, stop, ("移除故事模式", ["src/story_mode/**"])),
+                                       ("started again", False, stop + "| PO-2 | 重啟：故事模式 |\n", ("第二章", ["src/story_mode/ch2.py"])),
+                                       ("a register with no such row", False, "", ("故事模式", ["src/login.py"]))):
+            register.write_text(rows, encoding="utf-8")
+            if any("STOPPED_WORK" in line for line in module.order_notes(p520_order(root, "WO-1.md", *args))) != want:
+                bad.append(name)
+        return bad
+    check("ki341 stopped work", not (left := wrong(load_tool_240("have_it"))), left)
+    module = mutant(TOOLS / "have_it.py", [("            if group not in told and holds(text, word):", "            if False:")], "ki341")
+    if module:
+        killed("ki341 the word", wrong(module))
+    register.write_text(stop, encoding="utf-8")
+    (root / "DIRECTOR" / "REQUESTS.md").write_text(P520_REQ + "| R-1 | 故事模式加結局 | 遊戲 | 未生效 | | 甲 | 2099-01-01 |\n", encoding="utf-8")
+    said = load_tool_240("request_ledger").look(root / "DIRECTOR")["lines"]
+    check("ki341 the request table too", any("STOPPED_WORK R-1" in l for l in said), said)
+
+
+def test_ki_343_said_before(tmp):
+    """5.2.0 KI-343: a message much like a correction on record is pointed out (by its letters, not by phrases); a
+    correction made twice with no automatic check is listed."""
+    root = p520_project(tmp / "ki343")
+    lessons = root / "DIRECTOR" / "ANTI_REPEAT_INDEX.md"
+    table = "## 使用者糾正過的事\n| 編號 | 使用者原話 | 規則 | 再犯次數 | 自動檢查 |\n|---|---|---|---|---|\n"
+    lessons.write_text(table + "| US-01 | 畫面不要用舊字型 | 用新字型 | 2 | 無 |\n", encoding="utf-8")
+
+    def wrong(module):
+        cases = (("為什麼畫面又用舊字型", True), ("畫面還是舊字型啊，不要用", True), ("幫我查明天的天氣", False), ("字型", False), ("<task-notification>畫面不要用舊字型", False))
+        return [text for text, want in cases if bool(module.said_before(root / "DIRECTOR", text)) != want]
+    check("ki343 the same thing again", not (left := wrong(load_tool_240("request_ledger"))), left)
+    module = mutant(TOOLS / "request_ledger.py", [("        if share >= least and (", "        if False and (")], "ki343")
+    if module:
+        killed("ki343 alike", wrong(module))
+    ledger = load_tool_240("request_ledger")
+    check("ki343 twice and only words", ledger.check_corrections(root / "DIRECTOR", root)[0] == ["US-01（2 次）"], ledger.check_corrections(root / "DIRECTOR", root))
+    f502_write(root, {"DIRECTOR/tools/local_checks/no_old_font.py": "x\n"})
+    lessons.write_text(table + "| US-01 | 畫面不要用舊字型 | 用新字型 | 2 | local_checks/no_old_font.py |\n", encoding="utf-8")
+    check("ki343 with a check that is there", ledger.check_corrections(root / "DIRECTOR", root)[0] == [], ledger.check_corrections(root / "DIRECTOR", root))
+
+
+def test_ki_344_work_with_no_order(tmp):
+    """5.2.0 KI-344: work handed over in a chat with no order and no lookup this round gets one hint, never a block."""
+    root = p520_project(tmp / "ki344")
+    long = "請做一個新的主選單畫面，要有開始、設定、離開三個按鈕，做好之後把截圖存到輸出資料夾，並且回報你用了哪些檔案和多少時間，" * 2
+
+    def said(module, state, tool, prompt, session="s", before=None, **more):
+        if before:
+            module.hook_lines("PostToolUse", {"tool_name": "Bash", "tool_input": {"command": before}, "session_id": session}, root, state_dir=state)
+        return any("H-344" in l for l in module.hook_lines("PreToolUse", {"tool_name": tool, "tool_input": {"prompt": prompt, **more}, "session_id": session},
+                                                           root, state_dir=state))
+
+    def wrong(module, tag):
+        state = lambda n: tmp / "ki344" / f"state{tag}{n}"  # noqa: E731
+        return [name for name, got, want in (
+            ("no order", said(module, state(1), "Agent", long), True), ("a second time in the round", said(module, state(1), "Agent", long), False),
+            ("an order", said(module, state(2), "Agent", "WO-12 " + long), False), ("looked first", said(module, state(3), "Agent", long,
+             before="python tools/have_it.py find 選單"), False), ("a small thing", said(module, state(4), "Agent", "修一個錯字"), False),
+            ("a reader", said(module, state(5), "Agent", long, subagent_type="Explore"), False)) if got != want]
+    check("ki344 the hint", not (left := wrong(load_tool_240("rule_hints"), "a")), left)
+    module = mutant(TOOLS / "rule_hints.py", [('return [("H-344", ', 'return [][:0] and [("H-344", ')], "ki344")
+    if module:
+        killed("ki344 the hint", wrong(module, "b"))
+
+
+def test_ki_348_what_was_looked_at(tmp):
+    """5.2.0 KI-348: a check says what it did not look at; nothing looked at is a broken check, but not in a new project."""
+    root = p520_project(tmp / "ki348", {f"content/{d}/page{n}.html": "x\n" for d in ("news", "team") for n in range(3)})
+    orders = f502_write(root, {"DIRECTOR/orders/WO-1.md": "# x\n"})
+    context = {"text": "", "repo": str(root), "config": None}
+
+    def rows(rt, scope):
+        shutil.rmtree(tmp / "ki348c", ignore_errors=True)
+        folder = f502_write(tmp / "ki348c", {"pages.py": f"SCOPE = {scope!r}\ndef check(gate, context):\n    return []\n"})
+        return " ".join(text for _, text in rt.local_checks("dispatch_check", context, folder))
+
+    def wrong(rt):
+        out = []
+        for name, scope, want in (("half of it", {"covers": ["content/news/*.html"]}, "COVERAGE_OUTSIDE"), ("all", {"covers": ["content/**/*.html"]}, ""),
+                                  ("left out, with why", {"covers": ["content/news/*.html"], "exclude": {"content/team/**": "名單由人看"}}, ""),
+                                  ("left out, no why", {"covers": ["content/news/*.html"], "exclude": {"content/team/**": ""}}, "COVERAGE_NO_REASON"),
+                                  ("a wrong path", {"covers": ["contents/*.html"]}, "COVERAGE_EMPTY")):
+            got = rows(rt, scope)
+            if (want not in got) if want else ("COVERAGE" in got):
+                out.append(f"{name}: {got}")
+        return out
+    check("ki348 a project's check says its coverage", not (left := wrong(load_tool_240("_runtime"))), left)
+    module = mutant(TOOLS / "_runtime.py", [("    return module.declared(context[\"repo\"], scope, module.fresh(director))", "    return []")], "ki348")
+    if module:
+        killed("ki348 coverage", wrong(module))
+    shutil.rmtree(orders / "DIRECTOR" / "orders")
+    check("ki348 a new project has nothing to look at yet", "COVERAGE" not in rows(load_tool_240("_runtime"), {"covers": ["contents/*.html"]}))
+    log = root / "DIRECTOR" / "DIRECTOR_LOG.md"
+    log.write_text("| 2026-12-22 | DISPATCH WO-1 sent to worker\n", encoding="utf-8")
+    expect("ki348 records nobody could read are no clean result", "dispatch_check.py", 1, "--log", log, "--strict", says="DISPATCH_NONE_READ")
+    log.write_text("nothing sent yet; DISPATCH comes later\n", encoding="utf-8")
+    expect("ki348 a log with no record is fine", "dispatch_check.py", 0, "--log", log, "--strict", lacks="DISPATCH_NONE_READ")
+
+
+def test_ki_359_reminders_reach_the_agent(tmp):
+    """5.2.0 KI-359: what a Stop hook reminds of waits in a box and is handed out by the next hook whose text the agent
+    gets, once; a project without a Stop hook has its lists looked at after a tool call; a subagent gets none."""
+    root = p520_project(tmp / "ki359", {"DIRECTOR/director_work.json": "{}\n", "DIRECTOR/orders/WO-1.md": "# x\n",
+                                        "DIRECTOR/REQUESTS.md": P520_REQ + "| R-1 | 深色 | 設定 | 未生效 | | 甲 | 2020-01-01 |\n"})
+    call = lambda event, session="s", **more: {"tool_name": "Read", "tool_input": {}, "session_id": session, "cwd": str(root), **more}  # noqa: E731
+
+    def wrong(module):
+        shutil.rmtree(root / "DIRECTOR" / ".dw_state", ignore_errors=True)
+        lines = lambda event, *a, **k: "\n".join(module.hook_lines(event, call(event, *a, **k), root))  # noqa: E731
+        out, first = [], lines("PostToolUse", agent_id="x")
+        out += ["a subagent got it"] if first else []
+        out += [] if "REQUEST_OVERDUE" in lines("PostToolUse") else ["no Stop hook: the lists were not looked at"]
+        out += ["said twice"] if "REQUEST_OVERDUE" in lines("PreToolUse") else []
+        out += [] if "REQUEST_OVERDUE" in lines("PreToolUse", "other") else ["another session of the project did not get it"]
+        return out
+    check("ki359 the box", not (left := wrong(load_tool_240("rule_hints"))), left)
+    module = mutant(TOOLS / "rule_hints.py", [("            notices.project_check(state, now=now)", "            pass")], "ki359")
+    if module:
+        killed("ki359 the lists", wrong(module))
+    notices = load_tool_240("notices")
+    state = notices.home(root / "src")
+    check("ki359 one box for the project", state == (root / "DIRECTOR" / ".dw_state").resolve(), state)
+    f502_write(root, {"DIRECTOR/RESUME_STATE.md": "## TODO\n- [ ] BLOCKED 等使用者 UNBLOCK_AT: 2020-01-01\n- [x] a\n"})
+    data = json.dumps({"session_id": "s9", "last_assistant_message": "BLOCKED_ON_PO 派工 DISPATCH WO-3 已送出", "hook_event_name": "Stop"})
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "stop_gate.py"), "--hook", "stop", "--config",
+                           str(root / "DIRECTOR" / "director_work.json")], input=data.encode("utf-8"), capture_output=True, timeout=120)
+    kept = notices.waiting(state, "s9", 9)
+    check("ki359 what the Stop hook reminds of waits for the agent", "REMIND" not in done.stdout.decode("utf-8") or any(s == "stop:s9" for s, _ in kept),
+          (done.stdout.decode("utf-8")[:300], kept))
+    check("ki359 a Stop reminder is for its own session", not any(s == "stop:s9" for s, _ in notices.waiting(state, "zz", 9)))
+    notices.post(state, "x", "新的事")
+    out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), "--file", str(root / "DIRECTOR" / "RESUME_STATE.md")],
+                         input=json.dumps({"source": "resume", "session_id": "s8"}).encode(), capture_output=True, timeout=120).stdout.decode("utf-8")
+    check("ki359 the start of a session hands them out", "新的事" in out and "OPEN_RESULTS" in out, out)
+
+
+def test_ki_359_a_round_without_a_stop_hook(tmp):
+    """5.2.0 KI-359 (WEB-9): with no Stop hook a round ends by itself after two hours, so its counts start again."""
+    module, state = load_tool_240("rule_hints"), tmp / "ki359r"
+
+    def counted(rules):
+        shutil.rmtree(state, ignore_errors=True)
+        rules._bump(state, "s", sent=9)
+        rounds = json.loads((state / rules.ROUNDS).read_text(encoding="utf-8"))
+        rounds["s"]["since"] -= 3 * 3600
+        (state / rules.ROUNDS).write_text(json.dumps(rounds), encoding="utf-8")
+        return rules._bump(state, "s", sent=1)
+    entry = counted(module)
+    check("ki359 a new round after two hours", entry["counts"]["sent"] == 1 and entry["n"] == 1, entry)
+    wrong = mutant(TOOLS / "rule_hints.py", [("ROUND_HOURS = 2\n", "ROUND_HOURS = 99999\n")], "ki359r")
+    if wrong:
+        killed("ki359 round", counted(wrong)["counts"]["sent"] != 1)
+
+
+def p520_transcript(path, *rows):
+    """A Claude Code transcript: ("user" | "assistant" | "tool", text)."""
+    lines = []
+    for n, (role, text) in enumerate(rows):
+        content = [{"type": "tool_result", "content": text}] if role == "tool" else [{"type": "text", "text": text}]
+        lines.append(json.dumps({"type": "user" if role == "tool" else role, "uuid": f"u{n}", "message": {"role": "user" if role == "tool" else role,
+                                                                                                          "content": content}}, ensure_ascii=False))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def test_ki_355_text_between_tool_calls(tmp):
+    """5.2.0 KI-355: the texts between two tool calls are checked too: at the tool call, and at the end of the round."""
+    root = p520_project(tmp / "ki355", {"DIRECTOR/director_work.json": json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}})})
+    english = "Now let me run the tests and check the results again."
+
+    def wrong(module, tag):
+        out = []
+        for n, (name, text, want) in enumerate((("english", english, True), ("chinese", "我先跑測試，再看結果有沒有過。", False),
+                                                ("chinese with names", "我改 `hook_guard.py` 的 released，再跑 selftest。", False), ("a word", "Done.", False))):
+            source = p520_transcript(root / f"t{tag}{n}.jsonl", ("user", "幫我測"), ("assistant", text), ("tool", "ok"))
+            got = module.hook_lines("PostToolUse", {"tool_name": "Read", "tool_input": {}, "session_id": f"{tag}{n}", "transcript_path": str(source)}, root,
+                                    state_dir=tmp / "ki355" / "state")
+            if any("H-355" in l for l in got) != want:
+                out.append(name)
+        return out
+    check("ki355 at the tool call", not (left := wrong(load_tool_240("rule_hints"), "a")), left)
+    module = mutant(TOOLS / "rule_hints.py", [("        if not line:\n            return []\n        key = f\"{session}:", "        if True:\n            return []\n        key = f\"{session}:")], "ki355")
+    if module:
+        killed("ki355 at the tool call", wrong(module, "b"))
+    source = p520_transcript(root / "end.jsonl", ("user", "幫我測"), ("assistant", english), ("tool", "ok"), ("assistant", "測試都過了，沒有要你處理的事。"))
+    out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "lang_check.py"), "--hook", "stop", "--config", str(root / "DIRECTOR" / "director_work.json"),
+                          "--state", str(tmp / "ki355" / "lang.json")], input=json.dumps({"transcript_path": str(source), "last_assistant_message": "測試都過了，沒有要你處理的事。"}).encode(),
+                         capture_output=True, timeout=60).stdout.decode("utf-8")
+    check("ki355 at the end of the round, a reminder and no block", "1 則工作中途的說明" in out and "block" not in out, out)
+
+
+def test_ki_357_header_older_than_the_notes(tmp):
+    """5.2.0 KI-357: a RESUME_STATE whose header is older than the notes below it is said at the start of a session."""
+    now = datetime.datetime(2026, 12, 22, 8, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
+    head = "PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: NONE\n\n# RESUME_STATE\n"
+
+    def wrong(module):
+        cases = (("older", "UPDATED: 2026-12-21 15:42\n- 2026-12-22 07:30 做完\n", True), ("the same", "UPDATED: 2026-12-22 07:30\n- 2026-12-22 07:40 做完\n", False),
+                 ("a plan", "UPDATED: 2026-12-21 15:42\n- 預計 2026-12-22 07:30 上線\n", False), ("a later time", "UPDATED: 2026-12-21 15:42\n- 2026-12-24 07:30 x\n", False),
+                 ("in code", "UPDATED: 2026-12-21 15:42\n```\n2026-12-22 07:30 x\n```\n", False), ("no header", "- 2026-12-22 07:30 x\n", False))
+        return [name for name, text, want in cases if bool(module.stale_header(head + text, now)) != want]
+    check("ki357 the header", not (left := wrong(load_tool_240("check_future_time"))), left)
+    module = mutant(TOOLS / "check_future_time.py", [("newest[0] - top[0] > datetime.timedelta(minutes=slack_min)", "False")], "ki357")
+    if module:
+        killed("ki357 the header", wrong(module))
+    root = p520_project(tmp / "ki357", {"DIRECTOR/RESUME_STATE.md": head + "UPDATED: 2026-12-21 15:42 +08:00\n- 2026-12-22 07:30 做完\n"})
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), "--file", str(root / "DIRECTOR" / "RESUME_STATE.md"), "--now", now.isoformat()],
+                          input=b"", capture_output=True, timeout=120)
+    check("ki357 said at the start", done.returncode == 0 and "RESUME_HEADER_OLD" in done.stdout.decode("utf-8"), done.stdout.decode("utf-8", "replace"))
+
+
+def test_ki_346_version_with_a_v(tmp):
+    """5.2.0 KI-346: `v4.0.0` in a rule file is a version too."""
+    folder = f502_write(tmp / "ki346", {"DIRECTOR/INDEX.md": "規則包 v4.0.0\n規則包 V5.2.0\n5.0.0 起的規則包\nour app is v1.2.3\n", "DIRECTOR/tools/x": ""})
+    said = load_tool_240("install").old_versions(folder / "DIRECTOR" / "tools", "5.2.0", "v4.0.0")
+    check("ki346 the old one, not the new one", len(said) == 1 and ":1 says 4.0.0" in said[0], said)
+    module = mutant(TOOLS / "install.py", [('VERSION_WORD = re.compile(r"(?<![\\w.])[vV]?', 'VERSION_WORD = re.compile(r"(?<![\\w.])')], "ki346")
+    if module:
+        killed("ki346 the letter", module.old_versions(folder / "DIRECTOR" / "tools", "5.2.0", "v4.0.0") != said)
+
+
+def test_ki_349_install_from_inside(tmp):
+    """5.2.0 KI-349: an install started from inside DIRECTOR/tools goes through, or says to leave the folder; and the
+    install makes the table of requests (KI-347), once."""
+    root = p520_project(tmp / "ki349")
+    tools = root / "DIRECTOR" / "tools"
+    expect("ki349 first install", "install.py", 0, "install", "--to", tools, "--execute", says=["INSTALL: DONE", "REQUESTS_MADE"])
+    (tools / "hints.py").write_text("# old\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "install.py"), "install", "--to", str(tools), "--execute"],
+                          cwd=tools, capture_output=True, timeout=300)
+    out = done.stdout.decode("utf-8")
+    check("ki349 from inside", (done.returncode == 0 and "INSTALL: DONE" in out and (tools / "hints.py").read_bytes() == (TOOLS / "hints.py").read_bytes())
+          or "先離開這個資料夾" in out, out[-800:])
+    check("ki349 the table is made once", "REQUESTS_MADE" not in out, out[-400:])
+
+
+def test_ki_363_orders_that_are_not_there(tmp):
+    """5.2.0 KI-363: an order file that is not there stops the dispatch check; a number another order has, and a finished
+    order overwritten by another job, are pointed out with the next free number."""
+    root = p520_project(tmp / "ki363", {"DIRECTOR/orders/WO-07.md": "# WO-07 — 備份資料庫\nLANG = zh\n", "DIRECTOR/orders/WO-09-login.md": "# WO-09 — 登入\nLANG = zh\n"})
+    orders = root / "DIRECTOR" / "orders"
+    expect("ki363 no such file", "dispatch_check.py", 1, "--order", orders / "WO-10.md", says="ORDER_MISSING")
+
+    def wrong(module):
+        out = []
+        for name, file, title, want in (("another job under the name", "WO-07.md", "改首頁顏色", "ORDER_OVERWRITTEN"), ("the same job reworded", "WO-07.md", "備份資料庫（改版）", ""),
+                                        ("a number in use", "WO-09-menu.md", "選單", "ORDER_NUMBER_TAKEN"), ("a report of the order", "WO-09_REPORT.md", "登入", ""),
+                                        ("a new number", "WO-10.md", "選單", "")):
+            path = orders / file
+            before = path.read_bytes() if path.is_file() else None
+            path.write_text(f"# {path.stem} — {title}\nLANG = zh\n", encoding="utf-8")
+            got = " ".join(module.same_number(path))
+            if (want not in got or ("WO-10" not in got)) if want else got:
+                out.append(f"{name}: {got}")
+            path.write_bytes(before) if before is not None else path.unlink()
+        return out
+    check("ki363 numbers", not (left := wrong(load_tool_240("dispatch_check"))), left)
+    module = mutant(TOOLS / "dispatch_check.py", [("    if others and not REVISION_TAIL", "    if False and not REVISION_TAIL")], "ki363")
+    if module:
+        killed("ki363 numbers", wrong(module))
+
+
+# ==== 520 end ====
+
+
 def main(argv=None):
     global ONLY
     sys.stdout.reconfigure(encoding="utf-8")
@@ -42499,6 +42937,23 @@ def main(argv=None):
         guarded(test_ki_335_sample_local_checks, tmp)
         guarded(test_ki_336_registered_test_exists_in_its_layer, tmp)
         # ---- 502F end ----
+        # ---- 520 begin ----
+        guarded(test_ki_347_requests_in_the_delivered_version, tmp)
+        guarded(test_ki_347_interim_copy, tmp)
+        guarded(test_ki_342_results_need_an_end, tmp)
+        guarded(test_ki_340_look_before_new_work, tmp)
+        guarded(test_ki_341_stopped_work, tmp)
+        guarded(test_ki_343_said_before, tmp)
+        guarded(test_ki_344_work_with_no_order, tmp)
+        guarded(test_ki_348_what_was_looked_at, tmp)
+        guarded(test_ki_359_reminders_reach_the_agent, tmp)
+        guarded(test_ki_359_a_round_without_a_stop_hook, tmp)
+        guarded(test_ki_355_text_between_tool_calls, tmp)
+        guarded(test_ki_357_header_older_than_the_notes, tmp)
+        guarded(test_ki_346_version_with_a_v, tmp)
+        guarded(test_ki_349_install_from_inside, tmp)
+        guarded(test_ki_363_orders_that_are_not_there, tmp)
+        # ---- 520 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

@@ -471,6 +471,27 @@ def note_tool_use(call=None, hook=None, config=None):
 # ---- 5.1.0 (KI-303): the project's own checks, tools/local_checks/*.py ----
 
 LOCAL_CHECK_SECONDS = 10
+INTERIM_LEDGER = "5.1.0 interim check (KI-347"  # 5.2.0: the copy 5.1.0 projects made by hand; request_ledger.py does it now
+
+
+def interim_ledger(path):
+    """5.2.0 (KI-347): is this file the 5.1.0 interim request_ledger.py? Then the built-in check says the same and the copy
+    is left out, so nothing is said twice. A file of that name with other text is the project's own and runs."""
+    try:
+        return path.name == "request_ledger.py" and INTERIM_LEDGER in path.read_text(encoding="utf-8-sig", errors="replace")[:400]
+    except OSError:
+        return False
+
+
+def coverage_of(scope, context):
+    """5.2.0 (KI-348): the COVERAGE_ rows of a check that declares SCOPE (check_scope.declared); [] without a repo."""
+    if not context.get("repo"):
+        return []
+    spec = importlib.util.spec_from_file_location("dw_check_scope", pathlib.Path(__file__).with_name("check_scope.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    director = pathlib.Path(context["config"]).parent if context.get("config") else pathlib.Path(context["repo"]) / "DIRECTOR"
+    return module.declared(context["repo"], scope, module.fresh(director))
 
 
 def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
@@ -483,6 +504,9 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
         def check(gate, context):             # context: a dict, a copy; a gate fills in what it knows of
             return [("WARN", "why, and what to do instead")]      # "repo", "config", "text", "path"
 
+    5.2.0 (KI-348): a check may also say what it covers, SCOPE = {"covers": [globs], "exclude": {glob: reason}}: files of
+    the same kind outside it, and a scope that matches nothing, come back as one WARN each (check_scope.py).
+
     "BLOCK" makes the gate block with that text, "WARN" prints it; None or [] is nothing to say. Order: file name.
     A check that cannot be read, raises, answers something else or takes longer than `seconds` gives one WARN
     LOCAL_CHECK_BROKEN and nothing else: a broken local check never blocks and never stops the gate. What it prints
@@ -490,7 +514,7 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
     folder = pathlib.Path(folder) if folder else pathlib.Path(__file__).resolve().parent / "local_checks"
     out = []
     for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
-        if path.name.startswith("_"):
+        if path.name.startswith("_") or interim_ledger(path):
             continue
         got = {}
 
@@ -502,6 +526,8 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
                 spec.loader.exec_module(module)
                 if gate in getattr(module, "GATES", (gate,)):
                     got["rows"] = [(str(level).upper(), str(text)) for level, text in module.check(gate, copy.deepcopy(context)) or []]
+                    if hasattr(module, "SCOPE"):  # 5.2.0 (KI-348): what it covers, and what of that kind it does not
+                        got["rows"] += coverage_of(module.SCOPE, context)
                 else:
                     got["rows"] = []
             except BaseException as error:  # noqa: BLE001 - sys.exit() in a check must not end the gate either

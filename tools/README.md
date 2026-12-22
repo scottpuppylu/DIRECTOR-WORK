@@ -66,6 +66,11 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <UTC 時間> wake_at=<重置 + 3 分鐘> local=<同一時間的本機時間>`（5.1.0 起兩種並列）；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。5.1.0（KI-323）：緩衝依序看 `--margin <秒>`、專案的 `runtime.stop_gate.wake_margin_min`（分鐘，`--config` 可指定設定檔）、預設 3 分鐘。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
 | `tool_use.py`（5.1.0） | 哪些工具真的有在用（KI-319）：hook 自動記下跑過的工具，`doctor.py`、setup、`install.py` 列出屬於派工／收尾／發版／接續步驟卻沒跑過或沒安裝的。時機表是 `tools/TOOL_WHEN.json` | `<狀態資料夾>/tool_use/` 每支工具一個小檔 | 不花 |
+| `request_ledger.py`（5.2.0，KI-347、342、343、348） | 使用者要求的事有沒有進到他真正拿到的版本：讀 `DIRECTOR/REQUESTS.md`（一條要求一列），對照交付版本的提交、開關、檢查；逾期、沒證據、沒進版本、開關沒開都提醒。派工、收工、發版、接續自動跑；`init` 產生空表 | exit 0（只提醒） | 不寫（`init` 只寫不存在的表） |
+| `have_it.py`（5.2.0，KI-340、341） | 先查做過的東西：`find 詞` 查檔案、未併入分支、紀錄；`order 工單` 查這張要新做的東西並寫進工單；`stopped` 找使用者停做卻又出現的工作 | exit 0；查不到東西可查 1 | `order` 由 dispatch_check 寫進工單 |
+| `consent.py`（5.2.0，KI-351、372） | 使用者的同意：`messages` 列訊息編號，`grant --message <編號> -- <指令>` 記錄核准（原話由程式照抄），`read --upto <編號> --verdict 仍有效／改了／取消` 記下後來的訊息讀過了，`done` 結束，`status` 列出核准和執行紀錄。`hook_guard.py` 只查事實：真的是使用者說的、原話沒變、對象一致、後來的話都讀過 | exit 0；不成立 1 | git 資料夾的 `dw-consents/` |
+| `notices.py`（5.2.0，KI-359） | 共用函式庫：提醒的待送信箱。Stop hook 的文字送不到模型，所以先放這裡，由下一個送得到的 hook 交出去 | — | 狀態資料夾的 `notices.json` |
+| `check_scope.py`（5.2.0，KI-348） | 共用函式庫：檢查要說查了什麼、沒查什麼；0 項＝檢查壞了；專案檢查可寫 `SCOPE` 宣告範圍 | — | — |
 | `known_issues_check.py`（5.0.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
 | `lesson_ids_check.py`（5.0.0） | 教訓 G 編號檢查：`docs/10` 是唯一發號處，一號一條、最大號以下沒用的號碼要寫在 `空號：` 行；`--next` 印下一個號碼；`--inbox <收件記錄>` 對照收件記錄寫的 G 號和 `docs/10` 的 `收件對照：` 是否一致。只讀 |
 | `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |

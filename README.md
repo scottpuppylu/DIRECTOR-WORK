@@ -71,8 +71,6 @@
 | `director_work.example.json` | 工具設定範例 | 建置時 |
 | `VERSION`、`CHANGELOG.md` | 版號、各版改了什麼 | 建置、升級時 |
 
-5.1.0 必做：[防漏查](interim_5.1.0/README.md)，已裝也補做。
-
 ## 所屬系列
 
 基板只放和平台無關的規則和工具；變體加上 `adapters/<平台>/`。

@@ -904,6 +904,19 @@ def state_path(settings, base, session):
     return rt.at(base, settings["stop_gate"]["state_dir"]) / f"stop_gate-{safe}.json"
 
 
+def keep_for_agent(call, base, lines, now):
+    """5.2.0 (KI-359): what this Stop reminds of also waits in notices.py: where a Stop reminder is shown to the user only,
+    the agent gets it at its next tool call. A stop with nothing to say takes the old reminder of the session away."""
+    try:
+        notices, session = sibling("notices"), str(call.get("session_id") or "-")
+        state = notices.home(base) or pathlib.Path(base) / ".dw_state"
+        text = "\n".join(line for line in lines if line)
+        notices.post(state, f"stop:{session}", f"上一次停下時的提醒（使用者看得到，你當時收不到）：{text}" if text else "", now, session)
+        notices.project_check(state, now=now)
+    except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
+        pass
+
+
 def hook(call, settings, base, now, fmt, config=None):
     message = call.get("last_assistant_message") if isinstance(call.get("last_assistant_message"), str) else ""
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config)
@@ -913,6 +926,7 @@ def hook(call, settings, base, now, fmt, config=None):
         note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.1.0 (KI-319): said once per change, never a block
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the gate
         note = None
+    keep_for_agent(call, base, [result["why"] if result["state"] == "REMIND" else "", *hints], now)
     if note and result["state"] == "PASS":
         result = {**result, "state": "REMIND", "why": f"{result['why']} | {note}"}
     elif note:
