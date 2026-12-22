@@ -51,6 +51,22 @@ def test_b3a_word_lists_in_reports_and_records(tmp):
     tree.interrupted = real
     claim = report.claim_from("- `pytest -q` 沒有一項通過", "pytest -q", False)
     check("b3a 32 a word is read as a claim and compared with the run, as before", claim["exit"] == 0 and report.EXIT.search(claim["line"]) is None, claim)
+    failed = [{"kind": "result", "seq": 7, "ts": "2026-12-23T00:00:00Z", "tool": "Bash", "input": json.dumps({"command": "pytest -q"}), "result": {"status": "error"}}]
+    match, report.matches = report.matches, lambda *a, **k: True
+    wrong = report.check(claim, failed, datetime.timedelta(0), 5, "s")[0]
+    exact = report.check(report.claim_from("- `pytest -q` exit=0", "pytest -q", False), failed, datetime.timedelta(0), 5, "s")[0]
+    report.matches = match
+    check("b3a 32 a sentence that does not fit the run is quoted, an exit code is not", len(wrong) == 1 and "only this sentence" in wrong[0] and "沒有一項通過" in wrong[0]
+          and len(exact) == 1 and "only this sentence" not in exact[0], f"{wrong} {exact}")
+    hints = load_tool_240("rule_hints")
+    write = lambda text: " ".join(hints.for_event("PostToolUse", {"tool_name": "Write", "session_id": text, "tool_input":  # noqa: E731
+                                  {"file_path": "DIRECTOR/PO_PENDING.md", "content": text}}, top, state_dir=top / "state"))
+    guess = write("# 待決\n- 方案 A 還是方案 B？\n")
+    check("b3a 30 a guess says so and names the line; what only the user decides is not guessed at", "H-183" in guess and "第 2 行" in guess and "照字猜的" in guess
+          and "H-183" not in write("# 待決\n- 要不要刪掉舊的紀錄？\n"), guess)
+    heard, at = load_tool_240("heard"), datetime.datetime(2026, 12, 23, tzinfo=datetime.timezone.utc)
+    line = heard.text_of([{"id": "m1", "at": at, "text": "字還是太小"}], at)
+    check("b3a 24 the user's own words are shown, and the list of what was corrected is named", "字還是太小" in line and "ANTI_REPEAT_INDEX.md" in line, line)
     f502_write(top, {"old/DIRECTOR/director_work.json": '{"runtime":{"stop_gate":{"todo_file":"RESUME_STATE.md"}}}', "old/DIRECTOR/RESUME_STATE.md": "# 狀態\n## 還沒處理的事\n- 甲\n"})
     out = run("migrate_check.py", "--project", top / "old")[1]
     check("b3a 33 the sections there are, to choose from", "待辦在哪一段請自己看：狀態、還沒處理的事" in out, out[-600:])
