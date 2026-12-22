@@ -87,6 +87,7 @@ def test_b3a_a_handover_is_checked(tmp):
     code, out = take("a")
     check("b3a B14 no handover: quiet", code == 0 and out.strip() == "HANDOFF_TAKEOVER: OK 沒有換手" and inject.taken_over(director, "a") == [], out)
     run("handoff.py", "export", "--director", director)
+    check("b3a B14 the one who exported comes back: quiet, and the list stays unread for the next one", take("a")[0] == 0)
     (director / "DIRECTOR_LOG.md").write_text("# changed after the export\n", encoding="utf-8")
     said = inject.taken_over(director, "b")
     check("b3a B14 the next conversation is told what does not match", said and "換了人接手" in said[0] and "STALE" in " ".join(said), said)

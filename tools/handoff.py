@@ -475,7 +475,9 @@ def cmd_takeover(args, director):
     code = 0
     if fresh and (seen.get("session") != now_["session"] or not now_["session"]):
         code = cmd_verify(args, director)
-    elif other and not fresh:
+    elif fresh:  # the one who made it goes on: it is still for the next one to check
+        now_["manifest"], fresh = seen.get("manifest", ""), False
+    elif other:
         problems = index_problems(director)
         for line in problems:
             print(f"  - {line}")
