@@ -21,6 +21,8 @@ without hooks gets the checks of the end of a turn in `dispatch` and `done` (KI-
 
 Exit 0 nothing to do, 1 something to do, 2 nothing was checked or a tool that should run did not (never OK then). pretest: director_work.json "pretest": {"pre_tr": ["--config", "PRE_TR.json"],
 "hash_check": [...], "own name": {"cmd": [...]}}: only what is named there runs; {python}, {repo} and {director} are filled in.
+A check of the project's own with "reuse": {"files": [...], "env": [...]} (what it depends on besides what git sees) does not run again while
+nothing changed (evidence_record.py run --reuse, KI-393); --fresh runs it. Not for one that measures speed or hunts a fault that comes and goes.
 """
 import argparse
 import concurrent.futures
@@ -100,7 +102,7 @@ def lacking(path):
     return Skip(f"沒有 {path.name}" if path else "專案寫明不用")
 
 
-def plan(what, args, repo, director, config, days):
+def plan(what, args, repo, director, config, days, fresh=False):
     """[(what it looks at, tool, its arguments or Skip)] of one moment."""
     log, resume = director / "DIRECTOR_LOG.md", resume_of(repo, director)
     own = _load("_runtime").registered  # KI-420: the files this project registered, not only DW's names
@@ -156,10 +158,10 @@ def plan(what, args, repo, director, config, days):
         return [("額度花在哪", "quota_report", ["--since", since]), ("各對話用量", "usage_report", ["--since", since]),
                 ("用在哪類工作", "usage_mix", ["--since", since, "--check"]),
                 ("重看紀錄和乾等", "poll_hint", ["report", "--log", str(audit), "--days", str(days)] if audit else Skip("沒有動作紀錄（沒接稽核 hook）"))]
-    return pretest(args, repo, director, config)
+    return pretest(args, repo, director, config, fresh)
 
 
-def pretest(changed, repo, director, config):
+def pretest(changed, repo, director, config, fresh=False):
     """Only what the project set up."""
     try:
         conf = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")).get("pretest") if config else None
@@ -173,7 +175,12 @@ def pretest(changed, repo, director, config):
     out = []
     for name in [*PRETEST, *(n for n in conf if n not in PRETEST)]:
         row = conf.get(name)
-        if isinstance(row, dict) and isinstance(row.get("cmd"), list):
+        reuse = row.get("reuse") if isinstance(row, dict) else None
+        if isinstance(row, dict) and isinstance(row.get("cmd"), list) and isinstance(reuse, dict):  # KI-393
+            uses = [x for key, flag in (("files", "--uses"), ("env", "--uses-env")) for word in fill(reuse.get(key) or []) for x in (flag, word)]
+            out.append((name, "evidence_record", ["run", "--reuse", "--verbose", "--out-dir", str(_load("_runtime").state_home(director) / "reuse"), "--label", name,
+                                                  "--cwd", str(repo), *uses, *(["--fresh"] if fresh else []), "--", *fill(row["cmd"])]))
+        elif isinstance(row, dict) and isinstance(row.get("cmd"), list):
             out.append((name, None, fill(row["cmd"])))
         elif name in PRETEST and isinstance(row, list):
             row = fill(row)
@@ -233,6 +240,7 @@ def main(argv=None):
     ap.add_argument("--timeout", type=int, default=120, help="seconds for one tool (default 120)")
     ap.add_argument("--all", action="store_true", help="everything each tool prints")
     ap.add_argument("--dry-run", action="store_true", help="only name the calls")
+    ap.add_argument("--fresh", action="store_true", help="pretest: also run the checks that passed on the same content before")
     ap.add_argument("--map", action="store_true", help="health: every rule, tool, test, list and document with its kind, purpose and state")
     a = ap.parse_args(argv)
     if a.map and a.what != "health":
@@ -255,7 +263,7 @@ def main(argv=None):
     files = [str(pathlib.Path(f).resolve()) if a.what != "pretest" else f for f in a.files]
     if a.map:
         return subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "check_inventory.py"), "map", "--all", "--repo", str(repo), "--director", str(director)]).returncode
-    rows = plan(a.what, files, repo, director, config, a.days)
+    rows = plan(a.what, files, repo, director, config, a.days, a.fresh)
     if a.dry_run:
         for what, tool, args in rows:
             print(f"{what}: " + (f"NOT_CHECKED {args}" if isinstance(args, Skip) else " ".join([f"{tool}.py" if tool else "", *args]).strip()))

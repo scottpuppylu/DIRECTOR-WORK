@@ -4501,6 +4501,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "worktree.py try names the branches that collide, with whom and where, before a merge; nothing of the project changes; nothing to try is not a pass."
+    },
+    {
+      "name": "test_b3c_the_same_check_is_not_run_twice",
+      "ki": "KI-393",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "evidence_record.py run --reuse points at the passed record while the commit, the changed files, the named files and settings are the same; a failure, a change, every tenth time, --fresh and outside git run."
     }
   ]
 }

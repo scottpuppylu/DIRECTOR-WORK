@@ -260,3 +260,39 @@ def test_b3c_branches_are_tried_before_the_merge(tmp):
     check("b3c try: a branch that collides with the trunk itself, and one that is not there", code == 1 and "line-a with HEAD: a.txt" in out and "gone（沒有這條分支）" in out, out)
     code, out = run("worktree.py", "try", tmp / "b3c_line-a", "HEAD")
     check("b3c try: nothing to try is not a pass", run("worktree.py", "try", tmp)[0] == 3, out)
+
+
+def test_b3c_the_same_check_is_not_run_twice(tmp):
+    """KI-393: a check that passed is pointed at, not run again, while everything it depends on is the same; anything else and it runs."""
+    top, out_dir = tmp / "b3c_reuse", tmp / "b3c_reuse_out"
+    f502_write(top, {"check.py": "import os, pathlib\np = pathlib.Path(os.environ['B3C_LOG'])\np.write_text(p.read_text() + 'x' if p.exists() else 'x')\n"
+                                 "raise SystemExit(pathlib.Path('code.txt').read_text().strip() != '0')\n", "code.txt": "0\n", ".gitignore": "build/\n", "build/a.bin": "1"})
+    for args in (("init", "-q"), ("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "start")):
+        subprocess.run(["git", "-C", str(top), *args], check=True, capture_output=True)
+    counter = tmp / "b3c_reuse_ran.txt"
+    env = dict(os.environ, B3C_LOG=str(counter), B3C_MODE="fast")
+
+    def go(*more, label="own", script="check.py", **changed):
+        before = len(counter.read_text()) if counter.exists() else 0
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "evidence_record.py"), "run", "--reuse", "--out-dir", str(out_dir), "--label", label,
+                               "--cwd", str(top), "--uses", "build", "--uses-env", "B3C_MODE", *more, "--", sys.executable, script], capture_output=True, encoding="utf-8", env=dict(env, **changed))
+        return len(counter.read_text()) - before, done.returncode, done.stdout + done.stderr
+    first, second = go(), go()
+    check("b3c reuse: it runs once, then the record is pointed at", first[:2] == (1, 0) and second[:2] == (0, 0) and "REUSED" in second[2], (first, second))
+    check("b3c reuse: --fresh runs it", go("--fresh")[0] == 1)
+    check("b3c reuse: another setting of the environment", go(B3C_MODE="slow")[0] == 1)
+    for name, text in (("build/a.bin", "2"), ("new.txt", "n"), ("check.py", (top / "check.py").read_text(encoding="utf-8") + "# changed\n")):
+        f502_write(top, {name: text})
+        ran = go()[0], go()[0]
+        check(f"b3c reuse: {name} changed: it runs, then it is known", ran == (1, 0), ran)
+    f502_write(top, {"code.txt": "1\n"})
+    check("b3c reuse: a failure is never pointed at", [go()[:2], go()[:2]] == [(1, 1), (1, 1)])
+    f502_write(top, {"code.txt": "0\n"})
+    ran = [go()[0] for _ in range(12)]
+    check("b3c reuse: every tenth time it runs all the same", ran.count(1) == 1, ran)
+    f502_write(top, {"touch.py": (top / "check.py").read_text(encoding="utf-8").replace("raise", "pathlib.Path('made.txt').write_text(p.read_text())\nraise", 1)})
+    check("b3c reuse: a check that changes what it looks at is not reusable", [go(label="touch", script="touch.py")[0] for _ in range(2)] == [1, 1])
+    (top / "made.txt").unlink()
+    outside = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "evidence_record.py"), "run", "--reuse", "--out-dir", str(out_dir), "--label", "x", "--cwd", str(tmp), "--",
+                              sys.executable, "-c", "pass"], capture_output=True, encoding="utf-8", env=dict(env, GIT_CEILING_DIRECTORIES=str(tmp)))
+    check("b3c reuse: outside git it always runs", outside.returncode == 0 and "REUSED" not in outside.stdout, outside.stdout)
