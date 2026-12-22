@@ -4397,6 +4397,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the matcher DW gave before is widened; the project's own matcher and its own hooks stay."
+    },
+    {
+      "name": "test_b3b_which_line_names_the_pack",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "only the number right behind the pack's name is its version; another program's number is a hint and --write leaves it."
+    },
+    {
+      "name": "test_b3b_own_checks_are_tried",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an install tries the project's own checks once; a broken one is named and the install is done."
+    },
+    {
+      "name": "test_b3b_stop_check_is_offered_once",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "asked once at an upgrade when hooks run without it; yes adds that one hook and nothing else."
     }
   ]
 }

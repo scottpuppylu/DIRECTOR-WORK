@@ -357,7 +357,7 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
             out.insert(-1, f"~ FIRST_INSTALL {found} file(s) that were already there {kept}; the old folder is backed "
                            f"up whole at {backup}")
         if code == 0:  # 6.0.0 (KI-422)
-            out[-1:-1] = upgrade_lines(to, rules, new["version"], (old or {}).get("version"), True)
+            out[-1:-1] = upgrade_lines(to, rules, new["version"], (old or {}).get("version"), True) + own_checks(to)
         return code, out
     finally:
         drop_lock(lock)
@@ -589,7 +589,8 @@ def upgrade_lines(to, rules, version, before, execute, repo=None):
             return []
         lines = papers(to, rules) if execute else []
         migrate, config = neighbour("migrate_check"), director / "director_work.json"
-        asks = migrate.open_questions(director, migrate.questions(director, config if config.is_file() else None, thresholds(to, repo)))
+        asks = migrate.open_questions(director, migrate.questions(
+            director, config if config.is_file() else None, thresholds(to, repo), bool(before and before != version and no_stop_check(to, repo))))
         known = {row[:2] for row in migrate.read_record(director)}
         new = [q for q in asks if (q["key"], q["now"]) not in known]
         if new and not execute:
@@ -602,12 +603,50 @@ def upgrade_lines(to, rules, version, before, execute, repo=None):
             migrate.note_rows(director, version, [("換版本", before, f"升到 {version}", "—")])
             stopped = neighbour("consent").stopped([director, *project_trees(to, repo)])
             lines += [f"~ CONSENT_STOPPED {len(stopped)} 條長期同意在退回舊版時停用了：{'、'.join(stopped)}。要再用，總監讀過那句原話再登記一次（consent.py grant --always）"] if stopped else []
-            lines += ["NEXT 換上新版的掛鉤和設定：" + " ".join(setup_command(to, tree, True)) for tree in wired(to, repo)]
+            lines += ["NEXT 換上新版的掛鉤和設定：" + " ".join(setup_command(to, tree, True)) for tree in wired(to, repo)
+                      if {n for _, _, d in settings_of(tree) for *_, n in hooks_on(d, to, tree)} != {"stop_gate.py"}]  # it took only that one
             back = pathlib.Path(rules) / "tools" / "install.py"
             lines.append(f'~ BACK 要退回 {before}：python -I -X utf8 "{back.as_posix()}" rollback --to "{pathlib.Path(to).as_posix()}" --version {before} --execute')
         return lines
     except Exception as error:  # noqa: BLE001 - the tools are in place; what was not done is said
         return [f"~ NOT_CHECKED upgrade questions and empty tables: {type(error).__name__}: {error}; run migrate_check.py"]
+
+
+def own_checks(to):
+    """6.0.0 (KI-405): the project's own checks (local_checks/) are tried once with the tools that are now in place. A broken
+    one is named; the install is done either way."""
+    to = pathlib.Path(to).resolve()
+    if not any(p.name[:1] != "_" for p in (to / LOCAL_DIR).glob("*.py")) or not (to / "doctor.py").is_file():
+        return []
+    config, words = to.parent / "director_work.json", ["--local-checks", "--repo", str(to.parent.parent if to.parent.name == "DIRECTOR" else to.parent)]
+    try:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(to / "doctor.py"), *words, *(["--config", str(config)] if config.is_file() else [])],
+                              cwd=to.parent, capture_output=True, encoding="utf-8", errors="replace", timeout=120)
+    except (OSError, subprocess.SubprocessError) as error:
+        return [f"~ NOT_CHECKED local_checks/: {type(error).__name__}; run doctor.py --local-checks"]
+    said = [line for line in done.stdout.splitlines() if line.strip()]
+    if done.returncode == 0 and said:
+        return [f"~ {said[-1]}"]
+    return ["~ LOCAL_CHECKS 專案自己的檢查有跑不起來的（安裝已經完成，不受影響；總監修好再跑一次 doctor.py --local-checks）：",
+            *[f"  {line[:300]}" for line in said or done.stderr.splitlines()[-3:]]]
+
+
+def no_stop_check(to, repo=None):
+    """6.0.0 (KI-405): [worktree] of a project that runs hooks, when none of its settings files runs stop_gate.py at the end of a turn."""
+    setup, with_hooks = neighbour("setup_project_settings"), []
+    for tree in project_trees(to, repo):
+        found = [data for _, _, data in settings_of(tree)]
+        if any(setup.stop_wired(data) for data in found):
+            return []
+        with_hooks += [tree] if any(data.get("hooks") for data in found) else []
+    return [] if any(setup.stop_wired(data) for _, _, data in settings_of(pathlib.Path.home())) else with_hooks
+
+
+def stop_command(to, tree, config=None):
+    """The command that adds the hook of stop_gate.py to one worktree and nothing else."""
+    words = [sys.executable, "-I", "-X", "utf8", (pathlib.Path(to).resolve() / "setup_project_settings.py").as_posix(), "--repo", pathlib.Path(tree).as_posix(),
+             *(["--config", pathlib.Path(config).as_posix()] if config else []), "--stop-gate-only", "--apply"]
+    return " ".join(f'"{w}"' if re.search(r"[\s\\/:]", w) else w for w in words)
 
 
 def setup_command(to, tree, quoted=False, window=None):
@@ -888,6 +927,10 @@ RULE_DOCS = ("DIRECTOR_OPERATING_RULES.md", "INDEX.md", "DIRECTOR_STATE.md", "CL
              "AGENTS.override.md", "GEMINI.md")
 VERSION_WORD = re.compile(r"(?<![\w.])[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")  # 6.0.0 (KI-346): v4.0.0 too
 PACK_WORD = re.compile(r"DIRECTOR-WORK|DW_RULES|\bDW\b|規則包|規則版本|rules? pack|rules version", re.I)
+# 6.0.0 (KI-404): a statement about the pack is its name with the number right behind it; any other line is only a hint
+PACK_VERSION = re.compile(r"(?:DIRECTOR-WORK|DW_RULES|(?<![\w-])DW|規則包|規則版本|rules? pack|rules version)(?:[\s:：=（）()`\"'*|]|版本|版|version|現在|目前|是|用|為)*("
+                          + VERSION_WORD.pattern + ")", re.I)
+NOT_SURE = "（照字找到的，不一定是規則包的版本：讀一次再決定）"
 SINCE = re.compile(r"(?:>=|≥|\bsince|\bfrom)\s*[vV]?\d+\.\d+\.\d+\S*|[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?\s*(?:起|以後|之後|以上|前|or later)")
 
 
@@ -919,7 +962,9 @@ def old_versions(to, version, before=None):
     """5.1.0 (KI-308): lines of the project's rule files that still name another version of the rule pack than `version`:
     ["~ OLD_VERSION <file>:<line> <what it names>"]. Read: RULE_DOCS beside --to and one folder up. A line counts when it
     names the version installed before, or names the pack and only versions other than `version`; `5.0.0 起` (since when a
-    rule holds) is no such statement. Facts only: the project's files are the project's to edit."""
+    rule holds) is no such statement. Facts only: the project's files are the project's to edit. 6.0.0 (KI-404): only a
+    line with the number right behind the pack's name says so for certain, and then only that number is named; the others
+    (`DW needs Python 3.11.0`) end in NOT_SURE and no tool changes them."""
     folder, found = pathlib.Path(to).resolve().parent, []
     version, before = plain_version(version), plain_version(before)
     for path in [base / name for base in (folder, folder.parent) for name in RULE_DOCS]:
@@ -930,7 +975,8 @@ def old_versions(to, version, before=None):
         for n, line in enumerate(text.splitlines(), 1):
             named = [plain_version(v) for v in VERSION_WORD.findall(SINCE.sub(" ", line))]
             if named and version not in named and (before in named or PACK_WORD.search(line)):
-                found.append(f"~ OLD_VERSION {path.as_posix()}:{n} says {', '.join(dict.fromkeys(named))}, the tools are {version}")
+                sure = [plain_version(v) for v in PACK_VERSION.findall(SINCE.sub(" ", line))]
+                found.append(f"~ OLD_VERSION {path.as_posix()}:{n} says {', '.join(dict.fromkeys(sure or named))}, the tools are {version}{'' if sure else NOT_SURE}")
     return found[:20] + ([f"~ OLD_VERSION {len(found) - 20} more line(s)"] if len(found) > 20 else [])
 
 

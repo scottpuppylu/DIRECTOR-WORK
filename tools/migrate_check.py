@@ -25,7 +25,8 @@ orders/. One line per item, `~ <KIND> [auto|manual] <file>:<line> <what>` and ` 
   TO_FILL        a mark of an earlier --write nobody filled in yet (manual)
   CONFIG         what setup_check.py says about director_work.json (manual)
   ASK_USER       6.0.0 (KI-360, KI-422): what only the user decides, all in one question: the 250000 an older DW wrote as
-                 the compaction threshold, and every check his director_work.json has switched off. Nothing of it is
+                 the compaction threshold, every check his director_work.json has switched off, and whether the check
+                 before a stop is to be wired (stop_gate; asked once). Nothing of it is
                  changed by --write. No answer: it stays as he has it. install.py prints the same list once, at the
                  upgrade, and keeps it in UPGRADES.md of the director folder; --answer KEY=keep|change writes his answer
                  there with his words, and `change` also changes director_work.json (backup first)
@@ -54,6 +55,7 @@ STATE_SECTIONS = ("專案概況", "各工作線狀態", "下一步")
 LISTS = ("SCOPE", "FORBIDDEN", "REQUIRED_CHANGES")
 TODO_WORDS = re.compile(r"待辦|待办|to-?do", re.I)
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+STOP_KEY, STOP_CONFIG = "stop_gate", "stop_gate_hook"  # 6.0.0 (KI-405)
 PLAIN = re.compile(r"^[-*] +(?!\[[^\]]?\])(?P<text>\S.*?)\s*$")
 DONE = re.compile(r"^(?:✅|✔️?|☑️?|\[?done\]?[:：]?\s)\s*|^~~(?P<struck>.+)~~$", re.I)
 
@@ -166,9 +168,10 @@ def version_items(files, director, install):
         if text is None:
             continue
         lines = text.split("\n")
-        auto = len(says) == 1 and not DATE.search(lines[n - 1]) and len(install.VERSION_WORD.findall(lines[n - 1])) == 1
+        auto = install.NOT_SURE not in found and len(says) == 1 and not DATE.search(lines[n - 1]) and len(install.VERSION_WORD.findall(lines[n - 1])) == 1
         files.item("OLD_VERSION", auto, path, n, f"says {', '.join(says)}, the tools are {own}", f"write {own}"
-                   + ("" if auto else ", unless the line is history (it has a date or several versions)"))
+                   + ("" if auto else f", unless it is not the pack's version {install.NOT_SURE}" if install.NOT_SURE in found
+                      else ", unless the line is history (it has a date or several versions)"))
         if auto:
             lines[n - 1] = install.VERSION_WORD.sub(lambda m: m[0][:1].strip("0123456789") + own, lines[n - 1])  # `v` stays
             files.change(path, lines)
@@ -336,8 +339,9 @@ def closed(data, defaults):
     return out
 
 
-def questions(director, config, windows=()):
-    """What only the user decides: [{key, now, ask}]. windows: the thresholds in the settings files of the worktrees."""
+def questions(director, config, windows=(), no_stop=False):
+    """What only the user decides: [{key, now, ask}]. windows: the thresholds in the settings files of the worktrees;
+    no_stop: the project runs hooks, but not the check at the end of a turn (asked once: see open_questions)."""
     try:
         data = json.loads(pathlib.Path(config).read_text(encoding="utf-8-sig")) if config else {}
     except (OSError, ValueError):
@@ -354,6 +358,9 @@ def questions(director, config, windows=()):
         named = key.split(":", 1)[-1]
         out.append({"key": key, "now": value if isinstance(value, str) and value.lower() == "off" else "關著",
                     "ask": f"你把這個檢查關掉了：{what or '專案自己的規則'}（{named}）。{more}要繼續關著嗎？"})
+    if no_stop:
+        out.append({"key": STOP_KEY, "now": "沒接", "ask": "「停下前先檢查」還沒接上。接上後，AI 要停下來時程式先看：待辦還有沒有能做的、改過的東西有沒有跑過，有漏就擋一次。"
+                    "不接也照常能用，之後不再問。要接上嗎？"})
     return out
 
 
@@ -381,14 +388,14 @@ def note_rows(director, version, rows, write=None):
 def open_questions(director, asks):
     """The ones without an answer of the user for what stands there now."""
     said = {(key, now): result for key, now, result in read_record(director)}
-    return [q for q in asks if said.get((q["key"], q["now"]), NO_ANSWER) == NO_ANSWER]
+    return [q for q in asks if (said.get((q["key"], q["now"]), NO_ANSWER) == NO_ANSWER if q["key"] != STOP_KEY else (STOP_KEY, q["now"]) not in said)]
 
 
 def ask_lines(asks, command):
     """The one question, ready to be sent, and how the answer is kept."""
     return ([f"ASK_USER 升級有 {len(asks)} 件事要使用者決定，一次問完（一則訊息，照抄下面幾行）；他沒回答就照原本的設定，不用等："]
             + [f"  {n}. {q['ask']}  [{q['key']}]" for n, q in enumerate(asks, 1)]
-            + [f"  -> 他回答後記一次：{command} --answer {asks[0]['key']}=keep（照舊）或 =change（門檻改 40 萬／把檢查打開） --words \"他的原話\"；可以寫好幾個 --answer"])
+            + [f"  -> 他回答後記一次：{command} --answer {asks[0]['key']}=keep（照舊）或 =change（門檻改 40 萬／把檢查打開／接上） --words \"他的原話\"；可以寫好幾個 --answer"])
 
 
 def edited(text, before, after, tries):
@@ -411,6 +418,9 @@ def change_config(text, key):
     if key == "window":
         data["window"] = NEW_WINDOW
         return edited(text, before, data, [(r'("window"\s*:\s*)\d+', rf"\g<1>{NEW_WINDOW}"), (r"^(\s*\{)", rf'\1\n  "window": {NEW_WINDOW},')])
+    if key == STOP_KEY:
+        data[STOP_CONFIG] = True
+        return edited(text, before, data, [(rf'("{STOP_CONFIG}"\s*:\s*)false', r"\g<1>true"), (r"^(\s*\{)", rf'\1\n  "{STOP_CONFIG}": true,')])
     found = next((row for row in closed(data, tool("_runtime").DEFAULTS) if row[0] == key), None)
     if found is None:
         return None
@@ -435,9 +445,9 @@ def json_word(value):
     return r"\g<1>" + json.dumps(value, ensure_ascii=False).replace("\\", "\\\\")
 
 
-def answer(files, director, config, windows, given, words):
+def answer(files, director, config, windows, given, words, no_stop=()):
     """Keep the user's answers; (exit code, lines)."""
-    asks = {q["key"]: q for q in questions(director, config, windows)}
+    asks = {q["key"]: q for q in questions(director, config, windows, bool(no_stop))}
     said = [pair.rpartition("=")[::2] for pair in given]
     wrong = [f"{key}={what}" for key, what in said if key not in asks or what not in ("keep", "change")]
     if wrong:
@@ -466,6 +476,8 @@ def answer(files, director, config, windows, given, words):
         trees = install.wired(director / "tools")
         lines += ["NEXT 設定換成 40 萬，新開的對話開始算：" + " ".join(install.setup_command(director / "tools", tree, True, NEW_WINDOW)) for tree in trees] or [
             f"NEXT 重跑一次專案原本的 setup_project_settings.py --apply，加 --window {NEW_WINDOW}，新開的對話開始算"]
+    if (STOP_KEY, "change") in said:
+        lines += ["NEXT 接上「停下前先檢查」，只加這一個掛鉤，新開的對話開始算：" + tool("install").stop_command(director / "tools", tree, config) for tree in no_stop]
     return 0, lines
 
 
@@ -511,9 +523,9 @@ def main(argv=None):
         config = pathlib.Path(config).resolve() if config else None
         director = config.parent if config else root / "DIRECTOR" if (root / "DIRECTOR").is_dir() else root
         files, gate, stop = Files(root), tool("gate_check"), tool("stop_gate")
-        windows = tool("install").thresholds(director / "tools", root)
+        windows, no_stop = tool("install").thresholds(director / "tools", root), tool("install").no_stop_check(director / "tools", root)
         if a.answer:
-            code, lines = answer(files, director, config, windows, a.answer, a.words)
+            code, lines = answer(files, director, config, windows, a.answer, a.words, no_stop)
             print("\n".join(lines))
             return code
         log = files.read(director / "DIRECTOR_LOG.md") or ""
@@ -530,7 +542,7 @@ def main(argv=None):
     print(f"project {root.as_posix()}, director folder {director.as_posix()}" + ("" if config else " (no director_work.json)"))
     for kind, auto, where, what, how in files.items:
         print(f"~ {kind} [{'auto' if auto else 'manual'}] {where} {what}\n  -> {how}")
-    asks = open_questions(director, questions(director, config, windows))
+    asks = open_questions(director, questions(director, config, windows, bool(no_stop)))
     if asks:
         print("\n".join(ask_lines(asks, f'python -I -X utf8 "{pathlib.Path(__file__).resolve().as_posix()}" --project "{root.as_posix()}"')))
     auto = sum(1 for item in files.items if item[1])

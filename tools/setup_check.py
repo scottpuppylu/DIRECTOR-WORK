@@ -67,7 +67,7 @@ CONFIG_MODES = ("general", "beginner")
 CONFIG_STRINGS = ("backup_dir", "protect_director", "director_worktree", "session_map", "pause_flag", "audit_log",
                   "loop_config", "resume_inject")  # 5.0.0 KI-275: loop_config / resume_inject (setup_project_settings)
 CONFIG_LISTS = ("skip_worktrees", "po_pending_files")
-CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review", "lang_hook",  # 4.0.0: lang_hook (setup_project_settings)
+CONFIG_BOOLS = ("hooks", "runtime_guard", "guard_review", "lang_hook", "stop_gate_hook",  # 4.0.0: lang_hook (setup_project_settings)
                 "inject_scan", "loop_guard")  # 5.0.0 KI-275: setup_project_settings reads both (top-level loop_guard is
                 # the install switch; runtime.loop_guard is the hook's thresholds, a different key)
 CONFIG_PATTERNS = ("trace_id_pattern", "po_item_pattern", "po_open_pattern")

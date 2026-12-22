@@ -107,6 +107,8 @@ the one line to run (C1A ruling 9: the agent prints it, the user runs --apply).
 any gets 400000. A 250000 an older DW wrote is changed when the user said yes (migrate_check.py --answer window=change).
 6.0.0 (KI-426): a poll_hint.py entry with the matcher of an older DW gets the new one; a hook of the project in the same
 entry stays, with the matcher it had.
+6.0.0 (KI-405): --stop-gate (config stop_gate_hook: true) adds the Stop hook running stop_gate.py; --stop-gate-only adds
+that one hook to --repo's settings and changes nothing else, for a project that wants no other guard.
 --no-guard-review (5.0.0 KI-033) takes an installed --review off (config guard_review: false); without either flag
 an installed one is kept. --apply also sets core.longpaths=true in each repository's own git config when it is not
 set yet (5.0.0 KI-034: paths over 260 characters on Windows), one LONGPATHS line; the global git config is not touched.
@@ -139,6 +141,7 @@ POST_EVENTS = ("PostToolUse", "PostToolUseFailure")
 RESUME = GUARD.parent / "resume_inject.py"
 INJECT = GUARD.parent / "inject_scan.py"
 LANG = GUARD.parent / "lang_check.py"
+STOP = pathlib.Path(__file__).resolve().parent / "stop_gate.py"
 LANG_EVENTS = (("Stop", "stop"), ("UserPromptSubmit", "prompt"))
 INJECT_MATCHER = "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*"
 # 5.1.0 (KI-312): a command the hook stops in Bash ran in an MCP terminal. Not mcp__.*: that starts the hook for every call
@@ -315,6 +318,49 @@ def lang_entry(kind, config):
     return {"hooks": [{"type": "command", "command":
             f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{LANG.as_posix()}" --hook {kind}'
             f' --config "{pathlib.Path(config).resolve().as_posix()}"'}]}
+
+
+def stop_entry(config=None):
+    """6.0.0 (KI-405): the Stop entry running stop_gate.py."""
+    more = f' --config "{pathlib.Path(config).resolve().as_posix()}"' if config else ""
+    return {"hooks": [{"type": "command", "command": f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{STOP.as_posix()}" --hook stop{more}'}]}
+
+
+def stop_wired(data):
+    """Does this settings file run stop_gate.py when a turn ends (itself, or in a program of the project)?"""
+    return bool(script_entries(data, "Stop", "stop_gate.py")) or wrapped(data, "Stop", "stop_gate.py")
+
+
+def add_stop_gate(repo, cfg_path, apply, backup):
+    """--stop-gate-only: that one hook into this worktree's settings, nothing else of them is touched. 0, or 1 when it is not there."""
+    path, want = repo / REL, stop_entry(cfg_path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+        if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+            raise ValueError("top level or hooks is not an object")
+    except (OSError, ValueError) as error:
+        print(f"STOP_GATE: BAD_JSON {path.as_posix()} ({error}) left untouched")
+        return 1
+    if stop_wired(data):
+        print(f"STOP_GATE: OK {path.as_posix()} (already there)")
+        return 0
+    if git(["check-ignore", "-q", REL.as_posix()], repo).returncode != 0:
+        print(f"STOP_GATE: NOT_IGNORED {path.as_posix()} left untouched (bootstrap_repo.py --repo <this worktree> adds it to the exclude file)")
+        return 1
+    works, said = extra_works([("Stop", want, "stop_gate.py")])
+    if not works or not apply:
+        print(f"STOP_GATE: {'REPORT add --apply to write it to' if works else 'HOOK_FAIL not written to'} {path.as_posix()} (hook test: {said})")
+        return 0 if works else 1
+    common = load_tool("_common")
+    if path.exists():
+        backup.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        shutil.copy2(path, common.free_path(backup / f"{repo.name}-{stamp}.settings.local.json", ".settings.local.json"))
+    data.setdefault("hooks", {}).setdefault("Stop", []).append(shell_settings({"hooks": {"Stop": [want]}})["hooks"]["Stop"][0])
+    path.parent.mkdir(exist_ok=True)
+    common.write_json_atomic(path, data)
+    print(f"STOP_GATE: SET {path.as_posix()} (hook test: {said}; the hooks already there are kept)")
+    return 0
 
 
 def load_audit_log():
@@ -967,6 +1013,8 @@ def main():
     ap.add_argument("--lang-hook", action="store_true", help="4.0.0: Stop and UserPromptSubmit hooks running "
                     "lang_check.py (a reply in another language: blocked once, then reminded); project settings only; "
                     "needs a director_work.json with a language block (config: lang_hook)")
+    ap.add_argument("--stop-gate", action="store_true", help="6.0.0: a Stop hook running stop_gate.py (config: stop_gate_hook)")
+    ap.add_argument("--stop-gate-only", action="store_true", help="6.0.0: add only that hook to --repo's settings and end; report without --apply")
     ap.add_argument("--lang-hook-user", action="store_true", help="4.0.0: the two lang_check entries for the "
                     "user settings file; 5.0.0: --apply merges them in (old hooks kept, a backup beside it)")
     ap.add_argument("--only-this", action="store_true", help="only the worktree given by --repo, not all worktrees")
@@ -1070,19 +1118,22 @@ def main():
                                         "(director_work.example.json shows it)"))
     if a.lang_hook_user:  # 5.0.0 KI-035: the tool merges, nobody pastes by hand
         return merge_user_lang_hook(cfg_path, a.apply, repo)
+    stop = a.stop_gate or cfg.get("stop_gate_hook") is True
     hooks =a.hooks or cfg.get("hooks") is True or protect is not None or profile is not None or bool(audit) or loop
 
     if a.backup_dir or cfg.get("backup_dir"):
         backup = pathlib.Path(a.backup_dir or cfg["backup_dir"])
     else:
         backup = common / "director-settings-backup"
+    if a.stop_gate_only:
+        return add_stop_gate(repo, cfg_path, a.apply, backup)
 
     print(f"repo={repo} window={window} plugins_off={plugins_off or 'none'} config={cfg_path or 'none'} "
           f"hooks={'on' if hooks else 'off'}{f' protect={protect.as_posix()}' if protect else ''}"
           f"{f' guard_profile={profile}' if profile else ''}{f' guard_only={only}' if only else ''}"
           f"{f' session_map={smap.as_posix()} ({chr(44).join(map_profiles)})' if smap else ''}{f' pause_flag={pause.as_posix()}' if pause else ''}"
           f"{f' audit_log={audit}' if audit else ''}{f' guard_mode={mode}' if mode else ''}{' guard_review=on' if review else ''}{' runtime_guard=on' if runtime else ''}"
-          f"{' loop_guard=on' if loop else ''}{f' resume_inject={resume}' if resume else ''}{' inject_scan=on' if scan else ''}{' lang_hook=on' if lang else ''} "
+          f"{' loop_guard=on' if loop else ''}{f' resume_inject={resume}' if resume else ''}{' inject_scan=on' if scan else ''}{' lang_hook=on' if lang else ''}{' stop_gate=on' if stop else ''} "
           f"mode={'APPLY' if a.apply else 'REPORT'}")
     home = pathlib.Path.home().resolve()
     targets = [repo] if a.only_this else list(worktrees(repo))
@@ -1144,6 +1195,8 @@ def main():
             extra.append(("PostToolUse", scan_entry(wt_audit_arg), "inject_scan.py"))
         if lang:
             extra += [(event, lang_entry(kind, cfg_path), "lang_check.py") for event, kind in LANG_EVENTS]
+        if stop:
+            extra.append(("Stop", stop_entry(cfg_path), "stop_gate.py"))
         want = None
         if protect is not None or wt_profile:
             wt_protect = None if is_director else protect
