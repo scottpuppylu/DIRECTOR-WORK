@@ -4215,6 +4215,22 @@
       "expect": "rollback: the hooks still run, new records stay, a lasting yes is stopped, the project's files are as they were."
     },
     {
+      "name": "test_b3b_one_second",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "up, back, up, cut off and on again in one second or with the clock set back: no backup takes the place of another, the way back is the last one."
+    },
+    {
+      "name": "test_b3b_copies_of_one_second",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "two memory files of one name and two settings files keep a copy each."
+    },
+    {
       "name": "test_b3b_back_is_tested",
       "ki": "KI-422",
       "added": "6.0.0",

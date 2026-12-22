@@ -4,18 +4,32 @@ import io
 import zipfile
 
 B3B_TOOLS = ("hook_guard.py", "setup_check.py", "a.py")
+B3B_NOW = int(time.time())
+# every run of these tests is in one and the same second: a fast computer does that by itself
+B3B_CLOCK = """import datetime as _d, time as _t
+class _Now(_d.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls.fromtimestamp(%d, tz)
+_d.datetime, _say = _Now, _t.strftime
+_t.strftime = lambda form, at=None: _say(form, at if at is not None else _t.localtime(%d))
+"""
 
 
-def b3b_run(swaps, *args, cwd=None):
+def b3b_code(clock):
+    return B3B_CLOCK % (clock, clock) + ("import sys\n__file__ = sys.argv[1]\nsys.argv = sys.argv[1:]\n"
+                                         "exec(compile(sys.stdin.buffer.read().decode('utf-8'), __file__, 'exec'))")
+
+
+def b3b_run(swaps, *args, cwd=None, clock=B3B_NOW):
     """install.py as its own process, with some text of it replaced: {old: new} (a program that ends in the middle)."""
     source = (TOOLS / "install.py").read_text(encoding="utf-8")
     for old, new in swaps.items():
         if source.count(old) != 1:
             failures.append(f"b3b anchor found {source.count(old)} times, not once: {old!r}")
         source = source.replace(old, new)
-    code = "import sys\n__file__ = sys.argv[1]\nsys.argv = sys.argv[1:]\nexec(compile(sys.stdin.buffer.read().decode('utf-8'), __file__, 'exec'))"
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code, str(TOOLS / "install.py"), *map(str, args)], input=source.encode("utf-8"),
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", b3b_code(clock), str(TOOLS / "install.py"), *map(str, args)], input=source.encode("utf-8"),
                           capture_output=True, cwd=cwd, env=env)
     return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
 
@@ -139,7 +153,8 @@ def test_b3b_back_to_510(tmp):
     for cut, swaps in {"": {}, "before the swap": {'        done = f"ROLLBACK: DONE version={version} to={to} (the': f'        {B3B_END}\n        done = f"ROLLBACK: DONE version={{version}} to={{to}} (the'},
                        "after the swap": {"        problems = 0\n        for tree in trees:": f"        {B3B_END}\n        problems = 0\n        for tree in trees:"}}.items():
         if cut:  # up again, then cut off on the way back
-            b3b_run({}, "install", "--rules", new, "--to", tools, "--execute")
+            code, out = b3b_run({}, "install", "--rules", new, "--to", tools, "--execute")
+            check(f"b3b back, cut off {cut}: up again first", code == 0 and b3b_version(tools) == "6.0.0", out[-500:])
             b3b_settings(repo, tools)
             b3b_book(repo, ("git push origin main", {"always": True}), ("git push origin dev", {}))
             code, out = b3b_run(swaps, "rollback", "--to", tools, "--execute")
@@ -167,6 +182,72 @@ def test_b3b_back_to_510(tmp):
     f502_write(empty, {"INSTALL_MANIFEST.json": '{"schema": "dw-install/1", "version": "6.0.0", "files": []}'})
     code, out = b3b_run({}, "rollback", "--to", empty, "--execute")
     check("b3b back: without a backup it says what to give", code == 2 and "--rules" in out and "ROLLBACK: FAIL" in out, out)
+
+
+def b3b_one_second(root, swaps, step=0):
+    """[what went wrong] of: up, back, a tool changed by hand, up, back cut off, on, up cut off, on, back. All in one second, or
+    with a clock that stands `step` seconds further at each command (below 0: it is set back)."""
+    repo, tools, old, new = b3b_project(root)
+    wrong, seen, clock = [], {}, B3B_NOW
+    up, back = ("install", "--rules", new, "--to", tools, "--execute"), ("rollback", "--to", tools, "--execute")
+    renames, noted = ({cut: f"    {B3B_END}\n" + cut} for cut in (
+        "    try:\n        os.replace(staging, to)\n", "        number_backup(to, backup)\n        lines.append("))
+    noted = {k: "    " + v for k, v in noted.items()}
+    for name, args, cut, version in (("up", up, {}, "6.0.0"), ("back", back, {}, "5.1.0"), ("up again", up, {}, "6.0.0"), ("back, cut off", back, renames, None),
+                                     ("back, going on", back, {}, "5.1.0"), ("up, cut off", up, noted, "6.0.0"), ("up, going on", up, {}, "6.0.0"), ("back at last", back, {}, "5.1.0")):
+        if name == "up again":
+            (tools / "a.py").write_text("# changed by hand\n", encoding="utf-8")
+        clock += step
+        code, out = b3b_run({**swaps, **cut}, *args, clock=clock)
+        if code != (9 if cut else 0) or b3b_version(tools) != version:
+            wrong.append(f"{name}: exit {code}, {b3b_version(tools)}: {out[-300:]}")
+        for folder in tools.parent.glob("tools.bak-*"):
+            files = {p.name: p.read_bytes() for p in folder.glob("*.py")}
+            if seen.setdefault(folder.name, files) != files:
+                wrong.append(f"{name}: the backup {folder.name} is another one now")
+        if name in ("back, going on", "back at last") and (tools / "a.py").read_text(encoding="utf-8") != "# changed by hand\n":
+            wrong.append(f"{name}: not from the last backup")
+    if len([v for v in seen if "-5.1.0-" in v]) != 3:
+        wrong.append(f"backups: {sorted(seen)}")
+    return wrong
+
+
+def test_b3b_one_second(tmp):
+    """KI-422: up, back, up, cut off and on again within one second, or with a clock that is set back: no backup takes the place of another, and the way back is the last one."""
+    for name, step in {"in one second": 0, "with the clock set back": -3600}.items():
+        wrong = b3b_one_second(tmp / f"second{step}", {}, step)
+        check(f"b3b {name}: every step is done, from the last backup", not wrong, " / ".join(wrong)[:1500])
+    install = load_tool_240("install")
+    plain = {'common.free_path(to.parent / f"{to.name}.bak-{(read_record(to) or {}).get(\'version\', \'unknown\')}-{stamp}")':
+             'to.parent / f"{to.name}.bak-{(read_record(to) or {}).get(\'version\', \'unknown\')}-{stamp}"'}
+    killed("b3b a backup is named by the second alone, as before", b3b_one_second(tmp / "old_name", plain))
+    killed("b3b the order is read from the names, as before", b3b_one_second(tmp / "old_order", {"out.append(((backup_number(folder), str(record.get(\"installed\") or \"\"), folder.name)": "out.append(((folder.name[-15:],)"}, -3600))
+    tools = tmp / "older" / "tools"  # backups 5.1.0 made carry no number
+    for name, version, installed, number in (("x", "5.0.2", "2026-01-01T00:00:00", 0), ("b", "5.1.0", "2026-03-01T00:00:00", 0), ("c", "5.1.0", "2026-02-01T00:00:00", 0), ("a", "6.0.0", "2025-01-01T00:00:00", 1)):
+        f502_write(tools.parent / f"tools.bak-{version}-{name}", {"INSTALL_MANIFEST.json": json.dumps({"schema": "dw-install/1", "version": version, "installed": installed, "files": []}),
+                                                                  **({"BACKUP_ORDER.json": json.dumps({"number": number})} if number else {})})
+    order = [folder.name[-1] for _, folder in install.backups_of(tools)]
+    check("b3b backups without a number are used too, after those with one, the last installed first", order == ["a", "b", "c", "x"], str(order))
+
+
+def test_b3b_copies_of_one_second(tmp):
+    """KI-422: other copies named by the second: two memory files of one name, two settings files: each keeps its own copy."""
+    free, folder = load_tool_240("_common").free_path, tmp / "names"
+    f502_write(folder, {"s-1.settings.local.json": "1", "s-1-2.settings.local.json": "2"})
+    check("b3b the next free name", [free(folder / "s-1.settings.local.json", ".settings.local.json").name, free(folder / "tools.bak-5.1.0-1").name]
+          == ["s-1-3.settings.local.json", "tools.bak-5.1.0-1"])
+    home = tmp / "home"
+    memory = home / ".claude" / "projects" / "p" / "memory"
+    f502_write(memory, {"a/n.md": "one", "b/n.md": "two"})
+    old = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE")}
+    os.environ.update({k: str(home) for k in old})
+    try:
+        load_tool_240("hook_guard").memory_backup({"tool_name": "Bash", "cwd": str(memory), "tool_input": {"command": "rm a/n.md b/n.md"}}, datetime.datetime(2026, 1, 1))
+    finally:
+        for key, value in old.items():
+            os.environ.pop(key, None) if value is None else os.environ.update({key: value})
+    kept = sorted(p.read_text(encoding="utf-8") for p in (memory / "_archive").glob("*")) if (memory / "_archive").is_dir() else []
+    check("b3b two memory files of one name are two copies", kept == ["one", "two"], str(kept))
 
 
 def test_b3b_back_is_tested(tmp):
@@ -216,8 +297,9 @@ def test_b3b_real_510(tmp):
     settings.parent.mkdir()
     settings.write_text('{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python mine.py"}]}]}}', encoding="utf-8")
 
-    def go(*args):
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", *map(str, args)], capture_output=True, encoding="utf-8", errors="replace", cwd=repo)
+    def go(tool, *args):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", b3b_code(B3B_NOW), str(tool), *map(str, args)], capture_output=True,
+                              input=pathlib.Path(tool).read_text(encoding="utf-8"), encoding="utf-8", errors="replace", cwd=repo)
         return done.returncode, done.stdout + done.stderr
 
     def answers(command):

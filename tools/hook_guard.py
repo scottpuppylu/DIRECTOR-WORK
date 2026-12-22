@@ -4317,7 +4317,10 @@ def memory_backup(call, now=None):
             archive = pathlib.Path(match.group(1)) / "_archive"
             try:
                 archive.mkdir(exist_ok=True)
-                target = archive / f"{stamp}-{pathlib.Path(full).name}"
+                target, count = archive / f"{stamp}-{pathlib.Path(full).name}", 1
+                while os.path.lexists(target):  # 6.0.0 (KI-422): two of one name in one second are two copies
+                    count += 1
+                    target = archive / f"{stamp}-{count}-{pathlib.Path(full).name}"
                 shutil.copy2(full, target)
                 kept.append(str(target).replace("\\", "/"))
             except OSError as error:

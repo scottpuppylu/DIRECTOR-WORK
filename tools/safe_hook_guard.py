@@ -206,11 +206,19 @@ def from_git(folder, name, revision):
     return done.stdout if done.returncode == 0 else None
 
 
+def backup_number(folder):
+    """6.0.0 (KI-422): which backup is the last one, as install.py wrote it down; 0: made by an older version."""
+    try:
+        return int(json.loads((folder / "BACKUP_ORDER.json").read_text(encoding="utf-8"))["number"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
 def restore(folder=HERE):
     """(exit, lines)."""
     if works(folder):
         return 0, ["RESTORE: OK the guard answers right, nothing changed"]
-    backups = sorted(folder.parent.glob(f"{folder.name}.bak-*"), key=lambda p: p.stat().st_mtime, reverse=True)
+    backups = sorted(folder.parent.glob(f"{folder.name}.bak-*"), key=lambda p: (backup_number(p), p.stat().st_mtime), reverse=True)
     lines, stamp = [], time.strftime("%Y%m%d-%H%M%S")
     trial = folder.parent / f"{folder.name}.trial-{stamp}"
     try:  # 1. the same version, with the damaged files put back

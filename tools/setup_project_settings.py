@@ -436,7 +436,7 @@ def merge_user_lang_hook(cfg_path, apply, repo="."):
     common = load_tool("_common")
     if raw is not None:
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-        common.write_bytes_atomic(user_file.with_name(f"settings.json.bak-dw-{stamp}"), raw)
+        common.write_bytes_atomic(common.free_path(user_file.with_name(f"settings.json.bak-dw-{stamp}")), raw)
     user_file.parent.mkdir(parents=True, exist_ok=True)
     # 5.0.0 C2W (KI-205): the quoting the hook shell reads
     common.write_bytes_atomic(user_file, (json.dumps(shell_settings(merged), indent=2, ensure_ascii=False)
@@ -1164,7 +1164,7 @@ def main():
         if path.exists():
             backup.mkdir(parents=True, exist_ok=True)
             tag = hashlib.sha1(str(wt.resolve()).encode("utf-8")).hexdigest()[:8]
-            shutil.copy2(path, backup / f"{wt.name}-{tag}-{stamp}.settings.local.json")
+            shutil.copy2(path, load_tool("_common").free_path(backup / f"{wt.name}-{tag}-{stamp}.settings.local.json", ".settings.local.json"))
         before = hook_scripts(data)
         data["autoCompactWindow"] = wt_window
         data.setdefault("env", {})[ENV_KEY] = str(wt_window)

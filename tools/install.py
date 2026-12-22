@@ -14,7 +14,8 @@ install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED
           since the last install, `~ LOCAL` for a file the project added (kept). --execute:
             1. takes the lock folder <to>.install.lock (mkdir; a second install prints BUSY and changes nothing);
             2. puts the new folder together in <to>.staging-<time> and checks every copied file against the list;
-            3. renames the old folder to <to>.bak-<old version>-<time> and checks the backup holds every old file
+            3. renames the old folder to <to>.bak-<old version>-<time> (6.0.0: -2 when that name is taken; its
+               BACKUP_ORDER.json says which backup is the last one) and checks the backup holds every old file
                unchanged (the old folder is never edited in place);
             4. renames the staging folder to <to> and writes INSTALL_MANIFEST.json there.
           A failure in 3 or 4 puts the old folder back. Nothing to change prints `INSTALL: OK` and makes no backup.
@@ -77,6 +78,7 @@ _spec.loader.exec_module(common)
 
 SCHEMA = "dw-install/1"
 RECORD = "INSTALL_MANIFEST.json"
+ORDER = "BACKUP_ORDER.json"  # 6.0.0 (KI-422): in a backup folder: its number, the highest is the last one made
 SKIP_DIRS = {"__pycache__", ".pytest_cache"}
 LOCAL_DIR = "local_checks/"  # 5.1.0 (KI-303): the project's own checks; no install touches them
 SKIP_SUFFIXES = (".pyc", ".pyo")
@@ -105,7 +107,7 @@ def digest(path):
     return h.hexdigest()
 
 
-def files_of(folder, skip=(RECORD,)):
+def files_of(folder, skip=(RECORD, ORDER)):
     """[{path, bytes, sha256}] for every file under folder (paths with /, sorted); caches and `skip` left out."""
     folder = pathlib.Path(folder)
     out = []
@@ -263,6 +265,8 @@ def recover(to, lock):
     if not to.exists() and backup and pathlib.Path(backup).is_dir():
         os.replace(backup, to)
         lines.append(f"~ RECOVERED an earlier run was cut off between its two steps: {backup} is back at {to}")
+    elif backup and pathlib.Path(backup).is_dir() and not backup_number(backup):
+        number_backup(to, backup)
     if staging and pathlib.Path(staging).is_dir() and pathlib.Path(staging).name.startswith(to.name + ".staging-"):
         shutil.rmtree(staging, ignore_errors=True)
         lines.append(f"~ RECOVERED an earlier run was cut off while it copied: its unfinished copy {staging} is removed")
@@ -394,8 +398,8 @@ def _install_locked(new, rules, to, lines, local):
 def _swap(new, rules, to, lines, local, source=None, record=None, word="INSTALL"):
     """source / record / word: a rollback copies from the backup folder and writes that folder's own record back."""
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    staging = to.parent / f"{to.name}.staging-{stamp}"
-    backup = to.parent / f"{to.name}.bak-{(read_record(to) or {}).get('version', 'unknown')}-{stamp}" if to.exists() else None
+    staging = common.free_path(to.parent / f"{to.name}.staging-{stamp}")
+    backup = common.free_path(to.parent / f"{to.name}.bak-{(read_record(to) or {}).get('version', 'unknown')}-{stamp}") if to.exists() else None
     note_lock(to.parent / (to.name + ".install.lock"), staging=str(staging), backup=str(backup) if backup else None)
     try:
         for item in new["files"]:
@@ -436,6 +440,7 @@ def _swap(new, rules, to, lines, local, source=None, record=None, word="INSTALL"
             os.replace(backup, to)
             shutil.rmtree(staging, ignore_errors=True)
             return 1, lines + [f"{word}: FAIL the backup {backup} does not match the old folder; {to} put back"]
+        number_backup(to, backup)
         lines.append(f"BACKUP: {backup} files={len(before)} verified")
     return 0, lines + [f"{word}: DONE version={new['version']} files={len(new['files'])} to={to}"]
 
@@ -625,14 +630,34 @@ def setup_command(to, tree, quoted=False, window=None):
     return [f'"{w}"' if re.search(r"[\s\\/:]", w) else w for w in words] if quoted else words
 
 
+def backup_number(folder):
+    """The number of a backup, or 0: made by a version before 6.0.0."""
+    try:
+        number = json.loads((pathlib.Path(folder) / ORDER).read_text(encoding="utf-8")).get("number")
+    except (OSError, ValueError, AttributeError):
+        return 0
+    return number if isinstance(number, int) else 0
+
+
+def number_backup(to, folder):
+    """Write into a backup that it is the last one made. Clocks and names do not say it: two can be made in one second."""
+    try:
+        number = 1 + max(backup_number(p) for p in to.parent.glob(to.name + ".bak-*"))
+        common.write_json_atomic(pathlib.Path(folder) / ORDER, {
+            "schema": "dw-backup/1", "number": number, "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")})
+    except (OSError, ValueError):
+        pass  # it counts as one without a number
+
+
 def backups_of(to):
-    """[(version, folder)] of the backups beside --to, newest first."""
+    """[(version, folder)] of the backups beside --to, newest first: by their number; those without one were made by an older
+    version and come after them, by the time their own record says they were installed."""
     out = []
     for folder in to.parent.glob(to.name + ".bak-*"):
         record = read_record(folder) if folder.is_dir() else None
         if record and record.get("version"):
-            out.append((str(record["version"]), folder))
-    return sorted(out, key=lambda row: row[1].name[-15:], reverse=True)
+            out.append(((backup_number(folder), str(record.get("installed") or ""), folder.name), str(record["version"]), folder))
+    return [(version, folder) for _, version, folder in sorted(out, reverse=True)]
 
 
 def settings_back(to, tree, has, execute):
@@ -670,6 +695,7 @@ def settings_back(to, tree, has, execute):
             keep = ((neighbour("_runtime").git_folders(tree)[1] or path.parent) / "director-settings-backup"
                     / f"{pathlib.Path(tree).name}-{path.name}.before-rollback-{stamp}")
             keep.parent.mkdir(parents=True, exist_ok=True)
+            keep = common.free_path(keep)
             shutil.copy2(path, keep)
             common.write_bytes_atomic(path, new.encode("utf-8"))
             lines.append(f"  the file from before: {keep.as_posix()}")
@@ -749,7 +775,7 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
         source, record = to, read_record(to)
     if source is None:
         have = "、".join(dict.fromkeys(v for v, _ in found)) or "none"
-        return 2, lines + [f"ROLLBACK: FAIL no backup of {version or 'an older version'} beside {to} (there: {have}); "
+        return 2, lines + [f"ROLLBACK: FAIL {now or 'no version'} is what is there now, and there is no backup of {version or 'an older version'} beside {to} (there: {have}); "
                            "give a rules checkout of it with --rules DIR"]
     for name in ("_runtime", "migrate_check", "consent", "setup_project_settings"):
         neighbour(name)  # before the folder they are in is another version's
