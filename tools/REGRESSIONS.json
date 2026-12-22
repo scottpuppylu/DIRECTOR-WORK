@@ -3837,6 +3837,22 @@
       "layer": "base",
       "suite": "tools/selftests/test_b1_old_and_new.py",
       "expect": "what the audit found looser than 5.1.0, one by one, and the commands DW is there for stop; normal work that looks like them goes on; the same list is read by the older version for the comparison."
+    },
+    {
+      "name": "test_b1_the_talk_is_kept",
+      "ki": "KI-353",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_stops.py",
+      "expect": "a note in the memory folder is written or changed, the record of a conversation beside it is not changed or deleted by a write, an edit, a redirection or a delete, and it can be read."
+    },
+    {
+      "name": "test_b1_rulings",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_stops.py",
+      "expect": "push, release and a named branch can get a lasting yes, a force push, a history rewrite, a whole folder, throwing changes away and a git setting cannot; two candidates fail whatever reason is written; an order without a known level fails."
     }
   ]
 }
