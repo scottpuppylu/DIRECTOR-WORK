@@ -474,6 +474,24 @@ def check_corrections(director, repo_folder):
     return left, len(rows)
 
 
+OLD_DAYS = 7
+
+
+def ledger_age(path, rows, checkout):
+    """5.2.0 (KI-357): a warning when rows are open, the version the user gets has moved on and nobody wrote in the table for
+    OLD_DAYS days: a list that looks fine because nobody keeps it."""
+    waiting = sum(1 for c in rows if len(c) > 3 and c[3] == STATES[0])
+    if not waiting or not checkout.version:
+        return None
+    code, stamp = git(checkout.folder, "log", "-1", "--format=%ct", checkout.version)
+    try:
+        days = int((int(stamp.strip()) - pathlib.Path(path).stat().st_mtime) // 86400) if code == 0 else 0
+    except (OSError, ValueError):
+        return None
+    return (f"WARN REQUESTS_OLD {waiting} 個要求還沒生效，但 {checkout.name} 之後的 {days} 天沒有人改過 {LEDGER}：對一次現況再更新"
+            if days >= OLD_DAYS else None)
+
+
 def look(director, config=None, repo=None, rev=None, today=None, run=False):
     """{"lines": [text], "warnings": n, "rows": n} of the whole check."""
     director = pathlib.Path(director).resolve()
@@ -496,6 +514,9 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False):
     out = []
     if not rows and not new:
         out.append(f"WARN REQUESTS_NONE DIRECTOR/{LEDGER} 沒有任何一列，等於沒檢查：把使用者提過的要求記進去，一個要求一列")
+    old = ledger_age(director / LEDGER, rows, checkout)
+    if old:
+        out.append(old)
     if checkout.version is None and checkout.name:
         out.append(f"WARN REQUEST_VERSION_UNKNOWN {checkout.name}：沒辦法對版本")
     for code in SAYS:

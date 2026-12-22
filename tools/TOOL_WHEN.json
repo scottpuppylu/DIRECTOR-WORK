@@ -77,6 +77,7 @@
     "run_plan_check": {"when": "on_demand"},
     "safety_gate": {"when": "library"},
     "scope_check": {"when": "stop"},
+    "series_check": {"when": "on_demand"},
     "secret_mask": {"when": "library"},
     "selftest": {"when": "maintainer"},
     "setup_check": {"when": "setup"},
@@ -94,6 +95,7 @@
     "usage_mix": {"when": "on_demand"},
     "usage_report": {"when": "on_demand"},
     "variant_info": {"when": "library"},
+    "wait_for": {"when": "on_demand"},
     "waiver": {"when": "on_demand"},
     "wake_os": {"when": "on_demand"},
     "worktree": {"when": "dispatch"}

@@ -3269,6 +3269,110 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."
+    },
+    {
+      "name": "test_ki_369_own_scratch_folder",
+      "ki": "KI-369",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's own scratchpad, and stops all others. The commands are text for the hook; none is run."
+    },
+    {
+      "name": "test_ki_352_own_record_and_one_conversation",
+      "ki": "KI-352",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "spec_gate approve --from-chat finds this conversation's own record; words said in an earlier conversation are recorded UNVERIFIED and stop nothing, the agent's own words still fail; a switch-off written for one conversation (KI-354) is not one for another; the memory folder is no project file for the hook (KI-353)."
+    },
+    {
+      "name": "test_ki_358_combined_hook_entry_stays",
+      "ki": "KI-358",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "setup --apply keeps a hook entry that runs the action log and the scan together, and reports a hook that is gone after the write instead of OK."
+    },
+    {
+      "name": "test_ki_360_compactions_too_often",
+      "ki": "KI-360",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "after a compaction the session is told when compactions come too often or the threshold leaves too little room above what is always loaded, with a threshold that would do; not when there is room."
+    },
+    {
+      "name": "test_ki_361_loose_background_and_wait_for",
+      "ki": "KI-361",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a Bash command that puts work behind with & or nohup gets a reminder that nobody is told when it ends; its own wait, run_in_background, servers and quoted text do not; wait_for.py ends when the work died, hangs or is done."
+    },
+    {
+      "name": "test_ki_364_pause_lets_work_be_saved",
+      "ki": "KI-364",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "while paused git add and a plain git commit still run, so nothing done is lost; amend, skipping the hooks, push and other work stay stopped; switching the pause on names the orders that are out."
+    },
+    {
+      "name": "test_ki_365_other_forms_of_block_and_gate",
+      "ki": "KI-365",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "doctor takes a hook's permissionDecision deny as a block (ask is none), and a project that wrote down why it does not use the spec gate gets a NOT_USED line instead of a failure."
+    },
+    {
+      "name": "test_ki_366_mask_leaves_program_text",
+      "ki": "KI-366",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the mask leaves program text as it is (a call, a type, a variable, a name that says token itself, a port) and still covers quoted values, plain values and passwords in an address."
+    },
+    {
+      "name": "test_ki_367_renamed_folder_and_layers",
+      "ki": "KI-367",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "tool use is counted from a rules folder of another name; a layer name in Chinese is taken and two folders for one layer are an error."
+    },
+    {
+      "name": "test_ki_370_local_checks_are_looked_at",
+      "ki": "KI-370",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a project check that cannot be loaded, has no check(gate, context) or names a gate that does not exist is named; a good one is listed with its gates."
+    },
+    {
+      "name": "test_ki_345_series_check",
+      "ki": "KI-345",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "series_check names every line in the other repos that reads an answer whose form changed, runs each repo's own tests (KI-350) and finds a patch that kept the old version (KI-368)."
+    },
+    {
+      "name": "test_ki_362_docs_run",
+      "ki": "KI-362",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "selftest --docs is a fixed list of groups that exist, and measures the must-read chain with the rules file and the beginner page."
+    },
+    {
+      "name": "test_ki_357_ledger_nobody_keeps",
+      "ki": "KI-357",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "open requests in a table nobody touched while the delivered version moved on are named; a table kept up to date, or one with nothing open, is not."
     }
   ]
 }

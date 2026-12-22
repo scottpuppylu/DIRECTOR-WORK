@@ -221,7 +221,7 @@ def main(argv=None):
 
 def project_lines_of(path, text, config=None, now=None, stdin_text=""):
     """5.2.0: after the capped text, each at most a few lines: the header is older than the notes below it (KI-357); what
-    the user asked for that waits for a decision (KI-342); the reminders kept for this session (KI-359, notices.py). A
+    the user asked for that waits for a decision (KI-342); the reminders kept for this session (KI-359, notices.py); after a compaction, that they come too often (KI-360). A
     person running the tool by hand gets the first two; any failure gives nothing."""
     out = []
     try:
@@ -242,6 +242,10 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
         state = notices.home(path.resolve().parent)
         if isinstance(call, dict) and state is not None and not call.get("agent_id"):
             out += notices.take(state, str(call.get("session_id") or "-"))
+        if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
+            reader = load("transcript_reader")
+            line = reader.compact_advice(reader.compactions(call["transcript_path"]))
+            out += [line] if line else []
     except Exception:  # noqa: BLE001 - a hook never fails, and the state itself is printed already
         pass
     return out

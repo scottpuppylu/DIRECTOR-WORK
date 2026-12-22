@@ -70,6 +70,8 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `have_it.py`（5.2.0，KI-340、341） | 先查做過的東西：`find 詞` 查檔案、未併入分支、紀錄；`order 工單` 查這張要新做的東西並寫進工單；`stopped` 找使用者停做卻又出現的工作 | exit 0；查不到東西可查 1 | `order` 由 dispatch_check 寫進工單 |
 | `consent.py`（5.2.0，KI-351、372） | 使用者的同意：`messages` 列訊息編號，`grant --message <編號> -- <指令>` 記錄核准（原話由程式照抄），`read --upto <編號> --verdict 仍有效／改了／取消` 記下後來的訊息讀過了，`done` 結束，`status` 列出核准和執行紀錄。`hook_guard.py` 只查事實：真的是使用者說的、原話沒變、對象一致、後來的話都讀過 | exit 0；不成立 1 | git 資料夾的 `dw-consents/` |
 | `notices.py`（5.2.0，KI-359） | 共用函式庫：提醒的待送信箱。Stop hook 的文字送不到模型，所以先放這裡，由下一個送得到的 hook 交出去 | — | 狀態資料夾的 `notices.json` |
+| `series_check.py`（5.2.0，KI-345、350、368） | 一個改動、五個版本：`callers --since 版次` 列出回傳格式、參數或常數變了的函式和五版裡叫用它的每一行；`tests` 先跑各版自己的測試再合補丁；`version` 找改了內容卻沒換版號的補丁 | `tests` 有失敗、`version` 有沒版號的補丁 exit 1 | 不寫 |
+| `wait_for.py`（5.2.0，KI-361） | 等背景工作：完成檔出現、程序結束、log 太久沒動、到最長時間，哪個先到就結束並說明是哪一個；用背景執行，結束就是通知 | exit 0 做完、3 程序沒了卻沒有完成檔、4 沒動靜、5 時間到 | 不寫 |
 | `check_scope.py`（5.2.0，KI-348） | 共用函式庫：檢查要說查了什麼、沒查什麼；0 項＝檢查壞了；專案檢查可寫 `SCOPE` 宣告範圍 | — | — |
 | `known_issues_check.py`（5.0.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
 | `lesson_ids_check.py`（5.0.0） | 教訓 G 編號檢查：`docs/10` 是唯一發號處，一號一條、最大號以下沒用的號碼要寫在 `空號：` 行；`--next` 印下一個號碼；`--inbox <收件記錄>` 對照收件記錄寫的 G 號和 `docs/10` 的 `收件對照：` 是否一致。只讀 |

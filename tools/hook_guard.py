@@ -6041,9 +6041,40 @@ def call_facts(call, write_tools, unseen=None):
     return lines, list(dict.fromkeys(written)), cwd, gits
 
 
-def danger_hit(rules, lines, written, cwd, home):
+def own_scratch(rule, call):
+    """5.2.0 (KI-369): every recursive delete RULE finds in this call names folders inside a subfolder of this conversation's
+    own scratchpad (<session id>/scratchpad/<name>, links followed). The scratchpad itself, a variable the hook cannot read,
+    a relative path after a cd, find -delete and a path that leads outside are not."""
+    session, given = call.get("session_id"), call.get("tool_input")
+    if not isinstance(session, str) or not re.fullmatch(r"[\w-]{8,}", session) or not isinstance(given, dict):
+        return False
+    command, cwd = str(given.get("command") or ""), call.get("cwd") if isinstance(call.get("cwd"), str) else None
+    shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
+    commands = list(simple_commands(FD_DUP.sub(" ", strip_heredocs(command) if shell == "bash" else command), shell))
+    inside = re.compile(r".*/" + re.escape(session) + r"/scratchpad/[^/].*", re.I)
+    for name, rest in commands:
+        if not rule["match"].search(danger_line(name, rest)):
+            continue
+        words = [w for w in rest if not w.startswith("-") and not re.fullmatch(r"/[a-z]", w, re.I)]
+        if name == "find" or not words:
+            return False
+        for word in words:
+            alts = {a for a in getattr(word, "alts", ()) or () if a != word}
+            text = (alts.pop() if len(alts) == 1 else str(word)).replace("\\", "/")
+            head, _, last = text.rstrip("/").rpartition("/")
+            text = head if re.search(r"[*?]", last) else text  # what a wildcard stands in counts
+            moved = any(n in ("cd", "pushd", "set-location", "sl") for n, _ in commands) and not os.path.isabs(os.path.expandvars(text))
+            full = arg_path(text, cwd)
+            if moved or re.search(r"[*?`$]", full) or not inside.fullmatch(full):
+                return False
+    return True
+
+
+def danger_hit(rules, lines, written, cwd, home, call=None):
     """The first rule a command line or a written path hits, or None."""
     for rule in rules:
+        if call is not None and rule["id"] == "D04" and any(rule["match"].search(line) for line in lines) and own_scratch(rule, call):
+            continue
         if any(rule["match"].search(line) and not (rule["unless"] and rule["unless"].search(line)) for line in lines):
             return rule
         if rule["paths"] and any(globs_match(rule["paths"], [], arg_path(w, cwd), home) for w in written):
@@ -6107,7 +6138,7 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
             block_log(block_path, call, "deny", "DW6")
             return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
                                  "(runtime.roles); the Director dispatches and reviews, a worker changes files", fmt)
-    hit = danger_hit(rules, lines, written, cwd, home)
+    hit = danger_hit(rules, lines, written, cwd, home, call)
     if hit:
         block_log(block_path, call, "deny", hit["id"])
         return rt.hook_block(f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}", fmt)

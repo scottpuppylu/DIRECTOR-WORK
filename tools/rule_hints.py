@@ -522,6 +522,25 @@ def approval_hint(state_dir, command, patterns, repo=None):
     return None
 
 
+QUOTED = re.compile(r"'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"")
+LOOSE = re.compile(r"(?<![&>|<\d])&(?![&>\d])|(?<![\w./-])(?:nohup|setsid|disown)(?![\w./-])")
+SERVER = re.compile(r"http\.server|(?<![\w-])(?:serve|preview|dev|start|watch)(?![\w-])|--(?:port|watch)\b|localhost")
+
+
+def left_running(command, tool, tool_input):
+    """5.2.0 (KI-361): the reminder for a Bash command that puts work behind (&, nohup) by itself: the platform gives no notice
+    when that ends, so the wait for it never does. Not for work it waits for itself (wait), with run_in_background, with a
+    preview server or a watcher, or with text in quotes or a here-document."""
+    if tool != "Bash" or tool_input.get("run_in_background"):
+        return None
+    text = QUOTED.sub("''", command.split("<<", 1)[0])
+    spot = LOOSE.search(text)
+    if not spot or re.search(r"(?<![\w./-])wait(?![\w./-])", text[spot.start():]) or SERVER.search(text):
+        return None
+    return ("這個指令把工作丟到背景（& 或 nohup），平台不會通知它做完：要等結果就改用 run_in_background，"
+            "或用 tools/wait_for.py 等（完成檔、程序結束、log 太久沒動、最長時間，到了會說是哪一個）")
+
+
 def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pending=None):
     """The reminder lines for this hook event (empty when nothing triggers). 5.0.0 C4B B4: with pending (a list) the
     once-a-round lines are not marked shown: each goes into pending, and the caller hands them out and then calls
@@ -575,6 +594,9 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                 if not live_go(board, now):
                     found.append(("H-181", "這是重度 build／擷取指令，排程看板上現在沒有有效的 GO：先送 TEST REQUEST、"
                                            "等 GO 再跑"))
+            loose = left_running(command, tool, tool_input)  # 5.2.0 (KI-361)
+            if loose:
+                found.append(("H-186", loose))
             cited = approval_hint(state_dir, command, conf.get("approval_patterns") or [], repo)
             if cited:
                 found.append(cited)

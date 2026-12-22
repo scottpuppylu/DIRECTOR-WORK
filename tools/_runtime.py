@@ -29,6 +29,7 @@ import contextlib
 import copy
 import datetime
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -103,7 +104,8 @@ DEFAULTS = {
              "reason": "git clean deletes untracked files for good; list them with git clean -n and move them to the trash"},
             {"id": "D04", "what": "recursive delete",
              "match": r"^(rm\b.*\s(-[a-z]*r[a-z]*|--recursive)(\s|$)|(remove-item|ri|rm|del|erase)\b.*\s(-r[a-z]*|/s)(\s|$)|(rd|rmdir)\b.*\s(/s|-r[a-z]*)(\s|$)|find\b.*\s-delete\b)",
-             "reason": "a recursive delete cannot be undone; move the folder to the trash (delete_guard.py --trash)"},
+             "reason": "a recursive delete cannot be undone; move the folder to the trash (delete_guard.py --trash). A folder "
+                       "inside this conversation's own scratchpad may go"},
             {"id": "D05", "what": "disk format",
              "match": r"^(format(\.com)?\s+[a-z]:|mkfs(\.\w+)?(\s|$)|diskpart(\s|$)|(format-volume|clear-disk|initialize-disk|remove-partition)\b|dd\b.*\sof=/dev/)",
              "reason": "formatting or wiping a disk is never part of a work order"},
@@ -492,6 +494,39 @@ def coverage_of(scope, context):
     spec.loader.exec_module(module)
     director = pathlib.Path(context["config"]).parent if context.get("config") else pathlib.Path(context["repo"]) / "DIRECTOR"
     return module.declared(context["repo"], scope, module.fresh(director))
+
+
+LOCAL_GATES = ("stop_gate", "dispatch_check")  # the gates that call local_checks
+
+
+def local_check_files(folder=None):
+    """5.2.0 (KI-370): [(file name, gates, problem or None)] of the project's own checks, without asking them anything: a file
+    that cannot be loaded, has no check(gate, context) or names a gate that does not exist never runs, and until now nobody
+    was told. `python tools/doctor.py --local-checks` prints it; doctor.py says it too."""
+    folder = pathlib.Path(folder) if folder else pathlib.Path(__file__).resolve().parent / "local_checks"
+    out = []
+    for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
+        if path.name.startswith("_") or interim_ledger(path):
+            continue
+        gates, problem = LOCAL_GATES, None
+        try:
+            spec = importlib.util.spec_from_file_location(f"dw_local_{path.stem}", path)
+            module = importlib.util.module_from_spec(spec)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                spec.loader.exec_module(module)
+            gates = getattr(module, "GATES", LOCAL_GATES)
+            gates = (gates,) if isinstance(gates, str) else tuple(gates)
+            unknown = [str(g) for g in gates if g not in LOCAL_GATES]
+            if not callable(getattr(module, "check", None)):
+                problem = "no function check(gate, context)"
+            else:
+                inspect.signature(module.check).bind("stop_gate", {})
+            if problem is None and (unknown or not gates):
+                problem = f"GATES names {', '.join(unknown) or 'nothing'}; the gates are {', '.join(LOCAL_GATES)}"
+        except BaseException as error:  # noqa: BLE001 - sys.exit() in the file too
+            problem = f"{type(error).__name__}: {error}"
+        out.append((path.name, gates, problem))
+    return out
 
 
 def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
