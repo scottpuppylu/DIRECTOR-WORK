@@ -17,6 +17,7 @@ folder of the same kind of files was outside its list. So a check prints both si
   repo_files(repo)     the paths of the project, with /: what git tracks plus new files it does not ignore; without git a walk
   ignored_folders(repo)     what git ignores: never listed by repo_files, so a tool names it as not looked at
   matcher(globs)       a function: does a path match one of the globs (** crosses folders)
+  ignored_left(folder)     what git ignores in a checkout and nothing builds again (KI-376): it goes with the folder
   fresh(director)      True for a project that has not handed out any work yet
 
 It only reads; every answer is a reminder and never stops anything. Standard library only.
@@ -29,6 +30,8 @@ import subprocess
 THIRD_PARTY = {"node_modules", "vendor", "vendors", "third_party", "thirdparty", "third-party", "external", "site-packages",
                ".venv", "venv", "env", ".git", "__pycache__", "packages", "library", "temp", "obj", "bin", "build", "dist",
                ".dw_state"}
+REBUILT = {"__pycache__", "node_modules", ".venv", "venv", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".cache", ".gradle", ".tox",
+           ".next", ".vs", ".idea", "library", "temp", "obj", "bin", "build", "dist", ".dw_state"}  # made again by a tool
 EVERYWHERE = {".md", ".txt", ".json", ".yml", ".yaml", ".py", ".js", ".ts", ".tsx", ".cs", ".html", ".css"}  # in every folder
 WALK_LIMIT = 200_000
 DISPATCHED = re.compile(r"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]+\S")
@@ -66,6 +69,27 @@ def ignored_folders(repo):
     code, out = git(repo, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
     names = [p.rstrip("/") for p in out.split("\0") if p.endswith("/")] if code == 0 else []
     return sorted(n for n in names if n.rsplit("/", 1)[-1].lower() not in THIRD_PARTY)
+
+
+def ignored_left(folder):
+    """5.2.0 (KI-376): the ignored files and folders of a checkout that nothing makes again (local data, records): `git worktree
+    remove` deletes them with it and does not say so. None: git gave no answer."""
+    code, out = git(folder, "--no-optional-locks", "status", "--porcelain", "--ignored", "-z", timeout=30)
+    if code != 0:
+        return None
+    names = [part[3:] for part in out.split("\0") if part.startswith("!! ")]
+    return [n for n in names if not n.endswith((".pyc", ".pyo")) and not any(p.lower() in REBUILT for p in n.rstrip("/").split("/"))]
+
+
+def ignored_note(folder):
+    """The reminder before a worktree goes, or None when it holds nothing of the kind."""
+    left = ignored_left(folder)
+    if left is None:
+        return f"看不到 {folder} 裡有沒有被 git 忽略的檔：先自己跑 git status --ignored，有要留的先備份"
+    if not left:
+        return None
+    return (f"這個工作樹有 {len(left)} 項被 git 忽略的檔，會跟著刪掉，git 不會說：{'、'.join(left[:5])}{' …' if len(left) > 5 else ''}；"
+            "先看要不要留，要留的先備份（git status --ignored 看全部）")
 
 
 def matcher(globs):

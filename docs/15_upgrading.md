@@ -22,6 +22,8 @@
 
 - 5.1.0 時手動放的臨時檢查 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，留著不會重複提醒，`install.py` 會印 `~ OLD_COPY` 列出它。確認檔頭寫著 `5.1.0 interim check (KI-347`，就把它移到 `_trash_pending/` 交給清理員；沒有這一行的是專案自己的檢查，不要動。
 - `DIRECTOR/REQUESTS.md` 由安裝建立空表，已經有的不會改。升級後把還沒做完的使用者要求補記進去。
+- 總監（不是使用者）看一次專案的功能開關寫在哪裡。在程式碼或啟動檔裡的，填進 `director_work.json`（KI-374），例如 `"requests": {"switch_patterns": [{"match": "OptIn\\(\"([^\"]+)\"\\)", "files": ["src/**/*.cs"]}]}`；真的沒有就填 `[]`。沒填，`install.py` 和檢查會一直提醒沒有查。
+- 第一次跑 `request_ledger.py check` 可能列出很多舊的未提交檔和開關：一次在成果表或 `switches_ok` 寫完處置，之後只會列新的。
 - 使用者以前在對話裡的同意不會自動帶過來。要執行推送、刪除時，總監用 `consent.py grant` 記一次原來那則訊息就好，不用再問使用者。
 - 收尾檢查不再擋「說完成」和「使用者說過」這兩種字面判斷，改成提醒；交件的檢查（`gate_check.py --final`、`--report`、`delivery.py`）照樣擋。設定裡的 `po_source_strict` 不再有作用，可以拿掉。
 

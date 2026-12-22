@@ -98,7 +98,7 @@ DIRECTOR/
   DIRECTOR_STATE.md             總表：專案概況、目前階段、各工作線狀態、下一步；第一輪寫的 PO_PAGE_URL、PO_PAGE_PINNED 兩行保留
   ACTIVE_WORKSTREAMS.md         誰在做什麼：session 名稱、工單、RESUME_STATE 路徑、模型、effort、優先序
   DECISION_REGISTER.md          從 templates/DECISION_REGISTER.md 建立
-  REQUESTS.md                   使用者的要求（templates/REQUESTS.md；install.py 會建空表，總監維護，使用者不用填；5.2.0）
+  REQUESTS.md                   使用者的要求（templates/REQUESTS.md；install.py 會建空表，總監維護，使用者不用填；5.2.0）。同時由總監看一次功能開關寫在哪裡，程式碼裡的填進 director_work.json 的 requests.switch_patterns，真的沒有就填 []
   RISK_REGISTER.md              風險、影響、對策、負責人
   DIRECTOR_LOG.md               append-only，每個決定一行，時間從 date 讀
   RESUME_STATE.md               總監自己的（templates/RESUME_STATE.md）

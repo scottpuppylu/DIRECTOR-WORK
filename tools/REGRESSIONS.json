@@ -3373,6 +3373,38 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "open requests in a table nobody touched while the delivered version moved on are named; a table kept up to date, or one with nothing open, is not."
+    },
+    {
+      "name": "test_ki_373_work_in_no_commit",
+      "ki": "KI-373",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file changed or added in any worktree, in no commit and not touched for a week, is listed with its worktree; what is new, ignored, decided or in a worktree that is gone is not; a look with no time left says so."
+    },
+    {
+      "name": "test_ki_374_switches_in_the_code",
+      "ki": "KI-374",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "switches in the program text are listed by the pattern the project gives, against the delivered version; with none given NOT_CHECKED always says so, flags file or not; nothing is guessed."
+    },
+    {
+      "name": "test_ki_375_what_the_user_said_since",
+      "ki": "KI-375",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what the user said after the table was last written is shown once at the start of the next round, until the table is written or the director records it as read; not to a worker; a host with no transcript is under NOT_CHECKED."
+    },
+    {
+      "name": "test_ki_376_what_goes_with_a_worktree",
+      "ki": "KI-376",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "before a worktree is removed the ignored files that go with it are named, at the first try and when the yes is recorded; a folder with only what a tool makes again, or with nothing ignored, brings no line."
     }
   ]
 }

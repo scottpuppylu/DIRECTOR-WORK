@@ -7,6 +7,7 @@ release.py run it; install.py makes the empty table.
 
   python -I -X utf8 tools/request_ledger.py check [--director DIRECTOR] [--repo DIR] [--rev REF] [--today YYYY-MM-DD] [--run]
   python -I -X utf8 tools/request_ledger.py init --director DIRECTOR       make REQUESTS.md when there is none
+  python -I -X utf8 tools/request_ledger.py seen --upto ID [--note 無新要求]      the director has read what the user said up to ID
 
 DIRECTOR/REQUESTS.md, one row per request of the user (the format of the 5.1.0 interim patch; old tables stay valid):
   | 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |      狀態: 未生效, 已生效 or 不做
@@ -25,28 +26,40 @@ evidence/DELIVERY.json, else the newest version tag, else the trunk. The CHECKED
   REQUEST_NOT_DELIVERED   已生效, and its commit is not in the delivered version
   REQUEST_SWITCH_OFF      已生效, and the switch it names has another value there, or is not there
   REQUEST_CHECK_FAILED    --run: its check did not pass
-  SWITCH_UNDECIDED        a switch that is off in a flags / features / switches file of the delivered version, and no row
-                          of REQUESTS.md or DECISION_REGISTER.md names it (a row there says who decides and until when)
+  USER_SAID_MORE          KI-375: the user said something after the table was last written, and nobody recorded that it holds
+                          no new request (heard.py: two times are compared, no wording is judged)
+  SWITCH_UNDECIDED        a switch that is off in a flags / features / switches file of the delivered version, or one the
+                          project's own switch_patterns find in its code (KI-374), and no row of REQUESTS.md or
+                          DECISION_REGISTER.md names it (a row there says who decides and until when)
+  SWITCH_PATTERN_BROKEN   a switch_patterns row that cannot be read or finds nothing
+  WORK_UNCOMMITTED        KI-373: files changed or added in a worktree, not committed and not touched for results_days
   RESULT_UNDECIDED        KI-342: a branch nobody merged, or a row of the register's 成果 table, more than 7 days old
                           with no decision (保留, 被取代, 不用 ...), or whose date is past
   CORRECTION_NO_CHECK     KI-343: the user said it twice or more (ANTI_REPEAT_INDEX.md, 使用者糾正過的事) and no
                           automatic check is named; one more line of text did not help the first time
 
-Always printed: CHECKED (what was looked at) and NOT_CHECKED (what was not). It cannot see a request nobody wrote down.
-Settings, all optional: "requests": {"repo", "delivered", "switch_files": [..], "switches_ok": {name: reason},
-"results_days": 7, "results_ok": {branch pattern: reason}}. A switch the user chooses himself goes in switches_ok.
+Always printed: CHECKED (what was looked at) and NOT_CHECKED (what was not). Whether a sentence is a request is for the
+director to read. At a hook the worktrees are looked at for HOOK_SECONDS at most, the rest the next time (NOTE
+WORKTREES_UNFINISHED); `check` typed by hand looks at all of them.
+Settings, all optional: "requests": {"repo", "delivered", "switch_files": [..], "switches_ok": {name or pattern: reason},
+"switch_patterns": [{"match": "OptIn\\(\"([^\"]+)\"\\)", "files": ["src/**/*.cs"]}], "results_days": 7, "results_ok":
+{branch, worktree folder or path pattern: reason}}. A switch the user chooses himself, a parameter or a switch for
+developers goes in switches_ok. switch_patterns: group 1 of match is the name; [] says the code holds no switches.
 Last line REQUESTS: OK|WARN rows=n warnings=n; exit 0, 1 only with --strict, 2 when it cannot run.
 """
 import argparse
+import concurrent.futures
 import datetime
 import fnmatch
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 LEDGER, REGISTER, LESSONS = "REQUESTS.md", "DECISION_REGISTER.md", "ANTI_REPEAT_INDEX.md"
@@ -66,6 +79,10 @@ SWITCH_WORDS = {"flag", "flags", "feature", "features", "switch", "switches", "t
 SWITCH_TYPES = {".json", ".yaml", ".yml", ".toml", ".ini", ".cfg"}
 OFF_LINE = re.compile(r"^\s*[\"']?([A-Za-z][\w.-]*)[\"']?\s*[:=]\s*[\"']?(?:false|off|disabled)[\"']?\s*,?\s*(?:[#;/].*)?$", re.I)
 OLD_COPY = "local_checks/request_ledger.py"
+HOOK_SECONDS, ALL_SECONDS, TREE_SECONDS = 4, 120, 30  # KI-373: the time for all worktrees at a hook, by hand, and for one
+TREES_FRESH = 6 * 3600  # at a hook a worktree looked at within this time is not looked at again
+TREES, WALK_FILES = "worktree_files.json", 2000
+CODE_FILES, CODE_BYTES = 5000, 64 * 1024 * 1024
 SAYS = {
     "REQUEST_INCOMPLETE": "缺欄位：要有 7 欄，狀態只能寫 未生效／已生效／不做；未生效要寫在成品裡怎麼看到、負責人和期限",
     "REQUEST_OVERDUE": "過期了還沒生效：今天處理，或告訴使用者原因並改期限",
@@ -74,6 +91,8 @@ SAYS = {
     "REQUEST_SWITCH_OFF": "寫已生效，但使用者拿到的版本裡開關沒打開：打開，或改寫不做和原因",
     "REQUEST_CHECK_FAILED": "檢查指令沒過：成品裡看不到這個要求",
     "SWITCH_UNDECIDED": "這些開關關著，沒有人決定要不要開：在 REQUESTS.md 記一列（負責人、期限），或寫不做和原因",
+    "SWITCH_PATTERN_BROKEN": "requests.switch_patterns 讀不懂或一個開關都沒找到，當作檢查壞掉：對一下樣式和檔案範圍",
+    "WORK_UNCOMMITTED": "改了沒提交，而且放著沒動：提交、寫明不用，或在成果表寫負責人和期限（資料夾名稱要寫進那一列）",
     "RESULT_UNDECIDED": "做出來超過期限沒有決定：放進版本、寫明不用，或寫負責人和新期限（DECISION_REGISTER.md）",
     "CORRECTION_NO_CHECK": "使用者講過兩次以上，還只是文字：改成自動檢查（DIRECTOR/tools/local_checks/），再把檔名寫進表裡",
 }
@@ -360,7 +379,7 @@ def check_switches(repo, conf, records):
     paths = [p for p in out.split("\0") if p] if code == 0 else []
     files = [str(p).replace("\\", "/") for p in conf["switch_files"]] if isinstance(conf.get("switch_files"), list) \
         else switch_files(paths)[:20]
-    fine = conf.get("switches_ok") if isinstance(conf.get("switches_ok"), dict) else {}
+    fine = SwitchesOk(conf)
     left, read_files = [], []
     for path in files:
         text = repo.text(path)
@@ -370,6 +389,166 @@ def check_switches(repo, conf, records):
         left += [n for n in off_switches(text, path) if n not in fine and n.split(".")[-1] not in fine
                  and not names(records, n) and not names(records, n.split(".")[-1])]
     return list(dict.fromkeys(left)), read_files
+
+
+class SwitchesOk:
+    """requests.switches_ok: names, or patterns like `dev-*`, each with its reason."""
+
+    def __init__(self, conf):
+        self.rows = list(conf["switches_ok"]) if isinstance(conf.get("switches_ok"), dict) else []
+
+    def __contains__(self, name):
+        return any(fnmatch.fnmatchcase(name, str(row)) for row in self.rows)
+
+
+def blobs(repo, paths):
+    """({path: text} of files of the delivered version, number left out because it is too much)."""
+    ask = "".join(f"{repo.version}:{p}\n" for p in paths[:CODE_FILES]).encode("utf-8")
+    try:
+        data = subprocess.run(["git", "-C", str(repo.folder), "cat-file", "--batch"], input=ask, capture_output=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}, len(paths)
+    out, at = {}, 0
+    for path in paths[:CODE_FILES]:
+        end = data.find(b"\n", at)
+        head = data[at:end].split() if end >= 0 else []
+        if len(head) != 3 or not head[2].isdigit():
+            at = end + 1 if end >= 0 else len(data)
+            continue
+        size = int(head[2])
+        if end + 1 + size <= CODE_BYTES:
+            out[path] = data[end + 1:end + 1 + size].decode("utf-8-sig", "replace")
+        at = end + 1 + size + 1
+    return out, len(paths) - len(out)
+
+
+def code_switches(repo, conf, records):
+    """KI-374: (undecided names, names found, broken rows, files left out) of the switches in the project's code. Where they
+    are is what the project says (switch_patterns); nothing is guessed."""
+    rows, found, broken, missed = conf.get("switch_patterns"), [], [], 0
+    rows = [rows] if isinstance(rows, dict) else rows if isinstance(rows, list) else []
+    if repo.version is None or not rows:
+        return [], [], [], 0
+    code, out = git(repo.folder, "ls-tree", "-r", "-z", "--name-only", repo.version)
+    paths = [p for p in out.split("\0") if p] if code == 0 else []
+    for n, row in enumerate(rows, 1):
+        try:
+            match = re.compile(row["match"], re.M)
+            covers = scope.matcher(row.get("files") or ["**"])
+            if not match.groups:
+                raise ValueError
+        except (KeyError, TypeError, ValueError, AttributeError, re.error):
+            broken.append(f"第 {n} 條（要有 match，裡面用括號圈出開關名）")
+            continue
+        texts, left = blobs(repo, [p for p in paths if covers(p)])
+        missed += left
+        here = [name for text in texts.values() for name in (next((g for g in m.groups() if g), None) for m in match.finditer(text)) if name]
+        if not here:
+            broken.append(f"第 {n} 條（{len(texts)} 個檔，0 個開關）")
+        found += here
+    found, fine = list(dict.fromkeys(found)), SwitchesOk(conf)
+    return [n for n in found if n not in fine and not names(records, n)], found, broken, missed
+
+
+# ---- KI-373: work that is in no commit ----
+
+def touched(tree, path):
+    """[(path, date)] of one line of git status: a new folder is opened (a checkout inside it is another project); a deleted
+    file has the date of its folder."""
+    full = pathlib.Path(tree, path)
+    try:
+        if not path.endswith("/"):
+            return [(path, (full if os.path.lexists(full) else full.parent).lstat().st_mtime)]
+        out = []
+        for here, dirs, files in os.walk(full):
+            if ".git" in dirs or ".git" in files:
+                dirs[:] = []
+                continue
+            dirs[:] = [d for d in dirs if d.lower() not in scope.THIRD_PARTY]
+            out += [(pathlib.Path(here, f).relative_to(tree).as_posix(), os.lstat(os.path.join(here, f)).st_mtime) for f in files]
+            if len(out) >= WALK_FILES:
+                break
+        return out
+    except OSError:
+        return []
+
+
+def tree_files(tree, seconds):
+    """[(path, date)] of what is changed or new in a worktree and not committed; None: git gave no answer in time."""
+    code, out = git(tree, "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=normal", timeout=max(0.1, seconds))
+    if code != 0:
+        return None
+    parts, files = iter(out.split("\0")), []
+    for part in parts:
+        if len(part) > 3:
+            files += touched(tree, part[3:])
+            if "R" in part[:2] or "C" in part[:2]:
+                next(parts, None)  # the old name
+    return files
+
+
+def worktrees(repo):
+    """[(folder, branch)] of every checkout of the repository that is there."""
+    code, out = git(repo.folder, "worktree", "list", "--porcelain")
+    found = []
+    for block in out.replace("\r\n", "\n").split("\n\n") if code == 0 else []:
+        lines = dict(line.partition(" ")[::2] for line in block.splitlines())
+        if lines.get("worktree") and not {"prunable", "bare"} & set(lines) and pathlib.Path(lines["worktree"]).is_dir():
+            found.append((lines["worktree"], lines.get("branch", "").replace("refs/heads/", "", 1)))
+    return found
+
+
+def check_worktrees(repo, conf, director, records, today, quick=False):
+    """KI-373: (texts, worktrees looked at, not finished, not readable). quick: what was looked at lately is taken from the last
+    time, and the time is short; the ones left come first the next time."""
+    trees, state = worktrees(repo), pathlib.Path(director) / ".dw_state" / TREES
+    try:
+        kept = json.loads(state.read_text(encoding="utf-8"))
+        kept = kept if isinstance(kept, dict) else {}
+    except (OSError, ValueError):
+        kept = {}
+    now, new, failed = time.time(), {}, []
+    ask = [t for t, _ in trees if not (quick and 0 <= now - (kept.get(t) or {}).get("at", 0) < TREES_FRESH)]
+    ask.sort(key=lambda t: (kept.get(t) or {}).get("at", 0))
+    end = time.monotonic() + (HOOK_SECONDS if quick else ALL_SECONDS)
+
+    def one(tree):
+        left = end - time.monotonic()
+        if left <= 0:
+            return tree, "late"
+        files = tree_files(tree, min(left, TREE_SECONDS))
+        return tree, files if files is not None else "late" if time.monotonic() >= end else "failed"
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        for tree, files in pool.map(one, ask):
+            if isinstance(files, list):
+                new[tree] = {"at": now, "files": sorted(files, key=lambda f: f[1])[:WALK_FILES]}
+            elif files == "failed":
+                failed.append(tree)
+    data = {t: new.get(t) or kept.get(t) for t, _ in trees if new.get(t) or kept.get(t)}
+    if new:
+        try:
+            _load("_runtime").ready_state_dir(state.parent)
+            _load("_common").write_json_atomic(state, data)
+        except OSError:
+            pass
+    days = conf.get("results_days") if isinstance(conf.get("results_days"), int) else 7
+    old = today - datetime.timedelta(days=days)
+    fine = [str(g) for g in conf["results_ok"]] if isinstance(conf.get("results_ok"), dict) else []
+    lines, texts = records.splitlines(), []
+    home = pathlib.Path(director).resolve()
+    for tree, branch in trees:
+        name = pathlib.PurePath(tree).name
+        if tree not in data or any(fnmatch.fnmatchcase(x, g) for g in fine for x in (name, branch) if x) \
+                or decided_row([l for l in lines if names(l, name) or branch and names(l, branch)], today):
+            continue
+        here = scope.matcher([home.relative_to(pathlib.Path(tree).resolve()).as_posix() + "/**"]) \
+            if pathlib.Path(tree).resolve() in home.parents else lambda path: False  # the records themselves are written all day
+        skip = scope.matcher(fine) if fine else lambda path: False
+        still = [(p, datetime.date.fromtimestamp(at)) for p, at in data[tree]["files"] if not here(p) and not skip(p)]
+        still = [(p, at) for p, at in still if at <= old]
+        if still:
+            texts.append(f"{name}（{len(still)}{' 個以上' if len(still) >= WALK_FILES else ' 個'}檔，最後修改 {max(at for _, at in still)}，例如 {still[-1][0]}）")
+    return texts, len(data), len([t for t, _ in trees if t not in data and t not in failed]), failed
 
 
 def decided_row(lines_of, today):
@@ -492,8 +671,9 @@ def ledger_age(path, rows, checkout):
             if days >= OLD_DAYS else None)
 
 
-def look(director, config=None, repo=None, rev=None, today=None, run=False):
-    """{"lines": [text], "warnings": n, "rows": n} of the whole check."""
+def look(director, config=None, repo=None, rev=None, today=None, run=False, quick=False, words=True):
+    """{"lines": [text], "warnings": n, "rows": n} of the whole check. quick: at a hook (check_worktrees). words: also what the
+    user said since; a hook has that in a reminder of its own (heard.py)."""
     director = pathlib.Path(director).resolve()
     today = today or datetime.date.today()
     conf, whole = settings(director, config)
@@ -505,10 +685,14 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False):
     found, seen = check_requests(rows, checkout, today, run)
     switches, files = check_switches(checkout, conf, ledger + "\n" + register)
     results, looked, kept = check_results(checkout, conf, register, ledger + "\n" + register, today)
+    coded, code_names, broken, missed = code_switches(checkout, conf, ledger + "\n" + register)
+    trees, seen_trees, waiting_trees, failed = check_worktrees(checkout, conf, director, ledger + "\n" + register, today, quick) \
+        if checkout.version else ([], 0, 0, [])
     corrections, said = check_corrections(director, folder)
     have = _load("have_it")
     stopped = have.stopped_work(director, have.project_lines(director))
-    for code, left in (("SWITCH_UNDECIDED", switches), ("RESULT_UNDECIDED", results), ("CORRECTION_NO_CHECK", corrections)):
+    for code, left in (("SWITCH_UNDECIDED", list(dict.fromkeys(switches + coded))), ("SWITCH_PATTERN_BROKEN", broken), ("WORK_UNCOMMITTED", trees),
+                       ("RESULT_UNDECIDED", results), ("CORRECTION_NO_CHECK", corrections)):
         if left:
             found[code] = left
     out = []
@@ -524,13 +708,23 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False):
             more = f" 等 {len(found[code])} 項" if len(found[code]) > SHOWN else ""
             out.append(f"WARN {code} {'、'.join(found[code][:SHOWN])}{more}：{SAYS[code]}")
     out += stopped
+    heard = _load("heard")
+    more, readable, whole = heard.waiting(director) if words and (director / LEDGER).is_file() else ([], not words, True)
+    if more:
+        out.append("WARN " + heard.text_of(more, heard.kept_at(director, heard.load_state(director)), 20))
+    warnings = len(out)
+    if waiting_trees:
+        out.append("NOTE WORKTREES_UNFINISHED 還有工作樹沒查完有沒有未提交的檔，下次接著查；要現在看完就跑 request_ledger.py check")
     states = "、".join(f"{s} {sum(1 for c in rows if len(c) > 3 and c[3] == s)}" for s in STATES)
     checked = [(len(rows), f"個要求（{states}）")]
     if checkout.version:
         checked += [(seen["commits"] + seen["switches"], f"個提交和開關，對 {checkout.name}"), (len(files), "個開關檔"),
-                    (looked, "項成果（未合併的分支、成果表）")]
+                    (len(code_names), "個程式碼裡的開關"), (looked, "項成果（未合併的分支、成果表）"), (seen_trees, "個工作樹的未提交檔案")]
     checked.append((said, "條使用者糾正"))
-    outside = ["沒有記進表的要求"]
+    outside = ["使用者說過的話裡有沒有沒登記的要求（要總監讀；程式只列出表更新之後的話）"] if readable else \
+        ["使用者說過、但沒登記的要求（讀不到對話紀錄）"]
+    if not whole:
+        outside.append("更早的對話（紀錄太大，只看了最後一段）")
     if seen["words_only"]:
         outside.append(f"{seen['words_only']} 個已生效只有文字證據，程式沒辦法確認")
     if seen["not_run"]:
@@ -538,10 +732,18 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False):
     if kept:
         outside.append(f"{kept} 條刻意保留的分支（名字是 backup／archive／keep，或寫在 requests.results_ok）")
     if checkout.version is None:
-        outside.append("版本、開關和分支（這裡不是 git repo，或找不到版本）")
+        outside.append("版本、開關、分支和未提交的檔（這裡不是 git repo，或找不到版本）")
     elif not files:
-        outside.append("開關（沒有檔名像 flags／features／switches 的檔；有別的就寫進 requests.switch_files）")
-    return {"lines": out, "warnings": len(out), "rows": len(rows), "scope": scope.lines("REQUESTS", checked, outside, empty_ok=True)}
+        outside.append("開關檔（沒有檔名像 flags／features／switches 的檔；有別的就寫進 requests.switch_files）")
+    if not isinstance(conf.get("switch_patterns"), (list, dict)):
+        outside.append("寫在程式碼裡的開關沒有查（總監看一次專案的開關寫在哪裡，填 requests.switch_patterns；真的沒有就填 []）")
+    if missed:
+        outside.append(f"{missed} 個程式碼檔的開關（太大、太多或讀不到）")
+    if waiting_trees:
+        outside.append(f"{waiting_trees} 個工作樹的未提交檔案（時間到，還沒查）")
+    if failed:
+        outside.append(f"{len(failed)} 個工作樹讀不到或逾時：{'、'.join(pathlib.PurePath(t).name for t in failed[:SHOWN])}")
+    return {"lines": out, "warnings": warnings, "rows": len(rows), "scope": scope.lines("REQUESTS", checked, outside, empty_ok=True)}
 
 
 # ---- what the other tools call ----
@@ -561,7 +763,7 @@ def note(folder, step, config=None, once=True, now=None):
             changed = max([(director / n).stat().st_mtime for n in (LEDGER, REGISTER, LESSONS) if (director / n).is_file()] or [0])
             if said.is_file() and changed < said.stat().st_mtime and 0 <= now.timestamp() - said.stat().st_mtime < QUIET_SECONDS:
                 return None
-        found = look(director, config, today=now.date())
+        found = look(director, config, today=now.date(), quick=step.lower() != "final", words=step.lower() == "final")
         _load("tool_use").record(director, "request_ledger")
         text = "\n".join(f"~ {line}" for line in found["lines"])
         if said is not None and (text or said.is_file()):
@@ -580,7 +782,7 @@ def start_line(folder, config=None, now=None, limit=420):
     """KI-342: one line for the start of a session: how many results and requests wait for a decision, the first ones."""
     try:
         director = home_of(folder)
-        found = look(director, config, today=(now or datetime.datetime.now()).date()) if director else None
+        found = look(director, config, today=(now or datetime.datetime.now()).date(), quick=True, words=False) if director else None
         if not found or not found["lines"]:
             return None
         text = "OPEN_RESULTS: " + "；".join(" ".join(l.split("：", 1)[0].split()[1:]) for l in found["lines"])
@@ -615,12 +817,14 @@ def old_copy(tools_dir):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("check", "init"), nargs="?", default="check")
+    ap.add_argument("action", choices=("check", "init", "seen"), nargs="?", default="check")
     ap.add_argument("--director", default="DIRECTOR", help="the DIRECTOR folder (default: DIRECTOR/ here)")
     ap.add_argument("--config", help="director_work.json (default: in the DIRECTOR folder)")
     ap.add_argument("--repo", help="the checkout the delivered version is made from (default: the folder above DIRECTOR)")
     ap.add_argument("--rev", help="the version the user gets: a tag, a branch or a commit")
     ap.add_argument("--today", help="a date instead of the clock (tests)")
+    ap.add_argument("--upto", metavar="ID", help="seen: the last message of the user that is read")
+    ap.add_argument("--note", default="", help="seen: what it came to, for example 無新要求")
     ap.add_argument("--run", action="store_true", help="also run the commands written after 檢查")
     ap.add_argument("--strict", action="store_true", help="exit 1 when there is a warning")
     a = ap.parse_args(argv)
@@ -631,6 +835,13 @@ def main(argv=None):
     if a.action == "init":
         print(init(director) or f"{LEDGER} is there already; left as it is")
         return 0
+    if a.action == "seen":
+        try:
+            print(f"REQUESTS: {_load('heard').seen(director, a.upto, a.note)}")
+            return 0
+        except LookupError as error:
+            print(f"REQUESTS: NOT_SEEN {error.args[0]}")
+            return 1
     if a.today and as_date(a.today) is None:
         print(f"REQUESTS: NOT_RUN --today {a.today!r} is no date YYYY-MM-DD")
         return 2

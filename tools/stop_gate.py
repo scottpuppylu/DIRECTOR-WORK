@@ -917,6 +917,7 @@ def keep_for_agent(call, base, lines, now):
         text = "\n".join(line for line in lines if line)
         notices.post(state, f"stop:{session}", f"上一次停下時的提醒（使用者看得到，你當時收不到）：{text}" if text else "", now, session)
         notices.project_check(state, now=now)
+        sibling("heard").hear(state.parent, call)  # KI-375: for the start of the next round
     except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
         pass
 

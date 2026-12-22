@@ -588,6 +588,7 @@ def prompt_lines(data):
         if state is None:
             return []
         said = load("request_ledger").said_before(state.parent, data.get("prompt"))
+        load("heard").hear(state.parent, data, skip=data.get("prompt"))  # KI-375
         return ([said] if said else []) + notices.take(state, str(data.get("session_id") or "-"))
     except Exception:  # noqa: BLE001 - a reminder never fails the hook
         return []

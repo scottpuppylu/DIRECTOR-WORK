@@ -42122,7 +42122,7 @@ def test_ki_359_reminders_reach_the_agent(tmp):
         out += [] if "REQUEST_OVERDUE" in lines("PreToolUse", "other") else ["another session of the project did not get it"]
         return out
     check("ki359 the box", not (left := wrong(load_tool_240("rule_hints"))), left)
-    module = mutant(TOOLS / "rule_hints.py", [("            notices.project_check(state, now=now)", "            pass")], "ki359")
+    module = mutant(TOOLS / "rule_hints.py", [("            if notices.project_check(state, now=now):", "            if False:")], "ki359")
     if module:
         killed("ki359 the lists", wrong(module))
     notices = load_tool_240("notices")
@@ -42925,6 +42925,262 @@ def test_ki_357_ledger_nobody_keeps(tmp):
         killed("ki357 never said", old(module, waiting, 10) is None)
 
 
+def p520_old(path, days):
+    """The file was last written DAYS ago."""
+    at = datetime.datetime.now().timestamp() - days * 86400
+    os.utime(path, (at, at))
+
+
+def test_ki_373_work_in_no_commit(tmp):
+    """5.2.0 KI-373: a file changed or added in any worktree, in no commit and not touched for a week, is listed with its
+    worktree; what is new, ignored, decided or in a worktree that is gone is not; a look with no time left says so."""
+    root = p520_project(tmp / "ki373" / "game", {".gitignore": "*.log\n", "DIRECTOR/REQUESTS.md": P520_REQ})
+    director, side, other = root / "DIRECTOR", tmp / "ki373" / "side", tmp / "ki373" / "gone"
+    p520_git(root, "worktree", "add", "-q", "-b", "half", str(side))
+    p520_git(root, "worktree", "add", "-q", "-b", "gone", str(other))
+    shutil.rmtree(other)  # the folder is gone, git still has its record
+    f502_write(side, {"src/new/halfdone.cs": "x\n", "src/login.py": "changed\n", "run.log": "x\n"})
+    for name in ("src/new/halfdone.cs", "src/login.py", "run.log"):
+        p520_old(side / name, 21)
+    register = director / "DECISION_REGISTER.md"
+
+    def wrong(module, slow=True):
+        bad = []
+
+        def look(**more):
+            shutil.rmtree(director / ".dw_state", ignore_errors=True)
+            return module.look(director, **more)
+        said = lambda found: "\n".join(l for l in found["lines"] if "WORK_UNCOMMITTED" in l)  # noqa: E731
+        day = (datetime.date.today() - datetime.timedelta(days=21)).isoformat()
+        text = said(look())
+        bad += [] if all(x in text for x in ("side（2 個檔", day, "src/")) else [f"not listed: {text}"]
+        bad += ["an ignored file counts"] if "run.log" in text or "3 個檔" in text else []
+        found = look()
+        bad += [] if "2 個工作樹的未提交檔案" in "\n".join(found["scope"]) else [f"the worktree that is gone, or the count: {found['scope']}"]
+        p520_old(side / "src/login.py", 0)
+        bad += [] if "side（1 個檔" in said(look()) else ["a file of today counts, or hides the old one"]
+        p520_old(side / "src/login.py", 21)
+        register.write_text("# 決定\n\n| side 的 halfdone.cs | 不用 | 改用另一套 |\n", encoding="utf-8")
+        bad += ["decided, and still listed"] if said(look()) else []
+        register.write_text("# 決定\n", encoding="utf-8")
+        keep, module.HOOK_SECONDS = module.HOOK_SECONDS, 0
+        found = look(quick=True)
+        module.HOOK_SECONDS = keep
+        bad += [] if any("WORKTREES_UNFINISHED" in l for l in found["lines"]) and "2 個工作樹的未提交檔案（時間到" in "\n".join(found["scope"]) \
+            else [f"not finished, not said: {found}"]
+        module.look(director)
+        asked, real = [], module.tree_files
+        module.tree_files = lambda tree, seconds: (asked.append(tree), real(tree, seconds))[1]
+        text = said(module.look(director, quick=True))
+        bad += [] if "side" in text and not asked else [f"looked again at a hook: {asked}"]
+        module.tree_files = lambda tree, seconds: None
+        bad += [] if "2 個工作樹讀不到" in "\n".join(look()["scope"]) else ["a worktree that cannot be read is not said"]
+        module.tree_files = real
+        return bad
+    tool = TOOLS / "request_ledger.py"
+    check("ki373 the half-done file in another worktree", not (left := wrong(load_tool_240("request_ledger"))), left)
+    for name, swap in {"age": ("        still = [(p, at) for p, at in still if at <= old]\n", ""),
+                       "all": ("            texts.append(f\"{name}（", "            _ = (f\"{name}（"),
+                       "gone": ("and not {\"prunable\", \"bare\"} & set(lines) and pathlib.Path(lines[\"worktree\"]).is_dir()", ""),
+                       "decided": ("                or decided_row([l for l in lines if names(l, name)", "                or False and decided_row([l for l in lines if names(l, name)"),
+                       "unfinished": ("    if waiting_trees:\n        out.append", "    if False:\n        out.append"),
+                       "cache": ("if not (quick and 0 <= now", "if not (False and 0 <= now")}.items():
+        module = mutant(tool, [swap], f"ki373_{name}")
+        if module:
+            killed(f"ki373 {name}", wrong(module))
+
+
+def test_ki_374_switches_in_the_code(tmp):
+    """5.2.0 KI-374: switches in the program text are listed by the pattern the project gives, against the delivered version;
+    with none given NOT_CHECKED always says so, flags file or not; nothing is guessed."""
+    root = p520_project(tmp / "ki374", {"config/flags.json": '{"darkMode": true}\n', "DIRECTOR/REQUESTS.md": P520_REQ,
+                                        "src/Export.cs": 'if (OptIn("new-export")) A();\nif (OptIn("new-search")) B();\nOptIn("dev-grid");\nLoad("not-a-switch");\n',
+                                        "docs/notes.md": 'OptIn("only-in-a-note")\n'})
+    director = root / "DIRECTOR"
+    row = {"match": r'OptIn\("([^"]+)"\)', "files": ["src/**/*.cs"]}
+    never = "寫在程式碼裡的開關沒有查"
+
+    def wrong(module):
+        bad = []
+
+        def case(name, conf, want, lacks=(), scope=None):
+            f502_write(director, {"director_work.json": json.dumps({"requests": conf} if conf is not None else {})})
+            found = module.look(director)
+            text = "\n".join(l for l in found["lines"] if "SWITCH_" in l)
+            if not all(w in text for w in want) or any(w in text for w in lacks) or (never in "\n".join(found["scope"])) != (scope is None):
+                bad.append(f"{name}: {text} {found['scope']}")
+        case("no pattern, a flags file is there", None, [], ["SWITCH_"])
+        case("the pattern", {"switch_patterns": [row]}, ["SWITCH_UNDECIDED", "new-export", "new-search", "dev-grid"], ["not-a-switch", "only-in-a-note"], "")
+        case("one row, no list; the ones for developers", {"switch_patterns": row, "switches_ok": {"dev-*": "開發用"}}, ["new-export"], ["dev-grid"], "")
+        case("the code has none", {"switch_patterns": []}, [], ["SWITCH_"], "")
+        case("finds nothing", {"switch_patterns": [dict(row, files=["lib/**"])]}, ["SWITCH_PATTERN_BROKEN"], ["new-"], "")
+        case("no name in it", {"switch_patterns": [{"match": "OptIn"}]}, ["SWITCH_PATTERN_BROKEN"], [], "")
+        (director / "REQUESTS.md").write_text(P520_REQ + "| R-1 | 匯出 | 報表頁 | 未生效 | 開關 new-export | 甲 | 2099-01-01 |\n", encoding="utf-8")
+        case("somebody decides", {"switch_patterns": [row]}, ["new-search"], ["new-export"], "")
+        (director / "REQUESTS.md").write_text(P520_REQ, encoding="utf-8")
+        return bad
+    tool = TOOLS / "request_ledger.py"
+    check("ki374 the switches in the code", not (left := wrong(load_tool_240("request_ledger"))), left)
+    for name, swap in {"said": ('    if not isinstance(conf.get("switch_patterns"), (list, dict)):', "    if False:"),
+                       "listed": ("list(dict.fromkeys(switches + coded))", "switches"),
+                       "broken": ("        if not here:\n", "        if False:\n"),
+                       "files": ("[p for p in paths if covers(p)]", "paths")}.items():
+        module = mutant(tool, [swap], f"ki374_{name}")
+        if module:
+            killed(f"ki374 {name}", wrong(module))
+    tools = root / "DIRECTOR" / "tools"
+    f502_write(director, {"director_work.json": "{}"})
+    install = load_tool_240("install")
+    check("ki374 an install asks the director to look", "switch_patterns" in "\n".join(install.request_lines(tools)), install.request_lines(tools))
+    f502_write(director, {"director_work.json": json.dumps({"requests": {"switch_patterns": []}})})
+    check("ki374 answered: not asked again", "switch_patterns" not in "\n".join(install.request_lines(tools)), install.request_lines(tools))
+
+
+def p520_said(text, minutes, ident, **more):
+    """A line of a Claude Code transcript: the user typed TEXT, MINUTES from now."""
+    at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=minutes)
+    return json.dumps({"type": "user", "uuid": ident, "origin": {"kind": "human"}, "timestamp": at.isoformat(),
+                       "message": {"role": "user", "content": text}, **more}, ensure_ascii=False) + "\n"
+
+
+def test_ki_375_what_the_user_said_since(tmp):
+    """5.2.0 KI-375: what the user said after the table was last written is shown once at the start of the next round, until the
+    table is written or the director records it as read; not to a worker; a host with no transcript is under NOT_CHECKED."""
+    root = p520_project(tmp / "ki375", {"DIRECTOR/REQUESTS.md": P520_REQ, "DIRECTOR/director_work.json": "{}"})
+    director, talk = root / "DIRECTOR", tmp / "ki375t" / "s1.jsonl"
+    talk.parent.mkdir()
+    table, box = director / "REQUESTS.md", director / ".dw_state"
+    call = {"session_id": "s1", "transcript_path": str(talk), "cwd": str(root)}
+    agent = json.dumps({"type": "assistant", "uuid": "agent-01", "message": {"role": "assistant", "content": [{"type": "text", "text": "請把選單改成藍色，這是我說的"}]}},
+                       ensure_ascii=False) + "\n"
+
+    def wrong(heard, ledger=None):
+        bad, notices = [], load_tool_240("notices")
+        shutil.rmtree(box, ignore_errors=True)
+        p520_old(table, 1 / 24)  # an hour ago
+
+        def told(session="s1"):
+            return "\n".join(notices.take(box, session))
+        talk.write_text(p520_said("登入頁的字太小", -120, "user-0001") + p520_said("匯出的檔名要有日期", -30, "user-0002") + agent, encoding="utf-8")
+        heard.hear(director, call)
+        text = told()
+        bad += [] if "匯出的檔名要有日期" in text and "1 則" in text and "seen --upto user-0002" in text else [f"not told: {text}"]
+        bad += ["said before the table was written"] if "登入頁" in text else []
+        bad += ["the agent's words"] if "藍色" in text else []
+        heard.hear(director, call)
+        bad += ["the same one told twice"] if told() else []
+        with talk.open("a", encoding="utf-8") as fh:
+            fh.write(p520_said("好", -20, "user-0003") + p520_said("現在在問的這句", -1, "user-0004"))
+        heard.hear(director, call, skip="現在在問的這句")
+        text = told()
+        bad += [] if "] 好" in text and "檔名" not in text and "現在在問" not in text else [f"only the new ones: {text}"]
+        rows, readable, _ = heard.waiting(director)
+        bad += [] if readable and [m["id"] for m in rows] == ["user-0002", "user-0003", "user-0004"] else [f"the check has them all: {rows}"]
+        said = heard.seen(director, "user-0003", "無新要求")
+        bad += [] if "SEEN 2 則" in said and [m["id"] for m in heard.waiting(director)[0]] == ["user-0004"] else [f"seen: {said}"]
+        os.utime(table)
+        bad += ["the table was written, and still"] if heard.waiting(director)[0] else []
+        shutil.rmtree(box, ignore_errors=True)
+        p520_old(table, 1)
+        keep, heard.FIRST_LOOK = heard.FIRST_LOOK, 300
+        heard.hear(director, call)
+        few = len(heard.load_state(director)["sessions"]["s1"]["messages"])
+        rows, _, whole = heard.waiting(director)
+        heard.FIRST_LOOK = keep
+        bad += [] if few < 4 and len(rows) == 4 and whole else [f"a long conversation is read back by hand: {few} {rows}"]
+        # not the director's
+        for name, more in (("a subagent", {"agent_id": "a1"}), ("no transcript", {"transcript_path": None})):
+            bad += [f"{name} was told"] if heard.hear(director, dict(call, session_id="s2", **more)) else []
+        f502_write(director, {"director_work.json": json.dumps({"runtime": {"roles": {"director_sessions": ["boss"]}}})})
+        bad += ["a worker was told"] if heard.hear(director, call) else []
+        bad += [] if heard.hear(director, dict(call, session_id="boss")) else ["the director named in the settings was not"]
+        f502_write(director, {"director_work.json": "{}"})
+        side = tmp / "ki375side"
+        if not side.is_dir():
+            p520_git(root, "worktree", "add", "-q", "-b", "line", str(side))
+        bad += ["a conversation in a worker's worktree was told"] if heard.hear(director, dict(call, cwd=str(side))) else []
+        return bad
+    tool, role = TOOLS / "heard.py", os.environ.pop("DW_SESSION_ROLE", None)
+    try:
+        check("ki375 what he said since", not (left := wrong(load_tool_240("heard"))), left)
+        for name, swap in {"floor": ("datetime.datetime.max.replace(tzinfo=UTC)) > floor]", "datetime.datetime.max.replace(tzinfo=UTC))]"),
+                           "once": ('        new = [m for m in left if m["id"] not in said]', "        new = left"),
+                           "seen": ("return max(times + ([upto] if upto else []))", "return max(times)"),
+                           "worker": ("    if role or roles.get(\"director_sessions\")", "    if role or False and roles.get(\"director_sessions\")"),
+                           "worktree": ("    return code != 0 or len(set(folders)) == 1", "    return True"),
+                           "back": ("            read_back(entry, pathlib", "            (lambda *a: None)(entry, pathlib"),
+                           "current": ("        if skip and left and", "        if False and left and")}.items():
+            module = mutant(tool, [swap], f"ki375_{name}")
+            if module:
+                killed(f"ki375 {name}", wrong(module))
+        # the real hooks: the Stop hook keeps it, the next prompt hands it out; the check and `seen` on the command line
+        shutil.rmtree(box, ignore_errors=True)
+        p520_old(table, 1 / 24)
+        talk.write_text(p520_said("匯出的檔名要有日期", -30, "user-0002"), encoding="utf-8")
+
+        def hook(name, *args, **more):
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / name), *args, "--config", str(director / "director_work.json")],
+                                  input=json.dumps(dict(call, **more)).encode("utf-8"), capture_output=True, cwd=root, timeout=120)
+            return (done.stdout + done.stderr).decode("utf-8")
+        f502_write(director, {"director_work.json": json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}})})
+        hook("stop_gate.py", "--hook", "stop", hook_event_name="Stop", last_assistant_message="好了")
+        said = hook("lang_check.py", "--hook", "prompt", hook_event_name="UserPromptSubmit", prompt="下一件事")
+        check("ki375 the next round begins with it", "USER_SAID_MORE" in said and "匯出的檔名要有日期" in said, said)
+        expect("ki375 the check has it", "request_ledger.py", 0, "check", "--director", director, says=["USER_SAID_MORE", "匯出的檔名要有日期"])
+        expect("ki375 a message that is not there", "request_ledger.py", 1, "seen", "--director", director, "--upto", "user-9999", says="NOT_SEEN")
+        expect("ki375 read", "request_ledger.py", 0, "seen", "--director", director, "--upto", "user-0002", "--note", "無新要求", says="SEEN 1 則")
+        expect("ki375 not again", "request_ledger.py", 0, "check", "--director", director, lacks="USER_SAID_MORE")
+        shutil.rmtree(box, ignore_errors=True)
+        expect("ki375 no conversation to read is said", "request_ledger.py", 0, "check", "--director", director, says="讀不到對話紀錄")
+    finally:
+        if role is not None:
+            os.environ["DW_SESSION_ROLE"] = role
+
+
+def test_ki_376_what_goes_with_a_worktree(tmp):
+    """5.2.0 KI-376: before a worktree is removed the ignored files that go with it are named, at the first try and when the yes
+    is recorded; a folder with only what a tool makes again, or with nothing ignored, brings no line."""
+    root = p520_project(tmp / "ki376" / "game", {".gitignore": "local/\n__pycache__/\nnode_modules/\n*.pyc\n"})
+    side = tmp / "ki376" / "side"
+    p520_git(root, "worktree", "add", "-q", "-b", "side", str(side))
+    call = {"session_id": "s1", "cwd": str(root), "tool_name": "Bash", "tool_input": {}}
+
+    def wrong(scope):
+        bad = [] if scope.ignored_note(side) is None else ["nothing ignored, and a line"]
+        f502_write(side, {"src/__pycache__/a.pyc": "x", "node_modules/x/i.js": "x"})
+        bad += [] if scope.ignored_note(side) is None else [f"only what is made again: {scope.ignored_note(side)}"]
+        f502_write(side, {"local/results.csv": "1\n"})
+        bad += [] if "local/" in str(scope.ignored_note(side)) and "1 項" in str(scope.ignored_note(side)) else [f"not named: {scope.ignored_note(side)}"]
+        shutil.rmtree(side / "local")
+        return bad
+    check("ki376 what is named", not (left := wrong(load_tool_240("check_scope"))), left)
+    for name, swap in {"rebuilt": ("and not any(p.lower() in REBUILT", "and not any(False and p.lower() in REBUILT"),
+                       "named": ("    if not left:\n        return None\n    return (f\"這個工作樹", "    if True:\n        return None\n    return (f\"這個工作樹")}.items():
+        module = mutant(TOOLS / "check_scope.py", [swap], f"ki376_{name}")
+        if module:
+            killed(f"ki376 {name}", wrong(module))
+    f502_write(side, {"local/results.csv": "1\n"})
+    guard = load_tool_240("hook_guard")
+    notes = " ".join(guard.released(call, f"git worktree remove {side.as_posix()}", "bash")[2])
+    check("ki376 the first try says it", "local/" in notes and "git status --ignored" in notes, notes)
+    k = Ki328(p520_folder(tmp / "ki376k"))
+    tree = k.home / "tree"
+    subprocess.run(["git", "worktree", "add", "-q", "-b", "tree-line", str(tree)], cwd=k.repo, check=True, capture_output=True)
+    f502_write(tree, {"data/keep.csv": "1\n"})
+    with open(k.consent.git_folder(k.repo) / "info" / "exclude", "a", encoding="utf-8") as fh:
+        fh.write("\ndata/\n")
+    said = k.user(f"工作樹 {tree.as_posix()} 可以刪")
+    f502_write(k.home, {"cfg/projects/p/chat.jsonl": json.dumps(said, ensure_ascii=False) + "\n"})
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "consent.py"), "grant", "--message", said["uuid"], "--", "git", "worktree", "remove", tree.as_posix()],
+                          cwd=k.repo, env=dict(os.environ, CLAUDE_CONFIG_DIR=str(k.home / "cfg"), CLAUDE_CODE_SESSION_ID="chat"), capture_output=True, encoding="utf-8")
+    check("ki376 the record of the yes says it", done.returncode == 0 and "data/" in done.stdout, done.stdout + done.stderr)
+
+
+def p520_folder(path):
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 # ==== 520 end ====
 
 
@@ -43629,6 +43885,10 @@ def main(argv=None):
         guarded(test_ki_345_series_check, tmp)
         guarded(test_ki_362_docs_run, tmp)
         guarded(test_ki_357_ledger_nobody_keeps, tmp)
+        guarded(test_ki_373_work_in_no_commit, tmp)
+        guarded(test_ki_374_switches_in_the_code, tmp)
+        guarded(test_ki_375_what_the_user_said_since, tmp)
+        guarded(test_ki_376_what_goes_with_a_worktree, tmp)
         # ---- 520 end ----
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

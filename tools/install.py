@@ -395,7 +395,11 @@ def request_lines(to, make=False):
         spec.loader.exec_module(module)
         director = pathlib.Path(to).resolve().parent
         project = any((director / n).is_file() for n in ("director_work.json", "DIRECTOR_LOG.md"))
-        return [x for x in (module.init(director) if make and project else None, module.old_copy(to)) if x]
+        said = [module.init(director) if make and project else None, module.old_copy(to)]
+        if project and not isinstance(module.settings(director)[0].get("switch_patterns"), (list, dict)):  # KI-374
+            said.append("~ NOTE SWITCHES 總監看一次這個專案的功能開關寫在哪裡（設定檔、程式碼、啟動參數），程式碼裡的填進 director_work.json 的 "
+                        "requests.switch_patterns，真的沒有就填 []；不用問使用者")
+        return [x for x in said if x]
     except Exception as error:  # noqa: BLE001 - the install is done; this is only a note
         return [f"~ NOTE REQUESTS.md not made ({type(error).__name__})"]
 

@@ -31,6 +31,7 @@
     "handoff": {"when": "on_demand"},
     "hash_check": {"when": "on_demand"},
     "have_it": {"when": "dispatch", "via": ["dispatch_check", "gate_check"]},
+    "heard": {"when": "library"},
     "hints": {"when": "library"},
     "hook_guard": {"when": "hook"},
     "inject_scan": {"when": "hook"},

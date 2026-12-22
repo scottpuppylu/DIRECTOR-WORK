@@ -5723,6 +5723,9 @@ def released(call, command, shell, now=None):
                 out += " git version " + text[length:]
                 continue
             notes.append(why)
+            if action["kind"] == "worktree" and action.get("path"):  # 5.2.0 (KI-376): before it goes, not after
+                note = load_consent()._load("check_scope").ignored_note(action["path"])
+                notes += [note] if note else []
         out += text
     return out, done, notes
 

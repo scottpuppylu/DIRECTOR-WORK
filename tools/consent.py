@@ -710,6 +710,9 @@ def main(argv=None):
             print(f"CONSENT: GRANTED {record['id']} {record['action']['text']}\n  使用者原話：{shown(record['message']['text'], 300)}")
             if record["action"].get("only_here"):
                 print(f"  ~ NOTE {'、'.join(record['action']['only_here'])} 的提交不在別的分支上（squash 合併也會這樣），刪掉就只剩提交編號；使用者若以為已經合併，先告訴他")
+            if record["action"]["kind"] == "worktree":  # KI-376: what goes with the folder
+                notes = [_load("check_scope").ignored_note(name) for name in record["action"]["names"]]
+                print("".join(f"  ~ NOTE {note}\n" for note in notes if note), end="")
             if waiting:
                 print(unread_text(waiting))
             return 0

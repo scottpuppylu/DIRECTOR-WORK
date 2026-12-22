@@ -684,7 +684,8 @@ def waiting_notes(event, payload, repo, session, pending=None, now=None):
         if state is None:
             return []
         if event == "PostToolUse":
-            notices.project_check(state, now=now)
+            if notices.project_check(state, now=now):
+                _load("heard").hear(state.parent, payload, skip=True)  # KI-375: a project may have no Stop hook
         rows = notices.waiting(state, session)
         if not rows:
             return []
