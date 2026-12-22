@@ -1,12 +1,16 @@
 # 6.0.0 (KI-402, KI-325): the wake task on a real macOS. The selftest uses a stand-in of launchctl; here launchd itself
 # runs a task that wake_os.py arms, two minutes from now, and the record must say fired and the plist must be gone.
-# Started by hand only, never on push (a macOS runner is dear on a private repository):
+# Runs before a release, when a candidate branch changes the wake tool (a macOS runner is free on a public repository,
+# dear on a private one), or by hand once this file is on main:
 #   gh workflow run macos-wake.yml --ref <branch>
 # Third-party actions are pinned to a commit SHA; the comment names the release.
 name: macos-wake
 
 on:
   workflow_dispatch:
+  push:
+    branches: ["candidate/**"]
+    paths: ["tools/wake_os.py", ".github/workflows/macos-wake.yml"]
 
 permissions:
   contents: read
