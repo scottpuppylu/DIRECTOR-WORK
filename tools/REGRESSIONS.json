@@ -3405,6 +3405,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "before a worktree is removed the ignored files that go with it are named, at the first try and when the yes is recorded; a folder with only what a tool makes again, or with nothing ignored, brings no line."
+    },
+    {
+      "name": "test_ki_379_many_groups_at_a_time",
+      "ki": "KI-379",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "--jobs N runs the groups of main(), all of them and the same checks as one by one; each prints a line when it ends; a group that raises, ends its process or hangs is a failure and the others still run."
     }
   ]
 }

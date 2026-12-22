@@ -1244,10 +1244,13 @@ python -I -X utf8 flag_check.py --flags 開關.json --log 執行.log [--before "
 5.2.0（KI-350、KI-362）：`--docs` 只跑讀必讀文件的測試，並量必讀大小的餘量（規則檔和小白模式都算進去），一分鐘內；不是發版證據。
 
 ```text
-python -I -X utf8 selftest.py                     # 完整測試；發版只認這個
+python -I -X utf8 selftest.py                     # 完整測試，一組一組跑；發版只認完整測試
+python -I -X utf8 selftest.py --jobs 6            # 一樣是完整測試，同時跑 6 組
 python -I -X utf8 selftest.py --quick             # 基本檢查，一兩分鐘
 python -I -X utf8 selftest.py --changed [基準]    # 只跑和這次改動有關的測試組；基準預設 HEAD（還沒 commit 的改動）
 ```
+
+5.2.0（KI-379）：`--jobs N` 開 N 個程序分著跑，組別和檢查跟逐組跑完全一樣，每個程序有自己的暫存資料夾。兩種跑法都是每組一跑完就印 `[第幾組/總數] 結果 組名 通過/總數 秒數`；某一組出錯、程序結束或超過一小時，記成失敗（`DIED`），其他組照跑。最後核對每一組都有一個結果，並印總時間和最慢的五組。會共用暫存資料夾以外東西的組寫進 `ALONE`，排到最後單獨跑。測試一開始就把自己降成低於一般的優先順序，不跟使用者正在做的事搶。
 
 5.1.0（KI-331）：`--quick` 和 `--changed` 的最後幾行一定寫跑了幾組、沒跑幾組、沒測什麼，並標 `NOT_RELEASE_EVIDENCE`。`--changed` 用「測試組的原始碼有沒有提到改過的檔」來挑；改到 `selftest.py` 的共用部分、`_runtime.py`、`_common.py` 這類大家都用的檔，或有檔案沒有任何測試組提到時，就跑全部並說明原因。挑得到不代表都測到，合併前仍要跑完整測試。
 

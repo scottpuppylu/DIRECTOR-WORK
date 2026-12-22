@@ -8,6 +8,9 @@ adapters/deepseek/selftest_deepseek.py --only does; the summary then ends `; onl
 not run (a typo, a helper, a group of another suite) or an empty list is an error, exit 2: it never runs 0 groups
 and passes.
 
+5.2.0 (KI-379): --jobs N runs the same groups N at a time, in N processes with a temporary folder each; without it they
+run one by one. Either way each group prints a line when it ends, and a group that dies is a failure, not the end of the run.
+
 5.1.0 (KI-307): in a project that installed the tools (INSTALL_MANIFEST.json beside this file, no PURPOSE.md above it)
 the test groups have nothing to read: without --only it checks the installation alone (under a minute): the files
 against the manifest, each tool's syntax, and hook_guard.py on a harmless and a dangerous command. --only still runs a
@@ -25,12 +28,15 @@ import re
 import shlex
 import shutil
 import signal
+import queue
 import socket
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import traceback
 import uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -154,6 +160,10 @@ NO MERGE / NO PUSH
 
 failures, total = [], 0
 ONLY = None  # 5.0.0 C4B B6: the set of group names --only asked for (None: every group)
+JOBS, WORKER = 1, False  # 5.2.0 KI-379: groups at a time; this process is one of them
+QUEUE = None  # the groups main() names, (function, arguments), while it names them
+GROUP_SECONDS = 3600  # a group that takes longer is stopped and fails
+ALONE = ()  # groups that share something outside their temporary folder: after the others, one at a time
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
 
 
@@ -10902,6 +10912,8 @@ def guarded(test, *args):
     global total
     if ONLY is not None and test.__name__ not in ONLY:  # 5.0.0 C4B B6: --only
         return None
+    if QUEUE is not None:  # 5.2.0 KI-379: main() names every group first, then they run
+        return QUEUE.append((test, args))
     if GIT is None and test.__name__ in GIT_GROUPS:
         return skip(test.__name__)
     import inspect
@@ -10918,9 +10930,151 @@ def guarded(test, *args):
             total, failures[mark[1]:] = mark[0], []
             return skip(test.__name__, f"needs {pathlib.Path(str(error.filename)).name} of the rule pack's repo, not installed here")
         if GIT is not None:
-            raise
+            return died(test.__name__)
         total, failures[mark[1]:] = mark[0], []  # the group is git work: none of its partial results count
         skip(test.__name__, f"needs git, none on PATH ({type(error).__name__} after it started)")
+    except (Exception, SystemExit):  # noqa: BLE001 - 5.2.0 KI-379: the other groups still run
+        died(test.__name__)
+
+
+def died(name):
+    """5.2.0 KI-379: the group ended with an error: a failure that says where."""
+    kind, error, trace = sys.exc_info()
+    where = " < ".join(f"{pathlib.Path(f.filename).name}:{f.lineno}" for f in reversed(traceback.extract_tb(trace)[-4:]))
+    check(f"{name} DIED", False, f"{kind.__name__}: {error} at {where}")
+
+
+def group_result(test, args):
+    """Run one group: {name, total, failures, skipped, ran, seconds} of it alone."""
+    start, marks = time.monotonic(), (total, len(failures), len(skipped), len(RAN_GROUPS))
+    guarded(test, *args)
+    return {"name": test.__name__, "total": total - marks[0], "failures": failures[marks[1]:], "skipped": skipped[marks[2]:],
+            "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1)}
+
+
+def progress(done, count, got):
+    bad = len(got["failures"])
+    state = "FAIL" if bad else "skip" if got["skipped"] and not got["total"] else "ok"
+    print(f"[{done}/{count}] {state} {got['name']} {got['total'] - bad}/{got['total']} {got['seconds']:.0f}s", flush=True)
+    for failure in got["failures"]:
+        print(f"    {failure}", flush=True)
+
+
+def worker_loop(groups):
+    """5.2.0 KI-379: one process of --jobs: a group name per line comes in, one line of JSON goes out. The groups themselves
+    get no input, and what they print goes nowhere, so that nothing of theirs is taken for a result."""
+    names = {test.__name__: (test, args) for test, args in groups}
+    given, out = os.fdopen(os.dup(0), encoding="utf-8"), os.fdopen(os.dup(1), "w", encoding="utf-8")
+    nothing = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(nothing, fd)
+    for line in given:
+        out.write(json.dumps(group_result(*names[line.strip()]), ensure_ascii=False) + "\n")
+        out.flush()
+
+
+def step_back():
+    """5.2.0 KI-379: a test run gives way to the work of the user: below normal priority, and what it starts takes it over."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            kernel = ctypes.windll.kernel32
+            kernel.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), 0x4000)  # BELOW_NORMAL_PRIORITY_CLASS
+        elif os.nice(0) < 5:
+            os.nice(5)
+    except (OSError, AttributeError):
+        pass
+
+
+def stop_tree(process):
+    """Stop a worker of this run and what it started. The worker is not waited for yet, so its number is still its own."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)  # pid-safe: our own Popen
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)  # pid-safe: our own Popen, a session of its own
+        except OSError:
+            pass
+    process.kill()
+
+
+def run_jobs(names, jobs):
+    """5.2.0 KI-379: the results of the groups, each as it ends. A worker that ends or hangs costs its group, not the run."""
+    todo, done = queue.Queue(), queue.Queue()
+    for name in names:
+        todo.put(name)
+
+    def one_worker():
+        worker = None
+        while True:
+            try:
+                name = todo.get_nowait()
+            except queue.Empty:
+                break
+            start, late, line = time.monotonic(), [], ""
+            try:
+                if worker is None:
+                    worker = subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--worker"],
+                                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
+                                              start_new_session=os.name != "nt")
+                timer = threading.Timer(GROUP_SECONDS, lambda w=worker: (late.append(1), stop_tree(w)))
+                timer.daemon = True
+                timer.start()
+                worker.stdin.write(name + "\n")
+                worker.stdin.flush()
+                line = worker.stdout.readline()
+                timer.cancel()
+                got = json.loads(line)
+            except (OSError, ValueError) as error:
+                why = f"no answer after {GROUP_SECONDS} s, stopped" if late else \
+                    f"its process ended (exit {worker.wait() if worker and not line else '?'}, {type(error).__name__})"
+                got = {"name": name, "total": 1, "failures": [f"{name} DIED: {why}"], "skipped": [], "ran": [],
+                       "seconds": time.monotonic() - start}
+                worker = None
+            done.put(got)
+        if worker is not None:
+            worker.stdin.close()
+            worker.wait()
+        done.put(None)
+    threads = [threading.Thread(target=one_worker, daemon=True) for _ in range(min(jobs, len(names)))]
+    for thread in threads:
+        thread.start()
+    left = len(threads)
+    while left:
+        got = done.get()
+        if got is None:
+            left -= 1
+        else:
+            yield got
+
+
+def run_groups(groups):
+    """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
+    start, times, names = time.monotonic(), [], [test.__name__ for test, _ in groups]
+
+    def results():
+        global total
+        if JOBS == 1:
+            for test, args in groups:
+                yield group_result(test, args)
+            return
+        for part, jobs in (([n for n in names if n not in ALONE], JOBS), ([n for n in names if n in ALONE], 1)):
+            for got in run_jobs(part, jobs):
+                total += got["total"]
+                failures.extend(got["failures"])
+                skipped.extend(got["skipped"])
+                RAN_GROUPS.extend(got["ran"])
+                yield got
+    for got in results():
+        times.append((got["seconds"], got["name"]))
+        progress(len(times), len(names), got)
+    missing = set(names) - {name for _, name in times}
+    if missing or len(times) != len(names):
+        check("every group gave one result", False, f"{len(times)} of {len(names)}; none from {sorted(missing)[:9]}")
+    if len(times) > 1:
+        print(f"GROUPS {len(times)}/{len(names)} jobs={JOBS} minutes={(time.monotonic() - start) / 60:.1f}; slowest: "
+              + ", ".join(f"{name} {seconds:.0f}s" for seconds, name in sorted(times, reverse=True)[:5]))
 
 
 # Runs a tool's --help with stdout / stderr in cp1252 (a Windows console with no CJK), whatever this machine uses;
@@ -40537,7 +40691,15 @@ def only_groups(argv):
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE", help="5.1.0 (KI-331): the groups that name what "
                     "changed since BASE (default HEAD: the uncommitted work), every group when that cannot be told; not "
                     "release evidence")
+    ap.add_argument("--jobs", type=int, default=1, metavar="N", help="5.2.0 (KI-379): run N groups at a time (default 1, one by "
+                    "one); the same groups and checks")
+    ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
+    if a.jobs < 1:
+        ap.error("--jobs needs 1 or more")
+    globals().update(JOBS=a.jobs, WORKER=a.worker)
+    if a.worker:
+        return None
     if sum((bool(a.only), a.install_only, a.quick, a.docs, a.changed is not None)) > 1 and (a.quick or a.docs or a.changed is not None):
         ap.error("--quick, --docs, --changed, --only and --install-only do not go together")
     if a.docs:
@@ -41290,7 +41452,7 @@ NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
 DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_300", "test_readme_prompt_first",
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
-RUNNER = {"guarded", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
+RUNNER = {"guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
           "main_groups", "git_lines"}  # a change here can change every result
 
 
@@ -43187,23 +43349,61 @@ def p520_folder(path):
     return path
 
 
+def test_ki_379_many_groups_at_a_time(tmp):
+    """5.2.0 KI-379: --jobs N runs the groups of main(), all of them and the same checks as one by one; each prints a line when
+    it ends; a group that raises, ends its process or hangs is a failure and the others still run."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "ki379")
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8")
+
+    def lines(out):
+        return sorted(re.findall(r"^\[\d+/3\] (\w+ \w+ \d+/\d+) \d+s$", out, re.M))
+    one, many = f502_tier_run(repo), f502_tier_run(repo, "--jobs", "2")
+    want = [f"ok test_zz_{name} 1/1" for name in ("alpha", "beta", "other")]
+    check("ki379 the same groups and checks either way", one[0] == many[0] == 0 and lines(one[1]) == lines(many[1]) == want
+          and all(out.strip().splitlines()[-1] == "selftest: 3/3 passed; skipped=0" for _, out in (one, many)), one[1] + many[1])
+    check("ki379 the time and the slowest groups", "GROUPS 3/3 jobs=2" in many[1], many[1])
+
+    def dies(how, *args, runner=()):
+        changed = text.replace('    check("zz beta", "beta.py" and True)', f"    {how}").replace("GROUP_SECONDS = 3600", "GROUP_SECONDS = 8")
+        for old, new in runner:
+            changed = changed.replace(old, new, 1)
+        suite.write_text(changed, encoding="utf-8")
+        code, out = f502_tier_run(repo, *args)
+        rest = all(f"ok test_zz_{name} 1/1" in out for name in ("alpha", "other"))
+        return "" if code == 1 and rest and "test_zz_beta DIED" in out and "selftest: 2/3 passed" in out else out[-600:] or "nothing"
+    for name, how, args in (("an error, one by one", 'raise ValueError("x")', ()), ("a file that is not there", 'open("nowhere.txt")', ()),
+                            ("sys.exit, at a time", "sys.exit(0)", ("--jobs", "2")), ("its process ends", "os._exit(0)", ("--jobs", "2")),
+                            ("it hangs", "time.sleep(300)", ("--jobs", "2"))):
+        left = dies(how, *args)
+        check(f"ki379 {name}: a failure, and the others run", not left, left)
+    killed("ki379 without the catch the run ends", bool(dies('raise ValueError("x")', runner=[("    except (Exception, SystemExit):", "    except KeyError:")])))
+    suite.write_text(text.replace("            done.put(got)\n", '            done.put(got) if "beta" not in name else None\n', 1), encoding="utf-8")
+    code, out = f502_tier_run(repo, "--jobs", "2")
+    check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])
+    code, out = f502_tier_run(repo, "--jobs", "0")
+    check("ki379 --jobs 0 is an error", code == 2, out[-300:])
+
+
 # ==== 520 end ====
 
 
 def main(argv=None):
-    global ONLY
+    global ONLY, QUEUE
     sys.stdout.reconfigure(encoding="utf-8")
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # 5.2.0: a run inside a conversation is not a case about it
     ONLY = only_groups(sys.argv[1:] if argv is None else argv)
+    step_back()
     tier = tier_plan(ONLY) if isinstance(ONLY, tuple) else None  # 5.1.0 KI-331
     if tier:
         ONLY = tier["groups"]
         if installed_copy():
             check("the installation (the lines above say what)", install_only(alone=False) == 0)
-    elif ONLY == "install" or (ONLY is None and installed_copy()):  # 5.1.0 KI-307
+    elif ONLY == "install" or (ONLY is None and installed_copy() and not WORKER):  # 5.1.0 KI-307
         ONLY = None
         return install_only()
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
+    QUEUE = []
     try:
         guarded(test_gate, tmp)
         guarded(test_acceptance, tmp)
@@ -43895,7 +44095,13 @@ def main(argv=None):
         guarded(test_ki_374_switches_in_the_code, tmp)
         guarded(test_ki_375_what_the_user_said_since, tmp)
         guarded(test_ki_376_what_goes_with_a_worktree, tmp)
+        guarded(test_ki_379_many_groups_at_a_time, tmp)
         # ---- 520 end ----
+        groups, QUEUE = QUEUE, None
+        if WORKER:
+            worker_loop(groups)
+            return 0
+        run_groups(groups)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for failure in failures:

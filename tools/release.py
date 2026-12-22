@@ -67,7 +67,7 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
   manual     5.0.0 C3W hook #2 (KI-040): when HEAD tracks tools/manual_step_scan.py, it scans README.md, docs/,
              templates/, tools/README.md and tools/guard_rules.json of the checkout; any MANUAL_STEP hit (a technical
              step handed to the user) stops. Other repos: SKIP
-  selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py`)
+  selftest   the selftest command exits 0 (default `python -I -X utf8 tools/selftest.py --jobs 6`)
   regress    5.0.0 C2W (KI-004): when HEAD tracks tools/regress_all.py, `regress_all.py --new --count 3 --since <the
              previous version>` must end `REGRESS: PASS`: every registered test added after the previous release
              passes 3 runs in a row, each a fresh process (FLAKY or FAIL stops). The previous version is the next
@@ -148,7 +148,7 @@ _SPEC.loader.exec_module(common)
 README_TIMEOUT = 120  # seconds; readme_check reads two files, a hang is a FAIL, never a pass
 DELIVERY_TIMEOUT = 300  # seconds; delivery.py check hashes the delivered files, a hang is a FAIL, never a pass
 DEFAULTS = {"remote": "origin", "branch": "main", "title": "DIRECTOR-WORK {version}",
-            "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py", "gh_repo": None,
+            "tag_message": "DIRECTOR-WORK {version}", "selftest": "python -I -X utf8 tools/selftest.py --jobs 6", "gh_repo": None,
             "director": "DIRECTOR", "ledger": None, "decisions": None, "ledger_repos": None, "ledger_registry": None}
 PRIVATE_PATHS = [(re.compile(r"(^|/)DIRECTOR/"), "a DIRECTOR/ file (project state, never public)"),
                  (re.compile(r"(^|/)CLAUDE\.local\.md$"), "CLAUDE.local.md (local instructions)"),
