@@ -112,6 +112,7 @@ an installed one is kept. --apply also sets core.longpaths=true in each reposito
 set yet (5.0.0 KI-034: paths over 260 characters on Windows), one LONGPATHS line; the global git config is not touched.
 """
 import argparse
+import ast
 import datetime
 import hashlib
 import importlib.util
@@ -196,7 +197,27 @@ def runs_more(hook, script):
 
 
 def together(data, event, script):
-    return any(runs_more(h, script) for e in script_entries(data, event, script) for h in e["hooks"])
+    return any(runs_more(h, script) for e in script_entries(data, event, script) for h in e["hooks"]) or wrapped(data, event, script)
+
+
+def wrapped(data, event, script):
+    """6.0.0 (KI-371): is the hook the project's own program, and does that program run SCRIPT? Read from its code: a string that names the
+    script, not a comment or its description. A tool of this pack is no wrapper, though its text may name another."""
+    entries = (data.get("hooks") if isinstance(data.get("hooks"), dict) else {}).get(event) or []
+    for hook in [h for e in entries if isinstance(e, dict) for h in e.get("hooks") or [] if isinstance(h, dict)]:
+        for name in re.findall(r"[^\"']+?\.py(?=[\"'\s]|$)", str(hook.get("command", ""))):
+            path = pathlib.Path(name.strip().split(" ")[-1] if not pathlib.Path(name.strip()).is_file() else name.strip())
+            if (GUARD.parent / path.name).is_file():
+                continue
+            try:
+                tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError, SyntaxError):
+                continue
+            said = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Expr)}
+            if any(isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in said
+                   and re.search(rf"(?<![\w-]){re.escape(script.removesuffix('.py'))}(?![\w-])", n.value) for n in ast.walk(tree)):
+                return True
+    return False
 
 
 def hook_scripts(data):

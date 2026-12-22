@@ -238,7 +238,9 @@ def todo_items(files, config, gate):
             files.item("TODO_FORMAT", True, path, near + 1, what, f"write `{heading}` into the heading `{lines[near]}`")
             lines[near] = re.sub(r"^(#+)\s*", lambda m: f"{m[1]} {heading} ", lines[near])
         else:
-            files.item("TODO_FORMAT", True, path, None, what, f"add `## {heading}`, one `- [ ] item owner=<order> due=<date>` a line")
+            there = "、".join(lines[n].lstrip("# ").strip()[:24] for n in heads[:12])  # KI-404: whatever the project calls its list
+            files.item("TODO_FORMAT", True, path, None, what, f"add `## {heading}`, one `- [ ] item owner=<order> due=<date>` a line"
+                       + (f"；檔裡有這些段落，待辦在哪一段請自己看：{there}" if there else ""))
             lines = [*("\n".join(lines).rstrip("\n").split("\n")), "", f"## {heading}",
                      f"- [ ] {MARK} 把還沒做完的事逐件寫成一行 `- [ ] <待辦> owner=<工單> due=<日期>`，再刪掉這一行", ""]
     inside, fence, section = False, False, []

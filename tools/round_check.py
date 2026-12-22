@@ -126,6 +126,11 @@ CONDITIONS_HEAD = re.compile(r"^[ \t]*\|(?=[^\n]*(?:test|測試))(?=[^\n]*(?:ref
                              re.M | re.I)
 
 
+def tables_in(section):
+    """KI-404: the heading lines of the tables a section has, for the Director to see whether one is the table that is asked for."""
+    return "; ".join(m.group(1).strip()[:80] for m in list(re.finditer(r"(?m)^[ \t]*(\|[^\n]*)\n[ \t]*\|[-:| \t]+$", section))[:3])
+
+
 def has_conditions_table(section):
     """True when the section holds a test-vs-reference conditions table with at least one data row."""
     m = CONDITIONS_HEAD.search(section)
@@ -211,7 +216,9 @@ def check_defect(defect, fields, folder, c0=True):
             problems += diagnosis_warnings(sections[n], f"{study} SET {n}")
         if not has_conditions_table(sections[n]):
             problems.append(f"~ WARN NO_CONDITIONS_TABLE {study} SET {n}: start the study with a `| item | test conditions "
-                            "| reference conditions |` table (how the test ran vs how the reference ran)")
+                            "| reference conditions |` table (how the test ran vs how the reference ran)"
+                            + (f"; tables found there: {tables_in(sections[n])}. If one of them is it, write 測試 and 參考 in its heading"
+                               if tables_in(sections[n]) else ""))
     return problems
 
 

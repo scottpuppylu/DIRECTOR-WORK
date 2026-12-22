@@ -63,6 +63,13 @@ YES = {"yes", "y", "true", "x", "✓", "✔", "是", "1", "critical"}
 SCHEMA = "completion-v1"
 
 
+def runtime():
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def gate_module():
     """gate_check.py next to this file, for its table-cell splitter (a `|` inside backticks does not split)."""
     spec = importlib.util.spec_from_file_location("gate_check", pathlib.Path(__file__).resolve().parent / "gate_check.py")
@@ -318,8 +325,11 @@ def main(argv=None):
                                else "none" if blocked else "all items at 100"))
         for r, waiting in blocked:
             print(f"BLOCKED {r['id']} ({r['score']}): waits for {', '.join(waiting)}")
+    warnings, said = runtime().director_read("score_table", pathlib.Path(a.table).resolve().parent, warnings, r": high player visibility marked ")  # KI-404
     for w in warnings:
         print(f"WARN {w}")
+    for line in said:
+        print(f"~ {line}")
     for p in problems:
         print(f"FAIL {p}")
     if a.save:

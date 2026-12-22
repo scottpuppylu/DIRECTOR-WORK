@@ -1262,7 +1262,7 @@ def keep_for_agent(call, base, lines, now):
     the agent gets it at its next tool call. A stop with nothing to say takes the old reminder of the session away."""
     try:
         notices, session = sibling("notices"), str(call.get("session_id") or "-")
-        state = notices.home(base) or pathlib.Path(base) / ".dw_state"
+        state = rt.state_home(base)
         text = "\n".join(line for line in lines if line)
         notices.post(state, f"stop:{session}", f"上一次停下時的提醒（使用者看得到，你當時收不到）：{text}" if text else "", now, session)
         notices.project_check(state, now=now)
@@ -1287,7 +1287,7 @@ def still_open(call, base):
             return []
         text = f"這次開的程式還有 {len(left)} 個沒看到結束：{'、'.join(left[:4])}{'…' if len(left) > 4 else ''}。還要用就留著，不用的關掉"
         key = hashlib.sha256("|".join(sorted(left)).encode("utf-8")).hexdigest()[:12]
-        line = sibling("hints").hint("H-386", text, round_key=f"{call.get('session_id') or '-'}:H-386:{key}", state_dir=(sibling("notices").home(base) or pathlib.Path(base) / ".dw_state"))
+        line = sibling("hints").hint("H-386", text, round_key=f"{call.get('session_id') or '-'}:H-386:{key}", state_dir=rt.state_home(base))
         return [line] if line else []
     except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
         return []
@@ -1432,7 +1432,7 @@ def other_registries(settings, base):
     found = {key(mine): None}
     for folder in folders:
         path = folder / ".dw_state" / "wake_timers.json"
-        if path.is_file() and key(path) not in found and (
+        if path.is_file() and key(path) not in found and not rt.taken_over(path.parent) and (
                 folder == top or not (folder / "director_work.json").is_file()):
             found[key(path)] = path
     return [p for p in found.values() if p is not None]
@@ -1718,7 +1718,7 @@ def main(argv=None):
     ap.add_argument("--reset", help="wake: the official reset value (epoch seconds or ISO) or UNKNOWN")
     ap.add_argument("--from-usage", action="store_true", help="wake: read both reset fields from the usage file")
     ap.add_argument("--usage-file", help="wake --from-usage: the usage JSON (default runtime.usage.file)")
-    ap.add_argument("--margin", type=int, choices=(2, 3), help="minutes after the reset (2 or 3; default: "
+    ap.add_argument("--margin", type=lambda text: sibling("reset_time").margin_seconds(text, 60) / 60, choices=(2, 3), help="how long after the reset: 2m or 3m (120s, 180s; a number alone is minutes; default: "
                     "runtime.stop_gate.wake_margin_min, else 2)")
     ap.add_argument("--write", action="store_true", help="wake: replace the window's lines in the wake file")
     ap.add_argument("--no-os-wake", action="store_true", help="wake --write: do not arm the OS scheduler (wake_os)")

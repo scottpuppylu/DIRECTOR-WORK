@@ -444,6 +444,8 @@ PROJECT_DEFAULTS = {
     "known_issues_file": ("已知問題總表放在 DIRECTOR/KNOWN_ISSUES.md；use 寫檔案路徑，沒有這種東西寫 off（gate_check.py --final，KI-420）", True),
     "anti_repeat_file": ("防重犯索引放在 DIRECTOR/ANTI_REPEAT_INDEX.md；use 寫檔案路徑，沒有寫 off（KI-420）", True),
     "plan_file": ("計畫放在 DIRECTOR/PLAN.md；use 寫檔案路徑，沒有寫 off（KI-420）", False),
+    "requests_file": ("使用者的要求清單放在 DIRECTOR/REQUESTS.md；use 寫檔案路徑，沒有寫 off（request_ledger.py，KI-420）", False),
+    "frozen_file": ("不能改的清單放在 DIRECTOR/FROZEN_LIST.md；use 寫檔案路徑，沒有寫 off（gate_check.py --final，KI-420）", True),
     "saving": ("存檔（git add／commit、寫接續檔）在用量到停止線時也放行（KI-412）", False),
     "blocked_mark": ("待辦寫 BLOCKED、「卡住：」或 UNBLOCK_AT 才算卡住（stop_gate.py）", False),
     "decided_state": ("成果的狀態欄只寫決定的字（已放進、不用…）才算決定了（request_ledger.py）", False),
@@ -506,6 +508,21 @@ def project_rule(name, folder, config=None):
         return None
 
 
+PAPER_FILES = {"known_issues_file": "KNOWN_ISSUES.md", "anti_repeat_file": "ANTI_REPEAT_INDEX.md", "plan_file": "PLAN.md",
+               "requests_file": "REQUESTS.md", "frozen_file": "FROZEN_LIST.md"}
+
+
+def registered(rule, base):
+    """6.0.0 (KI-420): the file the project registered for RULE (project_rules), else DW's own name in BASE, the DIRECTOR folder; None: the
+    project says it has none. The file may not be there."""
+    base = pathlib.Path(base)
+    use = (project_rule(rule, str(base)) or {}).get("use", "")
+    if use.lower() == "off":
+        return None
+    tried = [base / use, base.parent / use] if use else [base / PAPER_FILES[rule]]
+    return next((p for p in tried if p.is_file()), tried[0])
+
+
 NOT_CHECKED = 3  # not 0 (passed), 1 (failed) or 2 (could not start): it ran and found nothing to look at
 
 
@@ -515,6 +532,29 @@ def nothing_checked(name, why, folder=None):
     own = project_rule("nothing_checked", folder)
     print(f"{name}: NOT_CHECKED {why}" + (f" (exit 0: the project's rule, {own['source']})" if own else "; this is not a pass"))
     return 0 if own and own["use"].lower() == "off" else NOT_CHECKED
+
+
+def director_read(name, folder, problems, which=None, bind="", offer=True):
+    """6.0.0 (KI-404): (what still stops, notes) of a check that stops at words. The PROBLEMS that match WHICH (all without it) go once the
+    Director read exactly these and kept one line why (consent.py stopped_at, READ_AND_GO); until then all of them stop and one note says
+    how. BIND: the thing they are about; when it changes he reads again. Nothing can be kept there: nothing goes."""
+    problems = list(problems)
+    picked = [p for p in problems if which is None or re.search(which, p)]
+    if not picked:
+        return problems, []
+    tool = pathlib.Path(__file__).with_name("consent.py")
+    try:
+        spec = importlib.util.spec_from_file_location("dw_consent", tool)
+        consent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(consent)
+        key, why = consent.stopped_at(str(folder), name, "\n".join(picked), bind)
+    except (OSError, ValueError) as error:
+        return problems, [f"READ_AND_GO {type(error).__name__}：這裡記不了，只能照上面說的改"] if offer else []
+    if why:
+        return [p for p in problems if p not in picked], [f"{p}; read by the Director: {why}" for p in picked]
+    command = f"python -I -X utf8 \"{tool.as_posix()}\" judged {key} 同意 --cwd \"{pathlib.Path(folder).as_posix()}\" --note \"為什麼沒有問題\""
+    some = "" if len(picked) == len(problems) else f"（只有這 {len(picked)} 項：{'；'.join(p[:50] for p in picked[:3])}）"
+    return problems, [f"READ_AND_GO 真的有問題就改；總監讀過、確定沒有問題，記一句就放行{some}：{command}"] if offer else []
 
 
 def rule_words(name, folder):
@@ -708,11 +748,94 @@ def local_checks(gate, context, folder=None, seconds=LOCAL_CHECK_SECONDS):
 
 
 def at(base, value):
-    """A configured path, relative to base; None stays None."""
+    """A configured path, relative to base; None stays None. 6.0.0 (KI-371): `.dw_state` and what is in it is in the one state folder of the
+    project (state_home); a project that names another folder keeps it."""
     if value in (None, ""):
         return None
     path = pathlib.Path(value)
-    return path if path.is_absolute() else base / path
+    if path.is_absolute():
+        return path
+    return state_home(base).joinpath(*path.parts[1:]) if path.parts[:1] == (STATE_DIR_NAME,) else base / path
+
+
+def project_state(folder):
+    """The state folder of the project FOLDER is in: that of its DIRECTOR folder (the one with the log, else with director_work.json), or None.
+    Looked for from FOLDER up to the top of its checkout, so a worktree and a repo inside a repo keep their own."""
+    folder = pathlib.Path(folder or ".").resolve()
+    for place in [folder, *folder.parents]:
+        for name in ("DIRECTOR_LOG.md", CONFIG_NAME):
+            for director in (place, place / "DIRECTOR"):
+                if (director / name).is_file():
+                    return director / STATE_DIR_NAME
+        if (place / ".git").exists():
+            break
+    return None
+
+
+ADOPTED = "adopted.json"  # {an older state folder: when its files were taken over}
+
+
+def state_home(folder):
+    """6.0.0 (KI-371): the one state folder for FOLDER: the project's (project_state), else the one at the top of the checkout, else FOLDER's own.
+    Before, each hook used the folder it was started in. What is kept in FOLDER/.dw_state from then is taken over once and stays there;
+    when that cannot be done, the older folder goes on being used, so no record is lost."""
+    folder = pathlib.Path(folder or ".").resolve()
+    old, new = folder / STATE_DIR_NAME, project_state(folder)
+    top = git_folders(folder)[0]
+    if new and not top and new.parent not in (folder, folder / "DIRECTOR") and not (new.parent / "DIRECTOR_LOG.md").is_file():
+        new = None  # without git, a settings file somewhere above says nothing about this folder: it may be another project's
+    if new is None:
+        new = (top or folder) / STATE_DIR_NAME
+    if new == old or not old.is_dir():
+        return new
+    try:
+        taken = json.loads((new / ADOPTED).read_text(encoding="utf-8")) if (new / ADOPTED).is_file() else {}
+        if old.as_posix() not in taken:
+            adopt(old, new)
+            taken[old.as_posix()] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+            whole_file(new / ADOPTED, json.dumps(taken, ensure_ascii=False, indent=1))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return old
+    return new
+
+
+def taken_over(folder):
+    """Were the records of this older state folder copied into the project's one? Then they are read there."""
+    folder = pathlib.Path(folder).resolve()
+    try:
+        return folder.as_posix() in json.loads((state_home(folder.parent) / ADOPTED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+
+
+def whole_file(path, text):
+    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+    common = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(common)
+    common.write_text_atomic(path, text)
+
+
+def both(old, new):
+    """Two records of the same kind as one: what only one has is kept; what both have is as in NEW."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        return {**old, **{k: both(old[k], v) if k in old else v for k, v in new.items()}}
+    return [x for x in old if x not in new] + new if isinstance(old, list) and isinstance(new, list) else new
+
+
+def adopt(old, new):
+    """Copy every state file of OLD into NEW; where NEW has one of that name, both() of them. OLD is not touched."""
+    ready_state_dir(new)
+    for path in sorted(p for p in old.rglob("*") if p.is_file() and p.name not in (".gitignore", ADOPTED)):
+        there = new / path.relative_to(old)
+        there.parent.mkdir(parents=True, exist_ok=True)
+        text = path.read_text(encoding="utf-8")
+        if there.is_file():
+            kept = there.read_text(encoding="utf-8")
+            if path.suffix == ".json":
+                text = json.dumps(both(json.loads(text), json.loads(kept)), ensure_ascii=False, indent=1)
+            else:  # a record line by line
+                text = "".join(f"{x}\n" for x in [*[x for x in text.splitlines() if x not in kept.splitlines()], *kept.splitlines()])
+        whole_file(there, text)
 
 
 def dig(data, dotted):

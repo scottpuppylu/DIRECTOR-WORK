@@ -744,8 +744,16 @@ def main():
     a = ap.parse_args()
     if a.local_checks:  # 6.0.0 (KI-370)
         rows = load("_runtime").local_check_files()
-        for name, gates, problem in rows:
-            print(f"BROKEN {name}: {problem}" if problem else f"OK {name}: runs in {', '.join(gates)}")
+        # KI-420: and run once here, as its gates will: a file can load and still fail when it is asked
+        asked = {g: load("_runtime").local_checks(g, {"repo": str(pathlib.Path(a.repo or ".").resolve()), "config": a.config, "text": ""})
+                 for g in {g for _, gates, problem in rows if not problem for g in gates}}
+        for n, (name, gates, problem) in enumerate(rows):
+            said = [] if problem else [f"{g}: {level} {text}" for g in gates for level, text in asked[g] if name in text]
+            broken = next((x for x in said if "LOCAL_CHECK_BROKEN" in x), None)
+            rows[n] = (name, gates, problem or broken)
+            print(f"BROKEN {name}: {problem or broken}" if problem or broken else f"OK {name}: runs in {', '.join(gates)}")
+            for line in said if not broken else []:
+                print(f"  ~ tried now, {line[:300]}")
         print(f"LOCAL_CHECKS: files={len(rows)} broken={sum(1 for r in rows if r[2])}" + ("" if rows else " (this project has none)"))
         return 1 if any(r[2] for r in rows) else 0
     if a.health:  # 5.0.0 C3W hook #3

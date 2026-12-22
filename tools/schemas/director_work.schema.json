@@ -83,6 +83,7 @@
     "release": {"type": "object"},
     "release_cadence": {"type": "object"},
     "version_lag": {"type": "object"},
+    "status": {"type": "object"},
     "delivery": {"type": "object", "properties": {"ci_receipt": {"type": "boolean"}}},
     "runtime": {
       "type": "object",

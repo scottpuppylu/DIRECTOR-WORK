@@ -700,15 +700,21 @@ def hook_run(a):
     ring = (ring + [[fp, now, bool(is_write)]])[-int(conf["keep"]):]
     rt.ready_state_dir(state.parent)  # 5.0.0 C4B B3: a .dw_state folder ignores itself
     load_sibling("_common").write_json_atomic(state, {"ring": ring})
+    if verdict == "block" and rt.is_saving(call):
+        verdict = "warn"  # 6.0.0 (KI-412): saving is reminded, never stopped
+    said = []
+    if verdict in ("poll", "block") and isinstance(call.get("cwd"), str):  # KI-404: waiting again can be right (a cold device, a long render)
+        left, said = rt.director_read("repeat_call", cwd, [f"{name}: {command[:300]}"], None, session)
+        if not left:
+            return rt.hook_remind(f"LOOP_WARN {verdict}: {said[0]}")
+    more = "".join(f"\n{x}" for x in said)
     if verdict == "poll":
         return rt.hook_block(f"LOOP_BLOCK poll: the same poll again within {conf['poll_window_s'] // 60} min and "
                              "nothing changed. Allowed: wait on an event instead (a completion notification, a "
-                             "background task's exit, a file watch), not a timed re-check", a.hook_format)
-    if verdict == "block" and rt.is_saving(call):
-        verdict = "warn"  # 6.0.0 (KI-412): saving is reminded, never stopped
+                             "background task's exit, a file watch), not a timed re-check" + more, a.hook_format)
     if verdict == "block":  # 5.0.0 KI-213: both LOOP_BLOCK texts name their way out as Allowed: (C1A ruling 13)
         return rt.hook_block(f"LOOP_BLOCK repeat: the same call {count} times with no change in between (block at "
-                             f"{conf['block']}). Allowed: change the approach or the input, or ask", a.hook_format)
+                             f"{conf['block']}). Allowed: change the approach or the input, or ask" + more, a.hook_format)
     if verdict == "warn":
         return rt.hook_remind(f"LOOP_WARN repeat: the same call {count} times with no change in between (warn at "
                               f"{conf['warn']}, block at {conf['block']})")

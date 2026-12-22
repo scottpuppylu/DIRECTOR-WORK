@@ -13,6 +13,7 @@ director; this program only shows the words, keeps what the director judged, and
   python -I -X utf8 tools/consent.py done GRANT-ID                              the job is finished: the grant ends
   python -I -X utf8 tools/consent.py status                                     what is open, what is not read yet
   python -I -X utf8 tools/consent.py judged J-xxxxxxxx 同意|不同意|不確定 [--words "HIS SENTENCE"]    a text another tool showed you
+  python -I -X utf8 tools/consent.py judged J-xxxxxxxx 同意 --note "WHY"      a check stopped at words: read, nothing is wrong (READ_AND_GO; KI-404)
   python -I -X utf8 tools/consent.py small --why "WHAT CHANGES" FILE [FILE ...]   the Director makes a small fix himself (at most 3 files, no core file)
   python -I -X utf8 tools/consent.py tool mcp__server__tool KIND ["WHAT IT DOES"]   what a tool (or mcp__server) is: see KINDS
   python -I -X utf8 tools/consent.py grant --message ID [--times N] -- mcp__server__tool [C-xxxxxxxx]     a tool that pays, sends or deletes
@@ -457,7 +458,7 @@ def home(folder):
     common = git_folder(folder)
     if common:
         return common / FOLDER
-    return (_load("notices").home(folder) or pathlib.Path(folder) / ".dw_state") / FOLDER
+    return _load("_runtime").state_home(folder) / FOLDER
 
 
 def places(cwd, *others):
@@ -1267,29 +1268,76 @@ def ask_to_read(cwd, about, words, context=(), now=None):
     return None, "\n".join(lines)
 
 
-def kept_words(cwd, about, words, now=None):
-    """(key, row) of words a check stops at: row holds what the Director judged about exactly these words, else it only waits for it."""
-    key, data = "J-" + digest(f"{about}\n{words}")[:8], judgements(cwd)
-    if key not in data["rows"]:
-        data["rows"][key] = {"about": about, "at": stamp_of(now), "seen": {}, "texts": {key: words.strip()}, "message": ""}
-        piece(data["rows"][key]["seen"], key, words.strip())  # the check prints them whole beside the key
-        keep_judgements(cwd, data)
-    return key, data["rows"][key]
+# KI-404: the checks that stop at words. No fact says whether the words mean it, so they go on stopping, and the Director who read them lets
+# this one go with one line why. Closed list: a step the user is asked about first (money, publishing, deleting, looser safety, another
+# direction, what he asked for) is never in it; that needs his own words (grant, ask_to_read).
+READ_AND_GO = {
+    "order_words": "工單裡的含糊字", "rounds": "工單那句話裡的輪數", "review_pack": "送審圖包的檔名和文字", "order_examples": "改防護的工單有沒有寫反例",
+    "same_work": "看起來像同一件事的工作", "handover_checks": "交接前的四件事有沒有查過", "handover_answers": "交接小考的答案意思對不對",
+    "report_words": "交件報告裡的字句", "survey": "找現成做法的候選和搜尋", "plan_words": "計畫表的理由和處理方式", "rule_text": "規則檔改過的句子是不是規則",
+    "rule_row": "規則檔的句子要不要登記", "reply_language": "回覆裡照抄的外文", "heavy_work": "用量到停止線時，這個指令是不是大工作",
+    "repeat_call": "同樣的呼叫再來一次", "score_table": "完成度表寫的階段是不是延後", "outside_text": "檔案裡像在對 AI 下指令的字"}
+FOR_NOW = ("heavy_work", "repeat_call")  # true for now only: counts HOURS hours
 
 
-def judged(cwd, key, judgement, sentence=None, note="", now=None):
-    """Keep the cell about a text ask_to_read showed. 同意 is refused until all of the words were shown."""
+def stopped_at(cwd, name, words, bind="", now=None):
+    """(key, the Director's reason or None) of WORDS the check NAME stops at. BIND: the thing itself (its text or hash); when it changes he reads again."""
+    about, words = READ_AND_GO[name], _load("secret_mask").mask(words.strip())[0]
+    key, data = "J-" + digest("\n".join((about, words, *([bind] if bind else []))))[:8], judgements(cwd)
+    row = data["rows"].get(key)
+    if row is None:
+        row = data["rows"][key] = {"about": about, "check": name, "at": stamp_of(now), "seen": {key: len(words)}, "texts": {key: words}, "message": ""}
+        keep_judgements(cwd, data)  # seen: the check prints them whole beside the key
+    kept, now = _load("_runtime").parse_iso(row.get("at") or ""), now or datetime.datetime.now().astimezone()
+    late = name in FOR_NOW and (kept is None or now - kept > datetime.timedelta(hours=HOURS))
+    return key, row["note"] if agreed(row) and said_why(row.get("note")) and not late else None
+
+
+def said_why(note):
+    return isinstance(note, str) and not _load("gate_check").no_words(note)
+
+
+def let_go(cwd, row, judgement, note, session, transcript=None):
+    """KI-404: the Director lets words go that a check stopped at. His reason is written into the record of rule changes first; no record, no
+    way past. Not from a conversation in which the user wrote nothing: that is a worker's."""
+    if judgement != ANSWERS[0]:
+        return
+    if not said_why(note):
+        raise NoConsent("要寫一句理由：--note \"為什麼這裡沒有問題\"")
+    try:
+        talk = transcript_of(session, transcript)
+    except (NoConsent, OSError):
+        if transcript:  # one was named and it is not this conversation's
+            raise
+        talk = None  # no conversation to look into on this platform: hook_guard.py looks at who runs it
+    if talk is not None and not user_wrote(str(talk)):
+        raise NoConsent("使用者沒在這個對話說過話，這是工作線：把這一段回報給總監，由他讀過再記")
+    common, log = git_folder(cwd), _load("audit_log")
+    path = log.default_log_path(common) if common else str(home(cwd) / "rule-changes.jsonl")
+    try:
+        pathlib.Path(log.expand(path)).parent.mkdir(parents=True, exist_ok=True)
+        _load("rule_change").log_override(path, f"READ:{row['check']}", " ".join(note.split()), f"{row['about']}：{shown(next(iter(row['texts'].values())), 300)}",
+                                          session)
+    except (OSError, ValueError, log.AuditError) as error:
+        raise NoConsent(f"規則改動紀錄寫不進去（{type(error).__name__}），沒有紀錄就不放行：{path}")
+    return path
+
+
+def judged(cwd, key, judgement, sentence=None, note="", now=None, session=None, transcript=None):
+    """Keep the cell about a text ask_to_read or stopped_at showed. 同意 is refused until all of the words were shown."""
     data = judgements(cwd)
     row = data["rows"].get(key)
     if not row or not isinstance(row.get("texts"), dict):
         raise NoConsent(f"這個專案沒有 {key}：照提醒印的那一行跑（含 --cwd）")
     words = row["texts"].get(key, "")
-    if not sentence and len(words) > SHOWN:
+    if not sentence and len(words) > SHOWN and not row.get("check"):
         raise NoConsent("這段話很長，要寫依據的是哪一句：--words \"那一句\"")
     kept = cell(judgement, sentence or words, row.get("message"), row["about"], note, list(row["texts"].values()), now)
     left = unseen(row.get("seen") or {}, row["texts"])
     if agreed(kept) and left:
         raise NoConsent(not_seen_text(left, key))
+    if row.get("check"):
+        row["log"] = let_go(cwd, row, kept["judgement"], note, session, transcript)
     row.update(kept)
     keep_judgements(cwd, data)
     return row
@@ -1483,8 +1531,9 @@ def main(argv=None):
             print(f"CONSENT: TOOL {a.tool}：{a.kind}（{'每次呼叫都要對得到使用者的同意' if KINDS[a.kind] else '這個專案以後不再問'}）\n  寫入：{path}")
             return 0
         if a.cmd == "judged":
-            row = judged(a.cwd, a.key, a.judgement, a.words, a.note)
-            print(f"CONSENT: JUDGED {a.key} {cell_line(row)}" + ("" if agreed(row) else f"\n  不放行：{ASK_AGAIN}"))
+            row = judged(a.cwd, a.key, a.judgement, a.words, a.note, session=a.session, transcript=a.transcript)
+            print(f"CONSENT: JUDGED {a.key} {cell_line(row)}" + ("" if agreed(row) else "\n  照舊擋：改掉檢查列出的那幾處" if row.get("check") else f"\n  不放行：{ASK_AGAIN}")
+                  + (f"\n  寫進規則改動紀錄：{row['log']}" if row.get("log") else ""))
             return 0
         if a.cmd == "show" and (a.id or "").startswith("J-"):
             data = judgements(a.cwd)

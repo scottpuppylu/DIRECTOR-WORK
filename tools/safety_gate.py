@@ -235,6 +235,7 @@ def on(config, key):
 
 
 _LEVEL = None
+UNNAMED_ROUNDS = " (the sentence names no root cause)"  # KI-404: only then may the Director read it as another number; the rest is a looser limit
 
 
 def governance(text, path=None):
@@ -509,11 +510,12 @@ def order_problems(text, repo, config, notes, candidate=None, path=None):
         # 6.0.0 (KI-404): the number has its own line; the sentence may name other rounds (of measuring, of review)
         rounds = re.search(r"^[ \t]*(?:-[ \t]+)?STOP_AFTER_ROUNDS[ \t]*[:：=][ \t]*(\d+)[ \t]*(?:#.*)?$", text, re.M)
         parts = re.split(r"[；;。\n]", stop.group(1))  # ten rounds of measuring in another part are not about the root cause
-        parts = [p for p in parts if re.search(r"根因|root cause", p, re.I) and re.search(r"\d+\s*(?:輪|rounds?)", p)] or parts
+        named = [p for p in parts if re.search(r"根因|root cause", p, re.I) and re.search(r"\d+\s*(?:輪|rounds?)", p)]
+        parts = named or parts
         said = [int(n) for p in parts for n in re.findall(r"(\d+)\s*(?:輪|rounds?)", p)]
         if not rounds and said and max(said) > limit:  # KI-419: without the line the sentence is read as before
             problems.append(f"STOP_RULES: allows {max(said)} rounds on one root cause; at most {limit} (safety.stop_after_rounds, strength "
-                            f"{config.get('strength')}). Is that number about something else, write `- STOP_AFTER_ROUNDS: {limit}` on its own line")
+                            f"{config.get('strength')}). Is that number about something else, write `- STOP_AFTER_ROUNDS: {limit}` on its own line" + ("" if named else UNNAMED_ROUNDS))
         elif not rounds:
             notes.append(f"STOP_RULES: how many rounds without progress on one root cause is not checked; write "
                          f"`- STOP_AFTER_ROUNDS: {limit}` (at most {limit}). The sentence says: {stop.group(1).strip()[:200]}")

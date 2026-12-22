@@ -441,7 +441,8 @@ def main(argv=None):
     except CannotRun as error:
         print(f"NOT_RUN {error}")
         return 2
-    for line in problems:
+    problems, said = _load("_runtime").director_read("rule_row", pathlib.Path(a.repo).resolve(), problems, r"^RULE_UNREGISTERED ")  # KI-404
+    for line in problems + [f"~ {x}" for x in said]:
         print(line)
     since = f" sentences={COUNTS['sentences']}" if a.changed_since else ""
     if not COUNTS["rows"] and not problems:  # 5.0.0 C3W R-1: a registry of no row is not a pass

@@ -97,13 +97,15 @@ def wiring(repo, config):
 def plan(what, args, repo, director, config, days):
     """[(what it looks at, tool, its arguments or Skip)] of one moment."""
     log, resume = director / "DIRECTOR_LOG.md", resume_of(repo, director)
-    ledger, no_ledger = director / "KNOWN_ISSUES.md", Skip("沒有 KNOWN_ISSUES.md")
+    own = _load("_runtime").registered  # KI-420: the files this project registered, not only DW's names
+    ledger, no_ledger = own("known_issues_file", director) or director / "-", Skip("沒有問題總表，或專案寫明不用")
     conf = ["--config", str(config)] if config else []
-    index = director / "ANTI_REPEAT_INDEX.md"
+    index = own("anti_repeat_file", director) or director / "-"
     issues = ("問題總表", "known_issues_check", [str(ledger), "--root", str(director)] if ledger.is_file() else no_ledger)
     if what == "start":
         return [("接續檔", "resume_inject", ["--file", str(resume), *conf] if resume else Skip("沒有 RESUME_STATE.md")),
                 ("要求和到期的事", "request_ledger", ["waits", "--director", str(director), *conf]),
+                ("換手", "handoff", ["takeover", "--director", str(director)]),
                 ("沒收尾的工作", "stop_gate", ["leftovers", *conf])]
     if what == "dispatch":
         rows = [("工單", "dispatch_check", ["--order", *args, *(["--log", str(log)] if log.is_file() else []), "--repo", str(repo), *conf])]
@@ -111,20 +113,22 @@ def plan(what, args, repo, director, config, days):
         return rows + [("派工行", "gate_check", ["--hash", *args, *conf])]
     if what == "list":
         table = first(director / "COMPLETION.md", director / "COMPLETION_TABLE.md")
-        plans = first(director / "PLAN.md", director / "MASTER_PLAN.md")
-        return [("使用者的要求", "request_ledger", ["check", "--director", str(director), "--repo", str(repo), *conf]), issues,
+        plans = first(own("plan_file", director) or director / "-", director / "MASTER_PLAN.md")
+        return [("登記的檔讀不讀得懂", "gate_check", ["--papers", str(director)]), ("使用者的要求", "request_ledger", ["check", "--director", str(director), "--repo", str(repo), *conf]), issues,
                 ("計劃", "plan_check", [str(plans), "--root", str(director), *(["--ledger", str(ledger)] if ledger.is_file() else []),
                                       *(["--index", str(index)] if index.is_file() else [])] if plans else Skip("沒有 PLAN.md")),
                 ("完成表", "completion", [str(table), "--root", str(director)] if table else Skip("沒有 COMPLETION.md"))]
     if what == "done":
         report, order = args
         audit = audit_of(repo, director)
+        traps = first(director / "KNOWN_TRAPS.md", repo / "KNOWN_TRAPS.md")
         return [("報告對工單", "gate_check", ["--match", report, order, *(["--dispatch-log", str(log)] if log.is_file() else []), *conf]),
                 ("只動了該動的", "scope_check", ["--order", order, "--repo", str(repo), *conf]),
                 ("報告對實際動作", "report_vs_audit", ["--report", report, "--order", order, "--log", str(audit), "--repo", str(repo)]
                  if audit else Skip("沒有動作紀錄（沒接稽核 hook）")),
                 ("不誤擋的例子", "rules_purpose_check", ["order", order] if re.search(r"^#{1,6}[ \t].*不誤擋", pathlib.Path(order).read_text(
                     encoding="utf-8", errors="replace") if pathlib.Path(order).is_file() else "", re.M) else Skip("這張單不改會擋人的規則")),
+                ("踩過的陷阱", "trap_export", [str(traps), "--order", order, "--repo", str(repo)] if traps else Skip("沒有 KNOWN_TRAPS.md")),
                 ("語言", "lang_check", [report, *conf]),
                 ("修了幾輪", "round_check", ["--resume", str(resume), *conf] if resume else Skip("沒有 RESUME_STATE.md")),
                 ("沒收尾的工作", "stop_gate", ["leftovers", *conf]),

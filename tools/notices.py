@@ -71,14 +71,7 @@ def digest(text):
 def home(folder):
     """The state folder of the project FOLDER belongs to: its DIRECTOR folder's .dw_state, or None (no such project). The
     same place whichever hook asks, so one box serves them all."""
-    folder = pathlib.Path(folder or ".").resolve()
-    for place in [folder, *folder.parents]:
-        for director in (place, place / "DIRECTOR"):
-            if any((director / n).is_file() for n in ("director_work.json", "DIRECTOR_LOG.md")):
-                return director / ".dw_state"
-        if (place / ".git").exists():
-            break
-    return None
+    return _load("_runtime").project_state(folder)
 
 
 def post(state_dir, source, text, now=None, session=None):
