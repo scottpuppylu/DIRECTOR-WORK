@@ -70,7 +70,7 @@ STOP_EN = {"the", "and", "for", "with", "from", "into", "that", "this", "new", "
 STOP_ROW = re.compile(r"停做[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
 START_ROW = re.compile(r"(?:重啟|恢復做)[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
 REMOVES = re.compile(r"移除|刪除|刪掉|拿掉|清掉|清除|下架|關閉|停用|停做|不做|不含|不包含|排除|禁止|不用|不要|已停|\b(?:remov\w+|delet\w+|drop\w*|disabl\w+|retir\w+|exclud\w+|without|not? longer|forbidden|stopped)\b", re.I)
-CLOSED = re.compile(r"取消|被取代|\bdone\b|完成|SUPERSEDED|closed", re.I)
+CLOSED = re.compile(r"[\s*`✅]*已?(?:取消|被取代|done\b|完成|SUPERSEDED|closed)", re.I)  # KI-404: how a cell begins; 未完成 is not closed
 RECORD_LIMIT = 4_000_000
 
 
@@ -354,7 +354,7 @@ def project_lines(director):
     director, out = pathlib.Path(director), []
     part = re.search(r"(?ms)^##[^\n]*總待辦.*?(?=^## |\Z)", read(director / "DECISION_REGISTER.md"))
     for line in part.group(0).splitlines() if part else []:
-        if re.match(r"\s*\|\s*TODO-\d+", line) and not CLOSED.search("|".join(line.split("|")[6:])):
+        if re.match(r"\s*\|\s*TODO-\d+", line) and not any(CLOSED.match(cell) for cell in line.split("|")[6:]):
             out.append((re.search(r"TODO-\d+", line).group(0), line.split("|")[3] if line.count("|") > 3 else line))
     ledger = _load("request_ledger")
     out += [(cells[0], cells[1]) for cells in ledger.request_rows(read(director / "REQUESTS.md")) if len(cells) == 7 and cells[3] == "未生效"]
@@ -596,6 +596,8 @@ def main(argv=None):
     result = look(asked, director or (director_of(a.what[0]) if a.action == "order" else None), a.repo, a.max,
                   skip=a.what if a.action == "order" else ())
     print("\n".join(result["lines"] + result["scope"]))
+    if not result["found"]:  # KI-404: another word for the same thing is not found; whether it is the same thing the Director reads
+        print(f"~ 只找了這些字：{'、'.join(asked[:12])}。同一件事可能用別的說法，換個字再用 find 找一次")
     print(f"HAVE_IT: {'BROKEN' if result['broken'] else 'FOUND' if result['found'] else 'NONE'} found={result['found']}")
     return 1 if result["broken"] else 0
 

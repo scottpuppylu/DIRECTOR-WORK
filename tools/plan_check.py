@@ -439,7 +439,30 @@ def check_plan(path, ledger=None, index=None, old_plan=None, roots=(), pattern=I
     counts["research"], _ = check_research(path, text, index_text, roots, problems, warnings)
     if old_plan:
         check_old(pathlib.Path(old_plan).read_text(encoding="utf-8"), plan_items, text, pattern, decision, problems)
-    return problems, warnings, counts
+    left, said = read_by_director(path, text, problems)
+    warnings += said
+    return left, warnings, counts
+
+
+WORDS_ONLY = r"^PLAN_(?:SUPERSEDE_NO_REASON|AR_NO_STANCE|RESEARCH_NO_HANDLING)\b"
+
+
+def read_by_director(path, text, problems):
+    """6.0.0 (KI-404): (what still stops, notes): a reason or a handling is there in other words than these lists have. Bound to the lines
+    themselves. A foundation entry still needs the user's words (PLAN_FOUNDATION_NO_WORDS is not in it)."""
+    lines, picked = text.splitlines(), [p for p in problems if re.match(WORDS_ONLY, p)]
+    at = [int(n) for p in picked for n in re.findall(r"\bline (\d+)", p)]
+    plain_of = {re.sub(r"\s*\(?\bline \d+\)?", "", p): p for p in picked}
+    left, said = runtime().director_read("plan_words", path.resolve().parent, list(plain_of), None,
+                                            "\n".join(lines[n - 1] for n in at if n <= len(lines)))
+    return [p for p in problems if p not in picked or left], said
+
+
+def runtime():
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def main(argv=None):

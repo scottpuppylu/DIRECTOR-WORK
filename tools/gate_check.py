@@ -362,23 +362,22 @@ def blank(value):
 
 def vague_read(problems, notes, path):
     """6.0.0 (KI-419): a vague word in an order fails it, as in 5.1.0. When the word is no evasion (the button is called that), the Director reads
-    that very entry and keeps one line why (consent.py judged --note): then it is a note. Another entry, or changed words, fails again."""
-    left = []
+    that very entry and keeps one line why (consent.py judged --note): then it is a note. Another entry, or changed words, fails again.
+    KI-404: the same for a number of rounds in a sentence that names no root cause."""
+    left, stem = [], pathlib.Path(path).stem
     for problem in problems:
-        if not re.match(r"(?:SCOPE|FORBIDDEN|REQUIRED_CHANGES): vague entry: |AC-\d+ [a-z ]+: vague: ", problem):
+        vague = re.match(r"(?:SCOPE|FORBIDDEN|REQUIRED_CHANGES): vague entry: |AC-\d+ [a-z ]+: vague: ", problem)
+        rounds = problem.startswith("STOP_RULES: allows ") and problem.endswith(safety_module().UNNAMED_ROUNDS)
+        if not vague and not rounds:
             left.append(problem)
             continue
         folder = pathlib.Path(path).resolve().parent
-        try:
-            consent = safety_module().consent_tool()
-            key, row = consent.kept_words(folder, "工單裡的含糊字", f"{pathlib.Path(path).stem} {problem}")
-            command = f"python -I -X utf8 \"{pathlib.Path(__file__).with_name('consent.py').as_posix()}\" judged {key} 同意 --cwd \"{folder.as_posix()}\" --note \"為什麼看得懂\""
-        except (OSError, ValueError) as error:  # nothing can be kept there: the word has to go
-            row, command = None, f"（{type(error).__name__}：這裡記不了）"
-        if row and consent.agreed(row) and str(row.get("note") or "").strip():
-            notes.append(f"{problem}; read by the Director: {row['note']}")
+        still, said = RUNTIME.director_read("order_words" if vague else "rounds", folder, [f"{stem} {problem}"])
+        if still:
+            how = said[0].partition("一句就放行：")[2] or said[0]
+            left.append(f"{problem}（{'改寫成檔名、資料夾，或看得到的結果；真的就叫這個名字' if vague else '說的是別的輪數'}，總監讀過記一句：{how}）")
         else:
-            left.append(f"{problem}（改寫成檔名、資料夾，或看得到的結果；真的就叫這個名字，總監讀過記一句：{command}）")
+            notes.append(said[0].removeprefix(f"{stem} "))
     problems[:] = left
 
 
@@ -4068,6 +4067,10 @@ def main():
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
             if kind in ("report", "verdict"):  # 5.0.0 (KI-172..174)
                 problems += review_flow_problems(kind, text, files[0].resolve().parent, notes, a.strict)
+            if kind == "report":  # KI-404
+                problems, said = RUNTIME.director_read("report_words", files[0].resolve().parent, problems,
+                                                       r"^RESULT PASS (?:with NOT_RUN in TESTS|on paged content)", text)
+                notes += said
             if kind == "resume":  # 2.2.2: size, shadow unless --strict
                 size = resume_size(files[0].read_bytes(), *resume_limits_for(files[0], a.config, notes))
                 if size and a.strict:
@@ -4075,14 +4078,14 @@ def main():
                 elif size:
                     notes.append(f"shadow: {size}")
                 problems += future_time_problems(text)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
-            if kind == "order":
-                vague_read(problems, notes, files[0])
             if kind == "order":  # 2.2.2: BASE_REF freshness, WARN unless --strict-base
                 base = base_config(files[0], a.config, notes)
                 base["strict"] = base["strict"] or a.strict_base
                 problems += base_ref_problems(text, pathlib.Path(a.repo) if a.repo else files[0].resolve().parent, base,
                                               notes, fetched)
                 problems += prior_art_problems(text, files[0], a.strict, notes)  # 4.0.0 (P-RESEARCH)
+                problems, said = PRIOR_ART.read_by_director(problems, files[0], text)  # KI-404
+                notes += said
                 problems += ac_fields_problems(text, a.strict, notes, files[0])  # 4.0.0 (R-02)
                 principle_notes_400(files[0], "order", notes)  # 4.0.0 G-21: checked against the PO's principles
                 notes += project_notes("have_it", "order_notes", files[0], text)  # 6.0.0 (KI-340, KI-341)
@@ -4090,6 +4093,8 @@ def main():
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
                                         candidate, notes)
+            if kind == "order":
+                vague_read(problems, notes, files[0])
         if text is not None and kind == "match":  # 3.0.0 B4: PROTECTED_CHANGED against git
             problems += protected_report_problems(text, files[1].read_text(encoding="utf-8-sig"), files[-1],
                                                   pathlib.Path(a.repo or "."), a.config, candidate, notes)

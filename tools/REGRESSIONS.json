@@ -4165,6 +4165,54 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "two groups that quote docs/03 and docs/07 were red in the cloud after --docs had passed."
+    },
+    {
+      "name": "test_b3a_words_in_orders_reports_and_plans",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 3, 5, 6, 9, 10, 11: orders, duplicates, reports, surveys, plans."
+    },
+    {
+      "name": "test_b3a_words_in_packs_handovers_and_rule_files",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 4, 7, 8, 12, 13, 17, 18."
+    },
+    {
+      "name": "test_b3a_words_a_hook_stops_at",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 14, 15, 16: the hooks for the language, the usage line and the same call again."
+    },
+    {
+      "name": "test_b3a_who_may_let_words_go",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Not the six things the user is asked about; not a worker; not without the record."
+    },
+    {
+      "name": "test_b3a_word_lists_that_only_remind",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 23 to 29: known issues, what was said before, stopped work, dates, manual steps, plan rows, new things."
+    },
+    {
+      "name": "test_b3a_word_lists_in_reports_and_records",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Items 30, 32 to 35, 38, 39."
     }
   ]
 }

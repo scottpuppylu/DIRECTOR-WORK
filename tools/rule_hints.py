@@ -785,8 +785,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             if PO_PENDING.search(path) and text:
                 items = po_pending_self_items(text, conf.get("self_decide"))
                 if items:
-                    found.append(("H-183", f"PO 待決裡有總監可自決的事（{items[0][1]}）：撤得回的事總監自己決定，"
-                                           f"不丟 PO（docs/06b 自決清單）"))
+                    found.append(("H-183", f"PO 待決裡有總監可自決的事（{items[0][1]}，第 {items[0][0]} 行）：撤得回的事總監自己決定，"
+                                           f"不丟 PO（docs/06b 自決清單）；這是照字猜的，請讀那一行再決定"))
     else:  # Stop
         if not payload.get("agent_id"):
             early += date_line(payload.get("last_assistant_message"), payload, session, state_dir, audit)  # 6.0.0 (KI-400)

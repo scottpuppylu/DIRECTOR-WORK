@@ -45979,14 +45979,20 @@ def test_ki_419_a_vague_word_fails_an_order(tmp):
         code, out = look("WO-004-d.md")
         check(f"ki419 {cell}", code == 1 and "FORBIDDEN: vague entry" in out, out)
     for name, swap in (("the entry", ("                problems.append(f\"{key}: vague entry: {item}\")\n", "                pass\n")),
-                       ("the reason", (" and str(row.get(\"note\") or \"\").strip():", ":")), ("the answer", ("if row and consent.agreed(row) and", "if row and"))):
-        module = mutant(TOOLS / "gate_check.py", [swap], "ki419v_" + name.split()[1])
+                       ("the reason", (" and said_why(row.get(\"note\"))", "")), ("the answer", ("if agreed(row) and said_why", "if said_why"))):
+        # KI-404: the last two are decided in consent.py stopped_at now, for every check that stops at words
+        module = mutant(TOOLS / ("gate_check.py" if name == "the entry" else "consent.py"), [swap], "ki419v_" + name.split()[1])
         if module is not None:
             if name == "the entry":
                 killed(f"ki419 {name}", look("WO-002-b.md", module)[0] == 0)
             else:
-                run("consent.py", "judged", key.group(0), *(("同意", "--note", " ") if name == "the reason" else ("不同意", "--note", "x")), "--cwd", top)
-                killed(f"ki419 {name}", look("WO-001-a.md", module)[0] == 0)
+                kept = module.home(str(top)) / module.JUDGED
+                data = json.loads(kept.read_text(encoding="utf-8"))
+                data["rows"][key.group(0)].update({"note": " "} if name == "the reason" else {"judgement": "不同意", "note": "看過了"})
+                kept.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                check(f"ki419 {name}: stops", look("WO-001-a.md")[0] == 1)
+                killed(f"ki419 {name}", module.stopped_at(str(top), "order_words", "WO-001-a SCOPE: vague entry: 相關檔案")[1] is not None)
+                run("consent.py", "judged", key.group(0), "同意", "--note", "畫面上的頁籤", "--cwd", top)
 
 
 def test_ki_424_sent_is_not_received(tmp):

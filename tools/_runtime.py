@@ -517,6 +517,29 @@ def nothing_checked(name, why, folder=None):
     return 0 if own and own["use"].lower() == "off" else NOT_CHECKED
 
 
+def director_read(name, folder, problems, which=None, bind="", offer=True):
+    """6.0.0 (KI-404): (what still stops, notes) of a check that stops at words. The PROBLEMS that match WHICH (all without it) go once the
+    Director read exactly these and kept one line why (consent.py stopped_at, READ_AND_GO); until then all of them stop and one note says
+    how. BIND: the thing they are about; when it changes he reads again. Nothing can be kept there: nothing goes."""
+    problems = list(problems)
+    picked = [p for p in problems if which is None or re.search(which, p)]
+    if not picked:
+        return problems, []
+    tool = pathlib.Path(__file__).with_name("consent.py")
+    try:
+        spec = importlib.util.spec_from_file_location("dw_consent", tool)
+        consent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(consent)
+        key, why = consent.stopped_at(str(folder), name, "\n".join(picked), bind)
+    except (OSError, ValueError) as error:
+        return problems, [f"READ_AND_GO {type(error).__name__}：這裡記不了，只能照上面說的改"] if offer else []
+    if why:
+        return [p for p in problems if p not in picked], [f"{p}; read by the Director: {why}" for p in picked]
+    command = f"python -I -X utf8 \"{tool.as_posix()}\" judged {key} 同意 --cwd \"{pathlib.Path(folder).as_posix()}\" --note \"為什麼沒有問題\""
+    some = "" if len(picked) == len(problems) else f"（只有這 {len(picked)} 項：{'；'.join(p[:50] for p in picked[:3])}）"
+    return problems, [f"READ_AND_GO 真的有問題就改；總監讀過、確定沒有問題，記一句就放行{some}：{command}"] if offer else []
+
+
 def rule_words(name, folder):
     """(is DW's default off, the project's own words) of a default that looks for written marks."""
     own = project_rule(name, folder)

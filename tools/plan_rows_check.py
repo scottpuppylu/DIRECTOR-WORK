@@ -133,6 +133,10 @@ def main(argv=None):
               else f"{'FAIL' if found else 'OK'} {name} rows={rows}")
         for line in found:
             print(f"  {line}")
+        if rows and not found:
+            bare = [str(n) for n, row in table_rows(pathlib.Path(name).read_text(encoding="utf-8-sig", errors="replace")) if not WHERE.search(row)]
+            if bare:  # KI-404: a fact, whatever words the row uses for 沒人做
+                print(f"  ~ PLAN_ROW_NO_PLACE {len(bare)} 列沒有寫工單、決定或證據檔（第 {'、'.join(bare[:10])} 行{'…' if len(bare) > 10 else ''}）：沒做完的，確認有人在做")
     return 1 if failed else 0
 
 

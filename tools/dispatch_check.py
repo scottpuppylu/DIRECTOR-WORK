@@ -771,6 +771,15 @@ def counts(line):
     return re.search(r"\bWARN (?:HAVE_IT_MISSING|STOPPED_WORK|ORDER_BLANK)\b", line) is None
 
 
+def read_by_director(name, folder, lines, bind=""):
+    """6.0.0 (KI-404): (lines that still count, notes): the Director read them and kept one line why (_runtime.py director_read)."""
+    left, said = neighbour("_runtime").director_read(name, folder, lines, None, bind)
+    return left, [f"~ {line}" for line in said]
+
+
+SAME_WORK = re.compile(r"\bWARN (?:DUP|ORDER_NUMBER_TAKEN|ORDER_OVERWRITTEN|BORROW_TABLE_MISSING)\b")
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -857,9 +866,12 @@ def main(argv=None):
             print(f"FAIL ORDER_MISSING {path}: 沒有這個工單檔，先不要派出；把檔案寫好、確認打得開，再跑一次")
             fb_failed = True
         for path in a.order:  # 6.0.0 (KI-340, KI-341, KI-363)
-            for line in [] if path in absent else about_order(path):
+            about = [] if path in absent else about_order(path)
+            same = [line for line in about if SAME_WORK.search(line)]
+            left, said = read_by_director("same_work", pathlib.Path(path).resolve().parent, same) if same else ([], [])
+            for line in [line for line in about if line not in same or line in left] + said:
                 print(line)
-                warned = warned or ("WARN " in line and counts(line))
+                warned = warned or ("WARN " in line and counts(line) and line not in said)
             if path not in absent:  # KI-384: one command looks at all of it
                 said, stops = order_fields(path)
                 print("\n".join(said))
@@ -873,12 +885,14 @@ def main(argv=None):
         warned = warned or bool(said)
         for path in a.order:  # 5.0.0 (KI-156): a hard line, exit 1 with or without --strict
             try:
-                why = fb_missing(pathlib.Path(path).read_text(encoding="utf-8-sig"))
+                whole = pathlib.Path(path).read_text(encoding="utf-8-sig")
+                why = fb_missing(whole)
             except (OSError, UnicodeError):
                 why = None  # order_lang_warning already names an unreadable order
             if why:
-                print(f"FAIL FB_MISSING {pathlib.Path(path).as_posix()}: {why}")
-                fb_failed = True
+                left, said = read_by_director("order_examples", pathlib.Path(path).resolve().parent, [f"FB_MISSING {pathlib.Path(path).name}: {why}"], whole)
+                print("\n".join(([f"FAIL FB_MISSING {pathlib.Path(path).as_posix()}: {why}"] if left else []) + said))
+                fb_failed = fb_failed or bool(left)
     files = list(a.order) + list(a.report)
     if files:  # 4.0.0 B8c: a PO instruction an order or a report relays needs its source
         po_said = [w for path in files for w in po_warnings(path, None, [pathlib.Path.cwd()])]
@@ -891,9 +905,12 @@ def main(argv=None):
             print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
         warned = warned or bool(po_said)
     if a.report:  # 5.0.0 C3W (KI-155): the delivery names whose work it borrows; a warning, never a block
-        borrow = [w for w in map(borrow_warning, a.report) if w]
-        for w in borrow:
-            print(w)
+        borrow = []
+        for path in a.report:
+            line = borrow_warning(path)
+            left, said = read_by_director("same_work", pathlib.Path(path).resolve().parent, [line], pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")) if line else ([], [])
+            borrow += left
+            print("\n".join(left + said)) if line else None
         print(f"BORROW_TABLE: {'WARN' if borrow else 'OK'} reports={len(a.report)} warnings={len(borrow)}")
         warned = warned or bool(borrow)
     if a.review_request:  # 5.0.0 (KI-172): hint only
@@ -911,8 +928,10 @@ def main(argv=None):
         if not a.resume and not a.repo:
             print("~ WARN nothing compared: give --resume and/or --repo")
         dups = dup_warnings(a.dup, pool, a.threshold)
-        for w in dups:
-            print(w)
+        if dups:
+            near = pathlib.Path(a.repo[0]) if a.repo else pathlib.Path(pool[0][0].rsplit(":", 1)[0]).resolve().parent
+            dups, said = read_by_director("same_work", near, dups, a.dup)
+            print("\n".join(dups + said))
         print(f"DUP_CHECK: {'WARN' if dups else 'OK' if pool else 'NOT_CHECKED'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
         warned = warned or bool(dups)
     if a.order:  # 6.0.0 (KI-384): the name of this check made people think the order itself had been read

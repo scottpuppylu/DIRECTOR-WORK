@@ -647,6 +647,21 @@ def note_use(call, hook):
         pass
 
 
+def quoted(call, text):
+    """6.0.0 (KI-404): None when the Director read this reply and said why it stays (a name, a quotation); else how he says so ("" when the call
+    names no folder). What is copied word for word is not translated."""
+    if not isinstance(call.get("cwd"), str) or not call["cwd"]:
+        return ""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_lang_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        left, said = module.director_read("reply_language", call["cwd"], [text[:300]], None, text)
+    except Exception:  # noqa: BLE001 - the reply is stopped as before
+        return ""
+    return "照抄的名稱、引文不要改。" + said[0] if left and said else None if not left else ""
+
+
 def hook(kind, settings, state, raw):
     """Run one hook. Prints what the hook returns; always exit 0 (a broken input is ignored, never blocks)."""
     try:
@@ -685,10 +700,13 @@ def hook(kind, settings, state, raw):
     path = state_path(state, session)
     again = data.get("stop_hook_active") is True or seen_before(path, session, digest)
     if settings["check"] == "po_error" and not again:
+        said = quoted(data, text)
+        if said is None:
+            return 0
         remember(path, session, digest)
         print(json.dumps({"decision": "block",
                           "reason": f"這一則回覆{what_off(result, label)}（{why}）。改用 {label} 重寫這一則回覆；"
-                                    f"程式碼、指令、檔名、識別字維持原文。"}, ensure_ascii=False))
+                                    f"程式碼、指令、檔名、識別字維持原文。" + said}, ensure_ascii=False))
         return 0
     print(json.dumps({"systemMessage": remind}, ensure_ascii=False))
     return 0

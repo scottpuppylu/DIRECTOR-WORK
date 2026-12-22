@@ -174,6 +174,7 @@ def main(argv=None):
         print(f"MANUAL_SCAN: FAIL files={files} hits={total}")
         return 1
     if a.summary:
+        print("~ 只認得固定的說法：交件前自己讀一遍，有沒有哪一句要使用者自己動手（KI-404）")
         print(f"MANUAL_SCAN: OK files={files}")
     return 0
 

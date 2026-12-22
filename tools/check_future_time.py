@@ -181,7 +181,7 @@ def scan(paths, now=None, tz=None, slack_min=10):
         for n, stamp, _ in future_stamps(text, now, tz, slack_min):
             future += 1
             lines.append(f"~ WARN FUTURE_TIMESTAMP {path.as_posix()}:{n} {stamp} is later than now "
-                         f"{now.astimezone(tz).isoformat(timespec='minutes')}")
+                         f"{now.astimezone(tz).isoformat(timespec='minutes')}（是約定的日子就在同一行寫「預計」或「截止」；是記錄時間就照時鐘改）")
     return lines, future, read, stamps
 
 

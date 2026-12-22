@@ -306,6 +306,9 @@ def survey(text, order_path, enforced, minimum, problems, notes, field_problems=
             notes.append(f"WARN RESEARCH_CLASS_SUSPECT: ROUTINE, but the order says {', '.join(hits[:6])}; ROUTINE is "
                          "only a typo, a setting value, rerunning an existing flow or a small fix to an approved design "
                          "(words: vocabulary.json research_triggers)")
+        elif new_files(text, order_path):  # KI-404: a fact, for the orders that use none of those words
+            notes.append(f"WARN RESEARCH_CLASS_SUSPECT: ROUTINE, but SCOPE names files that are not there yet ({', '.join(new_files(text, order_path)[:3])}): "
+                         "something new is made; is it really a rerun or a small fix? The Director decides")
         if source is not None and c0_mark(text, source) is None and candidates(source)[1] \
                 and not external_count(source):  # KI-155, B3 ruling 10: a C0 a ROUTINE order has is only warned
             notes.append(f"WARN C0_NO_EXTERNAL {label}: no candidate links outside the project (an http(s) address); "
@@ -338,6 +341,23 @@ def survey(text, order_path, enforced, minimum, problems, notes, field_problems=
     return problems
 
 
+def new_files(text, order_path):
+    """The files of the order's SCOPE that do not exist in its repo; [] when the order lies in no checkout, or nothing of its SCOPE is there
+    (then the repo is another one)."""
+    folder = pathlib.Path(order_path).resolve().parent
+    top = next((p for p in (folder, *folder.parents) if (p / ".git").exists()), None)
+    part = re.search(r"(?m)^SCOPE[ \t]*[:：][ \t]*\r?\n((?:[ \t]*[-*][^\n]*\n?)+)", text)
+    names = [n.strip("`") for n in re.findall(r"(?m)^[ \t]*[-*][ \t]+(\S+)", part.group(1))] if part and top else []
+    names = [n for n in names if re.fullmatch(r"[\w./-]+\.\w{1,8}", n)]
+    gone = [n for n in names if not (top / n).exists()]
+    return gone if len(gone) < len(names) else []
+
+
+def read_by_director(problems, order_path, text):
+    """6.0.0 (KI-404): (what still stops, notes): too few candidates, or one search tool, and that is all there is: the Director reads it and says why."""
+    return runtime().director_read("survey", pathlib.Path(order_path).resolve().parent, problems, r"PRIOR_ART_TOO_THIN|C0_NONE_FOUND_NO_LOG", text)
+
+
 def check(text, order_path, strict=False, notes=None):
     """The standalone check of one order: (problems, notes). The policy gate_check.py --order applies too."""
     notes = [] if notes is None else notes
@@ -347,6 +367,8 @@ def check(text, order_path, strict=False, notes=None):
     notes += [unclear] if unclear and not enforced else []  # as gate_check.py --order says it
     problems = rules_header_problems(text, order_path, over)
     survey(text, order_path, enforced, PRIOR_ART_MIN, problems, notes, problems if strict else None)
+    problems, said = read_by_director(problems, order_path, text)
+    notes += said
     return problems, notes
 
 

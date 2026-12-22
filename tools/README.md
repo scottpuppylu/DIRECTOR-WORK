@@ -447,6 +447,11 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   | `plan_file` | 計畫放在 `DIRECTOR/PLAN.md`；`use` 寫檔案路徑，沒有寫 `off`（KI-420） |
   | `archive_done` | 接續檔只搬標了完成的段落（resume_archive.py） |
 
+- **看文字判斷的檢查（6.0.0，KI-404）**：下面這些檢查看到某些字就擋，程式分不出真正的意思。照舊擋；擋下時印 `READ_AND_GO` 和一行指令，總監讀過、確定沒有問題，跑 `consent.py judged J-編號 同意 --note "理由"` 就放行。
+  - 16 種（`consent.READ_AND_GO`）：工單含糊字和句子裡的輪數、送審圖包、改防護工單的反例、同一件事的工作、交接前四件事、交接小考、交件報告、找現成做法、計畫表理由、規則檔改動、規則登記、回覆裡照抄的外文、用量到停止線的大工作、同樣呼叫再來一次、完成度表、外來文字。
+  - 理由寫進規則改動紀錄（`rule_change.py overrides` 看得到）；寫不進去就不放行。內容、檔案或工單一改，就要重讀。大工作和重複呼叫只算 12 小時。
+  - 不能用的：花錢、公開、刪除、放寬安全、換大方向、動到使用者明說要的。提到「同一根因」的輪數等於放寬安全，也不能用。
+  - 工作線不能用：子代理和工作線由 `hook_guard.py` 擋；指令自己也看對話，使用者沒說過話的就拒絕。沒接 hook、又查不到對話的平台，只剩規定。
 - **外掛工具先問一次（6.0.0，KI-410）**：`hook_guard.mcp_question`。工具第一次用、而且名字帶付款、送出、公開、改設定的字，或整個伺服器第一次用而名字不是讀取開頭時，先把那次呼叫退回，請代理看清楚它會做什麼。名字帶那些字的要總監登記過才執行（每個模式都一樣）；只是第一次用的伺服器，照原樣再呼叫就執行，同一個對話問一次。登記的類別：`查詢`、`可還原` 以後不再問；`花錢`、`送出`、`刪除` 每一次呼叫都要對得到使用者的同意（`consent.py grant --message <編號> -- <工具> <C-編號>`，用一次就結束，`--times` 可以多次）。讀取用的伺服器列在 `guard_rules.json` 的 `mcp_no_question_servers`。刪除類（G11、G54）和確定會改權限的兩個工具（G42）照規則表擋或問，不走這一條。
 - **沒查到東西不算過（6.0.0，KI-411）**：檢查工具跑完但沒有東西可查時，最後一行是 `<名稱>: NOT_CHECKED <原因>`，結束碼 3（0 通過、1 沒過、2 跑不起來或讀不到）。共用 `_runtime.nothing_checked`。`dispatch_check.py --order` 和 `pre_tr.py --dry-run` 本來就只列資料，結束碼仍是 0，字面不寫 PASS。
 - **刻意不裝的項目（5.1.0，KI-306）**：寫進 `director_work.json` 的 `waivers`，例如 `{"item": "spec_gate_hook.py", "reason": "本專案不用規格閘門", "source": "DD-012", "expires": "2027-03-31"}`。`item` 是檢查印出的名稱（`env_scrub`、`isolation`）、變體 hook 的檔名，或 setup 報告裡的一項（`autoCompactWindow`、`inject_scan.py`）。有效時 doctor 和 guard_check 印 `WAIVED`（附理由、決定編號、到期日），不算失敗；過了 `expires` 印 `WAIVER_EXPIRED`，那一項重新計入；缺欄位印 `WAIVER_INVALID`，不套用。`hook_guard`、危險和機密規則、`permissions`、`hooks.PreToolUse`，以及 VARIANT.json 標 `"always_on": true` 的 hook 不能豁免（`WAIVER_REFUSED`）。

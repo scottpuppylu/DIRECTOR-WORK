@@ -889,6 +889,8 @@ class Release:
                        f"{len(lines) or 'no'} problem line(s) {(proc.stderr or '').strip()[-200:]}".rstrip(),
                        f"name each changed rule file in the {version} section of CHANGELOG.md and add its 對齊初衷 "
                        "line (the PURPOSE five questions), commit, run again")
+        for line in [x for x in lines if x.startswith("~ ")]:  # KI-404: what the Director let go, and what he should read
+            print(f"  {line}")
         self.step("rules", "OK", f"DW rule changes since {rev} are named in the {version} section")
 
     def manual_steps(self):

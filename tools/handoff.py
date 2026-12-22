@@ -25,7 +25,9 @@ quiz    prints 15 questions for the new director (Q01 ... Q15) and writes their 
         key file. The key may not sit inside the director folder (the tested director would read it). Q01 (project),
         Q03 (brief state) and Q10 (NEXT_STEP) must be in the records (`MISSING`); others may be NONE.
 score   reads `Q01: ...` or `1. ...` lines. An answer is right when it holds at least 60% of the key's words (CJK counts
-        in character pairs); a NONE fact is answered by NONE / 無 / 沒有. 14 of 15 pass (the baton fact-retention score).
+        in character pairs); a NONE fact is answered by NONE / 無 / 沒有. 6.0.0 (KI-404): an answer with another number
+        than the record is wrong; the same meaning in other words passes once the Director compared them and said why.
+        14 of 15 pass (the baton fact-retention score).
 
 --inventory (export, verify) also runs `check_inventory.py handoff --director DIR` (5.0.0 KI-184: secrets, visibility,
         deploy cache, frozen list each have a record line); --code-inventory PLAN (repeatable) runs
@@ -544,8 +546,14 @@ def right(answer, key):
         # so 「無。目前沒有」 and 「沒有任何」 are 「無」 while 「無法確定」 and 「不知道」 are not
         first = re.split(r"[。．.，,；;！!？?：:、\s]", said, maxsplit=1)[0]
         return said in NONE_WORDS or said in ("0", "-") or first in NONE_WORDS + NONE_PHRASES
-    want = words(key)
+    want, told, known = words(key), numbers(answer), numbers(key)
+    if told - known and known - told:  # KI-404: 版次 2 for 版次 3 is wrong however many words are the same
+        return False
     return bool(want) and len(want & words(answer)) / len(want) >= PASS_SHARE
+
+
+def numbers(text):
+    return set(re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", text)))
 
 
 def cmd_score(args):
@@ -563,14 +571,19 @@ def cmd_score(args):
         m = re.match(r"^\s*(?:Q)?0*(\d{1,2})\s*[:：.、)）]\s*(.*)$", line, re.I)
         if m:
             given.setdefault(f"Q{int(m.group(1)):02d}", m.group(2))
-    score = 0
+    score, wrong = 0, []
     for q, answer in facts_:
         if q not in given or not given[q].strip():
             print(f"  - NO_ANSWER {q}")
         elif right(given[q], answer):
             score += 1
         else:
-            print(f"  - WRONG {q}: 答「{given[q][:60]}」，紀錄是「{answer[:60]}」")
+            wrong.append(f"WRONG {q}: 答「{given[q][:60]}」，紀錄是「{answer[:60]}」")
+    if wrong:  # KI-404: the same meaning in other words: the Director compares them
+        left, said = load("dw_runtime", "_runtime.py").director_read("handover_answers", pathlib.Path(args.answers).resolve().parent, wrong, None,
+                                                                     "\n".join(f"{q}\n{given.get(q)}\n{answer}" for q, answer in facts_))
+        score += len(wrong) - len(left)
+        print("\n".join([f"  - {line}" for line in left] + [f"  ~ {line}" for line in said]))
     need = int(key.get("pass", PASS_COUNT))
     state = "PASS" if score >= need else "FAIL"
     print(f"HANDOFF_TEST: {state} score={score}/{len(facts_)} pass>={need}")

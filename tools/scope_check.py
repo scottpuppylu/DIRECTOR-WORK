@@ -245,6 +245,21 @@ def shared_mode(text, flag):
     return bool(m and re.search(r"共用|shared", m.group(1), re.I))
 
 
+def same_checkout(order, text):
+    """KI-404: the other orders beside this one that name the same WORKTREE folder, whatever words they use for sharing it."""
+    def place(body):
+        found = re.search(r"^[ \t]*WORKTREE[ \t]*=[ \t]*`?([^\s`#（(<]+)", body, re.M)
+        return found.group(1).replace("\\", "/").rstrip("/").lower() if found and "/" in found.group(1).replace("\\", "/") else None
+    mine, out = place(text), []
+    for path in sorted(pathlib.Path(order).resolve().parent.glob("*.md"))[:400] if mine else []:
+        try:
+            if path.resolve() != pathlib.Path(order).resolve() and place(path.read_text(encoding="utf-8-sig", errors="replace")) == mine:
+                out.append(path.stem)
+        except OSError:
+            continue
+    return out
+
+
 def own_commits(root, since, until, ids):
     """Commits in since..until whose message names one of ids (as a whole word), oldest first."""
     if not ids:
@@ -433,6 +448,10 @@ def main():
     scope_rx = [(g, glob_regex(g)) for g in scope]
     forbidden_rx = [(g, glob_regex(g)) for g in forbidden]
     notes, others, per_commit, where = [], set(), {}, None
+    beside = [] if shared else same_checkout(order, text)
+    if beside:
+        notes.append(f"the same WORKTREE folder is named by {', '.join(beside[:4])}{' ...' if len(beside) > 4 else ''}; if they still work there, "
+                     "say so with --shared or `共用` in WORKTREE")
     config, problems = safety.load_config(order, a.config)  # 3.0.0 B4: size limits and protected tests
     problems = [p for p in problems if "cannot be read" in p or "not a JSON object" in p
                 or p.startswith(("SAFETY order_limits", "SAFETY protected_tests"))]

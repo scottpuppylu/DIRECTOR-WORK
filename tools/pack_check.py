@@ -73,6 +73,16 @@ def dw_common():
     spec.loader.exec_module(module)
     return module
 
+
+def runtime():
+    """tools/_runtime.py loaded by path."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 SCHEMA = "review-pack-v1"
 LEAK = (r"(?i)(?:^|[_\-. ])(v\d+|r\d+[a-z]?|rev\d+|round\d+|set\d+|cand(?:idate)?|before|after|fix(?:ed)?|final|pass|"
         r"fail|old|new|best|baseline)(?=$|[_\-. ])")
@@ -339,6 +349,11 @@ def main(argv=None):
     findings += blind_text_findings(pack, data, a.max_file_mb)
     unique, extra = unique_findings(pack, data)
     findings += extra
+    # KI-404: names and text that only look like an answer; bound to every file of the pack, kept beside it, not in it
+    contents = "\n".join(f"{n} {hashlib.sha256((pack / n).read_bytes()).hexdigest()}" for n in pack_files(pack)) if findings else ""
+    findings, said = runtime().director_read("review_pack", pack.parent, findings, r"^(?:names: |blind text: .* holds )", contents)
+    for line in said:
+        print(f"~ {line}")
     for f in findings:
         print(f"FAIL {f}")
     for name in pack_files(pack):  # 5.0.0 C3W (R-2): a hint only; the verdict below does not change

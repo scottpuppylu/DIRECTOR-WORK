@@ -153,13 +153,17 @@ def code_only(switches, plan_text):
     return [(name, where) for name, where in switches if not named_in(name, plan_lower)]
 
 
-def nothing_checked(name, why, folder=None):
-    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+def runtime():
     import importlib.util  # noqa: PLC0415
     spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.nothing_checked(name, why, folder)
+    return module
+
+
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    return runtime().nothing_checked(name, why, folder)
 
 
 def main(argv=None):
@@ -186,9 +190,12 @@ def main(argv=None):
         for item, where, how in rows:
             if where:
                 print(f"INVENTORY {item} recorded {where}")
-            else:
-                missing += 1
-                print(f"~ WARN INVENTORY_MISSING {item}: no record ({how})")
+        lost = [f"~ WARN INVENTORY_MISSING {item}: no record ({how})" for item, where, how in rows if not where]
+        if lost:  # KI-404: written in other words, or this project has no such thing
+            home = pathlib.Path(paths[0]).resolve().parent
+            left, said = runtime().director_read("handover_checks", home, lost)
+            missing = len(left)
+            print("\n".join(left + [line if line.startswith("~") else f"~ {line}" for line in said]))
         print(f"INVENTORY: {'WARN' if missing else 'OK'} items={len(rows)} recorded={len(rows) - missing} "
               f"missing={missing}")
         return 1 if missing and a.strict else 0
