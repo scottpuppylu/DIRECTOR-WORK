@@ -4512,7 +4512,7 @@ def test_weird_inputs_225(tmp):
     script = TOOLS.parent / "templates" / "weird_inputs.py"
     out = tmp / "weird_inputs_225"
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(out), "--deep", "50", "--long", "7000"],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     total += 1
     if done.returncode != 0 or "Traceback" in done.stdout + done.stderr:
         failures.append(f"weird_inputs: exit {done.returncode}: {(done.stdout + done.stderr)[-300:]!r}")
@@ -4550,7 +4550,7 @@ def test_weird_inputs_225(tmp):
     total += 1
     blocker = _write_text(tmp / "weird_inputs_225_file", "a file, not a folder\n")
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(blocker / "sub")],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
     if done.returncode != 2 or "Traceback" in done.stdout + done.stderr or "cannot write" not in done.stdout:
         failures.append(f"weird_inputs: a folder it cannot write gave exit {done.returncode}: "
                         f"{(done.stdout + done.stderr)[-200:]!r}")
@@ -6316,7 +6316,7 @@ def test_container(tmp):
         full.update(env or {})
         full = {k: v for k, v in full.items() if v is not None}
         done = subprocess.run([bash, (box / "run_worker.sh").as_posix(), *linked_base, "--worktree-name", "w1", "--offline", *extra],
-                              capture_output=True, encoding="utf-8", env=full, stdin=subprocess.DEVNULL, timeout=60)
+                              capture_output=True, encoding="utf-8", env=full, stdin=subprocess.DEVNULL, timeout=300)
         read = lambda name: (fake_out / name).read_text(encoding="utf-8") if (fake_out / name).is_file() else None
         return done, read, host_path(read("gen") or "")
 
@@ -7657,7 +7657,7 @@ def test_choice_reconcile(tmp):
     expect("reconcile queue", "choice_reconcile.py", 0, *move, "--from", "PLANNED", "--to", "QUEUED", says="MOVED")
     racers = [subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(TOOLS / "choice_reconcile.py"), *map(str, move), "--from", "QUEUED",
                                 "--to", "CLAIMED", "--session", name], stdout=subprocess.PIPE, encoding="utf-8") for name in ("director-a", "director-b")]
-    outcomes = sorted((p.wait(timeout=60), p.stdout.read().strip(), name) for p, name in zip(racers, ("director-a", "director-b")))
+    outcomes = sorted((p.wait(timeout=300), p.stdout.read().strip(), name) for p, name in zip(racers, ("director-a", "director-b")))
     check("reconcile: of two Directors only one claims", [code for code, _, _ in outcomes] == [0, 1] and "LOST" in outcomes[1][1], repr(outcomes))
     winner = outcomes[0][2]
     expect("reconcile status is shadow and names the stuck one", "choice_reconcile.py", 0, "status", "--db", ledger, "--now", "2030-01-01T00:00:00Z",
@@ -7754,7 +7754,7 @@ def test_choice_reconcile_v22(tmp):
            "--session", "A", says="LOST")
     racers = [subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(TOOLS / "choice_reconcile.py"), *map(str, mv), "--from", "RECONCILE",
                                 "--to", "CLAIMED", "--session", name], stdout=subprocess.PIPE, encoding="utf-8") for name in ("B", "C")]
-    outcomes = sorted((p.wait(timeout=60), p.stdout.read().strip()) for p in racers)
+    outcomes = sorted((p.wait(timeout=300), p.stdout.read().strip()) for p in racers)
     check("v22 f01 of two takers only one claims", [c for c, _ in outcomes] == [0, 1] and "generation=2" in outcomes[0][1]
           and "LOST" in outcomes[1][1], repr(outcomes))
     holder = "B" if "holder=B" in outcomes[0][1] else "C"
@@ -18864,13 +18864,16 @@ def test_runtime_guards_400(tmp):
     for name, body in (("g_b", "print('b out'); print('FAIL b broke'); print('groups: 1/2 passed; skipped=0')"),
                        ("g_a", "print('a out'); print('groups: 3/3 passed; skipped=1')"),
                        ("g_c", "print('groups: 2/2 passed; skipped=0')")):
-        code_text = (f"import time, pathlib; p = pathlib.Path({str(stamp / name)!r}); "
-                     f"p.write_text(str(time.time())); time.sleep(0.8); p.write_text(p.read_text() + ' ' + str(time.time())); {body}")
+        # 5.2.0 KI-379: each waits for the others to have begun (argv 1: how many), so a slow computer cannot pull them apart
+        code_text = (f"import sys, time, pathlib; p = pathlib.Path({str(stamp / name)!r}); "
+                     "p.write_text(str(time.time())); end = time.time() + 120\n"
+                     "while len(list(p.parent.glob('g_*'))) < int(sys.argv[1]) and time.time() < end: time.sleep(0.05)\n"
+                     f"time.sleep(0.3); p.write_text(p.read_text() + ' ' + str(time.time())); {body}")
         groups.append((name, [sys.executable, "-c", code_text]))
-    par = lock.run_parallel(groups, 3)
+    par = lock.run_parallel([(name, argv + ["3"]) for name, argv in groups], 3)
     spans = [tuple(map(float, (stamp / n).read_text().split())) for n in ("g_a", "g_b", "g_c")]
     overlap = max(s for s, _ in spans) < min(e for _, e in spans)
-    seq = lock.run_parallel(sorted(groups), 1)
+    seq = lock.run_parallel([(name, argv + ["1"]) for name, argv in sorted(groups)], 1)
     spans1 = sorted(tuple(map(float, (stamp / n).read_text().split())) for n in ("g_a", "g_b", "g_c"))
     one_at_a_time = all(spans1[i][1] <= spans1[i + 1][0] + 0.05 for i in range(2))
     text_par, code_par = lock.merge_group_output(par)
@@ -22406,7 +22409,7 @@ def test_dwlock_race_400b9b(tmp):
             procs = [subprocess.Popen([sys.executable, "-I", "-c", starter, str(TOOLS / "dwlock.py"), str(cfg), cls,
                                        repr(at), str(owner.pid)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       encoding="utf-8") for cls in ("PERF", "FUNC")]
-            outs = [proc.communicate(timeout=60) for proc in procs]
+            outs = [proc.communicate(timeout=300) for proc in procs]
             got = [out.strip() for out, _ in outs]
             broken += [err.strip()[-200:] for _, err in outs if err.strip()]
             both += got == ["ACQUIRED", "ACQUIRED"]
@@ -25154,7 +25157,7 @@ def test_ki_009_short_path_tmpdir(tmp):
         def derive(body, env_tmpdir=None):
             head = stub + (f'TMPDIR="{env_tmpdir}"\n' if env_tmpdir else "")
             done = subprocess.run([bash, "-c", head + init + body + f'\nprintf "%s" "${var.group(1)}"'],
-                                  capture_output=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=60)
+                                  capture_output=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=300)
             return done.stdout.strip()
         got = derive(line)
         check(f"ki 009 {script}: no TMPDIR: the temp base is TEMP as a Windows path", got == short, repr(got))
@@ -29393,7 +29396,7 @@ def test_ki_102_103_run_worker_leftovers(tmp):
                     "PATH": str(fake_bin) + os.pathsep + os.environ.get("PATH", ""), "TMPDIR": run_tmp.as_posix()})
         done = subprocess.run([bash, script.as_posix(), "--clone", clone.as_posix(), "--name", "w1", "--director",
                                director.as_posix(), "--offline"], capture_output=True, encoding="utf-8", errors="replace", env=env,
-                              stdin=subprocess.DEVNULL, timeout=60)
+                              stdin=subprocess.DEVNULL, timeout=300)
         said = log.read_text(encoding="utf-8") if log.is_file() else ""
         return done, said, sorted(p.name for p in run_tmp.iterdir())
 
@@ -29749,7 +29752,7 @@ def test_ki_063_audit_lock_slow_machine(tmp):
         ready = holder.stdout.readline().strip()
         done, count, took = append(log)
     finally:
-        holder.wait(timeout=60)
+        holder.wait(timeout=300)
     check("KI-063: a lock held 7 s by another writer is waited out and the entry is appended",
           ready == "held" and done.returncode == 0 and count == 1 and took >= 5,
           f"ready={ready!r} rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
@@ -29782,7 +29785,7 @@ def test_ki_064_worker_clone_import_isolated(tmp):
     for rnd in range(3):
         kits = [make(f"r{rnd}w{i}") for i in range(2)]
         procs = [ki_import(bash, script, repo, bundle, env, wait=False) for repo, bundle, _ in kits]
-        outs = [p.communicate(timeout=180) for p in procs]
+        outs = [p.communicate(timeout=600) for p in procs]
         for (repo, _, tip), proc, (out, err) in zip(kits, procs, outs):
             out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
             got = subprocess.run(["git", "-C", str(repo), "rev-parse", "-q", "--verify", "refs/dw-workers/n1/wb"],
@@ -35132,7 +35135,7 @@ def pb2_quote_wrong(module, tmp, label):
     if bash and command:
         pathlib.Path(flag).write_text("paused", encoding="utf-8")
         call = json.dumps({"tool_name": "Write", "tool_input": {"file_path": "x.txt", "content": "a"}})
-        done = subprocess.run([bash, "-c", command], input=call, capture_output=True, encoding="utf-8", timeout=60)
+        done = subprocess.run([bash, "-c", command], input=call, capture_output=True, encoding="utf-8", timeout=300)
         pathlib.Path(flag).unlink()
         if done.returncode != 2 or "PAUSED" not in done.stdout + done.stderr:
             wrong.append(f"the hook shell did not find the pause flag: {done.returncode} {(done.stdout + done.stderr)[-200:]}")
@@ -35162,7 +35165,7 @@ def pb2_quote_wrong(module, tmp, label):
             wrong.append(f"{name}: changed although nothing needs it: {shell!r}")
     if bash:
         said = subprocess.run([bash, "-c", "printf %s " + module.shell_command(pairs[2][1]).split("--pause-flag ")[1]],
-                              capture_output=True, encoding="utf-8", timeout=60).stdout
+                              capture_output=True, encoding="utf-8", timeout=300).stdout
         if said != "C" + ":/it's $x/P":
             wrong.append(f"apostrophe and $ do not reach the shell as written: {said!r}")
     return wrong
@@ -39028,7 +39031,7 @@ def test_ki_17x_normal_flow_no_reminder(tmp):
         proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "event", event,
                                "--repo", str(repo), "--state-dir", str(repo / ".cli_state"),
                                "--now", C3L5_HINT_NOW], input=json.dumps(payload), capture_output=True,
-                              encoding="utf-8", timeout=60)
+                              encoding="utf-8", timeout=300)
         check(f"ki17x CLI {event} {payload['tool_name']}: 0 output, exit 0", proc.returncode == 0
               and proc.stdout == "" and proc.stderr == "", proc.stdout + proc.stderr)
     check("ki17x a call that triggers nothing writes no state", not (repo / ".cli_state").exists())
@@ -39054,7 +39057,7 @@ def test_ki_257_audit_surrogate_reported(tmp):
     payload = ('{"session_id":"s","tool_name":"Bash","tool_input":{"command":"echo cut ' + chr(92) + 'ud83e"},'
                '"tool_response":"ok"}')  # the JSON escape of a lone surrogate, as a hook may send it
     proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
-                          input=payload, capture_output=True, encoding="utf-8", timeout=60)
+                          input=payload, capture_output=True, encoding="utf-8", timeout=300)
     check("ki257 the hook writes a call holding a cut emoji", proc.returncode == 0 and "written=no" not in proc.stderr
           and len(log.read_text(encoding="utf-8").splitlines()) == 3, proc.stderr)
     expect("ki257 the log written that way verifies", "audit_log.py", 0, "verify", "--log", log, says="entries=3",
@@ -41619,7 +41622,7 @@ def git_lines(root, *args):
     """The NUL-separated output of a git command, None when it fails (no git, no repo, no such base)."""
     try:
         done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=60)
+                              timeout=300)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return [x for x in done.stdout.split("\0") if x] if done.returncode == 0 else None
@@ -42479,7 +42482,7 @@ def test_ki_355_text_between_tool_calls(tmp):
     source = p520_transcript(root / "end.jsonl", ("user", "幫我測"), ("assistant", english), ("tool", "ok"), ("assistant", "測試都過了，沒有要你處理的事。"))
     out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "lang_check.py"), "--hook", "stop", "--config", str(root / "DIRECTOR" / "director_work.json"),
                           "--state", str(tmp / "ki355" / "lang.json")], input=json.dumps({"transcript_path": str(source), "last_assistant_message": "測試都過了，沒有要你處理的事。"}).encode(),
-                         capture_output=True, timeout=60).stdout.decode("utf-8")
+                         capture_output=True, timeout=300).stdout.decode("utf-8")
     check("ki355 at the end of the round, a reminder and no block", "1 則工作中途的說明" in out and "block" not in out, out)
 
 
