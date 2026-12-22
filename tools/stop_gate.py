@@ -587,6 +587,13 @@ def next_resets(settings, base, now):
     return {window: at for window, at in stamps if at is not None and at > now}
 
 
+def waits_for(text):
+    """5.2.0 (KI-371): the sentence of an item that holds its time, so an old note about a quota elsewhere in a long
+    item is not taken for what it waits for."""
+    mark = TIME_MARK.search(text)
+    return next((part for part in re.split(r"(?<=[。；;\n])", text) if mark and mark.group(0) in part), text)
+
+
 def early_items(items, resets):
     """5.1.0 (KI-291): {window: [item text]} of unfinished items that wait for a quota reset but are due before it: the
     item names the quota, or its time has the reset's UTC digits and another offset (10:00Z written as 10:00+08:00)."""
@@ -595,6 +602,7 @@ def early_items(items, resets):
         stamp = item_time(text) if state in ("open", "blocked", "waiting") else None
         if stamp is None:
             continue
+        whole, text = text, waits_for(text)
         named = "5h" if re.search(r"\b5\s*h\b|5\s*小時", text, re.I) else \
             "week" if re.search(r"每週|週|\bweek", text, re.I) else None
         # an item that names no window waits for the nearest reset: a right 5h time is not "before the week reset"
@@ -605,7 +613,7 @@ def early_items(items, resets):
             misread = bool(stamp.utcoffset()) and datetime.timedelta(0) <= digits - reset <= datetime.timedelta(hours=2)
             if stamp < reset:
                 if quota or misread:
-                    out.setdefault(window, []).append(text)
+                    out.setdefault(window, []).append(whole)
                     break
     return out
 

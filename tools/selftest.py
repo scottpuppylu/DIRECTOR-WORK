@@ -26903,11 +26903,15 @@ def test_ki_291_reset_times_local_too(tmp):
     for name, item in (("set after the reset", "x BLOCKED 等額度重置 UNBLOCK_AT: 2026-12-08T17:30:00+08:00"),
                        ("blocked on something else", "x BLOCKED waiting for the vendor UNBLOCK_AT: 2026-12-06T09:00:00Z"),
                        ("a worker's check time", "x WAITING_ON: WO-7 CHECK_BY: 2026-12-05T09:00:00Z"),
+                       ("an old note about the quota in another sentence", "x；12-01 記過每週額度重置。 BLOCKED 等廠商回信 "
+                        "UNBLOCK_AT: 2026-12-06T09:00:00Z"),
                        ("the 5h window, not on record", "x BLOCKED 等 5h 額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z")):
         code, out, err = stop("d" + name, [item])
         check(f"ki 291 counter: {name} is not named", code == 0 and "quota reset" not in out + err, out + err)
     for name, swap, item in (
             ("the misread time would pass", ("if quota or misread:", "if quota:"), wrong.format("one")),
+            ("the sentence of the time would be lost", ("if mark and mark.group(0) in part), text)", "if mark and False), '')"),
+             "x；BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z"),
             ("the quota item would pass", ("if quota or misread:", "if misread:"),
              "x BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z")):
         module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki291_" + name.split()[1])
@@ -27176,7 +27180,7 @@ def test_ki_313_spec_gate_switched_off(tmp):
              lambda: switch(dict(good, verified=False)), lambda m: m.switched_off(brief, fail_line) is not None),
             ("a tampered approval passes", ("not codes <= UNAPPROVED", "False"), lambda: switch(good),
              lambda m: m.switched_off(brief, ["  - APPROVAL_MISMATCH: x"]) is not None),
-            ("the switch is never read", ("    if newest is None or newest[1]:", "    if True:"), lambda: switch(good),
+            ("the switch is never read", ("    if newest is None:  #", "    if True:  #"), lambda: switch(good),
              lambda m: m.switched_off(brief, fail_line) is None)):
         setup()
         module = mutant(TOOLS / "spec_gate.py", [swap], "spec_gate_ki313_" + str(len(name)))
