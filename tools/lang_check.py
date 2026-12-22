@@ -567,7 +567,8 @@ def middle_line(texts, settings):
     off = drifted_texts(texts, settings)
     if not off:
         return None
-    first = " ".join(off[0].split())
+    at = re.search(r"from line (\d+)", " ".join(analyze(off[0], {**settings, "min_units": min(SHORT_UNITS, settings["min_units"])})["lines"]))
+    first = " ".join((off[0].splitlines()[int(at.group(1)) - 1:] if at else [off[0]])[0].split())  # the line that is off, not the first
     return (f"這一輪有 {len(off)} 則工作中途的說明不是 {settings['label']}（例如「{first[:40]}{'…' if len(first) > 40 else ''}」）："
             f"中途說明使用者也看得到，一樣用 {settings['label']}")
 

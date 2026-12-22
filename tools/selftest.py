@@ -17649,7 +17649,10 @@ def test_lang_check_400(tmp):
     hook_case("stop without last_assistant_message reads the transcript", said.get("decision") == "block", code, out)
     code, out = hook("stop", {"session_id": "s4", "transcript_path": str(drifted),
                               "last_assistant_message": texts["zh"]}, "--state", state)
-    hook_case("stop reads last_assistant_message before the transcript", out.strip() == "", code, out)
+    said = json.loads(out) if out.strip().startswith("{") else {}
+    # 5.2.0 KI-355: the reply is fine, so no block; the text of the transcript came before it in the round and is named
+    hook_case("stop reads last_assistant_message before the transcript", "decision" not in said
+              and "工作中途" in said.get("systemMessage", "") and "例如「這一輪" not in said["systemMessage"], code, out)
     for name, raw in (("not JSON", b"{not json"), ("a list", b"[1, 2]"), ("nothing", b""),
                       ("a missing transcript", json.dumps({"transcript_path": str(d / "gone.jsonl")}).encode())):
         code, out = hook("stop", raw, "--state", state)
