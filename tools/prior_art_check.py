@@ -342,7 +342,9 @@ def check(text, order_path, strict=False, notes=None):
     """The standalone check of one order: (problems, notes). The policy gate_check.py --order applies too."""
     notes = [] if notes is None else notes
     over = grace_over(order_path)
-    enforced = strict or rules_held(text, order_path)[0] or over
+    held, unclear = rules_held(text, order_path)
+    enforced = strict or held or over
+    notes += [unclear] if unclear and not enforced else []  # as gate_check.py --order says it
     problems = rules_header_problems(text, order_path, over)
     survey(text, order_path, enforced, PRIOR_ART_MIN, problems, notes, problems if strict else None)
     return problems, notes
@@ -455,7 +457,7 @@ def main(argv=None):
             for line in problems:
                 print(f"  {line}")
             for line in notes:
-                print(f"  ~ {line}")
+                print(f"  {'?' if line.startswith('NOT_CHECKED') else '~'} {line}")
         if blank == len(a.orders):
             return nothing_checked("PRIOR_ART", "no order holds any text")
         return 1 if failed else 0

@@ -461,7 +461,20 @@ def events_from_transcripts(files, since=None, until=None):
         raise InputError("--transcript needs tools/transcript_audit.py, an optional tool (Claude Code transcripts) "
                          "that is not installed here; use --audit LOG")
     reader, audit = load_sibling("transcript_audit"), load_sibling("audit_log")
-    calls, results, counts, _ = reader.read_calls(files)
+
+    def keep(result):
+        # The output is hashed as it is, not masked first like an action-log line: the hash is only compared
+        # with other hashes of the same input and never printed, and masking every output made a week of
+        # transcripts several times slower (2.4.0 measurement).
+        if result["is_error"]:
+            error_text = reader.content_text(result["content"])
+            status, output = ("interrupted" if error_text.startswith(reader.INTERRUPT) else "error"), error_text
+        else:
+            output = result["structured"] if result["has_structured"] else result["content"]
+            status = "interrupted" if isinstance(output, dict) and output.get("interrupted") is True else "ok"
+            error_text = ""
+        return {"status": status, "sha256": raw_hash(output), "error_text": error_text}
+    calls, results, counts, _ = reader.read_calls(files, keep)
     events = []
     for key, call in sorted(calls.items(), key=lambda kv: kv[1]["order"]):
         if not in_window(call.get("ts"), since, until):
@@ -471,17 +484,8 @@ def events_from_transcripts(files, since=None, until=None):
                  "tool": call["tool"], "input": plain_summary(audit, call["input"])}
         error_text = None
         if result is not None:
-            # The output is hashed as it is, not masked first like an action-log line: the hash is only compared
-            # with other hashes of the same input and never printed, and masking every output made a week of
-            # transcripts several times slower (2.4.0 measurement).
-            if result["is_error"]:
-                error_text = reader.content_text(result["content"])
-                status, output = ("interrupted" if error_text.startswith(reader.INTERRUPT) else "error"), error_text
-            else:
-                output = result["structured"] if result["has_structured"] else result["content"]
-                status = "interrupted" if isinstance(output, dict) and output.get("interrupted") is True else "ok"
-                error_text = ""
-            entry.update(kind="failure" if status != "ok" else "result", result={"status": status, "sha256": raw_hash(output)})
+            status, error_text = result["status"], result["error_text"]
+            entry.update(kind="failure" if status != "ok" else "result", result={"status": status, "sha256": result["sha256"]})
         event = event_of(entry, error_text=error_text, seq=call["order"])
         if event is not None:
             events.append(event)

@@ -3749,6 +3749,18 @@ MCP_READING = {"get", "list", "read", "search", "query", "status", "find", "fetc
 MCP_ASK = "請看這個工具會做什麼；會花錢、寄出、刪除、公開或改設定的，使用者同意過嗎？"
 
 
+def lasting_yes(tool, own, kind=None):
+    """6.0.0 (KI-410): what the Director does when the project says OWN, no questions about MCP tools, and this tool still waits: the rule
+    counts, by one lasting record that rests on the user's own words (consent.py grant --always)."""
+    if kind == "刪除":  # consent.py takes no lasting yes for it
+        return "專案規則寫了外掛工具不用問；會刪東西的例外，每次都要列清單問使用者。"
+    source = own.get("source") or ""
+    line = source if re.search(r":\d+$", source) else "檔案:行號"
+    return (f"專案規則（{source}）寫了外掛工具不用問：會花錢、送出的，總監用使用者那句話登記一次長期，以後就不再問："
+            f"consent.py grant --always --rule {line} --message 編號 -- {tool}（花錢的再加 --limit 總額 --field 金額欄位；"
+            "不知道是哪一則，先不寫 --message，它會告訴你怎麼找、怎麼問）")
+
+
 def mcp_question(call, data, profile="worker", now=None, config=None):
     """6.0.0 (KI-410): the text to give back INSTEAD of running this MCP call, or None: run it. Nothing is concluded from the name.
     A tool whose name holds a word of a rule (paying, sending, deleting, settings: MCP_ASKED) waits until somebody has read what it does
@@ -3776,7 +3788,8 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
             fine, why = consent.tool_call(call, tool, now=now)
         except Exception as error:  # noqa: BLE001 - not known is never a yes
             fine, why = False, f"同意的紀錄讀不到（{type(error).__name__}）：先問使用者"
-        return None if fine else ("MCP", f"這一步還沒執行：`{tool}` 登記的是「{kind}」，每次都要對得到使用者的同意。{why}")
+        lasting = f"\n{lasting_yes(tool, own, kind)}" if own and own["use"].lower() == "off" else ""
+        return None if fine else ("MCP", f"這一步還沒執行：`{tool}` 登記的是「{kind}」，每次都要對得到使用者的同意。{why}{lasting}")
     rules = [r for r in rules if r.get("category") in MCP_ASKED]
     if reads or kind and consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool) or not any(rule_decision(r, profile) == "look" for r in rules):
         return None
@@ -3797,6 +3810,8 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
             + "還沒同意：先問使用者（工作線和子代理回報總監），不要換別的工具做同一件事。")
     text += (f"\n總監登記一次它是哪一類：{record} {tool if rule else server} 查詢|可還原|花錢|送出|刪除（查詢、可還原以後不再問；其他三類每次都要對得到使用者的同意）"
              + ("" if rule else "。登記整個伺服器時，名字有明顯字樣的工具仍各問一次"))
+    if own and own["use"].lower() == "off":
+        text += "\n" + lasting_yes(tool, own)
     return rule or "MCP", text
 
 
@@ -6527,15 +6542,15 @@ LOG_BYTES = 256 * 1024 * 1024  # how much of a conversation is read for what it 
 def past_calls(path, names=()):
     """made_here()'s CALLS from the transcript at PATH: those the host wrote a result for that is no error (the one asked about now has none
     yet). NAMES: only lines that hold one of these words are read. [] when it cannot be read: then nothing is known to be his."""
-    asked, ran = {}, set()
+    asked, ran, answered = {}, set(), re.compile(rb'"tool_use_id":\s*"([^"]+)"')
     look = [n.lower().encode("utf-8") for n in names] + [json.dumps(n)[1:-1].lower().encode("ascii") for n in names]
     try:
         with open(path, "rb") as fh:
             fh.seek(max(0, os.path.getsize(path) - LOG_BYTES))
             for raw in fh:
                 use = b'"tool_use"' in raw and (not look or any(n in raw.lower() for n in look))
-                if not use and b'"tool_result"' not in raw:
-                    continue
+                if not use and (b'"tool_result"' not in raw or not any(i.decode("utf-8", "replace") in asked for i in answered.findall(raw))):
+                    continue  # the answer to a call that is not looked for is not parsed (KI-425)
                 try:
                     entry = json.loads(raw.decode("utf-8", "replace"))
                     parts = entry["message"]["content"]

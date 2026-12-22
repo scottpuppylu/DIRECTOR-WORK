@@ -466,6 +466,14 @@ def spec_written_at(calls, brief, want, fields=("file_path",)):
     return cut, (locked if locked > cut else -1)
 
 
+def streamed_sha(path):
+    done = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for part in iter(lambda: fh.read(1 << 20), b""):
+            done.update(part)
+    return done.hexdigest()
+
+
 def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=None):
     """5.0.0 KI-031: (evidence dict, None) when the user's own words are in a user message of the host transcript,
     else (None, problem line). The agent's own messages and tool output never count. KI-372: the user's last mention
@@ -478,16 +486,19 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
     path = pathlib.Path(transcript)
     tr = load_transcript_reader()
     own = tr.load_reader(reader)  # ReaderError goes to the caller (main checks --reader first: exit 2)
-    try:
-        data = path.read_bytes()
-        data.decode("utf-8-sig")
-        messages, calls = tr.read_messages(path, own), tr.tool_calls(path, own)
+    try:  # 6.0.0 (KI-425): a conversation can be over 2 GB: read once line by line, kept is what he said and where the agent wrote these words
+        order = []
+        for at, m in enumerate(tr.iter_messages(path, own, results=False)):
+            if isinstance(m, dict) and (tr.is_user(m, own) or m.get("role") == "assistant" and want and want in squash(str(m.get("content") or ""))):
+                order.append((place(m, at), m))
+        order.sort(key=lambda p: p[0])
+        cut, locked = spec_written_at(tr.iter_tool_calls(path, own, ("Write", "Edit", "MultiEdit")), brief, want, tr.path_fields(own)) \
+            if brief is not None else (-1, -1)
+        digest = streamed_sha(path)
     except (OSError, UnicodeDecodeError) as error:
         return None, f"NO_TRANSCRIPT: 讀不到對話紀錄 {path}（{type(error).__name__}）"
     except Exception as error:  # a platform reader that fails on this file: the transcript cannot be read
         return None, f"NO_TRANSCRIPT: 讀不出對話紀錄 {path}（reader {type(error).__name__}）"
-    order = sorted(((place(m, at), m) for at, m in enumerate(messages) if isinstance(m, dict)), key=lambda p: p[0])
-    cut, locked = spec_written_at(calls, brief, want, tr.path_fields(own)) if brief is not None else (-1, -1)
     latest = max((at for at, m in order if at < max(locked, 0) and tr.is_user(m, own)), default=-1)
     said_by, stance, stale, earlier, at_last = set(), None, False, False, -1
     for index, message in order:
@@ -518,7 +529,7 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
             return None, (f"READ_FIRST: 使用者說的不只是卡上那句確認原話，或之後又說了話；先讀完整原文：\n{shown}\n    讀完確定是核准這張卡，"
                           f"再跑一次並加 `--read {newest}`；是反對、要改或看不懂，就改卡或用選項卡問使用者，不要加")
         evidence = {"source": "transcript", "verified": True, "transcript": path.as_posix(),
-                    "transcript_sha256": hashlib.sha256(data).hexdigest(), "message_time": stance[1][2],
+                    "transcript_sha256": digest, "message_time": stance[1][2],
                     "said": " ".join(stance[1][1].split())[:2000], "read_upto": newest}
         if own is not tr.CLAUDE:
             evidence["reader"] = str(reader)

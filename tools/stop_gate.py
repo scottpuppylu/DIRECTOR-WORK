@@ -130,8 +130,9 @@ def sibling(name):
 
 
 rt = sibling("_runtime")
-# 6.0.0 (KI-404): only what is written AS a mark; a to-do about something that gets 卡住 stays a to-do
-BLOCKED_MARK = re.compile(r"\bBLOCKED\b|卡住.*\bUNBLOCK_AT\s*[:：=]|^[\s*_`\[【（(]*卡住(?=[\s:：*_`\]】）)]|$)|卡住[*_`]*[:：]")
+# 6.0.0 (KI-404): only what is written AS a mark (`item 卡住 等廠商`, as 5.1.0 took it, is one); a to-do about something that gets
+# 卡住 stays a to-do
+BLOCKED_MARK = re.compile(r"\bBLOCKED\b|卡住.*\bUNBLOCK_AT\s*[:：=]|^[\s*_`\[【（(]*卡住(?=[\s:：*_`\]】）)]|$)|卡住[*_`]*[:：]|(?<=\s)卡住(?=\s+等)")
 STUCK = re.compile(r"卡住")
 
 

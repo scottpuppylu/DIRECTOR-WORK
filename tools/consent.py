@@ -17,9 +17,12 @@ director; this program only shows the words, keeps what the director judged, and
   python -I -X utf8 tools/consent.py grant --message ID [--times N] -- mcp__server__tool [C-xxxxxxxx]     a tool that pays, sends or deletes
   common options: --transcript FILE, --session ID (default: CLAUDE_CODE_SESSION_ID), --cwd DIR
 
-Which conversation a yes counts in (6.0.0, KI-418): the one it was given in, and a worker's: one in which the user himself wrote
-nothing. In any other conversation the user writes in, what he said there may say no: the grant does not count until the director
-has read those words and recorded it for that conversation (`grant --for SESSION`, or a grant from a message there).
+Which conversation a yes counts in (6.0.0, KI-418; as strict as 5.1.0): the one it was given in. A worker's conversation, one in which
+the user himself wrote nothing, cannot use it: the worker reports, and the conversation the user speaks in does the step. There are three
+exceptions: the same conversation continued in another file, a lasting yes (--always), and another conversation the user himself writes
+in, once the director has read what he said there and recorded it for that one (`grant --for SESSION`, or a grant from a message
+there). A subagent whose calls name the conversation it was started from belongs to that conversation; one that names a record of its
+own does not (both measured on 5.1.0).
 
 The consent cell (cell()): the ONE form in which a judgement about the user's words is kept, for every tool and every platform
 version; no other file writes one of its own:
@@ -69,7 +72,7 @@ Speed: a transcript can be over 1 GB. The place of each cited message is kept, a
 is read. When the place no longer fits (the conversation was compacted or continued in another file) the message is looked
 for once by its id; not found means: record it again, never a yes.
 
-Records: consents/<session>.json in the git folder of the repository (shared by its worktrees, so a worker finds what the
+Records: consents/<session>.json in the git folder of the repository (shared by its worktrees, so a worker finds a lasting yes the
 director recorded), or in .dw_state without git. Only a director records; hook_guard.py turns a worker's or a subagent's
 grant / read away. Limits: a director who misreads the user is not caught here; the message is kept word for word, and
 `status` lists what was let through because of which words, for the report. A platform whose hook input names no transcript
@@ -99,11 +102,13 @@ PAYS, DELETES = "花錢", "刪除"
 KINDS_HELP = "查詢（只看）、可還原（改得回來）、花錢、送出（寄出、公開、改設定）、刪除"
 JUDGED = "judgements.json"  # what the model was shown, when, and what it judged: one record for every tool that asks
 KEEP_ROWS = 400
+HEARD = 40  # messages of his kept of another conversation
 TAGGED = re.compile(r"\s*<(?!pasted_content\b)[A-Za-z]")  # a block the host wrote; <pasted_content> is what the user pasted
 CHUNK = 8 * 1024 * 1024
 SHOWN = 600  # characters of one message in a text; what does not fit is counted and shown by `show`, never dropped
 PIECE = 4000  # characters `show` prints at a time
 SENTENCE = re.compile(r"[^。！？!?；;\n]*[。！？!?；;\n]+|[^。！？!?；;\n]+")
+TOOL_ANSWER = re.compile(rb'"toolUseResult":\s*(?!null|\s)')
 # what a line must hold to be worth parsing: most of a transcript is tool results and copies of requests
 WORTH = (b'"queued_command"', b'"queue-operation"', b'"type":"user"', b'"type": "user"', b'"role":"user"', b'"role": "user"')
 
@@ -301,17 +306,38 @@ def entry_of(raw):
     return data if isinstance(data, dict) else None
 
 
-def said_since(path, start):
-    """(messages of the user from byte START on, each with its offset; the byte the next look starts at)."""
+def tool_said(raw):
+    """Is this line what a tool answered, and neither his answer on a card nor his no? spoken() gives None for it."""
+    return b'"tool_result"' in raw and b'"answers"' not in raw and b'"user-rejected"' not in raw and TOOL_ANSWER.search(raw) is not None
+
+
+def said_since(path, start, stop=None):
+    """(messages of the user from byte START on, each with its offset; the byte the next look starts at). STOP: not from there on.
+    One line at a time, and what a tool answered is most of a conversation and is not parsed (6.0.0, KI-425: it can be over 2 GB)."""
     found, end = [], start
     for offset, raw in lines_from(path, start):
+        if stop is not None and offset >= stop:
+            break
         end = offset + len(raw)
-        if len(raw) > 200 and b'"api-request-blob"' in raw[:400] or not (platform_reader() or any(word in raw for word in WORTH)):
+        if len(raw) > 200 and b'"api-request-blob"' in raw[:400] or not (platform_reader() or any(word in raw for word in WORTH) and not tool_said(raw)):
             continue
         said = spoken(entry_of(raw))
         if said and said["text"]:
             found.append(dict(said, offset=offset))
     return found, end
+
+
+def said_back(path, enough):
+    """once(said_since(path, 0)[0])[-ENOUGH:] read from the end back, no further than those need (6.0.0, KI-425). When he said less, or
+    nothing, that is known only at the start of the file: all of it is read, one line at a time."""
+    end = stop = os.path.getsize(path)
+    found, step = [], CHUNK
+    while stop > 0 and len(once(found)) < enough:
+        start = line_at(path, max(0, stop - step))[0]
+        before, last = said_since(path, start, stop)
+        end = last if stop == end else end  # a last line that is still being written is left for later
+        found, stop, step = before + found, start, step * 2
+    return once(found)[-enough:], end
 
 
 def once(messages):
@@ -659,7 +685,7 @@ def check(action, call, now=None):
 
 def elsewhere(book, grant, call):
     """6.0.0 (KI-418): why this grant, given in the conversation of BOOK, does not count in the one CALL comes from, or "". Only what
-    the user himself wrote there is looked at, never what it means: the dispatch of a worker is not his."""
+    the user himself wrote there is looked at, never what it means: the dispatch of a worker is not his, and is no yes (as in 5.1.0)."""
     source = call["transcript_path"]
     if real(source) == real(book["transcript"]):
         return ""
@@ -667,10 +693,10 @@ def elsewhere(book, grant, call):
     talk = book.setdefault("others", {}).setdefault(name, {"looked": 0, "said": []})
     if talk["looked"] > os.path.getsize(source) or talk["looked"] and mark(source, talk["looked"]) != talk.get("mark"):
         talk.update(looked=0, said=[])
-    new, talk["looked"] = said_since(source, talk["looked"])
-    talk["mark"], talk["said"] = mark(source, talk["looked"]), once(talk["said"] + new)[-40:]
-    copied = {m["id"] for m in talk["said"]} & {grant["message"]["id"]}  # the same conversation, continued in another file
     since = _load("_runtime").parse_iso(grant["message"].get("at") or "")
+    new, talk["looked"] = said_since(source, talk["looked"]) if talk["looked"] else said_back(source, HEARD)
+    talk["mark"], talk["said"] = mark(source, talk["looked"]), once(talk["said"] + new)[-HEARD:]
+    copied = {m["id"] for m in talk["said"]} & {grant["message"]["id"]}  # the same conversation, continued in another file
     if copied:
         first = next(m["offset"] for m in talk["said"] if m["id"] in copied)
         later = [m for m in talk["said"] if m["offset"] > first and m["id"] not in book["read"]]
@@ -680,8 +706,11 @@ def elsewhere(book, grant, call):
         later = [m for m in talk["said"] if m["offset"] >= grant["for"][name] and m["id"] not in book["read"]]
     else:
         later = talk["said"]
+        if not later:  # a worker's conversation: he wrote nothing there, so nothing there is his yes
+            return (f"這個同意（{grant['id']}）是使用者在別的對話說的，只算那個對話；他沒有在這個對話說過話，工作線不能拿來用。"
+                    "不要換寫法再試：回報總監，由使用者說話的那個對話執行")
     if not later:
-        return ""  # a worker's conversation: he wrote nothing there; or all of it is read
+        return ""  # all of it is read
     lines = "\n".join(f"  [{m['id']}] {m.get('at') or ''} {piece(book['seen'], m['id'], m['text'], not call.get('agent_id'))}" for m in later[-12:])
     more = f"（前面還有 {len(later) - 12} 則）\n" if len(later) > 12 else ""
     left = unseen(book["seen"], {m["id"]: m["text"] for m in later})
@@ -824,8 +853,28 @@ def tool_action(call, tool, given=None, key=None):
             "called": {}, "text": tool + (f" {key}" if key else ""), "args": key}
 
 
+OWN_KINDS = {}
+
+
+def own_kind(kind, find):
+    """A platform version adds an action of its own that needs the user's yes (6.0.0, KI-418), for this load of the file:
+    find(words after KIND, cwd) -> the action, with the keys tool_action() gives and "kind" KIND, or NoConsent. It is recorded with
+    grant(ID, [KIND, ...]) and asked with check(ACTION, call); every check of a grant stays as it is. KIND has a hyphen (spec-gate-off),
+    so it is never one of the base. "gone" says that something is lost: then the user must have named it. No git remote has a part in it."""
+    if not re.fullmatch(r"[a-z]+(?:-[a-z]+)+", kind) or not callable(find):
+        raise ValueError(f"{kind}: 自己的動作種類用小寫英文，中間有連字號，並給一個找出動作的函式")
+    if OWN_KINDS.get(kind, find) is not find:
+        raise ValueError(f"{kind}: 已經登記過")
+    OWN_KINDS[kind] = find
+
+
 def resolve(words, cwd):
     """The action of a command line, as hook_guard.py understands it, with the facts about it now."""
+    if words and words[0] in OWN_KINDS:
+        action = OWN_KINDS[words[0]](list(words[1:]), cwd)
+        if action.get("kind") != words[0]:
+            raise NoConsent(f"{words[0]} 找到的是另一種動作：{action.get('kind')}")
+        return action
     if words and re.fullmatch(r"mcp__\S+?__\S+", words[0]):
         if len(words) > 2 or len(words) == 2 and judgements(cwd)["rows"].get(words[1], {}).get("tool") != words[0]:
             raise NoConsent(f"沒有 {words[-1]} 這次呼叫：照提醒印的那一行跑（含 --cwd）")
@@ -899,7 +948,10 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
     for name in also:
         there = transcript_of(name)
         parse = _load("_runtime").parse_iso
-        found, since = once(said_since(there, 0)[0]), parse(said["at"] or "")
+        since = parse(said["at"] or "")
+        found = once(said_since(there, 0)[0])
+        if not found:
+            raise NoConsent(f"使用者沒有在 {name} 說過話（工作線）：只說過一次的同意不能給它用，由使用者說話的這個對話執行")
         texts = {m["id"]: m["text"] for m in found if since is None or (parse(m.get("at") or "") or since) >= since}
         if unseen(book["seen"], texts):
             text = show_more(book["seen"], texts)
@@ -931,7 +983,7 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
         near = "\n".join(f"  [{i}] {shown(t, 120)}" for i, t in who_names(path, cite["offset"], action, left))
         raise NoConsent(f"刪除要點名：使用者那則和你引用的訊息都沒有提到 {'、'.join(left)}。列出名稱的那則（你的清單、選項卡）用 --context <編號> 帶上，"
                         "或用 --list <清單檔>" + (f"。之前提到它的有：\n{near}" if near else "。之前的對話也沒有提到：先列給使用者看"))
-    if action["kind"] not in ("mcp", "run") and remote_changed(path, cite["offset"]):
+    if action["kind"] not in ("mcp", "run", *OWN_KINDS) and remote_changed(path, cite["offset"]):
         raise NoConsent("使用者說完之後改過 git 遠端設定：先告訴使用者現在會推到哪裡，等他回覆再記錄")
     if book["looked"] is None or cite["offset"] < book["looked"] and not any(g["state"] == "open" for g in book["grants"]):
         book["looked"], book["messages"], book["mark"] = cite["offset"], [], mark(path, cite["offset"])

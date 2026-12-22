@@ -227,6 +227,10 @@
    "kind": "old test",
    "name": "test_guard_modes",
    "checks": [
+    "guard modes default remind: exit 0",
+    "guard modes ask: exit 0 and permissionDecision ask",
+    "guard modes remind does not stop",
+    "guard modes remind is on the action log",
     "guard modes rules in remind mode:",
     "guard modes remind with rules: git push",
     "remind mode with a profile written and tested:",
@@ -324,14 +328,6 @@
   },
   {
    "kind": "old test",
-   "name": "test_ki_292_blocked_expires_cancelled_inline",
-   "checks": [
-    "ki 292 counter: 'item BLOCKED"
-   ],
-   "because": "KI-404：待辦要寫明 BLOCKED、卡住： 或 UNBLOCK_AT 才算卡住（變嚴）"
-  },
-  {
-   "kind": "old test",
    "name": "test_resume_archive_222",
    "checks": [
     "resume_archive 2.2.2: "
@@ -393,6 +389,85 @@
    "name": "pre_tr: an unclassified file warns",
    "now": "pre_tr: an unclassified file warns; no check ran, so it is no pass (6.0.0 KI-411)",
    "because": "KI-411：沒有東西可查時說「沒查」，不算通過（變嚴）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_scope_size_protected_300",
+   "checks": [
+    "mutation scope B4: without the OVERSIZE hit",
+    "mutation scope B4: without the append-only rule",
+    "mutation scope B4: without reading director_work.json"
+   ],
+   "because": "舊測試把工具改壞時只複製兩個鄰檔，工具現在多讀 _runtime.py，改壞的那份根本跑不起來，所以看不出差別；檢查本身沒變，新版測試補上鄰檔後證明得到"
+  },
+  {
+   "kind": "old test",
+   "name": "test_scope_candidate_300",
+   "checks": [
+    "mutation scope B1: the candidate-only branch"
+   ],
+   "because": "舊測試把工具改壞時只複製兩個鄰檔，工具現在多讀 _runtime.py，改壞的那份根本跑不起來，所以看不出差別；檢查本身沒變，新版測試補上鄰檔後證明得到"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_173_po_acceptance_field_strict",
+   "checks": [
+    "KI-173 C2A: quote: ",
+    "KI-173 C2A: json: "
+   ],
+   "because": "附錄一：找不到使用者的驗收紀錄就不過；舊測試寫的紀錄檔不在，所以現在不過（比以前嚴）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_164_local_tag_delete_asks",
+   "checks": [
+    "ki164 "
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_165_clean_delete_passes",
+   "checks": [
+    "ki165 `rm build/out.txt` after the pass",
+    "ki165 `Remove-Item build/out.txt` after the pass"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_211_brief_history_spec_gate_only",
+   "checks": [
+    "ki211: Director write to brief-history asks the user (G45)"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_042_result_len_hash",
+   "checks": [
+    "ki042 remind: ",
+    "ki042 ask: "
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c1a_13_ask_names_allowed_way",
+   "checks": [
+    "c1a13 director: G53 ask",
+    "c1a13 worker: G53 ask",
+    "c1a13 --mode ask: the asked rule"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c1a_19_21_delete_guard_binding",
+   "checks": [
+    "c1a19: after the record the MCP delete is the usual question"
+   ],
+   "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
   },
   {
    "kind": "looser",
