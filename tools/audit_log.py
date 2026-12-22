@@ -456,7 +456,7 @@ def chain_problem(entries, low=None, high=None):
 
 
 def same_file(a, b):
-    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))  # 5.2.0 KI-380: links followed
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))  # 6.0.0 KI-380: links followed
 
 
 def anchor_problems(entries, text, log):

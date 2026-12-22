@@ -81,7 +81,7 @@ they were not used) or `BORROWED: NONE <reason>` on the line. Without one it pri
 exit 1 like every other warning); a report with no RESEARCH line or RESEARCH: N/A is not asked.
 
 Exit 0 (warnings included) unless --strict, then 1 on a warning; the warnings read from words (PO_UNSOURCED, REVIEW_REQUEST,
-HAVE_IT_MISSING, STOPPED_WORK) never count for it (5.2.0, KI-383); 1 on a spec gate failure; 2 on an input error
+HAVE_IT_MISSING, STOPPED_WORK) never count for it (6.0.0, KI-383); 1 on a spec gate failure; 2 on an input error
 (missing, empty or non-UTF-8 --log, bad table, no --log, --dup or --order, a --repo that git cannot read).
 """
 import argparse
@@ -402,7 +402,7 @@ def project_says(log, config=None):
         rows = [("WARN", f"LOCAL_CHECK_BROKEN local checks not run ({type(error).__name__})")]
     try:
         said = [neighbour("tool_use").ledger_note(director, "dispatch", config),
-                neighbour("request_ledger").note(director, "dispatch", config)]  # 5.2.0 (KI-342, KI-347)
+                neighbour("request_ledger").note(director, "dispatch", config)]  # 6.0.0 (KI-342, KI-347)
         note = "\n".join(x for x in said if x) or None
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
         note = None
@@ -410,7 +410,7 @@ def project_says(log, config=None):
 
 
 def about_order(path):
-    """5.2.0: lines about one order file before it goes out: what the project has already (looked up and attached for new
+    """6.0.0: lines about one order file before it goes out: what the project has already (looked up and attached for new
     work), the user's stopped work, an order number another file has. Never raises."""
     try:
         have = neighbour("have_it")
@@ -425,7 +425,7 @@ ORDER_NO = re.compile(r"^(.*?)([A-Za-z]+-?[A-Za-z]*?)(\d+)([a-z]?)(?=[^0-9A-Za-z
 
 
 def same_number(path):
-    """5.2.0 (KI-363): WARN when another order has this one's number, or git holds an order with another title under this
+    """6.0.0 (KI-363): WARN when another order has this one's number, or git holds an order with another title under this
     file name (a finished order that would be lost), with the next free number."""
     path = pathlib.Path(path).resolve()
     first = lambda text: next((l.strip() for l in text.splitlines() if l.startswith("# ")), "")  # noqa: E731
@@ -617,7 +617,7 @@ def review_request_warnings(paths):
 
 
 def counts(line):
-    """5.2.0 (KI-383): whether --strict fails on this warning: not when it is read from the words of a sentence."""
+    """6.0.0 (KI-383): whether --strict fails on this warning: not when it is read from the words of a sentence."""
     return re.search(r"\bWARN (?:PO_UNSOURCED|REVIEW_REQUEST|HAVE_IT_MISSING|STOPPED_WORK)\b", line) is None
 
 
@@ -674,7 +674,7 @@ def main(argv=None):
         records = dispatch_records(text)
         warns = effort_warnings(records, table)
         written = [n for n, line in enumerate(text.splitlines(), 1) if DISPATCH_WORD.match(line)]
-        if written and not records:  # 5.2.0 (KI-348): nothing read out of a log that has them is no clean result
+        if written and not records:  # 6.0.0 (KI-348): nothing read out of a log that has them is no clean result
             warns.append(f"WARN DISPATCH_NONE_READ {len(written)} line(s) start with DISPATCH (first: line {written[0]}) and "
                          "none could be read, so nothing was checked: write `DISPATCH <order> rev=<n> sha=<64 hex> ...`")
         try:
@@ -701,12 +701,12 @@ def main(argv=None):
         if spec_failed or stops:  # 3.0.0 (R6): a hard line, exit 1 with or without --strict
             return 1
         warned = any(counts(w) for w in warns)
-    if a.order:  # 5.2.0 (KI-363): an order nobody can read is not dispatched; exit 1 with or without --strict
+    if a.order:  # 6.0.0 (KI-363): an order nobody can read is not dispatched; exit 1 with or without --strict
         absent = [path for path in a.order if not pathlib.Path(path).is_file()]
         for path in absent:
             print(f"FAIL ORDER_MISSING {path}: 沒有這個工單檔，先不要派出；把檔案寫好、確認打得開，再跑一次")
             fb_failed = True
-        for path in a.order:  # 5.2.0 (KI-340, KI-341, KI-363)
+        for path in a.order:  # 6.0.0 (KI-340, KI-341, KI-363)
             for line in [] if path in absent else about_order(path):
                 print(line)
                 warned = warned or ("WARN " in line and counts(line))

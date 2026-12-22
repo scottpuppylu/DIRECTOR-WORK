@@ -93,7 +93,7 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              `~` line and `STEP lang: WARN`; mainland-term reminders are only counted. Never stops
   plain      4.0.0 (P-PLAIN), dry run only: `lang_check.py --plain` on the 「PO 版」 part of the CHANGELOG section (a
              heading with PO 版 or 給 PO inside it): `~` lines and `STEP plain: WARN`; no such part is SKIP. Never stops
-  requests   5.2.0 (KI-342, KI-347): request_ledger.py on <director>/REQUESTS.md against the commit that goes out: a request
+  requests   6.0.0 (KI-342, KI-347): request_ledger.py on <director>/REQUESTS.md against the commit that goes out: a request
              whose commit is not in it, a switch that is off and nobody decided, a result nobody decided. `~` lines and
              `STEP requests: WARN`; no table is SKIP. Never stops
   delivery   3.0.0 B3 (C2 hard line, from cdx_release): when <director>/evidence/DELIVERY.json exists (default
@@ -822,7 +822,7 @@ class Release:
 
     def manual_steps(self):
         """5.0.0 C3W hook #2 (KI-040, L4 ruling): manual_step_scan.py on the pack of the checkout (README, docs/,
-        templates/, tools/README.md, guard_rules.json). 5.2.0 (KI-383): a hit is a guess from words, so it is shown as
+        templates/, tools/README.md, guard_rules.json). 6.0.0 (KI-383): a hit is a guess from words, so it is shown as
         WARN for the agent who releases to read, and does not stop; a scan that could not run does."""
         if not git(self.repo, "ls-tree", "--name-only", "HEAD", "--", "tools/manual_step_scan.py"):
             self.step("manual", "SKIP", "HEAD has no tools/manual_step_scan.py: no manual-step scan")
@@ -961,7 +961,7 @@ class Release:
                   "release notes (lang_check.py --plain); never stops")
 
     def requests(self, config_path=None):
-        """5.2.0 (KI-342, KI-347): request_ledger.py on the project, against the commit that goes out. Never a stop."""
+        """6.0.0 (KI-342, KI-347): request_ledger.py on the project, against the commit that goes out. Never a stop."""
         if not (self.director / "REQUESTS.md").is_file():
             self.step("requests", "SKIP", f"no {self.director.name}/REQUESTS.md")
             return
@@ -1226,7 +1226,7 @@ def main(argv=None):
         job.lang(a.config)  # 4.0.0 (P-LANG): WARN only
         if not a.execute:
             job.plain(a.config)  # 4.0.0 (P-PLAIN): WARN only, dry run
-        job.requests(a.config)  # 5.2.0 (KI-342, KI-347): WARN only
+        job.requests(a.config)  # 6.0.0 (KI-342, KI-347): WARN only
         job.delivery()
         if state == "diverged" and not a.execute:
             job.planned.insert(0, f"git switch -c release/{version} {job.upstream}; git merge --no-ff <current branch>")

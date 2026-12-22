@@ -6,9 +6,9 @@
 - **MINOR**：新增規則、文件、工具或選項，舊檔案照樣通過。
 - **PATCH**：修正文字、修 bug，規則不變。
 
-## 5.2.0 — 2026-12-22
+## 6.0.0 — 2026-12-22
 
-MINOR：修實際專案用 5.1.0 時遇到的問題（KI-340～383）。重點有三個：使用者提的要求自動追到成品裡、使用者的同意由總監讀懂而不是用關鍵字猜、檢查要說清楚查了什麼和沒查什麼。沒有新的必填欄位。變體呼叫的幾個函式回傳格式有改，合併前先看「遷移」。
+MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-340～383）。重點有三個：使用者提的要求自動追到成品裡、使用者的同意由總監讀懂而不是用關鍵字猜、檢查要說清楚查了什麼和沒查什麼。沒有新的必填欄位。變體呼叫的幾個函式回傳格式有改，合併前先看「遷移」。
 
 ### 新增
 
@@ -90,11 +90,14 @@ MINOR：修實際專案用 5.1.0 時遇到的問題（KI-340～383）。重點�
 - `docs/13_bootstrap_details.md`、`docs/15_upgrading.md`：`REQUESTS.md`、過渡補丁怎麼移除、升級後同意要重新記一次。
 - `tools/guard_rules.json`：G01、G02 改指向 `consent.py`；暫停時放行 `git add` 和 `git commit`（KI-364、KI-372）。
 
-### 遷移
+### 從 5.x 升級
 
+- 5.x 的專案直接升級：舊設定、舊工單、舊指令照樣能用，不用搬東西。5.1.0 有的功能都還在；換了位置或改了做法的，逐筆寫在 `tools/KEPT.json`。
 - 換上檔案後，重跑一次專案原本的 `setup_project_settings.py` 指令。
 - 5.1.0 時手動放的 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，留著不會重複提醒；移除方法見 `docs/15_upgrading.md`。
 - 以前在對話裡的同意不會自動帶過來，要用時由總監記一次原來那則訊息，不用再問使用者。
+### 遷移
+
 - 變體：`spec_gate.chat_evidence` 多一個 `read` 參數並多一種結果 `READ_FIRST`；`stop_gate.BLOCK_RULES` 是空的，內容移到 `REMIND_RULES`；`hook_guard.person_lines` 和同意詞表已刪除；`hook_guard.danger_hit` 多一個 `call` 參數。平台沒有可讀的對話紀錄時，`consent.py` 會說 `TRANSCRIPT_UNREADABLE`，救不回來的動作請向使用者確認一次。
 
 ### 延後

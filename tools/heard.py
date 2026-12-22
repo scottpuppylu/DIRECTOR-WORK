@@ -1,4 +1,4 @@
-"""What the user said after the request table was last kept (5.2.0, KI-375). A library: request_ledger.py shows it.
+"""What the user said after the request table was last kept (6.0.0, KI-375). A library: request_ledger.py shows it.
 
 A request nobody writes down is in no list, and every check of the list passes. A program cannot tell which sentence is a
 request, and this one does not try: it has no list of words. It compares two facts: when DIRECTOR/REQUESTS.md was last

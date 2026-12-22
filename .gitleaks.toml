@@ -1,4 +1,4 @@
-# gitleaks: its own rules, and the made-up values of the masking tests (5.2.0). A line in .gitleaksignore names a commit, so it
+# gitleaks: its own rules, and the made-up values of the masking tests (6.0.0). A line in .gitleaksignore names a commit, so it
 # is of no use where the same change has another commit (a variant); these name the value itself, in that one file. Every
 # other value in tools/selftest.py is still found. Add a value only when it is made up for a test, and in full.
 title = "DIRECTOR-WORK"

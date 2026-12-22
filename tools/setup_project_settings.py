@@ -183,7 +183,7 @@ def script_entries(data, event, script):
 
 
 def runs_more(hook, script):
-    """5.2.0 (KI-358): a hook command that runs script inside another program (one entry for the action log, the scan and
+    """6.0.0 (KI-358): a hook command that runs script inside another program (one entry for the action log, the scan and
     the poll hint): it names a second .py file. Such an entry is in place for each of them and is never taken out."""
     command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
     return script in command and bool(set(re.findall(r"[\w.-]+\.py(?![\w.])", command)) - {script})
@@ -1136,7 +1136,7 @@ def main():
         load_tool("_common").write_json_atomic(path, shell_settings(data))
         written = json.loads(path.read_text(encoding="utf-8"))
         again = wanted_missing(written, window, plugins_off, wt_hooks, want, perms, wt_audit, runtime, ours, extra)
-        again += [f"{event} no longer runs {name}: {backup.as_posix()} has the settings from before"  # 5.2.0 (KI-358)
+        again += [f"{event} no longer runs {name}: {backup.as_posix()} has the settings from before"  # 6.0.0 (KI-358)
                   for event, name in sorted(before - hook_scripts(written))]
         if again:
             print(f"FAIL        {wt} (still missing: {', '.join(again)})")

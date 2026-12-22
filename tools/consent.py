@@ -1,4 +1,4 @@
-"""The user's words and what may be done because of them (5.2.0, KI-351, KI-372). The meaning is read by the director;
+"""The user's words and what may be done because of them (6.0.0, KI-351, KI-372). The meaning is read by the director;
 this program only looks up facts. There is no list of words that mean yes or no in it, and none may be added.
 
   python -I -X utf8 tools/consent.py messages [--last N]                       the user's messages with their ids
@@ -461,7 +461,7 @@ def host_projects():
 
 def same_host(kept, source):
     """Is KEPT, the conversation a yes was recorded from, one the host of this hook keeps? SOURCE is the transcript the hook was
-    given. 5.2.0 (KI-380): both are compared as real places, and a project folder under projects/ that is a link (moved to
+    given. 6.0.0 (KI-380): both are compared as real places, and a project folder under projects/ that is a link (moved to
     another disk) counts with the folder it leads to: which links there are is the host's own listing, not a path somebody
     names. Any other place is still a file anybody can write."""
     kept, given = real(kept), pathlib.Path(source)

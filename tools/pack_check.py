@@ -48,7 +48,7 @@ blind text (5.0.0, KI-172): the pack is the BLIND layer; no text in it may carry
               holds <kind>: <the words found>`, with the `allow` line that lets it through. Lower-case "pass" (the camera passes behind),
               "scoreboard", `3 分鐘` and `2/3 張` are not findings. Scores and conclusions go to the TECHNICAL / ANSWER
               KEY layers, never into the pack.
-              5.2.0 (KI-383) the way out for a plain sentence that only holds such a word (a sign in the picture that
+              6.0.0 (KI-383) the way out for a plain sentence that only holds such a word (a sign in the picture that
               reads 新版): `allow` with the file, the line and a reason. The record is <PACK>.blind_allow.json BESIDE the
               pack, never in it, so the reviewer does not read it (do not send it along); `check` prints `~ ALLOWED`. It
               holds for that text only: a changed line is a finding again. No reason, no record.

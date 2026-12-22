@@ -5504,7 +5504,7 @@ def record(a, data, call, decision, rule, message=None):
     block_log(getattr(a, "block_log", None), call, decision, rule, data)
 
 
-# ---- 5.1.0 (KI-299), 5.2.0 (KI-351, KI-372): an action the user approved is let through, in every mode ----
+# ---- 5.1.0 (KI-299), 6.0.0 (KI-351, KI-372): an action the user approved is let through, in every mode ----
 # The checks that say "once the PO approved it, run it" could not see a yes, so in block mode an approved push stayed
 # blocked. What the user meant is read by the director, who records it (consent.py grant); this hook only looks up
 # facts: the message is the user's and unchanged, the action is the recorded one, nothing the user said since is unread.
@@ -5531,7 +5531,7 @@ class GitSilent(Exception):
 
 
 def git_text(folder, *args):
-    """Output of a read-only git command in folder, or None when git says no. GitSilent when git gave no answer (5.2.0,
+    """Output of a read-only git command in folder, or None when git says no. GitSilent when git gave no answer (6.0.0,
     KI-383): on a busy PC a slow `git remote` was reported as `no remote named origin`."""
     try:
         done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, encoding="utf-8", errors="replace",
@@ -5737,7 +5737,7 @@ def released(call, command, shell, now=None):
                 out += " git version " + text[length:]
                 continue
             notes.append(why)
-            if action["kind"] == "worktree" and action.get("path"):  # 5.2.0 (KI-376): before it goes, not after
+            if action["kind"] == "worktree" and action.get("path"):  # 6.0.0 (KI-376): before it goes, not after
                 note = load_consent()._load("check_scope").ignored_note(action["path"])
                 notes += [note] if note else []
         out += text
@@ -5748,7 +5748,7 @@ CONSENT_WRITE = re.compile(r"\bconsent\.py\b[\"']?\s+(?:grant|read|done)\b")
 
 
 def consent_writer(call, command, sessions, profile):
-    """5.2.0 (KI-372): only the director records what the user meant. Why this call may not, or None. A subagent is
+    """6.0.0 (KI-372): only the director records what the user meant. Why this call may not, or None. A subagent is
     known by agent_id, a worker session by the sessions file."""
     if not isinstance(command, str) or not CONSENT_WRITE.search(command):
         return None
@@ -6059,7 +6059,7 @@ def call_facts(call, write_tools, unseen=None):
 
 
 def own_scratch(rule, call):
-    """5.2.0 (KI-369): every recursive delete RULE finds in this call names folders inside a subfolder of this conversation's
+    """6.0.0 (KI-369): every recursive delete RULE finds in this call names folders inside a subfolder of this conversation's
     own scratchpad (<session id>/scratchpad/<name>, links followed). The scratchpad itself, a variable the hook cannot read,
     a relative path after a cd, find -delete and a path that leads outside are not."""
     session, given = call.get("session_id"), call.get("tool_input")
@@ -6377,7 +6377,7 @@ def judged(a, seen):
         call = dict(call, tool_input=dict(call["tool_input"], command=command))
     shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
     if isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS and not a.only:
-        # 5.1.0 (KI-299, KI-328), 5.2.0 (KI-372): the PO's yes on record lets exactly that push / removal / delete through
+        # 5.1.0 (KI-299, KI-328), 6.0.0 (KI-372): the PO's yes on record lets exactly that push / removal / delete through
         try:
             command, approved, notes = released(call, command, shell)
         except Exception as error:  # noqa: BLE001 - no release then, the checks below judge the line as it is

@@ -8,7 +8,7 @@ adapters/deepseek/selftest_deepseek.py --only does; the summary then ends `; onl
 not run (a typo, a helper, a group of another suite) or an empty list is an error, exit 2: it never runs 0 groups
 and passes.
 
-5.2.0 (KI-379): --jobs N runs the same groups N at a time, in N processes with a temporary folder each; without it they
+6.0.0 (KI-379): --jobs N runs the same groups N at a time, in N processes with a temporary folder each; without it they
 run one by one. Either way each group prints a line when it ends, and a group that dies is a failure, not the end of the run.
 
 5.1.0 (KI-307): in a project that installed the tools (INSTALL_MANIFEST.json beside this file, no PURPOSE.md above it)
@@ -163,7 +163,7 @@ NO MERGE / NO PUSH
 
 failures, total = [], 0
 ONLY = None  # 5.0.0 C4B B6: the set of group names --only asked for (None: every group)
-JOBS, WORKER = 1, False  # 5.2.0 KI-379: groups at a time; this process is one of them
+JOBS, WORKER = 1, False  # 6.0.0 KI-379: groups at a time; this process is one of them
 QUEUE = None  # the groups main() names, (function, arguments), while it names them
 GROUP_SECONDS = 3600  # a group that takes longer is stopped and fails
 SLOW, LATE = 1, []  # with --jobs a time limit of 20 s or more is this many times longer; the groups that ran out of time all the same
@@ -172,7 +172,7 @@ ALONE = ()  # groups that share something outside their temporary folder: after 
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
 
 
-# 5.2.0 KI-379: most of the time of a run went into starting Python for one call of a tool (and into the virus scan of each
+# 6.0.0 KI-379: most of the time of a run went into starting Python for one call of a tool (and into the virus scan of each
 # start). A call `python -I -X utf8 <tool>.py ...` whose output is captured is answered in this process instead: the same
 # file, arguments, input, folder and environment, in a fresh module, with the same bytes back. What starts, watches or ends
 # processes itself, or hands its own output on, is still started (STARTED), and so is everything with --real.
@@ -373,7 +373,7 @@ def test_gate(tmp):
     gate(tmp, "resume_empty", "resume", RESUME.replace("COMMS: NONE", "COMMS:"), 1, "COMMS: empty")
     gate(tmp, "resume_date", "resume", RESUME.replace("2026-01-02", "today"), 1, "UPDATED")
     gate(tmp, "order_ok", "order", ORDER.format(base="abc123"), 0)
-    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 0, "WARN VAGUE SCOPE")  # 5.2.0 KI-383: words remind
+    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 0, "WARN VAGUE SCOPE")  # 6.0.0 KI-383: words remind
     gate(tmp, "order_file_named_todo", "order", ORDER.format(base="abc123").replace("- src/**", "- todo.py"), 0)
     gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 0, "WARN VAGUE SCOPE")
     gate(tmp, "order_broad", "order", ORDER.format(base="abc123").replace("- src/**", "- **"), 1, "too broad")
@@ -10351,7 +10351,7 @@ def test_completion_visibility_230(tmp):
     expect("completion visibility: high + after alpha without a decision warns", c, 0, table,
            says=["WARN H1: high player visibility marked 'after alpha' without a recorded owner decision",
                  "| H1 |  | 25 |  | high |"], lacks=["WARN H2", "WARN M1", "WARN L1"])
-    expect("completion visibility: --strict reminds too (5.2.0 KI-383)", c, 0, table, "--strict", says="WARN H1")
+    expect("completion visibility: --strict reminds too (6.0.0 KI-383)", c, 0, table, "--strict", says="WARN H1")
     expect("completion visibility: a word off the list fails", c, 1,
            _write_text(folder / "w.md", head + "| X | 25 | huge | | |\n"), says="FAIL X: visibility 'huge'")
     module = mutant(TOOLS / c, [('        if seen_by == "high" and DEFERRED.search(str(item.get("phase") or "")) and blank(item.get("decision")):\n',
@@ -11015,7 +11015,7 @@ def guarded(test, *args):
     global total
     if ONLY is not None and test.__name__ not in ONLY:  # 5.0.0 C4B B6: --only
         return None
-    if QUEUE is not None:  # 5.2.0 KI-379: main() names every group first, then they run
+    if QUEUE is not None:  # 6.0.0 KI-379: main() names every group first, then they run
         return QUEUE.append((test, args))
     if GIT is None and test.__name__ in GIT_GROUPS:
         return skip(test.__name__)
@@ -11036,12 +11036,12 @@ def guarded(test, *args):
             return died(test.__name__)
         total, failures[mark[1]:] = mark[0], []  # the group is git work: none of its partial results count
         skip(test.__name__, f"needs git, none on PATH ({type(error).__name__} after it started)")
-    except (Exception, SystemExit):  # noqa: BLE001 - 5.2.0 KI-379: the other groups still run
+    except (Exception, SystemExit):  # noqa: BLE001 - 6.0.0 KI-379: the other groups still run
         died(test.__name__)
 
 
 def died(name):
-    """5.2.0 KI-379: the group ended with an error: a failure that says where."""
+    """6.0.0 KI-379: the group ended with an error: a failure that says where."""
     kind, error, trace = sys.exc_info()
     if isinstance(error, subprocess.TimeoutExpired):
         LATE.append(name)
@@ -11070,7 +11070,7 @@ def progress(done, count, got, again=False):
 
 
 def worker_loop(groups):
-    """5.2.0 KI-379: one process of --jobs: a group name per line comes in, one line of JSON goes out. The groups themselves
+    """6.0.0 KI-379: one process of --jobs: a group name per line comes in, one line of JSON goes out. The groups themselves
     get no input, and what they print goes nowhere, so that nothing of theirs is taken for a result."""
     names = {test.__name__: (test, args) for test, args in groups}
     given, out = os.fdopen(os.dup(0), encoding="utf-8"), os.fdopen(os.dup(1), "w", encoding="utf-8")
@@ -11083,7 +11083,7 @@ def worker_loop(groups):
 
 
 def step_back():
-    """5.2.0 KI-379: a test run gives way to the work of the user: below normal priority, and what it starts takes it over."""
+    """6.0.0 KI-379: a test run gives way to the work of the user: below normal priority, and what it starts takes it over."""
     try:
         if os.name == "nt":
             import ctypes
@@ -11109,7 +11109,7 @@ def stop_tree(process):
 
 
 def run_jobs(names, jobs):
-    """5.2.0 KI-379: the results of the groups, each as it ends. A worker that ends or hangs costs its group, not the run."""
+    """6.0.0 KI-379: the results of the groups, each as it ends. A worker that ends or hangs costs its group, not the run."""
     todo, done = queue.Queue(), queue.Queue()
     for name in names:
         todo.put(name)
@@ -17922,7 +17922,7 @@ def test_lang_check_400(tmp):
     code, out = hook("stop", {"session_id": "s4", "transcript_path": str(drifted),
                               "last_assistant_message": texts["zh"]}, "--state", state)
     said = json.loads(out) if out.strip().startswith("{") else {}
-    # 5.2.0 KI-355: the reply is fine, so no block; the text of the transcript came before it in the round and is named
+    # 6.0.0 KI-355: the reply is fine, so no block; the text of the transcript came before it in the round and is named
     hook_case("stop reads last_assistant_message before the transcript", "decision" not in said
               and "工作中途" in said.get("systemMessage", "") and "例如「這一輪" not in said["systemMessage"], code, out)
     for name, raw in (("not JSON", b"{not json"), ("a list", b"[1, 2]"), ("nothing", b""),
@@ -18532,7 +18532,7 @@ def rg_tree_400(folder, tag):
     script = ("import subprocess, sys, time, pathlib\n"
               "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(1800)'])\n"
               f"pathlib.Path({str(child_file)!r}).write_text(str(c.pid))\n"
-              "time.sleep(1800)\n")  # 5.2.0: 120 s ended by themselves on a busy PC before the stop under test looked
+              "time.sleep(1800)\n")  # 6.0.0: 120 s ended by themselves on a busy PC before the stop under test looked
     parent = subprocess.Popen([sys.executable, "-I", "-c", script, f"dw_tree_{tag}"], stdin=subprocess.DEVNULL)
     for _ in range(1200):
         if child_file.is_file() and child_file.read_text().strip():
@@ -18867,7 +18867,7 @@ def test_runtime_guards_400(tmp):
     for name, body in (("g_b", "print('b out'); print('FAIL b broke'); print('groups: 1/2 passed; skipped=0')"),
                        ("g_a", "print('a out'); print('groups: 3/3 passed; skipped=1')"),
                        ("g_c", "print('groups: 2/2 passed; skipped=0')")):
-        # 5.2.0 KI-379: each waits for the others to have begun (argv 1: how many), so a slow computer cannot pull them apart
+        # 6.0.0 KI-379: each waits for the others to have begun (argv 1: how many), so a slow computer cannot pull them apart
         code_text = (f"import sys, time, pathlib; p = pathlib.Path({str(stamp / name)!r}); "
                      "p.write_text(str(time.time())); end = time.time() + 120\n"
                      "while len(list(p.parent.glob('g_*'))) < int(sys.argv[1]) and time.time() < end: time.sleep(0.05)\n"
@@ -20415,7 +20415,7 @@ def test_safety_400(tmp):
     if module is not None:
         killed("n11: a session with no record would pass", module.rules_load_check(rl / "rules_load_bad.json")[0] == 0)
 
-    # ---- N13: a done claim needs real output: the report check fails without, the stop hook reminds (5.2.0 KI-372) ----
+    # ---- N13: a done claim needs real output: the report check fails without, the stop hook reminds (6.0.0 KI-372) ----
     rep = copy_samples(d / "report", "report_good.md", "report_no_output.md", "n13_output.log")
     expect("n13: RESULT PASS with no real output is refused", "gate_check.py", 1, "--report", rep / "report_no_output.md",
            says="no real output", cwd=rep)
@@ -21148,7 +21148,7 @@ def test_runtime_known_400(tmp):
     (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
     expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
            d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
-    expect("b8c PO source: --strict reminds too (5.2.0 KI-383)", "dispatch_check.py", 0, "--order", d / "order_po.md", "--strict",
+    expect("b8c PO source: --strict reminds too (6.0.0 KI-383)", "dispatch_check.py", 0, "--order", d / "order_po.md", "--strict",
            says="~ WARN PO_UNSOURCED")
     expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
            "--strict", says="PO_SOURCE: OK files=1 warnings=0")
@@ -21170,7 +21170,7 @@ def test_runtime_known_400(tmp):
     msg = "PO 說今天先停。"
     expect("b8c PO source: the closing check reminds", "stop_gate.py", 0, "check", "--config", gcfg, "--message", msg,
            says=["STOP_GATE: REMIND", "PO: the last message relays a PO instruction with no source"])
-    expect("b8c PO source: --strict reminds too (5.2.0 KI-372)", "stop_gate.py", 0, "check", "--config", gcfg,
+    expect("b8c PO source: --strict reminds too (6.0.0 KI-372)", "stop_gate.py", 0, "check", "--config", gcfg,
            "--message", msg, "--strict", says="STOP_GATE: REMIND")
     expect("b8c PO source: a sourced citation passes", "stop_gate.py", 0, "check", "--config", gcfg, "--message",
            msg + " 出處: DD-016", "--strict", says="STOP_GATE: PASS")
@@ -26545,12 +26545,12 @@ def ki68_verdict(folder, extra):
 
 
 def test_ki_172_blind_text_with_score_fails(tmp):
-    """5.0.0 KI-172: a score or the author's conclusion in the blind layer fails pack_check. 5.2.0: the line says which words."""
+    """5.0.0 KI-172: a score or the author's conclusion in the blind layer fails pack_check. 6.0.0: the line says which words."""
     pack = ki68_pack(tmp / "ki172a", "pack", "Glove close-up. This version is fixed, score 8/10.\n手套已修好。\n")
     code, out = ki68_run("pack_check.py", "check", pack)
     check("KI-172: score / conclusion in the pack fails", code == 1 and "blind text: notes.md line 1 holds a score"
           in out and "notes.md line 2 holds a conclusion" in out, out[-300:])
-    check("KI-172: the words found and the way out are printed (5.2.0)", "'score 8'" in out and "'已修'" in out
+    check("KI-172: the words found and the way out are printed (6.0.0)", "'score 8'" in out and "'已修'" in out
           and '--file "notes.md" --line 2 --reason' in out, out[-600:])
     data = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
     data["note"] = "PASS after the fix"
@@ -30010,7 +30010,7 @@ def test_ki_073_gitleaks_in_ci(tmp):
           re.search(r"uses: gitleaks/gitleaks-action@[0-9a-f]{40}  # v\d+\.\d+\.\d+", job) is not None, job[:400])
     check("KI-073: full history and the token", "fetch-depth: 0" in job
           and "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}" in job, job[:400])
-    # 5.2.0: a line of .gitleaksignore names a commit, which another branch does not have; .gitleaks.toml names the values
+    # 6.0.0: a line of .gitleaksignore names a commit, which another branch does not have; .gitleaks.toml names the values
     config = (TOOLS.parent / ".gitleaks.toml").read_text(encoding="utf-8") if (TOOLS.parent / ".gitleaks.toml").is_file() else ""
     allowed = [re.compile(x) for x in re.findall(r"^regexes = \['''(.+)'''\]$", config, re.M)]
     check("KI-073: the made-up values are let through by value, in this file only, and nothing else is",
@@ -31322,7 +31322,7 @@ def ki209_approve(folder, brief, entries, *more):
     return code, out, sorted(p for p in history.iterdir() if p.name not in ("HASHES.json", "HASHES")) if history.is_dir() else []
 
 
-KI209_MORE = [  # (card words, what the user said, in order): 5.2.0 KI-372: yes or no is not the program's to tell
+KI209_MORE = [  # (card words, what the user said, in order): 6.0.0 KI-372: yes or no is not the program's to tell
     ("核准規格", ["不要核准規格"]), ("核准規格", ["要核准規格嗎？"]), ("核准規格", ["好，核准規格", "等等，先別核准規格"]),
     ("核准規格", ["好，核准規格"]), ("核准規格", ["不用改了，核准規格吧"]), ("核准規格", ["核准規格", "顏色改成藍色"]),
     ("approve the spec", ["Please don't approve the spec yet"]), ("approve the spec", ["ok, approve the spec"]),
@@ -31332,7 +31332,7 @@ KI209_ONLY = [("核准規格", ["核准規格"]), ("核准規格", ["先不要",
 
 def test_ki_209_negated_words_not_approval(tmp):
     """5.0.0 KI-209 (REPORT_C2B (6)): approve --from-chat matched the card's words by containment only, so the user's
-    「不要核准規格」 approved a card whose words are 「核准規格」. 5.2.0 KI-372: no list of negations tells yes from no
+    「不要核准規格」 approved a card whose words are 「核准規格」. 6.0.0 KI-372: no list of negations tells yes from no
     any more: a message that says more than the card's words, or anything the user said later, stops once (READ_FIRST)
     with the whole messages, whatever they say; the agent reads them and runs approve with the number shown. A message
     that is just the card's words passes at once."""
@@ -32562,7 +32562,7 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
     unreadable transcript failing again."""
     for i, label in enumerate(KI223_LABELS):
         brief, transcript, ok = ki223_case(tmp, f"ki223_{i}", label)
-        read = 3 if "a newer yes in another" in label else None  # 5.2.0 KI-372: it says more than the card's words
+        read = 3 if "a newer yes in another" in label else None  # 6.0.0 KI-372: it says more than the card's words
         code, out = run("spec_gate.py", "approve", "--brief", brief, "--from-chat", "--transcript", transcript,
                         *(["--read", read] if read else []))
         history = sorted(p.name for p in (brief.parent / "brief-history").glob("1-*"))
@@ -33731,7 +33731,7 @@ def test_ki_295_search_pattern_is_not_a_path(tmp):
         killed("ki295 the options of a search are not read", wrong(module))
 
 
-KI299_SAID = [  # 5.2.0 KI-372: one meaning in many words, and other meanings: the program treats them all alike
+KI299_SAID = [  # 6.0.0 KI-372: one meaning in many words, and other meanings: the program treats them all alike
     "推 main", "推吧", "好啊你就推上去", "會使，共伊揀起去", "可以退上去了（推）", "你不推我才生氣", "go ahead", "ship it", "👍", "不要推",
     "推了嗎？", "如果測試過了再推",
 ]
@@ -33883,7 +33883,7 @@ class Ki299:
 
 def test_ki_299_approved_push_runs_in_block_mode(tmp):
     """5.1.0 KI-299: the message said "once the PO approved it in the conversation, run it", yet block mode stopped the
-    push after the yes too. 5.2.0 KI-372: the director reads the yes and records it (consent.py grant); the hook looks up
+    push after the yes too. 6.0.0 KI-372: the director reads the yes and records it (consent.py grant); the hook looks up
     whether the user said it and lets exactly the recorded push (remote, branch) or worktree removal (path) through;
     force, another branch, reset --hard stay blocked, and so does a yes nobody typed."""
     source, folder = TOOLS / "hook_guard.py", tmp / "ki299"
@@ -34230,7 +34230,7 @@ def test_ki_328_approved_delete_and_tag_push(tmp):
     """5.1.0 KI-328: the yes of KI-299 covered a push and a worktree removal only. Now it also lets a local branch
     delete, a remote branch delete and a tag push through. Not released: a force push, a delete or rewrite of a published
     tag, main / master / the default branch, reset --hard, git clean, a delete whose name stands nowhere in what the
-    record cites (5.2.0 KI-372: the meaning is the director's to read)."""
+    record cites (6.0.0 KI-372: the meaning is the director's to read)."""
     source, folder = TOOLS / "hook_guard.py", tmp / "ki328"
     folder.mkdir()
     k = Ki328(folder)
@@ -40048,7 +40048,7 @@ def test_c3w_hook8_line_requests(tmp):
     os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
     try:
         resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
-        expect("hook #8: a line that may be a plan only reminds (5.2.0 KI-383)", "gate_check.py", 0, "--resume", resume,
+        expect("hook #8: a line that may be a plan only reminds (6.0.0 KI-383)", "gate_check.py", 0, "--resume", resume,
                says="WARN FUTURE_TIMESTAMP line 8")
         resume.write_text(RESUME_OK + "- ts: 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: a record field a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
@@ -40821,15 +40821,15 @@ def only_groups(argv):
                     "project that installed the tools)")
     ap.add_argument("--quick", action="store_true", help="5.1.0 (KI-331): the basic groups, one to two minutes; not "
                     "release evidence")
-    ap.add_argument("--docs", action="store_true", help="5.2.0 (KI-350, KI-362): the groups that read the must-read documents, "
+    ap.add_argument("--docs", action="store_true", help="6.0.0 (KI-350, KI-362): the groups that read the must-read documents, "
                     "and the size of the chain, under a minute; not release evidence")
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE", help="5.1.0 (KI-331): the groups that name what "
                     "changed since BASE (default HEAD: the uncommitted work), every group when that cannot be told; not "
                     "release evidence")
-    ap.add_argument("--jobs", type=int, default=1, metavar="N", help="5.2.0 (KI-379): run N groups at a time (default 1, one by "
+    ap.add_argument("--jobs", type=int, default=1, metavar="N", help="6.0.0 (KI-379): run N groups at a time (default 1, one by "
                     "one); the same groups and checks")
-    ap.add_argument("--real", action="store_true", help="5.2.0 (KI-379): start a process for every call of a tool; slower")
-    ap.add_argument("--first", default="", metavar="NAME[,NAME]", help="5.2.0 (KI-379): these groups go first")
+    ap.add_argument("--real", action="store_true", help="6.0.0 (KI-379): start a process for every call of a tool; slower")
+    ap.add_argument("--first", default="", metavar="NAME[,NAME]", help="6.0.0 (KI-379): these groups go first")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.jobs < 1:
@@ -41585,7 +41585,7 @@ QUICK = ("test_ki_101_tools_compile_without_warnings", "test_py39_newline", "tes
          "test_ran_line_225", "test_ki_045_todo_unknown_blocks_once", "test_ki_001_unowned_fails")
 RAN_GROUPS = []  # KI-331: the groups that ran to their end
 NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
-# 5.2.0 (KI-350, KI-362): what to run after a must-read document was edited: under a minute, the size of the chain included
+# 6.0.0 (KI-350, KI-362): what to run after a must-read document was edited: under a minute, the size of the chain included
 DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_300", "test_readme_prompt_first",
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
@@ -41709,7 +41709,7 @@ def tier_plan(request):
 
 
 def docs_chain(root=TOOLS.parent):
-    """5.2.0 (KI-362): the size of the must-read chain by the one command, with the rules file of this repo: (exit code, lines)."""
+    """6.0.0 (KI-362): the size of the must-read chain by the one command, with the rules file of this repo: (exit code, lines)."""
     variant = next(iter(sorted(root.glob("adapters/*/VARIANT.json"))), None)
     rules = json.loads(variant.read_text(encoding="utf-8")).get("rules_section") if variant else None
     code, out = run("memory_size_check.py", "--must-read", root, "--rules-file", root / (rules or "templates/CLAUDE_PROJECT_SECTION.md"),
@@ -42139,7 +42139,7 @@ def test_ki_336_registered_test_exists_in_its_layer(tmp):
 # ==== 502F end ====
 
 
-# ==== 520 begin ==== the issues of 5.2.0, base layer
+# ==== 520 begin ==== the issues of 6.0.0, base layer
 def p520_project(root, files=None):
     """A git project with a DIRECTOR folder; the files are committed."""
     f502_write(root, {"DIRECTOR/DIRECTOR_LOG.md": "log\n", "DIRECTOR/DECISION_REGISTER.md": "# 決定\n", "src/login.py": "x\n", **(files or {})})
@@ -42166,7 +42166,7 @@ P520_REQ = "| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負
 
 
 def test_ki_347_requests_in_the_delivered_version(tmp):
-    """5.2.0 KI-347: a request marked as live is looked for in the version the user has, by commit and by switch; switches
+    """6.0.0 KI-347: a request marked as live is looked for in the version the user has, by commit and by switch; switches
     that are off and undecided are listed; an old table (words only) still reads."""
     root = p520_project(tmp / "ki347", {"config/flags.json": '{"newMenu": false, "darkMode": true, "chosen": false}\n'})
     inside = p520_commit(root, "make the login button larger")
@@ -42226,7 +42226,7 @@ def test_ki_347_requests_in_the_delivered_version(tmp):
 
 
 def test_ki_347_interim_copy(tmp):
-    """5.2.0 KI-347: the 5.1.0 interim copy in local_checks/ is left out (nothing said twice); another file of that name runs."""
+    """6.0.0 KI-347: the 5.1.0 interim copy in local_checks/ is left out (nothing said twice); another file of that name runs."""
     folder, rt = tmp / "ki347c", load_tool_240("_runtime")
     body = "GATES = (\"dispatch_check\",)\ndef check(gate, context):\n    return [(\"WARN\", \"said\")]\n"
     old = f502_write(folder / "old", {"request_ledger.py": f'"""{rt.INTERIM_LEDGER})"""\n' + body})
@@ -42238,7 +42238,7 @@ def test_ki_347_interim_copy(tmp):
 
 
 def test_ki_342_results_need_an_end(tmp):
-    """5.2.0 KI-342: work that lies on a branch or in the 成果 table past its time with no decision is listed."""
+    """6.0.0 KI-342: work that lies on a branch or in the 成果 table past its time with no decision is listed."""
     root = p520_project(tmp / "ki342")
     p520_git(root, "switch", "-q", "-c", "topic")
     p520_commit(root, "a new walking animation", {"src/walk.py": "w\n"})
@@ -42275,7 +42275,7 @@ def p520_order(root, name, title, scope, more=""):
 
 
 def test_ki_340_look_before_new_work(tmp):
-    """5.2.0 KI-340 / KI-344: an order that names a path the project does not have is new work: the lookup is made and
+    """6.0.0 KI-340 / KI-344: an order that names a path the project does not have is new work: the lookup is made and
     attached by the dispatch check. What the title says does not count; work on what is there needs no lookup."""
     root = p520_project(tmp / "ki340", {"assets/old_glove.obj": "v\n"})
 
@@ -42302,7 +42302,7 @@ def test_ki_340_look_before_new_work(tmp):
 
 
 def test_ki_341_stopped_work(tmp):
-    """5.2.0 KI-341: an order or a to-do that names what the user stopped is flagged, until a 重啟 row; taking the thing out
+    """6.0.0 KI-341: an order or a to-do that names what the user stopped is flagged, until a 重啟 row; taking the thing out
     is no such work."""
     root = p520_project(tmp / "ki341")
     register = root / "DIRECTOR" / "DECISION_REGISTER.md"
@@ -42331,7 +42331,7 @@ def test_ki_341_stopped_work(tmp):
 
 
 def test_ki_343_said_before(tmp):
-    """5.2.0 KI-343: a message much like a correction on record is pointed out (by its letters, not by phrases); a
+    """6.0.0 KI-343: a message much like a correction on record is pointed out (by its letters, not by phrases); a
     correction made twice with no automatic check is listed."""
     root = p520_project(tmp / "ki343")
     lessons = root / "DIRECTOR" / "ANTI_REPEAT_INDEX.md"
@@ -42353,7 +42353,7 @@ def test_ki_343_said_before(tmp):
 
 
 def test_ki_344_work_with_no_order(tmp):
-    """5.2.0 KI-344: work handed over in a chat with no order and no lookup this round gets one hint, never a block."""
+    """6.0.0 KI-344: work handed over in a chat with no order and no lookup this round gets one hint, never a block."""
     root = p520_project(tmp / "ki344")
     long = "請做一個新的主選單畫面，要有開始、設定、離開三個按鈕，做好之後把截圖存到輸出資料夾，並且回報你用了哪些檔案和多少時間，" * 2
 
@@ -42377,7 +42377,7 @@ def test_ki_344_work_with_no_order(tmp):
 
 
 def test_ki_348_what_was_looked_at(tmp):
-    """5.2.0 KI-348: a check says what it did not look at; nothing looked at is a broken check, but not in a new project."""
+    """6.0.0 KI-348: a check says what it did not look at; nothing looked at is a broken check, but not in a new project."""
     root = p520_project(tmp / "ki348", {f"content/{d}/page{n}.html": "x\n" for d in ("news", "team") for n in range(3)})
     orders = f502_write(root, {"DIRECTOR/orders/WO-1.md": "# x\n"})
     context = {"text": "", "repo": str(root), "config": None}
@@ -42411,7 +42411,7 @@ def test_ki_348_what_was_looked_at(tmp):
 
 
 def test_ki_359_reminders_reach_the_agent(tmp):
-    """5.2.0 KI-359: what a Stop hook reminds of waits in a box and is handed out by the next hook whose text the agent
+    """6.0.0 KI-359: what a Stop hook reminds of waits in a box and is handed out by the next hook whose text the agent
     gets, once; a project without a Stop hook has its lists looked at after a tool call; a subagent gets none."""
     root = p520_project(tmp / "ki359", {"DIRECTOR/director_work.json": "{}\n", "DIRECTOR/orders/WO-1.md": "# x\n",
                                         "DIRECTOR/REQUESTS.md": P520_REQ + "| R-1 | 深色 | 設定 | 未生效 | | 甲 | 2020-01-01 |\n"})
@@ -42448,7 +42448,7 @@ def test_ki_359_reminders_reach_the_agent(tmp):
 
 
 def test_ki_359_a_round_without_a_stop_hook(tmp):
-    """5.2.0 KI-359 (WEB-9): with no Stop hook a round ends by itself after two hours, so its counts start again."""
+    """6.0.0 KI-359 (WEB-9): with no Stop hook a round ends by itself after two hours, so its counts start again."""
     module, state = load_tool_240("rule_hints"), tmp / "ki359r"
 
     def counted(rules):
@@ -42478,7 +42478,7 @@ def p520_transcript(path, *rows):
 
 
 def test_ki_355_text_between_tool_calls(tmp):
-    """5.2.0 KI-355: the texts between two tool calls are checked too: at the tool call, and at the end of the round."""
+    """6.0.0 KI-355: the texts between two tool calls are checked too: at the tool call, and at the end of the round."""
     root = p520_project(tmp / "ki355", {"DIRECTOR/director_work.json": json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}})})
     english = "Now let me run the tests and check the results again."
 
@@ -42504,7 +42504,7 @@ def test_ki_355_text_between_tool_calls(tmp):
 
 
 def test_ki_357_header_older_than_the_notes(tmp):
-    """5.2.0 KI-357: a RESUME_STATE whose header is older than the notes below it is said at the start of a session."""
+    """6.0.0 KI-357: a RESUME_STATE whose header is older than the notes below it is said at the start of a session."""
     now = datetime.datetime(2026, 12, 22, 8, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=8)))
     head = "PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: NONE\n\n# RESUME_STATE\n"
 
@@ -42524,17 +42524,17 @@ def test_ki_357_header_older_than_the_notes(tmp):
 
 
 def test_ki_346_version_with_a_v(tmp):
-    """5.2.0 KI-346: `v4.0.0` in a rule file is a version too."""
-    folder = f502_write(tmp / "ki346", {"DIRECTOR/INDEX.md": "規則包 v4.0.0\n規則包 V5.2.0\n5.0.0 起的規則包\nour app is v1.2.3\n", "DIRECTOR/tools/x": ""})
-    said = load_tool_240("install").old_versions(folder / "DIRECTOR" / "tools", "5.2.0", "v4.0.0")
+    """6.0.0 KI-346: `v4.0.0` in a rule file is a version too."""
+    folder = f502_write(tmp / "ki346", {"DIRECTOR/INDEX.md": "規則包 v4.0.0\n規則包 V6.0.0\n5.0.0 起的規則包\nour app is v1.2.3\n", "DIRECTOR/tools/x": ""})
+    said = load_tool_240("install").old_versions(folder / "DIRECTOR" / "tools", "6.0.0", "v4.0.0")
     check("ki346 the old one, not the new one", len(said) == 1 and ":1 says 4.0.0" in said[0], said)
     module = mutant(TOOLS / "install.py", [('VERSION_WORD = re.compile(r"(?<![\\w.])[vV]?', 'VERSION_WORD = re.compile(r"(?<![\\w.])')], "ki346")
     if module:
-        killed("ki346 the letter", module.old_versions(folder / "DIRECTOR" / "tools", "5.2.0", "v4.0.0") != said)
+        killed("ki346 the letter", module.old_versions(folder / "DIRECTOR" / "tools", "6.0.0", "v4.0.0") != said)
 
 
 def test_ki_349_install_from_inside(tmp):
-    """5.2.0 KI-349: an install started from inside DIRECTOR/tools goes through, or says to leave the folder; and the
+    """6.0.0 KI-349: an install started from inside DIRECTOR/tools goes through, or says to leave the folder; and the
     install makes the table of requests (KI-347), once."""
     root = p520_project(tmp / "ki349")
     tools = root / "DIRECTOR" / "tools"
@@ -42549,7 +42549,7 @@ def test_ki_349_install_from_inside(tmp):
 
 
 def test_ki_363_orders_that_are_not_there(tmp):
-    """5.2.0 KI-363: an order file that is not there stops the dispatch check; a number another order has, and a finished
+    """6.0.0 KI-363: an order file that is not there stops the dispatch check; a number another order has, and a finished
     order overwritten by another job, are pointed out with the next free number."""
     root = p520_project(tmp / "ki363", {"DIRECTOR/orders/WO-07.md": "# WO-07 — 備份資料庫\nLANG = zh\n", "DIRECTOR/orders/WO-09-login.md": "# WO-09 — 登入\nLANG = zh\n"})
     orders = root / "DIRECTOR" / "orders"
@@ -42589,7 +42589,7 @@ def p520_consent(tmp, name):
 
 
 def test_ki_372_facts_not_words(tmp):
-    """5.2.0 KI-372, KI-351: the programs look up facts about what the user said and never what it means: the message is
+    """6.0.0 KI-372, KI-351: the programs look up facts about what the user said and never what it means: the message is
     his and unchanged, the action and its target are the recorded ones, and nothing he said since is unread."""
     k, go = p520_consent(tmp, "ki372")
     push, drop = "git push origin main", "git branch -D feature-x"
@@ -42673,7 +42673,7 @@ def test_ki_372_facts_not_words(tmp):
 
 
 def test_ki_372_what_changed_and_who_records(tmp):
-    """5.2.0 KI-372: a changed remote or a new commit ends the yes; a worker or a subagent records nothing and may use what
+    """6.0.0 KI-372: a changed remote or a new commit ends the yes; a worker or a subagent records nothing and may use what
     the director recorded; only the new part of a long conversation is read; a platform without one says so."""
     k, go = p520_consent(tmp, "ki372w")
     push, drop = "git push origin main", "git branch -D feature-x"
@@ -42762,7 +42762,7 @@ def test_ki_372_what_changed_and_who_records(tmp):
 
 
 def test_ki_372_files_hold_words_remind(tmp):
-    """5.2.0 KI-372: what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final
+    """6.0.0 KI-372: what reads wording only reminds, and the checks of files stay hard: gate_check --report and --final
     and delivery.py check fail with no evidence, whatever the text says. --final lists what the user's words let through."""
     sg, dl = load_tool_240("stop_gate"), tmp / "ki372h"
     settings, base = load_tool_240("_runtime").load_runtime(None)
@@ -42802,7 +42802,7 @@ def test_ki_372_files_hold_words_remind(tmp):
 
 
 def test_ki_369_own_scratch_folder(tmp):
-    """5.2.0 KI-369: the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's
+    """6.0.0 KI-369: the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's
     own scratchpad, and stops all others. The commands are text for the hook; none is run."""
     pad = (tmp / "temp" / "sess-12345678" / "scratchpad").as_posix()
     for name in ("t1", "t2"):
@@ -42848,7 +42848,7 @@ def test_ki_369_own_scratch_folder(tmp):
 
 
 def test_ki_352_own_record_and_one_conversation(tmp):
-    """5.2.0 KI-352: spec_gate approve --from-chat finds this conversation's own record; words said in an earlier conversation
+    """6.0.0 KI-352: spec_gate approve --from-chat finds this conversation's own record; words said in an earlier conversation
     are recorded UNVERIFIED and stop nothing, the agent's own words still fail; a switch-off written for one conversation
     (KI-354) is not one for another; the memory folder is no project file for the hook (KI-353)."""
     old = {k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID")}
@@ -42908,7 +42908,7 @@ def f520_hook(tool, call, *args):
 
 
 def test_ki_358_combined_hook_entry_stays(tmp):
-    """5.2.0 KI-358: setup --apply keeps a hook entry that runs the action log and the scan together, and reports a hook that
+    """6.0.0 KI-358: setup --apply keeps a hook entry that runs the action log and the scan together, and reports a hook that
     is gone after the write instead of OK."""
     setup = load_tool_240("setup_project_settings")
     audit = tmp / "log.jsonl"
@@ -42973,7 +42973,7 @@ def f520_compacts(path, gaps, before, after):
 
 
 def test_ki_360_compactions_too_often(tmp):
-    """5.2.0 KI-360: after a compaction the session is told when compactions come too often or the threshold leaves too little
+    """6.0.0 KI-360: after a compaction the session is told when compactions come too often or the threshold leaves too little
     room above what is always loaded, with a threshold that would do; not when there is room."""
     reader = load_tool_240("transcript_reader")
     cases = [("every 12 minutes", [12, 15, 11], 320000, 204000, True), ("little room", [90, 80, 85], 250000, 200000, True),
@@ -43002,7 +43002,7 @@ def test_ki_360_compactions_too_often(tmp):
 
 
 def test_ki_361_loose_background_and_wait_for(tmp):
-    """5.2.0 KI-361: a Bash command that puts work behind with & or nohup gets a reminder that nobody is told when it ends; its
+    """6.0.0 KI-361: a Bash command that puts work behind with & or nohup gets a reminder that nobody is told when it ends; its
     own wait, run_in_background, servers and quoted text do not; wait_for.py ends when the work died, hangs or is done."""
     cases = [("python build.py > a.log 2>&1 &", True), ("nohup ./long.sh", True), ("(cd a && make) &", True),
              ("a & b & wait", False), ("npm run dev &", False), ("python -m http.server 8000 &", False), ("a && b", False),
@@ -43042,7 +43042,7 @@ def test_ki_361_loose_background_and_wait_for(tmp):
 
 
 def test_ki_364_pause_lets_work_be_saved(tmp):
-    """5.2.0 KI-364: while paused git add and a plain git commit still run, so nothing done is lost; amend, skipping the hooks,
+    """6.0.0 KI-364: while paused git add and a plain git commit still run, so nothing done is lost; amend, skipping the hooks,
     push and other work stay stopped; switching the pause on names the orders that are out."""
     guard = load_tool_240("hook_guard")
     data = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
@@ -43064,7 +43064,7 @@ def test_ki_364_pause_lets_work_be_saved(tmp):
 
 
 def test_ki_365_other_forms_of_block_and_gate(tmp):
-    """5.2.0 KI-365: doctor takes a hook's permissionDecision deny as a block (ask is none), and a project that wrote down why it
+    """6.0.0 KI-365: doctor takes a hook's permissionDecision deny as a block (ask is none), and a project that wrote down why it
     does not use the spec gate gets a NOT_USED line instead of a failure."""
     doctor = load_tool_240("doctor")
 
@@ -43100,7 +43100,7 @@ F520_SECRET_VALUES = [F520_SECRET[1].split("=")[1], F520_SECRET[2].split("=")[1]
 
 
 def test_ki_366_mask_leaves_program_text(tmp):
-    """5.2.0 KI-366: the mask leaves program text as it is (a call, a type, a variable, a name that says token itself, a port) and
+    """6.0.0 KI-366: the mask leaves program text as it is (a call, a type, a variable, a name that says token itself, a port) and
     still covers quoted values, plain values and passwords in an address."""
     mask = load_tool_240("secret_mask")
 
@@ -43115,7 +43115,7 @@ def test_ki_366_mask_leaves_program_text(tmp):
 
 
 def test_ki_367_renamed_folder_and_layers(tmp):
-    """5.2.0 KI-367: tool use is counted from a rules folder of another name; a layer name in Chinese is taken and two folders for
+    """6.0.0 KI-367: tool use is counted from a rules folder of another name; a layer name in Chinese is taken and two folders for
     one layer are an error."""
     use = load_tool_240("tool_use")
     f502_write(tmp / "ki367", {"DIRECTOR/dwtools/_runtime.py": "", "DIRECTOR/dwtools/gate_check.py": "", "other/tools/gate_check.py": ""})
@@ -43139,7 +43139,7 @@ def test_ki_367_renamed_folder_and_layers(tmp):
 
 
 def test_ki_370_local_checks_are_looked_at(tmp):
-    """5.2.0 KI-370: a project check that cannot be loaded, has no check(gate, context) or names a gate that does not exist is
+    """6.0.0 KI-370: a project check that cannot be loaded, has no check(gate, context) or names a gate that does not exist is
     named; a good one is listed with its gates."""
     rt = load_tool_240("_runtime")
     folder = f502_write(tmp / "ki370", {
@@ -43162,7 +43162,7 @@ def test_ki_370_local_checks_are_looked_at(tmp):
 
 
 def test_ki_345_series_check(tmp):
-    """5.2.0 KI-345: series_check names every line in the other repos that reads an answer whose form changed, runs each repo's own
+    """6.0.0 KI-345: series_check names every line in the other repos that reads an answer whose form changed, runs each repo's own
     tests (KI-350) and finds a patch that kept the old version (KI-368)."""
     base = f502_write(tmp / "ki345" / "base", {
         "VERSION": "1.0.0\n", "tools/alpha.py": "KEYS = (1,)\ndef answer(x):\n    return x, 1\ndef same(x):\n    return x\n",
@@ -43201,7 +43201,7 @@ def test_ki_345_series_check(tmp):
 
 
 def test_ki_362_docs_run(tmp):
-    """5.2.0 KI-362: selftest --docs is a fixed list of groups that exist, and measures the must-read chain with the rules file and
+    """6.0.0 KI-362: selftest --docs is a fixed list of groups that exist, and measures the must-read chain with the rules file and
     the beginner page."""
     groups = main_groups(SELFTEST_FILE.read_text(encoding="utf-8"))
     check("ki362 every group of --docs exists", set(DOC_GROUPS) <= set(groups), set(DOC_GROUPS) - set(groups))
@@ -43210,7 +43210,7 @@ def test_ki_362_docs_run(tmp):
 
 
 def test_ki_357_ledger_nobody_keeps(tmp):
-    """5.2.0 KI-357: open requests in a table nobody touched while the delivered version moved on are named; a table kept up to
+    """6.0.0 KI-357: open requests in a table nobody touched while the delivered version moved on are named; a table kept up to
     date, or one with nothing open, is not."""
     repo = f502_write(tmp / "ki357", {"a.txt": "a\n"})
     rel_git(repo, "init", "-q")
@@ -43239,7 +43239,7 @@ def p520_old(path, days):
 
 
 def test_ki_373_work_in_no_commit(tmp):
-    """5.2.0 KI-373: a file changed or added in any worktree, in no commit and not touched for a week, is listed with its
+    """6.0.0 KI-373: a file changed or added in any worktree, in no commit and not touched for a week, is listed with its
     worktree; what is new, ignored, decided or in a worktree that is gone is not; a look with no time left says so."""
     root = p520_project(tmp / "ki373" / "game", {".gitignore": "*.log\n", "DIRECTOR/REQUESTS.md": P520_REQ})
     director, side, other = root / "DIRECTOR", tmp / "ki373" / "side", tmp / "ki373" / "gone"
@@ -43298,7 +43298,7 @@ def test_ki_373_work_in_no_commit(tmp):
 
 
 def test_ki_374_switches_in_the_code(tmp):
-    """5.2.0 KI-374: switches in the program text are listed by the pattern the project gives, against the delivered version;
+    """6.0.0 KI-374: switches in the program text are listed by the pattern the project gives, against the delivered version;
     with none given NOT_CHECKED always says so, flags file or not; nothing is guessed."""
     root = p520_project(tmp / "ki374", {"config/flags.json": '{"darkMode": true}\n', "DIRECTOR/REQUESTS.md": P520_REQ,
                                         "src/Export.cs": 'if (OptIn("new-export")) A();\nif (OptIn("new-search")) B();\nOptIn("dev-grid");\nLoad("not-a-switch");\n',
@@ -43351,7 +43351,7 @@ def p520_said(text, minutes, ident, **more):
 
 
 def test_ki_375_a_platform_makes_a_new_copy(tmp):
-    """5.2.0 KI-375: a platform whose reader makes a copy of the conversation makes it again before it is read; when that fails the
+    """6.0.0 KI-375: a platform whose reader makes a copy of the conversation makes it again before it is read; when that fails the
     old copy is read and the check says that the last words may be missing."""
     root = p520_project(tmp / "ki375c", {"DIRECTOR/REQUESTS.md": P520_REQ, "DIRECTOR/director_work.json": "{}"})
     director, old, new = root / "DIRECTOR", tmp / "ki375c_old.jsonl", tmp / "ki375c_new.jsonl"
@@ -43395,7 +43395,7 @@ def test_ki_375_a_platform_makes_a_new_copy(tmp):
 
 
 def test_ki_375_what_the_user_said_since(tmp):
-    """5.2.0 KI-375: what the user said after the table was last written is shown once at the start of the next round, until the
+    """6.0.0 KI-375: what the user said after the table was last written is shown once at the start of the next round, until the
     table is written or the director records it as read; not to a worker; a host with no transcript is under NOT_CHECKED."""
     root = p520_project(tmp / "ki375", {"DIRECTOR/REQUESTS.md": P520_REQ, "DIRECTOR/director_work.json": "{}"})
     director, talk = root / "DIRECTOR", tmp / "ki375t" / "s1.jsonl"
@@ -43489,7 +43489,7 @@ def test_ki_375_what_the_user_said_since(tmp):
 
 
 def test_ki_376_what_goes_with_a_worktree(tmp):
-    """5.2.0 KI-376: before a worktree is removed the ignored files that go with it are named, at the first try and when the yes
+    """6.0.0 KI-376: before a worktree is removed the ignored files that go with it are named, at the first try and when the yes
     is recorded; a folder with only what a tool makes again, or with nothing ignored, brings no line."""
     root = p520_project(tmp / "ki376" / "game", {".gitignore": "local/\n__pycache__/\nnode_modules/\n*.pyc\n"})
     side = tmp / "ki376" / "side"
@@ -43533,7 +43533,7 @@ def p520_folder(path):
 
 
 def test_ki_379_many_groups_at_a_time(tmp):
-    """5.2.0 KI-379: --jobs N runs the groups of main(), all of them and the same checks as one by one; each prints a line when
+    """6.0.0 KI-379: --jobs N runs the groups of main(), all of them and the same checks as one by one; each prints a line when
     it ends; a group that raises, ends its process or hangs is a failure and the others still run."""
     repo = f502_tier_repo(pathlib.Path(tmp) / "ki379")
     suite = repo / "tools" / "selftest.py"
@@ -43617,7 +43617,7 @@ class Ki380:
 
 
 def test_ki_380_a_linked_project_folder(tmp):
-    """5.2.0 KI-380: a yes recorded from a conversation in a linked project folder (a junction, a symlink) counts; the
+    """6.0.0 KI-380: a yes recorded from a conversation in a linked project folder (a junction, a symlink) counts; the
     conversation of another project, or of a folder that is no link of the host, still does not."""
     k = Ki380(tmp / "ki380")
     projects = k.host / "projects"
@@ -43671,7 +43671,7 @@ def test_ki_380_a_linked_project_folder(tmp):
 
 
 def test_ki_380_the_same_file_by_two_names(tmp):
-    """5.2.0 KI-380: a kept folder, the wrap-up file, the log and an excluded folder are known through a link too."""
+    """6.0.0 KI-380: a kept folder, the wrap-up file, the log and an excluded folder are known through a link too."""
     base = tmp / "ki380b"
     (base / "real").mkdir(parents=True)
     (base / "real" / "a.md").write_text("x\n", encoding="utf-8")
@@ -43725,7 +43725,7 @@ def ki381_bare(source, name):
 
 
 def test_ki_381_commands_as_printed(tmp):
-    """5.2.0 KI-381: a command a tool prints to be run as it is runs in a folder with a blank and Chinese letters in its name."""
+    """6.0.0 KI-381: a command a tool prints to be run as it is runs in a folder with a blank and Chinese letters in its name."""
     root = tmp / "ki381" / "我的 專案"
     tools = root / "DIRECTOR" / "tools"
     shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest.py", "samples"))
@@ -43770,7 +43770,7 @@ def test_ki_381_commands_as_printed(tmp):
 
 
 def test_ki_382_one_switch_in_two_cells(tmp):
-    """5.2.0 KI-382: a switch, a commit or a check written in two cells of one row is looked at and told once."""
+    """6.0.0 KI-382: a switch, a commit or a check written in two cells of one row is looked at and told once."""
     class Repo:
         version = "v1"
         holds = staticmethod(lambda sha: False)
@@ -43793,7 +43793,7 @@ KI383_RECORD = {"schema": "po-acceptance-v1", "candidate_id": "c1", "commit": "a
 
 
 def test_ki_383_acceptance_is_a_record(tmp):
-    """5.2.0 KI-383: under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is
+    """6.0.0 KI-383: under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is
     there, or an accepted record bound to a reply); the words ART_PASS / 已驗收 in a sentence only remind."""
     d = tmp / "ki383a"
     f502_write(d, {"DIRECTOR_LOG.md": "# log\n\n2026-12-11 PO：可以，這版收\n", "ok.json": json.dumps(KI383_RECORD),
@@ -43832,7 +43832,7 @@ def test_ki_383_acceptance_is_a_record(tmp):
 
 
 def test_ki_383_future_time_field(tmp):
-    """5.2.0 KI-383: a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan,
+    """6.0.0 KI-383: a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan,
     so it reminds, whatever words it has."""
     now = datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
     fields = ("UPDATED: 2026-12-20 10:00", "- ts: 2026-12-20 10:00 done", '{"ts": "2026-12-20T10:00:00+08:00"}', "UPDATED: 2026-12-20 10:00 next: tests", "更新時間：2026-12-20 10:00")
@@ -43856,7 +43856,7 @@ def test_ki_383_future_time_field(tmp):
 
 
 def test_ki_383_words_only_remind(tmp):
-    """5.2.0 KI-383: checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."""
+    """6.0.0 KI-383: checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."""
     d = tmp / "ki383w"
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
     f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "second.md": head + "| a | done | WO-1 |\n",
@@ -43881,7 +43881,7 @@ def test_ki_383_words_only_remind(tmp):
 
 
 def test_ki_383_a_busy_pc_changes_no_answer(tmp):
-    """5.2.0 KI-383: a yes on record is found without a git call, and a process list that was not read is never `all stopped`."""
+    """6.0.0 KI-383: a yes on record is found without a git call, and a process list that was not read is never `all stopped`."""
     d = tmp / "ki383b"
     (d / "sub").mkdir(parents=True)
     git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=d, check=True, capture_output=True)
@@ -43909,7 +43909,7 @@ def test_ki_383_a_busy_pc_changes_no_answer(tmp):
         code, out = rg_quiet_400(module.cmd_stop, args)
         (killed if name else check)("ki383 a process list not read " + name, (code, "INVALID" in out) != (2, True) if name else code == 2 and "INVALID" in out, *([] if name else [out]))
 def test_ki_383_git_that_does_not_answer(tmp):
-    """5.2.0 KI-383: a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again;
+    """6.0.0 KI-383: a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again;
     it is never reported as a remote or a branch that does not exist, and never lets a line through."""
     k, _ = p520_consent(tmp, "ki383g")
     said, push = [k.user("好，推 main")], "git push origin main"
@@ -43963,7 +43963,7 @@ def test_ki_383_git_that_does_not_answer(tmp):
 
 
 def test_ki_383_a_way_out_of_the_blind_check(tmp):
-    """5.2.0 KI-383: a plain sentence that holds a stopped word gets through the blind check when somebody names its file and line
+    """6.0.0 KI-383: a plain sentence that holds a stopped word gets through the blind check when somebody names its file and line
     and says why; the record lies beside the pack, never in it, and holds for that text only."""
     s = "pack_check.py"
     lines = ("The sign behind first base reads 新版.", "Is the word PASS on the scoreboard readable?", "看板上寫「更好的淡水」，字清楚嗎？")
@@ -44011,7 +44011,7 @@ def test_ki_383_a_way_out_of_the_blind_check(tmp):
 def main(argv=None):
     global ONLY, QUEUE
     sys.stdout.reconfigure(encoding="utf-8")
-    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # 5.2.0: a run inside a conversation is not a case about it
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)  # 6.0.0: a run inside a conversation is not a case about it
     ONLY = only_groups(sys.argv[1:] if argv is None else argv)
     step_back()
     tier = tier_plan(ONLY) if isinstance(ONLY, tuple) else None  # 5.1.0 KI-331

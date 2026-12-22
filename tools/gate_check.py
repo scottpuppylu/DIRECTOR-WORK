@@ -399,7 +399,7 @@ def check_paths(key, text, problems, notes):
         for item in items:
             if not filled(key, item, problems):
                 continue
-            if VAGUE.search(item):  # 5.2.0 (KI-383): a guess from words; what the entry covers is compared with the diff
+            if VAGUE.search(item):  # 6.0.0 (KI-383): a guess from words; what the entry covers is compared with the diff
                 notes.append(f"WARN VAGUE {key}: vague entry: {item} (scope_check compares the changed files with it)")
             if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
@@ -2382,7 +2382,7 @@ BLOCK_RULES = [
          + "".join(f"| {n} | q | OK |\n" for n in range(1, 11)) + "PO_FOUND_MISSES: NONE\nREVIEW_SYSTEM_FAILURES: NONE\n",
          "不用盲審：只改說明文字。\nRESULT: PASS\n"]},
     # 5.0.0 C2A (C1A rulings 5 and 28): these two only warn; under --strict they fail.
-    # 5.2.0 (KI-383): what fails is the PO_ACCEPTANCE record; the words ART_PASS / 已驗收 in a sentence only remind.
+    # 6.0.0 (KI-383): what fails is the PO_ACCEPTANCE record; the words ART_PASS / 已驗收 in a sentence only remind.
     {"id": "SELF_ACCEPTANCE", "purpose": "only the PO accepts: a filled `PO_ACCEPTANCE:` line leads to the PO's words (a date "
      "and a source that is there, or a PO_ACCEPTANCE.json with an accepted record bound to a product and a reply)",
      "why_not_remind": "a warning is the default; --strict (asked for by the run) makes it fail, because an acceptance on "
@@ -2475,7 +2475,7 @@ SOURCE_FILE = re.compile(r"([\w./\\~-]+\.(?:md|txt|jsonl?|log))(?:\s*(?:#\s*L?|:
 
 
 def acceptance_gap(value, folder):
-    """5.2.0 (KI-383): why the record a `PO_ACCEPTANCE:` value names does not show the PO's acceptance, or None. Read from
+    """6.0.0 (KI-383): why the record a `PO_ACCEPTANCE:` value names does not show the PO's acceptance, or None. Read from
     the record itself: a json holds an accepted record bound to a product and to the PO's reply; a file (and its line) is
     there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up."""
     if unset(value) or re.match(r"(?i)\s*(?:pending|待|尚未|未)", value) or re.search(r"<[^<>\n]*>", value):
@@ -2535,7 +2535,7 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
     accept = field_value(text, "PO_ACCEPTANCE")
     gap = acceptance_gap(accept, folder)
     worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text))
-    if gap or worded:  # 5.2.0 (KI-383): the record can fail; the words alone remind, --strict too
+    if gap or worded:  # 6.0.0 (KI-383): the record can fail; the words alone remind, --strict too
         said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \
             "ART_PASS / 已驗收 written with no PO's words on record in `PO_ACCEPTANCE:`"
         (out if gap else notes).append(f"{tag if gap else 'WARN '}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
@@ -3494,7 +3494,7 @@ def sibling_tool(name):
 
 def future_time_problems(text, now=None, notes=None):
     """5.0.0 C3W (KI-179 + WO-60 P-20, lessons 16, 93, 120): a record time in a RESUME_STATE later than now (10 minutes
-    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. 5.2.0 (KI-383): only the time in a record field
+    slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. 6.0.0 (KI-383): only the time in a record field
     (UPDATED:, ts:, RAN ...) fails, with （未來）/(future) on the line as the legal exit; whether any other line is a plan
     or a record is a guess from its words, so it is a WARN in notes. DW_NOW (ISO, for tests) sets now."""
     now = now or os.environ.get("DW_NOW")
@@ -3740,8 +3740,8 @@ def main():
         problems += plan_problems(a.final, notes)  # 5.0.0 (KI-002)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
-        said = project_notes("request_ledger", "note", director_base(a.final), "final", a.config, False)  # 5.2.0 (KI-347)
-        said += project_notes("consent", "used", director_base(a.final))  # 5.2.0 (KI-372): whose words let what through
+        said = project_notes("request_ledger", "note", director_base(a.final), "final", a.config, False)  # 6.0.0 (KI-347)
+        said += project_notes("consent", "used", director_base(a.final))  # 6.0.0 (KI-372): whose words let what through
         notes += [line[2:] if line.startswith("~ ") else line for line in said]
         principle_notes_400(director_base(a.final) / "PO_PENDING.md", "po_page", notes,
                             director_base(a.final) / "DECISION_REGISTER.md")  # 4.0.0 G-21
@@ -3875,7 +3875,7 @@ def main():
                 problems += prior_art_problems(text, files[0], a.strict, notes)  # 4.0.0 (P-RESEARCH)
                 problems += ac_fields_problems(text, a.strict, notes)  # 4.0.0 (R-02)
                 principle_notes_400(files[0], "order", notes)  # 4.0.0 G-21: checked against the PO's principles
-                notes += project_notes("have_it", "order_notes", files[0], text)  # 5.2.0 (KI-340, KI-341)
+                notes += project_notes("have_it", "order_notes", files[0], text)  # 6.0.0 (KI-340, KI-341)
         if text is not None and kind in ("order", "match"):  # 3.0.0 (D1): the safety gates (safety_gate.py)
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
@@ -4102,7 +4102,7 @@ def decision_notes_400(text, name, notes, today=None):
 
 
 def project_notes(tool, name, *values):
-    """5.2.0: the lines another tool of this folder has to say about the project; notes only, [] when it cannot."""
+    """6.0.0: the lines another tool of this folder has to say about the project; notes only, [] when it cannot."""
     import importlib.util
     try:
         spec = importlib.util.spec_from_file_location("dw_" + tool, pathlib.Path(__file__).with_name(tool + ".py"))
