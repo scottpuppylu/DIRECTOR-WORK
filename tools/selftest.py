@@ -6858,18 +6858,20 @@ def test_dns_allow(tmp):
     # The real servers, on free local ports, with a fake upstream that answers every A query with 192.0.2.7.
     # A free UDP port is not always free for TCP: Windows keeps TCP-only excluded port ranges (Hyper-V, WinNAT;
     # `netsh int ipv4 show excludedportrange protocol=tcp`), where the TCP bind fails with WinError 10013. So a port
-    # is taken only when both binds work, and another one is tried otherwise.
+    # is taken only when both binds work, and another one is tried otherwise. Asked for UDP first, the ports come one after
+    # the other and 20 in a row can lie in one excluded range: every second try lets TCP choose.
     def udp_tcp_pair():
-        for _ in range(20):
+        for n in range(40):
             udp, tcp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket()
+            first, second = (tcp, udp) if n % 2 else (udp, tcp)
             try:
-                udp.bind(("127.0.0.1", 0))
-                tcp.bind(("127.0.0.1", udp.getsockname()[1]))
+                first.bind(("127.0.0.1", 0))
+                second.bind(("127.0.0.1", first.getsockname()[1]))
                 return udp, tcp
             except OSError:
                 udp.close()
                 tcp.close()
-        raise OSError("no local port free for both UDP and TCP in 20 tries")
+        raise OSError("no local port free for both UDP and TCP in 40 tries")
 
     seen = []
     up, up_tcp = udp_tcp_pair()
