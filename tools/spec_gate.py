@@ -1061,9 +1061,11 @@ def switched_off(brief, lines, folders=()):
             if newest is None or (when, not off) > newest[:2]:  # on and off at the same time: on
                 newest = (when, not off, words, stamp)
     if newest is None:  # 5.2.0 (KI-365): the project wrote down that it does not use this gate, with its decision
-        runtime = load_runtime()
-        config = runtime.project_config(pathlib.Path(brief).resolve().parent)[0] if pathlib.Path(brief).parent.is_dir() else None
-        why = load_sibling("tool_use").decided(config).get("spec_gate")
+        try:
+            config = load_runtime().project_config(pathlib.Path(brief).resolve().parent)[0] if pathlib.Path(brief).parent.is_dir() else None
+            why = load_sibling("tool_use").decided(config).get("spec_gate")
+        except OSError:  # a copy of the tools without these two: nothing says the gate is off
+            why = None
         return f"SPEC_GATE: NOT_USED 專案寫明不用規格閘門（tools_not_used：{why[:80]}）" if why else None
     if newest[1]:
         return None

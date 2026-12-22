@@ -25842,7 +25842,7 @@ def test_ki_042_deny_audited_with_rule_id(tmp):
     folder = tmp / "ki042_rule"
     code, err, _, last = ki042_guard(folder, "git push origin main")
     check("ki042 a rules deny names its rule and the allowed way", code == 2 and "[G02]" in err and "Allowed:" in err
-          and "git push without force" in err, err)
+          and "consent.py grant" in err and "without force" in err, err)
     check("ki042 the deny is on the log with rule and reason", isinstance(last, dict) and last.get("kind") == "decision"
           and last.get("rule") == "G02" and last["result"].get("status") == "deny"
           and "PO's approval" in last.get("reason", "") and "Allowed:" in last.get("reason", ""), json.dumps(last))
@@ -27549,7 +27549,7 @@ def test_ki_303_local_changes_shown(tmp):
         ("ki303_crash", "a check that exits ends the gate's answer", [("            except BaseException as error:  # noqa: BLE001 - sys.exit() in a check",
                                                                        "            except ValueError as error:  # noqa: BLE001 - sys.exit() in a check")]),
         ("ki303_gates", "GATES is not read", [('if gate in getattr(module, "GATES", (gate,)):', "if True:")]),
-        ("ki303_noise", "what a check prints reaches the hook's stdout", [("with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):", "if True:"),
+        ("ki303_noise", "what a check prints reaches the hook's stdout", [("with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):\n            runner.start()", "if True:\n            runner.start()"),
                                                                          ("                module.print = lambda", "                module.unused = lambda")]),
     ]:
         module = mutant(rt_path, swaps, name)
@@ -32300,7 +32300,7 @@ def test_ki_223_locked_card_latest_yes_only(tmp):
             ("latest rule out", [("        if index < locked and index != latest:", "        if False:")]),
             ("host lines count", []),
             ("locked write not noted", [("locked = -1 if changed else index", "locked = -1")]),
-            ("unreadable fails", [('if why and why.startswith("NO_TRANSCRIPT"):', "if False:")])):
+            ("unreadable fails", [('if why and (why.startswith("NO_TRANSCRIPT")', 'if why and (False')])):
         module = mutant(source, swaps, f"ki223_{name.replace(' ', '_')}")
         if module is not None and not swaps:  # 5.0.0 KI-253: the host-line rule is transcript_reader.is_user now
             host_reader = mutant(TOOLS / "transcript_reader.py", [(
@@ -34244,7 +34244,10 @@ def test_ki_312_mcp_terminal_is_a_shell(tmp):
     for command, stops in (("git reset --hard", True), ("cat .env", True), ("git push origin main", True), ("git status", False)):
         code, out = k.hook([k.user("hi")], command, tool="mcp__term__run")
         check(f"ki312 hook: {command} {'is blocked' if stops else 'passes'}", (code == 2) is stops, out[:300])
-    code, out = k.hook([k.user("推 main")], "git push origin main", tool="mcp__term__run")
+    said = [k.user("推 main")]
+    refused = k.grant(said, "git push origin main")
+    check("ki312 the yes is recorded", not refused, refused)
+    code, out = k.hook(said, "git push origin main", tool="mcp__term__run")
     check("ki312 an approved push runs there too", code == 0 and not out.strip(), out[:300])
     code, out = k.hook([k.user("hi")], "cat .env", tool="OtherTool")
     check("ki312 a tool that is no MCP tool stays as it was", code == 0 and not out.strip(), out[:300])
