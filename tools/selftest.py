@@ -41078,6 +41078,8 @@ def only_groups(argv):
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE", help="5.1.0 (KI-331): the groups that name what "
                     "changed since BASE (default HEAD: the uncommitted work), every group when that cannot be told; not "
                     "release evidence")
+    ap.add_argument("--near", nargs="?", const="HEAD", metavar="BASE", help="6.0.0: the groups of the foundation and those that use "
+                    "what changed since BASE directly; says how many did not run; not release evidence")
     ap.add_argument("--jobs", type=int, default=1, metavar="N", help="6.0.0 (KI-379): run N groups at a time (default 1, one by "
                     "one); the same groups and checks")
     ap.add_argument("--real", action="store_true", help="6.0.0 (KI-379): start a process for every call of a tool; slower")
@@ -41103,8 +41105,11 @@ def only_groups(argv):
     globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real, SLOW=5 if a.worker else 1, FIRST=tuple(a.first.split(",")))
     if a.worker:
         return None
-    if sum((bool(a.only), a.install_only, a.quick, a.docs, a.changed is not None)) > 1 and (a.quick or a.docs or a.changed is not None):
-        ap.error("--quick, --docs, --changed, --only and --install-only do not go together")
+    parts = (a.quick, a.docs, a.changed is not None, a.near is not None)
+    if any(parts) and sum((bool(a.only), a.install_only, *parts)) > 1:
+        ap.error("--quick, --docs, --changed, --near, --only and --install-only do not go together")
+    if a.near is not None:
+        return ("near", a.near)
     if a.docs:
         return ("docs",)
     if a.quick or a.changed is not None:
@@ -41855,7 +41860,19 @@ NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
 DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_300", "test_readme_prompt_first",
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
-RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
+# 6.0.0: --near always runs these, whatever changed: orders and dispatch, the six things asked first, acceptance evidence, the user's
+# words, the resume file, the hook rules and the modes of the guard. Two hand-picked lists missed test_hook_rules and test_guard_modes.
+FOUNDATION = ("test_hook_rules", "test_guard_modes", "test_gate", "test_acceptance", "test_dispatch", "test_evidence", "test_evidence_match",
+              "test_resume_inject_240", "test_ki_344_work_with_no_order", "test_ki_352_own_record_and_one_conversation",
+              "test_ki_357_header_older_than_the_notes", "test_ki_363_orders_that_are_not_there", "test_ki_372_facts_not_words",
+              "test_ki_411_a_level_nobody_can_read", "test_ki_411_nothing_checked_is_no_pass", "test_ki_418_a_yes_from_another_conversation",
+              "test_ki_418_six_things_wait_for_a_yes_in_every_mode", "test_ki_419_what_was_stopped_is_stopped",
+              "test_ki_419_a_vague_word_fails_an_order", "test_b1_a_broken_guard_lets_only_reading_and_saving_run",
+              "test_b1_old_conclusions_and_the_users_words", "test_b1_bad_examples_stop_and_normal_work_goes_on",
+              "test_b1_a_change_no_order_covers_stops_once", "test_b2a_one_command_reads_the_whole_order",
+              "test_b2a_done_is_read_from_what_was_done", "test_b2a_what_python_does_is_asked_like_the_plain_command")
+FEW = 25  # --near: a file that more groups than this name brings only those that name what changed in it
+RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level",
           "main_groups", "git_lines", "suite_files", "suite_source", "extra_groups"}  # a change here can change every result
 
 
@@ -41994,15 +42011,54 @@ def changed_groups(base, root=None):
     return chosen, f"{len(files)} changed file(s) since {base}: {', '.join(files[:8])}" + (" ..." if len(files) > 8 else "")
 
 
+def near_groups(base, root=None):
+    """(groups, why): what --near BASE runs: FOUNDATION, and the groups that use a changed file or a changed function of it directly. For a
+    big shared tool --changed picks nearly every group, so people picked by hand and missed some; what is left out is printed."""
+    root = root or TOOLS.parent
+    files = git_lines(root, "diff", "--name-only", "--relative", "-z", base, "--")
+    new = git_lines(root, "ls-files", "--others", "--exclude-standard", "-z")
+    if files is None or new is None:
+        return None, f"git cannot compare this checkout with {base}"
+    texts = group_texts(suite_source(root / "tools"))
+    chosen, nobody = {group for group in FOUNDATION if group in texts}, []
+    for file in sorted(set(files) | set(new)):
+        path = pathlib.PurePosixPath(file)
+        here = (root / file).read_text(encoding="utf-8", errors="replace") if (root / file).is_file() else ""
+        old = "\0".join(git_lines(root, "show", f"{base}:./{file}") or []).replace("\r\n", "\n")
+        edited = {}
+        if path.suffix == ".py":
+            try:
+                before, after = top_level(old), top_level(here)
+                edited = {name for name in {*before, *after} if before.get(name) != after.get(name)} - {"", "main"}
+            except SyntaxError:
+                pass
+        if file == "tools/selftest.py" or path.parent.as_posix() == "tools/selftests":
+            chosen |= {group for group, (names, _) in texts.items() if names & (set(edited) - (RUNNER - {"near_groups", "changed_groups", "tier_plan"}))}
+            continue
+        hit = {group for group, (_, text) in texts.items() if path.name in text or path.suffix == ".py" and path.stem in tools_named(text)}
+        if len(hit) > FEW:  # what changed in it: its functions, and the words in capitals it prints
+            added = "\n".join(set(here.splitlines()) - set(old.splitlines()))
+            words = {w for w in edited if len(w) > 4} | set(re.findall(r"\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b", added))
+            close = {group for group in hit if words & set(re.findall(r"\w+", texts[group][1]))}
+            hit = close or (set(sorted(hit, key=lambda g: (len(tools_named(texts[g][1])), g))[:FEW]) if path.suffix != ".md" else close)
+        if not hit:
+            nobody.append(file)
+        chosen |= hit
+    why = f"{len(set(files) | set(new))} changed file(s) since {base}, and the groups of the foundation"
+    if nobody:
+        why += f"; no group uses what changed in (documents: run --docs): {', '.join(nobody[:8])}{' ...' if len(nobody) > 8 else ''}"
+    return chosen, why + f". 另外有 {len(texts) - len(chosen)} 組沒跑，雲端會跑"
+
+
 def tier_plan(request):
     """KI-331: {mode, groups (None: every group), why} of ("quick",) or ("changed", BASE)."""
-    if request[0] == "changed" and not installed_copy():
-        groups, why = changed_groups(request[1])
+    if request[0] in ("changed", "near") and not installed_copy():
+        groups, why = (changed_groups if request[0] == "changed" else near_groups)(request[1])
         why = why if groups is not None else f"every group runs: {why}"
     else:
         groups, why = (set(DOC_GROUPS), "the groups that read the must-read documents") if request[0] == "docs" else \
             (set(QUICK), "a fixed list of fast groups")
-        if request[0] == "changed":
+        if request[0] in ("changed", "near"):
             why = "an installed copy has no repo of its own to compare: this is --quick"
     print(f"SELECTED mode={request[0]} groups={'all' if groups is None else len(groups)}: {why}", flush=True)
     return {"mode": request[0], "groups": groups}

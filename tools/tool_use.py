@@ -341,7 +341,7 @@ def due(director, config=None, now=None):
     director = pathlib.Path(director)
     log = director / "DIRECTOR_LOG.md"
     text = log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""
-    look(("ACK", "派出去過了回報時間還沒有 ACK／DONE：去看它做到哪，記一行"), lambda: [wo for wo, _ in _load("dispatch_check").overdue(text, now)])
+    look(("ACK", "派出去過了回報時間還沒有 ACK／DONE：去看它做到哪，記一行"), lambda: [wo for wo, _ in _load("dispatch_check").overdue(text, now, state_folder(director).parent)])
     look(("REVIEW", "設定改動的複查到期：看有沒有效，記一行 CHECKED"), lambda: [item for item, _ in _load("rule_hints").due_reviews(text.splitlines(), now)])
 
     def timers():

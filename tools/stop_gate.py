@@ -988,6 +988,7 @@ def usage_stop(settings, base, now=None):
     line = sibling("usage_line")
     data, _ = line.load_source(settings, base)
     result = line.evaluate(data, settings, now)
+    line.note_stop(data, result, settings, base, now)
     return result["state"] in ("STOP", "OVER_EXEMPT"), result["pct"]
 
 
@@ -999,7 +1000,7 @@ def overdue_lines(settings, base, now):
         text = rt.at(base, log).read_text(encoding="utf-8-sig")
     except OSError:
         return []
-    return [f"OVERDUE {wo} ack_by={rt.iso(at)}" for wo, at in sibling("dispatch_check").overdue(text, now)]
+    return [f"OVERDUE {wo} ack_by={rt.iso(at)}" for wo, at in sibling("dispatch_check").overdue(text, now, rt.at(base, settings["stop_gate"]["state_dir"]))]
 
 
 PO_WORD = r"(?:(?<![A-Za-z0-9_])PO(?![A-Za-z0-9_]|-\d)|(?i:product owner)|產品負責人)"

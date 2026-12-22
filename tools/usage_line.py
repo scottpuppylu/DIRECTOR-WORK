@@ -205,6 +205,33 @@ def describe(result):
     return out + [f"USAGE_LINE: {result['state']}"]
 
 
+def note_stop(data, result, settings, base, now=None):
+    """6.0.0 (KI-386): keep from when until which reset the usage line stops work (usage_stops.json), so dispatch_check.py does not count
+    those hours against a worker. No reset time known: nothing kept. Never raises."""
+    try:
+        if result["state"] not in ("STOP", "OVER_EXEMPT"):
+            return
+        usage, now = settings["usage"], now or rt.now_utc()
+        ends = [sibling("reset_time").parse_reset(rt.dig(data, dotted)) for name, pct in result["parts"].items() if pct >= usage["stop_pct"]
+                and (dotted := usage["fields"].get(name.replace("_pct", "_reset")))]
+        ends = [e for e in ends if e and e > now]
+        if not ends:
+            return
+        folder = rt.at(base, settings["stop_gate"]["state_dir"])
+        path = folder / sibling("dispatch_check").STOPS
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            kept = []
+        until = rt.iso(max(ends))
+        if kept and kept[-1][1] == until:
+            return
+        rt.ready_state_dir(folder)
+        sibling("_common").write_json_atomic(path, [*kept[-49:], [rt.iso(now), until]])
+    except Exception:  # noqa: BLE001 - a note is never worth a stopped call
+        pass
+
+
 def heavy(command, settings):
     return any(re.search(p, command, re.I) for p in settings["usage"]["heavy_patterns"])
 
@@ -236,6 +263,7 @@ def pre_tool(call, settings, base, usage_file, fmt, now=None):
     result = evaluate(data, settings, now) if data is not None else {"state": "UNKNOWN", "why": why}
     if result["state"] == "UNKNOWN":
         return rt.hook_remind(f"~ WARN USAGE_UNKNOWN {result['why']}; nothing is blocked")
+    note_stop(data, result, settings, base, now)
     usage = settings["usage"]
     note = exempt_cap(usage)[1]
     warn = f"~ WARN USAGE_EXEMPT_INVALID {note}; no exemption cap\n" if note else ""

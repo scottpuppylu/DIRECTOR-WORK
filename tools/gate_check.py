@@ -1851,9 +1851,9 @@ def verdict_order(verdict, text, orders_dir=None):
 
 
 def ack_by(path):
-    """6.0.0 (KI-386): when to look whether the worker answered, so nobody has to write it: `ack_hours` of director_work.json (24) from now.
+    """6.0.0 (KI-386): when to look whether the worker answered, so nobody has to write it: `ack_hours` of director_work.json (6) from now.
     It is the hour of a look, no promise of a date; dispatch_check.py --overdue and the closing check read it."""
-    hours = 24
+    hours = 6
     try:
         found = sibling_tool("lang_check").find_config(path)
         given = json.loads(found.read_text(encoding="utf-8-sig")).get("ack_hours") if found else None

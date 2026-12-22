@@ -65,7 +65,7 @@ ACK deadline (4.0.0 N2, lesson: a dispatch nobody acknowledged went unnoticed). 
   dispatch_check.py --log DIRECTOR_LOG.md --overdue [--now ISO]
 
 prints `OVERDUE <WO-ID> ack_by=<time>` per record past its ACK_BY with no ACK / DONE line, and a last line
-`ACK_CHECK: OK|OVERDUE n records_with_ack_by=n`; exit 1 when any is overdue. The effort and spec gate checks do not
+`ACK_CHECK: OK|OVERDUE n records_with_ack_by=n` (6.0.0: hours of a project pause or a usage stop do not count); exit 1 when any is overdue. The effort and spec gate checks do not
 run in this mode. stop_gate.py lists the same records when the turn ends (runtime.stop_gate.dispatch_log).
 
 PO source (4.0.0 B8c, lesson: a PO instruction relayed in an order or a report was taken as an authorisation). An
@@ -552,11 +552,56 @@ ACK_BY = re.compile(r"\bACK_BY\s*=\s*([^\s|]+)")
 ACKED = re.compile(r"^(?:[^|`]*\|[ \t]*)?(?:ACK|DONE)[ \t]+([^\s|`]+?)(?:\.md)?(?=[\s|]|$)")
 
 
-def overdue(text, now):
+PAUSED = re.compile(r"^PAUSE (on|off) by=.*?\bat=(\S+)(?: since=(\S+))?")
+STOPS = "usage_stops.json"  # beside the other states: [[from, until], ...], written by usage_line.note_stop
+
+
+def _moment(value):
+    """An aware datetime of an ISO text, None when it is none; one without a zone is this computer's time."""
+    import datetime  # noqa: PLC0415
+    value = str(value or "").strip()
+    try:
+        return datetime.datetime.fromisoformat(value[:-1] + "+00:00" if value.endswith("Z") else value).astimezone()
+    except ValueError:
+        return None
+
+
+def nothing_ran(text, now, state=None):
+    """6.0.0 (KI-386): [(from, until)] in which nobody was to work: the project's pauses in its log, and the stops of the usage line
+    kept in the state folder."""
+    out, since = [], None
+    for word, at, began in (m.groups() for m in map(PAUSED.match, text.splitlines()) if m):
+        if word == "on":
+            since = since or _moment(at)
+        elif (since := since or _moment(began)) and _moment(at):
+            out.append((since, _moment(at)))
+        since = since if word == "on" else None
+    out += [(since, now)] if since else []
+    try:
+        kept = json.loads((pathlib.Path(state) / STOPS).read_text(encoding="utf-8")) if state else []
+        out += [(a, b) for a, b in ((_moment(x[0]), _moment(x[1])) for x in kept) if a and b]
+    except (OSError, ValueError, TypeError, IndexError, KeyError):
+        pass
+    return sorted(out)
+
+
+def later_by(stamp, sent, away, now):
+    """The time STAMP moves to when the hours nothing ran after SENT do not count."""
+    reached = sent
+    for begun, ended in away:
+        begun, ended = max(begun, reached), min(ended, now)
+        if begun < stamp and ended > begun:
+            stamp, reached = stamp + (ended - begun), ended
+    return stamp
+
+
+def overdue(text, now, state=None):
     """4.0.0 N2: [(order id, ACK_BY time)] of DISPATCH records whose `ACK_BY=<ISO>` is past `now` (aware datetime)
     with no later `ACK <WO>` or `DONE <WO>` line. A record without ACK_BY, or with a time that is not ISO, is skipped
-    here (dispatch records written before 4.0.0 have none)."""
+    here (dispatch records written before 4.0.0 have none). 6.0.0 (KI-386): hours the project was paused or stopped at its usage line
+    (state: its state folder) do not count; without a time in front of the record, those of the day before ACK_BY."""
     import datetime  # noqa: PLC0415
+    away = nothing_ran(text, now, state)
     due, lines = [], text.splitlines()
     for n, line in enumerate(lines, 1):
         m = DISPATCH.match(line.rstrip())
@@ -570,10 +615,23 @@ def overdue(text, now):
         except ValueError:
             continue
         stamp = stamp if stamp.tzinfo else stamp.replace(tzinfo=datetime.timezone.utc)
+        stamp = later_by(stamp, _moment(line.split("|", 1)[0]) or stamp - datetime.timedelta(days=1), away, now) if away else stamp
         acked = any((hit := ACKED.match(later.strip())) and hit.group(1) == m.group(1) for later in lines[n:])
         if not acked and stamp < now:
             due.append((m.group(1), stamp))
     return due
+
+
+def sibling_state(log):
+    """The state folder of the project whose dispatch log this is; None when it cannot be told."""
+    import importlib.util  # noqa: PLC0415
+    try:
+        spec = importlib.util.spec_from_file_location("dw_tool_use_dc", pathlib.Path(__file__).with_name("tool_use.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.state_folder(pathlib.Path(log).resolve().parent).parent
+    except Exception:  # noqa: BLE001 - then the hours of a usage stop count, as before
+        return None
 
 
 def overdue_main(a):
@@ -590,7 +648,7 @@ def overdue_main(a):
     except (OSError, ValueError, TypeError) as error:
         print(f"FAIL input: {type(error).__name__}: {error}")
         return 2
-    due = overdue(text, now)
+    due = overdue(text, now, sibling_state(a.log))
     for wo, stamp in due:
         print(f"OVERDUE {wo} ack_by={stamp.isoformat(timespec='minutes')} (no ACK / DONE line)")
     print(f"ACK_CHECK: {'OVERDUE ' + str(len(due)) if due else 'OK'} records_with_ack_by="

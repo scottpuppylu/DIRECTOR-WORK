@@ -253,7 +253,7 @@ RESUME_STATE 每次續接都整份讀進 context，太大就是每輪多花額�
 - **整樹停止只停自己的。** `pause_ctl.py stop --root <PID>` 停整棵程序樹，停完重新列一次確認。「自己的」只有兩種：PID 檔（`stop_tree.pid_file`）列的，或命令列符合 `stop_tree.match` 的特徵；其他的印 `NOT_OURS` 不停。加 `--pause` 會先開暫停開關，讓新的呼叫也停下。
 - **重啟前先看有沒有在跑的事。** `pause_ctl.py restart` 看到派了還沒 DONE 的工單、鎖檔、或使用者剛打過字，就印 `NOTICE` 延後（exit 1）；不知道使用者有沒有在打字時印 `~ NOT_AVAILABLE typing`，不當成沒在打字。
 - **暫停時擋寫入和執行。** `pause_ctl.py hook pre-tool`：有暫停旗標時，讀檔、狀態檔、`pause_ctl.py status` 和 `git add`／`git commit`（先把做好的存起來，6.0.0，KI-364）照常，其他呼叫擋下。開暫停時會列出還沒 DONE 的工單（`STILL_OUT`），逐一確認停在哪個提交；已經在跑的程式要用 `pause_ctl.py stop` 停。
-- **ACK 期限。** `gate_check.py --hash` 印的 DISPATCH 行已帶 `ACK_BY=`（`ack_hours`，預設 24）；過期還沒 `ACK <WO>` 或 `DONE <WO>` 的，工作途中會提醒。派工後沒排下一次檢查，收尾檢查會提醒。寄出不等於收到（KI-424）：沒有回條的派工不寫「正在做」；平台記在 `DIRECTOR/.dw_state/sent_messages.json` 時，`status_gen.py` 會標出沒送達的。
+- **ACK 期限。** `gate_check.py --hash` 印的 DISPATCH 行已帶 `ACK_BY=`（`ack_hours`，預設 6；暫停和用量停止的時間不算）；過期還沒 `ACK <WO>` 或 `DONE <WO>` 的，工作途中會提醒。派工後沒排下一次檢查，收尾檢查會提醒。寄出不等於收到（KI-424）：沒有回條的派工不寫「正在做」；平台記在 `DIRECTOR/.dw_state/sent_messages.json` 時，`status_gen.py` 會標出沒送達的。
 - **額度線。** `usage_line.py` 讀平台給的用量：80% 提醒收尾，85% 起 `--hook pre-tool` 擋登記過的大工作（`usage.heavy_patterns`）；沒登記、但跑很久的只提醒；存檔永遠放行。讀不到印 `~ WARN USAGE_UNKNOWN`，不擋。
 - **鎖要寫主人。** `dwlock.py` 的鎖記 PID、程式名、啟動時間和用途；主人死了才回收，主人還活著不論多舊都只警告 `LOCK_OLD`。舊的 mkdir 鎖資料夾（`locks.legacy_mkdir`）照樣算「有人在用」。開跑前 `dwlock.py precheck` 看磁碟和記憶體，太少只警告並建議先小量試跑。
 - **測試分兩類。** PERF（量測）獨佔：有別的測試在跑就等。FUNC（功能）只在 PERF 跑時等，最多同時 `locks.func_max_parallel` 個（預設 CPU 核心數的一半，至少 1）。**不是量測的測試建議一起跑**：`run_groups.py <repo> --parallel N <組...>` 的輸出和依組名順序一個一個跑完全相同；每組各拿一個 FUNC 位子，PERF 在跑就等。整套 selftest 是 FUNC：`dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 tools/selftest.py`。

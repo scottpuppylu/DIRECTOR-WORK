@@ -775,7 +775,7 @@ class Release:
         # 5.1.0 (KI-331). Purpose: a release is backed by the full self-test, never by --quick / --changed / --only.
         # Not stopped: the full run, also with skipped groups; a project's own test program, whatever its options and
         # words; a partial run outside the release. Way out: run the full self-test (the default command).
-        partial = next((arg for arg in command if re.match(r"--(?:quick|changed|only|install-only|part|without-git)(?:=|$)", arg)), None) \
+        partial = next((arg for arg in command if re.match(r"--(?:quick|changed|near|only|install-only|part|without-git)(?:=|$)", arg)), None) \
             if any(re.search(r"(?:^|[\\/])(?:tools[\\/]selftest|adapters[\\/]\w+[\\/]selftest\w*)\.py$", arg)
                    for arg in command) else None
         if partial:

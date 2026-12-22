@@ -1281,6 +1281,7 @@ python -I -X utf8 selftest.py                     # 完整測試，一組一組�
 python -I -X utf8 selftest.py --jobs 6            # 一樣是完整測試，同時跑 6 組
 python -I -X utf8 selftest.py --quick             # 基本檢查，一兩分鐘
 python -I -X utf8 selftest.py --changed [基準]    # 只跑和這次改動有關的測試組；基準預設 HEAD（還沒 commit 的改動）
+python -I -X utf8 selftest.py --near [基準]       # 地基的組，加上直接用到改動的組；會寫另外有幾組沒跑
 python -I -X utf8 selftest.py --part 1/2          # 完整測試平均分成兩份的第一份；全部份數都過才等於完整測試
 python -I -X utf8 selftest.py --without-git       # 只在沒有 git 的機器上用：跑會去找 git 的測試組
 python -I -X utf8 selftest.py --learn 紀錄檔...    # 從完整測試的輸出更新 SELFTEST_GROUPS.json
