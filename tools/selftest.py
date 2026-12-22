@@ -13148,7 +13148,7 @@ def test_usage_partial_300(tmp):
 
     json_out = root / "report.json"
     expect("D7 usage_report names the bad values", "usage_report.py", 0, "--root", root, "--project-dir", "bad",
-           "--json-out", json_out, says=['partial: true', 'invalid_count: 5', "PARTIAL usage: 5 value(s)",
+           "--json-out", json_out, says=['partial: true', 'invalid_count: 6', "PARTIAL usage: 6 value(s)",  # 6.0.0 (KI-389): the later line of m4 too, as usage_mix.py
                                         "usage.input_tokens=bool(True)", 'totals: {"calls": 7'])
     try:
         saved = json.loads(json_out.read_text(encoding="utf-8"))

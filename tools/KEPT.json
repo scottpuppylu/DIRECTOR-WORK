@@ -1343,6 +1343,14 @@
     "config without a version counts as 1:"
    ],
    "because": "KI-360：預設門檻改成 40 萬。舊測試先照預設值裝好，再拿寫 25 萬的設定檔對，所以報「還沒設好」；沒寫版本的設定檔照樣當第 1 版"
+  },
+  {
+   "kind": "old test",
+   "name": "test_usage_partial_300",
+   "checks": [
+    "D7 usage_report names the bad values:"
+   ],
+   "because": "KI-389：usage_report.py 和 usage_mix.py 改成同一種算法，同一次呼叫的後面幾行也讀，所以多指出一個壞值（5 變 6，usage_mix.py 本來就是 6）；加總不變"
   }
  ],
  "calls": []
