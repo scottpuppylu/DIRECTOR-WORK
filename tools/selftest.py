@@ -20019,7 +20019,7 @@ def test_safety_400(tmp):
     if module is not None:
         killed("n7: git clean -n would be blocked without the unless part",
                rg_quiet_400(module.pre_tool_hook, None, "exit2", stdin=hg_input(bash("git clean -n")))[0] == 2)
-    module = mutant(TOOLS / "hook_guard.py", [("    hit = danger_hit(rules, lines, written, cwd, home)", "    hit = None")],
+    module = mutant(TOOLS / "hook_guard.py", [("    hit = danger_hit(rules, lines, written, cwd, home, call)", "    hit = None")],
                     "n7_no_danger")
     if module is not None:
         killed("n7: a force push would pass without the danger table",
