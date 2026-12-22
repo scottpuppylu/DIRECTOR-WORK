@@ -650,7 +650,7 @@ flowchart TD
 - 同時跑的數量上限只管經過 `dwlock.py` 的工作（設計限制，見 `tools/README.md`〈執行期防護的細節〉）。
 - 使用者是否正在打字只能靠 `runtime.restart.typing_file`；沒設定印 `NOT_AVAILABLE`，`_runtime.py --check` 會列出。
 - `stop_gate.py`、`usage_line.py` 的提醒是純文字；平台要 JSON 的，由各變體轉接層包裝。
-- 機密檢查看不到程式自己寫出的檔和 `git diff` 印出的內容；macOS 的喚醒排程還沒有在真的 Mac 上跑過（6.0.0）。
+- 機密檢查看不到程式自己寫出的檔和 `git diff` 印出的內容（6.0.0）。
 - 其他沒做的項目見 `CHANGELOG.md` 各版的「沒做」和「延後」。
 
 ## 原則
