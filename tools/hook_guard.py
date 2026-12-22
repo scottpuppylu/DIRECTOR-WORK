@@ -3715,6 +3715,26 @@ def transcript_folders(projects):
 
 
 PROJECTS_GLOB = re.compile(r"(?:~/\.claude|\{claude_config\})/projects(?:/[^/]*/?|$)")
+def transcript_links(projects):
+    """6.0.0 (KI-402): [(real file, "project/name.jsonl")] of the transcripts right below a project folder that are links
+    themselves. Asked only for a file whose name ends as a transcript's."""
+    found = []
+    for folder in transcript_projects(projects):
+        try:
+            found += [(os.path.realpath(e.path), f"{os.path.basename(folder)}/{e.name}") for e in os.scandir(folder)
+                      if e.name.lower().endswith(".jsonl") and e.is_symlink()]
+        except OSError:
+            continue
+    return found
+
+
+def transcript_projects(projects):
+    try:
+        return [e.path for e in os.scandir(projects) if e.is_dir()]
+    except OSError:
+        return []
+
+
 LINKED = {}  # projects/ as the rules write it -> [(real folder, the same folder as the rules write it)]; one look per run
 
 
@@ -3729,6 +3749,10 @@ def both_places(target, home):
         for real, at in LINKED[base]:
             if real != at and (target.rstrip("/") == real or target.startswith(real + "/")):
                 out.append(at + target[len(real):])
+        if target.lower().endswith(".jsonl"):
+            if base + "/*" not in LINKED:
+                LINKED[base + "/*"] = [(rule_path(real, None), base + "/" + name) for real, name in transcript_links(base)]
+            out += [at for real, at in LINKED[base + "/*"] if real == target]
     return out
 
 
@@ -4455,6 +4479,79 @@ SCREEN = re.compile(r"(?i)/dev/(?:stdout|stderr|tty|console|fd/\d+)|/proc/[^/]+/
 NOWHERE = re.compile(r"(?i)\$null|\$\{null\}|nul:?|/dev/null")
 
 
+class Search:
+    """6.0.0 (KI-402): what a search asks: patterns, whether the case counts, which file names it reads. What cannot be told
+    from the words (a pattern file, -v, a pattern this reader cannot read) counts as found."""
+
+    def __init__(self, patterns, case=True, unknown=False, only=(), but=()):
+        self.patterns, self.case, self.unknown, self.only, self.but = patterns, case, unknown, tuple(only), tuple(but)
+
+    def reads(self, path):
+        import fnmatch  # noqa: PLC0415
+        parts = path.split("/")
+        named = lambda globs, names: any(fnmatch.fnmatchcase(n, g.strip("/").split("/")[-1]) for g in globs for n in names)
+        return (not self.only or named(self.only, parts[-1:])) and not named(self.but, parts)
+
+    def finds(self, path):
+        if self.unknown or not self.patterns:
+            return True
+        try:
+            with open(path, "rb") as fh:
+                text = fh.read(HELD_BYTES)
+            text = text.decode("utf-16" if text[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", "replace")
+            return any(re.search(p, text, re.M | (0 if self.case else re.I)) for p in self.patterns)
+        except (OSError, ValueError, re.error, RecursionError):
+            return True
+
+
+def search_asked(name, rest):
+    """The Search of a grep / rg / findstr command."""
+    patterns, only, but, words, i = [], [], [], [], 0
+    case, unknown, fixed = True, False, name in ("fgrep", "findstr")
+    spec = SEARCH_OPTS[name]
+    while i < len(rest):
+        word, i = str(rest[i]), i + 1
+        if name == "findstr":
+            if word[:1] in "/-" and len(word) > 1:
+                key, _, value = word[1:].partition(":")
+                case, unknown = case and key.lower() != "i", unknown or key.lower() in ("v", "g", "r")
+                patterns += [value] if key.lower() == "c" else []
+            else:
+                words.append(word)
+            continue
+        if not word.startswith("-") or word in ("-", "--"):
+            words += [rest[i - 1]] if word != "--" else []
+            continue
+        if word.startswith("--"):
+            opt, eq, value = word.partition("=")
+            kind, letters = spec["long"].get(opt), opt
+        else:
+            at = next((k for k in range(1, len(word)) if spec["short"].get(word[k])), None)
+            opt, kind = ("-" + word[at], spec["short"][word[at]]) if at else ("", None)
+            value, letters = (word[at + 1:], word[1:at]) if at else ("", word[1:])
+            eq = value
+        if kind and not eq:
+            value, i = (str(rest[i]) if i < len(rest) else ""), i + 1
+        short = letters if not letters.startswith("--") else ""
+        case = case and not ("i" in short or "S" in short and name == "rg" or letters in ("--ignore-case", "--smart-case"))
+        fixed = fixed or "F" in short or letters == "--fixed-strings"
+        unknown = unknown or "v" in short or letters == "--invert-match" or kind == "pattern_file"
+        patterns += [value] if kind == "pattern" else []
+        if opt in ("--include", "--glob", "--iglob", "-g") and value:
+            (but if value.startswith("!") else only).append(value.lstrip("!"))
+        elif opt in ("--exclude", "--exclude-dir"):
+            but.append(value)
+    if not patterns and words:
+        unknown = unknown or getattr(words[0], "unknown", False)
+        patterns = str(words[0]).split() if name == "findstr" else [str(words[0])]  # findstr "a b": either word
+    if fixed:
+        patterns = [re.escape(p) for p in patterns]
+    elif name == "grep" and not any(re.fullmatch(r"-[A-Za-z]*[EP][A-Za-z]*|--(?:extended|perl)-regexp", str(w)) for w in rest):
+        # a basic pattern: \| \( \+ are the operators, the plain ones are text
+        patterns = [re.sub(r"\\?[|(){}+?]", lambda m: m[0][1:] if m[0][0] == "\\" else "\\" + m[0], p) for p in patterns]
+    return Search(patterns, case, unknown, only, but)
+
+
 class SecretFiles:
     """The files a line put a secret in, each with that secret's (kind, text); cwd follows a cd of the line. 5.1.0
     (KI-327): doubt: for a file an earlier call wrote, a check whether it is still that file; wrote: what this line puts
@@ -4463,6 +4560,50 @@ class SecretFiles:
     def __init__(self, cwd):
         self.cwd, self.holds, self.sunk = cwd or os.getcwd(), {}, False
         self.doubt, self.wrote = {}, {}
+        self.real = {}  # key -> the path as it is written on the disk (a key is lower case)
+        self.named = None  # named(word): the rule that keeps this file from being read by its name (.env), or None
+
+    def below(self, word):
+        """6.0.0 (KI-402): [(key, the rest of its path)] of the files with a secret somewhere below a folder a word names."""
+        import fnmatch  # noqa: PLC0415
+        top, out = self.path(word).rstrip("/"), []
+        for key in list(self.holds):
+            parts = key.split("/")
+            for n in range(1, len(parts)):
+                folder = "/".join(parts[:n])
+                if (folder == top or WILDCARD.search(top) and folder.count("/") == top.count("/") and fnmatch.fnmatchcase(folder, top)) \
+                        and (key not in self.doubt or self.doubt[key]()):
+                    real = self.real.get(key, key).split("/")
+                    out.append((key, "/".join(real[n:]), real[n - 1]))
+                    break
+        return out
+
+    def searched(self, name, rest):
+        """6.0.0 (KI-402): a search through a folder (grep -r X keys, rg X) prints the lines that match: the secret of the
+        first file below it that has such a line, or None. A search that does not find the secret's file is no look at it."""
+        if not self.holds or name not in ("grep", "egrep", "fgrep", "rg", "findstr"):
+            return None
+        plain_words = [str(w) for w in rest]
+        deep = {"rg": True, "findstr": any(re.fullmatch(r"(?i)[/-]s", w) for w in plain_words)}.get(name, any(
+            re.fullmatch(r"-[A-Za-z]*[rR][A-Za-z]*|--(?:dereference-)?recursive|--directories=recurse", w) for w in plain_words))
+        if not deep:
+            return None
+        words, asked = path_words(name, rest), search_asked(name, rest)
+        for word in words or ["."]:
+            for key, inner, _ in self.below(word):
+                if asked.reads(inner) and asked.finds(self.real.get(key, key)):
+                    return (self.holds[key][0], f"{word}/{inner} holds {self.holds[key][1]}", *self.holds[key][2:])
+        return None
+
+    def below_asked(self, given):
+        """searched() for the Grep tool: its pattern, -i, glob and the folder it looks in."""
+        glob, text = str(given.get("glob") or ""), given.get("pattern")
+        asked = Search([text] if isinstance(text, str) and text else [], given.get("-i") is not True, False, [glob] if glob and "{" not in glob else [])
+        folder = str(given.get("path") or ".")
+        for key, inner, _ in self.below(folder):
+            if asked.reads(inner) and asked.finds(self.real.get(key, key)):
+                return self.holds[key][0], f"{folder}/{inner} holds {self.holds[key][1]}"
+        return None
 
     def path(self, word):
         word = re.sub(r"(?i)^\$\{?pwd\}?[/\\]", "", str(word)).replace("\\", "/")
@@ -4471,6 +4612,7 @@ class SecretFiles:
     def put(self, words, hit):
         for word in (a for w in words for a in word_alts(w) if a):
             self.holds[self.path(word)] = hit
+            self.real[self.path(word)] = arg_path(word.replace("\\", "/"), self.cwd)
             self.wrote[self.path(word)] = (arg_path(word.replace("\\", "/"), self.cwd), hit[0])
             self.doubt.pop(self.path(word), None)
 
@@ -4521,7 +4663,12 @@ class SecretFiles:
         dests = written_words(name, rest, self.cwd) if name in COPY_VERBS else [w for w in path_words(name, rest)][-1:]
         if dests and name not in COPY_VERBS and (dests[0].endswith(("/", "\\")) or os.path.isdir(arg_path(dests[0], self.cwd))):
             dests += [dests[0].rstrip("/\\") + "/" + re.split(r"[/\\]", str(w).rstrip("/\\"))[-1] for w in path_words(name, rest)[:-1]]
-        hit = self.get([w for w in path_candidates(name, rest) if w not in dests])
+        sources = [w for w in path_candidates(name, rest) if w not in dests]
+        for word in sources if self.holds else ():  # 6.0.0 (KI-402): a whole folder: each file in its new place
+            for key, inner, folder in self.below(word):
+                self.put([f"{str(d).rstrip('/')}/{part}{inner}" for d in dests for part in ("", folder + "/")], self.holds[key])
+        rule = next((r for w in sources for r in [self.named(w)] if r), None) if self.named and name in MOVERS else None
+        hit = self.get(sources) or rule and (rule, HELD_TEXT)
         if hit:
             self.put(dests, hit)
 
@@ -4531,7 +4678,7 @@ class SecretFiles:
             if name in ("sed", "gsed"):  # sed -i: the rest of the file stays
                 self.written(written_words(name, rest, self.cwd), True)
             return None
-        return self.get(path_candidates(name, rest))
+        return self.get(path_candidates(name, rest)) or self.searched(name, rest)
 
     def moved(self, rest):
         """cd FOLDER: where the next relative path starts."""
@@ -4978,6 +5125,12 @@ class PsShown:
         return " , ".join(ps_split(parts[1], (" : ",)))
 
 
+def secret_by_name(rules, cwd, home):
+    """named(word): the id of the rule under which `cat word` is stopped by the name of the file, or None."""
+    return lambda word: next((r["id"] for r in rules for m in as_list(r["match"]) if m["kind"] == "shell" and m.get("path_args")
+                              and shell_match(m, "cat", Args([word]), cwd, home)), None)
+
+
 def ps_shown(script, rules, cwd, home, files=None):
     """5.1.0 (KI-296, KI-297): (rule id or "name", text) of each secret a PowerShell script shows, judged with the
     secret rules; None when this reader trips over the script (the rules then read its words as before)."""
@@ -4994,8 +5147,10 @@ def ps_shown(script, rules, cwd, home, files=None):
     def bash(text, shell, held):
         inner = ShShown(held, lambda n, r: None, lambda s, f: None)  # its own secrets are read as commands of the line
         return [h[:2] for h in [inner.inner(text, shell)] if h]
+    files = files or SecretFiles(cwd)
+    files.named = files.named or secret_by_name(rules, cwd, home)
     try:
-        return PsShown(secret_name, secret_command, files or SecretFiles(cwd), bash).script(script)
+        return PsShown(secret_name, secret_command, files, bash).script(script)
     except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):
         return None
 
@@ -5231,6 +5386,7 @@ def sh_shown(line, rules, cwd, home, files=None):
         return next(((r["id"], matched_text(m, name, rest, cwd, home)) for r in rules for m in as_list(r["match"])
                      if m["kind"] == "shell" and not m.get("path_args") and shell_match(m, name, rest, cwd, home)), None)
     files = files or SecretFiles(cwd)
+    files.named = secret_by_name(rules, cwd, home)
     try:
         hits = ShShown(files, secret, lambda s, f: ps_shown(s, rules, cwd, home, f)).output(strip_heredocs(line))
         return [h[:2] for h in hits], files.sunk
@@ -5329,6 +5485,7 @@ class Held:
             if row.get("hash"):
                 key = path.lower()
                 out.holds[key] = (row.get("rule"), HELD_TEXT)
+                out.real[key] = path
                 out.doubt[key] = lambda p=path, h=row["hash"]: self.digest(p) == h
         self.used.append(out)
         return out
@@ -5472,7 +5629,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     # 5.1.0 (KI-296): in Bash, output that goes to a file (echo $API_KEY > .env) is shown when the line prints the file
     sinks = bool(shell_call and re.search(r">|<<<|\btee\b", command))
     flow = (sh_shown(FD_DUP.sub(" ", command), secret, cwd, home, held and held.files(cwd)) if secret and shell_call
-            and shell == "bash" and (sinks or held and held.rows) else None)
+            and shell == "bash" and (sinks or held and (held.rows or re.search(r"\bmv\b", command))) else None)
     if flow and not sinks:  # 5.1.0 (KI-327): a line without a > is judged by its words; only a file of an earlier call is news
         flow = [h for h in flow[0] if h[1].endswith(HELD_TEXT)], False
     sunk = bool(flow and flow[1])
@@ -5480,6 +5637,8 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     if held and held.rows and value and not shell_call and (tool in ("Read", "NotebookRead") or tool == "Grep" and
             tool_input.get("output_mode") == "content" or action and "read" in action.split("_")):
         shown += [h for h in [held.files(cwd).get([value])] if h]
+    if held and held.rows and tool == "Grep" and tool_input.get("output_mode") == "content" and not shown:  # 6.0.0 (KI-402): a folder
+        shown += [h for h in [held.files(cwd).below_asked(tool_input)] if h]
     # 5.1.0 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
     other = {r["id"]: [ps_shown(s, [r], cwd, home) for s in scripts] for r in data["rules"] if scripts and r not in secret
              and any(m.get("shown") for m in as_list(r["match"]))}
@@ -5766,6 +5925,8 @@ def release_action(words):
         names = [n[10:] if n.startswith("refs/tags/") else n for k, n in enumerate(names) if not (k and n == "tag" and k + 1 < len(names))]
         if any(w.startswith("-") and w not in PUSH_FLAGS for w in rest) or len(names) < 2 or not re.fullmatch(r"[\w.-]+", names[0]) \
                 or any(not re.fullmatch(r"\w[\w./-]*", n) or n == "HEAD" or n.startswith("refs/") or ".." in n for n in names[1:]):
+            if len(names) > 1 and re.fullmatch(r"[\w.-]+", names[0]) and all(re.fullmatch(r":\w[\w./-]*", n) for n in names[1:]):  # 6.0.0 (KI-402)
+                return None, f"`:BRANCH` deletes it there; write `git push {names[0]} --delete {' '.join(n[1:] for n in names[1:])}`, that form can be released"
             return None, ("only the forms `git push REMOTE BRANCH` (or TAG) and `git push REMOTE --delete BRANCH` can be released (no bare "
                           "push, URL, SRC:DST, force, --all or --tags)")
         if gone and tags:
