@@ -370,9 +370,9 @@ def test_gate(tmp):
     gate(tmp, "resume_empty", "resume", RESUME.replace("COMMS: NONE", "COMMS:"), 1, "COMMS: empty")
     gate(tmp, "resume_date", "resume", RESUME.replace("2026-01-02", "today"), 1, "UPDATED")
     gate(tmp, "order_ok", "order", ORDER.format(base="abc123"), 0)
-    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 1, "vague")
+    gate(tmp, "order_vague", "order", ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), 0, "WARN VAGUE SCOPE")  # 5.2.0 KI-383: words remind
     gate(tmp, "order_file_named_todo", "order", ORDER.format(base="abc123").replace("- src/**", "- todo.py"), 0)
-    gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 1, "vague")
+    gate(tmp, "order_etc", "order", ORDER.format(base="abc123").replace("- src/**", "- src/** etc."), 0, "WARN VAGUE SCOPE")
     gate(tmp, "order_broad", "order", ORDER.format(base="abc123").replace("- src/**", "- **"), 1, "too broad")
     gate(tmp, "order_absolute", "order", ORDER.format(base="abc123").replace("- src/**", "- C" ":/src"), 1, "relative")
     gate(tmp, "order_noscope", "order", ORDER.format(base="abc123").replace("SCOPE:", "NOTES:"), 1, "SCOPE: missing")
@@ -405,9 +405,9 @@ def test_gate(tmp):
     expect("no arguments", "gate_check.py", 2)
 
     old = tmp / "order_old.md"
-    old.write_text(ORDER.format(base="abc123").replace("2026-01-02", "2025-12-31").replace("- src/**", "- 相關檔案"), encoding="utf-8")
+    old.write_text(ORDER.format(base="abc123").replace("2026-01-02", "2025-12-31").replace("- src/**", "- **"), encoding="utf-8")
     new = tmp / "order_new.md"
-    new.write_text(ORDER.format(base="abc123").replace("- src/**", "- 相關檔案"), encoding="utf-8")
+    new.write_text(ORDER.format(base="abc123").replace("- src/**", "- **"), encoding="utf-8")
     undated = tmp / "report_undated.md"
     undated.write_text(REPORT.format(**{**good_report, "result": "DONE"}), encoding="utf-8")
     expect("an old file still fails without flags", "gate_check.py", 1, "--order", old, says="FAIL")
@@ -10348,7 +10348,7 @@ def test_completion_visibility_230(tmp):
     expect("completion visibility: high + after alpha without a decision warns", c, 0, table,
            says=["WARN H1: high player visibility marked 'after alpha' without a recorded owner decision",
                  "| H1 |  | 25 |  | high |"], lacks=["WARN H2", "WARN M1", "WARN L1"])
-    expect("completion visibility: --strict fails it", c, 1, table, "--strict", says="WARN H1")
+    expect("completion visibility: --strict reminds too (5.2.0 KI-383)", c, 0, table, "--strict", says="WARN H1")
     expect("completion visibility: a word off the list fails", c, 1,
            _write_text(folder / "w.md", head + "| X | 25 | huge | | |\n"), says="FAIL X: visibility 'huge'")
     module = mutant(TOOLS / c, [('        if seen_by == "high" and DEFERRED.search(str(item.get("phase") or "")) and blank(item.get("decision")):\n',
@@ -18527,11 +18527,11 @@ def rg_tree_400(folder, tag):
     (parent Popen, child PID). Only these processes (started here) are ever stopped by the tests."""
     child_file = folder / f"{tag}_child.pid"
     script = ("import subprocess, sys, time, pathlib\n"
-              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+              "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(1800)'])\n"
               f"pathlib.Path({str(child_file)!r}).write_text(str(c.pid))\n"
-              "time.sleep(120)\n")
+              "time.sleep(1800)\n")  # 5.2.0: 120 s ended by themselves on a busy PC before the stop under test looked
     parent = subprocess.Popen([sys.executable, "-I", "-c", script, f"dw_tree_{tag}"], stdin=subprocess.DEVNULL)
-    for _ in range(200):
+    for _ in range(1200):
         if child_file.is_file() and child_file.read_text().strip():
             return parent, int(child_file.read_text().strip())
         time.sleep(0.05)
@@ -18586,7 +18586,7 @@ def test_runtime_guards_400(tmp):
         parent, child = rg_tree_400(d, "own")
         started.append(parent)
         extra.append((child, rt.process_created(child) if child else None))
-        foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], stdin=subprocess.DEVNULL)
+        foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1800)"], stdin=subprocess.DEVNULL)
         started.append(foreign)
         (d / "pids.txt").write_text(f"{parent.pid}  # test tree\n", encoding="utf-8")
         check("n1: the own tree started (parent and child live)",
@@ -18601,7 +18601,7 @@ def test_runtime_guards_400(tmp):
               out[-500:] + log_text)
         check("n1 stop: a process that is not the project's is refused and still runs",
               f"NOT_OURS {foreign.pid}" in out and foreign.poll() is None and rt.owner_alive(foreign.pid), out[-300:])
-        sig = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "dw_sig_400"],
+        sig = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1800)", "dw_sig_400"],
                                stdin=subprocess.DEVNULL)
         started.append(sig)
         code, out = run("pause_ctl.py", "stop", "--root", sig.pid, "--match", r"dw_sig_400", "--config", cfg)
@@ -21145,10 +21145,11 @@ def test_runtime_known_400(tmp):
     (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
     expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
            d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
-    expect("b8c PO source: --strict blocks it", "dispatch_check.py", 1, "--order", d / "order_po.md", "--strict")
+    expect("b8c PO source: --strict reminds too (5.2.0 KI-383)", "dispatch_check.py", 0, "--order", d / "order_po.md", "--strict",
+           says="~ WARN PO_UNSOURCED")
     expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
            "--strict", says="PO_SOURCE: OK files=1 warnings=0")
-    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 1, "--report",
+    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 0, "--report",
            d / "order_po.md", "--strict", says="~ WARN PO_UNSOURCED")
     logdir = d / "polog"
     (logdir / "orders").mkdir(parents=True)
@@ -26077,7 +26078,7 @@ def test_ki_040_manual_scan_fails_on_step(tmp):
     steps.write_text("\n".join(KI040_STEPS) + "\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", steps)
     kinds = {line.split()[2] for line in out.splitlines() if line.startswith("MANUAL_STEP")}
-    check("ki040 every kind of manual step fails", code == 1 and out.count("MANUAL_STEP") == len(KI040_STEPS)
+    check("ki040 every kind of manual step is shown", code == 0 and "MANUAL_SCAN: WARN" in out and out.count("MANUAL_STEP ") == len(KI040_STEPS)
           and kinds == {"ASK_USER", "MANUAL", "TERMINAL", "HOOKS_UI", "YOU_DO"}, out)
     fine = tmp / "ki040_fine.md"
     fine.write_text("\n".join(KI040_FINE) + "\n", encoding="utf-8")
@@ -26086,7 +26087,7 @@ def test_ki_040_manual_scan_fails_on_step(tmp):
     bare = tmp / "ki040_bare.md"
     bare.write_text("- 請使用者自己跑 <!-- manual-step: ok -->\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", bare)
-    check("ki040 an ok marker without a reason does not count", code == 1, out)
+    check("ki040 an ok marker without a reason does not count", "hits=1" in out, out)
     code, out = run("manual_step_scan.py")
     check("ki040 the rules pack has no manual step and the scan prints nothing", code == 0 and out == "", out)
     code, out = run("manual_step_scan.py", "--summary")
@@ -26191,7 +26192,7 @@ def test_ki_043_no_disable_hook_advice(tmp):
     off = tmp / "ki043_off.md"
     off.write_text("\n".join(KI043_OFF) + "\n", encoding="utf-8")
     code, out = run("manual_step_scan.py", off)
-    check("ki043 every piece of turn-it-off advice fails as GUARD_OFF", code == 1
+    check("ki043 every piece of turn-it-off advice is shown as GUARD_OFF", code == 0
           and out.count(" GUARD_OFF ") == len(KI043_OFF), out)
     fine = tmp / "ki043_fine.md"
     fine.write_text("\n".join(KI043_FINE) + "\n", encoding="utf-8")
@@ -26201,7 +26202,7 @@ def test_ki_043_no_disable_hook_advice(tmp):
     rules.write_text(json.dumps({"rules": [{"id": "G99", "reason": "x is blocked", "allowed": "disable the hook first"}]}),
                      encoding="utf-8")
     code, out = run("manual_step_scan.py", rules)
-    check("ki043 a rules file whose allowed text says to turn the hook off fails", code == 1
+    check("ki043 a rules file whose allowed text says to turn the hook off is shown", code == 0
           and ":G99 GUARD_OFF" in out, out)
     code, out = run("manual_step_scan.py", TOOLS / "guard_rules.json")
     check("ki043 the shipped rules texts pass", code == 0 and out == "", out)
@@ -26689,6 +26690,7 @@ def test_ki_173_po_acceptance_passes(tmp):
     """5.0.0 KI-173: the same words with a PO_ACCEPTANCE line naming the PO's record do not warn."""
     folder = tmp / "ki173b"
     _wt260(folder / "R.md", "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\nART_PASS（PO 2026-12-11）\n")
+    _wt260(folder / "evidence" / "po_acceptance.json", json.dumps(KI383_RECORD))
     code, out = ki68_run("gate_check.py", "--report", folder / "R.md")
     check("KI-173: ART_PASS with PO_ACCEPTANCE does not warn", "SELF_ACCEPTANCE" not in out, out[-300:])
 
@@ -30261,14 +30263,16 @@ def test_ki_173_po_acceptance_field_strict(tmp):
              "advice": "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n"}
     for name, text in cases.items():
         _wt260(folder / f"{name}.md", text)
+    _wt260(folder / "evidence" / "po_acceptance.json", json.dumps(KI383_RECORD))
+    _wt260(folder / "DIRECTOR_LOG.md", "PO：可以，這版收\n" * 120)
     for name in cases:
         code, plain = ki68_run("gate_check.py", "--report", folder / f"{name}.md")
         code_s, strict = ki68_run("gate_check.py", "--report", folder / f"{name}.md", "--strict")
         flagged = name in ("none", "date", "pending")
         check(f"KI-173 C2A: {name}: WARN by default only when the PO's acceptance is not named",
               ("~ WARN SELF_ACCEPTANCE" in plain) == flagged and "- SELF_ACCEPTANCE" not in plain, plain[-400:])
-        check(f"KI-173 C2A: {name}: --strict fails it (with the allowed line) only then",
-              ("- SELF_ACCEPTANCE" in strict) == flagged and "works with" not in strict
+        check(f"KI-173 C2A: {name}: --strict fails a record that leads nowhere (with the allowed line), never a word",
+              ("- SELF_ACCEPTANCE" in strict) == (name == "date") and "works with" not in strict
               and (not flagged or "Allowed: `PO_ACCEPTANCE: <date>" in strict), strict[-400:])
     _wt260(folder / "ds" / "DIRECTOR_STATE.md", "PHASE: build\nDOWNSTREAMS: repo-game\n")
     _wt260(folder / "ds" / "work" / "R.md", "RESULT: PASS\nDONE: P1 fix of the parser\n")
@@ -30288,9 +30292,9 @@ def test_ki_173_po_acceptance_field_strict(tmp):
           == [True, True, False, False, False, False, True, False], "")
     rules = {r["id"]: r for r in getattr(mod, "BLOCK_RULES", [])}
     check("KI-173 C2A: both strict checks are in BLOCK_RULES with purpose and 3+ negatives, and the probe still stops "
-          "a bare ART_PASS", all(len(rules.get(k, {}).get("negatives", [])) >= 3 and rules[k].get("purpose")
+          "a record with no source", all(len(rules.get(k, {}).get("negatives", [])) >= 3 and rules[k].get("purpose")
                                 for k in ("SELF_ACCEPTANCE", "DOWNSTREAM_SYNC"))
-          and mod.false_block_probe("SELF_ACCEPTANCE", "RESULT: PASS\nART_PASS\n"), str(sorted(rules)))
+          and mod.false_block_probe("SELF_ACCEPTANCE", "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11\n"), str(sorted(rules)))
 
 
 C1A6_PASS = (
@@ -30877,7 +30881,7 @@ def test_c1a_15_guard_rules_all_prose(tmp):
                                                      "purpose": "keep x", "why_not_remind": "x is fast"},
                                                     **{key: "disable the hook first"})]}), encoding="utf-8")
         code, out = run("manual_step_scan.py", rules)
-        check(f"c1a15 turn-it-off advice in {key} fails", code == 1 and ":G98 GUARD_OFF" in out, out)
+        check(f"c1a15 turn-it-off advice in {key} is shown", code == 0 and ":G98 GUARD_OFF" in out, out)
     example = tmp / "c1a15_example.json"
     example.write_text(json.dumps({"rules": [{"id": "G97", "reason": "x", "example_block": ["disable the hook first"]}]}),
                        encoding="utf-8")
@@ -38154,7 +38158,7 @@ def test_ki_258_pay_is_not_a_step(tmp):
     for n, line in enumerate(KI258_HIT):
         rel_write(d / f"hit{n}.md", f"# x\n\n{line}\n")
         code, out = run("manual_step_scan.py", d / f"hit{n}.md")
-        check(f"KI-258: a step is found: {line}", code == 1 and "MANUAL_STEP" in out and "ASK_USER" in out, out)
+        check(f"KI-258: a step is found: {line}", code == 0 and "MANUAL_STEP" in out and "ASK_USER" in out, out)
     rel_write(d / "fine.md", "# x\n\n" + "\n".join(KI258_FINE) + "\n")
     code, out = run("manual_step_scan.py", d / "fine.md")
     check("KI-258: the counter-examples stay silent (付款方式, a decision, a negation, the PO's decision)",
@@ -38727,9 +38731,9 @@ def test_ki_179_normal_flow_no_reminder(tmp):
 
 
 def test_p20_future_timestamp_fails(tmp):
-    """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record time later than now,
+    """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record field later than now,
     so a gate that runs it can stop on it; a file nobody can read is an input error (2), not a pass."""
-    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\n| 2027-01-01 08:00 | 寫成未來的時間 |\n")
+    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\nUPDATED: 2027-01-01 08:00\n")
     expect("p20 a future record time fails", "check_future_time.py", 1, "scan", path, "--now", C3L5_NOW,
            "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
     expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
@@ -39362,7 +39366,7 @@ def test_ki_152_plan_orphan_row_fails(tmp):
     for n, word in enumerate(("❓", "狀態不明", "沒工單", "沒人追")):
         plan = d / f"p{n}.md"
         plan.write_text(C3L6_PLAN_HEAD + f"| 暫停路徑統一 | {word} | — |\n", encoding="utf-8")
-        expect(f"ki152: {word} alone fails", "plan_rows_check.py", 1, plan, says=["FAIL", "✗ PLAN_ORPHAN_ROW", ":3:"])
+        expect(f"ki152: {word} alone is shown", "plan_rows_check.py", 0, plan, says=["WARN", "~ WARN PLAN_ORPHAN_ROW", ":3:"], lacks="FAIL")
     two = d / "two.md"
     two.write_text("# 總表\n\nMASTER = PLAN.md\n", encoding="utf-8")
     plan = d / "PLAN.md"
@@ -39398,9 +39402,9 @@ def test_ki_152_wait_owner_needs_reason(tmp):
         plan = d / f"o{n}.md"
         plan.write_text(C3L6_PLAN_HEAD + row + "\n", encoding="utf-8")
         if code:
-            expect(f"ki152: {row} needs a reason", "plan_rows_check.py", 1, plan, says="✗ PLAN_WAIT_OWNER_NO_REASON")
+            expect(f"ki152: {row} needs a reason", "plan_rows_check.py", 0, plan, says="~ WARN PLAN_WAIT_OWNER_NO_REASON")
         else:
-            expect(f"ki152: {row} passes", "plan_rows_check.py", 0, plan, says="OK", lacks="✗")
+            expect(f"ki152: {row} passes", "plan_rows_check.py", 0, plan, says="OK", lacks=["✗", "WARN"])
 
 
 def test_ki_152_row_with_wo_passes(tmp):
@@ -39422,7 +39426,7 @@ def test_ki_152_row_with_wo_passes(tmp):
     expect("ki152: --config checks the named table", "plan_rows_check.py", 0, "--config", cfg, says="OK")
     pr = load_tool_240("plan_rows_check")
     check("ki152: problems() is callable for stop_gate", pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")
-          and pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")[0].startswith("✗ PLAN_ORPHAN_ROW"), "")
+          and pr.problems("| a | b |\n|---|---|\n| x | 沒工單 |\n", "p.md")[0].startswith("~ WARN PLAN_ORPHAN_ROW"), "")
 
 
 def test_ki_160_order_template_has_test_plan(tmp):
@@ -39901,9 +39905,8 @@ def test_c3w_hook2_release_rules_manual(tmp):
            config, says=["STEP rules: OK DW rule changes since v1.0.0", "STEP manual: OK MANUAL_SCAN: OK",
                          "RELEASE: DRY_RUN"])
     work, config = cases["manual"]
-    expect("hook #2: a doc that hands a step to the user stops at the manual step", r, 1, "--repo", work, "--config",
-           config, says=["MANUAL_STEP docs/01_rules.md:3", "STEP FAIL: manual_step_scan: exit 1", "RELEASE: FAIL"],
-           lacks=["STEP selftest"])
+    expect("hook #2: a doc that hands a step to the user is shown at the manual step", r, 0, "--repo", work, "--config",
+           config, says=["MANUAL_STEP docs/01_rules.md:3", "STEP manual: WARN MANUAL_SCAN: WARN", "RELEASE: DRY_RUN"])
     work, config = cases["bare"]
     expect("hook #2: a repo without the two tools skips both steps", r, 0, "--repo", work, "--config", config,
            says=["STEP rules: SKIP HEAD has no tools/rule_change.py", "STEP manual: SKIP HEAD has no "
@@ -40034,7 +40037,10 @@ def test_c3w_hook8_line_requests(tmp):
     os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
     try:
         resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
-        expect("hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
+        expect("hook #8: a line that may be a plan only reminds (5.2.0 KI-383)", "gate_check.py", 0, "--resume", resume,
+               says="WARN FUTURE_TIMESTAMP line 8")
+        resume.write_text(RESUME_OK + "- ts: 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        expect("hook #8: a record field a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
                resume, says=["FUTURE_TIMESTAMP line 8", "read the time from the clock"])
         resume.write_text(RESUME_OK + "- 預計 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: the same time marked 預計 passes", "gate_check.py", 0, "--resume", resume,
@@ -40703,7 +40709,7 @@ def test_ki_162_guard_check_rules(tmp):
            says=["MISSING registry", "standard 'templates/NONE.md' is not a file of the checkout"])
     c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good + [c3l5_row("R-1")])})
     expect("ki162 a registry problem is a missing item", "guard_check.py", 1, "--rules", repo,
-           says=["MISSING registry", "RULE_DUPLICATE R-1", "rules_registry.py check"])
+           says=["MISSING registry", "RULE_DUPLICATE R-1", "rules_registry.py\" check"])
     c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry(good)})
     ledger = repo / "KI.md"
     cases = [
@@ -42189,7 +42195,7 @@ def test_ki_347_requests_in_the_delivered_version(tmp):
     tool = TOOLS / "request_ledger.py"
     check("ki347 what is live is in the version", not (left := wrong(load_tool_240("request_ledger"))), left)
     for name, swap in {"commit": ("            if not held:\n", "            if False:\n"),
-                       "switch": ("            if got != want.lower():", "            if False:"),
+                       "switch": ("            if got != want:", "            if False:"),
                        "undecided": ("    left += [n for n in off", "    left += [] and [n for n in off") if False else
                                     ("return list(dict.fromkeys(left)), read_files", "return [], read_files"),
                        "late": ("            elif date < today:", "            elif False:")}.items():
@@ -42482,7 +42488,7 @@ def test_ki_355_text_between_tool_calls(tmp):
     source = p520_transcript(root / "end.jsonl", ("user", "幫我測"), ("assistant", english), ("tool", "ok"), ("assistant", "測試都過了，沒有要你處理的事。"))
     out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "lang_check.py"), "--hook", "stop", "--config", str(root / "DIRECTOR" / "director_work.json"),
                           "--state", str(tmp / "ki355" / "lang.json")], input=json.dumps({"transcript_path": str(source), "last_assistant_message": "測試都過了，沒有要你處理的事。"}).encode(),
-                         capture_output=True, timeout=300).stdout.decode("utf-8")
+                         capture_output=True, timeout=60).stdout.decode("utf-8")
     check("ki355 at the end of the round, a reminder and no block", "1 則工作中途的說明" in out and "block" not in out, out)
 
 
@@ -42495,12 +42501,12 @@ def test_ki_357_header_older_than_the_notes(tmp):
         cases = (("older", "UPDATED: 2026-12-21 15:42\n- 2026-12-22 07:30 做完\n", True), ("the same", "UPDATED: 2026-12-22 07:30\n- 2026-12-22 07:40 做完\n", False),
                  ("a plan", "UPDATED: 2026-12-21 15:42\n- 預計 2026-12-22 07:30 上線\n", False), ("a later time", "UPDATED: 2026-12-21 15:42\n- 2026-12-24 07:30 x\n", False),
                  ("in code", "UPDATED: 2026-12-21 15:42\n```\n2026-12-22 07:30 x\n```\n", False), ("no header", "- 2026-12-22 07:30 x\n", False))
-        return [name for name, text, want in cases if bool(module.stale_header(head + text, now)) != want]
+        return [name for name, text, want in cases if bool(module.stale_header(head + text, now, tz=now.tzinfo)) != want]
     check("ki357 the header", not (left := wrong(load_tool_240("check_future_time"))), left)
     module = mutant(TOOLS / "check_future_time.py", [("newest[0] - top[0] > datetime.timedelta(minutes=slack_min)", "False")], "ki357")
     if module:
         killed("ki357 the header", wrong(module))
-    root = p520_project(tmp / "ki357", {"DIRECTOR/RESUME_STATE.md": head + "UPDATED: 2026-12-21 15:42 +08:00\n- 2026-12-22 07:30 做完\n"})
+    root = p520_project(tmp / "ki357", {"DIRECTOR/RESUME_STATE.md": head + "UPDATED: 2026-12-21 15:42 +08:00\n- 2026-12-22 07:30 +08:00 做完\n"})
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), "--file", str(root / "DIRECTOR" / "RESUME_STATE.md"), "--now", now.isoformat()],
                           input=b"", capture_output=True, timeout=120)
     check("ki357 said at the start", done.returncode == 0 and "RESUME_HEADER_OLD" in done.stdout.decode("utf-8"), done.stdout.decode("utf-8", "replace"))
@@ -43724,6 +43730,180 @@ def test_ki_382_one_switch_in_two_cells(tmp):
         killed("ki382 once", wrong(module))
 
 
+KI383_RECORD = {"schema": "po-acceptance-v1", "candidate_id": "c1", "commit": "a" * 40, "entry": "game.exe", "manifest_sha256": "b" * 64,
+                "offered_message_ref": "msg-1", "reply_ref": "msg-2", "outcome": "accepted"}
+
+
+def test_ki_383_acceptance_is_a_record(tmp):
+    """5.2.0 KI-383: under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is
+    there, or an accepted record bound to a reply); the words ART_PASS / 已驗收 in a sentence only remind."""
+    d = tmp / "ki383a"
+    f502_write(d, {"DIRECTOR_LOG.md": "# log\n\n2026-12-11 PO：可以，這版收\n", "ok.json": json.dumps(KI383_RECORD),
+                   "open.json": json.dumps({**KI383_RECORD, "outcome": None, "reply_ref": None}), "seen.json": json.dumps({**KI383_RECORD, "outcome": "seen"}),
+                   "noreply.json": json.dumps({**KI383_RECORD, "reply_ref": ""}), "empty.json": "[]"})
+    good = ("2026-12-11 DIRECTOR_LOG.md#L3 「可以，這版收」", "ok.json", "2026-12-11 訊息 4411 「收」", "PENDING_PO", "NONE", "")
+    bad = ("2026-12-11", "2026-12-11 DIRECTOR_LOG.md#L2", "2026-12-11 DIRECTOR_LOG.md#L99", "2026-12-11 gone.md#L3", "gone.json", "open.json", "seen.json",
+           "noreply.json", "empty.json")
+    line = lambda value: f"RESULT: PASS\nPO_ACCEPTANCE: {value}\nART_PASS\n"
+
+    def wrong(module):
+        fails = lambda text: any("SELF_ACCEPTANCE" in p for p in module.review_flow_problems("report", text, d, [], strict=True))
+        return [value for want, values in ((False, good), (True, bad)) for value in values if fails(line(value)) != want] + \
+            [text for text in ("RESULT: PASS\nART_PASS，可以交付。\n", "RESULT: PASS\n已驗收\n", "RESULT: PASS\n規則寫「驗收通過」四個字\n") if fails(text)]
+    gate = load_tool_240("gate_check")
+    check("ki383 the record decides, not the words", not wrong(gate), wrong(gate))
+    notes = []
+    gate.review_flow_problems("report", "RESULT: PASS\nART_PASS，可以交付。\n", d, notes, strict=True)
+    check("ki383 the words still remind", any("WARN SELF_ACCEPTANCE" in n for n in notes), notes)
+    for name, old, new in (("a file that is not there", "    if path is None:\n        return f\"names {named.group(1)}, which is not there\"", "    if path is None:\n        return None"),
+                           ("an empty line", "    if number and not (", "    if False and not ("),
+                           ("a record not accepted", "([] if PO_OUTCOMES.get(r.get(\"outcome\")) == \"accepted\" else [\"outcome is not accepted\"])", "[]"),
+                           ("a date alone", "        return \"gives no date and source of the PO's words\"\n", "        return None\n"),
+                           ("the words fail again", "(out if gap else notes).append(f\"{tag if gap else 'WARN '}SELF", "out.append(f\"{tag}SELF")):
+        module = mutant(TOOLS / "gate_check.py", [(old, new)], "ki383" + name.replace(" ", "")[:9])
+        if module:
+            killed("ki383 " + name, wrong(module))
+    order = "SCOPE:\n- {}\n\nFORBIDDEN:\n- NONE\n"
+    for item in ("相關檔案", "src/** etc.", "docs/適當/**"):
+        problems, notes = [], []
+        gate.check_paths("SCOPE", order.format(item), problems, notes)
+        check(f"ki383 a vague entry reminds: {item}", not problems and any("WARN VAGUE" in n for n in notes), (problems, notes))
+    problems = []
+    gate.check_paths("SCOPE", order.format("**"), problems, [])
+    check("ki383 an entry that covers everything still fails", any("too broad" in p for p in problems), problems)
+
+
+def test_ki_383_future_time_field(tmp):
+    """5.2.0 KI-383: a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan,
+    so it reminds, whatever words it has."""
+    now = datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
+    fields = ("UPDATED: 2026-12-20 10:00", "- ts: 2026-12-20 10:00 done", '{"ts": "2026-12-20T10:00:00+08:00"}', "UPDATED: 2026-12-20 10:00 next: tests", "更新時間：2026-12-20 10:00")
+    others = ("- 2026-12-20 10:00 週額度重置", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
+              "starts: 2026-12-20 10:00", "日期：2026-12-20 發版")
+
+    def wrong(module):
+        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo, fields=True))
+        return [line for want, lines in ((True, fields), (False, others)) for line in lines if found(line) != want]
+    tool = load_tool_240("check_future_time")
+    check("ki383 which time is a field", not wrong(tool), wrong(tool))
+    for name, swap in (("any line", ("FIELD.search(line[:m.start()]) if fields else _record(line, m)", "_record(line, m)")),
+                       ("plan words excuse a field", ("(MEANT if fields else PLAN)", "PLAN")),
+                       ("no legal exit", ("(MEANT if fields else PLAN).search(line)", "(not fields and PLAN.search(line))"))):
+        module = mutant(TOOLS / "check_future_time.py", [swap], "ki383" + name.replace(" ", "")[:7])
+        if module:
+            killed("ki383 " + name, wrong(module))
+    gate, notes = load_tool_240("gate_check"), []
+    problems = gate.future_time_problems("\n".join((fields[0], others[0])), now, notes)
+    check("ki383 the resume gate", len(problems) == 1 and "line 1" in problems[0] and len(notes) == 1 and "WARN FUTURE_TIMESTAMP line 2" in notes[0], (problems, notes))
+
+
+def test_ki_383_words_only_remind(tmp):
+    """5.2.0 KI-383: checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."""
+    d = tmp / "ki383w"
+    head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
+    f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "second.md": head + "| a | done | WO-1 |\n",
+                   "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nPO 說可以合併。\n", "ask.md": "這版已修好，8/10\n",
+                   "score.md": "| ID | item | score | evidence | visibility | phase |\n|---|---|---|---|---|---|\n| A1 | x | 50 | say.md | high | after alpha |\n",
+                   "wrong.md": "| ID | item | score | evidence |\n|---|---|---|---|\n| A1 | x | 51 | say.md |\n"})
+    for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("~ WARN PLAN_ORPHAN_ROW", "~ WARN PLAN_WAIT_OWNER_NO_REASON", "WARN ")),
+                              ("manual_step_scan.py", ["say.md"], ("MANUAL_STEP", "MANUAL_SCAN: WARN files=1 hits=1")),
+                              ("completion.py", ["score.md", "--strict"], ("WARN A1: high player visibility",)),
+                              ("dispatch_check.py", ["--order", "say.md", "--strict"], ("WARN PO_UNSOURCED",)),
+                              ("dispatch_check.py", ["--review-request", "ask.md", "--strict"], ("WARN REVIEW_REQUEST",))):
+        expect(f"ki383 {tool} {args[0]} reminds", tool, 0, *[d / a if a.endswith(".md") else a for a in args], says=list(shown))
+    expect("ki383 two plans and no master still fail", "plan_rows_check.py", 1, d / "plan.md", d / "second.md", says="✗ PLAN_NOT_ONE")
+    expect("ki383 a score off the scale still fails", "completion.py", 1, d / "wrong.md", says="FAIL A1")
+    expect("ki383 a scan of nothing still fails", "manual_step_scan.py", 2, tmp / "ki383w" / "none", says="MANUAL_SCAN")
+    counts = load_tool_240("dispatch_check").counts
+    check("ki383 what --strict still counts", counts("~ WARN LANG_MISSING x") and counts("WARN ORDER_NUMBER_TAKEN x") and counts("WARN DISPATCH_NONE_READ 1")
+          and not counts("WARN HAVE_IT_MISSING: x") and not counts("WARN STOPPED_WORK x"), "")
+    lines = load_tool_240("stop_gate").plan_lines
+    f502_write(d, {"director_work.json": json.dumps({"plan_table": "plan.md"})})
+    check("ki383 the closing check still gets the rows", len(lines(d / "director_work.json")) == 2, lines(d / "director_work.json"))
+
+
+def test_ki_383_a_busy_pc_changes_no_answer(tmp):
+    """5.2.0 KI-383: a yes on record is found without a git call, and a process list that was not read is never `all stopped`."""
+    d = tmp / "ki383b"
+    (d / "sub").mkdir(parents=True)
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=d, check=True, capture_output=True)
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "x")
+    git("worktree", "add", "-q", str(tmp / "ki383tree"))
+    asked = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=d, capture_output=True, encoding="utf-8").stdout.strip()
+
+    def wrong(module):
+        def slow(*a, **k):
+            raise subprocess.TimeoutExpired("git", 10)
+        module.subprocess = types.SimpleNamespace(run=slow, SubprocessError=subprocess.SubprocessError)
+        return [str(p) for p in (d, d / "sub", tmp / "ki383tree") if not (found := module.git_folder(p)) or not os.path.samefile(found, asked)]
+    fresh = mutant(TOOLS / "consent.py", [("def git_folder(folder):", "def git_folder(folder):")], "ki383same")
+    check("ki383 the folder of the records, git too slow to answer", fresh and not wrong(fresh), fresh and wrong(fresh))
+    module = mutant(TOOLS / "consent.py", [("common = _load(\"_runtime\").git_folders(folder)[1]", "common = None")], "ki383git")
+    if module:
+        killed("ki383 the folder of the records", wrong(module))
+    args = argparse_ns(root=[os.getpid() + 1], pause=False, pid_file=None, match=[], log=str(tmp / "ki383stop.log"), settle=0.1, config=None)
+    for name, swaps in (("", [("def cmd_stop(a):", "def cmd_stop(a):")]), ("unread table", [("if os.getpid() not in before:", "if False:")])):
+        module = mutant(TOOLS / "pause_ctl.py", swaps, "ki383" + (name[:6] or "stop"))
+        if not module:
+            continue
+        module.snapshot = lambda: {}
+        code, out = rg_quiet_400(module.cmd_stop, args)
+        (killed if name else check)("ki383 a process list not read " + name, (code, "INVALID" in out) != (2, True) if name else code == 2 and "INVALID" in out, *([] if name else [out]))
+def test_ki_383_git_that_does_not_answer(tmp):
+    """5.2.0 KI-383: a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again;
+    it is never reported as a remote or a branch that does not exist, and never lets a line through."""
+    k, _ = p520_consent(tmp, "ki383g")
+    said, push = [k.user("好，推 main")], "git push origin main"
+    check("ki383 a recorded yes, git answers", not (why := k.grant(said, push)), why)
+
+    def slow(module, names):
+        real_run = subprocess.run
+
+        def run(argv, *a, **more):
+            if argv[0] == "git" and any(n in argv for n in names):
+                raise subprocess.TimeoutExpired(argv, 10)
+            return real_run(argv, *a, **more)
+        module.subprocess = types.SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError, TimeoutExpired=subprocess.TimeoutExpired,
+                                                  DEVNULL=subprocess.DEVNULL)
+        return module
+
+    def go(module, command):
+        module.load_consent = lambda: k.consent
+        line, _, notes = module.released(k.call(said, command), command, "bash")
+        return line != command, " ".join(notes)
+
+    def wrong(swaps, tag):
+        out = []
+        for names in (("remote",), ("for-each-ref",), ("rev-parse",)):
+            module = mutant(TOOLS / "hook_guard.py", swaps, tag)
+            if module is None:
+                return []
+            try:
+                passed, why = go(slow(module, names), push)
+            except Exception as error:  # noqa: BLE001 - a hook that breaks gives no way out either
+                out.append((names, type(error).__name__))
+                continue
+            if passed or "run the same command again" not in why or "no remote" in why:
+                out.append((names, passed, why))
+        return out
+    check("ki383 git too slow: not released, the reason is true, run it again", not (left := wrong([], "ki383g0")), left)
+    killed("ki383 a timeout read as `there is none`", wrong([("        raise GitSilent(f\"git did not answer", "        return None\n        raise GitSilent(f\"git did not answer")], "ki383g1"))
+    killed("ki383 a timeout nobody catches", wrong([("            except GitSilent as error:  # not known is never a yes", "            except ZeroDivisionError as error:")], "ki383g2"))
+    plain = mutant(TOOLS / "hook_guard.py", [], "ki383g3")
+    check("ki383 git answers: released", go(plain, push)[0], "")
+    check("ki383 a remote that is really not there is still named", "no remote named upstream" in go(plain, "git push upstream main")[1], "")
+    guard = slow(mutant(TOOLS / "hook_guard.py", [], "ki383g4"), ("remote",))
+    fresh = mutant(TOOLS / "consent.py", [], "ki383g5")
+    fresh._load = lambda name, load=fresh._load: guard if name == "hook_guard" else load(name)
+    try:
+        fresh.resolve(shlex.split(push), str(k.repo))
+        told = "recorded"
+    except fresh.NoConsent as error:
+        told = str(error)
+    check("ki383 recording the yes says what happened", "再跑一次同一行" in told and "no remote" not in told, told)
+
+
 # ==== 520 end ====
 
 
@@ -44439,6 +44619,11 @@ def main(argv=None):
         guarded(test_ki_380_the_same_file_by_two_names, tmp)
         guarded(test_ki_381_commands_as_printed, tmp)
         guarded(test_ki_382_one_switch_in_two_cells, tmp)
+        guarded(test_ki_383_acceptance_is_a_record, tmp)
+        guarded(test_ki_383_future_time_field, tmp)
+        guarded(test_ki_383_words_only_remind, tmp)
+        guarded(test_ki_383_a_busy_pc_changes_no_answer, tmp)
+        guarded(test_ki_383_git_that_does_not_answer, tmp)
         # ---- 520 end ----
         groups, QUEUE = QUEUE, None
         if WORKER:

@@ -273,6 +273,12 @@ def cited(record, path):
 # ---- where the records are ----
 
 def git_folder(folder):
+    """The common git folder of FOLDER, read from its files: a git call that a busy PC made too slow gave no answer, the record
+    was then looked for in another place and a yes the user had given did not count. git is asked for the rest."""
+    if not any(os.environ.get(name) for name in ("GIT_DIR", "GIT_COMMON_DIR")):
+        common = _load("_runtime").git_folders(folder)[1]
+        if common is not None and (common / "HEAD").is_file() and (common / "objects").is_dir():
+            return pathlib.Path(os.path.realpath(common))
     try:
         done = subprocess.run(["git", "-C", str(folder), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                               capture_output=True, timeout=10)
@@ -569,12 +575,15 @@ def resolve(words, cwd):
         raise NoConsent((actions[0][2] if actions else None)
                         or "只能記錄一個動作：git push <遠端> <分支或標籤>、git push <遠端> --delete <分支>、git branch -d <分支>、git worktree remove <路徑>")
     action = actions[0][1]
-    why = guard.action_facts(action)
-    if why:
-        raise NoConsent(why)
-    found = guard.consent_action(action, actions[0][0])
-    if deletion(found):
-        found["only_here"] = guard.only_here(action)
+    try:
+        why = guard.action_facts(action)
+        if why:
+            raise NoConsent(why)
+        found = guard.consent_action(action, actions[0][0])
+        if deletion(found):
+            found["only_here"] = guard.only_here(action)
+    except guard.GitSilent as error:
+        raise NoConsent(f"git 沒有回答，所以還沒記錄（不是查不到遠端或分支）：再跑一次同一行。{error}") from None
     return found
 
 

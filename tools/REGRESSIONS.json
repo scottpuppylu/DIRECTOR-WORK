@@ -3445,6 +3445,46 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a switch, a commit or a check written in two cells of one row is looked at and told once."
+    },
+    {
+      "name": "test_ki_383_acceptance_is_a_record",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "under --strict the PO's acceptance is judged by the record PO_ACCEPTANCE names (a date and a source that is there, or an accepted record bound to a reply); the words ART_PASS / 已驗收 in a sentence only remind."
+    },
+    {
+      "name": "test_ki_383_future_time_field",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a time later than now fails in a record field only (UPDATED:, ts:, RAN ...); any other line may be a plan, so it reminds, whatever words it has."
+    },
+    {
+      "name": "test_ki_383_words_only_remind",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "checks that read a sentence show their line and end with exit 0, --strict too; the facts beside them still fail."
+    },
+    {
+      "name": "test_ki_383_a_busy_pc_changes_no_answer",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes on record is found without a git call, and a process list that was not read is never `all stopped`."
+    },
+    {
+      "name": "test_ki_383_git_that_does_not_answer",
+      "ki": "KI-383",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a git call that ran out of time is `not known`: the yes is not used, the reason says so and to run it again; it is never reported as a remote or a branch that does not exist, and never lets a line through."
     }
   ]
 }
