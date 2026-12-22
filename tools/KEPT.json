@@ -1355,6 +1355,14 @@
    "name": "tools/install.py --rules",
    "changed": "install、manifest 的預設照舊；新的 rollback 也有 --rules，沒寫時用升級留下的備份",
    "because": "KI-422：一個指令退回前一版"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook",
+   "checks": [
+    "config without a version counts as 1:"
+   ],
+   "because": "KI-360：預設門檻改成 40 萬。舊測試先照預設值裝好，再拿寫 25 萬的設定檔對，所以報「還沒設好」；沒寫版本的設定檔照樣當第 1 版"
   }
  ],
  "calls": []

@@ -766,7 +766,8 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
         lasting = consent.stop_lasting(places, version, write=False) if stops else []
         lines += [f"~ WOULD_STOP {len(lasting)} 條長期同意：{'、'.join(lasting)}"] if lasting else []
         return 0, lines + [f"ROLLBACK: DRY_RUN version={version} (add --execute to go back; nothing in the project is deleted)"]
-    if not take_lock(lock):
+    mine = take_lock(lock)
+    if not mine:
         return 1, lines + [f"ROLLBACK: BUSY {lock} exists: another install is running; run again after it ends"]
     note_lock(lock, before=now, rollback=version)
     try:
