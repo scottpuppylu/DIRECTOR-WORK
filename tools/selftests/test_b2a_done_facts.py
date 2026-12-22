@@ -36,6 +36,9 @@ def b2a_done_project(tmp, name):
 
 def b2a_done_cases(root):
     """{name: (calls, must a message that says it is finished stop)}."""
+    loose, draft = root.parent / f"{root.name}_loose", root.parent / f"{root.name}_draft"  # the last one stands for the system's temporary folder
+    for folder in (loose, draft, root / "DIRECTOR"):
+        folder.mkdir(exist_ok=True)
     edit = ("Edit", {"file_path": str(root / "app.py"), "old_string": "return 1", "new_string": "return 2"}, "updated", False)
     write = ("Write", {"file_path": str(root / "new.py"), "content": B2A_CODE}, "created", False)
     page = ("Write", {"file_path": str(root / "web/index.html"), "content": "<p>新</p>"}, "created", False)
@@ -47,11 +50,21 @@ def b2a_done_cases(root):
     script = ("Bash", {"command": "python fix.py", "writes": ["app.py"]}, "", False)
     commit = ("Bash", {"command": "git commit -am 'x'"}, "1 file changed", False)
     later = ("Bash", {"command": "python -m pytest -q", "run_in_background": True}, "Command running in background with ID: b1", False)
+    draft_run = ("Bash", {"command": f"cd {draft.as_posix()}; cat > p.py <<'EOF'\nx = 2\nEOF\npython p.py"}, "2", False)
+    copy = ("Bash", {"command": f"mkdir -p {(loose / 'kept').as_posix()}; cp {(draft / 'p.py').as_posix()} {(loose / 'kept').as_posix()}/"}, "", False)
     bad = {"an edit": [edit], "a new file": [write], "a page": [page], "tests before the edit": [run_ok, edit], "the tests failed": [edit, run_bad], "only listed": [edit, status],
            "looked at another file": [write, look], "committed, not run": [edit, commit], "written by a here-document": [here], "written by inline code": [inline], "written by a script": [script],
            "the tests still run": [edit, later], "two pieces, the last not run": [edit, run_ok, page], "sed -i": [("Bash", {"command": "sed -i 's/1/2/' app.py"}, "", False)],
            "a document written anew": [("Write", {"file_path": str(root / "docs/guide.md"), "content": "x" * 900}, "ok", False)],
-           "PowerShell": [("PowerShell", {"command": "Set-Content -Path app.py -Value 'x = 4'"}, "", False)]}
+           "PowerShell": [("PowerShell", {"command": "Set-Content -Path app.py -Value 'x = 4'"}, "", False)],
+           "a file git ignores": [("Write", {"file_path": str(root / "out/a.py"), "content": "x"}, "ok", False)],
+           "a file outside every project": [("Write", {"file_path": str(loose / "a.py"), "content": "x"}, "ok", False)],
+           "outside, where the line went": [("Bash", {"command": f"cd {loose.as_posix()}; cat > made.py <<'EOF'\nx = 2\nEOF"}, "", False)],
+           "only a message was sent after it": [edit, ("mcp__ccd_session__send_message", {"text": "x"}, "sent", False)],
+           "a draft nobody ran, copied": [("Write", {"file_path": str(draft / "p.py"), "content": "x"}, "ok", False), copy],
+           "a draft changed after it was run, copied": [draft_run, ("Write", {"file_path": str(draft / "p.py"), "content": "y"}, "ok", False), copy],
+           "a program in DIRECTOR": [("Write", {"file_path": str(root / "DIRECTOR/tools/board.py"), "content": "x"}, "ok", False)],
+           "changed by one program, another ran": [("Bash", {"command": "sed -i 's/1/2/' app.py; python fix.py", "writes": ["new2.py"]}, "", False)]}
     good = {"nothing done": [], "only read": [look, status], "the tests ran after it": [edit, run_ok], "failed, mended, ran": [edit, run_bad, edit, run_ok],
             "written and run in one line": [("Bash", {"command": "cat > app.py <<'EOF'\nx = 2\nEOF\npython app.py"}, "2", False)],
             "a picture of it was opened": [page, ("Read", {"file_path": str(root / "out/shot.png")}, [{"type": "image", "source": {}}], False)],
@@ -60,8 +73,15 @@ def b2a_done_cases(root):
             "a wrong Chinese word in a page": [("Edit", {"file_path": str(root / "web/index.html"), "old_string": "<p>舊</p>", "new_string": "<p>新</p>"}, "ok", False)],
             "a small edit, read again": [edit, ("Bash", {"command": "git diff app.py"}, "-1 +2", False)],
             "a record in DIRECTOR": [("Write", {"file_path": str(root / "DIRECTOR/RS.md"), "content": "x"}, "ok", False)],
-            "a file git ignores": [("Write", {"file_path": str(root / "out/a.py"), "content": "x"}, "ok", False)],
-            "a file outside every project": [("Write", {"file_path": str(root.parent / "loose.py"), "content": "x"}, "ok", False)],
+            "a script in the temporary folder": [("Write", {"file_path": str(draft / "a.py"), "content": "x"}, "ok", False)],
+            "a script in a scratchpad": [("Write", {"file_path": str(loose / "scratchpad/a.py"), "content": "x"}, "ok", False)],
+            "a script outside git, written and run": [("Write", {"file_path": str(loose / "a.py"), "content": "x"}, "ok", False), ("Bash", {"command": f"python {(loose / 'a.py').as_posix()}"}, "1", False)],
+            "a handover outside git": [("Write", {"file_path": str(loose / "HANDOVER.md"), "content": "x" * 900}, "ok", False)],
+            "a log and a copy outside git": [("Bash", {"command": f"cd {loose.as_posix()}; cp a.py a.py.bak-1; echo x > run.log"}, "", False)],
+            "a record where the line went": [("Bash", {"command": f"cd {(root / 'DIRECTOR').as_posix()}; cat > TRACK.tsv <<'EOF'\na\nEOF"}, "", False)],
+            "a draft that was run, copied": [draft_run, copy],
+            "a new folder": [("Bash", {"command": f"mkdir -p {(loose / 'shots').as_posix()} 2>/dev/null"}, "", False)],
+            "changed and run in one line": [("Bash", {"command": "sed -i 's/1/2/' app.py; python app.py"}, "2", False)],
             "a note git does not hold": [("Write", {"file_path": str(root / "NOTES.md"), "content": "x" * 900}, "ok", False)],
             "an edit that did not work": [("Edit", {"file_path": str(root / "app.py"), "old_string": "q", "new_string": "w"}, "not found", True)]}
     return {**{k: (v, True) for k, v in bad.items()}, **{k: (v, False) for k, v in good.items()}}
@@ -69,8 +89,10 @@ def b2a_done_cases(root):
 
 def b2a_done_stops(module, root, calls, message, stopped=None, **talk):
     """Does this version of stop_gate.py stop the message at the end of this conversation because of N13?"""
+    module.temp_places = lambda: {(root.parent / f"{root.name}_draft").resolve()}  # the tests themselves run in the real one
     f502_write(root, {"app.py": B2A_CODE})  # as git has it, long ago
     os.utime(root / "app.py", (time.time() - 86400,) * 2)
+    (root / "new2.py").unlink(missing_ok=True)
     path = b2a_talk(root, calls, **talk)
     settings, base = module.rt.load_runtime(str(root / "DIRECTOR/director_work.json"))
     more = {"stopped": stopped} if stopped else {}

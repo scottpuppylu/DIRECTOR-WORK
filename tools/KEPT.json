@@ -1307,6 +1307,42 @@
     "mutation dw6: the director session would write:"
    ],
    "because": "KI-344：拿掉總監的身分後，工作線改到沒有工單的檔也會停一次，所以舊的弄壞法看不出差別；新測試把資料夾換到專案外後照樣抓到"
+  },
+  {
+   "kind": "looser",
+   "name": "test_hook_rules",
+   "tool": "hook_guard.py",
+   "call": "PURPOSE.md\\\", \\\"old_string\\\": \\\"a\\\"",
+   "user_words": "「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」「Dw內的初衷檔規則也該是這樣」（使用者 12-22）",
+   "covers": "KI-406：總監用 Edit／Write 在 PURPOSE.md 加一句或改寫一句，不再先問；改掉的舊句和新句列給他看並記進紀錄。拿掉任何一句（條目、段落、標題）、第一份、shell 寫入、工作線和子代理改，照樣先問"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_rules",
+   "checks": [
+    "hook_guard rules G55 example_block"
+   ],
+   "because": "KI-406：同上兩句使用者原話；舊例子是改寫一句，現在放行並列出舊句新句。新例子換成該問的：拿掉一條、第一份、shell 寫入"
+  },
+  {
+   "kind": "old test",
+   "name": "test_guard_modes",
+   "checks": [
+    "guard modes heredoc/quote: python reading a heredoc"
+   ],
+   "because": "KI-430（變嚴，總監 12-23 裁定）：這段 here-document 用 os.system 真的跑 git push，5.1.0 當成文字放過，現在照同樣的指令停；只印出 git push 字樣的照樣放行"
+  },
+  {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G55",
+   "changed": "總監加或改寫 PURPOSE.md 的一句不再先問，改掉的舊句和新句列給他看並記進紀錄；拿掉任何一句、第一份、shell 寫入、工作線改，照樣先問",
+   "because": "KI-406：使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」「Dw內的初衷檔規則也該是這樣」"
+  },
+  {
+   "kind": "section",
+   "name": "templates/PO_MESSAGE.md#還沒確認的事",
+   "now": "templates/PO_MESSAGE.md#還有什麼沒做",
+   "because": "KI-399：交件固定三段；沒驗證、沒查的寫在「還有什麼沒做」，不另開一段"
   }
  ],
  "calls": []

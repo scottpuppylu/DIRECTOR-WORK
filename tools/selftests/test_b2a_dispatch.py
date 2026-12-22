@@ -235,7 +235,17 @@ def test_b2a_purpose_by_the_director(tmp):
     f502_write(root, {"PURPOSE.md": "# 初衷\n\n1. 一條連結就能開工。\n2. 省額度，不犧牲品質。\n"})
     edit = lambda old, new: {"tool_name": "Edit", "tool_input": {"file_path": str(root / "PURPOSE.md"), "old_string": old, "new_string": new}}  # noqa: E731
     more, other, gone = edit("品質。\n", "品質。\n3. 先查再做。\n"), edit("一條連結就能開工。", "一條連結就能開工，不用裝東西。"), edit("2. 省額度，不犧牲品質。\n", "")
-    got = {name: ki67_hook(root, call, who)[0] for name, call, who in (
+    f502_write(root / "long", {"PURPOSE.md": "# 初衷\n\n不可以花使用者的錢，要花先問他。\n\n1. 一條連結就能開工。\n2. 一條連結就能開工了。\n"})
+    wide = lambda old, new: ki67_hook(root / "long", {"tool_name": "Edit", "tool_input": {"file_path": str(root / "long/PURPOSE.md"), "old_string": old, "new_string": new}})  # noqa: E731
+    check("b2b1 406 a sentence or a heading that goes is asked", [wide(old, new)[0] for old, new in (("不可以花使用者的錢，要花先問他。\n", ""), ("# 初衷\n", ""), ("2. 一條連結就能開工了。\n", ""), ("沒有這一句", "x"))] == ["ask"] * 4)
+    log = root / "audit.jsonl"
+    code, out, err = rg_hook_400("hook_guard.py", ["--mode", "block", "--rules", TOOLS / "guard_rules.json", "--profile", "director", "--audit", log], {
+        "tool_name": "Edit", "session_id": "s", "cwd": str(root / "long"), "tool_input": {"file_path": str(root / "long/PURPOSE.md"), "old_string": "不可以花", "new_string": "可以花"}}, cwd=root / "long")
+    said, kept = json.loads(out or "{}").get("hookSpecificOutput", {}), log.read_text(encoding="utf-8") if log.is_file() else ""
+    check("b2b1 406 a sentence turned round goes, and both are shown and kept", code == 0 and "permissionDecision" not in said and all(
+        x in said.get("additionalContext", "") and x in kept for x in ("舊：不可以花使用者的錢", "新：可以花使用者的錢", "要先問他")), (code, out, err, kept[-300:]))
+    check("b2b1 406 adding a line shows nothing", ki67_hook(root / "long", {"tool_name": "Edit", "tool_input": {"file_path": str(root / "long/PURPOSE.md"), "old_string": "# 初衷\n", "new_string": "# 初衷\n\n多一句。\n"}}) == ("allow", ""))
+    got = {name: ki67_hook(root, call, who)[0] or "allow" for name, call, who in (
         ("more", more, "director"), ("other words", other, "director"), ("gone", gone, "director"), ("a worker", more, "worker"), ("shell", ki67_sh("echo goal >> PURPOSE.md"), "director"))}
     (root / "PURPOSE.md").unlink()
     got["the first one"] = ki67_hook(root, {"tool_name": "Write", "tool_input": {"file_path": str(root / "PURPOSE.md"), "content": "1. 新的\n"}}, "director")[0]

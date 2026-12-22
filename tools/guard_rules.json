@@ -488,12 +488,13 @@
       "category": "purpose",
       "decision": {"worker": "ask", "director": "ask"},
       "reason": "only the Director changes PURPOSE.md, from what the PO said (docs/01); taking an item away is the PO's to decide",
-      "allowed": "the Director adds or rewords an item with Edit / Write, notes the PO's words and tells him (not asked); a worker puts the idea into its report; an item that goes: ask the PO",
+      "allowed": "the Director adds or rewords a line with Edit / Write, notes the PO's words and tells him (not asked; the old and new lines are shown); a worker puts the idea into its report; a line that goes: ask the PO",
       "purpose": "the project's purpose is set by the PO, not by an agent (5.0.0 KI-167)",
       "why_not_remind": "an agent that rewrites the purpose changes what every later work order is checked against",
       "match": {"kind": "path", "tools": ["Write", "Edit", "MultiEdit", "NotebookEdit"], "globs": ["**/PURPOSE.md"], "shell_write": true},
       "example_block": [
-        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "a", "new_string": "b"}},
+        {"tool_name": "Edit", "tool_input": {"file_path": "PURPOSE.md", "old_string": "- 省額度，不犧牲品質。", "new_string": ""}},
+        {"tool_name": "Write", "tool_input": {"file_path": "new/PURPOSE.md", "content": "1. the first item"}},
         {"tool_name": "Bash", "tool_input": {"command": "python -c \"open('PURPOSE.md','w').write('x')\""}}
       ],
       "example_allow": [

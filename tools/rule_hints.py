@@ -621,6 +621,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             pass
     if event == "PostToolUse" and not payload.get("agent_id"):
         box += middle_language(payload, repo, session, state_dir, audit, pending)  # 6.0.0 (KI-355)
+        box += date_line(None, payload, session, state_dir, audit, pending)  # 6.0.0 (KI-400)
     # cheap gate: most calls trigger nothing and must not even read the settings
     if event == "PreToolUse" and not (START_TOOLS.match(tool) or SEND_TOOLS.match(tool) or tool in agent_tools() or command):
         return box
@@ -692,6 +693,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                     found.append(("H-183", f"PO 待決裡有總監可自決的事（{items[0][1]}）：撤得回的事總監自己決定，"
                                            f"不丟 PO（docs/06b 自決清單）"))
     else:  # Stop
+        if not payload.get("agent_id"):
+            early += date_line(payload.get("last_assistant_message"), payload, session, state_dir, audit)  # 6.0.0 (KI-400)
         _, entry = _round(state_dir, session)
         counts = entry.get("counts") or {}
         limit = int(conf.get("message_limit") or 8)
@@ -814,6 +817,29 @@ def middle_language(payload, repo, session, state_dir, audit=None, pending=None)
         return []
 
 
+def date_line(text, payload, session, state_dir, audit=None, pending=None):
+    """6.0.0 (KI-400): once a round, when what the user reads (TEXT, or what was said before this tool call) names a day still to come and
+    nothing says where it is from. What the user wrote himself is a source."""
+    source = payload.get("transcript_path")
+    try:
+        if text is None:
+            text = "\n".join(_load("lang_check").round_texts(source, 65536)[-1:]) if isinstance(source, str) and source else ""
+        dates, now = _load("check_future_time"), datetime.datetime.now().astimezone()
+        if not text or not dates.unsourced(text, now):
+            return []
+        said = "\n".join(str(m.get("content") or "") for m in read_messages(source, TAIL_BYTES) if is_user(m)) if source else ""
+        found = dates.unsourced(text, now, said)
+        if not found:
+            return []
+        line, key = f"{found[0][1]}：{dates.NO_SOURCE}", f"{session}:{_round(state_dir, session)[1].get('n', 0)}"
+        shown = _load("hints").hint("H-400", line, round_key=key, state_dir=state_dir, audit=audit, mark=pending is None)
+        if shown and pending is not None:
+            pending.append({"rule": "H-400", "text": line, "key": key, "audit": audit})
+        return [shown] if shown else []
+    except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
+        return []
+
+
 def resume_hint(resume_path, session, state_dir=None, audit=None):
     """5.0.0 C3W hook #4 (KI-177): `HINT H-177: ...` when proc_tree finds cut-off IN_FLIGHT work in resume_path, through
     hints.hint with a key of the session and the text (shown once a session until the text changes), else None."""
@@ -830,9 +856,24 @@ def hook_lines(event, payload, repo, *, state_dir=None, audit=None, now=None, pe
     """5.0.0 C3W hook #1: for_event for a hook entry; any error gives [] (a reminder never costs the hook its job).
     pending: see for_event (5.0.0 C4B B4)."""
     try:
-        return for_event(event, payload, repo, state_dir=state_dir, audit=audit, now=now, pending=pending)
+        lines = for_event(event, payload, repo, state_dir=state_dir, audit=audit, now=now, pending=pending)
+        return lines if event == "Stop" else three_lines(lines, payload, repo, state_dir, pending)
     except Exception:  # noqa: BLE001 - reminders only: a broken one is silent, the hook's own decision stands
         return []
+
+
+def three_lines(lines, payload, repo, state_dir, pending):
+    """6.0.0 (KI-388): at most three lines a call while work goes on: first what is about this very call, then what waited; the rest comes
+    with the next calls. Kept once the hook has printed (pending) or right away."""
+    notices = _load("notices")
+    state = notices.home(repo) or pathlib.Path(state_dir or pathlib.Path(repo or ".") / ".dw_state")
+    who = str(payload.get("agent_id") or payload.get("session_id") or "-")
+    shown, left = notices.few(state, who, sorted(lines, key=lambda line: not line.startswith("HINT ")))
+    if pending is None:
+        notices.keep_rest(state, who, left)
+    else:
+        pending.append({"rest": left, "box": str(state), "session": who})
+    return shown
 
 
 def delivered(pending, state_dir):
@@ -841,11 +882,14 @@ def delivered(pending, state_dir):
     try:
         hints = _load("hints")
         for item in pending or []:
+            if "rest" in item:
+                _load("notices").keep_rest(item["box"], item["session"], item["rest"])
+                continue
             if "box" in item:
                 _load("notices").given(item["box"], item["session"], item["sources"])
                 continue
-            hints.mark_shown(item["rule"], item["text"], round_key=item["key"], state_dir=state_dir,
-                             audit=item.get("audit"))
+            if hints.mark_shown(item["rule"], item["text"], round_key=item["key"], state_dir=state_dir, audit=item.get("audit")):
+                _load("notices").count(state_dir, item["rule"])  # KI-395
     except Exception:  # noqa: BLE001 - see the docstring
         pass
 

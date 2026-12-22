@@ -69,7 +69,7 @@
 
 ### 一本帳（6.0.0，KI-420）
 
-每種事實只有一份正本，寫在 `INDEX.md`；其他清單由程式從正本產生，不手改，也不做兩份互相同步（舊檔會蓋掉新的，沒有錯誤訊息）。專案原本就有自己的檔，登記那一份，不另開新的。
+每種事實只有一份正本，寫在 `INDEX.md`；其他清單由程式從正本產生，不手改，也不做兩份互相同步（舊檔會蓋掉新的，沒有錯誤訊息）。專案原本就有自己的檔，登記那一份，不另開新的。和正本不一致的，`request_ledger.py` 會列出來。
 
 | 事實 | 正本（專案沒有自己的檔時） | 記什麼 | 誰寫、什麼時候 |
 |---|---|---|---|
@@ -80,6 +80,8 @@
 | 等使用者決定的 | `PO_PENDING.md` | 問題、建議、不回答會怎樣 | 總監 |
 | 之後再做的 | `REQUESTS.md` 登記的「之後再做」清單 | 做什麼、誰負責、什麼時候叫醒它 | 決定延後的人，當下 |
 | 做到哪 | 各線的 `RESUME_STATE.md` | 現在、下一步、上一個結果驗證過沒 | 做的人，每完成一段 |
+
+同一串事手動做到第三次，總監判斷要不要做成固定做法；先用 `have_it.py find` 查有沒有現成的（KI-397）。
 
 ### 不再犯同樣的錯（6.0.0，KI-420）
 
@@ -112,7 +114,7 @@
 - Worker 在 gate 完成、卡住、需要裁決、要偏離工單時回報，一個 gate 只送**一則完整**的 TASK REPORT（`templates/TASK_REPORT.md`）。
 - 暫存檔放工單的 `WORK_DIR`，不放 scratchpad 或系統暫存資料夾：那裡總監看不到、重跑不到，session 結束可能就沒了（L-053）；RAN 寫的也是 `WORK_DIR` 裡的路徑。設好環境變數 `WORK_DIR`，DW 工具會自己放到 `WORK_DIR/tmp`；自寫的指令在同一個呼叫裡加 `TMPDIR=<WORK_DIR>/tmp`（只 export TEMP 在 Git Bash 沒用）。
 - 交件前 worker 跑三支工具，把結論行貼進 TASK REPORT：`tools/scope_check.py`（改動有沒有超出工單）、`tools/gate_check.py`（欄位和用詞）、`tools/evidence_record.py`（驗收指令留下重跑指令和產物雜湊）。AUTO 條件在最後一次 commit 之後記錄，ACCEPTANCE 表的證據欄寫紀錄的 `.json` 檔名；總監用 `gate_check.py --match 報告 工單 --evidence-dir 證據資料夾` 核對紀錄真的 exit 0、HEAD 相同。
-- 總監審查時自己重跑 `scope_check.py`、`evidence_record.py verify 紀錄 --rerun --order 工單 --dispatch-log DIRECTOR_LOG.md --repo <候選 commit 的乾淨 worktree> --candidate <40 位>` 和 `gate_check.py --match 報告 工單 --dispatch-log DIRECTOR_LOG.md`，不只看報告怎麼寫。`--rerun` 跑的是工單 `CHECKS:` 裡核准的指令，不是 worker 寫在紀錄裡的；紀錄的指令不同或不是在候選 commit 記的，都算不符。它在候選 commit 的 tree 複製出來的暫存資料夾裡跑，仍會執行候選 commit 的測試碼，不是沙箱；`--repo` 用 `git worktree add --detach` 開的乾淨目錄。worker 記證據時加 `--order 工單`，紀錄就綁住工單版次；工單改版後要沿用舊證據，總監在 DIRECTOR_LOG 寫整行 `EVIDENCE_EQUIVALENT <WO-ID> rev=<舊> sha=<舊雜湊> to rev=<新>`，否則 Strict 失敗。Strict 工單再加 `--evidence-dir 證據資料夾 --candidate <git rev-parse worker 分支>`，少一個就失敗：報告、證據紀錄和裁決的 `CANDIDATE_HEAD` 都要指向同一個 commit。只有 `verify --rerun` 才算重跑驗證；`--match --evidence-dir` 和不加 `--rerun` 的 `verify` 只是讀 worker 自己寫的紀錄，`--rerun-recorded` 跑的也是紀錄裡寫的指令。`--match` 檢查每條驗收條件都有結果、狀態符合類型、PASS 附證據、工單雜湊和派工紀錄相符；不給 `--dispatch-log` 就只能和工單現在的樣子比。工具通過只代表格式、範圍和檔案對得上，不代表做對了；下面四階段照做。
+- 總監審查時自己重跑 `scope_check.py`、`evidence_record.py verify 紀錄 --rerun --order 工單 --dispatch-log DIRECTOR_LOG.md --repo <候選 commit 的乾淨 worktree> --candidate <40 位>` 和 `gate_check.py --match 報告 工單 --dispatch-log DIRECTOR_LOG.md`，不只看報告怎麼寫。`--rerun` 跑的是工單 `CHECKS:` 裡核准的指令，不是 worker 寫在紀錄裡的；紀錄的指令不同或不是在候選 commit 記的，都算不符。它在暫存資料夾裡跑候選 commit 的測試碼，不是沙箱；`--repo` 用 `git worktree add --detach` 開的乾淨目錄。worker 記證據時加 `--order 工單`，紀錄就綁住工單版次；工單改版後要沿用舊證據，總監在 DIRECTOR_LOG 寫整行 `EVIDENCE_EQUIVALENT <WO-ID> rev=<舊> sha=<舊雜湊> to rev=<新>`，否則 Strict 失敗。Strict 工單再加 `--evidence-dir 證據資料夾 --candidate <git rev-parse worker 分支>`，少一個就失敗：報告、證據紀錄和裁決的 `CANDIDATE_HEAD` 都要指向同一個 commit。只有 `verify --rerun` 才算重跑驗證；`--match --evidence-dir` 和不加 `--rerun` 的 `verify` 只是讀 worker 自己寫的紀錄，`--rerun-recorded` 跑的也是紀錄裡寫的指令。`--match` 檢查每條驗收條件都有結果、狀態符合類型、PASS 附證據、工單雜湊和派工紀錄相符；不給 `--dispatch-log` 就只能和工單現在的樣子比。工具通過不代表做對了；下面四階段照做。
 - AC 用 git：`CHECKS:` 的程式寫裸名稱會被 `--rerun` 擋，git 是例外，只准唯讀子指令。只確認鎖定的測試檔沒被改，用 `TESTS_LOCKED` 就好。哪些子指令和選項可以：`tools/README.md`〈驗收條件要用 git 時〉。
 - 總監審查四階段：
   1. 對照原始需求逐項核對，不接受 worker 自行縮減的驗收條件。REVIEW 條件交給獨立審查（`docs/07`），PO 條件放上待決頁。
@@ -126,7 +128,7 @@
 - 交接時用 `RESUME_STATE.md`（`docs/06`）；原 worker 先停在安全狀態，接手者先核對 repo 和交接資料一致，不重做已通過的工作。
 - TASK REPORT 可以加 `SESSION_ID:` 和 `RAN:`（一行一個實際跑過的指令，寫 exit 和時間）。總監用 `tools/report_vs_audit.py --report 報告 --log <動作紀錄>` 核對：報告說跑過的 selftest、Unity、Blender、雜湊檢查，動作紀錄裡有沒有、結果和時間對不對得上。它只核對有沒有跑，不代表跑的內容對。
 - RAN 行和時間戳（2.2.5）：RAN 行用 `tools/ran_line.py` 產生（代跑指令或剛跑完補記），裁決表頭和 DIRECTOR_LOG 的時間用 `ran_line.py --stamp`，不手打。報告的 `WORKTREE:` 行照抄 `scope_check.py` 印的那一行（依 `git worktree list` 判斷隔離 worktree 或共用 checkout）。共用 checkout 裡用 `scope_check.py --shared` 只算這張工單自己的 commit。
-- 安全閘門強度（3.0.0，D1，`tools/safety_gate.py`）：`director_work.json` 的 `strength` 決定 Standard / Strict 工單要過哪些閘門，Direct 不受影響。light 全關；standard（預設）只開 `tests_first`；strict 全開：`tests_first`、`plan_gate`、`spec_review_for_standard`、`stop_after_rounds` 1、`prefer_auto`。`tests_first`：工單寫 `TESTS_LOCKED`（見 `templates/work_order/tests_locked.md`；2.2.3 的一行寫法照樣讀），鎖住的測試檔變了就 FAIL；`--match --candidate` 從候選 commit 讀檔比對（取自 dshdw ds.7）。路徑可以有空白、可以加引號（取自 agy）。**worker 不能自己關掉開關**：`strength` 設成 light，或在 `safety` 把開關調得比強度鬆，都要 PO_PENDING 裡有一筆寫明這個開關、PO 已回覆的紀錄，否則 FAIL；值的型別不對、設定檔讀不了也 FAIL，不會往寬鬆的方向猜。調嚴不需要 PO。各開關的作用見 `tools/README.md` 的 safety_gate 一節。大小上限和保護測試（3.0.0 B4）有宣告才查，三種強度都一樣：工單的 `ORDER_LIMITS = files=<n> lines=<n> test_lines=<n>`、`TESTS_LOCKED`，或 `director_work.json` 的 `order_limits`、`protected_tests`；`scope_check.py` 判超過上限、保護的測試檔被改（只能在檔尾加），報告照抄它印的 `PROTECTED_CHANGED:` 行。
+- 安全閘門強度（3.0.0，D1，`tools/safety_gate.py`）：`director_work.json` 的 `strength` 決定 Standard / Strict 工單要過哪些閘門，Direct 不受影響。light 全關；standard（預設）只開 `tests_first`；strict 全開：`tests_first`、`plan_gate`、`spec_review_for_standard`、`stop_after_rounds` 1、`prefer_auto`。`tests_first`：工單寫 `TESTS_LOCKED`（見 `templates/work_order/tests_locked.md`；2.2.3 的一行寫法照樣讀），鎖住的測試檔變了就 FAIL；`--match --candidate` 從候選 commit 讀檔比對。路徑可以有空白、可以加引號。**worker 不能自己關掉開關**：`strength` 設成 light，或在 `safety` 把開關調得比強度鬆，都要 PO_PENDING 裡有一筆寫明這個開關、PO 已回覆的紀錄，否則 FAIL；值的型別不對、設定檔讀不了也 FAIL。調嚴不需要 PO。各開關見 `tools/README.md`。大小上限和保護測試（3.0.0 B4）有宣告才查，三種強度都一樣：工單的 `ORDER_LIMITS = files=<n> lines=<n> test_lines=<n>`、`TESTS_LOCKED`，或 `director_work.json` 的 `order_limits`、`protected_tests`；`scope_check.py` 判超過上限、保護的測試檔被改（只能在檔尾加），報告照抄它印的 `PROTECTED_CHANGED:` 行。
 - 閘門順序（2.2.5，Standard / Strict）：先 DISPATCH、SPEC_REVIEW，再 PLAN_APPROVED，然後 worker 才開工（格式見 `templates/DIRECTOR_FILES.md` 的 DIRECTOR_LOG）。worker 的計畫開頭先回寫三句：我要做的是什麼、用到哪些資料、哪裡還不清楚；總監看過這三句和計畫才核准，核准後才開工。Standard、Strict 都要，Direct 不用。`gate_check.py --sequence 工單 --dispatch-log DIRECTOR_LOG.md --repo <repo>`：核准晚於 worker 的第一個 commit、沒有核准、沒有規格審查、審查和作者同一個 session，都 FAIL；缺 session id 是 WARN。
 - 裁決之後鎖程式碼（2.2.5）：`gate_check.py --after-verdict` 預設 FAIL。裁決之後的 commit 只改文件（`DIRECTOR/`、`docs/`、`.md` / `.rst` / `.txt`）照樣放行；改到程式碼（SCOPE 內也算）要再審、寫指向新 commit 的裁決；裁決的 commit 已不在分支上（歷史被改寫）也 FAIL。導入舊專案時加 `--warn`。
 - 最終驗收（2.2.5）：最終裁決前，lead 照規格的情境，從交付物唯一的公開入口（CLI 或可呼叫的函式）實際跑一次，證據放 `evidence/E2E/`，每份紀錄寫 `ENTRY_POINT:`。`gate_check.py --final <DIRECTOR 資料夾>` 找不到證據就 FAIL；3.0.0 起（硬底線）紀錄要寫出結束結果：至少一份有 `EXIT_CODE: 0` 或 `RESULT: PASS`，任何非零結束碼、Traceback、`RESULT: FAIL`（或 BLOCKED、PARTIAL、ERROR）、「N failed」都擋，`--warn` 也不能放行；DECISION_REGISTER 的 DD 沒有「驗收案例」印 WARN。3.0.0 起也查交付紀錄（硬底線，C2、C4）：`delivery.py record` 只在候選 commit 就是要交付的 HEAD、也是這張工單最新裁決的 `CANDIDATE_HEAD` 時寫 `evidence/DELIVERY.json`（一定要 `--order`；只有 `GOVERNANCE = Direct` 的工單不用裁決），記下每個交付檔的大小和 SHA-256；`check` 再比一次目前的 HEAD（或 `--delivered <要推的 SHA>`），紀錄之後又有 commit 就是 `HEAD_MOVED`；`delivery.py judge` 每個驗收條件、每個環境各記一筆，自動跑（auto）和手動 E2E（manual）分開記；沒有紀錄、沒寫工單、成品變了、哪個環境少判定、驗收表的類型讀不懂（`UNKNOWN_KIND`）或一列都沒有（`NO_CONDITIONS`）、E2E 紀錄沒寫 `CANDIDATE:`，`--final` 都是 FAIL，PO 條件只印 `PENDING_PO`。清單在 `templates/GATE_VERDICT.md` G 節。

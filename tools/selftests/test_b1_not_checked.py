@@ -8,6 +8,7 @@ def b1_final(folder, rules=None, **files):
     _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
     _write_text(director / "DECISION_REGISTER.md", "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-01 | DOMAIN_REVIEW 不適用：內部小工具 | tests/a.py |\n")
     delivery_ok_300(folder, director)
+    _write_text(director / "MESSAGE.md", "<!-- dw: po-message -->\n## 你要的做到沒\n做好了。\n## 我替你決定了什麼\n沒有。\n## 還有什麼沒做\n沒有。\n")  # KI-399
     if rules:
         (director / "orders").mkdir(exist_ok=True)
         _write_text(director / "orders" / "WO-1.md", f"WO-1\nDW_RULES = {rules}\n")

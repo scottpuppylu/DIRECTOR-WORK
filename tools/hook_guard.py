@@ -5531,8 +5531,10 @@ def decide(data, profile, call, rules_path, full=None, held=None):
         hits = [(d, i, r + SSH_WAYS) if i in files else (d, i, r) for d, i, r in hits]
     dropped = {o for r in data["rules"] if any(h[1] == r.get("id") for h in hits) for o in r.get("overrides", [])}
     hits = [h for h in hits if h[1] not in dropped]
-    if any(h[1] == "G55" for h in hits) and base_profile(profile) == "director" and not shell_call and purpose_kept(call):
-        hits = [h for h in hits if h[1] != "G55"]  # KI-406: more, or other words; what takes an item away is still asked
+    if any(h[1] == "G55" for h in hits) and base_profile(profile) == "director" and not shell_call:
+        pairs = purpose_kept(call)
+        if pairs is not None:  # KI-406: more, or other words; what takes a line away is still asked
+            hits = [h for h in hits if h[1] != "G55"] + ([("remind", "G55", purpose_note(pairs))] if pairs else [])
     if unresolved:
         hits.append(("ask", "INDIRECT", f"the command name comes from ${unresolved}, which this line does not set and "
                      "which is not a known interpreter variable, so no rule can see what runs. Allowed: set it on the "
@@ -6064,14 +6066,30 @@ def edited(call):
 
 
 def purpose_kept(call):
-    """6.0.0 KI-406: this edit of PURPOSE.md can be read and leaves every item it had (reworded is not gone)."""
+    """6.0.0 KI-406: None when this edit of PURPOSE.md is asked about (the first one, one nobody can read, a subagent's, one that takes a line
+    away: an item, a sentence or a heading); else [(old line, new line)] it rewords, [] when it only adds. What a line means is not read here."""
     import difflib
     done = edited(call)
-    if done is None or not (done[1] or "").strip() or done[2] is None or call.get("agent_id"):
-        return False  # the first one is the PO's to confirm, as the first card is
-    rows = [[line.strip() for line in text.splitlines() if re.match(r"\s*(?:[-*]|\d+\.)\s+\S", line)] for text in done[1:]]
-    left = [row for row in rows[1] if row not in rows[0]]
-    return bool(done[2].strip()) and all(row in rows[1] or any(difflib.SequenceMatcher(None, row, new).ratio() >= 0.5 for new in left) for row in rows[0])
+    if done is None or not (done[1] or "").strip() or not (done[2] or "").strip() or call.get("agent_id"):
+        return None  # the first one is the PO's to confirm, as the first card is
+    named = call["tool_input"].get("old_string")
+    if isinstance(named, str) and named.replace("\r\n", "\n") not in done[1]:
+        return None  # not in the file: what the edit does cannot be told
+    old, new = ([line.strip() for line in text.splitlines() if re.search(r"\w", line)] for text in done[1:])
+    came, out = [line for line in new if line not in old], []
+    for line in dict.fromkeys(line for line in old if line not in new):
+        best = max(came, key=lambda other: difflib.SequenceMatcher(None, line, other).ratio(), default=None)
+        if best is None or difflib.SequenceMatcher(None, line, best).ratio() < 0.5:
+            return None
+        came.remove(best)  # one new line stands for one old line: two put into one is one gone
+        out.append((line, best))
+    return out
+
+
+def purpose_note(pairs, most=8):
+    """What the Director is shown when he rewords PURPOSE.md."""
+    rows = "\n".join(f"  舊：{a[:300]}\n  新：{b[:300]}" for a, b in pairs[:most]) + (f"\n  另有 {len(pairs) - most} 句，看 git diff" if len(pairs) > most else "")
+    return f"初衷檔改了 {len(pairs)} 句（程式不判斷意思，你自己比）：\n{rows}\n意思變窄、變相反、開始花錢或放寬安全，要先問他；其他的改完把這幾句告訴他"
 
 
 def looser_settings(old, new):
@@ -7617,6 +7635,12 @@ def judged(a, seen):
         print(json.dumps(decision_output("ask", f"[{ask[1]}] {asked}{note}")))
         record(a, data, original, "ask", ask[1] + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""),
                f"[{ask[1]}] {asked}{note}")
+        return 0
+    told = first(hits, "remind")
+    if told:  # 6.0.0 (KI-406): goes, and the Director sees what he changed
+        text = f"hook_guard [{told[1]}]: {told[2]}"
+        print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
+        record(a, data, original, "remind", told[1], text)
         return 0
     if loop is not None:
         try:  # 5.0.0 KI-228: every rule passed this call already; a loop-reminder error only loses the reminder

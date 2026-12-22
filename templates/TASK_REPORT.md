@@ -23,6 +23,7 @@ DONE: 完成項目，每項寫結論，並附證據路徑或下面索引的編�
 |---|---|---|---|---|
 | 1 | | | | |
 SIBLINGS_CHECKED: （修錯、改既有的東西時）同類查了哪些、各自有沒有一樣的問題、一起修了還是留給誰；沒有同類寫 NONE（6.0.0，KI-392）
+DECIDED_FOR_PO: 工單沒寫、你自己選的（使用者看得到的），和怎麼改回去；沒有寫 NONE（6.0.0，KI-399）
 TESTS: 實際執行的測試與結果；沒跑的寫 NOT_RUN
 SCOPE_CHECK: PASS | VIOLATION | NOT_RUN，貼 scope_check.py 的最後一行
 PROTECTED_CHANGED: （有保護的測試檔時）照抄 scope_check.py 印的那一行：改到的保護測試檔，或 NONE（3.0.0 B4）

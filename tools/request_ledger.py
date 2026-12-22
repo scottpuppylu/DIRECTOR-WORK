@@ -10,6 +10,10 @@ release.py run it; install.py makes the empty table.
   python -I -X utf8 tools/request_ledger.py later --director DIRECTOR      the put-off items with no end, as rows to fill in
   python -I -X utf8 tools/request_ledger.py waits --on DD-12 --director DIRECTOR   what waits for a decision, an order, a version or a word:
                                                                           ask before you cancel it; afterwards `check` says it by itself
+  python -I -X utf8 tools/request_ledger.py waits --director DIRECTOR              without --on: every `WAITING_ON:` of the project, the ones that wait
+                                                                          for the same thing together, most blocked and longest first (KI-396)
+  python -I -X utf8 tools/request_ledger.py handover --director DIRECTOR   the draft of what the user reads when work is handed in (KI-399):
+                                                                          what he asked for, what was decided for him, what is not done
   python -I -X utf8 tools/request_ledger.py seen --upto ID [--note 無新要求]      the director has read what the user said up to ID
 
 DIRECTOR/REQUESTS.md, one row per request of the user (the format of the 5.1.0 interim patch; old tables stay valid):
@@ -114,6 +118,8 @@ SAYS = {
     "LATER_NO_END": "之後再做的項目沒有結果：寫進 LATER.md（已修＋依據、不做＋原因、有主＋負責人＋哪一版／哪張單／哪一天；說明文字寫不是項目）；`request_ledger.py later` 印出可以貼的列",
     "LATER_WAKE_PASSED": "叫醒它的時機已經過了，還沒有結果：做、改時機，或寫不做和原因",
     "LATER_WAKE_GONE": "等的事已經取消：這些項目不會再有人叫醒，改時機、找人做，或寫不做和原因",
+    "WAITS_SAME": "這幾件在等同一個原因，先處理它（擋最多、等最久的排前面）：看它還在不在、是不是被閒著的程式占住；已經空出來、或其實不搶的，直接開始",
+    "COPY_DIFFERS": "和正本不同，照正本改，或換成一個連結（每種事實只有一份正本，docs/02）",
     "CORRECTION_NO_CHECK": "使用者講過兩次以上，還只是文字：改成自動檢查（DIRECTOR/tools/local_checks/），再把檔名寫進表裡",
 }
 
@@ -837,6 +843,152 @@ def later_open(director, config=None):
     return out, path
 
 
+# ---- KI-396: who waits for the same thing ----
+
+WAITS = re.compile(r"(?:WAITING_ON\s*[:：]|(?<![\w])BLOCKED(?=[^\n]*UNBLOCK_AT))\s*(?P<who>[^\n]*?)(?=\s*(?:[,，;；|]|CHECK_BY\b|UNBLOCK_AT\b|SINCE\b|$))", re.M)
+SINCE = re.compile(r"SINCE\s*[:：=]\s*(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?)")
+
+
+def record_files(director, conf, key, names):
+    """The files of the project that NAMES (globs below DIRECTOR) and requests.<key> (globs below DIRECTOR or the project) mean."""
+    more = conf.get(key)
+    more = [more] if isinstance(more, str) else [g for g in more or [] if isinstance(g, str)]
+    found = [p for g in [*names, *more] for p in sorted(director.glob(g))] + [p for g in more for p in sorted(director.parent.glob(g))]
+    return [p for p in dict.fromkeys(found) if p.is_file() and not p.name.endswith(".bak")]
+
+
+def waits_together(director, conf):
+    """[(what is waited for, [(where, since)])]: most waiting first, then the longest. Only the fields WAITING_ON and BLOCKED ... UNBLOCK_AT are read; two waits are the
+    same when the name written behind it is the same (letters, digits, no spaces, any case)."""
+    groups = {}
+    for path in record_files(director, conf, "wait_files", ("RESUME*.md", "*/RESUME*.md", "orders/*.md", "TODO*.md")):
+        for n, line in enumerate(read(path).splitlines(), 1):
+            if re.match(r"\s*[-*]\s*\[[xX]\]", line) or line.lstrip().startswith("<!--") or "<工單" in line:
+                continue
+            for hit in WAITS.finditer(line):
+                key = re.sub(r"[\W_]+", "", hit["who"]).lower()
+                since = SINCE.search(line)
+                if key:
+                    groups.setdefault(key, (hit["who"].strip(), []))[1].append(
+                        (f"{path.relative_to(director).as_posix()}:{n}", since[1].replace("T", " ") if since else
+                         datetime.datetime.fromtimestamp(path.stat().st_mtime).isoformat(" ", "minutes")))
+    return sorted(((who, sorted(rows, key=lambda r: r[1])) for who, rows in groups.values()), key=lambda g: (-len(g[1]), g[1][0][1]))
+
+
+# ---- KI-394: a copy that says something else than the one true record ----
+
+COPIES = ("RESUME_STATE.md", "DIRECTOR_STATE.md", "INDEX.md")
+OPEN_WORD = re.compile(r"[\s*`]*(?:open|doing|in progress|todo|未完成|進行中|未生效|待辦)[\s*`]*(?:[（(].*)?", re.I | re.S)
+CLOSED_WORD = re.compile(r"[\s*`]*(?:done|closed|已完成|完成|結案|已結案|已修|已生效|不做)[\s*`]*(?:[（(].*)?", re.I | re.S)
+
+
+def true_states(director, register, rows):
+    """{ID: (is it closed, the file that says so)}: the request table, the to-do table, the known issues, the log of the orders."""
+    out = {cells[0]: (cells[3] != STATES[0], LEDGER) for cells in rows if len(cells) > 3 and cells[3] in STATES}
+    for cells in table_rows(register):
+        if re.fullmatch(r"TODO-\d+", cells[0]) and len(cells) > 5:
+            out[cells[0]] = (bool(GONE.fullmatch(cells[5]) or CLOSED_WORD.fullmatch(cells[5])), REGISTER)
+    issues = director / "KNOWN_ISSUES.md"
+    if issues.is_file():
+        check = _load("known_issues_check")
+        try:
+            known = check.check_ledger(issues)[3]
+            left = {row["id"] for row in check.open_rows(known)}
+            out.update({row["id"]: (row["id"] not in left, issues.name) for row in known})
+        except (ValueError, OSError):
+            pass  # the check of that ledger says it itself
+    for ident in re.findall(r"(?m)^[\s*\-]*(?:[^|\n]*\|\s*)?(?:DONE|CLOSED)\s+(WO-[\w-]*\d)", read(director / "DIRECTOR_LOG.md")):
+        out[ident] = (True, "DIRECTOR_LOG.md")
+    return out
+
+
+def check_copies(director, conf, register, rows):
+    """["WO-12（RESUME_STATE.md:14 還沒做完，DIRECTOR_LOG.md 已結案）"]: a to-do box or a state cell behind an ID that says another thing."""
+    truth, out = true_states(director, register, rows), []
+    for path in record_files(director, conf, "copies", COPIES) if truth else []:
+        for n, line in enumerate(read(path).splitlines(), 1):
+            box = re.match(r"\s*[-*]\s*\[([ xX])\]\s*[*`]*([A-Z]+-[\w-]*\d)", line)
+            cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else []
+            ident = box[2] if box else cells[0].strip("*` ") if cells else None
+            if ident not in truth:
+                continue
+            closed = box[1] != " " if box else next((bool(CLOSED_WORD.fullmatch(c)) for c in cells[1:] if CLOSED_WORD.fullmatch(c) or OPEN_WORD.fullmatch(c)), None)
+            if closed is not None and closed != truth[ident][0]:
+                out.append(f"{ident}（{path.name}:{n} {'寫做完了' if closed else '還沒做完'}，{truth[ident][1]} {'已結案' if truth[ident][0] else '還沒'}）")
+    return out
+
+
+# ---- KI-399: what the user reads when work is handed in ----
+
+HANDOVER = ("你要的做到沒", "我替你決定了什麼", "還有什麼沒做")
+PO_MARK = re.compile(r"\s*<!--\s*dw\s*:\s*po-message\s*-->", re.I)
+
+
+def messages_to_po(director):
+    """The files to the user (first line <!-- dw: po-message -->) below DIRECTOR, newest last."""
+    return sorted((p for p in director.rglob("*.md") if ".dw_state" not in p.parts and PO_MARK.match(read(p)[:200].lstrip("\ufeff"))), key=lambda p: p.stat().st_mtime)
+
+
+def decided_for_him(register, since=None):
+    """The decisions of the director still in force and dated SINCE or later: [(ID, decision, why, how to undo it)]."""
+    out = []
+    for header, cells in section(register, "總監決定"):
+        day = as_date(cells[1]) if len(cells) > 1 else None
+        if re.fullmatch(r"\**DD-[\w-]*\d\**", cells[0]) and len([c for c in cells[1:] if c]) > 1 and not any("SUPERSEDED" in c or GONE.fullmatch(c) for c in cells[1:]) \
+                and not (since and day and day < since):
+            out.append((cells[0].strip("*"), cell(header, cells, "決定"), cell(header, cells, "理由"), cell(header, cells, "回退", "撤回")))
+    return out
+
+
+def handover(director, config=None, since=None):
+    """The draft: three parts from the project's own records; nothing in them is judged or left out."""
+    conf, _ = settings(director, config)
+    register, rows = read(director / REGISTER), request_rows(read(director / LEDGER))
+    done = messages_to_po(director)
+    since = since or (datetime.date.fromtimestamp(done[-1].stat().st_mtime) if done else None)
+    line = lambda *cells: "| " + " | ".join((c or "？").replace("|", "/") for c in cells) + " |"  # noqa: E731
+    asked = [line(c[1], c[3], c[2] if c[3] != STATES[2] else c[4]) for c in rows if len(c) > 4]
+    chosen = [line(f"{i} {what}", why, f"「{i} 改回去」（{back or '？'}）") for i, what, why, back in decided_for_him(register, since)]
+    left = [f"- {c[1]}（{c[3]}；負責：{c[5] if len(c) > 5 else '？'}）" for c in rows if len(c) > 3 and c[3] == STATES[0]]
+    later, _ = later_open(director, config)
+    left += [f"- 之後再做的事還有 {len(later)} 項沒有結果（request_ledger.py later）"] if later else []
+    return "\n".join(["<!-- dw: po-message -->", "# 交件", "", f"## {HANDOVER[0]}", "",
+                      *(["| 你要的 | 做到沒 | 在哪裡看得到 |", "|---|---|---|", *asked] if asked else ["？（REQUESTS.md 沒有任何一列）"]), "", f"## {HANDOVER[1]}", "",
+                      *(["| 決定 | 為什麼 | 要改回去，跟我說 |", "|---|---|---|", *chosen] if chosen else ["沒有。"]), "", f"## {HANDOVER[2]}", "", *(left or ["沒有。"]), ""])
+
+
+def handover_problems(text, director=None, since=None):
+    """What a message that hands work in lacks: one of the three parts, or how to undo a decision, a decision nobody told him, or a date
+    with no source (KI-400). Whether the words are right is for the director to read."""
+    parts, name = {}, None
+    for line in text.splitlines():
+        head = re.match(r"##\s+(.*?)\s*$", line)
+        if head:
+            name = next((h for h in HANDOVER if head[1].startswith(h)), None)
+        elif name and line.strip():
+            parts.setdefault(name, []).append(line.strip())
+    out = []
+    for name in HANDOVER:
+        body = [row for row in parts.get(name, []) if not re.fullmatch(r"[|\s:-]+", row)]
+        if not body or all(re.fullmatch(r"<.*>", row) for row in body):
+            out.append(f"PO_HANDOVER 缺「{name}」這一段：真的沒有就寫「沒有」（`request_ledger.py handover` 會從紀錄帶出草稿）")
+        elif any("？" == cell_.strip() for row in body if row.startswith("|") for cell_ in row.strip("|").split("|")) or body == ["？（REQUESTS.md 沒有任何一列）"]:
+            out.append(f"PO_HANDOVER 「{name}」還有「？」沒填")
+    rows = [r for r in parts.get(HANDOVER[1], []) if r.startswith(("|", "-", "*")) and not re.fullmatch(r"[|\s:-]+", r)]
+    rows = rows[1:] if rows and rows[0].startswith("|") else rows
+    mute = [r[:40] for r in rows if "改回" not in r]
+    if mute:
+        out.append(f"PO_HANDOVER 替他決定的事沒寫怎麼改回去：{'、'.join(mute[:3])}（每一項寫一句他可以說的話）")
+    if director is not None:
+        told = "\n".join(parts.get(HANDOVER[1], []))
+        lost = [i for i, *_ in decided_for_him(read(pathlib.Path(director) / REGISTER), since) if not names(told, i)]
+        if since and lost:
+            out.append(f"PO_HANDOVER 上次交件之後的決定沒有告訴他：{'、'.join(lost[:8])}{'…' if len(lost) > 8 else ''}")
+    dates = _load("check_future_time")
+    out += [f"DATE_NO_SOURCE 第 {n} 行 {stamp}：{dates.NO_SOURCE}" for n, stamp in dates.unsourced(text, datetime.datetime.now().astimezone())]
+    return out
+
+
 OLD_DAYS = 7
 
 
@@ -875,10 +1027,12 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     later, later_seen, later_lists, _ = check_later(director, conf, register, rows, checkout)
     found.update(later)
     corrections, said = check_corrections(director, folder)
+    same = [(who, group) for who, group in waits_together(director, conf) if len(group) > 1]
     have = _load("have_it")
     stopped = have.stopped_work(director, have.project_lines(director))
     for code, left in (("SWITCH_UNDECIDED", list(dict.fromkeys(switches + coded))), ("SWITCH_PATTERN_BROKEN", broken), ("WORK_UNCOMMITTED", trees),
-                       ("RESULT_UNDECIDED", results), ("CORRECTION_NO_CHECK", corrections)):
+                       ("RESULT_UNDECIDED", results), ("CORRECTION_NO_CHECK", corrections), ("COPY_DIFFERS", check_copies(director, conf, register, rows)),
+                       ("WAITS_SAME", [f"{who}（{len(group)} 件，最久 {group[0][1]} 起：{' '.join(w for w, _ in group[:4])}）" for who, group in same])):
         if left:
             found[code] = left
     out = []
@@ -1008,7 +1162,7 @@ def old_copy(tools_dir):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("check", "init", "seen", "later", "waits"), nargs="?", default="check")
+    ap.add_argument("action", choices=("check", "init", "seen", "later", "waits", "handover"), nargs="?", default="check")
     ap.add_argument("--on", metavar="NAME", help="waits: a decision, an order, a version, or a word such as 試玩")
     ap.add_argument("--director", default="DIRECTOR", help="the DIRECTOR folder (default: DIRECTOR/ here)")
     ap.add_argument("--config", help="director_work.json (default: in the DIRECTOR folder)")
@@ -1039,10 +1193,18 @@ def main(argv=None):
         print("\n".join([f"把下面的列貼進 {path.name}，後四欄填好：", "| " + " | ".join(LATER_COLUMNS) + " |", "|---" * len(LATER_COLUMNS) + "|", *rows] if rows else []))
         print(f"REQUESTS: LATER_OPEN items={len(rows)}")
         return 0
+    if a.action == "handover":
+        print(handover(director.resolve(), a.config))
+        return 0
     if a.action == "waits":
-        if blank(a.on or ""):
-            ap.error("waits needs --on NAME")
         conf, _ = settings(director, a.config)
+        if blank(a.on or ""):
+            groups = waits_together(director.resolve(), conf)
+            for who, group in groups:
+                print(f"  {who}：{len(group)} 件，最久 {group[0][1]} 起")
+                print("\n".join(f"    {where}（{since} 起）" for where, since in group))
+            print(f"REQUESTS: WAITS reasons={len(groups)} items={sum(len(g) for _, g in groups)} shared={sum(len(g) > 1 for _, g in groups)}")
+            return 0
         rows = request_rows(read(director / LEDGER))
         waiting = check_later(director, conf, read(director / REGISTER), rows, Repo(director.parent, None, conf, director))[3]
         left = [(where, what) for where, what, text in waiting if waits_for(text, a.on.strip())]

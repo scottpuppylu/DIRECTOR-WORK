@@ -5849,7 +5849,8 @@ def test_guard_modes(tmp):
         ("a <<- heredoc with tabs", "cat <<-END\n\tgit push\n\tEND", 0),
         ('a double-quoted delimiter', 'cat <<"X"\ngit push\nX', 0),
         ("two heredocs on one line", "cat <<A <<B\ngit push\nA\ngit tag v1\nB", 0),
-        ("python reading a heredoc", "python - <<'PY'\nimport os\nos.system('git push')\nPY", 0),
+        ("python that pushes from a heredoc", "python - <<'PY'\nimport os\nos.system('git push')\nPY", 2),  # 6.0.0 (KI-430): it does push
+        ("python that only prints it", "python - <<'PY'\nprint('git push')\nPY", 0),
         ("echo of quoted text", 'echo "git push origin"', 0),
         ("a commit message that names git push", 'git commit -m "docs: say when to git push"', 0),
         ("a here-string", 'cat <<< "git push"', 0),

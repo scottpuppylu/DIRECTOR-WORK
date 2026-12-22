@@ -126,6 +126,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 
 def sibling(name):
@@ -442,6 +443,10 @@ def output_missing(message, settings, base, now=None, transcript=None):
 # ---- 6.0.0 N13 from facts: was something of the work changed, and was anything run or looked at after that. Nothing here reads what a message means. ----
 WRITERS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 DOC_FILES = (".md", ".rst", ".txt")
+PROGRAMS = (".py", ".sh", ".ps1", ".bat", ".cmd", ".js", ".ts")
+COPIES = {"cp", "copy", "copy-item", "cpi", "mv", "move", "move-item", "mi"}
+NO_LOOK = re.compile(r"^mcp__ccd_|send_message|start_session")  # tools of the host and of messages: nothing of the work is seen in them
+BACKUP = re.compile(r"\.bak[\w-]*$")  # a copy made before a change
 DOC_BIG = 500  # characters changed in a document before it counts as a piece of work of its own
 LOOKING = {"ls", "dir", "cat", "head", "tail", "grep", "egrep", "rg", "find", "echo", "printf", "cd", "pwd", "wc", "sed", "awk", "sort", "uniq", "diff", "cmp", "stat", "file",
            "which", "type", "mkdir", "touch", "cp", "mv", "rm", "rmdir", "ln", "tee", "chmod", "sleep", "export", "set", "unset", "test", "[", "true", "false", "date", "cut",
@@ -523,15 +528,23 @@ def calls_of(path, limit=SEEN_BYTES):
     return (list(calls.values()), start, ended) if known else None
 
 
-class Work:
-    """Which files are part of the work: files of a git working tree or of the project's folder; not DIRECTOR records, what git ignores, what a
-    run prints, or a document git does not hold (a note, a handover)."""
+def temp_places():
+    """The system's temporary folders, as real paths."""
+    names = {tempfile.gettempdir(), "/tmp", "/var/tmp", *(os.environ[k] for k in ("TEMP", "TMP", "TMPDIR") if os.environ.get(k))}
+    return {pathlib.Path(n).resolve() for n in names if os.path.isabs(n)}
 
-    def __init__(self, settings, base):
+
+class Work:
+    """Which files are part of the work: any file but a DIRECTOR record (a program there is work), what a run prints, a document git does not hold (a note, a handover)
+    and what stands in the system's temporary folder or a scratchpad. A file outside git, or one git ignores, counts like any other."""
+
+    def __init__(self, settings, base, calls=()):
         self.guard, base = sibling("hook_guard"), pathlib.Path(base).resolve()
         self.home = base.parent if base.name.upper() == "DIRECTOR" else base
         self.own = {rt.at(base, settings["stop_gate"][k]).resolve() for k in ("todo_file", "wake_file") if settings["stop_gate"].get(k)}
-        self.known = {}
+        self.known, self.temp = {}, temp_places()
+        # a project that has git keeps its documents there; in one that has none, a document of the project's folder is work
+        self.has_git = any((t / ".git").exists() for t in {self.top(pathlib.Path(c) / "x") for c in {c.cwd for c in calls if isinstance(c.cwd, str)}} if t)
 
     def top(self, path):
         return next((p for p in path.parents if (p / ".git").exists()), self.home if self.home in path.parents else None)
@@ -547,33 +560,85 @@ class Work:
         path = pathlib.Path(path)
         if path not in self.known:
             top = self.top(path)
-            parts = [p.lower() for p in path.relative_to(top).parts] if top else []
-            out = top is None or not parts or {"director", ".git", ".dw_state"} & set(parts[:-1]) or path in self.own or parts[-1].endswith(self.guard.RUN_OUTPUT)
-            if not out and (top / ".git").exists():
-                listed = (self.git(top, *(("ls-files",) if path.name.lower().endswith(DOC_FILES) else ("check-ignore",)), "--", str(path)) or "").strip()
-                out = not listed if path.name.lower().endswith(DOC_FILES) else listed
+            parts = [p.lower() for p in (path.relative_to(top) if top else path).parts]
+            git, name, folders = top is not None and (top / ".git").exists(), path.name.lower(), [p.lower() for p in path.parts[:-1]]
+            record = "director" in (parts[:-1] if git and top.name.lower() != "director" else folders) and not name.endswith(PROGRAMS)
+            out = not parts or record or {".git", ".dw_state"} & set(parts[:-1]) or path in self.own or name.endswith(self.guard.RUN_OUTPUT) or BACKUP.search(name)
+            if not out:
+                doc = name.endswith(DOC_FILES)
+                listed = (self.git(top, *(("ls-files",) if doc else ("check-ignore",)), "--", str(path)) or "").strip() if git else ""
+                if doc:
+                    out = not listed if git else top is None or self.has_git
+                else:  # a file git ignores, or outside git, is work too, unless it is a draft; a checkout made inside a temporary folder is a checkout
+                    held = [p.lower() for p in top.parts] if git and not listed else []
+                    out = "scratchpad" in folders and "scratchpad" not in held[:-1] or any(t in path.parents and not (held and t in top.parents) for t in self.temp)
             self.known[path] = not out
         return self.known[path]
 
+    def place(self, word, folder):
+        """arg_path, with the way Git Bash writes a drive (one letter as the first folder)."""
+        return self.guard.arg_path(re.sub(r"^/(?:cygdrive/)?([A-Za-z])(?=/|$)", r"\1:/", word) if os.name == "nt" else word, folder)
+
+    def folders(self, did, commands):
+        """The folders the relative names of a call can stand in: each one its line goes to, the last first, then where it began."""
+        out = [did.cwd or os.getcwd()]
+        for name, rest in commands:
+            words = [w for w in rest if not w.startswith("-")] if name.lower() in self.guard.CD_WORDS else []
+            if len(words) == 1:
+                out += [f for w in dict.fromkeys((*(getattr(words[0], "alts", ()) or ()), words[0])) if os.path.isdir(f := self.place(w, out[-1]))][:1]
+        return list(dict.fromkeys(reversed(out)))
+
+    def paths(self, words, folders):
+        """Where each written word is: in the first of the folders that has it, else in the first of them."""
+        found = [[pathlib.Path(self.place(w, f)) for f in folders] for w in words if isinstance(w, str) and not re.search(r"[*?$]|^/dev/", w)]
+        kept = [p for p in dict.fromkeys(next((p for p in some if p.exists()), some[0]) for some in found) if self.has(p)]
+        return [p for p in kept if not any(p in other.parents for other in kept)]  # cp a.py folder/: the file, not its folder
+
     def files(self, did):
-        """(files of the work this call wrote, commands in it that run something) of one call."""
+        """(files of the work this call wrote, commands in it that run something, where its line went, the files written by a command something
+        was run after) of one call."""
         call = {"tool_name": did.name, "tool_input": did.given, "cwd": did.cwd}
-        command, runs = did.given.get("command"), 0
+        command, runs, folders, before, new = did.given.get("command"), 0, [did.cwd or os.getcwd()], [], set()
         if did.name in ("Bash", "PowerShell", "Monitor") and isinstance(command, str):
             shell = "powershell" if did.name == "PowerShell" else "bash"
             try:
-                runs = sum(n.lower() not in LOOKING and not re.match(r"[a-z]+-[a-z]+$", n.lower()) and not self.guard.writes_file(n, r)
-                           for n, r in self.guard.simple_commands(self.guard.strip_heredocs(command) if shell == "bash" else command, shell))
+                commands = list(self.guard.simple_commands(self.guard.strip_heredocs(command) if shell == "bash" else command, shell))
+                writes = [self.guard.writes_file(n, r) for n, r in commands]
+                ran = [n.lower() not in LOOKING and not re.match(r"[a-z]+-[a-z]+$", n.lower()) and not w for (n, _), w in zip(commands, writes)]
+                runs, folders = sum(ran), self.folders(did, commands)
+                new = {w for n, r in commands if n.lower() in self.guard.MAKE_DIRS for w in self.guard.made_words(n, r)}
+                before = self.paths([w for k, (n, r) in enumerate(commands) if writes[k] and any(ran[k:]) for w in self.guard.written_words(n, r, did.cwd)], folders)
             except Exception:  # noqa: BLE001 - a line nobody can read did run something
-                runs = 1
+                runs = runs or 1
         elif did.name not in WRITERS:
-            return [], 0
+            return [], 0, folders, []
         try:
             words = self.guard.call_facts(call, list(WRITERS))[1]
-            paths = [pathlib.Path(self.guard.arg_path(w, did.cwd)) for w in words if isinstance(w, str) and not re.search(r"[*?$]", w)]
+            paths = self.paths([w for w in words if w not in new], folders)  # an empty folder is no work
         except Exception:  # noqa: BLE001
             paths = []
-        return [p for p in dict.fromkeys(paths) if self.has(p)], runs
+        return paths, runs, folders, before
+
+    def copied(self, did, files):
+        """Did this call only copy or move FILES here, their text as it was?"""
+        command, shell = did.given.get("command"), "powershell" if did.name == "PowerShell" else "bash"
+        if not isinstance(command, str):
+            return False
+        commands = list(self.guard.simple_commands(self.guard.strip_heredocs(command) if shell == "bash" else command, shell))
+        words = [w for n, r in commands if n.lower() in COPIES for w in self.guard.written_words(n, r, did.cwd)]
+        return bool(files) and set(files) <= set(self.paths(words, self.folders(did, commands)))
+
+    def seen_before(self, calls, name):
+        """Was the file of this NAME run or opened after it was last written, in CALLS (what came before it was copied)?"""
+        for did in reversed(calls):
+            if did.failed or did.end is None or name.lower() not in json.dumps(did.given, ensure_ascii=False).lower():
+                continue
+            if did.name == "Read" or did.name in ("Bash", "PowerShell") and self.files(did)[1]:
+                return True
+            if did.name in WRITERS or not self.copied(did, [p for p in self.files(did)[0] if p.name == name]) and any(
+                    str(w).replace("\\", "/").lower().endswith(name.lower()) for w in self.guard.call_facts({"tool_name": did.name, "tool_input": did.given, "cwd": did.cwd}, list(WRITERS))[1]):
+                return False
+        return False
 
     def small(self, did, path):
         """Too small to be a piece of work: a document changed a little, or only Chinese words changed (no code can change by that)."""
@@ -591,15 +656,16 @@ class Work:
                 return False
         return size < DOC_BIG
 
-    def changed_since(self, did):
-        """Files of the work git sees as changed whose time lies inside this call: what a program it ran wrote without saying so."""
-        top = self.top(pathlib.Path(did.cwd) / "x") if isinstance(did.cwd, str) else None
-        text = self.git(top, "status", "--porcelain", "-z", "--untracked-files=all") if top and (top / ".git").exists() else None
-        first, last, out = did.at.timestamp() - 0.5, (did.end or did.at).timestamp() + 0.5, []
-        for row in (text or "").split("\0"):
-            path = top / row[3:] if len(row) > 3 else None
+    def changed_since(self, did, folders):
+        """Files of the work git sees as changed whose time lies inside this call: what a program it ran wrote without saying so. What a program
+        wrote outside git is not seen; that it ran is all that is known."""
+        first, last, out, rows = did.at.timestamp() - 0.5, (did.end or did.at).timestamp() + 0.5, [], []
+        for top in dict.fromkeys(self.top(pathlib.Path(f) / "x") for f in folders):
+            text = self.git(top, "status", "--porcelain", "-z", "--untracked-files=all") if top and (top / ".git").exists() else None
+            rows += [top / row[3:] for row in (text or "").split("\0") if len(row) > 3]
+        for path in rows:
             try:
-                if path and path.is_file() and first <= path.stat().st_mtime <= last and not path.name.lower().endswith(DOC_FILES) and self.has(path.resolve()):
+                if path.is_file() and first <= path.stat().st_mtime <= last and not path.name.lower().endswith(DOC_FILES) and self.has(path.resolve()):
                     out.append(path.resolve())
             except (OSError, ValueError):
                 pass
@@ -610,16 +676,23 @@ def last_change(calls, work):
     """(the call, the files) of the last change of the work nothing was run or looked at after, or (None, []). From the end back, so a
     long conversation costs what its last piece of work costs."""
     looked = []
-    for did in reversed(calls):
+    for at in range(len(calls) - 1, -1, -1):
+        did = calls[at]
         if did.end is None or did.failed and did.name in WRITERS:
             continue
-        files, runs = work.files(did)
+        files, runs, folders, before = work.files(did)
         files = [f for f in files if not work.small(did, f)]
         if did.given.get("run_in_background") is True and did.later:
             runs = 0  # still running: it has not said anything yet
         elif runs and not files and not did.failed:
-            files = work.changed_since(did)
+            files = work.changed_since(did, folders)
             runs = 1 + (runs > 1) if files else runs
+            if not files:
+                return None, []
+        if files and work.copied(did, files):  # a draft that was run or opened, now put in its place
+            files = [f for f in files if not work.seen_before(calls[:at], f.name)]
+        if files and before and not did.failed and not did.later and set(files) <= set(before):  # sed -i x.py, then python x.py, in one line
+            files = [f for f in work.changed_since(did, folders) if f not in before]
             if not files:
                 return None, []
         if files:
@@ -628,7 +701,7 @@ def last_change(calls, work):
             shown = [f for f in files if any(f.name in text for text in looked)]
             small = all(f.name.lower().endswith(DOC_FILES) for f in files) or did.name == "Edit" and len(str(did.given.get("new_string") or "")) < DOC_BIG
             return (None, []) if small and len(shown) == len(files) else (did, files)
-        if did.image and not did.failed or did.name.startswith("mcp__") and not did.failed:
+        if did.image and not did.failed or did.name.startswith("mcp__") and not NO_LOOK.search(did.name) and not did.failed:
             return None, []  # a picture, a page or an outside tool was looked at after the change
         if not did.failed and (did.name not in ("Bash", "PowerShell", "Glob") or SHOWS.search(str(did.given.get("command") or ""))):
             looked.append(json.dumps(did.given, ensure_ascii=False) + did.text[:20000])
@@ -641,7 +714,7 @@ def unverified(message, settings, base, transcript):
     main = calls_of(transcript)
     if main is None:
         return None
-    work, calls = Work(settings, base), main[0]
+    work, calls = Work(settings, base, main[0]), main[0]
     found = [last_change(calls, work)]
     agents = pathlib.Path(transcript).with_suffix("") / "subagents"
     since = (calls[0].at if calls else main[1] or rt.now_utc()).timestamp()
@@ -1197,6 +1270,28 @@ def keep_for_agent(call, base, lines, now):
         pass
 
 
+def still_open(call, base):
+    """6.0.0 (KI-386): [line], once for the same set: programs this conversation put in the background that have not ended, and preview servers it
+    started and did not stop. Read from the calls; whether they should run on is for the agent to say."""
+    try:
+        found = calls_of(call.get("transcript_path"))
+        if not found or call.get("agent_id"):
+            return []
+        names = {id(d): " ".join(str(d.given.get("description") or d.given.get("command") or d.given.get("name") or d.name).split())[:60] for d in found[0]}
+        left = [names[id(d)] for d in found[0] if d.later and not d.failed]
+        servers = [d for d in found[0] if d.name.endswith("preview_start") and d.given.get("name") and not d.failed]
+        stopped = max((n for n, d in enumerate(found[0]) if d.name.endswith("preview_stop")), default=-1)
+        left += [names[id(d)] for d in servers if found[0].index(d) > stopped]
+        if not left:
+            return []
+        text = f"這次開的程式還有 {len(left)} 個沒看到結束：{'、'.join(left[:4])}{'…' if len(left) > 4 else ''}。還要用就留著，不用的關掉"
+        key = hashlib.sha256("|".join(sorted(left)).encode("utf-8")).hexdigest()[:12]
+        line = sibling("hints").hint("H-386", text, round_key=f"{call.get('session_id') or '-'}:H-386:{key}", state_dir=(sibling("notices").home(base) or pathlib.Path(base) / ".dw_state"))
+        return [line] if line else []
+    except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
+        return []
+
+
 def hook(call, settings, base, now, fmt, config=None):
     message = call.get("last_assistant_message") if isinstance(call.get("last_assistant_message"), str) else ""
     path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
@@ -1206,7 +1301,7 @@ def hook(call, settings, base, now, fmt, config=None):
     except (OSError, ValueError):
         state = {}
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"))
-    hints = rule_hint_lines(call, settings, base, now)  # 5.0.0 C3W hook #1: after the verdict, never part of it
+    hints = rule_hint_lines(call, settings, base, now) + still_open(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
     try:
         note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.1.0 (KI-319): said once per change, never a block

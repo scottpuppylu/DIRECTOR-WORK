@@ -1850,6 +1850,19 @@ def verdict_order(verdict, text, orders_dir=None):
     return None
 
 
+def ack_by(path):
+    """6.0.0 (KI-386): when to look whether the worker answered, so nobody has to write it: `ack_hours` of director_work.json (24) from now.
+    It is the hour of a look, no promise of a date; dispatch_check.py --overdue and the closing check read it."""
+    hours = 24
+    try:
+        found = sibling_tool("lang_check").find_config(path)
+        given = json.loads(found.read_text(encoding="utf-8-sig")).get("ack_hours") if found else None
+        hours = given if isinstance(given, (int, float)) and not isinstance(given, bool) and 0 < given <= 720 else hours
+    except (OSError, ValueError, AttributeError):
+        pass
+    return (datetime.datetime.now().astimezone() + datetime.timedelta(hours=hours)).isoformat(timespec="minutes")
+
+
 def after_verdict(verdicts, repo, orders_dir=None, strict=True):
     """2.2.4, 2.2.5 (B4): commits after the last verdict's candidate that change files that are not documents (code
     needs a new verdict for the new candidate), and verdicts whose candidate is no longer in HEAD's history (rewritten).
@@ -2777,7 +2790,8 @@ def check_test_request(text, notes):
 
 
 CHECKS = {"resume": check_resume, "order": check_order, "report": check_report, "verdict": check_verdict,
-          "test-request": check_test_request, "po-acceptance": check_po_acceptance}
+          "test-request": check_test_request, "po-acceptance": check_po_acceptance,
+          "po-message": lambda text, notes: sibling_tool("request_ledger").handover_problems(text)}  # 6.0.0 (KI-399, KI-400)
 
 
 def dated(kind, text):
@@ -2993,6 +3007,7 @@ def skeleton_worktree_line(root):
 # placeholder it gets (NONE or N/A answers one that does not apply), and the template fields it leaves out, each
 # written only in a case the order does not fix. selftest checks that every template field is in one or the other.
 SKELETON_FIELDS = {
+    "DECIDED_FOR_PO": "<NONE 或你自己選的做法，和怎麼改回去>",
     "SIBLINGS_CHECKED": "<NONE 或同類查了哪些、有沒有一樣的問題（修錯或改既有的東西時）>",
     "PO_ACCEPTANCE": "<NONE 或 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
     "RESEARCH": "<C0 檔路徑或「工單 C0 節」；ROUTINE 寫 N/A>",
@@ -3092,6 +3107,7 @@ def report_skeleton(order_path, repo=None, evidence_dir=None):
         "DONE:",
         "- <完成項目，附證據路徑>",
         skeleton_line("SIBLINGS_CHECKED"),
+        skeleton_line("DECIDED_FOR_PO"),
         "TESTS:",
     ]
     for ac in acs:
@@ -3653,6 +3669,22 @@ def unread_blocks(base):
     return (project_rules(base) or (0,)) >= PAPERS_FROM
 
 
+def handover_check(folder, notes):
+    """6.0.0 (KI-399, KI-400): the newest message to the user (<!-- dw: po-message -->) has the three parts, every decision taken for him
+    with the words that undo it, and no date without a source. In a project whose orders are older than DW 6 it is a note."""
+    base, ledger = director_base(folder), sibling_tool("request_ledger")
+    found = ledger.messages_to_po(base)
+    if found:
+        since = datetime.date.fromtimestamp(found[-2].stat().st_mtime) if len(found) > 1 else None
+        lacks = [f"{found[-1].name}: {p}" for p in ledger.handover_problems(ledger.read(found[-1]), base, since)]
+    else:
+        lacks = ["PO_HANDOVER 找不到給使用者的交件訊息（第一行 <!-- dw: po-message -->）：`request_ledger.py handover` 印草稿，存進 DIRECTOR/ 再改"]
+    if unread_blocks(base):
+        return lacks
+    notes += [f"{p}（舊專案，只提醒）" for p in lacks]
+    return []
+
+
 def anti_repeat_problems(folder, notes):
     """6.0.0 (KI-420): the anti-repeat index is there and can be read; how many entries it has is said."""
     base, problems = director_base(folder), []
@@ -3839,7 +3871,7 @@ def main():
         if is_order(text, path) and spec_gate_failed(path, a.brief):  # 3.0.0 (R6): no DISPATCH line before the spec passes
             missing.append(path)
         else:
-            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest}")
+            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest} | ACK_BY={ack_by(path)}")
         if identity:
             print(f"  - {identity}")
         if a.snapshot:
@@ -3908,6 +3940,7 @@ def main():
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
         problems += no_result_problems(a.final, a.config, notes)  # 6.0.0 (KI-342)
+        problems += handover_check(a.final, notes)  # 6.0.0 (KI-399)
         said = project_notes("request_ledger", "note", director_base(a.final), "final", a.config, False)  # 6.0.0 (KI-347)
         said += project_notes("consent", "used", director_base(a.final))  # 6.0.0 (KI-372): whose words let what through
         notes += [line[2:] if line.startswith("~ ") else line for line in said]

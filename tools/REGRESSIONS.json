@@ -3997,6 +3997,70 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": 1
+    },
+    {
+      "name": "test_b2b1_three_lines_at_most",
+      "ki": "KI-388",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "at most three lines a tool call, the rest with the next ones, nothing lost; nothing to say is no output."
+    },
+    {
+      "name": "test_b2b1_problem_nobody_takes",
+      "ki": "KI-395",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a problem still there the next day with nobody on it asks who takes it or why not; answered or handled it does not."
+    },
+    {
+      "name": "test_b2b1_waits_for_the_same",
+      "ki": "KI-396",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "three lines that wait for memory are one group, the largest and longest first."
+    },
+    {
+      "name": "test_b2b1_one_true_record",
+      "ki": "KI-394",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a copy that says another thing than the true record is listed; one that agrees is not."
+    },
+    {
+      "name": "test_b2b1_dates_have_a_source",
+      "ki": "KI-400",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a day to come with no source is told; a source, a machine field, a quotation or the user's own day is not."
+    },
+    {
+      "name": "test_b2b1_handing_in",
+      "ki": "KI-399",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a message to the user that lacks one of the three parts, or a decision with no way back, does not go."
+    },
+    {
+      "name": "test_b2b1_every_tool_counts",
+      "ki": "KI-385",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every tool of the table is in the count, read from the conversations; what is due is listed."
+    },
+    {
+      "name": "test_b2b1_health_and_open_programs",
+      "ki": "KI-386",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an import that names no file, a mode unlike the settings and programs still open are told."
     }
   ]
 }

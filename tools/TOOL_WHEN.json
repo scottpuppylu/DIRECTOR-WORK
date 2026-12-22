@@ -47,7 +47,7 @@
     "memory_size_check": {"when": "resume", "via": ["release", "setup_check"]},
     "metrics_report": {"when": "on_demand"},
     "migrate_check": {"when": "setup"},
-    "notices": {"when": "library"},
+    "notices": {"when": "on_demand"},
     "pack_check": {"when": "on_demand"},
     "pause_ctl": {"when": "on_demand"},
     "plan_check": {"when": "dispatch"},
