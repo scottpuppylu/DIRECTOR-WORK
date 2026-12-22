@@ -450,10 +450,13 @@ def main(argv=None):
     d.add_argument("answer", choices=["合併", "保留", "封存"])
     d.add_argument("why")
     for p in (m, d):
-        p.add_argument("--repo", default=".")
-        p.add_argument("--director")
+        p.add_argument("--repo")
+        p.add_argument("--director", default="DIRECTOR")
     a = ap.parse_args(argv)
     if a.cmd in ("map", "decided"):
+        a.repo = a.repo or "."
+        home = pathlib.Path(a.repo, "DIRECTOR") if a.director == "DIRECTOR" else pathlib.Path(a.director)
+        a.director = str(home) if home.is_dir() else None
         return show_map(a) if a.cmd == "map" else decide(a)
     if a.cmd == "handoff":
         paths = a.record or [pathlib.Path(a.director) / name for name in RECORDS]
