@@ -384,6 +384,20 @@ def stopped_work(director, rows, order=False):
     return out
 
 
+def join_or_new(text, repo, most=3):
+    """KI-390: an order that adds a tool, a test, a rule, a template or a list hears which ones of the same kind are most like it; one line of the
+    order answers. Nothing alike, or a line that says it: nothing to say."""
+    if re.search(r"^[\s>*-]*(?:併入|另開)\s*[:：]\s*\S", text, re.M):
+        return []
+    kind, files, out = _load("check_inventory").kind_of, scope.repo_files(repo), []
+    for path in new_paths(text, repo):
+        ours = None if re.search(r"[*?\[]", path) else kind(path)
+        if ours in ("工具", "測試", "規則", "範本", "清單"):
+            near = sorted(((-alike(f, path), f) for f in files if kind(f) == ours))[:most]
+            out += [f"{path}（{ours}）最像 {'、'.join(f for score, f in near if score <= -1.2)}"] if near and near[0][0] <= -1.2 else []
+    return [f"WARN JOIN_OR_NEW: 要新增 {'；'.join(out[:most])}。能放進現有的就不另開：工單寫一行「併入：<哪個>」或「另開：<理由>」"] if out else []
+
+
 def order_notes(path, text=None):
     """What gate_check.py --order and dispatch_check.py --order say about one order file: [WARN ...]. Never raises."""
     try:
@@ -391,8 +405,9 @@ def order_notes(path, text=None):
         director = director_of(path)
         if director is None:
             return []
-        why = None if dispatched(director, path) else missing(text, repo_of(director))
-        return ([f"WARN HAVE_IT_MISSING: {why}"] if why else []) \
+        out = dispatched(director, path)
+        why = None if out else missing(text, repo_of(director))
+        return ([f"WARN HAVE_IT_MISSING: {why}"] if why else []) + ([] if out else join_or_new(text, repo_of(director))) \
             + stopped_work(director, order_lines(text), order=True)
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops an order
         return []

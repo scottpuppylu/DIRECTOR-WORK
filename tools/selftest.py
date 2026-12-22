@@ -371,6 +371,7 @@ def gate(tmp, name, kind, text, code, says=None):
 
 
 def test_gate(tmp):
+    """gate_check.py: orders, reports, matches and hashes, good ones and bad ones."""
     for kind, template in (("resume", "RESUME_STATE"), ("order", "WORK_ORDER"), ("report", "TASK_REPORT"), ("verdict", "GATE_VERDICT")):
         expect(f"blank template {template} is refused", "gate_check.py", 1, f"--{kind}", TEMPLATES / f"{template}.md")
     good_report = dict(result="PASS", tests="unit 12/12", scope="PASS base=abc changed=2 forbidden=0 outside=0", evidence="e.json")
@@ -1461,6 +1462,7 @@ def test_must_read_reasons():
 
 
 def test_scope(tmp):
+    """scope_check.py: what a change may touch, and what it may not."""
     repo = tmp / "repo"
     (repo / "src" / "frozen").mkdir(parents=True)
     (repo / "docs").mkdir()
@@ -1823,6 +1825,7 @@ def test_hook_protect(tmp):
 
 
 def test_hook(tmp):
+    """hook_guard.py: commands and writes that go, and those that are stopped."""
     global total
     blocked = ["git push origin main", "git -C . push", "git --no-pager -c a=b push --force", "cd x && git push",
                'bash -c "git push"', "git reset --hard HEAD~1", "git clean -fdx", "git stash", "git stash pop",
@@ -2374,6 +2377,7 @@ def test_session_profiles(tmp):
 
 
 def test_evidence(tmp):
+    """evidence_record.py: a run is recorded, and a record is checked again."""
     out = tmp / "evidence"
     work = tmp / "work"
     work.mkdir()

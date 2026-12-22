@@ -5,7 +5,8 @@ found, and says what was not looked at. The tools keep their names and options; 
   python -I -X utf8 tools/dw.py dispatch ORDER ...         before work is handed out: the order, what is there already, open issues, the DISPATCH line
   python -I -X utf8 tools/dw.py list                       requests, decisions, issues, the plan, the completion table
   python -I -X utf8 tools/dw.py done REPORT ORDER          before work is called done: report against order, scope, evidence, language, rounds
-  python -I -X utf8 tools/dw.py health                     the set-up: guards, settings, folders, which guards this project has wired and which not
+  python -I -X utf8 tools/dw.py health                     the set-up: guards, settings, folders, which guards this project has wired and which not;
+                                                           what the project has and what could be put together (--map: all of it, KI-390)
   python -I -X utf8 tools/dw.py usage [--days 7]           where the tokens went, looking again at logs, standing still
   python -I -X utf8 tools/dw.py pretest [CHANGED ...]      the checks the project set up, before a test on a shared machine
 
@@ -137,6 +138,8 @@ def plan(what, args, repo, director, config, days):
                     encoding="utf-8", errors="replace") if pathlib.Path(order).is_file() else "", re.M) else Skip("這張單不改會擋人的規則")),
                 ("踩過的陷阱", "trap_export", [str(traps), "--order", order, "--repo", str(repo)] if traps else Skip("沒有 KNOWN_TRAPS.md")),
                 ("語言", "lang_check", [report, *conf]),
+                ("這次多了什麼、少了什麼", "check_inventory", ["map", "--look", "--repo", str(repo), "--director", str(director)]),
+                ("各條線合得起來嗎", "worktree", ["try", str(repo)]),
                 ("修了幾輪", "round_check", ["--resume", str(resume), *conf] if resume else Skip("沒有 RESUME_STATE.md")),
                 ("沒收尾的工作", "stop_gate", ["leftovers", *conf]),
                 ("交付紀錄", "delivery", ["check", "--director", str(director), "--repo", str(repo), *conf]
@@ -145,6 +148,7 @@ def plan(what, args, repo, director, config, days):
         return [("環境和設定", "doctor", ["--repo", str(repo), "--director", str(director)]),
                 ("專案自己的檢查", "doctor", ["--repo", str(repo), "--local-checks"]), ("建置", "setup_check", [str(director)]),
                 ("防護", "guard_check", ["all", "--director", str(director), "--repo", str(repo), *conf]),
+                ("分類和整理", "check_inventory", ["map", "--repo", str(repo), "--director", str(director)]),
                 ("升級", "migrate_check", ["--project", str(repo), *conf]), ("工具有沒有用", "tool_use", ["--repo", str(repo), *conf])]
     if what == "usage":
         since = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
@@ -229,7 +233,10 @@ def main(argv=None):
     ap.add_argument("--timeout", type=int, default=120, help="seconds for one tool (default 120)")
     ap.add_argument("--all", action="store_true", help="everything each tool prints")
     ap.add_argument("--dry-run", action="store_true", help="only name the calls")
+    ap.add_argument("--map", action="store_true", help="health: every rule, tool, test, list and document with its kind, purpose and state")
     a = ap.parse_args(argv)
+    if a.map and a.what != "health":
+        ap.error("--map goes with health")
     if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
         ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
     if a.files and a.what not in ("dispatch", "done", "pretest"):
@@ -246,6 +253,8 @@ def main(argv=None):
         return 2
     director, todo, skipped, ran, failed = pathlib.Path(director).resolve(), [], [], [], 0
     files = [str(pathlib.Path(f).resolve()) if a.what != "pretest" else f for f in a.files]
+    if a.map:
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "check_inventory.py"), "map", "--all", "--repo", str(repo), "--director", str(director)]).returncode
     rows = plan(a.what, files, repo, director, config, a.days)
     if a.dry_run:
         for what, tool, args in rows:

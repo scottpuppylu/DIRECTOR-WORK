@@ -4469,6 +4469,38 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "usage_report.py and usage_mix.py count a forked session and a call on two lines the same way: once, with the largest numbers."
+    },
+    {
+      "name": "test_b3c_what_the_project_has",
+      "ki": "KI-390",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "check_inventory.py map: kind, purpose and state of every thing from the files; first look remembers, later ones say what came and went once; answers are kept; DW itself has none unclassified."
+    },
+    {
+      "name": "test_b3c_join_or_new",
+      "ki": "KI-390",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order that adds a tool, test, rule, template or list hears the nearest of its kind; one line answers; other orders hear nothing."
+    },
+    {
+      "name": "test_b3c_the_same_code_stays_the_same",
+      "ki": "KI-389",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "functions kept in two tools on purpose stay identical."
+    },
+    {
+      "name": "test_b3c_branches_are_tried_before_the_merge",
+      "ki": "KI-401",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "worktree.py try names the branches that collide, with whom and where, before a merge; nothing of the project changes; nothing to try is not a pass."
     }
   ]
 }

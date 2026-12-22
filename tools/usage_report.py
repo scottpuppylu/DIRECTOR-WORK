@@ -112,7 +112,7 @@ def main():
         if not d.is_dir():
             print(f"NOT_FOUND {d.name}")
             continue
-        for f in d.rglob("*.jsonl"):
+        for f in sorted(d.rglob("*.jsonl")):  # a copied call always counts in the same file
             if since and os.path.getmtime(f) < since.timestamp():
                 continue
             files += 1

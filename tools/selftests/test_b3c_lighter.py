@@ -155,3 +155,108 @@ def test_b3c_usage_is_counted_one_way(tmp):
     for path in sorted(folder.glob("*.jsonl")):
         calls += mix.read_calls(path, pats, seen=seen)[0]
     check("b3c usage: usage_mix.py counts the same", (len(calls), sum(c["ctx"] for c in calls)) == (3, 3030), calls)
+
+
+def test_b3c_what_the_project_has(tmp):
+    """KI-390: one look says of every thing what kind it is, what it is for and whether it is still in use, read from the files; the first look at
+    a project that is there already only remembers, later ones say what came and went, once; the Director's answer is kept."""
+    top, inventory = tmp / "b3c_map", load_tool_240("check_inventory")
+    same = "\n".join(f"value_{n} = compute_{n}(first, second)" for n in range(12))
+    f502_write(top, {
+        "CLAUDE.md": "# Rules of the game\n", "DIRECTOR/orders/WO-1.md": "# WO-1 fix the bat\n", "DIRECTOR/PLAN.md": "# Plan\n", "DIRECTOR/director_work.json": '{"schema_version": 1}',
+        "tools/safety_guard.py": '"""Stops a dangerous command."""\n' + same + "\n", "tools/yearly_restore.sh": "#!/bin/sh\n# restore the backup, once a year\n",
+        "tools/new_name.py": '"""Counts things."""\n# 取代：old_count.py\n', "tools/old_count.py": '"""Counts things."""\n# 已被取代：new_name.py\n',
+        "tools/kept_name.py": '"""The old name of new_name."""\n# 轉接：new_name.py\n', "archive/notes.md": "# Old notes\n",
+        "docs/guide.md": "# Guide\nRun yearly_restore, safety_guard, new_name and kept_name.\n", "tests/test_bat.py": "def test_bat_hits_ball():\n    pass\n", "src/game.cs": "class A {}\n"})
+    subprocess.run(["git", "init", "-q", str(top)], check=True)
+    look = lambda *more: run("check_inventory.py", "map", "--repo", top, "--director", top / "DIRECTOR", *more)[1]  # noqa: E731
+    rows = {r["name"]: (r["kind"], r["state"], bool(r["purpose"])) for r in json.loads(look("--json"))["rows"]}
+    check("b3c map: kind, state and purpose of each, from the files", rows == {
+        "CLAUDE.md": ("規則", "使用中", True), "DIRECTOR/orders/WO-1.md": ("工單", "使用中", True), "DIRECTOR/PLAN.md": ("清單", "使用中", True),
+        "DIRECTOR/director_work.json": ("清單", "使用中", False), "tools/safety_guard.py": ("工具", "使用中", True), "tools/yearly_restore.sh": ("工具", "使用中", True),
+        "tools/new_name.py": ("工具", "使用中", True), "tools/old_count.py": ("工具", "已被取代", True), "tools/kept_name.py": ("工具", "轉接", True),
+        "archive/notes.md": ("文件", "封存", True), "docs/guide.md": ("文件", "使用中", True), "tests/test_bat.py": ("測試", "使用中", False),
+        "tests/test_bat.py::test_bat_hits_ball": ("測試", "使用中", True)}, rows)
+    first = look()
+    check("b3c map: the first look is one line and says nothing about guards, old names kept or yearly tools", first.count("\n") <= 2 and "WARN" not in first and "FIRST" in first
+          and "candidates=0" in first, first)
+    f502_write(top, {"tools/second_guard.py": '"""Another check."""\n' + same + "\n", "tools/mystery.py": "x = 1\n", "docs/guide.md": "# Guide\nRun yearly_restore, safety_guard, "
+                     "kept_name, second_guard and mystery. See [the list](gone.md).\n"})
+    (top / "archive/notes.md").unlink()
+    check("b3c map: --look tells what came and went and remembers nothing", "多了 2 項（工具 2），少了 1 項（文件 1）" in look("--look") and "多了 2 項" in look("--look"))
+    later = look()
+    check("b3c map: what came since, what has no purpose, the same lines, a link to nothing", all(x in later for x in (
+        "UNCLASSIFIED 工具 tools/mystery.py", "2 個檔有相同的 12 行：tools/safety_guard.py:2、tools/second_guard.py:2", "gone.md")) and later.count("CANDIDATE") == 2, later)
+    again = look()
+    check("b3c map: said once", "WARN" not in again and "多了" not in again, again)
+    which = re.search(r"CANDIDATE (\w+) 2 個檔", later)[1]
+    code, out = run("check_inventory.py", "decided", which, "保留", "兩支守門要能單獨失敗", "--repo", top, "--director", top / "DIRECTOR")
+    check("b3c map: the Director's answer is kept and it is not a candidate any more", code == 0 and which not in look("--all") and "decided=1" in look(), out)
+    f502_write(top, {"tools/new_name.py": '"""Counts things."""\n', "src/use.py": "import old_count\n"})
+    check("b3c map: replaced on one side only, and the old one still used", sum(x in look("--all") for x in ("沒寫「取代：old_count.py」", "已被取代，還有 1 個檔提到它")) == 2, look("--all")[-700:])
+    empty = tmp / "b3c_map_empty"
+    empty.mkdir()
+    check("b3c map: an empty project hears nothing to do", run("check_inventory.py", "map", "--repo", empty)[0] == 3)
+    ours, found, _ = inventory.the_map(TOOLS.parent)
+    known = inventory.answers(TOOLS / "INVENTORY_DECIDED.jsonl")
+    check("b3c map: DW itself has nothing without a kind and a purpose, and an answer for every candidate", len(ours) > 900 and not [r["name"] for r in ours if not r["purpose"]]
+          and not [x for x in found if x[0] not in known], ([r["name"] for r in ours if not r["purpose"]], [x for x in found if x[0] not in known]))
+
+
+def test_b3c_join_or_new(tmp):
+    """KI-390: an order that adds a tool or a test hears which ones like it are there; one line answers; a plain fix or a thing unlike any hears nothing."""
+    top, have = tmp / "b3c_join", load_tool_240("have_it")
+    f502_write(top, {"tools/check_grass.py": "x\n", "tools/check_fence.py": "x\n", "tests/test_bat.py": "x\n", "src/a.cs": "x\n"})
+    order = lambda *scope, more="": "# WO-9 看草\nSCOPE:\n" + "".join(f"- {s}\n" for s in scope) + more  # noqa: E731
+    said = have.join_or_new(order("tools/check_grasses.py"), top)
+    check("b3c join: the nearest ones of the same kind are named", len(said) == 1 and "tools/check_grass.py" in said[0] and "併入：" in said[0], said)
+    check("b3c join: one line answers", have.join_or_new(order("tools/check_grasses.py", more="另開：量的東西不同\n"), top) == [])
+    check("b3c join: changing what is there, source code, or a tool unlike any: nothing", [have.join_or_new(order(*s), top) for s in (
+        ("tools/check_grass.py",), ("src/b.cs",), ("tools/zzz_pitch_speed_tracker.py",))] == [[], [], []])
+
+
+def test_b3c_the_same_code_stays_the_same(tmp):
+    """KI-389: a few small functions are in two tools on purpose (each tool also runs when it is copied out alone); the copies may not drift apart."""
+    import ast  # noqa: PLC0415
+    seen = {}
+    for path in sorted(TOOLS.glob("*.py")):
+        if path.name == "selftest.py":
+            continue
+        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.FunctionDef) and node.name in ("split_cells", "parse_list", "_ready_state_dir", "use_work_temp", "not_utf8"):
+                node.body = node.body[1:] if ast.get_docstring(node) else node.body
+                seen.setdefault(node.name, {})[path.name] = ast.dump(node)
+    check("b3c copies: each of them is there more than once and all are the same", len(seen) == 5 and all(len(v) > 1 and len(set(v.values())) == 1 for v in seen.values()),
+          {k: sorted(v) for k, v in seen.items() if len(set(v.values())) != 1 or len(v) < 2})
+
+
+def test_b3c_branches_are_tried_before_the_merge(tmp):
+    """KI-401: which lines of work collide is said before anybody merges, with whom and in which files; nothing of the project changes."""
+    top = tmp / "b3c_try"
+    f502_write(top, {"a.txt": "one\ntwo\nthree\n", "b.txt": "b\n"})
+    git = lambda *args, at=top: subprocess.run(["git", "-C", str(at), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *args],  # noqa: E731
+                                               check=True, capture_output=True, encoding="utf-8").stdout
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "start")
+    for name, text in (("line-a", {"a.txt": "ONE\ntwo\nthree\n"}), ("line-b", {"a.txt": "uno\ntwo\nthree\n"}), ("line-c", {"新.txt": "c\n"})):
+        git("worktree", "add", "-q", "-b", name, tmp / f"b3c_{name}")
+        f502_write(tmp / f"b3c_{name}", text)
+        git("add", "-A", at=tmp / f"b3c_{name}")
+        git("commit", "-qm", name, at=tmp / f"b3c_{name}")
+    f502_write(tmp / "b3c_line-c", {"later.txt": "x\n"})
+    before = git("for-each-ref"), git("status", "--porcelain"), git("count-objects")
+    code, out = run("worktree.py", "try", top)
+    if "NOT_CHECKED" in out:
+        return check("b3c try: a git that cannot do it is said, not taken for a pass", code == 3, out)
+    check("b3c try: who collides with whom, and where; the others go on", code == 1 and "MERGE_CONFLICT line-b with line-a: a.txt" in out and "fits=2（line-a、line-c）" in out, out)
+    check("b3c try: what is not committed is named", "line-c 有 1 個檔還沒存檔" in out, out)
+    code, out = run("worktree.py", "try", top, "line-b", "line-c")
+    check("b3c try: the order is the caller's; no collision is said to be about text only", code == 0 and "fits=2（line-b、line-c）" in out and "還沒測" in out, out)
+    check("b3c try: nothing of the project changed", before == (git("for-each-ref"), git("status", "--porcelain"), git("count-objects")))
+    f502_write(top, {"a.txt": "eins\ntwo\nthree\n"})
+    git("commit", "-qam", "trunk")
+    code, out = run("worktree.py", "try", top, "line-a", "gone")
+    check("b3c try: a branch that collides with the trunk itself, and one that is not there", code == 1 and "line-a with HEAD: a.txt" in out and "gone（沒有這條分支）" in out, out)
+    code, out = run("worktree.py", "try", tmp / "b3c_line-a", "HEAD")
+    check("b3c try: nothing to try is not a pass", run("worktree.py", "try", tmp)[0] == 3, out)
