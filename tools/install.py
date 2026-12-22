@@ -3,6 +3,7 @@
   python -I -X utf8 tools/install.py manifest [--rules DIR] [--json]
   python -I -X utf8 tools/install.py install --to DIRECTOR/tools [--rules DIR] [--skip-optional] [--execute]
   python -I -X utf8 tools/install.py check --to DIRECTOR/tools
+  python -I -X utf8 tools/install.py rollback --to DIRECTOR/tools [--version 5.1.0] [--rules DIR] [--repo DIR] [--execute]
 
 manifest  the versioned file list: VERSION of the rules checkout and every file under its tools/ with its size and
           SHA-256 (caches left out). tools/base_sync_check.py (in the base since 3.0.0 B6): base_sync_check reads
@@ -35,12 +36,26 @@ install   a dry run by default: ADD / UPDATE / REMOVE / SAME per file, `~ EDITED
           prints where the backup keeps it and the command that compares the two. tools/local_checks/ is the project's
           own folder (its checks, read by _runtime.local_checks): never in DW's list, kept by every install, also with
           --clean-stale. A project's own rule goes there, not into an installed file the next install replaces.
+          6.0.0 (KI-422): an install that was cut off (the PC went down, the program was ended) is known by its lock, whose
+          program is not there any more: the next `install --execute` or `rollback --execute` first puts the old folder
+          back where it was missing (`~ RECOVERED`), then does its work from the start. At an upgrade it also makes the
+          empty tables --final reads when the project has none (KNOWN_ISSUES.md, ANTI_REPEAT_INDEX.md; one that is there,
+          or named in project_rules, is not touched), prints what only the user decides in one question (ASK_USER, see
+          migrate_check.py), and the command that writes the hooks of the new version (NEXT).
+rollback  6.0.0 (KI-422, X-57): back to the version before, from the newest tools.bak-<version>-<time> folder beside --to
+          (--version names another one; --rules DIR: a rules checkout of that version, when no backup is left). A dry run by
+          default. --execute, in this order: the settings files of the worktrees whose hooks run these tools get the
+          command the old version has (safe_hook_guard.py -> hook_guard.py; a hook on a file the old version does not have
+          is taken out and named); the lasting yeses are stopped (consent.py: the records stay); the folder is swapped as in
+          an install, with the project's own files as they are now; the old setup_project_settings.py writes its own
+          entries. Nothing in the project is deleted or changed otherwise: what the old version cannot read is listed.
+          The folder of the newer version is kept as a backup too, so `install` or `rollback --version 6.0.0` goes forward.
 check     every file INSTALL_MANIFEST.json lists is there with its size and SHA-256 (MISSING / CHANGED); files the
           project added are notes. NOT_INSTALLED (exit 2) without an install record.
 
 --rules defaults to the folder above this file (the rules checkout). Writing hooks into a platform's settings is
 not done here: each platform's adapter does that and keeps the user's own hook entries.
-Last line INSTALL: DRY_RUN|DONE|OK|BUSY|FAIL or INSTALL_CHECK: PASS|FAIL|NOT_INSTALLED; exit 0 / 1 / 2 (cannot run).
+Last line INSTALL: DRY_RUN|DONE|OK|BUSY|FAIL, ROLLBACK: DRY_RUN|DONE|OK|BUSY|FAIL or INSTALL_CHECK: PASS|FAIL|NOT_INSTALLED; exit 0 / 1 / 2 (cannot run).
 Standard library only.
 """
 import argparse
@@ -53,6 +68,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 
 _spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
@@ -178,12 +194,80 @@ def plan(new, to):
     return rows, counts, notes, local, old
 
 
+OWNER = "owner.json"  # 6.0.0 (KI-422): whose lock it is and which folders that run was moving
+
+
 def take_lock(lock):
     try:
         os.mkdir(lock)
-        return True
     except FileExistsError:
         return False
+    note_lock(lock, pid=os.getpid(), created=neighbour("_runtime").process_created(os.getpid()))
+    return True
+
+
+def lock_note(lock):
+    try:
+        data = json.loads((pathlib.Path(lock) / OWNER).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def note_lock(lock, **more):
+    """Write down what this run is about to move, before it moves it."""
+    try:
+        if pathlib.Path(lock).is_dir():
+            common.write_json_atomic(pathlib.Path(lock) / OWNER, dict(lock_note(lock) or {}, **more))
+    except OSError:
+        pass  # without the note a run that is cut off is BUSY, as before 6.0.0
+
+
+def drop_lock(lock):
+    for step in (lambda: (pathlib.Path(lock) / OWNER).unlink(missing_ok=True), lambda: os.rmdir(lock)):
+        try:
+            step()
+        except OSError:
+            pass
+
+
+_LOADED = {}
+
+
+def neighbour(name):
+    """A tool beside this one, read once: after a rollback the folder this program came from holds the old version."""
+    if name not in _LOADED:
+        spec = importlib.util.spec_from_file_location(f"dw_install_{name}", pathlib.Path(__file__).with_name(name + ".py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _LOADED[name] = module
+    return _LOADED[name]
+
+
+def cut_off(lock):
+    """The note of a run that ended without finishing (its program is gone), or None: no lock, a run that goes on, or a lock
+    that does not say whose it is."""
+    note = lock_note(lock)
+    if not note or neighbour("_runtime").owner_alive(note.get("pid"), note.get("created")):
+        return None
+    return note
+
+
+def recover(to, lock):
+    """6.0.0 (KI-422): after a run that was cut off, the folder as it was before that run; the lines that say what was done.
+    Only the two folders that run wrote down are touched: its unfinished copy is removed, the old folder is put back."""
+    note, lines = cut_off(lock), []
+    if note is None:
+        return lines
+    to, staging, backup = pathlib.Path(to), note.get("staging"), note.get("backup")
+    if not to.exists() and backup and pathlib.Path(backup).is_dir():
+        os.replace(backup, to)
+        lines.append(f"~ RECOVERED an earlier run was cut off between its two steps: {backup} is back at {to}")
+    if staging and pathlib.Path(staging).is_dir() and pathlib.Path(staging).name.startswith(to.name + ".staging-"):
+        shutil.rmtree(staging, ignore_errors=True)
+        lines.append(f"~ RECOVERED an earlier run was cut off while it copied: its unfinished copy {staging} is removed")
+    drop_lock(lock)
+    return lines or ["~ RECOVERED an earlier run was cut off after its last step: nothing to put back"]
 
 
 def same_tree(folder, expected):
@@ -221,13 +305,26 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
     lines = [f"{tag} {path}" for tag, path in rows] + notes
     summary = " ".join(f"{k}={v}" for k, v in counts.items())
     changed = counts["add"] + counts["update"] + counts["remove"]
+    if execute and cut_off(to.parent / (to.name + ".install.lock")):  # 6.0.0 (KI-422)
+        note = lock_note(to.parent / (to.name + ".install.lock")) or {}
+        put_back = recover(to, to.parent / (to.name + ".install.lock"))
+        if note.get("target") == new["version"] == (read_record(to) or {}).get("version"):
+            put_back += upgrade_lines(to, rules, new["version"], note.get("before"), True)  # the swap was done, the rest not
+        code, out = install(rules, to, execute, skip_optional, adopt, clean_stale)
+        return code, put_back + out
     if not changed and old is not None and old.get("version") == new["version"]:
+        lines += upgrade_lines(to, rules, new["version"], old.get("version"), execute)
         return 0, lines + [f"INSTALL: OK nothing to change version={new['version']} files={len(new['files'])}"]
     if first and not execute:
         what = "leaves them out" if clean_stale else "keeps them as the project's own (--clean-stale leaves them out)"
         lines.append(f"~ FIRST_INSTALL {len(local)} file(s) already in {to} that DW's list does not have: --execute "
                      f"backs the whole folder up first and {what}")
+    lock = to.parent / (to.name + ".install.lock")
+    if not execute and cut_off(lock):
+        lines.append("~ INTERRUPTED an earlier run was cut off: --execute puts the old folder in order first, then installs; "
+                     "`rollback --execute` goes back to the version before")
     if not execute:
+        lines += upgrade_lines(to, rules, new["version"], (old or {}).get("version"), False)
         return 0, lines + [f"INSTALL: DRY_RUN {summary} version={new['version']} (add --execute to install)"]
     if first and adopt and clean_stale:
         return 1, lines + ["INSTALL: FAIL --adopt and --clean-stale both given: give one of them, or neither (keep "
@@ -236,11 +333,11 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
     if first and clean_stale:
         # not carried into the new folder; the backup folder keeps them (5.1.0: the project's own checks stay)
         local = [p for p in local if p.startswith(LOCAL_DIR)]
-    lock = to.parent / (to.name + ".install.lock")
     to.parent.mkdir(parents=True, exist_ok=True)
     if not take_lock(lock):
         return 1, lines + [f"INSTALL: BUSY {lock} exists: another install is running; run again after it ends "
                            "(remove the folder only when no install is running)"]
+    note_lock(lock, before=(old or {}).get("version"), target=new["version"])
     try:
         code, out = _install_locked(new, rules, to, lines, local)
         if code == 0:  # 5.1.0 (KI-303): where each edited file is now, and how to compare it
@@ -255,12 +352,11 @@ def install(rules, to, execute=False, skip_optional=False, adopt=False, clean_st
             kept = "left out of the new folder" if clean_stale else "kept as the project's own (~ LOCAL from now on)"
             out.insert(-1, f"~ FIRST_INSTALL {found} file(s) that were already there {kept}; the old folder is backed "
                            f"up whole at {backup}")
+        if code == 0:  # 6.0.0 (KI-422)
+            out[-1:-1] = upgrade_lines(to, rules, new["version"], (old or {}).get("version"), True)
         return code, out
     finally:
-        try:
-            os.rmdir(lock)
-        except OSError:
-            pass
+        drop_lock(lock)
 
 
 def standing_in(folder):
@@ -295,14 +391,17 @@ def _install_locked(new, rules, to, lines, local):
     return code, out
 
 
-def _swap(new, rules, to, lines, local):
+def _swap(new, rules, to, lines, local, source=None, record=None, word="INSTALL"):
+    """source / record / word: a rollback copies from the backup folder and writes that folder's own record back."""
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     staging = to.parent / f"{to.name}.staging-{stamp}"
+    backup = to.parent / f"{to.name}.bak-{(read_record(to) or {}).get('version', 'unknown')}-{stamp}" if to.exists() else None
+    note_lock(to.parent / (to.name + ".install.lock"), staging=str(staging), backup=str(backup) if backup else None)
     try:
         for item in new["files"]:
             dest = staging / item["path"]
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(rules / "tools" / item["path"], dest)
+            shutil.copy2((source or rules / "tools") / item["path"], dest)
             if digest(dest) != item["sha256"] or dest.stat().st_size != item["bytes"]:
                 raise OSError(f"{item['path']} changed while it was copied")
         for path in local:
@@ -312,33 +411,392 @@ def _swap(new, rules, to, lines, local):
         now = datetime.datetime.now().isoformat(timespec="seconds")
         before = (read_record(to) if to.exists() else None) or {}
         # 6.0.0 (KI-411): when the project first got this major version; what was there before is an old order
-        record = dict(new, installed=now, since={str(new["version"]).split(".")[0]: now, **(before.get("since") or {})})
+        record = record or dict(new, installed=now, since={str(new["version"]).split(".")[0]: now, **(before.get("since") or {})})
         common.write_json_atomic(staging / RECORD, record)
     except OSError as error:
         shutil.rmtree(staging, ignore_errors=True)
-        return 1, lines + [f"INSTALL: FAIL staging: {error}; {to} not changed"]
-    backup = None
-    if to.exists():
-        old = read_record(to)
+        return 1, lines + [f"{word}: FAIL staging: {error}; {to} not changed"]
+    if backup is not None:
         before = {f["path"]: f["sha256"] for f in files_of(to, skip=())}
-        backup = to.parent / f"{to.name}.bak-{(old or {}).get('version', 'unknown')}-{stamp}"
         try:
             os.replace(to, backup)
         except OSError as error:
             shutil.rmtree(staging, ignore_errors=True)
-            return 1, lines + [f"INSTALL: FAIL backup: {error}; {to} not changed"]
-        if not same_tree(backup, before):
-            os.replace(backup, to)
-            shutil.rmtree(staging, ignore_errors=True)
-            return 1, lines + [f"INSTALL: FAIL the backup {backup} does not match the old folder; {to} put back"]
-        lines.append(f"BACKUP: {backup} files={len(before)} verified")
+            return 1, lines + [f"{word}: FAIL backup: {error}; {to} not changed"]
+    # nothing between the two renames (6.0.0, KI-422): while there is no folder every hook that runs a tool of it stops the call
     try:
         os.replace(staging, to)
     except OSError as error:
         if backup is not None:
             os.replace(backup, to)
-        return 1, lines + [f"INSTALL: FAIL activate: {error}; the old folder is back, staging left at {staging}"]
-    return 0, lines + [f"INSTALL: DONE version={new['version']} files={len(new['files'])} to={to}"]
+        return 1, lines + [f"{word}: FAIL activate: {error}; the old folder is back, staging left at {staging}"]
+    if backup is not None:
+        if not same_tree(backup, before):
+            os.replace(to, staging)
+            os.replace(backup, to)
+            shutil.rmtree(staging, ignore_errors=True)
+            return 1, lines + [f"{word}: FAIL the backup {backup} does not match the old folder; {to} put back"]
+        lines.append(f"BACKUP: {backup} files={len(before)} verified")
+    return 0, lines + [f"{word}: DONE version={new['version']} files={len(new['files'])} to={to}"]
+
+
+# ---- 6.0.0 (KI-422): the settings files that run these tools, what an upgrade asks and makes, and the way back ----
+
+SETTINGS = (".claude/settings.local.json", ".claude/settings.json")
+
+
+def worktrees_of(to, repo=None):
+    """[top folder] of the worktrees of the repository --to lies in, and of the ones beside its DIRECTOR folder. Read from the
+    files of .git, with no git process."""
+    rt, found = neighbour("_runtime"), []
+    director = pathlib.Path(to).resolve().parent
+    places = [pathlib.Path(repo)] if repo else [director]
+    try:
+        places += [] if repo else sorted(p for p in director.parent.iterdir() if (p / ".git").exists())
+    except OSError:
+        pass
+    for place in places:
+        top, shared = rt.git_folders(place)
+        if top is None:
+            continue
+        found.append(top)
+        if shared is not None and shared.name == ".git":
+            found.append(shared.parent)
+        for link in sorted((shared / "worktrees").glob("*/gitdir")) if shared is not None and (shared / "worktrees").is_dir() else []:
+            try:
+                found.append(pathlib.Path(link.read_text(encoding="utf-8").strip()).parent)
+            except OSError:
+                continue
+    out = {}
+    for top in found:
+        if top.is_dir():
+            out.setdefault(os.path.normcase(os.path.realpath(top)), top)
+    return list(out.values())
+
+
+def settings_of(tree):
+    """[(path, its text, its data)] of the settings files of a worktree that can be read."""
+    out = []
+    for name in SETTINGS:
+        path = pathlib.Path(tree) / name
+        try:
+            text = path.read_bytes().decode("utf-8-sig")
+            data = json.loads(text)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            out.append((path, text, data))
+    return out
+
+
+PROJECT_DIR = re.compile(r"\$\{?CLAUDE_PROJECT_DIR\}?|%CLAUDE_PROJECT_DIR%")
+
+
+def script_in(command, to, tree):
+    """The file of the tools folder a hook command runs, relative to it, or None. The folder may be written in full, from
+    $CLAUDE_PROJECT_DIR, or from the worktree --to is in."""
+    top, folder, ways = pathlib.Path(tree).resolve(), pathlib.Path(to).resolve(), re.I if os.name == "nt" else 0
+    text = PROJECT_DIR.sub(lambda m: top.as_posix(), str(command)).replace("\\", "/").replace('"/', "/").replace("'/", "/")
+    names = [re.escape(folder.as_posix())]
+    try:
+        names.append(r"(?<![\w./:-])(?:\./)?" + re.escape(folder.relative_to(top).as_posix()))
+    except ValueError:
+        pass
+    hit = next((m for m in (re.search(name + r"/([\w./-]+\.py)", text, ways) for name in names) if m), None)
+    return hit[1] if hit else None
+
+
+def hooks_on(data, to, tree):
+    """[(event, entry, hook, file of the tools folder)] of a settings file."""
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    return [(event, entry, hook, script_in(hook.get("command", ""), to, tree)) for event, entries in hooks.items() if isinstance(entries, list)
+            for entry in entries if isinstance(entry, dict) for hook in entry.get("hooks") or []
+            if isinstance(hook, dict) and script_in(hook.get("command", ""), to, tree)]
+
+
+def wired(to, repo=None):
+    """[worktree] whose settings run a tool of --to."""
+    return [tree for tree in worktrees_of(to, repo) if any(hooks_on(data, to, tree) for _, _, data in settings_of(tree))]
+
+
+def project_trees(to, repo=None):
+    """The worktrees of the project --to belongs to: of the repository it lies in (or --repo), and any other that runs its
+    tools. A repository that only stands beside it is somebody else's."""
+    found = worktrees_of(to, repo or pathlib.Path(to).resolve().parent) + wired(to, repo)
+    return list({os.path.normcase(os.path.realpath(t)): t for t in found}.values())
+
+
+def thresholds(to, repo=None):
+    """The compaction thresholds in the settings files of the worktrees (migrate_check asks about DW's old one)."""
+    setup, out = neighbour("setup_project_settings"), []
+    for tree in project_trees(to) + (worktrees_of(to, repo) if repo else []):
+        out += [setup.installed_window(data) for _, _, data in settings_of(tree)]
+    return [w for w in out if w]
+
+
+PAPERS = {"known_issues_file": ("KNOWN_ISSUES.md", "| ID | 問題 | 變體層 | 來源 | 嚴重度 | 負責工單 | 狀態 | 證據 | 相關防重犯條目 |\n|---|---|---|---|---|---|---|---|---|\n"),
+          "anti_repeat_file": ("ANTI_REPEAT_INDEX.md", "| 編號 | 結論 | 出處(檔:行) | 範圍 | 為什麼 | 試過沒用的 | 靠什麼守住 |\n|---|---|---|---|---|---|---|\n")}
+
+
+def papers(to, rules):
+    """The two tables gate_check.py --final reads, empty, where the project has none: the template without its example rows."""
+    director, made, rt = pathlib.Path(to).resolve().parent, [], neighbour("_runtime")
+    config = director / "director_work.json"
+    for rule, (name, head) in PAPERS.items():
+        if (director / name).exists() or rt.project_rule(rule, director, config if config.is_file() else None):
+            continue
+        template = pathlib.Path(rules) / "templates" / name
+        text = template.read_text(encoding="utf-8-sig") if template.is_file() else f"# {name[:-3]}\n\n{head}"
+        text = "".join(line for line in text.splitlines(True) if not (line.startswith(("|", "- `<")) and re.search(r"<[^>|]+>", line)))
+        try:
+            with open(director / name, "x", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+        except OSError as error:
+            made.append(f"~ NOTE {name} not made ({type(error).__name__})")
+            continue
+        made.append(f"~ PAPER_MADE {(director / name).as_posix()}（空的表；gate_check.py --final 會讀。專案放在別處，就在 project_rules 寫 {rule}）")
+    return made
+
+
+def upgrade_lines(to, rules, version, before, execute, repo=None):
+    """What an install of another version leaves to do: the empty tables, the one question for the user, the settings command."""
+    try:
+        director = pathlib.Path(to).resolve().parent
+        if not any((director / n).is_file() for n in ("director_work.json", "DIRECTOR_LOG.md")):
+            return []
+        lines = papers(to, rules) if execute else []
+        migrate, config = neighbour("migrate_check"), director / "director_work.json"
+        asks = migrate.open_questions(director, migrate.questions(director, config if config.is_file() else None, thresholds(to, repo)))
+        known = {row[:2] for row in migrate.read_record(director)}
+        new = [q for q in asks if (q["key"], q["now"]) not in known]
+        if new and not execute:
+            lines.append(f"~ ASK_USER {len(new)} 件事要使用者決定，--execute 之後會列出來一次問完")
+        elif new:
+            project = director.parent if director.name == "DIRECTOR" else director
+            lines += migrate.ask_lines(new, f'python -I -X utf8 "{(pathlib.Path(to).resolve() / "migrate_check.py").as_posix()}" --project "{project.as_posix()}"')
+            migrate.note_rows(director, version, [(q["key"], q["now"], migrate.NO_ANSWER, "—") for q in new])
+        if execute and before and before != version:
+            migrate.note_rows(director, version, [("換版本", before, f"升到 {version}", "—")])
+            stopped = neighbour("consent").stopped([director, *project_trees(to, repo)])
+            lines += [f"~ CONSENT_STOPPED {len(stopped)} 條長期同意在退回舊版時停用了：{'、'.join(stopped)}。要再用，總監讀過那句原話再登記一次（consent.py grant --always）"] if stopped else []
+            lines += ["NEXT 換上新版的掛鉤和設定：" + " ".join(setup_command(to, tree, True)) for tree in wired(to, repo)]
+            back = pathlib.Path(rules) / "tools" / "install.py"
+            lines.append(f'~ BACK 要退回 {before}：python -I -X utf8 "{back.as_posix()}" rollback --to "{pathlib.Path(to).as_posix()}" --version {before} --execute')
+        return lines
+    except Exception as error:  # noqa: BLE001 - the tools are in place; what was not done is said
+        return [f"~ NOT_CHECKED upgrade questions and empty tables: {type(error).__name__}: {error}; run migrate_check.py"]
+
+
+def setup_command(to, tree, quoted=False, window=None):
+    """The setup run for one worktree, with the options the project was set up with. It keeps the threshold that is there,
+    unless `window` says another one."""
+    read, options, skip = neighbour("setup_project_settings").installed_window, [], False
+    for word in neighbour("_runtime").read_memory(tree).get("options") or []:
+        skip, drop = (window and word == "--window"), skip or (window and str(word).startswith("--window"))
+        options += [] if drop else [str(word)]
+    try:  # a number in the config is the project's word
+        config = json.loads(pathlib.Path(neighbour("_runtime").read_memory(tree)["config"]).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, KeyError, TypeError):
+        config = {}
+    if not window and not (isinstance(config, dict) and config.get("window")):
+        window = next((w for w in (read(d) for _, _, d in settings_of(tree)) if w), None)
+    if window and not any(o.split("=", 1)[0] == "--window" for o in options):
+        options += ["--window", str(window)]
+    words = [sys.executable, "-I", "-X", "utf8", (pathlib.Path(to).resolve() / "setup_project_settings.py").as_posix(),
+             "--repo", pathlib.Path(tree).as_posix(), "--only-this", *options, "--apply"]
+    return [f'"{w}"' if re.search(r"[\s\\/:]", w) else w for w in words] if quoted else words
+
+
+def backups_of(to):
+    """[(version, folder)] of the backups beside --to, newest first."""
+    out = []
+    for folder in to.parent.glob(to.name + ".bak-*"):
+        record = read_record(folder) if folder.is_dir() else None
+        if record and record.get("version"):
+            out.append((str(record["version"]), folder))
+    return sorted(out, key=lambda row: row[1].name[-15:], reverse=True)
+
+
+def settings_back(to, tree, has, execute):
+    """The hooks of one worktree as the old version can run them. has(name): the old version has that tool file."""
+    lines = []
+    for path, text, data in settings_of(tree):
+        after, swaps, gone = json.loads(json.dumps(data)), [], []
+        for event, entry, hook, name in hooks_on(after, to, tree):
+            if has(name):
+                continue
+            if name == "safe_hook_guard.py":
+                old = hook["command"]
+                hook["command"] = old.replace("safe_hook_guard.py", "hook_guard.py")
+                swaps.append((old, hook["command"]))
+            else:
+                entry["hooks"] = [h for h in entry["hooks"] if h is not hook]
+                gone.append(f"{event} {name}")
+        for event, entries in (after.get("hooks") or {}).items() if gone else ():
+            after["hooks"][event] = [e for e in entries if not (isinstance(e, dict) and e.get("hooks") == [])]
+        if after == data:
+            continue
+        new = text
+        for old, now in swaps:
+            for ascii_only in (False, True):
+                new = new.replace(json.dumps(old, ensure_ascii=ascii_only), json.dumps(now, ensure_ascii=ascii_only))
+        try:
+            same = json.loads(new) == after
+        except ValueError:
+            same = False
+        new = new if same else json.dumps(after, ensure_ascii=False, indent=2) + "\n"
+        lines += [f"SETTINGS {path.as_posix()} safe_hook_guard.py -> hook_guard.py" for _ in swaps[:1]]
+        lines += [f"~ HOOK_OUT {path.as_posix()} {what}: the old version has no such file, so this hook would stop every call" for what in gone]
+        if execute:
+            stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            keep = ((neighbour("_runtime").git_folders(tree)[1] or path.parent) / "director-settings-backup"
+                    / f"{pathlib.Path(tree).name}-{path.name}.before-rollback-{stamp}")
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, keep)
+            common.write_bytes_atomic(path, new.encode("utf-8"))
+            lines.append(f"  the file from before: {keep.as_posix()}")
+    return lines
+
+
+def cannot_read(to, old, director):
+    """What the old version finds in the project and cannot read. Nothing of it is changed."""
+    out, has = [], (lambda name: (old / name).is_file())
+    if (director / "REQUESTS.md").is_file() and not has("request_ledger.py"):
+        out.append("REQUESTS.md（使用者的要求清單）：舊版不讀，內容都在")
+    if (director / "UPGRADES.md").is_file():
+        out.append("UPGRADES.md（升級紀錄）：舊版不讀，內容都在")
+    config = director / "director_work.json"
+    if config.is_file():
+        try:
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", "import importlib.util,json,sys\nspec=importlib.util.spec_from_file_location('old',sys.argv[1])\n"
+                                   "m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)\nnotes=[]\n"
+                                   "print(json.dumps(m.check_config(open(sys.argv[2],encoding='utf-8-sig').read(),notes)+notes))",
+                                   str(old / "setup_check.py"), str(config)], capture_output=True, encoding="utf-8", timeout=60)
+            out += [f"{said}（留著沒有影響）" if "keys no tool reads" in said else said for said in json.loads(done.stdout)]
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            out.append(f"~ NOT_CHECKED director_work.json 有沒有舊版不認得的設定（{type(error).__name__}）")
+    major = str((read_record(old) or {}).get("version", "0")).split(".")[0]
+    newer = []
+    for path in sorted((director / "orders").rglob("*.md")) if (director / "orders").is_dir() else []:
+        hit = re.search(r"(?m)^\W*DW_RULES\W*[=:：]\W*(\d+)\.", path.read_text(encoding="utf-8", errors="replace"))
+        if hit and int(hit[1]) > int(re.sub(r"\D", "", major) or 0):
+            newer.append(path.name)
+    if newer:
+        out.append(f"{len(newer)} 張用新版格式寫的工單（{'、'.join(newer[:8])}{'…' if len(newer) > 8 else ''}）：舊版照舊格式檢查，多出來的欄位不讀")
+    return [f"~ NOT_READ {line}" for line in out]
+
+
+def numbers(version):
+    return tuple(int(n) for n in re.findall(r"\d+", str(version))[:3])
+
+
+def _rollback_swap(to, source, record, lines, rules):
+    """The folder of the old version in the place of the one that is there, with the project's own files as they are now."""
+    now = read_record(to) or {}
+    theirs = {f["path"] for f in record.get("files", [])}
+    ours = theirs | {f["path"] for f in now.get("files", [])}
+    # a tool somebody had changed by hand comes back as it was: the hash is that of the file, the record stays the old one
+    files = [f for f in files_of(source) if f["path"] in theirs]
+    local = [f["path"] for f in files_of(to) if f["path"] not in ours] if to.exists() else []
+    stamp = datetime.datetime.now().isoformat(timespec="seconds")
+    kept = dict(record, installed=stamp, since=record.get("since") or {str(record["version"]).split(".")[0]: stamp}) if rules else record
+    inside = standing_in(to) if to.exists() else None
+    if inside:
+        os.chdir(to.parent)
+    return _swap({"version": record["version"], "files": files}, None, to, lines, local, source=source, record=kept, word="ROLLBACK")
+
+
+def rollback(to, version=None, rules=None, repo=None, execute=False):
+    """(exit, lines). One command back to the version before (KI-422, X-57)."""
+    to = pathlib.Path(to).resolve()
+    lock, director, lines = to.parent / (to.name + ".install.lock"), to.parent, []
+    note = cut_off(lock) or {}
+    if note and execute:
+        lines += recover(to, lock)
+    elif note:
+        lines.append("~ INTERRUPTED an earlier run was cut off: --execute puts the folder in order first")
+    now, found = (read_record(to) or {}).get("version"), backups_of(to)
+    if not version and not rules:  # a rollback that was cut off goes on to the version it was going to
+        version = note.get("rollback") or next((v for v, _ in found if not now or numbers(v) < numbers(now)), None)
+    if rules:
+        record = manifest(rules)
+        if version and record["version"] != version:
+            raise CannotRun(f"--rules {rules} is {record['version']}, not {version}")
+        version, source = record["version"], pathlib.Path(rules).resolve() / "tools"
+    else:
+        source = next((folder for v, folder in found if v == version), None)
+        record = read_record(source) if source else None
+    back_already = bool(version) and now == version
+    if back_already:  # only what comes after the swap is left
+        source, record = to, read_record(to)
+    if source is None:
+        have = "、".join(dict.fromkeys(v for v, _ in found)) or "none"
+        return 2, lines + [f"ROLLBACK: FAIL no backup of {version or 'an older version'} beside {to} (there: {have}); "
+                           "give a rules checkout of it with --rules DIR"]
+    for name in ("_runtime", "migrate_check", "consent", "setup_project_settings"):
+        neighbour(name)  # before the folder they are in is another version's
+    has = lambda name: (source / name).is_file()  # noqa: E731
+    trees, places = wired(to, repo), [director, *project_trees(to, repo)]
+    lines.append(f"~ ROLLBACK {now or '?'} -> {version}, from {source.as_posix()}")
+    if not trees:
+        lines.append("~ NOTE no settings file beside this DIRECTOR runs these tools; if a repository elsewhere does, name it with --repo")
+    lines += cannot_read(to, source, director)
+    consent, stops = neighbour("consent"), not has("consent.py")
+    if not execute:
+        for tree in trees:
+            lines += settings_back(to, tree, has, False)
+        lasting = consent.stop_lasting(places, version, write=False) if stops else []
+        lines += [f"~ WOULD_STOP {len(lasting)} 條長期同意：{'、'.join(lasting)}"] if lasting else []
+        return 0, lines + [f"ROLLBACK: DRY_RUN version={version} (add --execute to go back; nothing in the project is deleted)"]
+    if not take_lock(lock):
+        return 1, lines + [f"ROLLBACK: BUSY {lock} exists: another install is running; run again after it ends"]
+    note_lock(lock, before=now, rollback=version)
+    try:
+        # hooks both versions can run, the lasting yeses, the folder: cut off after any of them, the hooks still answer
+        for tree in trees:
+            lines += settings_back(to, tree, has, True)
+        lasting = consent.stop_lasting(places, version) if stops else []
+        if lasting:
+            lines.append(f"~ STOPPED {len(lasting)} 條長期同意停用（紀錄都在），之後照舊版的規則：{'、'.join(lasting)}")
+        done = f"ROLLBACK: DONE version={version} to={to} (the files were back already)"
+        if not back_already:
+            code, lines = _rollback_swap(to, source, record, lines, bool(rules))
+            if code:
+                return code, lines
+            done = lines.pop()
+        problems = 0
+        for tree in trees:
+            problems += _old_settings(to, tree, lines)
+        code, checked = check(to)
+        lines += [f"~ {line}" for line in checked if not line.startswith("~ LOCAL")]
+        was = note.get("before") if back_already and note.get("rollback") else now
+        if was and was != version:
+            neighbour("migrate_check").note_rows(director, version, [("換版本", was, f"退回 {version}", "—")], common.write_bytes_atomic)
+        lines += old_versions(to, version, was)
+        lines.append(f"~ NOTE 規則包的資料夾（文件）也換回 v{version}；{was or '新版'} 的工具留在 {to.name}.bak-{was or '…'}-…，專案的檔案和紀錄都沒有刪")
+        if problems:
+            return 1, lines + [f"ROLLBACK: FAIL {problems} settings file(s) not checked by version {version} (see above); the tools are back; run the same command again"]
+        return 0, lines + [done]
+    finally:
+        drop_lock(lock)
+
+
+def _old_settings(to, tree, lines):
+    """The setup tool of the version that is back writes and tests its own entries; 0, or 1 when it did not end in OK."""
+    if not neighbour("_runtime").read_memory(tree):
+        lines.append(f"~ NOTE {pathlib.Path(tree).as_posix()}: not set up with a remembered config, so only the hooks above were changed")
+        return 0
+    try:
+        done = subprocess.run(setup_command(to, tree), cwd=tree, capture_output=True, encoding="utf-8", errors="replace", timeout=300)
+    except (OSError, subprocess.SubprocessError) as error:
+        lines.append(f"SETTINGS_FAIL {pathlib.Path(tree).as_posix()}: {type(error).__name__}")
+        return 1
+    said = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+    if done.returncode == 0:
+        lines.append(f"SETTINGS {pathlib.Path(tree).as_posix()}: written and tested by the old version ({said[-1] if said else ''})")
+        return 0
+    lines += [f"SETTINGS_FAIL {pathlib.Path(tree).as_posix()}:", *[f"  {line}" for line in said[-6:]]]
+    return 1
 
 
 def check(to):
@@ -449,6 +907,12 @@ def main(argv=None):
                    help="5.0.0: a first install keeps the files already in --to (the default since batch 2)")
     i.add_argument("--clean-stale", action="store_true",
                    help="5.0.0: a first install leaves the files already in --to out (the backup keeps them)")
+    b = sub.add_parser("rollback", help="6.0.0: back to the version before; dry run, --execute does it")
+    b.add_argument("--to", required=True, help="the project's DIRECTOR/tools folder")
+    b.add_argument("--version", help="the version to go back to (default: the newest backup of an older one)")
+    b.add_argument("--rules", help="a rules checkout of that version, when no backup is left")
+    b.add_argument("--repo", help="a repository whose hooks run these tools and which does not lie beside --to")
+    b.add_argument("--execute", action="store_true")
     c = sub.add_parser("check", help="the installed files match the install record")
     c.add_argument("--to", required=True)
     a = ap.parse_args(argv)
@@ -464,9 +928,13 @@ def main(argv=None):
                 optional = sum(1 for f in data["files"] if f.get("optional"))
                 print(f"MANIFEST: version={data['version']} files={len(data['files'])} optional={optional}")
             return 0
+        if a.cmd == "rollback":
+            code, lines = rollback(a.to, a.version, a.rules, a.repo, a.execute)
+            print("\n".join(lines))
+            return code
         code, lines = install(a.rules, a.to, a.execute, a.skip_optional, a.adopt, a.clean_stale) if a.cmd == "install" else check(a.to)
     except CannotRun as error:
-        print(f"INSTALL: FAIL {error}")
+        print(f"{'ROLLBACK' if a.cmd == 'rollback' else 'INSTALL'}: FAIL {error}")
         return 2
     if code == 0 and lines and lines[-1].startswith(("INSTALL: DONE", "INSTALL: OK", "INSTALL_CHECK: PASS")):  # 5.1.0 (KI-319)
         lines[-1:-1] = used_yet(a.to)

@@ -741,6 +741,9 @@ def look_up(action, call, now=None):
         ended = next((g for g in reversed(book["grants"]) if fits(g, action)), None)
         if ended and ended["state"] in ANSWERS[1:] and ended.get("last"):
             why = f"總監讀過使用者後來的話，記的是{cell_line(ended['last'])}。不照做：{ASK_AGAIN}（新的 grant）"
+        elif ended and ended["state"] == STOPPED:
+            why = (f"他說過以後都不用問，但專案{ended['stopped']['why']}時停用了：總監讀過那句原話，還算數就再登記一次"
+                   f"（consent.py grant --always --message {ended['message']['id']} -- 這個指令）")
         for grant in reversed(book["grants"]):
             if ident and grant.get("call") == ident and fits(grant, action):
                 return grant, ""  # two guards ask about one call: it is one use
@@ -1165,6 +1168,31 @@ def read_there(book, talk, upto, verdict, only=(), now=None, sentence=None, note
     book["log"].append({"at": kept["at"], "read": [m["id"] for m in done], "cell": kept, "ended": ended, "words": [m["text"][:300] for m in done]})
     save(book)
     return done, ended
+
+
+STOPPED = "停用"
+
+
+def stop_lasting(folders, version, write=True):
+    """6.0.0 (KI-422): the project goes back to a version that has no lasting yes: each open one is stopped, not deleted.
+    ["<id> <command>"] of them. It stays stopped after the next upgrade: the director reads his sentence and records it again."""
+    out = []
+    for book in books(places(*folders)):
+        found = [g for g in book["grants"] if g["state"] == "open" and g.get("always")]
+        out += [f"{g['id']} {g['action'].get('text') or ''}".strip() for g in found]
+        for g in found if write else ():
+            g["state"] = STOPPED
+            g["stopped"] = {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "why": f"退回 {version}"}
+        if found and write:
+            save(book)
+    return out
+
+
+def stopped(folders):
+    """The lasting yeses a rollback stopped and nobody recorded again."""
+    rows = [g for book in books(places(*folders)) for g in book["grants"] if g.get("always")]
+    again = {g["action"].get("text") for g in rows if g["state"] == "open"}
+    return [f"{g['id']} {g['action'].get('text') or ''}".strip() for g in rows if g["state"] == STOPPED and g["action"].get("text") not in again]
 
 
 def used(folder, last=12):
