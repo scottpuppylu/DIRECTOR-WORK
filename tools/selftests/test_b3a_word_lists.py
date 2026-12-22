@@ -18,7 +18,7 @@ def test_b3a_word_lists_that_only_remind(tmp):
     check("b3a 26 a later date is asked about, a planned one is not", "是約定的日子就在同一行寫" in out
           and "WARN" not in run("check_future_time.py", "scan", top / "planned.md")[1], out)
     code, out = run("manual_step_scan.py", top / "say.md", "--summary")
-    check("b3a 27 what the words do not hold is left to the reader, in so many words", code == 0 and "自己讀一遍" in out and out.strip().endswith("MANUAL_SCAN: OK files=1"), out)
+    check("b3a 27 what the words do not hold is left to the reader, in so many words", code == 0 and "自己讀一遍" in out and out.startswith("MANUAL_SCAN: OK files=1"), out)
     code, out = run("plan_rows_check.py", top / "plan.md")
     check("b3a 28 a row that names no place, whatever it says", code == 0 and "PLAN_ROW_NO_PLACE 1 列" in out and "第 3 行" in out, out)
     (top / "plan.md").write_text("| 項目 | 狀態 |\n|---|---|\n| 音效 | WO-3 做中 |\n", encoding="utf-8")

@@ -1355,6 +1355,18 @@
    "name": "tools/install.py --rules",
    "changed": "install、manifest 的預設照舊；新的 rollback 也有 --rules，沒寫時用升級留下的備份",
    "because": "KI-422：一個指令退回前一版"
+  },
+  {
+   "kind": "option",
+   "name": "tools/reset_time.py --margin",
+   "changed": "可以寫單位（180s、3m）；只寫數字和以前一樣，算秒",
+   "because": "KI-371：兩個工具的 --margin 一個算秒、一個算分，寫錯單位看不出來"
+  },
+  {
+   "kind": "option",
+   "name": "tools/stop_gate.py --margin",
+   "changed": "可以寫單位（180s、3m）；只寫數字和以前一樣，算分；一樣只收 2 或 3 分",
+   "because": "KI-371：兩個工具的 --margin 一個算秒、一個算分，寫錯單位看不出來"
   }
  ],
  "calls": []

@@ -19,6 +19,9 @@ def test_b3a_one_state_folder(tmp):
     check("b3a state: a folder the project named is used as it is", runtime.at(top / "p/src", "my_state") == top / "p/src/my_state"
           and runtime.at(top / "p", str(top / "abs")) == top / "abs")
     check("b3a state: no git and no project: the folder itself", runtime.at(top / "plain/sub", ".dw_state") == top / "plain/sub/.dw_state")
+    f502_write(top, {"loose/director_work.json": "{}", "loose/other/dw.json": "{}"})
+    check("b3a state: no git, settings in a folder above are another project's", runtime.at(top / "loose/other", ".dw_state") == top / "loose/other/.dw_state"
+          and runtime.at(top / "loose", ".dw_state") == top / "loose/.dw_state")
     del consent
 
 

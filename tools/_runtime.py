@@ -781,8 +781,10 @@ def state_home(folder):
     when that cannot be done, the older folder goes on being used, so no record is lost."""
     folder = pathlib.Path(folder or ".").resolve()
     old, new = folder / STATE_DIR_NAME, project_state(folder)
+    top = git_folders(folder)[0]
+    if new and not top and new.parent not in (folder, folder / "DIRECTOR") and not (new.parent / "DIRECTOR_LOG.md").is_file():
+        new = None  # without git, a settings file somewhere above says nothing about this folder: it may be another project's
     if new is None:
-        top = git_folders(folder)[0]
         new = (top or folder) / STATE_DIR_NAME
     if new == old or not old.is_dir():
         return new
