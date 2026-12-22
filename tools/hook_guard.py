@@ -176,6 +176,7 @@ import base64
 import binascii
 import bisect
 import datetime
+import fnmatch
 import glob
 import importlib.util
 import json
@@ -186,6 +187,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import traceback
 
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
@@ -1425,8 +1427,9 @@ SESSION_PROFILES = PROFILES + ("cleaner",)
 CLEANER_OPEN = ("delete",)
 # rule categories whose deny holds in every mode (remind and ask too): an approval does not cover reading a secret
 HARD_DENY = ("secret",)
-DECISIONS = ("deny", "ask", "none")
-KINDS = {"shell": ("cmd",), "path": ("tools", "globs"), "mcp": ("words",)}
+# 6.0.0 (KI-410): "look": the first call is given back once with a question, the model judges and calls again
+DECISIONS = ("deny", "ask", "look", "none")
+KINDS = {"shell": ("cmd",), "path": ("tools", "globs"), "mcp": ()}
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")  # Monitor runs a shell command; checked as Bash
 PATH_FIELDS = ("file_path", "notebook_path", "path")
@@ -1572,7 +1575,7 @@ def rule_problems(rule, seen):
     seen.add(rid)
     decision = rule.get("decision")
     if not (isinstance(decision, dict) and set(decision) == set(PROFILES) and all(d in DECISIONS for d in decision.values())):
-        out.append(f"{rid}: decision must give worker and director each deny, ask or none")
+        out.append(f"{rid}: decision must give worker and director each deny, ask, look or none")
     text = rule.get("reason")
     if not (isinstance(text, str) and text.strip()) or re.search(r"[<>]", text or ""):
         out.append(f"{rid}: reason must be text without angle brackets")
@@ -1593,6 +1596,8 @@ def rule_problems(rule, seen):
         for key in ("bare", "shell_write", "shown"):
             if key in m and not isinstance(m[key], bool):
                 out.append(f"{rid}: {key} must be true or false")
+        if m["kind"] == "mcp" and not (string_list(m.get("words", m.get("tools"))) and string_list(m.get("tools", m.get("words")))):
+            out.append(f"{rid}: match mcp needs a list tools (whole tool names, * allowed) or words, or both")
         for key in ("path_args", "path_except"):
             if key in m and not string_list(m[key], empty=key == "path_except"):
                 out.append(f"{rid}: {key} must be a list of globs")
@@ -2982,7 +2987,8 @@ def pause_allows(data, profile, call):
     if tool in pause.get("allow_tools", []) or tool in data.get("internal_report_tools", []):
         return True
     if tool.startswith("mcp__") and pause.get("allow_mcp_read_only"):
-        return mcp_kind(tool, data, cwd)[0] == "read"
+        read_only = data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"])
+        return mcp_action(tool).split("_")[0] in read_only
     if tool in WRITE_TOOLS:
         value = next((tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]), None)
         home = rule_path(str(pathlib.Path.home()), None)
@@ -3005,6 +3011,28 @@ def pause_allows(data, profile, call):
                                   for n, rest in commands)
 
 
+# 6.0.0 (KI-412): saving what is done. git add / commit in any order with looking (no --amend, no --no-verify: those change or
+# skip something), and writing the files the next session reads
+SAVE_GIT = r"git(?-i: -C \S+| --no-pager| -c user\.(?:name|email)=(?:\S+|'[^']*'|\"[^\"]*\"))* "
+SAVING = {"pause": {"allow_write": ["**/RESUME_STATE*.md", "**/RESUME_HISTORY_*.md", "**/TASK_REPORT*.md"], "allow_shell": {p: [
+    SAVE_GIT + r"(?:status|log|diff|show|rev-parse)(?!.*--output)(?: .*)?",
+    SAVE_GIT + r"(?:add|commit)(?!.* (?:--amend|--no-verify|-n)(?: |$))(?: .*)?"] for p in ("worker", "director")}}}
+# the text of a commit message written as a here-document whose end word is quoted (nothing in it runs), or a PowerShell '...' one
+FIXED_TEXT = re.compile(r"\"\$\(cat <<-?\s*(['\"])(\w+)\1[ \t]*\r?\n.*?\n[ \t]*\2[ \t]*\r?\n?[ \t]*\)\"|@'\r?\n.*?\n'@", re.S)
+
+
+def saving(call):
+    """Does this call only save work: git add / commit, or a write to the resume file or the task report? Such a call runs at any
+    time: paused, over the usage line, or repeated."""
+    call = shell_view(call)
+    data = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
+    if isinstance(data.get("command"), str):
+        call = {**call, "tool_input": {**data, "command": FIXED_TEXT.sub('"text"', data["command"])}}
+        if not re.search(r"\bgit\b[^\n;|&]*\s(?:add|commit)(?![\w-])", call["tool_input"]["command"]):
+            return False  # only looking saves nothing
+    return pause_allows(SAVING, "worker", call)
+
+
 def pause_verdict(call, data=None, profile="worker"):
     """5.0.0 (KI-060, KI-061, WO-410-32, KI-213): the one pause verdict of both pause paths, hook_guard.py --pause-flag
     and pause_ctl.py --hook pre-tool: True when the call may run while paused. Always: the reading tools
@@ -3012,7 +3040,7 @@ def pause_verdict(call, data=None, profile="worker"):
     pause section (its tools, read-only MCP tools, read-only shell lines, progress files). data None: the
     guard_rules.json beside this file; a file that cannot be read, or data with no pause section, leaves the first part."""
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
-    if tool in PAUSE_READ_TOOLS or pause_ctl_line(call):
+    if tool in PAUSE_READ_TOOLS or pause_ctl_line(call) or saving(call):
         return True
     if data is None:
         try:
@@ -3068,11 +3096,9 @@ def load_rules(path):
     seen, problems = set(), []
     for rule in data["rules"]:
         problems += rule_problems(rule, seen)
-    for key in ("internal_report_tools", "read_only_mcp_prefixes"):
+    for key in ("internal_report_tools", "read_only_mcp_prefixes", "mcp_no_question_servers"):
         if key in data and not string_list(data[key], empty=True):
             problems.append(f"{key} must be a list of strings")
-    if "mcp" in data and not (isinstance(data["mcp"], dict) and all(string_list(data["mcp"].get(k, []), empty=True) for k in MCP_WORDS)):
-        problems.append(f"mcp must be an object of word lists: {', '.join(MCP_WORDS)}")
     if "pause" in data:
         problems += pause_problems(data["pause"])
     if "auto_pause" in data:
@@ -3134,6 +3160,7 @@ class Args(list):
     piped = ()
     ps = False  # 5.1.0 (KI-296): a command of a PowerShell script
     text = False  # 5.1.0 (KI-296): 'set' alone is text in PowerShell (ps_shown reads & 'printenv')
+    first = ""  # 6.0.0 (KI-369): the command name as written, for $T='x', which is no command
 
 
 PIPE_RESET = ("", ";", "&&", "||", "&", "\n", "$(", "`")
@@ -3298,7 +3325,7 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
         if not args:
             continue
         name, rest = command_name(args[0]), Args(args[1:])
-        rest.ps = shell == "powershell"
+        rest.ps, rest.first = shell == "powershell", str(args[0])
         rest.text = rest.ps and not rest and getattr(args[0], "quoted", False)
         if "xargs" in wrappers or shell == "powershell":
             rest.piped = tuple(piped)
@@ -3676,13 +3703,6 @@ def mcp_action(tool):
     return re.sub(r"[^a-z0-9]+", "_", action.lower()).strip("_")
 
 
-# 6.0.0 (KI-410): what a rules file of an older version does not say
-MCP_WORDS = {"read_words": ["get", "list", "read", "search", "query", "status", "find", "fetch", "describe", "show", "view", "lookup", "count"],
-             "joining": ["and", "then", "or", "plus"], "read_names": ["sort_order", "share_price", "pay_table"],
-             "acting": ["buy", "pay", "subscribe", "renew", "refund", "send", "publish", "delete", "destroy", "purge", "wipe", "erase", "uninstall",
-                        "create_pr", "create_pull_request", "authorize", "authorise"]}
-
-
 def mcp_call(call):
     """6.0.0 (KI-410): the call of a wrapper tool (Antigravity's call_mcp_tool) as the call of the MCP tool it names, with that
     tool's input; any other call as it is."""
@@ -3700,69 +3720,74 @@ def mcp_call(call):
     return dict(call, tool_name=f"mcp__{server}__{tool}", tool_input=inner if isinstance(inner, dict) else {})
 
 
-def mcp_words(data):
-    """The word lists of the rules file's "mcp" section over MCP_WORDS; read_only_mcp_prefixes (before 6.0.0) are reading words too."""
-    own = data.get("mcp") if isinstance(data, dict) and isinstance(data.get("mcp"), dict) else {}
-    out = {k: own.get(k, v) for k, v in MCP_WORDS.items()}
-    return dict(out, read_words=[*out["read_words"], *((data or {}).get("read_only_mcp_prefixes") or [])])
-
-
-def mcp_match(m, action, words):
-    """The word of the rule's list that the action name says, or None. Every word of the name counts. A name that begins with a
-    reading word (get_order, list_comments) is about the thing, unless the word stands after and / then / or
-    (check_and_buy, list_or_purchase) or can only be something done (list_delete, get_pay)."""
-    if action is None or action in words["read_names"]:
-        return None
-    parts, acting, reads = action.split("_"), words["acting"], action.split("_")[0] in words["read_words"]
-    says = lambda names: [w for w in m["words"] if (f"_{w}_" in f"_{'_'.join(names)}_" if "_" in w else w in names)]
-    found = says(parts)
-    if not found:
-        return None
-    if not reads:
-        return found[0]
-    joined = mcp_joined(parts, words)
-    return next((w for w in found if w in acting), None) or next(iter(says(joined)), None)
-
-
-def mcp_joined(parts, words):
-    """The words after the first and / then / or of a name, [] when none joins two things."""
-    joined = []
-    for at, word in enumerate(parts):
-        if word in words["joining"] and 0 < at < len(parts) - 1:
-            joined = parts[at + 1:]
-            break
-    return joined
-
-
-def mcp_confirmed(tool, cwd):
-    """Whether the Director confirmed for this project that the tool only reads (consent.py tool-reads); a record that cannot be
-    read confirms nothing."""
-    try:
-        return tool in load_consent().read_tools(cwd or os.getcwd())
-    except Exception:  # noqa: BLE001 - no record, no exception to the rule
+def mcp_match(m, action, read_only, tool=""):
+    """Does the match name this tool (`tools`: whole names), or a word of its name (`words`, not when the name begins with a
+    reading word)? Words are a guess: the rules of this pack only ask about them (decision look); a rules file of the user's
+    own may still stop on words he chose."""
+    if action is None:
         return False
+    if any(fnmatch.fnmatchcase(tool, pattern) for pattern in m.get("tools", [])):
+        return True
+    words = action.split("_")
+    if words[0] in read_only:
+        return False
+    return any(f"_{w}_" in f"_{action}_" if "_" in w else w in words for w in m.get("words", []))
 
 
-def mcp_kind(tool, data=None, cwd=None):
-    """6.0.0 (KI-410): (what an MCP tool's name says it does, the word that says so). The one place every platform asks:
-    "pay" / "send" / "delete" / "config" (the category of the rule that stops it: wait for the user's yes), "read", or None: the
-    name says neither, so the platform does what it did before. data: the rules, default the guard_rules.json beside this file."""
-    data = data or load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
-    action, words = mcp_action(tool), mcp_words(data)
-    for rule in data["rules"]:
-        for m in as_list(rule["match"]):
-            word = mcp_match(m, action, words) if m["kind"] == "mcp" else None
-            if word:
-                return ("read", "confirmed") if mcp_confirmed(tool, cwd) else (rule["category"], word)
-    parts = action.split("_")
-    if action in words["read_names"] or parts[0] in words["read_words"] and not mcp_joined(parts, words):
-        return "read", action if action in words["read_names"] else parts[0]
-    return None, None
+# 6.0.0 (KI-410): a name that begins so and joins nothing on (get_order, list_comments) is not asked about
+MCP_READING = {"get", "list", "read", "search", "query", "status", "find", "fetch", "describe", "show", "view", "lookup", "count", "check",
+               "guide", "help", "wait"}
+MCP_ASK = "請看這個工具會做什麼；會花錢、寄出、刪除、公開或改設定的，使用者同意過嗎？"
 
 
-def mcp_way_out(tool, word):
-    return (f" [the name says `{word}`; if this tool only reads, the Director reads its description and confirms it once: "
-            f"consent.py tool-reads {tool} --why TEXT]")
+def mcp_question(call, data, profile="worker", now=None, config=None, mode="block"):
+    """6.0.0 (KI-410): the text to give back INSTEAD of running this MCP call, or None: run it. Nothing is concluded from the name.
+    A tool whose name holds a word of a `look` rule (5.1.0 stopped it for the name alone) waits until somebody has read what it does
+    and the Director has registered it, once for the project; in mode remind it comes back once. Before the first call to a server
+    at all, when the name does not begin with a reading word (a payment can be called anything), the call comes back once per
+    conversation and agent. The Director registers what a tool does (consent.py
+    tool, KINDS): one that looks or can be undone is never asked about again; one that pays, sends or deletes needs a consent of
+    the user that covers this call, every time. -> (rule id, text). Every platform's guard calls this one; a record that cannot be kept asks nothing."""
+    call = mcp_call(call)
+    tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
+    rules = [r for r in (data or {}).get("rules", []) if rule_decision(r, profile) != "none"]
+    if not re.match(r"mcp__.+?__.", tool) or tool in data.get("internal_report_tools", []) or shell_view(call) is not call:
+        return None
+    action, server = mcp_action(tool), re.match(r"mcp__.+?(?=__)", tool).group(0)
+    parts, cwd = action.split("_"), call.get("cwd")
+    own = load_runtime().project_rule("mcp_question", cwd, config)  # the project's own rule wins
+    if own and own["use"].lower() == "off":
+        return None
+    reads = parts[0] in MCP_READING and not {"and", "then", "or"} & set(parts[1:-1])
+    try:
+        consent = load_consent()
+        kind = consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool, None if reads else server)
+    except Exception:  # noqa: BLE001 - nothing can be read: nothing is registered
+        consent = kind = None
+    if kind and consent.KINDS[kind]:
+        try:
+            fine, why = consent.tool_call(call, tool, now=now)
+        except Exception as error:  # noqa: BLE001 - not known is never a yes
+            fine, why = False, f"同意的紀錄讀不到（{type(error).__name__}）：先問使用者"
+        return None if fine else ("MCP", f"這一步還沒執行：`{tool}` 登記的是「{kind}」，每次都要對得到使用者的同意。{why}")
+    if reads or kind and consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool) or not any(rule_decision(r, profile) == "look" for r in rules):
+        return None
+    hit = next((r for r in rules for m in as_list(r["match"]) if m["kind"] == "mcp" and mcp_match(m, action, (), tool)), None)
+    rule, held = hit and hit["id"], bool(hit) and rule_decision(hit, profile) == "look" and mode != "remind"
+    if rule is None and server[5:] in data.get("mcp_no_question_servers", []):
+        return None
+    try:
+        if not held and not load_consent().ask_tool(call, tool if rule else server, server, now=now):
+            return None
+    except Exception:  # noqa: BLE001 - a question that cannot be remembered would come back for ever
+        return None
+    record = f"python -I -X utf8 \"{str(pathlib.Path(__file__).with_name('consent.py')).replace(chr(92), '/')}\" tool"
+    text = (f"這一步還沒執行：`{tool}` {own['use'] if own else MCP_ASK}\n"
+            + ("先讀它的說明，總監登記它是哪一類之後，照原樣再呼叫就會執行。" if held else "沒有這些後果，或使用者已經同意這一次：照原樣再呼叫一次就會執行。")
+            + "還沒同意：先問使用者（工作線和子代理回報總監），不要換別的工具做同一件事。")
+    text += (f"\n總監登記一次它是哪一類：{record} {tool if rule else server} 查詢|可還原|花錢|送出|刪除（查詢、可還原以後不再問；其他三類每次都要對得到使用者的同意）"
+             + ("" if rule else "。登記整個伺服器時，名字有明顯字樣的工具仍各問一次"))
+    return rule or "MCP", text
 
 
 DELETE_CHECK = {"record": ".dw_delete_guard.jsonl", "ttl_hours": 12,
@@ -3785,8 +3810,8 @@ def delete_targets(data, commands, cwd, home):
     for name, rest in commands:
         if not any(shell_match(m, name, rest, cwd, home) for m in shells):
             continue
-        skip = False
-        for word in rest:
+        skip, words = False, deleted_words(name, rest) if rest.ps else None
+        for word in rest if words is None else words:  # 6.0.0 (KI-369): PowerShell's parameters read as it reads them
             if skip:
                 skip = False
                 continue
@@ -5359,7 +5384,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
                           if isinstance(pattern, str) and pattern else [])
     home = rule_path(str(pathlib.Path.home()), None)
     action = mcp_action(mcp_tool) if mcp_tool.startswith("mcp__") else None
-    words = mcp_words(data)
+    read_only = data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"])
     hits = []
     own = pathlib.Path(__file__)
     guarded = {rule_path(str(rules_path), None), rule_path(str(own), None), rule_path(str(own.with_name("guard_rules.json")), None)}
@@ -5419,13 +5444,8 @@ def decide(data, profile, call, rules_path, full=None, held=None):
                             if not (read and m.get("shown") and getattr(r, "ps", False)))
                     or m["kind"] == "path" and path_match(m, tool, targets, home)
                     or m["kind"] == "path" and m.get("shell_write") and shell_write_match(m, commands, line_targets + inline, cwd, home, command if shell_call else "")
-                    ):
+                    or m["kind"] == "mcp" and mcp_match(m, action, read_only, mcp_tool)):
                 hits.append((decision, rule["id"], rule["reason"]))
-                break
-            word = mcp_match(m, action, words) if m["kind"] == "mcp" else None
-            if word:  # 6.0.0 (KI-410): the record is looked up only for a name that would be stopped
-                if not mcp_confirmed(mcp_tool, cwd):
-                    hits.append((decision, rule["id"], rule["reason"] + mcp_way_out(mcp_tool, word)))
                 break
         else:
             word = next((w for m in as_list(rule["match"]) if m["kind"] == "path" and m.get("shell_write")
@@ -5771,6 +5791,8 @@ def action_facts(action):
         heads = (git_text(action["folder"], "for-each-ref", "--format=%(refname)", *(
             f"refs/{kind}/{n}" for n in action["names"] for kind in ("heads", "tags"))) or "").split()
         action["tags"] |= {n for n in action["names"] if f"refs/tags/{n}" in heads and f"refs/heads/{n}" not in heads}
+        action["at"] = {n: (git_text(action["folder"], "rev-parse", "-q", "--verify", f"refs/{'tags' if n in action['tags'] else 'heads'}/{n}") or "").strip()
+                        for n in action["names"]}  # 6.0.0 (KI-418): the user agreed to what was there
         return ""
     if action["kind"] == "branch":
         return branch_refs(action)
@@ -5836,7 +5858,7 @@ def released(call, command, shell, now=None):
     return out, done, notes
 
 
-CONSENT_WRITE = re.compile(r"\bconsent\.py\b[\"']?\s+(?:grant|read|done|tool-reads)\b")
+CONSENT_WRITE = re.compile(r"(?:\b|_)consent\.py\b[\"']?\s+(?:grant|ready|read|done|tool|judged|project[-_]rule|rule)\b")
 
 
 def consent_writer(call, command, sessions, profile):
@@ -5847,6 +5869,9 @@ def consent_writer(call, command, sessions, profile):
     if call.get("agent_id") or sessions is not None and profile != "director":
         return ("the user's words are read and recorded by the Director, not by a worker or a subagent (KI-372); report the message and "
                 "the command to the Director, who records it, and then run the command: the record counts for you too")
+    if sessions is None and not load_consent().user_wrote(call.get("transcript_path")):  # KI-421: nobody is registered as the director
+        return ("the user wrote nothing in this conversation, so it is a worker's: his words are read and recorded where he said them (KI-372, "
+                "KI-421); report the message and the command to the conversation that sent you this work")
     return None
 
 
@@ -6150,33 +6175,220 @@ def call_facts(call, write_tools, unseen=None):
     return lines, list(dict.fromkeys(written)), cwd, gits
 
 
+# 6.0.0 (KI-369): the parameters of Remove-Item: 0 a switch, 1 one with a value, 2 one whose value is what it deletes
+PS_REMOVE = {"path": 2, "literalpath": 2, "filter": 1, "include": 1, "exclude": 1, "credential": 1, "stream": 1, "recurse": 0, "force": 0,
+             "whatif": 0, "confirm": 0, "usetransaction": 0, "verbose": 0, "debug": 0, "erroraction": 1, "warningaction": 1,
+             "informationaction": 1, "progressaction": 1, "errorvariable": 1, "warningvariable": 1, "informationvariable": 1,
+             "outvariable": 1, "outbuffer": 1, "pipelinevariable": 1}
+PS_REMOVE_SHORT = {"pspath": "path", "lp": "literalpath", "wi": "whatif", "cf": "confirm", "vb": "verbose", "db": "debug", "ea": "erroraction",
+                   "wa": "warningaction", "infa": "informationaction", "proga": "progressaction", "ev": "errorvariable", "wv": "warningvariable",
+                   "iv": "informationvariable", "ov": "outvariable", "ob": "outbuffer", "pv": "pipelinevariable"}
+
+
+def deleted_words(name, rest):
+    """The words that say what a delete command deletes, or None when that cannot be read. PowerShell: a parameter with a value takes the
+    next word (or what stands after its colon), by its whole name, its short name or a beginning only one of them has, as PowerShell
+    reads it; a parameter nobody knows, a value that is worked out when it runs and @splatting are not read. Else: all but options."""
+    if not rest.ps:
+        end = rest.index("--") if "--" in rest else len(rest)
+        return [w for w in rest[:end] if not w.startswith("-") and not re.fullmatch(r"/[a-z]", w, re.I)] + list(rest[end + 1:])
+    out, words = [], list(rest)
+    while words:
+        word = words.pop(0)
+        if word.startswith("@") or not word.strip():
+            return None
+        if not word.startswith("-") or getattr(word, "quoted", False):
+            out.append(word)
+            continue
+        if name == "rm" and re.fullmatch(r"-[rRfdvI]{1,5}", word):  # the rm of Linux and macOS, also from pwsh
+            continue
+        key, colon, value = word[1:].partition(":")
+        key = PS_REMOVE_SHORT.get(key.lower(), key.lower())
+        full = [key] if key in PS_REMOVE else [p for p in PS_REMOVE if key and p.startswith(key)]
+        if len(full) != 1:
+            return None
+        if PS_REMOVE[full[0]] == 0:
+            continue
+        values = [value] if value else words[:1]
+        words = words if value else words[1:]
+        while values and values[-1].endswith(",") and words:  # a, b
+            values.append(words.pop(0))
+        if not values or any(not v.strip() or v[0] in "-@(" for v in values):
+            return None
+        out += values if PS_REMOVE[full[0]] == 2 else []
+    return out
+
+
+def made_here(calls, cwd=None):
+    """The files and folders CALLS made: [(tool, its input, its folder)] of one conversation, each one that ran. Write, mkdir / New-Item, > and
+    Set-Content / Out-File. What a script, a copy or a move put somewhere is in no such call, so it is not known."""
+    found = set()
+    for tool, given, folder in calls:
+        folder, words, text = folder or cwd, [], given.get("command")
+        if tool == "Write":
+            words = [given.get("file_path")]
+        elif tool in SHELL_TOOLS and isinstance(text, str):
+            shell = "powershell" if tool == "PowerShell" else "bash"
+            commands = list(simple_commands(FD_DUP.sub(" ", strip_heredocs(text) if shell == "bash" else text), shell))
+            words = [] if ">>" in text else put_in_targets(redirect_targets(text, shell), commands)
+            for name, rest in commands:
+                if name.startswith("$") and rest[:1] == ["="] and len(rest) > 2:  # $m = New-Item ...
+                    name, rest = str(rest[1]).lower(), rest[2:]
+                if name in MAKE_DIRS:
+                    words += made_words(name, rest)
+                elif name in ("new-item", "ni", "set-content", "sc", "out-file") and not any(w.lower().startswith("-app") for w in rest):
+                    words += written_words(name, rest, folder)
+            if any(name in CD_WORDS for name, _ in commands):
+                words = [w for w in words if os.path.isabs(w)]
+        for word in words:
+            values = {v for v in getattr(word, "alts", ()) or () if v != word} or {word}
+            if len(values) == 1 and isinstance(word, str) and word and not re.search(r"[*?$`%]", next(iter(values))):
+                found.add(arg_path(next(iter(values)), folder).rstrip("/"))
+    return found
+
+
+def all_made(path, made):
+    """Is each thing at PATH one of MADE? Nothing there: yes, nothing can be lost."""
+    if not os.path.lexists(path):
+        return True
+    known = lambda p: arg_path(p, None).rstrip("/") in made
+    if not os.path.isdir(path):
+        return known(path)
+    above = {part for one in made for part in (one.rsplit("/", k)[0] for k in range(one.count("/") + 1))}
+
+    def stop(error):
+        raise error
+    for folder, dirs, files in os.walk(path, onerror=stop):
+        if arg_path(folder, None).rstrip("/") not in above or not all(known(os.path.join(folder, f)) for f in files) \
+                or any(os.path.islink(os.path.join(folder, d)) for d in dirs):
+            return False
+    return True
+
+
+LOG_BYTES = 256 * 1024 * 1024  # how much of a conversation is read for what it made, from its end
+
+
+def past_calls(path, names=()):
+    """made_here()'s CALLS from the transcript at PATH: those the host wrote a result for that is no error (the one asked about now has none
+    yet). NAMES: only lines that hold one of these words are read. [] when it cannot be read: then nothing is known to be his."""
+    asked, ran = {}, set()
+    look = [n.lower().encode("utf-8") for n in names] + [json.dumps(n)[1:-1].lower().encode("ascii") for n in names]
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(max(0, os.path.getsize(path) - LOG_BYTES))
+            for raw in fh:
+                use = b'"tool_use"' in raw and (not look or any(n in raw.lower() for n in look))
+                if not use and b'"tool_result"' not in raw:
+                    continue
+                try:
+                    entry = json.loads(raw.decode("utf-8", "replace"))
+                    parts = entry["message"]["content"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                for part in parts if isinstance(parts, list) else ():
+                    kind = part.get("type") if isinstance(part, dict) else None
+                    if kind == "tool_use" and isinstance(part.get("input"), dict):
+                        asked[part.get("id")] = (part.get("name"), part["input"], entry.get("cwd"))
+                    elif kind == "tool_result" and not part.get("is_error"):
+                        ran.add(part.get("tool_use_id"))
+    except OSError:
+        return []
+    return [one for ident, one in asked.items() if ident in ran]
+
+
+HANDED = re.compile(r"(?i)^(?:resume|report|task_report|wo-|review|handoff|delivery|manifest).*\.(?:md|json|txt)$|manifest\.json$")
+NOT_LOOKED = {".git", "node_modules", "__pycache__", ".venv", "venv", "Library", ".dw_trash"}
+
+
+def named_in_papers(spots, folders, limit=100000, seconds=6):
+    """The first report, review pack, resume file or work order in FOLDERS that names one of SPOTS (a place in a scratchpad), a folder it is
+    in or a thing in it, or None (AR-128: what a paper points to is evidence, whoever made it). A paper inside one of SPOTS is one too. More than LIMIT files, or SECONDS: says so."""
+    parts = [s.split("/scratchpad/", 1)[1].rstrip("/").lower().split("/") for s in spots]
+    seen, done, end = 0, set(), time.monotonic() + seconds
+    for top in folders:
+        for folder, dirs, files in os.walk(top):
+            here = os.path.normcase(os.path.realpath(folder))
+            dirs[:] = [] if here in done else [d for d in dirs if d not in NOT_LOOKED]
+            files = [] if here in done else files
+            done.add(here)
+            seen += len(files)
+            if seen > limit or time.monotonic() > end:
+                return f"more files under {top} than can be looked at"
+            for name in files:
+                if not HANDED.search(name):
+                    continue
+                if any((arg_path(folder, None) + "/").startswith(s.rstrip("/") + "/") for s in spots):
+                    return str(pathlib.Path(folder, name))
+                try:
+                    text = pathlib.Path(folder, name).read_text(encoding="utf-8-sig", errors="replace")
+                except OSError:
+                    return str(pathlib.Path(folder, name))
+                for m in re.finditer(r"scratchpad/([^\s\"'`<>|()（）「」，。、；]+)", re.sub(r"\\+", "/", text).lower()):
+                    said = [p for p in m[1].rstrip("/.,;:*").split("/") if p]
+                    if any(said[:len(p)] == p[:len(said)] for p in parts):
+                        return str(pathlib.Path(folder, name))
+    return None
+
+
+LOOKS = {"echo", "write-output", "write-host", "ls", "dir", "get-childitem", "gci", "test-path", "pwd", "get-location", "true", ":"} | MAKE_DIRS
+
+
 def own_scratch(rule, call):
     """6.0.0 (KI-369): every recursive delete RULE finds in this call names folders inside a subfolder of this conversation's
-    own scratchpad (<session id>/scratchpad/<name>, links followed). The scratchpad itself, a variable the hook cannot read,
-    a relative path after a cd, find -delete and a path that leads outside are not."""
+    own scratchpad (<session id>/scratchpad/<name>, links followed), the conversation's own record says that it made all that is in them,
+    and no report, review pack, resume file or work order names them. The scratchpad itself, a variable the hook cannot read, a relative
+    path after a cd, find -delete, a path that leads outside and a parameter the hook does not know are not. Before the delete the line may
+    only look, name or make folders: a move could have put another file there."""
+    spots = scratch_spots(rule, call)
+    if not spots:
+        return False
+    try:
+        if any(os.path.lexists(s) for s in spots):
+            made = made_here(past_calls(call.get("transcript_path"), [s.rstrip("/").rsplit("/", 1)[1] for s in spots])
+                             if isinstance(call.get("transcript_path"), str) else [], call.get("cwd"))
+            if not all(all_made(s, made) for s in spots):
+                return False
+        pad = spots[0].split("/scratchpad/", 1)[0] + "/scratchpad"
+        cwd, common = call.get("cwd") if isinstance(call.get("cwd"), str) else None, load_runtime()
+        if common.project_rule("own_scratch", cwd):  # the project says who deletes
+            return False
+        top = git_text(cwd, "rev-parse", "--show-toplevel") if cwd else None
+        config = common.project_config(cwd or os.getcwd())[0]
+        folders = [(top or "").strip() or cwd, config and str(pathlib.Path(config).parent), pad]
+        return named_in_papers(spots, [f for f in folders if f and os.path.isdir(f)]) is None
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def scratch_spots(rule, call):
+    """The places in this conversation's own scratchpad that every recursive delete of this call names, or None (see own_scratch)."""
     session, given = call.get("session_id"), call.get("tool_input")
     if not isinstance(session, str) or not re.fullmatch(r"[\w-]{8,}", session) or not isinstance(given, dict):
-        return False
-    command, cwd = str(given.get("command") or ""), call.get("cwd") if isinstance(call.get("cwd"), str) else None
+        return None
+    spots, command, cwd = [], str(given.get("command") or ""), call.get("cwd") if isinstance(call.get("cwd"), str) else None
     shell = "powershell" if call.get("tool_name") == "PowerShell" else "bash"
     commands = list(simple_commands(FD_DUP.sub(" ", strip_heredocs(command) if shell == "bash" else command), shell))
     inside = re.compile(r".*/" + re.escape(session) + r"/scratchpad/[^/].*", re.I)
-    for name, rest in commands:
+    final = max((k for k, (name, rest) in enumerate(commands) if rule["match"].search(danger_line(name, rest))), default=0)
+    for at, (name, rest) in enumerate(commands):
         if not rule["match"].search(danger_line(name, rest)):
+            if at < final and name not in LOOKS | CD_WORDS and not (rest.ps and re.match(r"\$\w+$", rest.first) and rest[:1] == ["="] and len(rest) == 2) \
+                    and not (rest.ps and not rest and re.match(r"\$\w+=", rest.first)):
+                return None
             continue
-        words = [w for w in rest if not w.startswith("-") and not re.fullmatch(r"/[a-z]", w, re.I)]
+        words = deleted_words(name, rest)
         if name == "find" or not words:
-            return False
-        for word in words:
-            alts = {a for a in getattr(word, "alts", ()) or () if a != word}
-            text = (alts.pop() if len(alts) == 1 else str(word)).replace("\\", "/")
+            return None
+        for word in [a for w in words for a in ({a for a in getattr(w, "alts", ()) or () if a not in ("", w)} or {w})]:
+            text = str(word).replace("\\", "/")
             head, _, last = text.rstrip("/").rpartition("/")
             text = head if re.search(r"[*?]", last) else text  # what a wildcard stands in counts
             moved = any(n in ("cd", "pushd", "set-location", "sl") for n, _ in commands) and not os.path.isabs(os.path.expandvars(text))
             full = arg_path(text, cwd)
             if moved or re.search(r"[*?`$]", full) or not inside.fullmatch(full):
-                return False
-    return True
+                return None
+            spots.append(full)
+    return spots
 
 
 def danger_hit(rules, lines, written, cwd, home, call=None):
@@ -6445,6 +6657,8 @@ def judged(a, seen):
         load_runtime().note_tool_use(call, config=a.config)  # 5.1.0 (KI-319): this hook did run
     except Exception:  # noqa: BLE001 - a record that cannot be kept never changes the answer
         pass
+    if a.audit:
+        load_runtime().note_project_rules(call.get("cwd") or os.getcwd(), a.audit, a.config, call.get("session_id"))
     if (call.get("tool_name") in ("Bash", "Monitor") and isinstance(call.get("tool_input"), dict)
             and isinstance(call["tool_input"].get("command"), str)):
         # a here-document body is data: every check below sees the line without it; the log keeps the call as sent
@@ -6549,6 +6763,11 @@ def judged(a, seen):
         record(a, data, original, "ask", ask[1] + (f" review={reviewed[0]} via={reviewed[2]}" if reviewed else ""),
                f"[{ask[1]}] {asked}{note}")
         return 0
+    looked = mcp_question(original, data, a.profile, config=a.config, mode=a.mode) if data is not None else None
+    if looked:  # 6.0.0 (KI-410): before the action, in every mode: a note beside it would come when the money is spent
+        print(f"hook_guard [{looked[0]}]: {looked[1]}", file=sys.stderr)
+        record(a, data, original, "look", looked[0], looked[1])
+        return 2
     if loop is not None:
         try:  # 5.0.0 KI-228: every rule passed this call already; a loop-reminder error only loses the reminder
             found = loop.hook_reminder(original, a.audit, loop_conf, a.loop_mode)  # 5.0.0 KI-213: an ask names Allowed:

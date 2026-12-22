@@ -1003,6 +1003,15 @@ def plain_notes(text, settings, where="", glossary_from=None):
 
 
 # ------------------------------------------------------------------ main ----------------------------------------------
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1075,6 +1084,8 @@ def main(argv=None):
     if a.plain:
         return plain_main(a, settings, texts)
     code = 0
+    if texts and not any(text.strip() for text in texts):
+        return nothing_checked("LANG_CHECK", "units=0: the text is empty")
     for name, text in zip(a.files or ["-"], texts):
         result = analyze(text, settings, po=a.po, backend=a.backend)
         if len(texts) > 1:

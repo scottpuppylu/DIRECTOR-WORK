@@ -239,11 +239,11 @@ def pre_tool(call, settings, base, usage_file, fmt, now=None):
     usage = settings["usage"]
     note = exempt_cap(usage)[1]
     warn = f"~ WARN USAGE_EXEMPT_INVALID {note}; no exemption cap\n" if note else ""
-    if result["state"] == "OVER_EXEMPT" and not final_allowed(call, settings, base):
+    if result["state"] == "OVER_EXEMPT" and not final_allowed(call, settings, base) and not rt.is_saving(call):
         return rt.hook_block(f"USAGE_EXEMPT_SPENT: usage {result['pct']:g}% >= stop line + exemption "
                              f"{result['cap']:g}%: the wrap-up budget is spent; only reading tools, the state file and "
                              "runtime.usage.final_allow commands pass; save RESUME_STATE and stop", fmt)
-    if result["state"] in ("STOP", "OVER_EXEMPT") and heavy(rt.tool_text(call), settings):
+    if result["state"] in ("STOP", "OVER_EXEMPT") and heavy(rt.tool_text(call), settings) and not rt.is_saving(call):
         return rt.hook_block(f"USAGE_STOP: usage {result['pct']:g}% >= stop line {usage['stop_pct']}%: no new heavy "
                              "work; finish what is running, save RESUME_STATE and record the next wake time", fmt)
     if result["state"] in WRAP_STATES:

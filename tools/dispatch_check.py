@@ -250,6 +250,14 @@ def po_unsourced(text, bases=()):
     return out
 
 
+def said_anything(path):
+    """Is there any text in the file?"""
+    try:
+        return bool(pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace").strip())
+    except OSError:
+        return False
+
+
 def po_warnings(path, where=None, bases=()):
     """`~ WARN PO_UNSOURCED` lines for one order or report file."""
     path = pathlib.Path(path)
@@ -431,13 +439,19 @@ def blank_order(path):
 
 def about_order(path):
     """6.0.0: lines about one order file before it goes out: what the project has already (looked up and attached for new
-    work), the user's stopped work, an order number another file has. Never raises."""
-    try:
-        have = neighbour("have_it")
-        line = have.attach(path)
-        return blank_order(path) + ([line] if line else []) + have.order_notes(path) + same_number(path)
-    except Exception as error:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
-        return [f"~ NOTE order lookups not made ({type(error).__name__})"]
+    work), the user's stopped work, an order number another file has. Never raises; a lookup that cannot be made is named."""
+    def attached():
+        line = neighbour("have_it").attach(path)
+        return [line] if line else []
+    out = []
+    for what, look in (("內容是不是空的", lambda: blank_order(path)), ("有沒有做過", attached),
+                       ("停做的項目", lambda: neighbour("have_it").order_notes(path)), ("同號的工單", lambda: same_number(path))):
+        try:
+            out += look()
+        except Exception as error:  # noqa: BLE001 - a reminder that cannot be made never stops a dispatch
+            no_git = isinstance(error, FileNotFoundError) and shutil.which("git") is None
+            out.append(f"~ NOTE NOT_CHECKED {what}：" + ("這台電腦沒有 git，這項沒查" if no_git else f"查的時候出錯（{type(error).__name__}）"))
+    return out
 
 
 DISPATCH_WORD = re.compile(r"^(?:[^|`]*\|[ \t]*)*DISPATCH[ \t]+[^\s<]")
@@ -749,7 +763,11 @@ def main(argv=None):
         po_said = [w for path in files for w in po_warnings(path, None, [pathlib.Path.cwd()])]
         for w in po_said:
             print(w)
-        print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
+        empty = [path for path in files if not said_anything(path)]
+        if len(empty) == len(files):
+            print(f"PO_SOURCE: NOT_CHECKED files={len(files)}: nothing is written in them")
+        else:
+            print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
     if a.report:  # 5.0.0 C3W (KI-155): the delivery names whose work it borrows; a warning, never a block
         borrow = [w for w in map(borrow_warning, a.report) if w]
         for w in borrow:

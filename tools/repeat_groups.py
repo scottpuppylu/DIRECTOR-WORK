@@ -17,6 +17,7 @@ Exit 0 only for PASS; 1 for FLAKY or FAIL; 2 cannot run. Per-run timeout --timeo
 times out counts as a failed run. Standard library only; installs nothing.
 """
 import argparse
+import concurrent.futures
 import importlib.util
 import pathlib
 import shutil
@@ -92,6 +93,7 @@ def main(argv=None):
     ap.add_argument("--count", type=int, default=3, help="how many runs (default 3)")
     ap.add_argument("--repo", default=str(HERE.parent), help="the rules checkout whose tools/selftest.py runs")
     ap.add_argument("--timeout", type=int, default=1800, help="seconds per run (default 1800)")
+    ap.add_argument("--jobs", type=int, default=1, help="runs at a time (default 1)")
     a = ap.parse_args(argv)
     if bool(a.groups) == bool(command):
         print("REPEAT: NOT_RUN name selftest groups, or a command after --, not both")
@@ -102,12 +104,12 @@ def main(argv=None):
     run_argv = command or [sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), CHILD,
                            a.repo, *a.groups]
     results = []
-    for n in range(1, a.count + 1):
-        code, fails = one_run(run_argv, a.timeout)
-        results.append((code, fails))
-        print(f"RUN {n}/{a.count}: {'PASS' if code == 0 else 'FAIL'} exit={code} failed={len(fails)}")
-        for line in fails[:5]:
-            print(f"  {line[:300]}")
+    with concurrent.futures.ThreadPoolExecutor(max(1, a.jobs)) as pool:  # 6.0.0 (KI-391): --jobs runs at a time, printed in order
+        for n, (code, fails) in enumerate(pool.map(lambda _: one_run(run_argv, a.timeout), range(a.count)), 1):
+            results.append((code, fails))
+            print(f"RUN {n}/{a.count}: {'PASS' if code == 0 else 'FAIL'} exit={code} failed={len(fails)}", flush=True)
+            for line in fails[:5]:
+                print(f"  {line[:300]}")
     result = verdict(results)
     passed = sum(1 for code, _ in results if code == 0)
     print(f"REPEAT: {result} runs={a.count}" + (f" passed={passed}" if result == "FLAKY" else ""))

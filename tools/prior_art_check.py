@@ -396,6 +396,15 @@ def lookup(source, fetch=None):
     return records
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -411,20 +420,27 @@ def main(argv=None):
     k.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.command == "check":
-        failed = False
+        failed, blank = False, 0
         for name in a.orders:
             path = pathlib.Path(name)
             if not path.is_file():
                 print(f"FAIL {name}\n  ✗ file not found")
                 failed = True
                 continue
-            problems, notes = check(path.read_text(encoding="utf-8-sig", errors="replace"), path, a.strict)
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+            problems, notes = check(text, path, a.strict)
+            if not text.strip() and not problems:
+                blank += 1
+                print(f"NOT_CHECKED {name}: the file is empty")
+                continue
             failed = failed or bool(problems)
             print(f"{'FAIL' if problems else 'OK'} {name}")
             for line in problems:
                 print(f"  {line}")
             for line in notes:
                 print(f"  ~ {line}")
+        if blank == len(a.orders):
+            return nothing_checked("PRIOR_ART", "no order holds any text")
         return 1 if failed else 0
     if a.command == "add-header":
         for name in a.orders:

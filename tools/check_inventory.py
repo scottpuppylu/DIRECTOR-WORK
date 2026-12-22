@@ -153,6 +153,15 @@ def code_only(switches, plan_text):
     return [(name, where) for name, where in switches if not named_in(name, plan_lower)]
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -200,6 +209,8 @@ def main(argv=None):
     only = code_only(switches, "\n".join(plan_parts))
     for name, where in only:
         print(f"~ CODE_ONLY {name} {where}")
+    if not switches:
+        return nothing_checked("CODE_INVENTORY", "switches=0: no switch found in the code", a.repo)
     print(f"CODE_INVENTORY: {'WARN' if only else 'OK'} switches={len(switches)} in_plan={len(switches) - len(only)} "
           f"code_only={len(only)}")
     return 1 if only and a.strict else 0

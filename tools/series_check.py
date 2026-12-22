@@ -215,18 +215,31 @@ def unversioned(folder):
 
 
 def cmd_version(a):
-    bad = 0
+    bad = compared = 0
     for layer, folder in repos_of(a.repo).items():
         version, files = unversioned(folder)
         if files is None:
-            print(f"OK {layer} {version or '(no VERSION)'}: not tagged yet")
-        elif files:
+            print(f"NOT_CHECKED {layer} {version or '(no VERSION)'}: not tagged yet, nothing to compare with")
+            continue
+        compared += 1
+        if files:
             bad += 1
             print(f"WARN PATCH_WITHOUT_VERSION {layer}: {len(files)} file(s) changed after v{version} ({', '.join(files[:5])}"
                   f"{' ...' if len(files) > 5 else ''}); projects that installed v{version} never hear of it: give the patch a version")
         else:
             print(f"OK {layer} {version}: as tagged")
+    if not compared:
+        return nothing_checked("SERIES_VERSION", "compared=0: no repo has a tag for its VERSION")
     return 1 if bad else 0
+
+
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
 
 
 def main():

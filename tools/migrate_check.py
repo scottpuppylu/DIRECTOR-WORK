@@ -342,6 +342,8 @@ def main(argv=None):
         state = "WRITTEN"
     elif auto:
         print("nothing was written; --write changes the auto items (backup first), the manual ones are yours")
+    if not files.items and not any(text is not None for text in files.texts.values()):
+        return tool("_runtime").nothing_checked("MIGRATE", "items=0 files=0: none of the rules' files is in this folder", root)
     print(f"MIGRATE: {state} items={len(files.items)} auto={auto} manual={len(files.items) - auto} "
           f"changed_files={len(changed) if state == 'WRITTEN' else 0}")
     return 0

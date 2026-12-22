@@ -640,6 +640,8 @@ def health_main(a):
     rows = health_rows(repo, a.memory_index, a.audit_log, a.time_file or (), now)
     for status, name, detail in rows:
         print(f"{'~ WARN' if status == 'WARN' else 'INFO':24} {name}: {detail}")
+    if not any(s != "INFO" or "MISSING" not in d and not d.startswith("SKIP") for s, _, d in rows):
+        return load("_runtime").nothing_checked("HEALTH", f"no file of the rules in {repo}", repo)
     print(f"HEALTH: {'WARN' if any(s == 'WARN' for s, _, _ in rows) else 'OK'} "
           f"warn={sum(s == 'WARN' for s, _, _ in rows)}")
     return 0
@@ -786,6 +788,12 @@ def main():
     waivers.update(valid_waivers)
     for note in notes:
         item("WARN", "waivers", note)
+    own_rules, notes = load("_runtime").project_rules(repo, project_config)  # 6.0.0: the project's rules win; shown, never stopped
+    for note in notes:
+        item("WARN", "project rule", note)
+    for name, row in own_rules.items():
+        what, safety = load("_runtime").PROJECT_DEFAULTS[name]
+        item("WARN" if safety else "INFO", "project rule", f"{name}: {row['use']} ({row['source']}); DW's default: {what}" + (" SAFETY" if safety else ""))
 
     for name, gates, problem in load("_runtime").local_check_files():  # 6.0.0 (KI-370)
         if problem:

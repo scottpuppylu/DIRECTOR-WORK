@@ -157,12 +157,16 @@ def merge(base, extra):
     return out
 
 
+CONFIG_IN_USE = None  # 6.0.0: the --config this process was given; project_rules reads the same file
+
+
 def load_runtime(config=None):
     """(settings, base folder): the runtime block of director_work.json over DEFAULTS. A config that cannot be read
     raises ValueError; no config gives the defaults with the current folder as base."""
+    global CONFIG_IN_USE
     if not config:
         return copy.deepcopy(DEFAULTS), pathlib.Path.cwd()
-    path = pathlib.Path(config)
+    path = CONFIG_IN_USE = pathlib.Path(config)
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except OSError as error:
@@ -425,6 +429,120 @@ def guard_wrapper(data, tree, wrapper, trees=()):
     return {"command": command, "entries": wanted, "change": wanted != now}, f"{wrapper} stands in for hook_guard.py ({detail})"
 
 
+# ---- 6.0.0: the project's own rules win: which of DW's defaults this project does another way, `project_rules` ----
+
+# name: (what DW does when the project says nothing, is it about safety)
+PROJECT_DEFAULTS = {
+    "mcp_question": ("外掛工具第一次用時問一次：會不會花錢、寄出、刪除、公開（KI-410）", True),
+    "consent_reading": ("使用者對放寬安全、驗收的回答，總監讀過並記下判斷才算（KI-408）", True),
+    "delete_names": ("刪分支、標籤或工作資料夾：每個名字都列給使用者看過（consent.py）", True),
+    "own_scratch": ("這個對話自己建立、沒有報告提到的暫存夾可以刪（KI-369）", True),
+    "nothing_checked": ("什麼都沒查到就印 NOT_CHECKED，結束碼 3，不算通過（KI-411）", False),
+    "saving": ("存檔（git add／commit、寫接續檔）在用量到停止線時也放行（KI-412）", False),
+    "blocked_mark": ("待辦寫 BLOCKED、「卡住：」或 UNBLOCK_AT 才算卡住（stop_gate.py）", False),
+    "decided_state": ("成果的狀態欄只寫決定的字（已放進、不用…）才算決定了（request_ledger.py）", False),
+    "archive_done": ("接續檔只搬標了完成的段落（resume_archive.py）", False),
+}
+SOURCE_FILE = re.compile(r"`?(?P<file>[^`]+?\.\w+)`?(?::(?P<line>\d+))?(?=$|[\s,，;；（(、#])")
+
+
+def rule_source(path, source):
+    """Does the file (and the line, when given) a project rule names as its source exist? The rule has to be the project's: written
+    in its own files, where the user can read it. Looked for beside the config, in the worktree and in the main checkout."""
+    hit = SOURCE_FILE.match(source)
+    if not hit:
+        return False
+    top, common = git_folders(path.parent)
+    for root in (path.parent, path.resolve().parent.parent, top, common.parent if common is not None else None):
+        found = root / hit["file"] if root is not None else None
+        if found is not None and found.is_file():
+            lines = found.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+            return not hit["line"] or 0 < int(hit["line"]) <= len(lines) and bool(lines[int(hit["line"]) - 1].strip())
+    return False
+
+
+def project_rules(folder, config=None):
+    """({name: {"rule", "use", "source"}}, [note]) from `project_rules` of the project's director_work.json. A row takes the place
+    of DW's default of that name: "off" (as before 6.0.0), or the project's own words, used in the place of DW's. source: the
+    project's file that says so (`CLAUDE.md:12`, `DIRECTOR/DECISION_REGISTER.md DD-012`); without it, with a file or line that is
+    not there, or with a name nobody knows, the row does not count and one note says why."""
+    try:
+        path = pathlib.Path(config or CONFIG_IN_USE or project_config(folder)[0] or "")
+        rows = json.loads(path.read_text(encoding="utf-8-sig")).get("project_rules") if path.name else None
+    except (OSError, ValueError, AttributeError):
+        return {}, []
+    if rows is None:
+        return {}, []
+    if not isinstance(rows, list):
+        return {}, ['PROJECT_RULE_INVALID "project_rules" is not a list: none applied']
+    valid, notes = {}, []
+    for number, row in enumerate(rows, 1):
+        row = row if isinstance(row, dict) else {}
+        texts = {k: row[k].strip() for k in ("rule", "use", "source") if isinstance(row.get(k), str) and row[k].strip()}
+        lacks = [k for k in ("rule", "use", "source") if k not in texts]
+        if lacks:
+            notes.append(f"PROJECT_RULE_INVALID {texts.get('rule') or f'#{number}'}: no {', '.join(lacks)}; DW's default holds")
+        elif texts["rule"] not in PROJECT_DEFAULTS:
+            notes.append(f"PROJECT_RULE_UNKNOWN {texts['rule']}: not one of {', '.join(PROJECT_DEFAULTS)}")
+        elif not rule_source(path, texts["source"]):
+            notes.append(f"PROJECT_RULE_SOURCE {texts['rule']}: {texts['source']!r} is not a file (or line) of this project; write "
+                         "where the user's words or the project's rule stands, such as CLAUDE.md:12; DW's default holds")
+        else:
+            valid[texts["rule"]] = texts
+    return valid, notes
+
+
+def project_rule(name, folder, config=None):
+    """The project's row for one of DW's defaults, else None: the one question every check of 6.0.0 asks before it does its default."""
+    try:
+        return project_rules(folder or os.getcwd(), config)[0].get(name)
+    except Exception:  # noqa: BLE001 - a config that cannot be read changes nothing
+        return None
+
+
+NOT_CHECKED = 3  # not 0 (passed), 1 (failed) or 2 (could not start): it ran and found nothing to look at
+
+
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line of a check that looked at nothing, and its exit code. A project whose rule is `off` gets the
+    exit code 0; the line still says that nothing was checked."""
+    own = project_rule("nothing_checked", folder)
+    print(f"{name}: NOT_CHECKED {why}" + (f" (exit 0: the project's rule, {own['source']})" if own else "; this is not a pass"))
+    return 0 if own and own["use"].lower() == "off" else NOT_CHECKED
+
+
+def rule_words(name, folder):
+    """(is DW's default off, the project's own words) of a default that looks for written marks."""
+    own = project_rule(name, folder)
+    if not own:
+        return False, []
+    return own["use"].lower() == "off", [w.strip() for w in re.split(r"[、,，]", own["use"]) if w.strip()]
+
+
+def note_project_rules(folder, audit, config=None, session_id=None):
+    """One kind=rule_override line in the action log per row, once (again when the row changed)."""
+    try:
+        rows = project_rules(folder, config)[0]
+        if not rows or not audit:
+            return
+        parts = {}
+        for name in ("rule_change", "audit_log", "_common"):
+            spec = importlib.util.spec_from_file_location("dw_pr_" + name, pathlib.Path(__file__).with_name(f"{name}.py"))
+            parts[name] = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(parts[name])
+        log = parts["audit_log"].expand(audit)
+        done = pathlib.Path(str(log) + ".project_rules")
+        kept = json.loads(done.read_text(encoding="utf-8")) if done.is_file() else {}
+        for name, row in rows.items():
+            if kept.get(name) == row:
+                continue
+            parts["rule_change"].log_override(log, name, row["source"], row["use"], session_id, safety=PROJECT_DEFAULTS[name][1])
+        if kept != rows:
+            parts["_common"].write_json_atomic(done, rows)
+    except Exception:  # noqa: BLE001 - the record is best effort; the project's rule holds without it
+        pass
+
+
 # ---- 5.1.0 (KI-319): which tools the project uses (tool_use.py keeps the record) ----
 
 def tool_home(folder, config=None):
@@ -658,6 +776,20 @@ def tool_text(call):
         if isinstance(data.get(key), str):
             return data[key]
     return json.dumps(data, ensure_ascii=False, sort_keys=True)
+
+
+def is_saving(call):
+    """6.0.0 (KI-412): hook_guard.saving for the other hooks: a call that only saves work is never stopped by a limit. A project
+    whose rule `saving` is off keeps its limits for it. When hook_guard cannot be loaded nothing changes."""
+    try:
+        if (project_rule("saving", call.get("cwd")) or {}).get("use", "").lower() == "off":
+            return False
+        spec = importlib.util.spec_from_file_location("dw_hook_guard", pathlib.Path(__file__).with_name("hook_guard.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.saving(call)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 # ---- time ----

@@ -3276,7 +3276,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's own scratchpad, and stops all others. The commands are text for the hook; none is run."
+      "expect": "the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's own scratchpad, made by it (its record says so) and named by no paper, and stops all others. The commands are text for the hook; none is run."
     },
     {
       "name": "test_ki_352_own_record_and_one_conversation",
@@ -3543,6 +3543,14 @@
       "expect": "`regress_all.py --kept OLD` names each thing the earlier version offered and this one does not, for any project; what moved or changed on purpose is written in KEPT.json, and the place it names must exist."
     },
     {
+      "name": "test_ki_419_what_was_stopped_is_stopped",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every call the earlier version's self-test makes is made on both versions, and every real work order is broken in every way: what the earlier one stopped and this one lets through is a failure, except with the user's words or a real false stop."
+    },
+    {
       "name": "test_ki_407_the_old_tests_on_the_new_tools",
       "ki": "KI-407",
       "added": "6.0.0",
@@ -3559,12 +3567,12 @@
       "expect": "the action log holds the whole message the agent saw, in a project with a remote too, where it is longest (the cloud run of 6.0.0 found it cut at 500 characters)."
     },
     {
-      "name": "test_ki_408_a_no_is_not_a_yes",
+      "name": "test_ki_408_the_words_go_to_the_model",
       "ki": "KI-408",
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "loosening a safety gate needs a PO_PENDING entry whose DECISION line says YES and whose SOURCE says where the user's words are; NO, an empty line, no line and a later NO all count as no consent. The words are never judged by a program."
+      "expect": "what the user answered is put before the model word for word and the model judges it; no field, no list of words. Until it did, the safety gate stays as strict as before and nothing else fails; what it wrote down is then followed."
     },
     {
       "name": "test_ki_409_one_name_for_the_pause_flag",
@@ -3575,12 +3583,76 @@
       "expect": "the pause flag's name is written once, in pause_ctl.py. `pause_ctl.py on` stops the command an install writes into the settings, `off` lets it write again; an older install that names another file in the same folder is stopped too."
     },
     {
-      "name": "test_ki_410_what_an_mcp_tool_does",
+      "name": "test_ki_410_a_tool_name_only_asks",
       "ki": "KI-410",
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "every platform asks hook_guard.mcp_kind what an MCP tool's name says. Every word counts, not only the first: check_and_buy is a purchase. A name that only sounds like one runs once the Director confirmed it, for that project."
+      "expect": "the name of an MCP tool never decides. The first call comes back once, before anything happened, with a question the model answers itself; the same call again runs, and a tool with a judgement on record is not asked about."
+    },
+    {
+      "name": "test_ki_404_nothing_vanishes",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a word in a sentence takes nothing out of sight. A to-do is blocked only by a mark, a result is decided only by a cell that says so, a part of the resume file moves only when it is marked as done (the rest is listed)."
+    },
+    {
+      "name": "test_ki_161_new_defaults_give_way",
+      "ki": "KI-161",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the project's own rule takes the place of each new default (one row in director_work.json), one rule_override line says so, doctor shows it; a row with no source in the project's files does not count."
+    },
+    {
+      "name": "test_ki_411_nothing_checked_is_no_pass",
+      "ki": "KI-411",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every check run on an empty folder, an empty file or a path that is not there: no PASS / OK / CLEAN in what it says, and no exit code 0. A project may set the exit code back to 0; the line still says NOT_CHECKED."
+    },
+    {
+      "name": "test_ki_412_saving_always_runs",
+      "ki": "KI-412",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "git add / commit and the resume file go through at any time: over the usage line, past the wrap-up budget, paused, or repeated. What only looks like saving does not."
+    },
+    {
+      "name": "test_ki_408_one_consent_cell",
+      "ki": "KI-408",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one form for a judgement about the user's words (judgement, his sentence, message id, what it covers), written by consent.py only. 不同意 and 不確定 let nothing through; words that do not fit are counted and must be shown before 同意 is taken."
+    },
+    {
+      "name": "test_ki_410_a_kind_for_each_tool",
+      "ki": "KI-410",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the Director registers once what an MCP tool does. One that looks or can be undone never stops again; one that pays, sends or deletes must match a consent of the user at every single call."
+    },
+    {
+      "name": "test_ki_418_a_yes_from_another_conversation",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes given in one conversation does not count in another one the user writes in: what he said there may be a no. It counts for a worker (he wrote nothing there), and where the director recorded it for that conversation after reading his words there."
+    },
+    {
+      "name": "test_ki_421_only_the_user_makes_a_rule_a_yes",
+      "ki": "KI-421",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes for one time counts for the commit he saw, once, for 12 hours. What needs no asking any more is recorded with the message in which the user said so; a line of the project's rule file alone lets nothing through, whoever wrote it and when."
     }
   ]
 }

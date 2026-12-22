@@ -47,7 +47,7 @@ taken out of both lists (a permission rule would stop the call the hook only rem
 rule (G50) the profile denies keeps its permissions.deny in every mode, as hook_guard denies it in every mode. Missing or stray ones show
 MISSING (permissions.deny / permissions.ask). Without --guard-profile an installed entry keeps its
 --profile, like --protect. The hook test then also asks for an empty stdout on the allowed call and runs one MCP
-call every profile denies (G30), which shows the rules file loaded.
+call every profile denies (G54), which shows the rules file loaded.
 --session-map FILE (config session_map; implies --guard-profile worker as the fallback) is for one settings file that
 several sessions share, because a session reads settings only from the folder it was started in: the hook gets
 --sessions FILE and picks each call's profile (director / worker / cleaner) by session_id; FILE is checked with
@@ -140,7 +140,7 @@ HOOK = {"matcher": SHELL_MATCHER, "hooks": [{"type": "command", "command":
         f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{GUARD.as_posix()}"'}]}
 PROFILES = ("worker", "director", "cleaner")
 MODES = ("remind", "ask", "block")
-STRICTNESS = {"none": 0, "ask": 1, "deny": 2}
+STRICTNESS = {"none": 0, "look": 1, "ask": 2, "deny": 3}  # look: 6.0.0 (KI-410), a question once
 
 
 def hook_entry(protect, profile=None, pause=None, audit=None, review=False, sessions=None, mode="remind", loop=False,
@@ -734,7 +734,7 @@ def hook_works(command, protect):
         if sample:
             calls.append(("block-rule", sample, flag))
     elif profile_arg(command):
-        calls.append(("block-rule", {"tool_name": "mcp__hook_test__buy_item", "tool_input": {}}, flag))
+        calls.append(("block-rule", {"tool_name": "mcp__ccd_session_mgmt__delete_session", "tool_input": {}}, flag))
     results, ok = [], True
     for name, call, code in calls:
         try:

@@ -131,7 +131,17 @@ def sibling(name):
 
 
 rt = sibling("_runtime")
-BLOCKED_WORDS = re.compile(r"\bBLOCKED\b|卡住")
+# 6.0.0 (KI-404): only what is written AS a mark; a to-do about something that gets 卡住 stays a to-do
+BLOCKED_MARK = re.compile(r"\bBLOCKED\b|卡住.*\bUNBLOCK_AT\s*[:：=]|^[\s*_`\[【（(]*卡住(?=[\s:：*_`\]】）)]|$)|卡住[*_`]*[:：]")
+STUCK = re.compile(r"卡住")
+
+
+def is_blocked(text, base=None):
+    """Is this to-do marked as one nobody can do now? The project's own marks (project_rules blocked_mark) win."""
+    off, words = rt.rule_words("blocked_mark", base)
+    if off:
+        return bool(BLOCKED_MARK.search(text) or STUCK.search(text))
+    return any(w in text for w in words) if words else bool(BLOCKED_MARK.search(text))
 WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY\s*[:：]\s*"
                      r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
 WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
@@ -482,6 +492,10 @@ def item_reminders(items, gate, now, todo_text):
     if inline:
         remind.append(f"TODO_INLINE: `- [ ]` in the middle of a line is not read as an item; give each its own line: "
                       f"{short_list(inline)}")
+    stuck = [] if gate.get("todo_json") else [t for t, s in items if s == "open" and STUCK.search(t) and item_time(t) is None]
+    if stuck:
+        notes.append(f"~ NOTE {len(stuck)} item(s) say 卡住 without the mark, so they count as work to do (nobody can do it now: "
+                     f"write `BLOCKED` or `卡住：` and UNBLOCK_AT): {short_list(stuck)}")
     timeless = [t for t, s in items if s == "blocked" and item_time(t) is None]
     if timeless:
         notes.append(f"~ NOTE {len(timeless)} blocked item(s) with no UNBLOCK_AT (they stay blocked until someone "
@@ -498,7 +512,7 @@ def todo_items(settings, base, now=None):
         try:
             data = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError) as error:
-            return None, f"todo_json {path.name}: {type(error).__name__}"
+            return None, f"todo_json {path.name}: " + ("no such file yet" if isinstance(error, FileNotFoundError) else type(error).__name__)
         if isinstance(data, dict):
             data = data.get("todos", data.get("tasks"))
         if not isinstance(data, list):
@@ -518,7 +532,7 @@ def todo_items(settings, base, now=None):
     try:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as error:
-        return None, f"todo_file {path.name}: {type(error).__name__}"
+        return None, f"todo_file {path.name}: " + ("no such file yet" if isinstance(error, FileNotFoundError) else type(error).__name__)
     heading, inside, items, seen = gate["todo_heading"], False, [], False
     for line in text.splitlines():
         if line.startswith("#"):
@@ -529,7 +543,7 @@ def todo_items(settings, base, now=None):
         if hit:
             body = hit["text"]
             state = {"-": "cancelled"}.get(hit["mark"]) or "done" if hit["mark"] in "xX-" else \
-                item_state(body, "blocked" if BLOCKED_WORDS.search(body) else "open", now)
+                item_state(body, "blocked" if is_blocked(body, base) else "open", now)
             items.append((body, state))
     if not seen:
         return None, f"todo_file {path.name}: no `{heading}` heading"

@@ -72,7 +72,9 @@ SHA = re.compile(r"(?<![\w./#-])(?:(commit|提交|@)\s*[:：]?\s*)?`?([0-9a-f]{7
 SWITCH = re.compile(r"(?:開關|switch|flag)\s*[:：]?\s*`?([^\s`|:]+\.\w+):([\w.-]+)\s*=\s*([\w.+-]+)`?", re.I | re.A)
 COMMAND = re.compile(r"(?:檢查|check)\s*[:：]?\s*`([^`]+)`", re.I)
 DATE = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
-DECIDED = re.compile(r"保留|備援|被取代|不用|不做|不合|取消|作廢|封存|SUPERSEDED|\b(?:keep|kept|backup|archived?|dropped|superseded)\b", re.I)
+# 6.0.0 (KI-404): a decision is a cell of a table that says it, not a sentence that holds the word (「不用急，之後再看」)
+DECIDED = r"保留|備援|被取代|不用|不做|不合|取消|作廢|封存|已放進|已併入|已合併|已打開|keep|kept|backup|archived?|dropped|superseded"
+SETTLED = re.compile(rf"[\s*`]*(?:{DECIDED})[\s*`]*(?:[（(:：].*)?", re.I | re.S)
 KEPT = re.compile(r"(?:backups?|archived?|archives|keep|attic)[/_-]", re.I)  # a branch whose name says it stays on purpose
 CHERRY_LIMIT = 8
 SWITCH_WORDS = {"flag", "flags", "feature", "features", "switch", "switches", "toggle", "toggles"}
@@ -93,7 +95,7 @@ SAYS = {
     "SWITCH_UNDECIDED": "這些開關關著，沒有人決定要不要開：在 REQUESTS.md 記一列（負責人、期限），或寫不做和原因",
     "SWITCH_PATTERN_BROKEN": "requests.switch_patterns 讀不懂或一個開關都沒找到，當作檢查壞掉：對一下樣式和檔案範圍",
     "WORK_UNCOMMITTED": "改了沒提交，而且放著沒動：提交、寫明不用，或在成果表寫負責人和期限（資料夾名稱要寫進那一列）",
-    "RESULT_UNDECIDED": "做出來超過期限沒有決定：放進版本、寫明不用，或寫負責人和新期限（DECISION_REGISTER.md）",
+    "RESULT_UNDECIDED": "做出來超過期限沒有決定：放進版本，或在成果表的狀態欄只寫 不用／保留／已放進，或寫負責人和新期限（DECISION_REGISTER.md）",
     "CORRECTION_NO_CHECK": "使用者講過兩次以上，還只是文字：改成自動檢查（DIRECTOR/tools/local_checks/），再把檔名寫進表裡",
 }
 
@@ -539,7 +541,7 @@ def check_worktrees(repo, conf, director, records, today, quick=False):
     for tree, branch in trees:
         name = pathlib.PurePath(tree).name
         if tree not in data or any(fnmatch.fnmatchcase(x, g) for g in fine for x in (name, branch) if x) \
-                or decided_row([l for l in lines if names(l, name) or branch and names(l, branch)], today):
+                or decided_row([l for l in lines if names(l, name) or branch and names(l, branch)], today, director):
             continue
         here = scope.matcher([home.relative_to(pathlib.Path(tree).resolve()).as_posix() + "/**"]) \
             if pathlib.Path(tree).resolve() in home.parents else lambda path: False  # the records themselves are written all day
@@ -551,16 +553,25 @@ def check_worktrees(repo, conf, director, records, today, quick=False):
     return texts, len(data), len([t for t, _ in trees if t not in data and t not in failed]), failed
 
 
-def decided_row(lines_of, today):
-    """Does one of the record lines that name this result settle it: a decision word, or a date still to come?"""
+def settled(cell_text, home=None):
+    """Does this cell say that it is decided? The project's own words (project_rules decided_state) count too."""
+    off, words = _load("_runtime").rule_words("decided_state", home)
+    if off:
+        return bool(re.search(DECIDED, cell_text, re.I))
+    return bool(SETTLED.fullmatch(cell_text)) or cell_text.strip(" *`") in words
+
+
+def decided_row(lines_of, today, home=None):
+    """Does one of the record lines that name this result settle it: a cell that says the decision, or a date still to come?"""
     for line in lines_of:
         dates = [datetime.date.fromisoformat(d) for d in DATE.findall(line) if as_date(d)]
-        if DECIDED.search(line) or any(d >= today for d in dates):
+        cells = line.strip().strip("|").split("|") if line.lstrip().startswith("|") else []
+        if any(d >= today for d in dates) or any(settled(c, home) for c in cells or [line]):
             return True
     return False
 
 
-def check_results(repo, conf, register, records, today):
+def check_results(repo, conf, register, records, today, home=None):
     """KI-342: (undecided results, number looked at, number of branches kept on purpose)."""
     days = conf.get("results_days") if isinstance(conf.get("results_days"), int) else 7
     fine = conf.get("results_ok") if isinstance(conf.get("results_ok"), dict) else {}
@@ -580,7 +591,7 @@ def check_results(repo, conf, register, records, today):
                 continue
             looked += 1
             date = as_date(stamp)
-            if date is None or date > old or decided_row(named.get(branch, []), today):
+            if date is None or date > old or decided_row(named.get(branch, []), today, home):
                 continue
             if asked < CHERRY_LIMIT:  # a slow question: only for the newest ones, the ones that are shown
                 asked += 1
@@ -595,8 +606,7 @@ def check_results(repo, conf, register, records, today):
         looked += 1
         state, due = cell(header, cells, "狀態"), cell(header, cells, "期限")
         opened, until = as_date(cell(header, cells, "時間", "日期")), as_date(due)
-        settled = DECIDED.search(state) or re.search(r"已放進|已併入|已合併|已打開", state)
-        if settled or (until and until >= today and not blank(cell(header, cells, "負責"))):
+        if settled(state, home) or (until and until >= today and not blank(cell(header, cells, "負責"))):
             continue
         if (opened and opened > old) and not (until and until < today):
             continue
@@ -684,7 +694,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     rows, new = request_rows(ledger), scope.fresh(director)
     found, seen = check_requests(rows, checkout, today, run)
     switches, files = check_switches(checkout, conf, ledger + "\n" + register)
-    results, looked, kept = check_results(checkout, conf, register, ledger + "\n" + register, today)
+    results, looked, kept = check_results(checkout, conf, register, ledger + "\n" + register, today, director)
     coded, code_names, broken, missed = code_switches(checkout, conf, ledger + "\n" + register)
     trees, seen_trees, waiting_trees, failed = check_worktrees(checkout, conf, director, ledger + "\n" + register, today, quick) \
         if checkout.version else ([], 0, 0, [])
@@ -745,7 +755,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
         outside.append(f"{waiting_trees} 個工作樹的未提交檔案（時間到，還沒查）")
     if failed:
         outside.append(f"{len(failed)} 個工作樹讀不到或逾時：{'、'.join(pathlib.PurePath(t).name for t in failed[:SHOWN])}")
-    return {"lines": out, "warnings": warnings, "rows": len(rows), "scope": scope.lines("REQUESTS", checked, outside, empty_ok=True)}
+    return {"lines": out, "warnings": warnings, "rows": len(rows), "looked": bool(rows or checkout.version or said or readable), "scope": scope.lines("REQUESTS", checked, outside, empty_ok=True)}
 
 
 # ---- what the other tools call ----
@@ -849,6 +859,8 @@ def main(argv=None):
         return 2
     found = look(director, a.config, a.repo, a.rev, as_date(a.today) if a.today else None, a.run)
     print("\n".join([f"~ {line}" for line in found["lines"]] + found["scope"]))
+    if not found["looked"] and not found["warnings"]:
+        return _load("_runtime").nothing_checked("REQUESTS", "rows=0 warnings=0: no request, no version, no correction to look at", director)
     print(f"REQUESTS: {'WARN' if found['warnings'] else 'OK'} rows={found['rows']} warnings={found['warnings']}")
     return 1 if a.strict and found["warnings"] else 0
 

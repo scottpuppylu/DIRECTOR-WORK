@@ -2389,7 +2389,7 @@ BLOCK_RULES = [
      "record that leads to no words of the PO reads as the PO's own decision",
      "negatives": [
          "RESULT: PASS\nART_PASS 不由 worker 宣告；成品尚未驗收。\n",
-         "RESULT: PASS\nPO_ACCEPTANCE: ACCEPTED 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS（PO）\n",
+         "RESULT: PASS\nPO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，這版收」\nART_PASS（PO）\n",
          "RESULT: PASS\nPO_ACCEPTANCE: evidence/po_acceptance.json\n已驗收\n",
          "RESULT: PARTIAL\n建議 PO 驗收；ART_PASS 保留給 PO。\n",
          "RESULT: PASS\nPO_ACCEPTANCE: PENDING_PO\n這條規則管的是「已驗收」三個字。\n"]},
@@ -2480,8 +2480,6 @@ def acceptance_gap(value, folder):
     there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up."""
     if unset(value) or re.match(r"(?i)\s*(?:pending|待|尚未|未)", value) or re.search(r"<[^<>\n]*>", value):
         return None
-    if re.match(r"\s*(?:REJECTED|NO)\b", value):  # 6.0.0 (KI-408): the user said no
-        return "says the PO did not accept"
     if not po_acceptance_named(value):
         return "gives no date and source of the PO's words"
     named = SOURCE_FILE.search(value)
@@ -2541,12 +2539,15 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
         said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \
             "ART_PASS / 已驗收 written with no PO's words on record in `PO_ACCEPTANCE:`"
         (out if gap else notes).append(f"{tag if gap else 'WARN '}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
-                   " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` with ACCEPTED or REJECTED in front (e.g. "
-                   "`PO_ACCEPTANCE: ACCEPTED 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
+                   " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` (e.g. "
+                   "`PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "
                    "before the PO answers write 建議 PO 驗收")
-    if not gap and po_acceptance_named(accept) and not re.search(r"\S+\.json\b", accept) and not re.match(r"\s*(?:ACCEPTED|YES)\b", accept):
-        notes.append(f"WARN PO_DECISION `PO_ACCEPTANCE: {accept[:160]}` does not say what the PO decided and this program does not read the "
-                     "words: read them yourself and write ACCEPTED or REJECTED in front (KI-408)")
+    if not gap and po_acceptance_named(accept) and not re.search(r"\S+\.json\b", accept):
+        # 6.0.0 (KI-408): a record is there; what its words mean is read by the Director, once
+        consent = safety_module().consent_tool()
+        row, asked = consent.ask_to_read(folder or pathlib.Path.cwd(), "PO_ACCEPTANCE：使用者對這份成品的回答", accept)
+        if asked or not consent.agreed(row):
+            notes.append(f"WARN PO_DECISION {asked or '總監讀過，不是驗收：' + consent.cell_line(row) + '。' + consent.ASK_AGAIN}")
     if kind == "report" and folder is not None and field_value(text, "DOWNSTREAM_SYNC") is None and \
             re.search(r"\bP[01]\b", text) and downstreams_named(folder):
         out.append(f"{tag}DOWNSTREAM_SYNC DIRECTOR_STATE.md lists DOWNSTREAMS and this report touches a P0 / P1 but "
@@ -2906,7 +2907,7 @@ def skeleton_worktree_line(root):
 # placeholder it gets (NONE or N/A answers one that does not apply), and the template fields it leaves out, each
 # written only in a case the order does not fix. selftest checks that every template field is in one or the other.
 SKELETON_FIELDS = {
-    "PO_ACCEPTANCE": "<NONE 或 ACCEPTED／REJECTED + 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
+    "PO_ACCEPTANCE": "<NONE 或 日期 + PO 原話出處（檔名#行、訊息編號或原話），或 PO_ACCEPTANCE.json 路徑>",
     "RESEARCH": "<C0 檔路徑或「工單 C0 節」；ROUTINE 寫 N/A>",
     "REFERENCES_TRIED": "<NONE 或試過的外部做法和結果（回報做不到、GAP 時必填）>",
     "BLOCKED_BY_GUARD": "<NONE 或被擋的規則 ID、那一步、Allowed 的寫法試了沒有、要總監決定什麼>",

@@ -700,6 +700,8 @@ def hook_run(a):
         return rt.hook_block(f"LOOP_BLOCK poll: the same poll again within {conf['poll_window_s'] // 60} min and "
                              "nothing changed. Allowed: wait on an event instead (a completion notification, a "
                              "background task's exit, a file watch), not a timed re-check", a.hook_format)
+    if verdict == "block" and rt.is_saving(call):
+        verdict = "warn"  # 6.0.0 (KI-412): saving is reminded, never stopped
     if verdict == "block":  # 5.0.0 KI-213: both LOOP_BLOCK texts name their way out as Allowed: (C1A ruling 13)
         return rt.hook_block(f"LOOP_BLOCK repeat: the same call {count} times with no change in between (block at "
                              f"{conf['block']}). Allowed: change the approach or the input, or ask", a.hook_format)

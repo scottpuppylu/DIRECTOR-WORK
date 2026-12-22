@@ -316,9 +316,8 @@ def lines(director, config=None, tools_dir=None, audit=None, settings=None):
                        "：看不出工具是沒跑還是沒記到，也沒有東西會提醒。下列工具要由總監自己安排")
             out += [f"{'':25}{'派工前' if step == 'dispatch' else '收工前'} ({step}): {', '.join(names)}"
                     for step, names in by_hand(rows, installed, no_use).items() if names]
-        elif not known:
-            out.append("NOTE                     tool use: no record yet; it starts with the next command or hook of a "
-                       "session here")
+        if not known:
+            out = out or ["NOTE                     tool use: no record yet; it starts with the next command or hook of a session here"]
         elif idle:
             out.append(f"NOTE                     tool use: {idle} tool(s) that belong to a step were never run in this project")
             out += [f"{'':25}{step} ({STEPS[step]}): {', '.join(v[0])}" for step, v in left.items() if v[0]]

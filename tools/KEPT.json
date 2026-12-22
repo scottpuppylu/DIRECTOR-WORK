@@ -222,20 +222,310 @@
   },
   {
    "kind": "rule",
+   "name": "tools/guard_rules.json G21",
+   "changed": "送出類的外掛工具：從「看名字就擋／問」改成第一次用時停一次請代理看清楚，總監記一句判斷後不再問",
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "rule",
    "name": "tools/guard_rules.json G30",
-   "changed": "多認 refund；名字以查詢開頭、後面接 and／then／or 加付款字的也擋（KI-410）",
-   "because": "原本 check_and_buy 這種名字會溜過去；原有的字一個都沒少"
+   "changed": "付費類的外掛工具：同 G21；多認 refund。真正付款、下單仍要使用者同意（docs/08）",
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 的決定）"
   },
   {
    "kind": "rule",
    "name": "tools/guard_rules.json G42",
-   "changed": "多認 authorize／authorise（KI-410）",
-   "because": "授權和改權限同一類，要先問使用者；原有的字一個都沒少"
+   "changed": "改設定：確定會改設定的兩個工具照擋；其他名字像的改由 G58 問一次",
+   "because": "KI-410：由模型判斷，程式提醒和記錄（使用者 12-22 的決定）"
   },
   {
    "kind": "report",
    "name": "tools/spec_gate.py NEGATED_WORDS",
    "changed": "不再猜否定句；使用者又說了話時，先請總監讀完再登記",
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_gate",
+   "checks": [
+    "order_vague:",
+    "order_etc:",
+    "an old file still fails without flags:",
+    "--warn reports and does not block:",
+    "--since still checks a new order:",
+    "--since skips an undated file and counts it:"
+   ],
+   "because": "KI-383：工單裡的含糊字眼改成提醒；其餘幾項的測試工單就是靠含糊字眼才不過，--since、--warn 的作用沒變（新版自測用別的缺漏測同一件事）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_222_groups_build_own_fixtures",
+   "checks": [
+    "ki222 test_dispatch, test_acceptance, test_gate pass in this order"
+   ],
+   "because": "KI-383：工單裡的含糊字眼改成提醒；其餘幾項的測試工單就是靠含糊字眼才不過，--since、--warn 的作用沒變（新版自測用別的缺漏測同一件事）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_completion_visibility_230",
+   "checks": [
+    "completion visibility: --strict fails it:"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_gate_300",
+   "checks": [
+    "D1 strength light the PO answered passes:"
+   ],
+   "because": "KI-408：使用者的回答要由總監讀過並記下判斷才算同意（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_gate_300",
+   "checks": [
+    "D1 strict: STOP_RULES allowing 2 rounds fails:"
+   ],
+   "because": "KI-404：修幾輪要停，改讀 STOP_AFTER_ROUNDS 欄位；沒有這欄時列出原句請總監看，不從句子裡猜數字（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_lang_check_400",
+   "checks": [
+    "lang 4.0.0 hook: stop reads last_assistant_message before the transcript:"
+   ],
+   "because": "KI-355：工作途中的說明也檢查語言，多一則提醒；最後一則的檢查沒變"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_400",
+   "checks": [
+    "n5: every good / bad sample",
+    "n13 stop: done with no output blocks:"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_runtime_known_400",
+   "checks": [
+    "b8c PO source:"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_guard_fixes_400b9a",
+   "checks": [
+    "b9a P2-4: the stop hook blocks a done claim"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_040_manual_scan_fails_on_step",
+   "checks": [
+    "ki040 every kind of manual step fails:",
+    "ki040 an ok marker without a reason"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_043_no_disable_hook_advice",
+   "checks": [
+    "ki043 every piece of turn-it-off advice",
+    "ki043 a rules file whose allowed text"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c1a_15_guard_rules_all_prose",
+   "checks": [
+    "c1a15 turn-it-off advice in "
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_258_pay_is_not_a_step",
+   "checks": [
+    "KI-258: a step is found:"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c3w_hook2_release_rules_manual",
+   "checks": [
+    "hook #2: a doc that hands a step"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c3w_hook8_line_requests",
+   "checks": [
+    "hook #8: a record time a day ahead"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_p20_future_timestamp_fails",
+   "checks": [
+    "p20 a future record time fails:"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_152_plan_orphan_row_fails",
+   "checks": [
+    "ki152: "
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_152_wait_owner_needs_reason",
+   "checks": [
+    "ki152: "
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_152_row_with_wo_passes",
+   "checks": [
+    "ki152: problems() is callable for stop_gate"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_289_done_claim_means_now",
+   "checks": [
+    "no result: StopIteration"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）；規則從 BLOCK_RULES 移到 REMIND_RULES，舊測試在那裡中斷，同名的檢查都在新版自測裡"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_293_po_status_is_not_an_instruction",
+   "checks": [
+    "ki 293 counter: --strict still blocks"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_173_po_acceptance_passes",
+   "checks": [
+    "KI-173: ART_PASS with PO_ACCEPTANCE does not warn:"
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）；改成查指到的紀錄在不在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_173_po_acceptance_field_strict",
+   "checks": [
+    "KI-173 C2A: "
+   ],
+   "because": "KI-383：從字句猜意思的檢查不再擋，照樣提醒（使用者 12-22 的決定）；改成查指到的紀錄在不在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_042_deny_audited_with_rule_id",
+   "checks": [
+    "ki042 a rules deny names its rule"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_065_ci_timeout_present",
+   "checks": [
+    "KI-065: selftest.yml has its Windows job"
+   ],
+   "because": "KI-391：雲端測試分成幾個工作，每個都查"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_319_tool_use",
+   "checks": [
+    "ki319 doctor on a fresh project:",
+    "ki319 doctor then names the idle ones"
+   ],
+   "because": "KI-385：沒裝 hook 的專案改說明為什麼沒有紀錄；沒跑過的工具照樣列出"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_209_negated_words_not_approval",
+   "checks": [
+    "ki209 ",
+    "no result: "
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_210_words_after_the_spec",
+   "checks": [
+    "ki210 open item settled after the words:"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_223_locked_card_latest_yes_only",
+   "checks": [
+    "ki223 an old yes, a newer yes"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_253_option_pick_scope",
+   "checks": [
+    "ki253 a pick then a typed refusal"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_253_agent_option_not_approval",
+   "checks": [
+    "mutation ki253 every message taken as the user's:"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_299_approved_push_runs_in_block_mode",
+   "checks": [
+    "ki299",
+    "no result: "
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_312_mcp_terminal_is_a_shell",
+   "checks": [
+    "ki312 an approved push runs there too:"
+   ],
+   "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_328_approved_delete_and_tag_push",
+   "checks": [
+    "ki328",
+    "no result: "
+   ],
    "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
   }
  ],

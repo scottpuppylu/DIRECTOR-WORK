@@ -146,6 +146,15 @@ def scan(paths, now=None, tz=None, slack_min=10):
     return lines, future, read, stamps
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -174,6 +183,8 @@ def main(argv=None):
     for path in map(pathlib.Path, a.files):
         if path.is_file():
             fields += len(future_stamps(path.read_text(encoding="utf-8", errors="replace"), now, tz, a.slack_min, fields=True))
+    if not (stamps or future or fields):
+        return nothing_checked("FUTURE_TIME", f"files={read} stamps=0: no record time in what was read", pathlib.Path(a.files[0]).resolve().parent)
     print(f"FUTURE_TIME: {'WARN' if future or fields else 'OK'} files={read} stamps={stamps} future={future} fields={fields}")
     return 1 if fields else 0
 

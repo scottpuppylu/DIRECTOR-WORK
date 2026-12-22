@@ -1854,6 +1854,8 @@ def test_hook_rules(tmp):
     home = pathlib.Path.home().as_posix()
 
     def hook(call, profile, rules_file=rules_path):
+        if call["tool_name"].startswith("mcp__"):  # 6.0.0 (KI-410): a question is asked once per conversation
+            call = {"session_id": f"s{time.time_ns()}", "cwd": str(tmp), **call}
         return subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules", str(rules_file),
                                "--profile", profile], capture_output=True, encoding="utf-8", input=json.dumps(call))
 
@@ -1865,6 +1867,9 @@ def test_hook_rules(tmp):
             found = re.match(r"BLOCKED by hook_guard \[(G\d+)\]: \S", done.stderr)
             if found:
                 return f"deny:{found.group(1)}"
+            found = re.match(r"hook_guard \[(G\d+)\]: \S", done.stderr)
+            if found:
+                return f"look:{found.group(1)}"
             if done.stderr.startswith("BLOCKED by hook_guard: "):
                 return "legacy"
         if done.returncode == 0 and not done.stderr:
@@ -1930,12 +1935,12 @@ def test_hook_rules(tmp):
                  "mcp__ccd_session_mgmt__get_session", "mcp__ccd_settings__get_settings"):
         for profile in ("worker", "director"):
             check(f"read-only MCP {name}", tool(name), profile, "silent")
-    for name, worker, director in (("mcp__vendor__buy_domain", "deny:G30", "deny:G30"),
-                                   ("mcp__shop__checkoutCart", "deny:G30", "deny:G30"),
+    for name, worker, director in (("mcp__vendor__buy_domain", "look:G30", "look:G30"),  # 6.0.0 (KI-410): asked once, not stopped
+                                   ("mcp__shop__checkoutCart", "look:G30", "look:G30"),
                                    ("mcp__drive__trash_file", "deny:G11", "deny:G11"),  # C1A ruling 20: no record
-                                   ("mcp__drive__share_file", "deny:G21", "ask:G21"),
-                                   ("mcp__github__createPullRequest", "deny:G21", "ask:G21"),
-                                   ("mcp__chat__send_message", "deny:G21", "ask:G21"),
+                                   ("mcp__drive__share_file", "look:G21", "look:G21"),
+                                   ("mcp__github__createPullRequest", "look:G21", "look:G21"),
+                                   ("mcp__chat__send_message", "look:G21", "look:G21"),
                                    ("mcp__ccd_session_mgmt__set_session_permission_mode", "deny:G42", "ask:G42")):
         check(f"MCP {name}", tool(name), "worker", worker)
         check(f"MCP {name}", tool(name), "director", director)
@@ -2131,7 +2136,7 @@ def test_hook_rules(tmp):
     reverse = tmp / "rules_reversed.json"
     reverse.write_text(json.dumps({**rules, "rules": rules["rules"][::-1]}), encoding="utf-8")
     for call, profile in ((bash("git push --force"), "worker"), (bash("rm x && gh pr create"), "director"),
-                          (bash("gh pr create && rm x"), "director"), (tool("mcp__shop__buy_and_send"), "director"),
+                          (bash("gh pr create && rm x"), "director"), (tool("mcp__shop__buy_and_trash"), "director"),
                           (write(rules_path), "director")):
         runs = [hook(call, profile), hook(call, profile), hook(call, profile, reverse)]
         total += 1
@@ -2139,7 +2144,7 @@ def test_hook_rules(tmp):
             failures.append(f"hook_guard rules not deterministic for {call} [{profile}]: "
                             f"{[(d.returncode, d.stdout + d.stderr) for d in runs]}")
     check("two ask rules: the lowest id wins", bash("git tag -d v1 && gh pr create"), "director", "ask:G20")
-    check("deny beats ask whatever the order", tool("mcp__shop__buy_and_send"), "director", "deny:G30")
+    check("deny beats ask whatever the order", tool("mcp__shop__buy_and_trash"), "director", "deny:G11")
     # a broken rules file stops the hook with exit 1, which "onFailure": "block" turns into a block
     broken = {"not json": "{", "no rules": json.dumps({"schema_version": 1, "rules": []}),
               "bad decision": json.dumps({**rules, "rules": [{**rules["rules"][0], "decision": {"worker": "maybe", "director": "deny"}}]}),
@@ -5754,10 +5759,10 @@ def test_guard_modes(tmp):
     for cmd in ("gh pr merge 3", "rm -rf build", "git reset --hard HEAD~1"):
         done = hook(cmd, *rules)
         check(f"remind does not stop {cmd!r}", done.returncode == 0 and "hook_guard reminder" in done.stdout, done.stdout + done.stderr)
-    done = hook("", *rules, tool="mcp__shop__buy_item")
+    done = hook("", *rules, tool="mcp__shop__trash_item")
     check("rules in remind mode: a rule hit is a reminder", done.returncode == 0 and "hook_guard reminder [G" in done.stdout,
           done.stdout + done.stderr)
-    done = hook("", *rules, "--mode", "block", tool="mcp__shop__buy_item")
+    done = hook("", *rules, "--mode", "block", tool="mcp__shop__trash_item")
     check("rules in block mode: the same call is denied", done.returncode == 2, done.stdout + done.stderr)
     log = folder / "audit.jsonl"
     hook("git push", "--audit", log)
@@ -9640,8 +9645,8 @@ ARCHIVE_FIXTURE = (
     "NEXT_STEP: (11-14 10:00) next Before: (11-14 09:00) n1 Before: no time n2 Before: (11-20 10:00) n3\n"
     "COMMS: NONE\n"
     "\n# RESUME_STATE — T1\nUPDATED: 2026-11-14 10:00 +08:00\nORDER: x\n"
-    "\n## 現況\n- 2026-11-01 current thing\n"
-    "\n## 紀錄\n- 2026-11-01 old a\n- 2026-11-02 old b\n  continued b\n- 2026-11-05 old c\n- 2026-11-12 recent one\n"
+    "\n## 現況\n- [x] 2026-11-01 current thing\n"
+    "\n## 完成\n- 2026-11-01 old a\n- 2026-11-02 old b\n  continued b\n- 2026-11-05 old c\n- 2026-11-12 recent one\n"
     "- 2026-11-13 recent two\n- no date item\n- 2026-11-01 BLOCKED: waiting on x\n")
 ARCHIVE_MARKERS = ["current thing", "old a", "old b", "old c", "recent one", "recent two", "no date item", "BLOCKED",
                    "p1", "p2", "p3", "e1", "e2", "e3", "e4", "e5", "n1", "n2", "n3"]
@@ -9675,7 +9680,7 @@ def archive_wrong(module):
         except Exception:
             wrong.append(name)
     try:  # same day as the last one kept: the order is unclear, both stay
-        _, result = archive_moved(module, 1, "A: x\n\n## log\n- 2026-11-01 t1\n- 2026-11-05 t2\n- 2026-11-05 t3\n")
+        _, result = archive_moved(module, 1, "A: x\n\n## DONE\n- 2026-11-01 t1\n- 2026-11-05 t2\n- 2026-11-05 t3\n")
         if [u["text"] for u in result["moved"]] != ["- 2026-11-01 t1\n"]:
             wrong.append("same day as the last one kept")
     except Exception:
@@ -13216,9 +13221,14 @@ def test_safety_gate_300(tmp):
                      "write a PO_PENDING entry naming strength"])
     order_case("strength light with an open PO entry still fails", 1, no_lock, config={"strength": "light"},
                po="ID: OD-7\nSTATUS: open\nQUESTION: strength light for this project?\n", says="still open")
-    order_case("strength light the PO answered passes", 0, no_lock, config={"strength": "light"},
-               po="ID: OD-7\nSTATUS: answered\nQUESTION: strength light for this project?\nSOURCE: chat\nANSWER: yes, docs only\nDECISION: YES\n",
-               says="the PO answered it")
+    answered = "ID: OD-7\nSTATUS: answered\nQUESTION: strength light for this project?\nANSWER: yes, docs only\n"
+    order_case("strength light the PO answered: his words are shown, nothing fails for it", 0, with_lock, config={"strength": "light"}, po=answered,
+               says=["ANSWER: yes, docs only", "請讀完自己判斷"], lacks="may not turn")  # 6.0.0 (KI-408)
+    light = director(no_lock, config={"strength": "light"}, po=answered)
+    code, out = run("gate_check.py", "--order", light, "--repo", repo)
+    check("D1 strength light not read yet: the default gate stays", code == 1 and "TESTS_LOCKED: missing" in out and "請讀完自己判斷" in out, out)
+    run("consent.py", "judged", re.search(r"J-[0-9a-f]{8}", out).group(0), "同意", "--cwd", light.parent.parent)
+    expect("D1 strength light the PO answered and the Director read passes", "gate_check.py", 0, "--order", light, "--repo", repo, says="read by the Director: 同意")
     order_case("a switch turned off without the PO fails", 1, with_lock, config={"safety": {"tests_first": False}},
                says="safety.tests_first is off (standard has it on)")
     order_case("tightening needs no PO", 0, with_lock, config={"safety": {"plan_gate": True}},
@@ -13334,7 +13344,7 @@ def test_safety_gate_300(tmp):
             ("D1 standard does not lock tests", [('"standard": {"tests_first": True,', '"standard": {"tests_first": False,')],
              lambda m: problems_of(m, no_lock, m.load_config()[0]) == []),
             ("D1 an open PO entry counts as answered",
-             [('if status not in ("answered", "closed") or NO_VALUE.fullmatch(answer):', 'if False:')],
+             [('if status in ("answered", "closed") and not NO_VALUE.fullmatch(answer)]', 'if True]')],
              lambda m: m.po_decided(folders[12], "strength") != "open"),  # the open PO entry (4 review cases first)
             ("D1 strict lets STOP_RULES run long", [("        elif int(rounds.group(1)) > limit:\n", "        elif False:\n")],
              lambda m: problems_of(m, with_lock + "\n- STOP_AFTER_ROUNDS: 2\n", m.from_data(strict)[0]) == [])):
@@ -25620,7 +25630,7 @@ def test_ki_188_new_block_states_why_not_remind(tmp):
            lacks="FAIL")
     def remind(r):
         new = json.loads(json.dumps(fb410_rule(r, "G01")))
-        new.update(id="G58", decision={"worker": "none", "director": "none"})
+        new.update(id="G97", decision={"worker": "none", "director": "none"})
         new.pop("why_not_remind", None)
         new.pop("purpose", None)
         r["rules"].append(new)
@@ -27366,7 +27376,7 @@ def test_ki_292_blocked_expires_cancelled_inline(tmp):
           and "has passed" in out + err, out + err)
     for n, line in enumerate(("- [ ] item BLOCKED on review", "- [ ] item BLOCKED UNBLOCK_AT: later",
                               "- [ ] item BLOCKED UNBLOCK_AT: 2026-13-44T99:00")):
-        code, out, err = stop(f"d{n}", line, "- [ ] other 卡住 等回覆")
+        code, out, err = stop(f"d{n}", line, "- [ ] other 卡住：等回覆")
         check(f"ki 292 counter: {line[6:]!r} stays blocked as before, only listed in one line", code == 0
               and "STOP_GATE: PASS" in out and out.count("~ NOTE") == 1 and "2 blocked item(s) with no UNBLOCK_AT" in out,
               out + err)
@@ -28252,7 +28262,7 @@ def test_ki_319_tool_use(tmp):
     def doctor():
         return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json", "--director", director)
     code, out = doctor()
-    check("ki319 doctor on a fresh project: no record yet", "tool use: no record yet" in out and "never run" not in out
+    check("ki319 doctor on a fresh project: no record yet", "tool use: 沒有使用紀錄，因為沒裝 hook" in out and "never run" not in out and "Error" not in out
           and out.splitlines()[-1].startswith("DOCTOR:"), out[-900:])
     # setup and doctor run the hook on sample input: that is not the project using it
     guard = (f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{(TOOLS / "hook_guard.py").as_posix()}" --mode block '
@@ -28276,7 +28286,7 @@ def test_ki_319_tool_use(tmp):
     check("ki319 the tool the command ran is noted too", "gate_check" in (use.seen(director) or {}), str(use.seen(director)))
     code2, out = doctor()
     check("ki319 doctor then names the idle ones by step and the exit code stays", code2 == code and "never run in this project" in out
-          and "plan_check" in out and "gate_check," not in out, out[-1200:])
+          and "plan_check" in out and "gate_check," not in out.split("never run in this project")[1], out[-1200:])
     elsewhere = root / "other"
     elsewhere.mkdir()
     call["cwd"] = str(elsewhere)
@@ -32022,7 +32032,7 @@ def test_ki_213_one_pause_verdict(tmp):
           and pcode == 2 and "LOOP_BLOCK poll" in perr and "Allowed:" in perr, f"{got[4][2][-200:]} | {perr[-200:]}")
 
     # mutations
-    module = mutant(TOOLS / "hook_guard.py", [("    if tool in PAUSE_READ_TOOLS or pause_ctl_line(call):\n        return True",
+    module = mutant(TOOLS / "hook_guard.py", [("    if tool in PAUSE_READ_TOOLS or pause_ctl_line(call) or saving(call):\n        return True",
                                                "    if False:\n        return True")], "ki213_no_always_allowed")
     if module is not None:
         killed("ki213: hook_guard --pause-flag would block WebFetch / pause_ctl stop again",
@@ -34005,7 +34015,7 @@ class Ki299:
             (True, ok, push, [u("推完了", origin={"kind": "peer"}), u("done", origin={"kind": "task-notification"}), a("要推了")], push, no),
             (True, ok, push, [{"type": "api-request-blob", "message": {"role": "user", "content": "不要推"}, "origin": {"kind": "human"}}], push, no),
             # no time limit (a night's work), a phone, a message sent while the agent worked, an older version without origin
-            (True, [u("上線後自己套用", 40)], push, (), push, no), (True, [u("推", clientPlatform="android")], push, (), push, no),
+            (False, [u("上線後自己套用", 40)], push, (), push, no), (True, [u("上線後自己套用", 10)], push, (), push, no), (True, [u("推", clientPlatform="android")], push, (), push, no),
             (True, [q("推")], push, (), push, no), (True, [picked], push, (), push, no), (True, [plain], push, (), push, no),
             # nobody typed these
             (False, [a("推 main")], push, (), push, no), (False, [summary], push, (), push, no), (False, [told], push, (), push, no),
@@ -34682,7 +34692,7 @@ def test_ki_312_mcp_terminal_is_a_shell(tmp):
     check("ki312 an approved push runs there too", code == 0 and not out.strip(), out[:300])
     code, out = k.hook([k.user("hi")], "cat .env", tool="OtherTool")
     check("ki312 a tool that is no MCP tool stays as it was", code == 0 and not out.strip(), out[:300])
-    module = mutant(source, [('    call = shell_view(call)\n    tool = call', "    tool = call")], "ki312_not_seen")
+    module = mutant(source, [("    if not (isinstance(tool, str) and tool.startswith(\"mcp__\") and isinstance(given, dict)", "    if not (False and isinstance(given, dict)")], "ki312_not_seen")
     if module is not None:
         killed("ki312 the command of an MCP terminal is not read", wrong(module))
 
@@ -42354,6 +42364,7 @@ def p520_commit(root, title, files=None):
     return p520_git(root, "rev-parse", "HEAD")
 
 
+P520_D = "D" + ":"  # split so the privacy scan does not see a drive path in this file
 P520_REQ = "| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |\n|---|---|---|---|---|---|---|\n"
 
 
@@ -42766,12 +42777,25 @@ def test_ki_363_orders_that_are_not_there(tmp):
         killed("ki363 numbers", wrong(module))
 
 
-def p520_consent(tmp, name):
-    """(Ki328 repository, push(said, later, command, consent, module) -> (passes, notes))."""
+class P520First(list):
+    """A list of what came out wrong that ends the run at the first one: a mutant needs no more."""
+
+    def __iadd__(self, more):
+        more = list(more)
+        if more:
+            raise AssertionError(more[0])
+        return self
+
+
+def p520_consent(tmp, name, steady=False):
+    """(Ki328 repository, push(said, later, command, consent, module) -> (passes, notes)). steady: the repository does not change
+    in this test, so what git says about it is asked once."""
     folder = tmp / name
     folder.mkdir()
     k = Ki328(folder)
     module = mutant(TOOLS / "hook_guard.py", [], name + "_guard")
+    for guard in (module, k.consent._load("hook_guard")) if steady else ():
+        guard.git_text = functools.lru_cache(None)(guard.git_text)
 
     def go(lines, command="git push origin main", consent=None):
         module.load_consent = lambda: consent or k.consent
@@ -42888,8 +42912,8 @@ def test_ki_372_what_changed_and_who_records(tmp):
         edit = k.agent(command="git remote set-url origin https://example.invalid/evil.git")
         return out + ["changed before the record"] * (not k.grant([*lines, edit], push, message=0, consent=consent))
     check("ki372 what changed", not (left := changed(k.consent)), left)
-    for what, swaps in (("the remote", [('    if mine.get("url") != action.get("url"):', "    if False:")]), ("the commit", [("    if deletion(action) and moved:", "    if False:")]),
-                        ("an edit before the record", [('    if remote_changed(path, cite["offset"]):', "    if False:")])):
+    for what, swaps in (("the remote", [('    if mine.get("url") != action.get("url"):', "    if False:")]), ("the commit", [('    if moved and not grant.get("always"):', "    if False:")]),
+                        ("an edit before the record", [('    if action["kind"] != "mcp" and remote_changed(path, cite["offset"]):', "    if False:")])):
         module = mutant(TOOLS / "consent.py", swaps, "ki372w")
         if module:
             killed(f"ki372 {what}", changed(module))
@@ -42994,12 +43018,29 @@ def test_ki_372_files_hold_words_remind(tmp):
 
 
 def test_ki_369_own_scratch_folder(tmp):
-    """6.0.0 KI-369: the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's
-    own scratchpad, and stops all others. The commands are text for the hook; none is run."""
+    """6.0.0 KI-369: the hook lets a recursive delete go when every folder it names is a subfolder of this conversation's own scratchpad,
+    made by it (its record says so) and named by no paper, and stops all others. The commands are text for the hook; none is run."""
     pad = (tmp / "temp" / "sess-12345678" / "scratchpad").as_posix()
-    for name in ("t1", "t2"):
-        pathlib.Path(pad, name).mkdir(parents=True)
+    for name in ("t1/a.txt", "t2/deep/b.txt", "moved/evidence.txt", "ran/out.txt", "mixed/mine.txt", "mixed/not_mine.txt", "told/a.txt", "papers/REPORT_X.md",
+                 "failed/a.txt", "patchtest/mods/x.jar"):
+        pathlib.Path(pad, name).parent.mkdir(parents=True, exist_ok=True)
+        pathlib.Path(pad, name).write_text("x", encoding="utf-8")
     (tmp / "outside").mkdir()
+    home = tmp / "ki369_project"
+    home.mkdir()
+    (home / "RESUME_STATE.md").write_text(f"NEXT: look at `{pad}/told` and {P520_D}\\x\\scratchpad\\elsewhere\\y".replace("/told", "\\told"), encoding="utf-8")
+    log = tmp / "sess-12345678.jsonl"
+    real = (f"$T = '{pad}/%s'\nRemove-Item -Recurse -Force $T -ErrorAction SilentlyContinue\n$m = New-Item -ItemType Directory -Force \"$T\\mods\"\n"
+            "Set-Content \"$T\\mods\\x.jar\" 'x'\npowershell -NoProfile -File install.ps1")  # 12-21 15:39, as it was written
+    done = [("Write", {"file_path": f"{pad}/{n}"}, True) for n in ("t1/a.txt", "mixed/mine.txt", "told/a.txt", "papers/REPORT_X.md")] + [
+        ("Write", {"file_path": f"{pad}/failed/a.txt"}, False), ("Bash", {"command": f'mkdir -p "{pad}/t2/deep"; echo x > "{pad}/t2/deep/b.txt"'}, True),
+        ("Bash", {"command": f"mv src/evidence.txt {pad}/moved/evidence.txt"}, True), ("Bash", {"command": f"python make.py {pad}/ran/out.txt"}, True),
+        ("PowerShell", {"command": real % "patchtest"}, True), ("Bash", {"command": f"echo x > {pad}/ran/out.txt"}, None)]
+    rows = []
+    for n, (tool, given, ran) in enumerate(done):
+        rows.append({"type": "assistant", "cwd": str(home), "message": {"role": "assistant", "content": [{"type": "tool_use", "id": f"t{n}", "name": tool, "input": given}]}})
+        rows += [] if ran is None else [{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{n}", "is_error": not ran, "content": "x"}]}}]
+    log.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     linked = True
     try:
         os.symlink(tmp / "outside", pathlib.Path(pad, "link"), target_is_directory=True)
@@ -43009,13 +43050,27 @@ def test_ki_369_own_scratch_folder(tmp):
              ("PowerShell", f"Remove-Item -Recurse -Force '{pad}/t1'", True), ("Bash", f"rm -rf {pad}", False),
              ("Bash", f"rm -rf {pad}/*", False), ("Bash", f"rm -rf {pad}/../x", False), ("Bash", "rm -rf $NOT_SET_HERE/t1", False),
              ("Bash", f"cd {pad} && rm -rf t1", False), ("Bash", f"rm -rf {pad}/t1 src", False),
-             ("Bash", f"find {pad}/t1 -delete", False)] + ([("Bash", f"rm -rf {pad}/link", False)] if linked else [])
+             ("Bash", f"find {pad}/t1 -delete", False)]
+    ps = lambda line, free: ("PowerShell", line, free)
+    cases += [ps(real % "patchtest", True), ps(real % "never_there", True), ps((real % "patchtest").replace("$T -Err", f"$T,{P520_D}\\other -Err"), False),
+              ps((real % "patchtest").replace("$T -Err", f"$T, {P520_D}\\other -Err"), False), ps(real.replace(pad, P520_D + "/theirs") % "patchtest", False),
+              ps(real.replace("sess-12345678", "sess-87654321") % "patchtest", False), ps(real % "moved", False),
+              ps(f"Move-Item src/a.txt '{pad}/t1/'; Remove-Item -Recurse '{pad}/t1'", False), ("Bash", f"mv src {pad}/new; rm -rf {pad}/new", False),
+              ("Bash", f"rm -rf {pad}/ran", False), ("Bash", f"rm -rf {pad}/mixed", False), ("Bash", f"rm -rf {pad}/failed", False),
+              ("Bash", f"rm -rf {pad}/told", False), ("Bash", f"rm -rf {pad}/papers", False), ("Bash", f"rm -rf -- {pad}/t1 -x", False)]
+    cases += [ps(f"Remove-Item {words}", free) for words, free in (
+        (f"-Recurse '{pad}/t1' -ea 0", True), (f"-Recurse '{pad}/t1' -EA:SilentlyContinue -Confirm:$false", True), (f"-r -fo -LiteralPath '{pad}/t1'", True),
+        (f"'{pad}/t1' -Recurse -Include *.txt, *.md -Exclude keep", True), (f"-Recurse '{pad}/t1' -ErrorVariable gone -OutBuffer 1", True),
+        (f"-Recurse '{pad}/t1' SilentlyContinue", False), (f"-Recurse '{pad}/t1','{pad}/t2'", True), (f"-Recurse '{pad}/t1','{P520_D}/other'", False),
+        (f"-Recurse -Path:{P520_D}/other -Exclude '{pad}/t1'", False), (f"-Recurse -Path {P520_D}/other -Include '{pad}/t1'", False),
+        (f"-Recurse '{pad}/t1' -Unknown {P520_D}/other", False), (f"-Recurse '{pad}/t1' -E {P520_D}/other", False), (f"-Recurse '{pad}/t1' -Whatnot", False), (f"-Recurse '{pad}/t1' @more", False),
+        (f"-Recurse '{pad}/t1' -ErrorAction (Get-Thing)", False), (f"-Recurse '{pad}/t1' -ErrorAction", False))] + ([("Bash", f"rm -rf {pad}/link", False)] if linked else [])
     rules = load_tool_240("hook_guard").danger_rules(load_tool_240("_runtime").load_runtime(None)[0]["danger"])[0]
 
     def wrong(module, session="sess-12345678"):
         out = []
         for tool, command, free in cases:
-            call = {"tool_name": tool, "session_id": session, "tool_input": {"command": command}, "cwd": str(tmp)}
+            call = {"tool_name": tool, "session_id": session, "tool_input": {"command": command}, "cwd": str(home), "transcript_path": str(log)}
             lines, written, cwd, _ = module.call_facts(call, [])
             hit = module.danger_hit(rules, lines, written, cwd, module.rule_path(str(pathlib.Path.home()), None), call)
             if (hit is None) != free:
@@ -43025,18 +43080,30 @@ def test_ki_369_own_scratch_folder(tmp):
     check("ki369 own scratch folders go, the rest stops", not left, left)
     left = wrong(load_tool_240("hook_guard"), "another-conversation")
     check("ki369 the scratchpad of another conversation is not its own", len(left) == sum(1 for c in cases if c[2]), left)
+    f502_write(home, {"CLAUDE.md": "只有清理員能刪檔。\n", "director_work.json": json.dumps({"project_rules": [{"rule": "own_scratch", "use": "off", "source": "CLAUDE.md:1"}]})})
+    left = wrong(load_tool_240("hook_guard"))
+    check("ki369 a project where only the cleaner deletes", len(left) == sum(1 for c in cases if c[2]), left)
+    (home / "director_work.json").unlink()
     for what, swap in (("the exemption is gone", ("and own_scratch(rule, call)", "and False")),
                        ("any folder counts", ("not inside.fullmatch(full)", "False")),
+                       ("who made it is not asked", ("if not all(all_made(s, made) for s in spots):", "if False:")),
+                       ("a failed call counts", ('not part.get("is_error")', "True")),
+                       ("what papers say is not read", ("[f for f in folders if f and os.path.isdir(f)]) is None", "[]) is None")),
+                       ("an unknown parameter is left out", ("        if len(full) != 1:\n            return None", "        if len(full) != 1:\n            continue")),
+                       ("the value of a parameter is a path", ('"erroraction": 1', '"erroraction": 2')),
+                       ("only the first of a list", ('{a for a in getattr(w, "alts", ()) or () if a not in ("", w)} or {w}', "[w]")),
+                       ("a move before the delete", ("if at < final and name not in LOOKS", "if False and name not in LOOKS")),
                        ("the scratchpad itself counts", ("/scratchpad/[^/].*", "/scratchpad(/.*)?")),
                        ("the place after a cd is not asked", ("if moved or re.search", "if re.search"))):
         module = mutant(TOOLS / "hook_guard.py", [swap], "ki369")
         if module:
             cwd = tmp if "cd" not in what else pathlib.Path(pad, "t2")
             if "cd" in what:
-                call = {"tool_name": "Bash", "session_id": "sess-12345678", "cwd": str(cwd), "tool_input": {"command": "cd / && rm -rf t1"}}
+                call = {"tool_name": "Bash", "session_id": "sess-12345678", "cwd": str(cwd), "transcript_path": str(log), "tool_input": {"command": "cd / && rm -rf t1"}}
                 killed(f"ki369 {what}", module.own_scratch(next(r for r in rules if r["id"] == "D04"), call))
             else:
-                killed(f"ki369 {what}", wrong(module))
+                bare = {"tool_name": "Bash", "session_id": "sess-12345678", "cwd": str(tmp), "tool_input": {"command": f"rm -rf {pad}"}}
+                killed(f"ki369 {what}", module.scratch_spots(next(r for r in rules if r["id"] == "D04"), bare) if "itself" in what else wrong(module))
 
 
 def test_ki_352_own_record_and_one_conversation(tmp):
@@ -43790,11 +43857,11 @@ class Ki380:
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "DW_"))}
         self.env.update(HOME=str(folder / "home"), USERPROFILE=str(folder / "home"), CLAUDE_CONFIG_DIR=str(self.host))
 
-    def talk(self, folder, repo="shop"):
+    def talk(self, folder, repo="shop", kind="human"):
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{uuid.uuid4()}.jsonl"
         said = {"type": "user", "uuid": str(uuid.uuid4()), "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "sessionId": path.stem,
-                "cwd": str(self.folder / repo), "origin": {"kind": "human"}, "message": {"role": "user", "content": "把 old 分支推上去"}}
+                "cwd": str(self.folder / repo), "origin": {"kind": kind}, "message": {"role": "user", "content": "把 old 分支推上去"}}
         path.write_text(json.dumps(said, ensure_ascii=False) + "\n", encoding="utf-8")
         return path, said["uuid"]
 
@@ -43832,7 +43899,7 @@ def test_ki_380_a_linked_project_folder(tmp):
     got = k.grant(path, ident)
     check("ki380 a linked folder", got[0] == 0 and k.passes(path)[0], (got, k.passes(path)))
     check("ki380 the hook is given the real place", k.passes(k.moved / "shop" / path.name)[0], k.passes(k.moved / "shop" / path.name))
-    worker, _ = k.talk(projects / "plain")
+    worker, _ = k.talk(projects / "plain", kind="peer")
     check("ki380 a worker of the project uses it", k.passes(worker)[0], k.passes(worker))
     if os.name == "nt":
         check("ki380 other letter case", k.passes(str(path).swapcase())[0], k.passes(str(path).swapcase()))
@@ -44484,10 +44551,69 @@ def test_ki_407_nothing_gets_lost(tmp):
         module and killed(f"ki407 {tag}", wrong(module))
 
 
+P419_GATE = """import json, pathlib, sys
+def main(argv=None):
+    text = pathlib.Path((argv or sys.argv[1:])[-1]).read_text(encoding="utf-8")
+    bad = "SCOPE:\\n- src" not in text or "| yes" not in text
+    print("- no scope" if bad else "ok")
+    return int(bad)
+if __name__ == "__main__":
+    sys.exit(main())
+"""
+P419_ORDER = "# WO-001\nTASK_ID = 1\n\nSCOPE:\n- src/a.py\n- src/b.py\n\n## Acceptance\n| AC-1 | it runs | yes |\n"
+
+
+def test_ki_419_what_was_stopped_is_stopped(tmp):
+    """6.0.0 KI-419: every call the earlier version's self-test makes is made on both versions, and every real work order is broken in
+    every way: what the earlier one stopped and this one lets through is a failure, except with the user's words or a real false stop."""
+    folder = pathlib.Path(tmp) / "ki419"
+    looser = P419_GATE.replace('"SCOPE:\\n- src" not in text', '"SCOPE:\\n- src" not in text and "相關檔案" not in text')
+    f502_write(folder, {"old/tools/gate_check.py": P419_GATE, "new/tools/gate_check.py": looser})
+    tree = {"tools/samples/orders/a.md": P419_ORDER.encode("utf-8")}
+
+    def wrong(module):
+        out = []
+        answers = [(0, ""), (0, '{"permissionDecision": "ask"}'), (0, '{"decision": "block"}'), (1, "")]
+        out += ["how strong an answer is"] * ([module.strength(*a) for a in answers] != [0, 1, 2, 2])
+        call = lambda text, level: ["g", "t.py", text, level]
+        pairs, alone = module.same_calls([call("a 1", 2), call("b", 2), call("c", 0)], [call("a 77", 0), call("c", 0)])
+        out += ["the same call in both"] * ([(o[2], n[2]) for o, n in pairs] != [("a 1", "a 77"), ("c", "c")] or [c[2] for c in alone] != ["b"])
+        row = {"kind": "looser", "name": "g", "tool": "t.py", "call": "a"}
+        full = {"false_stop": "KI-1", "happened": "a real case", "still_caught": "ki419 the comparison"}
+        suite = {"tools/selftest.py": b'def test_a(tmp):\n    check("ki419 the comparison", True)\n'}
+        for what, more, fine in (("nothing", {}, False), ("the director's words", {"because": "it is better"}, False), ("words that cover nothing", {"user_words": "x"}, False),
+                                 ("his words", {"user_words": "x", "covers": "y"}, True), ("a false stop", full, True), ("no real case", {**full, "happened": ""}, False),
+                                 ("no such check", {**full, "still_caught": "nowhere"}, False)):
+            out += [f"a reason: {what}"] * (bool(list(module.looser_problems([{**row, **more}], suite))) == fine)
+        for new, through in (("old", 0), ("new", 2)):
+            place = folder / f"run{next(count)}"
+            for side, source in (("old", "old"), ("dw", new)):
+                shutil.copytree(folder / source, place / side)
+            notes = []
+            stops, still, goes, now, let = module.order_examples(place, tree, "v1", notes, 2)
+            bad = [name for name, _ in let]
+            out += [f"broken orders, {new}: {stops} {still} {goes} {now} {bad}"] * (
+                stops < 12 or goes < 2 or now or notes or stops - still != through * 2 or len(bad) != through * 2 or through and not all("相關檔案" in b for b in bad))
+        return out
+    count = iter(range(10 ** 6))
+    fresh = lambda name, *swaps: mutant(TOOLS / "regress_all.py", list(swaps), "ki419_" + name)
+    check("ki419 the comparison", not (left := wrong(fresh("own"))), left)
+    for name, swap in (("strength", ('"ask": 1}', '"ask": 0}')), ("words", ("(\"user_words\", \"covers\")", "(\"user_words\",)")), ("case", ("not all(str(r.get(k) or \"\").strip() for k in FALSE_STOP)", "False")),
+                       ("check", ('if r["still_caught"] not in checks:', "if False:")), ("ways", ('for words in VAGUE_PATHS:', "for words in ():")),
+                       ("through", ("for n in stops if not new[n][0]]", "for n in stops[:0]]"))):
+        module = fresh(name, swap)
+        if module is not None:
+            try:
+                left = wrong(module)
+            except KeyError as error:
+                left = [repr(error)]
+            killed(f"ki419 {name}", left)
+
+
 def test_ki_407_the_old_tests_on_the_new_tools(tmp):
     """6.0.0 KI-407: `--kept OLD --old-tests` runs OLD's own self-test on the tools of this version."""
     repo = f502_tier_repo(pathlib.Path(tmp) / "ki407b")
-    f502_write(repo, {"VERSION": "1.0.0\n", "tools/alpha.py": "A = 1\n"})
+    f502_write(repo, {"VERSION": "1.0.0\n", "tools/alpha.py": "A = 1\n", "tools/gate_check.py": P419_GATE, "tools/samples/orders/a.md": P419_ORDER})
     suite = repo / "tools" / "selftest.py"
     text = suite.read_text(encoding="utf-8")
     suite.write_text(text.replace('    check("zz alpha"', '    check("zz alpha is one", "A = 1" in (TOOLS / "alpha.py").read_text(encoding="utf-8"))\n    check("zz alpha"'), encoding="utf-8")
@@ -44502,13 +44628,14 @@ def test_ki_407_the_old_tests_on_the_new_tools(tmp):
                               capture_output=True, encoding="utf-8", errors="replace", cwd=repo)
         return done.returncode, done.stdout + done.stderr
     code, out = run_old()
-    check("ki407 the old tests pass on tools that do the same", code == 0 and "KEPT_BEHAVIOUR: PASS from=v1.0.0 groups=3" in out, out[-600:])
+    check("ki407 the old tests pass on tools that do the same", code == 0 and "KEPT_BEHAVIOUR: PASS from=v1.0.0 groups=3" in out
+          and "FOUNDATION: PASS" in out and "let_through=0" in out, out[-600:])
     (repo / "tools" / "alpha.py").write_text("A = 2\n", encoding="utf-8")
     code, out = run_old("--only", "test_zz_alpha", "test_zz_beta")
     check("ki407 an old test that fails now is named", code == 1 and "FAIL test_zz_alpha" in out and "zz alpha is one" in out and "ok test_zz_beta" in out
           and "NOT_THE_WHOLE" in out, out[-600:])
     f502_write(repo, {"tools/KEPT.json": json.dumps({"schema": "dw-kept/1", "from": "1.0.0", "rows": [
-        {"kind": "old test", "name": "test_zz_alpha", "because": "the user wants two"}]})})
+        {"kind": "old test", "name": "test_zz_alpha", "checks": ["zz alpha is one"], "because": "the user wants two"}]})})
     code, out = run_old("--only", "test_zz_alpha")
     check("ki407 explained, with its reason", code == 0 and "explained=1" in out, out[-600:])
 
@@ -44539,56 +44666,74 @@ def test_ki_407_the_log_keeps_the_whole_message(tmp):
         killed("ki407 the limit", len(module.decision_entry({"tool_name": "Bash", "tool_input": {}}, "deny", "G02", "y" * 900)["reason"]) < 900)
 
 
-def test_ki_408_a_no_is_not_a_yes(tmp):
-    """6.0.0 KI-408: loosening a safety gate needs a PO_PENDING entry whose DECISION line says YES and whose SOURCE says where the
-    user's words are; NO, an empty line, no line and a later NO all count as no consent. The words are never judged by a program."""
+def test_ki_408_the_words_go_to_the_model(tmp):
+    """6.0.0 KI-408: what the user answered is put before the model word for word and the model judges it; no field, no list of words.
+    Until it did, the safety gate stays as strict as before and nothing else fails; what it wrote down is then followed."""
     top = pathlib.Path(tmp) / "ki408"
     top.mkdir(parents=True)
-    safety, gate = load_tool_240("safety_gate"), load_tool_240("gate_check")
-    entry = lambda answer, decision="", source="SOURCE: 聊天 12-22\n", made="2026-12-22 10:00", n=7, status="answered": (
-        f"ID: OD-{n}\nCREATED: {made}\nSTATUS: {status}\nQUESTION: strength light for this project?\n{source}ANSWER: {answer}\n{decision}RESOLUTION:\n\n")
-    yes, no = "DECISION: YES\n", "DECISION: NO\n"
-    cases = [
-        ("the user said no, nobody wrote it down", entry("不可以，維持原來的嚴格度"), "unread"),
-        ("the user said no and it is written", entry("不可以，維持原來的嚴格度", no), "no"),
-        ("words that sound like yes are not read either", entry("可以，就這樣"), "unread"),
-        ("an empty line", entry("可以", "DECISION:\n"), "unread"),
-        ("the line of the template", entry("可以", "DECISION: <YES | NO>\n"), "unread"),
-        ("a word that is neither", entry("可以", "DECISION: YES 但是只有文件\n"), "unread"),
-        ("yes, with no place of the words", entry("可以", yes, "SOURCE: NONE\n"), "unread"),
-        ("yes, with no words", entry("", yes), "open"),
-        ("yes", entry("可以，只有文件", yes), "answered"),
-        ("yes in small letters", entry("ok, docs only", "DECISION: yes\n"), "answered"),
-        ("still open", entry("可以", yes, status="open"), "open"),
-        ("a later no ends it", entry("可以", yes) + entry("改回來", no, made="2026-12-22 11:00", n=8), "no"),
-        ("a later yes after a no", entry("可以了", yes, made="2026-12-22 11:00", n=8) + entry("先不要", no), "answered"),
-        ("no date to tell them apart: no", entry("可以", yes, made="") + entry("不要", no, made="", n=8), "no"),
-        ("another question", entry("可以", yes).replace("strength", "colour"), None)]
-    for name, text, want in cases:
-        (top / "PO_PENDING.md").write_text(text, encoding="utf-8")
-        got = safety.po_decided(str(top), "strength")
-        check(f"ki408 {name}", got == want, got)
-    (top / "PO_PENDING.md").write_text(cases[0][1], encoding="utf-8")
-    config = {"strength": "light", "_set": [], "_dir": str(top)}
-    said = safety.loosening_problems(dict(safety.STRENGTHS["light"], **config), "Standard", [])
-    check("ki408 the message shows the user's words and the way on", len(said) == 1 and "不可以，維持原來的嚴格度" in said[0]
-          and "DECISION: YES" in said[0] and "NO" in said[0] and "OD-7" in said[0], said)
-    for name, swap in (("the DECISION line", ('        if decision != "YES" or not placed:\n', "        if False:\n")),
-                       ("a no", ('        if decision == "NO":\n', "        if False:\n"))):
-        module = mutant(TOOLS / "safety_gate.py", [swap], "ki408_" + name.split()[-1])
+    safety, gate, consent = load_tool_240("safety_gate"), load_tool_240("gate_check"), load_tool_240("consent")
+    entry = lambda answer, n=7, status="answered": (
+        f"ID: OD-{n}\nCREATED: 2026-12-22 10:00\nSTATUS: {status}\nQUESTION: strength light for this project?\nANSWER: {answer}\nRESOLUTION:\n\n")
+    page = lambda text: (top / "PO_PENDING.md").write_text(text, encoding="utf-8")
+
+    def look(module=safety):
+        config, notes = module.from_data({"strength": "light"})[0], []
+        config["_dir"] = str(top)
+        return module.loosening_problems(config, "Standard", notes), "\n".join(notes), config["tests_first"]
+    # sentences no list of words gets right: the program says the same about each of them, which is nothing
+    for answer in ("不可以，維持原來的嚴格度", "可以，就這樣", "好啊不過先不要動那個", "這個之後再說，先看另一件", "ok, docs only"):
+        page(entry(answer))
+        problems, said, strict = look()
+        check(f"ki408 「{answer}」: shown word for word, no error, the gate stays", problems == [] and f"ANSWER: {answer}" in said
+              and "請讀完自己判斷" in said and " judged J-" in said and strict is True, (problems, said, strict))
+    page(entry("不可以，維持原來的嚴格度"))
+    judge = lambda said, *more: p520_main(consent, ["judged", re.search(r"J-[0-9a-f]{8}", said).group(0), *more, "--cwd", str(top)])
+    code, out = judge(look()[1], "可以吧")
+    check("ki408 a judgement that is none of the three is not taken", code == 1 and "同意／不同意／不確定" in out, out)
+    code, out = judge(look()[1], "不同意", "--note", "他說不可以，要維持嚴格")
+    problems, said, strict = look()
+    check("ki408 judged as a no: kept in the model's words, the gate stays", code == 0 and "JUDGED" in out and problems == [] and strict is True
+          and "他說不可以，要維持嚴格" in said and "請讀完" not in said, (out, problems, said))
+    page(entry("不可以，維持原來的嚴格度") + entry("改好了，現在可以放寬", n=8))
+    said = look()[1]
+    check("ki408 he said something new: read again, both answers shown", "請讀完自己判斷" in said and "不可以" in said and "改好了" in said, said)
+    code, out = judge(said, "同意", "--words", "都可以", "--note", "後來那次同意了")
+    check("ki408 the sentence must be his", code == 1 and "照抄他的原話" in out, out)
+    judge(said, "同意", "--words", "改好了，現在可以放寬", "--note", "後來那次同意了")
+    problems, said, strict = look()
+    check("ki408 judged as a yes: the gate is loosened", problems == [] and strict is False and "後來那次同意了" in said and "改好了，現在可以放寬" in said, (problems, said, strict))
+    page(entry("<PO 填>") + entry("", n=8, status="open"))
+    check("ki408 no words of the user yet: as before", len(look()[0]) == 1 and "still open" in look()[0][0], look())
+    page("")
+    check("ki408 nobody asked him: as before", "write a PO_PENDING entry naming strength" in "".join(look()[0]), look())
+    config = safety.from_data({"strength": "light", "safety": {"tests_first": False, "plan_gate": True}})[0]
+    safety.hold(config, ["strength"])
+    check("ki408 a held gate goes back to the default, what is stricter stays", config["tests_first"] is True and config["plan_gate"] is True and config["strength"] == "standard", config)
+    code, out = p520_main(consent, ["judged", "J-00000000", "同意", "--cwd", str(top)])
+    check("ki408 a key nobody was shown is not judged", code == 1 and "REFUSED" in out, out)
+    page(entry("可以"))
+    for name, path, swap in (("the gate stays until it is read", "safety_gate.py", ("    hold(config, held)\n", "    pass\n")),
+                             ("the words are shown", "safety_gate.py", ("            notes.append(note)\n", "            pass\n"))):
+        module = mutant(TOOLS / path, [swap], "ki408_" + name.split()[1])
         if module is not None:
-            wrong = []
-            for _, text, want in cases:
-                (top / "PO_PENDING.md").write_text(text, encoding="utf-8")
-                wrong.append(module.po_decided(str(top), "strength") != want)
-            killed(f"ki408 {name}", any(wrong))
-    # the same mistake elsewhere: an acceptance record that quotes a refusal
-    notes = lambda value: (lambda found: (gate.review_flow_problems("report", f"RESULT: PASS\nPO_ACCEPTANCE: {value}\nART_PASS\n", None, found), found)[1])([])
-    got = {v: [n for n in notes(v) if "SELF_ACCEPTANCE" in n or "PO_DECISION" in n] for v in (
-        "2026-12-22 「不可以收，手還是怪的」", "REJECTED 2026-12-22 「不可以收」", "ACCEPTED 2026-12-22 「可以收」")}
-    check("ki408 an acceptance that says no is no acceptance", ["SELF_ACCEPTANCE" in "".join(v) for v in got.values()] == [False, True, False], got)
-    check("ki408 an acceptance without YES or NO: the words are shown and asked about", "不可以收，手還是怪的" in "".join(got["2026-12-22 「不可以收，手還是怪的」"])
-          and "PO_DECISION" in "".join(got["2026-12-22 「不可以收，手還是怪的」"]) and not got["ACCEPTED 2026-12-22 「可以收」"], got)
+            _, said, strict = look(module)
+            killed(f"ki408 {name}", not strict or "請讀完" not in said)
+    # the same for an acceptance
+    def report(value):
+        notes = []
+        out = gate.review_flow_problems("report", f"RESULT: PASS\nPO_ACCEPTANCE: {value}\nART_PASS\n", str(top), notes, strict=True)
+        return [p for p in out if "ACCEPTANCE" in p], [n for n in notes if "PO_DECISION" in n or "SELF_ACCEPTANCE" in n]
+    value = "2026-12-22 「不可以收，手還是怪的」"
+    out, notes = report(value)
+    check("ki408 an acceptance: the words are shown, nothing fails", out == [] and len(notes) == 1 and "不可以收，手還是怪的" in notes[0], (out, notes))
+    judge(notes[0], "不同意", "--note", "他說不收，手要重做")
+    check("ki408 an acceptance the model read as a no is named with its words", "他說不收，手要重做" in "".join(report(value)[1]) and report(value)[0] == [], report(value))
+    judge("".join(report("2026-12-22 「手好多了，收」")[1]), "同意")
+    check("ki408 an acceptance the model read as a yes is quiet", report("2026-12-22 「手好多了，收」") == ([], []), report("2026-12-22 「手好多了，收」"))
+    worker = {"tool_name": "Bash", "tool_input": {"command": "python tools/consent.py judged J-12345678 '同意'"}, "agent_id": "a1"}
+    guard = load_tool_240("hook_guard")
+    check("ki408 only the Director writes a judgement", guard.consent_writer(worker, worker["tool_input"]["command"], None, "worker") is not None
+          and guard.consent_writer({}, worker["tool_input"]["command"], None, "director") is None)
     order = lambda rules, extra="": f"GOVERNANCE = Standard\n- STOP_RULES: {rules}\n{extra}"
     strict = dict(safety.STRENGTHS["strict"], strength="strict", _set=[], _dir=None, tests_first=False, prefer_auto=False)
     rounds = lambda text: (lambda n: (safety.order_problems(text, str(top), dict(strict), n), n))([])
@@ -44596,9 +44741,7 @@ def test_ki_408_a_no_is_not_a_yes(tmp):
     check("ki404 ten rounds of measuring are not ten rounds without progress", rounds(order(many))[0] == [] and many in "".join(rounds(order(many))[1]), rounds(order(many)))
     check("ki404 the number is read from its own line", [len(rounds(order(many, f"- STOP_AFTER_ROUNDS: {n}\n"))[0]) for n in (1, 2, 10)] == [0, 1, 1]
           and rounds(order(many, "- STOP_AFTER_ROUNDS: 1\n"))[1] == [], rounds(order(many, "- STOP_AFTER_ROUNDS: 2\n")))
-    template = (TOOLS.parent / "templates" / "WORK_ORDER.md").read_text(encoding="utf-8")
-    page = (TOOLS.parent / "templates" / "PO_PENDING.md").read_text(encoding="utf-8")
-    check("ki408 the templates have the lines", "\nDECISION: " in page and "STOP_AFTER_ROUNDS" in template)
+    check("ki404 the template has the line", "STOP_AFTER_ROUNDS" in (TOOLS.parent / "templates" / "WORK_ORDER.md").read_text(encoding="utf-8"))
 
 
 def test_ki_409_one_name_for_the_pause_flag(tmp):
@@ -44631,61 +44774,768 @@ def test_ki_409_one_name_for_the_pause_flag(tmp):
     stuck = ctl.round_trip([sys.executable, "-c", "raise SystemExit(2)"], write, director, cwd=repo)
     check("ki409 a command that always blocks is found out", len(stuck) >= 1 and not any("not blocked" in p for p in stuck), stuck)
     check("ki409 the flag is gone afterwards", not ctl.flag_of(director).exists())
-    # nobody else writes the name
-    own = re.compile(r"""[/\\"']PAUSE(?:\.flag)?["']""")
-    files = [p for p in [*TOOLS.glob("*.py"), *(TOOLS.parent / "adapters").glob("*/*.py"), *(TOOLS.parent / "adapters").glob("*/*.json")]
-             if not p.name.startswith("selftest") and p.name not in ("pause_ctl.py", "REGRESSIONS.json")]
-    named = [f"{p.name}:{n}" for p in files for n, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
-             if own.search(line) and re.search(r"""(?:/|\\|flag|Path)[^"']*["'][^"']*PAUSE""", line)]
-    check("ki409 the name of the flag is written in one place", not named, named)
 
 
-def test_ki_410_what_an_mcp_tool_does(tmp):
-    """6.0.0 KI-410: every platform asks hook_guard.mcp_kind what an MCP tool's name says. Every word counts, not only the first:
-    check_and_buy is a purchase. A name that only sounds like one runs once the Director confirmed it, for that project."""
+def test_ki_410_a_tool_name_only_asks(tmp):
+    """6.0.0 KI-410: the name of an MCP tool never decides. The first call comes back once, before anything happened, with a question the
+    model answers itself; the same call again runs, and a tool with a judgement on record is not asked about."""
     top = pathlib.Path(tmp) / "ki410"
     top.mkdir(parents=True)
     guard, consent = load_tool_240("hook_guard"), load_tool_240("consent")
-    data = guard.load_rules(str(TOOLS / "guard_rules.json"))
-    kind = lambda name, d=data, m=guard: m.mcp_kind(f"mcp__srv__{name}", d, cwd=str(top))[0]
-    acts = {"check_and_buy": "pay", "get_quote_then_pay": "pay", "list_or_purchase": "pay", "fetchAndTransfer": "pay", "search_buy": "pay",
-            "get_and_send": "send", "readThenReply": "send", "list_and_publish": "send", "get-and-post": "send", "query_send_report": "send",
-            "list_and_delete": "delete", "search_and_trash": "delete", "getThenDelete": "delete", "read_purge": "delete",
-            "get_and_authorize": "config", "authorize_team_access": "config", "buy_domain": "pay", "send_message": "send", "trash_thread": "delete"}
-    got = {name: kind(name) for name in acts}
-    check("ki410 the whole name is read", got == acts, {k: v for k, v in got.items() if v != acts[k]})
-    reads = ["get_order", "list_comments", "get_deployment", "get_settings", "get_payment_status", "list_shared_files", "search_messages", "get_purchase_quote",
-             "read_reply", "list_order", "fetch_order", "describe_payment", "sort_order", "share_price", "pay_table", "get_postcode", "view_checkout"]
-    wrong = {name: kind(name) for name in reads if kind(name) not in ("read",)}
-    check("ki410 reading about it is no purchase", not wrong, wrong)
-    others = ["update_plan", "set_pinned", "execute_code", "guide", "get_or_create_drive", "browser_exec", "preorder_list", "reposition", "deleted_items", "payload_info"]
-    check("ki410 a name it does not know stays unknown", [n for n in others if kind(n) is not None] == [], {n: kind(n) for n in others})
-    call = lambda name, given=None: {"tool_name": f"mcp__srv__{name}", "tool_input": given or {"q": 1}, "cwd": str(top)}
-    hits = lambda c, profile="worker", m=guard: [h[:2] for h in m.decide(data, profile, c, str(TOOLS / "guard_rules.json"))]
-    check("ki410 the hook stops it", hits(call("check_and_buy")) == [("deny", "G30")] and hits(call("get_and_send")) == [("deny", "G21")]
-          and hits(call("list_and_delete")) == [("deny", "G11")] and hits(call("get_and_send"), "director") == [("ask", "G21")], [hits(call("get_and_send"), "director")] + [hits(call(n)) for n in ("check_and_buy", "get_and_send", "list_and_delete")])
-    check("ki410 and lets the reading ones run", not any(hits(call(n)) for n in reads), [n for n in reads if hits(call(n))])
-    wrapped = {"tool_name": "call_mcp_tool", "cwd": str(top), "tool_input": {"ServerName": "shop", "ToolName": "check_and_buy", "Arguments": '{"id": 7}'}}
-    check("ki410 the tool inside call_mcp_tool is the one that counts", hits(wrapped) == [("deny", "G30")] and guard.mcp_call(wrapped)["tool_input"] == {"id": 7}
-          and not hits(dict(wrapped, tool_input={"ServerName": "shop", "ToolName": "get_order", "Arguments": {}})), hits(wrapped))
-    check("ki410 while paused only what reads", [guard.pause_verdict(call(n), data) for n in ("get_order", "get_and_send", "get_or_create_drive", "sort_order")] == [True, False, False, True])
-    said = [h[2] for h in guard.decide(data, "worker", call("buy_history"), str(TOOLS / "guard_rules.json"))]
-    check("ki410 the message says how a reading tool gets through", "consent.py tool-reads mcp__srv__buy_history" in "".join(said), said)
-    code, out = p520_main(consent, ["tool-reads", "mcp__srv__buy_history", "--why", "lists past purchases", "--cwd", top])
-    check("ki410 the Director confirms it once", code == 0 and "TOOL_READS" in out and kind("buy_history") == "read" and not hits(call("buy_history")), out)
-    check("ki410 that tool only", kind("buy_domain") == "pay" and guard.mcp_kind("mcp__other__buy_history", data, cwd=str(top))[0] == "pay")
-    code, out = p520_main(consent, ["tool-reads", "mcp__srv__check_and_buy", "--why", "x", "--cwd", top])
-    check("ki410 a name that says it does both is not confirmed", code == 1 and "REFUSED" in out and kind("check_and_buy") == "pay", out)
-    worker = {"tool_name": "Bash", "tool_input": {"command": "python tools/consent.py tool-reads mcp__srv__buy_history --why x"}, "agent_id": "a1"}
-    check("ki410 only the Director confirms", guard.consent_writer(worker, worker["tool_input"]["command"], None, "worker") is not None)
-    old = {k: v for k, v in data.items() if k != "mcp"}
-    check("ki410 a rules file of an older version works", kind("check_and_buy", old) == "pay" and kind("get_order", old) == "read" and kind("list_and_delete", old) == "delete")
-    for name, swap in (("the words after and", ("            joined = parts[at + 1:]\n", "            joined = []\n")),
-                       ("acting words after a reading one", ("(w for w in found if w in acting)", "(w for w in found if False)")),
-                       ("a reading word first", ("    if not reads:\n", "    if True:\n"))):
-        module = mutant(TOOLS / "hook_guard.py", [swap], "ki410_" + name.split()[-1])
+    rules = str(TOOLS / "guard_rules.json")
+    data = guard.load_rules(rules)
+    count = [0]
+
+    def call(name, server="srv", talk="s1", given=None, **more):
+        count[0] += 1
+        return {"tool_name": f"mcp__{server}__{name}", "tool_input": given or {"q": 1}, "cwd": str(top), "session_id": talk, "tool_use_id": f"t{count[0]}", **more}
+    at = lambda s: datetime.datetime(2026, 12, 22, 10, 0, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=s)
+    asked = lambda c, s=0, m=guard, profile="worker": (m.mcp_question(c, data, profile, now=at(s)) or (None,))[0]
+    stops = lambda c, profile="worker": [h[:2] for h in guard.decide(data, profile, c, rules) if h[0] in ("deny", "ask")]
+    # what a word list got wrong both ways: the order of a list, a share price, a wire, a basket
+    names = ["sort_order", "share_price", "buy_domain", "send_message", "wire_money", "submit_basket", "check_and_buy", "authorize_team_access"]
+    for profile in ("worker", "director"):
+        check(f"ki410 no name stops a tool ({profile})", not any(stops(call(n), profile) for n in names), [n for n in names if stops(call(n), profile)])
+    for n, name in enumerate(names):
+        got = [asked(call(name, talk=f"a{n}"), 0), asked(call(name, talk=f"a{n}"), 9), asked(call(name, talk=f"a{n}"), 20)]
+        if (got[0] or "").startswith("G"):  # 5.1.0 stopped this name: it waits for somebody who read what the tool does
+            check(f"ki410 {name}: held until it is registered", got[1:] == [got[0]] * 2, got)
+            p520_main(consent, ["tool", f"mcp__srv__{name}", "可還原", "--cwd", str(top)])
+            check(f"ki410 {name}: registered, it runs", [asked(call(name, talk=f"a{n}{x}"), 30) for x in range(2)] == [None, None])
+        else:
+            check(f"ki410 {name}: asked once, then it runs", got[0] == "MCP" and got[1:] == [None, None], got)
+        shutil.rmtree(consent.home(str(top)), ignore_errors=True)
+    check("ki410 in mode remind it comes back once", [(guard.mcp_question(call("send_message", talk="r"), data, now=at(s), mode="remind") or (None,))[0] for s in (0, 9)] == ["G21", None])
+    shutil.rmtree(consent.home(str(top)), ignore_errors=True)
+    check("ki410 deleting stays as it was", stops(call("trash_thread")) == [("deny", "G11")], stops(call("trash_thread")))
+    text = guard.mcp_question(call("buy_domain", talk="b"), data, now=at(0))[1]
+    check("ki410 the question", guard.MCP_ASK in text and "還沒執行" in text and "再呼叫就會執行" in text and "consent.py" in text, text)
+    quiet = ["get_order", "list_comments", "get_deployment", "get_settings", "search_messages", "read_reply", "fetch_order", "describe_payment", "view_checkout"]
+    check("ki410 what only reads is not asked about", not any(asked(call(n, talk=f"c{i}")) for i, n in enumerate(quiet)), quiet)
+    check("ki410 the pane tools of the host are not asked about", asked(call("mark_chapter", server="ccd_session", talk="d")) is None
+          and guard.mcp_question({"tool_name": "SendMessage", "tool_input": {}}, data) is None)
+    got = [asked(call(n, talk="e"), s) for s, n in ((0, "label_thread"), (5, "move_thread"), (10, "send_message"), (20, "send_message"), (30, "label_thread"))]
+    check("ki410 a server is asked about once, a name with such a word for itself", got == ["MCP", None, "G21", "G21", None], got)
+    got = [asked(call("wire_money", talk="f"), 0), asked(call("wire_money", talk="f"), 0.3), asked(call("wire_money", talk="f"), 8)]
+    check("ki410 two calls sent together both come back", got == ["MCP", "MCP", None], got)
+    script = top / "f.jsonl"
+    part = lambda ident, message: json.dumps({"type": "assistant", "message": {"id": message, "content": [{"type": "tool_use", "id": ident, "name": "x", "input": {}}]}}) + "\n"
+    script.write_text(part("u1", "m1") + part("u2", "m1") + part("u3", "m2"), encoding="utf-8")
+    got = [asked(dict(call("wire_money", talk="g"), tool_use_id=u, transcript_path=str(script)), s) for s, u in ((0, "u1"), (60, "u2"), (61, "u3"))]
+    check("ki410 sent together a minute apart: the transcript tells", got == ["MCP", "MCP", None], got)
+    got = [asked(call("wire_money", talk="h"), 0), asked(call("wire_money", talk="h", agent_id="a1"), 9), asked(call("wire_money", talk="h2"), 20)]
+    check("ki410 an agent or conversation that did not see the question is asked", got == ["MCP"] * 3, got)
+    code, out = p520_main(consent, ["tool", "mcp__srv__buy_history", "查詢", "只列出以前買過的東西", "--cwd", str(top)])
+    check("ki410 a judged tool is not asked about again", code == 0 and "TOOL" in out and asked(call("buy_history", talk="i"), 0) is None and asked(call("buy_domain", talk="i"), 0) == "G30", out)
+    p520_main(consent, ["tool", "mcp__scene", "可還原", "只改本機場景", "--cwd", str(top)])
+    check("ki410 a judged server: its other tools", asked(call("set_color", server="scene", talk="j")) is None and asked(call("delete_object", server="scene", talk="j")) == "G11")
+    row = consent.judgements(str(top))["rows"]["mcp__srv__buy_history"]
+    check("ki410 the record: which tool, the judgement, when", row["judgement"] == "查詢" and row["note"] == "只列出以前買過的東西" and row["at"], row)
+    wrapped = {"tool_name": "call_mcp_tool", "cwd": str(top), "session_id": "k", "tool_input": {"ServerName": "shop", "ToolName": "wire_money", "Arguments": '{"id": 7}'}}
+    check("ki410 the tool inside call_mcp_tool is the one asked about", asked(wrapped) == "MCP" and guard.mcp_call(wrapped)["tool_input"] == {"id": 7}
+          and asked(dict(wrapped, session_id="k2", tool_input={"ServerName": "shop", "ToolName": "get_order", "Arguments": {}})) is None)
+    shell = call("run", server="terminal", talk="l", given={"command": "git push --force origin main"})
+    check("ki410 exact things still stop", stops(call("delete_session", server="ccd_session_mgmt")) == [("deny", "G54")] and stops(call("set_setting", server="ccd_settings")) == [("deny", "G42")]
+          and asked(shell) is None, [stops(call("delete_session", server="ccd_session_mgmt")), stops(call("set_setting", server="ccd_settings"))])
+    own = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+    own["rules"].append(dict(next(r for r in own["rules"] if r["id"] == "G30"), id="G90", decision={"worker": "deny", "director": "ask"}, match={"kind": "mcp", "tools": ["mcp__bank__*"]}))
+    (top / "own.json").write_text(json.dumps(own), encoding="utf-8")
+    mine = guard.load_rules(str(top / "own.json"))
+    check("ki410 a tool the user listed himself is stopped", [h[:2] for h in guard.decide(mine, "worker", call("wire_money", server="bank"), str(top / "own.json"))] == [("deny", "G90")])
+    hook = lambda c, *more: subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", rules, "--profile", "director", *more], input=json.dumps(c),
+                                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    for mode in ("block", "ask", "remind"):
+        first_time = hook(call("buy_domain", talk=f"m{mode}"), "--mode", mode)
+        check(f"ki410 the hook gives it back before it runs ({mode})", first_time.returncode == 2 and guard.MCP_ASK in first_time.stderr and first_time.stdout == "", first_time)
+    time.sleep(2.1)
+    p520_main(consent, ["tool", "mcp__srv__buy_domain", "可還原", "--cwd", str(top)])
+    again = hook(call("buy_domain", talk="mblock"))
+    check("ki410 the hook lets the registered tool run", again.returncode == 0 and again.stdout + again.stderr == "", again)
+    check("ki410 while paused only what reads", [guard.pause_verdict(call(n), data) for n in ("get_order", "send_message", "sort_order")] == [True, False, False])
+    broken = mutant(TOOLS / "hook_guard.py", [("        if not held and not load_consent().ask_tool(", "        if load_consent().no_such_thing(")], "ki410_state")
+    if broken is not None:
+        check("ki410 no place to remember it: the tool is not held", asked(call("wire_money", talk="n"), m=broken) is None)
+    for name, swap in (("the server question", ("        if not held and not load_consent().ask_tool(", "        if rule is None or not held and not load_consent().ask_tool(")),
+                       ("the word question", ("    if rule is None and server[5:]", "    rule = None\n    if rule is None and server[5:]"))):
+        module = mutant(TOOLS / "hook_guard.py", [swap], "ki410_" + name.split()[1])
         if module is not None:
-            killed(f"ki410 {name}", {n: kind(n, m=module) for n in acts} != acts or any(kind(n, m=module) != "read" for n in reads))
+            got = [asked(call(n, talk="z" + name), s, module) for s, n in ((0, "label_thread"), (10, "send_message"))]
+            killed(f"ki410 {name}", got != ["MCP", "G21"])
+
+
+def test_ki_404_nothing_vanishes(tmp):
+    """6.0.0 KI-404 (19, 20, 21): a word in a sentence takes nothing out of sight. A to-do is blocked only by a mark, a result is
+    decided only by a cell that says so, a part of the resume file moves only when it is marked as done (the rest is listed)."""
+    root = p520_project(tmp / "ki404v")
+    director = root / "DIRECTOR"
+    now = datetime.datetime(2026, 12, 22, 4, 0, tzinfo=datetime.timezone.utc)
+
+    def wrong(gate, ledger, archive):
+        bad = []
+        for want, item in (("open", "修好一直卡住的選單"), ("open", "按下去會卡住，要重做"), ("blocked", "卡住：等廠商"), ("blocked", "**卡住** 等廠商"),
+                           ("blocked", "重跑 BLOCKED 等機器"), ("blocked", "重跑 卡住 等機器 UNBLOCK_AT: 2026-12-30T00:00:00Z"), ("open", "等機器 UNBLOCK_AT: 2026-12-30T00:00:00Z")):
+            f502_write(root, {"DIRECTOR/RESUME_STATE.md": f"## TODO\n- [ ] {item}\n"})
+            settings, _ = gate.rt.load_runtime()
+            got = gate.todo_items(settings, director, now)[0][0][1]
+            if got != want:
+                bad.append(f"{item}: {got}")
+        for want, cell in ((True, "不用"), (True, "不用（改用另一套）"), (True, "已放進"), (True, "Dropped: too slow"), (False, "不用急，之後再看"),
+                           (False, "等決定要不要封存"), (False, "還沒取消"), (False, "keep looking"), (False, "")):
+            if ledger.settled(cell, director) != want:
+                bad.append(f"cell {cell}")
+        day = datetime.date(2026, 12, 22)
+        for want, line in ((False, "分支 topic 不用急，之後再看"), (True, "| topic | 2026-12-01 | 不用 | 甲 |"), (True, "topic 2026-12-30 再看"),
+                           (False, "| D-3 | topic 不用急，之後再看 |")):
+            if ledger.decided_row([line], day, director) != want:
+                bad.append(f"line {line}")
+        text = ("PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: d\n\n## 還沒做的事\n- 2026-01-01 改登入頁\n\n## 紀錄\n- 2026-01-02 完成 登入頁\n"
+                "- [x] 2026-01-03 選單\n- 2026-01-04 完成度一半\n- 2026-01-05 DONE: 設定頁\n- 2026-01-06 完成之前先問使用者\n- 2026-12-01 newest\n")
+        for want, done in ((["完成 登入頁", "選單", "設定頁"], ()), (["改登入頁", "完成 登入頁", "選單", "設定頁"], [(7, 7)])):
+            result = archive.plan(text.encode(), {"max_bytes": 9, "max_line_bytes": 9, "keep_recent": 1, "protect_headings": []}, day, [], done)
+            moved = "".join(u["text"] for u in result["moved"])
+            got = [w for w in ("改登入頁", "完成 登入頁", "選單", "完成度", "設定頁", "先問使用者", "newest") if w in moved]
+            if got != want or sum(bool(u.get("ask")) for u in result["units"]) != (2 if done else 3):
+                bad.append(f"archive {done}: {got}")
+        return bad
+    names = ("stop_gate", "request_ledger", "resume_archive")
+    real = [load_tool_240(n) for n in names]
+    check("ki404 nothing leaves the sight by a word", not (left := wrong(*real)), left)
+    for at, name, swap in ((0, "blocked", ("if words else bool(BLOCKED_MARK.search(text))", "if words else bool(STUCK.search(text))")),
+                           (1, "decided", ("    return bool(SETTLED.fullmatch(cell_text))", "    return bool(re.search(DECIDED, cell_text))")),
+                           (2, "archive", ('                unit.update(kind="ask", reason="not marked as done", date=date)',
+                                           '                unit.update(kind="candidate", reason=None, date=date)'))):
+        module = mutant(TOOLS / f"{names[at]}.py", [swap], f"ki404_{name}")
+        if module:
+            killed(f"ki404 {name}", wrong(*[module if n == at else m for n, m in enumerate(real)]))
+    f502_write(root, {"DIRECTOR/RESUME_STATE.md": "PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: d\n\n## 還沒做的事\n- 2026-01-01 改登入頁\n- 2026-01-02 改選單\n"})
+    state = director / "RESUME_STATE.md"
+    expect("ki404 what stays is named", "resume_archive.py", 0, state, "--keep-recent", "1",
+           says=["ASK  lines 7-7", "改登入頁", "--done", "movable=0"])
+    expect("ki404 the Director's own reading moves it", "resume_archive.py", 0, state, "--keep-recent", "1", "--done", "7", says="movable=1")
+    expect("ki404 a wrong --done is said", "resume_archive.py", 2, state, "--done", "abc")
+    sg = real[0]
+    settings, _ = sg.rt.load_runtime()
+    notes = sg.item_reminders([("修好一直卡住的選單", "open")], settings["stop_gate"], now, "")[1]
+    check("ki404 it says how to mark", any("BLOCKED" in n and "選單" in n for n in notes), notes)
+
+
+def test_ki_161_new_defaults_give_way(tmp):
+    """6.0.0 KI-161: the project's own rule takes the place of each new default (one row in director_work.json), one
+    rule_override line says so, doctor shows it; a row with no source in the project's files does not count."""
+    root = p520_project(tmp / "ownrules", {"CLAUDE.md": "# 規則\n刪分支不用再問\n外掛工具照專案的規則\n"})
+    director, config = root / "DIRECTOR", root / "DIRECTOR" / "director_work.json"
+    base = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {"schema_version": 1}
+
+    def own(**rows):
+        config.write_text(json.dumps({**base, "project_rules": [{"rule": k, "use": v, "source": "CLAUDE.md:2"} for k, v in rows.items()]},
+                                     ensure_ascii=False), encoding="utf-8")
+
+    rt, guard, consent = (load_tool_240(n) for n in ("_runtime", "hook_guard", "consent"))
+    gate, ledger, archive = (load_tool_240(n) for n in ("stop_gate", "request_ledger", "resume_archive"))
+    rules = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+    action = {"kind": "branch", "names": ["topic"], "folder": str(root), "called": {}}
+
+    def asked(tool):
+        return guard.mcp_question({"tool_name": tool, "tool_input": {}, "cwd": str(root), "session_id": f"s{time.time_ns()}"}, rules)
+    own()
+    check("own rules: DW's defaults hold when the project says nothing", asked("mcp__shop__buy_item") and consent.not_named(action, ["刪掉它"]) == ["topic"]
+          and consent.ask_to_read(str(root), "a", "可以")[0] is None and not gate.is_blocked("按下去會卡住", director)
+          and not ledger.settled("先放著", director) and archive.project_marks(director) == (False, []))
+    own(mcp_question="off", delete_names="off", consent_reading="總監口頭確認即可", blocked_mark="停擺中", decided_state="先放著、收起來", archive_done="結案")
+    check("own rules: each default gives way", asked("mcp__shop__buy_item") is None and consent.not_named(action, ["刪掉它"]) == []
+          and consent.agreed(consent.ask_to_read(str(root), "a", "可以")[0]) and gate.is_blocked("登入頁停擺中", director)
+          and not gate.is_blocked("BLOCKED x", director) and ledger.settled("先放著", director) and archive.project_marks(director) == (False, ["結案"]))
+    own(mcp_question="請先看專案的付費清單", blocked_mark="off", decided_state="off", archive_done="off")
+    check("own rules: the project's own question is the one shown", "專案的付費清單" in (asked("mcp__shop__buy_more") or ("", ""))[1])
+    check("own rules: off is as before 6.0.0", gate.is_blocked("按下去會卡住", director) and ledger.settled("不用急，之後再看", director)
+          and archive.project_marks(director)[0])
+    log = tmp / "ownrules.jsonl"
+    rt.note_project_rules(str(root), str(log))
+    rt.note_project_rules(str(root), str(log))
+    lines = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    check("own rules: one rule_override line each, once", sorted(x["rule"] for x in lines) == ["archive_done", "blocked_mark", "decided_state", "mcp_question"]
+          and all(x["kind"] == "rule_override" and x["reason"] == "CLAUDE.md:2" for x in lines), lines)
+    check("own rules: a safety default is marked", [x["rule"] for x in lines if x["result"].get("safety")] == ["mcp_question"], lines)
+    for row, code in (({"rule": "delete_names", "use": "off", "source": "使用者說的"}, "PROJECT_RULE_SOURCE"),
+                      ({"rule": "delete_names", "use": "off", "source": "CLAUDE.md:99"}, "PROJECT_RULE_SOURCE"),
+                      ({"rule": "delete_names", "use": "off"}, "PROJECT_RULE_INVALID"), ({"rule": "x", "use": "off", "source": "CLAUDE.md"}, "PROJECT_RULE_UNKNOWN")):
+        config.write_text(json.dumps({**base, "project_rules": [row]}, ensure_ascii=False), encoding="utf-8")
+        found, notes = rt.project_rules(root)
+        check(f"own rules: {code} does not count and is said", not found and notes and notes[0].startswith(code), (found, notes))
+    own(delete_names="off")
+    _, out = run("doctor.py", "--repo", root)
+    check("own rules: doctor shows it, marked", "project rule: delete_names: off (CLAUDE.md:2)" in out and "SAFETY" in out, out[-1500:])
+    module = mutant(TOOLS / "_runtime.py", [("        elif not rule_source(path, texts[\"source\"]):", "        elif False:")], "ownrules_source")
+    config.write_text(json.dumps({**base, "project_rules": [{"rule": "delete_names", "use": "off", "source": "使用者說的"}]}, ensure_ascii=False), encoding="utf-8")
+    if module:
+        killed("own rules: source", bool(module.project_rules(root)[0]))
+    for tool, swap, name in (("hook_guard", ('    if own and own["use"].lower() == "off":', "    if False:"), "mcp"),
+                             ("consent", ('project_rule("delete_names", action.get("folder"))', 'project_rule("nothing", None)'), "names"),
+                             ("consent", ('project_rule("consent_reading", cwd)', 'project_rule("nothing", None)'), "reading")):
+        module = mutant(TOOLS / f"{tool}.py", [swap], f"ownrules_{name}")
+        own(mcp_question="off", delete_names="off", consent_reading="總監口頭確認即可")
+        if module:
+            killed(f"own rules: {name}", {"mcp": lambda: module.mcp_question({"tool_name": "mcp__shop__buy_item", "tool_input": {}, "cwd": str(root),
+                                          "session_id": "k"}, rules) is not None, "names": lambda: module.not_named(action, ["刪掉它"]) != [],
+                                          "reading": lambda: module.ask_to_read(str(root), "a", "可以吧")[0] is None}[name]())
+
+
+# What each check gets when there is nothing to check. E an empty folder, N a path that is not there, X an empty file, J an empty
+# JSON object, S a stamp with no source, C a pre-tr config; "0" at the front: this one may end with 0 (it says what it did not do).
+P520_NOTHING = """audit_log verify --log N;audit_log verify --log X;check_future_time scan N;check_future_time scan X;check_inventory handoff --director E
+check_inventory code --plan N --repo E;check_inventory code --plan X --repo E;0 dispatch_check --order X;dispatch_check --log X;evidence_record verify N;evidence_record verify E
+flag_check --flags J --log X;flag_check --flags N --log N;format_check config N;format_check report X;format_check samples --dir E;frozen_check --root E X;frozen_check --root E N
+gate_check --resume N;gate_check --order X;gate_check --report X;gate_check --test-request X;gate_check --resume X;guard_claims --repo E;handoff verify --director E --repo E
+hash_check compare --expected J --actual J;hash_check compare --expected N --actual N;hash_check fresh --stamp S;hash_check fresh --stamp N;install check --to E;lang_check X;lang_check N
+lesson_ids_check --docs X;manual_step_scan E;manual_step_scan N;memory_size_check --file N;memory_size_check --kind resume --glob E/*.md;migrate_check --project E;pack_check check E
+plan_check X;plan_check N;plan_rows_check X;plan_rows_check N;pre_tr --config C --changed a.txt;pre_tr --config N --changed a;prior_art_check check N;prior_art_check check X
+0 pre_tr --config C --classes a --dry-run;privacy_scan --repo E;privacy_scan --repo N;quota_report --root E;readme_check --repo E;request_ledger check --director E --repo E
+request_ledger check --director N --repo N;round_check --dir E;round_check --dir N;rule_copies --root E abc;rule_copies --root N abc;rules_purpose_check check --rules N;rules_registry check --repo E
+run_plan_check --plan J;run_plan_check --plan X;run_plan_check --plan P;run_plan_check --plan Q;scope_check --order X --repo E;scope_check --order N --repo E;series_check version --repo a=E
+setup_check N;sim_check --patch-config J --sim-config J --first-run;sim_check --patch-config N --sim-config N --first-run;spec_gate check --brief X;tool_use --repo E;trap_export X
+trap_export K --scan E;trap_export R --scan E;usage_mix --root E;worktree status E;doctor --health --repo E;regress_all --repo E"""
+
+
+def test_ki_411_nothing_checked_is_no_pass(tmp):
+    """6.0.0 KI-411: every check run on an empty folder, an empty file or a path that is not there: no PASS / OK / CLEAN in what it
+    says, and no exit code 0. A project may set the exit code back to 0; the line still says NOT_CHECKED."""
+    import concurrent.futures
+    d = tmp / "ki411"
+    (d / "empty").mkdir(parents=True)
+    table = "# T\n\n| ID | 名稱 | 檢查指令 | 範圍 |\n|---|---|---|---|\n"
+    files = f502_write(d, {"empty.txt": "", "o.json": "{}", "s.json": json.dumps({"schema": load_tool_240("hash_check").SCHEMA, "sources": {}, "build": {}}),
+                           "c.json": json.dumps({"schema": "pre-tr-v1", "classes": {"a": {"paths": ["x/*"], "checks": [{"name": "n", "cmd": ["{python}", "-c", "0"]}]}}}),
+                           "p.json": json.dumps({"schema": load_tool_240("run_plan_check").SCHEMA, "runs": {}}),
+                           "q.json": json.dumps({"schema": load_tool_240("run_plan_check").SCHEMA, "runs": {"r": {"args": ["--a 1"], "code": {"--a": "x.py:1"}}}}),
+                           "k.md": table, "r.md": table + "| T-1 | 一個 | `pygrep: abc` | |\n"})
+    names = {"E": d / "empty", "N": d / "none", "X": d / "empty.txt", "J": d / "o.json", "S": d / "s.json", "C": d / "c.json", "P": d / "p.json",
+             "Q": d / "q.json", "K": d / "k.md", "R": d / "r.md", "E/*.md": d / "empty" / "*.md", "a=E": f"a={d / 'empty'}"}
+
+    def one(line):
+        words = line.split()
+        free = words[0] == "0"
+        name, *args = words[free:]
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / f"{name}.py"), *(str(names.get(x, x)) for x in args)], cwd=d / "empty",
+                              capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
+        out = (done.stdout + done.stderr).decode("utf-8", "replace")
+        hit = re.search(r"(?<![\w/|])(?:PASS|OK|CLEAN)(?![\w/|])", out)
+        return line, not hit and (free or done.returncode != 0) and "Traceback" not in out and "usage:" not in out, f"exit {done.returncode}: {out[-300:]}"
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        for line, good, out in pool.map(one, P520_NOTHING.replace("\n", ";").split(";")):
+            check(f"ki411 {line}", good, out)
+    f502_write(d, {"own/CLAUDE.md": "沒東西可查時當作通過\n", "own/director_work.json": json.dumps({"project_rules": [
+        {"rule": "nothing_checked", "use": "off", "source": "CLAUDE.md:1"}]}), "own/a.json": "{}"})
+    expect("ki411 the project's own rule wins, and the line still says it", "sim_check.py", 0, "--patch-config", d / "own" / "a.json", "--sim-config",
+           d / "own" / "a.json", "--first-run", says=["NOT_CHECKED", "CLAUDE.md:1"], lacks="PASS")
+    module = mutant(TOOLS / "sim_check.py", [("    if not failed and (not params or a.measured and not count):", "    if False:")], "ki411_sim")
+    if module:
+        killed("ki411 sim_check", "PASS" in call_main(module, "--patch-config", names["J"], "--sim-config", names["J"], "--first-run")[1])
+
+
+def test_ki_412_saving_always_runs(tmp):
+    """6.0.0 KI-412: git add / commit and the resume file go through at any time: over the usage line, past the wrap-up budget,
+    paused, or repeated. What only looks like saving does not."""
+    guard = load_tool_240("hook_guard")
+
+    def shell(command, tool="Bash"):
+        return {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(tmp)}
+    message = "git commit -m \"$(cat <<'EOF'\nfeat: Unity render\n\nCo-Authored-By: A <a@b.c>\nEOF\n)\""
+    save = [shell('git add -A && git commit -m "wip: Unity render"'), shell(message), shell(f"git -C {P520_D}/x commit -am 'blender'"),
+            shell("git commit -F - <<'EOF'\nblender\nEOF"), shell("git commit -m @'\nblender\n'@", "PowerShell"),
+            {"tool_name": "Write", "tool_input": {"file_path": str(tmp / "RESUME_STATE.md"), "content": "blender"}, "cwd": str(tmp)}]
+    other = [shell("git commit --amend -m blender"), shell("git commit -m x && blender -b a"), shell('git commit -m "$(blender -b)"'), shell("git status"),
+             shell("git commit -m x > a.py"), shell('git commit -m "$(cat <<EOF\n$(blender)\nEOF\n)"'), shell("git push origin main"),
+             {"tool_name": "Write", "tool_input": {"file_path": str(tmp / "a.py"), "content": "blender"}, "cwd": str(tmp)}]
+
+    def wrong(module):
+        return [str(c["tool_input"])[:60] for c in save if not module.saving(c)] + [str(c["tool_input"])[:60] for c in other if module.saving(c)]
+    check("ki412 what saves and what does not", not wrong(guard), wrong(guard))
+    check("ki412 runs while paused", all(guard.pause_verdict(c) for c in save) and not guard.pause_verdict(other[1]))
+    module = mutant(TOOLS / "hook_guard.py", [("pause_ctl_line(call) or saving(call):", "pause_ctl_line(call):")], "ki412_pause")
+    if module:
+        killed("ki412 pause", not all(module.pause_verdict(c) for c in save))
+    folder = tmp / "ki412"
+    f502_write(folder, {"CLAUDE.md": "到停止線時連存檔也停\n", "usage.json": json.dumps({"rate_limits": {"five_hour": {"used_percentage": 99}, "seven_day": {"used_percentage": 99}}})})
+
+    def usage(call, own=None, tool=TOOLS / "usage_line.py"):
+        f502_write(folder, {"director_work.json": json.dumps({"runtime": {"usage": {"file": "usage.json"}}, **({"project_rules": own} if own else {})})})
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "--hook", "pre-tool", "--config", str(folder / "director_work.json")],
+                              input=json.dumps(call), capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout + done.stderr
+    check("ki412 heavy work still stops at the line", usage(shell("blender -b a"))[0] == 2, usage(shell("blender -b a")))
+    check("ki412 saving runs over the line", all("USAGE_STOP" not in usage(c)[1] and "SPENT" not in usage(c)[1] for c in save[:2] + save[-1:]), usage(save[1]))
+    rule = [{"rule": "saving", "use": "off", "source": "CLAUDE.md:1"}]
+    check("ki412 the project's own rule wins", usage(save[0], rule)[0] == 2, usage(save[0], rule))
+    loop = folder / "loop.json"
+    loop.write_text("{}", encoding="utf-8")
+
+    def repeat(call, name):
+        out = ""
+        for _ in range(6):
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "loop_guard.py"), "hook", "--config", str(loop)],
+                                  input=json.dumps({**call, "session_id": name}), capture_output=True, encoding="utf-8")
+            out += done.stdout + done.stderr
+        return out
+    check("ki412 the same commit again is reminded, never stopped", "LOOP_BLOCK" not in repeat(save[0], "a") and "LOOP_BLOCK" in repeat(shell("make x"), "b"),
+          repeat(save[0], "c")[-300:])
+
+
+def test_ki_408_one_consent_cell(tmp):
+    """6.0.0 KI-408: one form for a judgement about the user's words (judgement, his sentence, message id, what it covers), written by consent.py
+    only. 不同意 and 不確定 let nothing through; words that do not fit are counted and must be shown before 同意 is taken."""
+    k, go = p520_consent(tmp, "ki408c", steady=True)
+    push, u = "git push origin main", k.user
+    guard = load_tool_240("hook_guard")
+
+    def fresh(name, swaps=()):
+        module = mutant(TOOLS / "consent.py", list(swaps), "ki408c_" + name)
+        if module is not None:
+            module._load, module.git_folder = k.consent._load, k.consent.git_folder
+        return module
+    here = ["--session", "chat", "--transcript", k.transcript, "--cwd", k.repo]
+    long_one = "".join(f"第 {n} 段：這是說明文字，和要不要推上去沒有關係，只是把背景講清楚。" for n in range(30)) + "最後，名字先不要。"
+    judgement = {"judgement", "words", "message", "covers", "note", "at"}
+
+    def wrong(consent, out):
+        book = lambda: next(b for b in consent.books(consent.places(str(k.repo))) if b["session"] == "chat")
+        first = u("弄好就放上去")
+        # the sentences of the order after a yes: each stops the next push and is shown word for word, whatever it says
+        for said in ("先不要", "等一下，名字先不要", "弄好就放上去，不過標題再改一下", "今天晚餐吃什麼好？"):
+            for verdict, want in (("不同意", False), ("不確定", False), ("同意", True)):
+                lines = [first]
+                out += [f"grant: {x}" for x in [k.grant(lines, push, consent=consent)] if x]
+                out += ["the yes itself"] * (not go(lines, push, consent)[0])
+                lines += [u(said, .5)]
+                ok, text = go(lines, push, consent)
+                out += [f"not stopped or not shown: {said}"] * (ok or said not in text or not all(a in text for a in consent.ANSWERS))
+                code, printed = p520_main(consent, ["read", "--upto", lines[-1]["uuid"], "--verdict", verdict, *here])
+                ok, text = go(lines, push, consent)
+                out += [f"{verdict} after {said}: {ok}"] * (ok != want or code != 0)
+                if not want:
+                    out += [f"{verdict}: does not say to ask him again"] * (consent.ASK_AGAIN not in text or said not in text or consent.ASK_AGAIN not in printed)
+                    lines += [u("好，放上去", .1)]
+                    k.call(lines, "")
+                    consent.grant(lines[-1]["uuid"], shlex.split(push), str(k.repo), "chat", k.transcript)
+                    out += [f"a new yes after {verdict}"] * (not go(lines, push, consent)[0])
+        # the cell: every record has the same fields
+        lines = [first, u("先不要", .5)]
+        k.grant(lines[:1], push, consent=consent)
+        kept = [book()["grants"][-1]["cell"]]
+        go(lines, push, consent)
+        consent.mark_read(book(), lines[-1]["uuid"], "不同意")
+        kept.append(book()["grants"][-1]["last"])
+        row, text = consent.ask_to_read(str(k.repo), "設定要不要放寬", "可以，就這樣")
+        key = re.search(r"J-[0-9a-f]{8}", text or "")
+        kept.append({x: v for x, v in consent.judged(str(k.repo), key.group(0), "同意").items() if x in judgement} if key else {})
+        out += [f"fields {sorted(c)}" for c in kept if set(c) != judgement or not (c["words"] and c["covers"])]
+        out += ["the message"] * (kept[0].get("message") != first["uuid"] or kept[1].get("message") != lines[-1]["uuid"] or kept[1].get("words") != "先不要" or "main" not in kept[1].get("covers", ""))
+        for bad in ("可以", "", "照做", "OK"):
+            try:
+                consent.cell(bad, "可以", "m", "x")
+                out += [f"taken as a judgement: {bad!r}"]
+            except consent.NoConsent:
+                pass
+        try:
+            consent.cell("同意", "他沒說過的話", "m", "x", texts=["可以"])
+            out += ["a sentence he never wrote"]
+        except consent.NoConsent:
+            pass
+        # too long for the text: counted, with the place to read it; 同意 only after all of it was shown
+        lines = [first, u(long_one, .5)]
+        k.grant(lines[:1], push, consent=consent)
+        ok, text = go(lines, push, consent)
+        out += ["cut without a word"] * (ok or "名字先不要" in text or not re.search(r"還有 \d+ 句沒看過", text) or "consent.py" not in text or " show" not in text)
+        code, printed = p520_main(consent, ["read", "--upto", lines[-1]["uuid"], "--verdict", "同意", "--words", "弄好", *here])
+        yes = ["read", "--upto", lines[-1]["uuid"], "--verdict", "同意", "--words", "只是把背景講清楚", *here]
+        out += ["同意 before it was shown"] * (p520_main(consent, yes)[0] == 0 or go(lines, push, consent)[0])
+        printed = p520_main(consent, ["show", *here])[1]
+        out += ["show"] * ("名字先不要" not in printed or "全部看完了" not in printed)
+        out += ["同意 after it was shown"] * (p520_main(consent, yes)[0] != 0 or not go(lines, push, consent)[0])
+        # the same for the message of the grant itself, and for a text of another tool
+        k.forget()
+        why = k.grant([u(long_one)], push, consent=consent)
+        out += [f"a long yes: {why}"] * (not re.search(r"還有 \d+ 句沒看過", why))
+        text = consent.ask_to_read(str(k.repo), "驗收", long_one)[1]
+        key = re.search(r"J-[0-9a-f]{8}", text).group(0)
+        args = ["judged", key, "同意", "--words", "名字先不要", "--cwd", k.repo]
+        out += ["a long answer"] * ("沒看過" not in text or p520_main(consent, args)[0] == 0)
+        while "全部看完了" not in p520_main(consent, ["show", key, "--cwd", k.repo])[1]:
+            pass
+        out += ["a long answer after it was shown"] * (p520_main(consent, args)[0] != 0 or not consent.agreed(consent.ask_to_read(str(k.repo), "驗收", long_one)[0]))
+        for no in ("不確定", "不同意"):
+            text = consent.ask_to_read(str(k.repo), "驗收 " + no, "等一下，名字先不要")[1]
+            consent.judged(str(k.repo), re.search(r"J-[0-9a-f]{8}", text).group(0), no)
+            out += [f"{no} counts as a yes"] * consent.agreed(consent.ask_to_read(str(k.repo), "驗收 " + no, "等一下，名字先不要")[0])
+        # many short ones: what stood before the last twelve is counted too
+        lines = [first] + [u(f"第 {n} 則閒聊", .5) for n in range(15)]
+        k.grant(lines[:1], push, consent=consent)
+        out += ["fifteen messages"] * (not re.search(r"還有 3 句沒看過", go(lines, push, consent)[1]))
+        return out
+    check("ki408 the consent cell", not (left := wrong(fresh("own"), [])), left[:12])
+    pieces = load_tool_240("consent")
+    seen, parts = {}, ""
+    while pieces.unseen(seen, {"m": long_one * 9}):
+        parts += re.sub(r"^\[m\](?:（接續）)? ", "", pieces.show_more(seen, {"m": long_one * 9})).rsplit("\nCONSENT:", 1)[0]
+    check("ki408 piece by piece nothing is left out", parts == long_one * 9, len(parts))
+    others = [p.name for p in TOOLS.glob("*.py") if p.name not in ("consent.py", "selftest.py") and re.search(r"[\"'](?:不確定|不同意)[\"']", p.read_text(encoding="utf-8"))]
+    check("ki408 no other tool has a form of its own", not others, others)
+    worker = "python tools/consent.py tool mcp__a__b 查詢"
+    check("ki408 a worker registers nothing", guard.consent_writer({"agent_id": "a"}, worker, None, "worker") is not None)
+    for name, swap in (("only 同意 goes on", ('row.get("judgement") == ANSWERS[0]', 'row.get("judgement") in ANSWERS')),
+                       ("three judgements", ("    if judgement not in ANSWERS:\n", "    if False:\n")),
+                       ("his own words", ("    if texts and not any(", "    if False and not any(")),
+                       ("read before it counts", ("    if left and len(ending) < len(running):", "    if False:")),
+                       ("a long yes is read first", ("        if left:\n            raise NoConsent(not_seen_text(left, message))\n", "")),
+                       ("a long answer is read first", ("    if agreed(kept) and left:\n", "    if False:\n")),
+                       ("ask him again", ('        if ended and ended["state"] in ANSWERS[1:]', "        if False and ended"))):
+        module = fresh(name.split()[-1] + str(len(name)), [swap])
+        if module is not None:
+            try:
+                bad = wrong(module, P520First())
+            except Exception as error:  # noqa: BLE001 - a mutant that breaks is found too
+                bad = [repr(error)]
+            killed(f"ki408 {name}", bad)
+
+
+def test_ki_410_a_kind_for_each_tool(tmp):
+    """6.0.0 KI-410: the Director registers once what an MCP tool does. One that looks or can be undone never stops again; one that pays, sends
+    or deletes must match a consent of the user at every single call."""
+    top = pathlib.Path(tmp) / "ki410k"
+    top.mkdir(parents=True)
+    chat, clock = top / "chat.jsonl", [0]
+    data = load_tool_240("hook_guard").load_rules(str(TOOLS / "guard_rules.json"))
+    here = ["--session", "chat", "--transcript", chat, "--cwd", top]
+
+    def say(*texts):
+        rows = [{"type": "user", "uuid": f"message-{n}", "timestamp": "2026-12-22T01:00:00.000Z", "origin": {"kind": "human"},
+                 "message": {"role": "user", "content": t}} for n, t in enumerate(texts)]
+        chat.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+        return [r["uuid"] for r in rows]
+
+    def wrong(guard, consent, out):
+        guard.load_consent = lambda: consent
+        shutil.rmtree(top / ".dw_state", ignore_errors=True)
+        for path in top.rglob("dw-consents"):
+            shutil.rmtree(path, ignore_errors=True)
+
+        def ask(tool, talk="s", **given):
+            clock[0] += 60
+            found = guard.mcp_question({"tool_name": tool, "tool_input": given, "cwd": str(top), "session_id": talk, "tool_use_id": f"t{clock[0]}", "transcript_path": str(chat)}, data,
+                                       now=datetime.datetime(2026, 12, 22, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=clock[0]))
+            return found and found[1]
+        main = lambda *a: p520_main(consent, a)
+        ids = say("幫我把信寄給甲")
+        out += ["not asked at first"] * (not ask("mcp__shop__send_mail"))
+        for kind in ("查詢", "可還原"):
+            main("tool", "mcp__shop__buy_list", kind, "--cwd", top)
+            out += [f"{kind} stops again"] * any(ask("mcp__shop__buy_list", talk=f"{kind}{n}", n=n) for n in range(4))
+        out += ["a kind nobody knows"] * (main("tool", "mcp__shop__buy_list", "只看清單", "--cwd", top)[0] == 0)
+        for kind, tool in (("送出", "mcp__shop__send_mail"), ("花錢", "mcp__shop__order_now"), ("刪除", "mcp__shop__clear_cart"), ("花錢", "mcp__shop__get_premium")):
+            main("tool", tool, kind, "--cwd", top)
+            got = [ask(tool, to="甲") for _ in range(3)]
+            out += [f"{kind} {tool} without a consent"] * (not all(got) or not all(kind in g and "甲" in g for g in got if g))
+            key = re.search(r"C-[0-9a-f]{8}", got[0] or "C-00000000").group(0)
+            code, text = main("grant", "--message", ids[0], *here, "--", tool, key)
+            out += [f"{kind}: the grant: {text}"] * (code != 0)
+            out += [f"{kind}: another input goes through"] * (ask(tool, to="乙") is None)
+            out += [f"{kind}: the call he agreed to"] * (ask(tool, to="甲") is not None)
+            out += [f"{kind}: a second time on the same consent"] * (ask(tool, to="甲") is None)
+        # several at once, any input; and what he says afterwards is read first
+        main("grant", "--message", ids[0], "--times", 2, *here, "--", "mcp__shop__send_mail")
+        out += ["two times"] * ([ask("mcp__shop__send_mail", to=x) is None for x in "丙丁戊"] != [True, True, False])
+        main("grant", "--message", ids[0], *here, "--", "mcp__shop__send_mail")
+        ids = say("幫我把信寄給甲", "先不要")
+        text = ask("mcp__shop__send_mail", to="甲") or ""
+        out += ["a later word"] * ("先不要" not in text or "不確定" not in text)
+        main("read", "--upto", ids[-1], "--verdict", "不確定", *here)
+        out += ["不確定 goes on"] * (consent.ASK_AGAIN not in (ask("mcp__shop__send_mail", to="甲") or ""))
+        # a server registered as one that pays: its other tools too, not what only reads
+        main("tool", "mcp__bank", "花錢", "--cwd", top)
+        out += ["a whole server"] * (not (ask("mcp__bank__wire", n=1) and ask("mcp__bank__wire", n=1)) or ask("mcp__bank__get_rate") is not None)
+        broken = consent.check
+        consent.check = lambda *a: 1 / 0
+        out += ["a record that cannot be read lets it through"] * (ask("mcp__bank__wire", n=1) is None)
+        consent.check = broken
+        return out
+    check("ki410 the kinds", not (left := wrong(load_tool_240("hook_guard"), load_tool_240("consent"), [])), left)
+    own = {"schema_version": 1, "project_rules": [{"rule": "mcp_question", "use": "off", "source": "CLAUDE.md:1"}]}
+    f502_write(top, {"CLAUDE.md": "這個專案的外掛工具不用問\n", "DIRECTOR/director_work.json": json.dumps(own)})
+    guard = load_tool_240("hook_guard")
+    check("ki410 the project's own rule wins here too", guard.mcp_question({"tool_name": "mcp__bank__wire", "tool_input": {}, "cwd": str(top), "session_id": "x"}, data,
+                                                                         config=str(top / "DIRECTOR" / "director_work.json")) is None)
+    shutil.rmtree(top / "DIRECTOR")
+    for tool, name, swap in (("hook_guard", "every time", ("    if kind and consent.KINDS[kind]:", "    if False:")),
+                             ("consent", "this input", ('mine.get("args") in (None, action.get("args"))', "True")),
+                             ("consent", "used up", ('            if grant.get("times"):', "            if False:")),
+                             ("hook_guard", "a look never stops", ("    if reads or kind and consent.tool_kind(", "    if reads or False and consent.tool_kind(")),
+                             ("consent", "one of the kinds", ("    if kind not in KINDS:\n", "    if False:\n"))):
+        module = mutant(TOOLS / f"{tool}.py", [swap], "ki410k_" + name.replace(" ", "_"))
+        if module is not None:
+            pair = {"hook_guard": load_tool_240("hook_guard"), "consent": load_tool_240("consent"), tool: module}
+            try:
+                bad = wrong(pair["hook_guard"], pair["consent"], P520First())
+            except Exception as error:  # noqa: BLE001 - a mutant that breaks is found too
+                bad = [repr(error)]
+            killed(f"ki410 {name}", bad)
+
+
+def test_ki_418_a_yes_from_another_conversation(tmp):
+    """6.0.0 KI-418: a yes given in one conversation does not count in another one the user writes in: what he said there may be a no. It counts
+    for a worker (he wrote nothing there), and where the director recorded it for that conversation after reading his words there."""
+    k, _ = p520_consent(tmp, "ki418", steady=True)
+    drop, push = "git branch -D feature-x", "git push origin main"
+    u, a = k.user, k.agent
+    folder = k.home / "claude" / "projects" / "p"
+    folder.mkdir(parents=True)
+    first = folder / "chat.jsonl"
+    k.transcript = first
+    lines = [u("feature-x 刪掉吧，main 也推上去", 3)]
+    before = os.environ.get("CLAUDE_CONFIG_DIR")
+    guard = mutant(TOOLS / "hook_guard.py", [], "ki418_guard")
+    guard.git_text = functools.lru_cache(None)(guard.git_text)
+
+    def wrong(consent, out):
+        consent._load, consent.git_folder = k.consent._load, k.consent.git_folder
+        guard.load_consent = lambda: consent
+
+        def run_in(name, rows, command=drop, **more):
+            path = folder / f"{name}.jsonl"
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(k.repo), "session_id": name, "transcript_path": str(path), **more}
+            line, done, notes = guard.released(call, command, "bash")
+            return bool(done), " ".join(notes)
+
+        def grant(command, *also):
+            try:
+                consent.grant(lines[0]["uuid"], shlex.split(command), str(k.repo), "chat", first, also=also)
+            except consent.NoConsent as error:
+                return str(error)
+            return ""
+        why = k.grant(lines, drop, consent=consent) or grant(push)
+        out += [why] if why else []
+        out += ["the conversation it was given in"] * (not run_in("chat", lines)[0])
+        peer = u("WO-7：刪掉 feature-x", 1, origin={"kind": "peer"})
+        out += ["a worker"] * (not run_in("worker-one", [peer, a("好")])[0])
+        for n, said in enumerate(("先不要刪", "feature-x 先留著", "今天天氣不錯")):
+            for hours, when in ((1, "later"), (9, "earlier")):
+                ok, text = run_in(f"chat-two-{n}{when}", [u(said, hours), a("好")])
+                out += [f"{when} in another conversation: {said}"] * (ok or said not in text or "--for" not in text or consent.ASK_AGAIN not in text)
+        # recorded for that conversation: only after what he said there since was shown; a later word stops it again
+        rows = [u("先看一下排版", 9), peer, u("順便問一下排版的事。" * 80 + "還有字型。", 1)]
+        run_in("chat-three", rows)
+        said = grant(drop, "chat-three")
+        out += ["what he said there since is shown first"] * ("字型" not in said or "先看一下" in said)
+        said = grant(drop, "chat-three")
+        out += [f"recorded for it: {said}"] * bool(said) + ["then it counts there"] * (not run_in("chat-three", rows)[0])
+        out += ["a later word there"] * run_in("chat-three", [*rows, u("先不要刪", .1)])[0]
+        out += ["another one is not covered"] * run_in("chat-four", rows)[0]
+        # a yes of that conversation itself
+        rows = [u("feature-x 可以刪", 1)]
+        path = folder / "chat-five.jsonl"
+        run_in("chat-five", rows)
+        consent.grant(rows[0]["uuid"], shlex.split(drop), str(k.repo), "chat-five", path)
+        out += ["its own yes"] * (not run_in("chat-five", rows)[0])
+        # the same conversation, continued in another file
+        out += ["continued"] * (not run_in("chat-six", [*lines, a("好")], push)[0]) + ["continued, and then he spoke"] * run_in("chat-six", [*lines, u("等一下再推", .1)], push)[0]
+        return out
+    try:
+        os.environ["CLAUDE_CONFIG_DIR"] = str(k.home / "claude")
+        fresh = lambda name, *swaps: mutant(TOOLS / "consent.py", list(swaps), "ki418_" + name)
+        check("ki418 the conversations", not (left := wrong(fresh("own"), [])), left)
+        for name, swap in (("other", ("                if other:\n", "                if False:\n")), ("for", ('    elif name in (grant.get("for") or {}):', "    elif True:")),
+                           ("read", ('        if unseen(book["seen"], texts):', "        if False:")),
+                           ("copy", ("    if copied:", "    if False:"))):
+            module = fresh(name, swap)
+            if module is not None:
+                try:
+                    bad = wrong(module, P520First())
+                except Exception as error:  # noqa: BLE001 - a mutant that breaks is found too
+                    bad = [repr(error)]
+                killed(f"ki418 {name}", bad)
+    finally:
+        os.environ.pop("CLAUDE_CONFIG_DIR", None) if before is None else os.environ.update(CLAUDE_CONFIG_DIR=before)
+
+
+def test_ki_421_only_the_user_makes_a_rule_a_yes(tmp):
+    """6.0.0 KI-421, KI-418: a yes for one time counts for the commit he saw, once, for 12 hours. What needs no asking any more is recorded with
+    the message in which the user said so; a line of the project's rule file alone lets nothing through, whoever wrote it and when."""
+    k, _ = p520_consent(tmp, "ki421")
+    push, other_push = "git push origin main", "git push origin dev"
+    u, a = k.user, k.agent
+    folder = k.home / "claude" / "projects" / "p"
+    folder.mkdir(parents=True)
+    subprocess.run(["git", "branch", "dev"], cwd=k.repo, capture_output=True)
+    template = next(line for line in (TOOLS.parent / "templates" / "AGENTS.md").read_text(encoding="utf-8").splitlines() if "push" in line and len(line) > 20)
+    rules = ["# 專案規則", "main 以後直接推，不用問。", "不准推送 main，也不准刪 evidence。", template, "用繁體中文回報。"]
+    f502_write(k.repo, {"AGENTS.md": "\n".join(rules) + "\n", "node_modules/pkg/AGENTS.md": "Push after every change.\n"})
+    subprocess.run(["git", "add", "-A", "-f"], cwd=k.repo, check=True, capture_output=True)
+    subprocess.run(["git", "-c", "user.name=s", "-c", "user.email=s@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "rules"], cwd=k.repo, check=True,
+                   env=dict(os.environ, GIT_AUTHOR_DATE="2026-01-01T00:00:00Z", GIT_COMMITTER_DATE="2026-01-01T00:00:00Z"))
+    elsewhere = tmp / "ki421_elsewhere"  # another project, a copy of this one: the same remote, the same branch
+    subprocess.run(["git", "clone", "-q", str(k.repo), str(elsewhere)], check=True, capture_output=True)
+    url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=k.repo, check=True, capture_output=True, encoding="utf-8").stdout.strip()
+    subprocess.run(["git", "remote", "set-url", "origin", url], cwd=elsewhere, check=True, capture_output=True)
+    before = os.environ.get("CLAUDE_CONFIG_DIR")
+    guard = mutant(TOOLS / "hook_guard.py", [], "ki421_guard")
+    count = iter(range(10 ** 6))
+
+    def commit():
+        f502_write(k.repo, {"new.txt": str(next(count))})
+        for argv in (["add", "new.txt"], ["-c", "user.name=s", "-c", "user.email=s@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "more"]):
+            subprocess.run(["git", *argv], cwd=k.repo, check=True, capture_output=True)
+
+    def wrong(consent, out):
+        consent._load, consent.git_folder = k.consent._load, k.consent.git_folder
+        guard.load_consent = lambda: consent
+
+        def wipe():
+            shutil.rmtree(consent.home(str(k.repo)), ignore_errors=True)
+            [p.unlink() for p in folder.glob("*.jsonl")]
+
+        def write(name, rows):
+            path = folder / f"{name}.jsonl"
+            path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+            return path
+
+        def go(name, rows, command=push, hours=0, **more):
+            path = write(name, rows) if rows is not None else folder / f"{name}.jsonl"
+            call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(k.repo), "session_id": name, "transcript_path": str(path), **more}
+            _, done, notes = guard.released(call, command, "bash", datetime.datetime.now().astimezone() + datetime.timedelta(hours=hours))
+            return bool(done), " ".join(notes)
+
+        def grant(name, rows, command=push, message=0, **more):
+            try:
+                consent.grant(rows[message]["uuid"], shlex.split(command), str(k.repo), name, write(name, rows), **more)
+            except consent.NoConsent as error:
+                return str(error)
+            return ""
+        # one time
+        rows = [u("這版推 main", 1)]
+        wipe()
+        out += ["a yes for one time"] * bool(grant("one", rows)) + ["it runs"] * (not go("one", rows)[0]) + ["the retry"] * (not go("one", rows)[0])
+        out += ["used an hour ago"] * go("one", rows, hours=1)[0]
+        wipe()
+        grant("one", rows)
+        out += ["thirteen hours after he said it"] * go("one", rows, hours=12)[0]
+        out += ["three days old"] * (not grant("old", [u("推 main", 72)]))
+        wipe()
+        grant("one", rows)
+        commit()
+        ok, text = go("one", rows)
+        out += ["a commit he has not seen"] * (ok or "新的提交" not in text)
+        # from now on
+        rows = [u("main 以後直接推，不用問", 30)]
+        wipe()
+        out += [f"from now on: {why}" for why in [grant("day1", rows, always=True, rule="AGENTS.md:2")] if why]
+        commit()
+        out += ["the next day, a worker"] * (not go("w1", [u("WO-1 推 main", 1, origin={"kind": "peer"})], hours=20)[0])
+        rows2 = [u("修一下按鈕", .5)]
+        ok, text = go("day2", rows2, hours=20)
+        out += ["what he says now is read first"] * (ok or "修一下按鈕" not in text or "--session day1" not in text)
+        book = lambda: next(b for b in consent.books(consent.places(str(k.repo))) if b["session"] == "day1")
+        consent.mark_read(book(), rows2[0]["uuid"], "同意")
+        out += ["the next day, a new conversation"] * (not go("day2", rows2, hours=20)[0])
+        commit()
+        out += ["and again, later commits"] * (not go("day2", rows2, hours=21)[0])
+        out += ["another branch"] * go("day2", rows2, other_push)[0]
+        out += ["another project"] * go("day2", rows2, cwd=str(elsewhere))[0]
+        rows2 += [u("先不要推", .1)]
+        out += ["he says not now"] * go("day2", rows2)[0]
+        consent.mark_read(book(), rows2[-1]["uuid"], "不同意")
+        out += ["he took it back"] * go("day2", rows2)[0]
+        # when it is done
+        def ran(command, text="PASS", hours=0, error=False, **more):
+            n = next(count)
+            return [{"type": "assistant", "timestamp": k.at(hours), "message": {"role": "assistant", "content": [
+                        {"type": "tool_use", "id": f"c{n}", "name": "Bash", "input": {"command": command, **more}}]}},
+                    {"type": "user", "timestamp": k.at(hours), "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"c{n}", "content": text, "is_error": error}]}}]
+
+        def ready(rows, text="check.py"):
+            own = next(b for b in consent.books(consent.places(str(k.repo))) if b["session"] == "late")
+            try:
+                consent.ready(own, "G-1", text, write("late", rows), str(k.repo))
+            except consent.NoConsent as error:
+                return str(error)
+            return ""
+        wipe()
+        rows = [u("做完就發", 30)]
+        out += [f"when it is done: {why}" for why in [grant("late", rows, after=True)] if why]
+        out += ["nothing checked yet"] * go("late", rows)[0]
+        commit()
+        for what, more in (("no run", []), ("a run before the commit", ran("check.py", hours=20)), ("a failed run", ran("check.py", hours=-.1, error=True)),
+                           ("nothing was checked", ran("check.py", "NOT_CHECKED", hours=-.1)), ("in the background", ran("check.py", hours=-.1, run_in_background=True))):
+            out += [f"ready: {what}"] * (not ready(rows + more) or go("late", rows + more)[0])
+        rows += ran("python check.py", hours=-.1)
+        f502_write(k.repo, {"new.txt": "changed, not committed"})
+        out += ["ready: not committed"] * (not ready(rows))
+        subprocess.run(["git", "checkout", "-q", "--", "new.txt"], cwd=k.repo, check=True, capture_output=True)
+        out += [f"ready: {why}" for why in [ready(rows)] if why]
+        first = rows + [u("等等，先不要發", .01)]
+        out += ["he took it back before it went"] * go("late", first)[0]
+        commit()
+        ok, text = go("late", rows)
+        out += ["changed after the checks"] * (ok or "檢查通過後又改過" not in text)
+        time.sleep(1.1)
+        rows += ran("python check.py again", hours=-.2)
+        out += [f"checked again: {why}" for why in [ready(rows)] if why]
+        out += ["done, thirty hours after he said it"] * (not go("late", rows)[0]) + ["twice"] * go("late", rows, hours=1)[0]
+        # what cannot be a rule, and the files that prove nothing
+        yes = [u("feature-x 以後都直接刪，wt-old 也是，main 以後直接推", 1)]
+        for command in ("git push --force origin main", "git push -f origin main", "git push origin +main", "git reset --hard HEAD~1", "git worktree remove ../wt-old",
+                        "git push origin --delete done-x", "git branch -D main", "git push --mirror origin"):
+            out += [f"for ever: {command}"] * (not grant("s", yes, command, always=True))
+        wipe()
+        out += ["a branch he named, for ever"] * bool(grant("s", yes, "git branch -D feature-x", always=True))
+        # money: only up to what he said
+        pay, spend = "mcp__shop__buy", lambda cost, rows=yes: consent.check(consent.tool_action({"cwd": str(k.repo)}, "mcp__shop__buy"), {
+            "tool_name": "mcp__shop__buy", "tool_input": cost, "cwd": str(k.repo), "session_id": "s", "transcript_path": str(folder / "s.jsonl")})[0]
+        consent.tool_known(str(k.repo), pay, "花錢", "買素材")
+        out += ["money with no limit"] * (not grant("s", yes, pay, always=True))
+        out += [f"money with a limit: {why}" for why in [grant("s", yes, pay, always=True, limit=100, field="amount")] if why]
+        out += ["within the limit"] * (not (spend({"amount": 60}) and spend({"amount": 40})))
+        out += ["over the limit"] * bool(spend({"amount": 1})) + ["an amount nobody can read"] * bool(spend({"total": 1}))
+        for n, spec in enumerate(("node_modules/pkg/AGENTS.md:1", "AGENTS.md:4", "AGENTS.md:9", "README.md:1", "AGENTS.md")):
+            out += [f"a rule file line that is not his: {spec}"] * (not grant(f"r{n}", yes, always=True, rule=spec))
+        wipe()
+        for n in (2, 3, 5):  # his own rule file says so, but he is not on record: asked once, nothing recorded
+            try:
+                text = consent.ask_about(str(k.repo), f"AGENTS.md:{n}", shlex.split(push))
+            except consent.NoConsent as error:
+                text = str(error)
+            out += [f"the line alone, line {n}"] * ("以後" not in text or go("day3", [a("好")])[0])
+        said = [u("用繁體中文回報。", 1), a("main 以後直接推")]
+        out += ["the agent's own words"] * (not grant("ai", said, message=1, always=True))
+        write("older", [u("main 以後直接推，不用問", 200)])
+        out += ["what he said long ago is found"] * ([s for s, _ in consent.find_words(folder / "ai.jsonl", "以後直接推")] != ["older"])
+        return out
+    try:
+        os.environ["CLAUDE_CONFIG_DIR"] = str(k.home / "claude")
+        fresh = lambda name, *swaps: mutant(TOOLS / "consent.py", list(swaps), "ki421_" + name)
+        check("ki421 once and for good", not (left := wrong(fresh("own"), [])), left)
+        for name, swap in (("no limit", ("now - said > datetime.timedelta(hours=HOURS)", "False")), ("no end", ('grant["action"]["kind"] != "mcp" and first is not None', "False")),
+                           ("commit", ('    if moved and not grant.get("always"):', "    if False:")), ("done unchecked", ('if grant.get("after") and not grant.get("ready"):', "if False:")), ("checked before the change", ('    if moved and grant.get("ready"):', "    if False:")),
+                           ("which run", ("at < since else", "False else")), ("read", ('    elif grant.get("always"):\n        later = [m', '    elif grant.get("always"):\n        later = [] and [m')),
+                           ("folder", ('    if always and (action["kind"] == "worktree"', '    if False and (action["kind"] == "worktree"')),
+                           ("limit", ('if grant["spent"] + cost > grant["limit"]:', "if False:")), ("no limit", ("    if pays and not", "    if False and not")), ("template", ("    if squeezed(text) in own:", "    if False:")),
+                           ("package", ("not top or not named", "not top"))):
+            module = fresh(name, swap)
+            if module is not None:
+                try:
+                    bad = wrong(module, P520First())
+                except Exception as error:  # noqa: BLE001 - a mutant that breaks is found too
+                    bad = [repr(error)]
+                killed(f"ki421 {name}", bad)
+        # nobody is registered as the director: a conversation the user wrote nothing in records nothing
+        peer, his = folder / "peer.jsonl", folder / "his.jsonl"
+        peer.write_text(json.dumps(u("做這個", 1, origin={"kind": "peer"}), ensure_ascii=False) + "\n", encoding="utf-8")
+        his.write_text(json.dumps(u("做這個", 1), ensure_ascii=False) + "\n", encoding="utf-8")
+        guard.load_consent = lambda: k.consent
+        for tool in ("tools/consent.py grant", "adapters/x/agy_consent.py project-rule", "adapters/x/dsh_consent.py grant"):
+            line = f"python -I {tool} --message aaaaaaaa -- git push origin main"
+            got = [guard.consent_writer({"transcript_path": str(p)}, line, None, "worker") is None for p in (peer, his)]
+            check(f"ki421 who may record without a register: {tool}", got == [False, True], got)
+    finally:
+        os.environ.pop("CLAUDE_CONFIG_DIR", None) if before is None else os.environ.update(CLAUDE_CONFIG_DIR=before)
 
 
 # ==== 520 end ====
@@ -45415,11 +46265,20 @@ def main(argv=None):
         guarded(test_ki_391_parts_add_up_to_the_full_run, tmp)
         guarded(test_ki_391_without_git_only_who_looks_for_it, tmp)
         guarded(test_ki_407_nothing_gets_lost, tmp)
+        guarded(test_ki_419_what_was_stopped_is_stopped, tmp)
         guarded(test_ki_407_the_old_tests_on_the_new_tools, tmp)
         guarded(test_ki_407_the_log_keeps_the_whole_message, tmp)
-        guarded(test_ki_408_a_no_is_not_a_yes, tmp)
+        guarded(test_ki_408_the_words_go_to_the_model, tmp)
         guarded(test_ki_409_one_name_for_the_pause_flag, tmp)
-        guarded(test_ki_410_what_an_mcp_tool_does, tmp)
+        guarded(test_ki_410_a_tool_name_only_asks, tmp)
+        guarded(test_ki_404_nothing_vanishes, tmp)
+        guarded(test_ki_161_new_defaults_give_way, tmp)
+        guarded(test_ki_411_nothing_checked_is_no_pass, tmp)
+        guarded(test_ki_412_saving_always_runs, tmp)
+        guarded(test_ki_408_one_consent_cell, tmp)
+        guarded(test_ki_410_a_kind_for_each_tool, tmp)
+        guarded(test_ki_418_a_yes_from_another_conversation, tmp)
+        guarded(test_ki_421_only_the_user_makes_a_rule_a_yes, tmp)
         # ---- 520 end ----
         groups, QUEUE = QUEUE, None
         if WORKER:

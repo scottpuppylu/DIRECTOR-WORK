@@ -187,6 +187,15 @@ def scan(traps, paths):
     return hits
 
 
+def nothing_checked(name, why, folder=None):
+    """6.0.0 (KI-411): the last line and exit code 3 when nothing was looked at (_runtime.py): never a pass."""
+    import importlib.util  # noqa: PLC0415
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.nothing_checked(name, why, folder)
+
+
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints during parsing
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -209,7 +218,14 @@ def main(argv=None):
         hits = scan(traps, a.scan)
         for ident, f, n in hits:
             print(f"TRAP {ident} {f.as_posix()}:{n}" if n else f"TRAP {ident} {f.as_posix()}")
-        print(f"TRAPS: {'FAIL' if problems or hits else 'PASS'} traps={len(traps)} hits={len(hits)}")
+        searched = sum(1 for t in traps if t["pygrep"])
+        files = sum(1 for p in map(pathlib.Path, a.scan) for f in (p.rglob("*") if p.is_dir() else [p]) if f.is_file())
+        left = [t["id"] for t in traps if t["run"]]
+        if left:
+            print(f"~ NOT_RUN {', '.join(left)}: their check is a script (`run:`), not a pattern; run it in the project's guard_check")
+        if not problems and not hits and not (searched and files):
+            return nothing_checked("TRAPS", f"patterns={searched} files={files}: nothing was searched", path.resolve().parent)
+        print(f"TRAPS: {'FAIL' if problems or hits else 'PASS'} traps={len(traps)} hits={len(hits)}" + (f" not_run={len(left)}" if left else ""))
         return 1 if problems or hits else 0
     text = export(traps, path.name)
     if a.out:
