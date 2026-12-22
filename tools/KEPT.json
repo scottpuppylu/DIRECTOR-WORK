@@ -82,6 +82,24 @@
    "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 原話：「這個盡量讓模型自己理解，你要的是提醒」）"
   },
   {
+   "kind": "looser",
+   "name": "test_runtime_known_400",
+   "tool": "usage_line.py",
+   "call": "git commit -m",
+   "false_stop": "KI-412",
+   "happened": "真的發生過停下來的時候進度存不了，壓縮或重開後工作不見（計劃第 8 節、附錄二「存檔永遠放行」）",
+   "still_caught": "b8c exempt: past the cap {}"
+  },
+  {
+   "kind": "looser",
+   "name": "test_ki_130_run_folder_and_usage_floor",
+   "tool": "usage_line.py",
+   "call": "git commit -m",
+   "false_stop": "KI-412",
+   "happened": "同上：到用量上限時進度存不了",
+   "still_caught": "ki130 floor: only the safety floor (stop + exempt) blocks light work too"
+  },
+  {
    "kind": "old test",
    "name": "test_safety_gate_300",
    "checks": [
@@ -1265,14 +1283,6 @@
     "mutation dw6: the director session would write:"
    ],
    "because": "KI-344：拿掉總監的身分後，工作線改到沒有工單的檔也會停一次，所以舊的弄壞法看不出差別；新測試把資料夾換到專案外後照樣抓到"
-  },
-  {
-   "kind": "looser",
-   "name": "test_hook_rules",
-   "tool": "hook_guard.py",
-   "call": "PURPOSE.md\\\", \\\"old_string\\\": \\\"a\\\"",
-   "user_words": "「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」「Dw內的初衷檔規則也該是這樣」（使用者 12-22）",
-   "covers": "KI-406：總監用 Edit／Write 在 PURPOSE.md 加一句或改寫一句，不再先問；改掉的舊句和新句列給他看並記進紀錄。拿掉任何一句（條目、段落、標題）、第一份、shell 寫入、工作線和子代理改，照樣先問"
   },
   {
    "kind": "old test",
