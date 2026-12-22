@@ -444,10 +444,29 @@ def who_names(path, offset, action, names):
     return found[-3:]
 
 
-def root_of(transcript):
-    """The folder the host keeps its transcripts in (.../projects), or None."""
-    path = pathlib.Path(transcript)
-    return next((p for p in path.parents if p.name == "projects"), path.parent)
+def real(path):
+    """One spelling of a place on disk: links followed, one letter case where the disk has one."""
+    return pathlib.Path(os.path.normcase(os.path.realpath(path)))
+
+
+def host_projects():
+    return pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
+
+
+def same_host(kept, source):
+    """Is KEPT, the conversation a yes was recorded from, one the host of this hook keeps? SOURCE is the transcript the hook was
+    given. 5.2.0 (KI-380): both are compared as real places, and a project folder under projects/ that is a link (moved to
+    another disk) counts with the folder it leads to: which links there are is the host's own listing, not a path somebody
+    names. Any other place is still a file anybody can write."""
+    kept, given = real(kept), pathlib.Path(source)
+    if kept.parent == real(source).parent:
+        return True
+    roots = lambda top: [real(root) for root in _load("hook_guard").transcript_roots(top)]
+    top = next((p for p in given.parents if os.path.normcase(p.name) == "projects"), None)
+    if top is not None:
+        return real(top) in kept.parents or any(root in kept.parents for root in roots(top))
+    known = roots(host_projects())  # the hook was given the real place of a linked folder
+    return any(root in real(source).parents for root in known) and any(root in kept.parents for root in known)
 
 
 def check(action, call, now=None):
@@ -458,7 +477,7 @@ def check(action, call, now=None):
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
     why = "沒有記錄使用者同意這個動作：使用者說過的話，用 consent.py messages 找到那則的編號，再 consent.py grant --message <編號> -- <這個指令>"
     for book in books(places(cwd, action.get("folder"))):
-        if root_of(book["transcript"]) != root_of(source):
+        if not same_host(book["transcript"], source):
             continue  # not a conversation of this host: a file anybody can write is no transcript
         for grant in reversed(book["grants"]):
             if grant["state"] != "open" or not fits(grant, action):
@@ -516,7 +535,7 @@ def transcript_of(session=None, given=None):
         given = platform_reader().transcript_of(session)
         if given and pathlib.Path(given).is_file():
             return pathlib.Path(given).resolve()
-    top = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
+    top = host_projects()
     found = sorted(top.glob(f"*/{session}.jsonl"), key=lambda p: p.stat().st_mtime) if top.is_dir() else []
     if not found:
         raise NoConsent(f"讀不到這個對話的紀錄（{session}）：這個平台可能沒有；救不回來的動作請問使用者一次，再由他執行")

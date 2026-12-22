@@ -43357,7 +43357,7 @@ def test_ki_379_many_groups_at_a_time(tmp):
     text = suite.read_text(encoding="utf-8")
 
     def lines(out):
-        return sorted(re.findall(r"^\[\d+/3\] (\w+ \w+ \d+/\d+) \d+s$", out, re.M))
+        return sorted(re.findall(r"^\[\d+/3\] (\w+ \w+ \d+/\d+) \d+s\b", out, re.M))
     one, many = f502_tier_run(repo), f502_tier_run(repo, "--jobs", "2")
     want = [f"ok test_zz_{name} 1/1" for name in ("alpha", "beta", "other")]
     check("ki379 the same groups and checks either way", one[0] == many[0] == 0 and lines(one[1]) == lines(many[1]) == want
@@ -43383,6 +43383,218 @@ def test_ki_379_many_groups_at_a_time(tmp):
     check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])
     code, out = f502_tier_run(repo, "--jobs", "0")
     check("ki379 --jobs 0 is an error", code == 2, out[-300:])
+
+
+class Ki380:
+    """A host folder, two projects with a pushable branch, and conversations written for the test; HOME and CLAUDE_CONFIG_DIR
+    point into it, so no conversation of this computer is read."""
+
+    def __init__(self, folder):
+        self.host, self.moved = folder / "home" / ".claude", folder / "moved"
+        for name in ("shop", "blog"):
+            repo = folder / name
+            (repo / "DIRECTOR").mkdir(parents=True)
+            (repo / "DIRECTOR" / "DIRECTOR_LOG.md").write_text("# log\n", encoding="utf-8")
+            git = lambda *a, repo=repo: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=repo, check=True, capture_output=True)
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--allow-empty", "-m", "x")
+            git("branch", "old")
+            git("remote", "add", "origin", str(folder / "none.git"))
+        self.folder = folder
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "DW_"))}
+        self.env.update(HOME=str(folder / "home"), USERPROFILE=str(folder / "home"), CLAUDE_CONFIG_DIR=str(self.host))
+
+    def talk(self, folder, repo="shop"):
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{uuid.uuid4()}.jsonl"
+        said = {"type": "user", "uuid": str(uuid.uuid4()), "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "sessionId": path.stem,
+                "cwd": str(self.folder / repo), "origin": {"kind": "human"}, "message": {"role": "user", "content": "把 old 分支推上去"}}
+        path.write_text(json.dumps(said, ensure_ascii=False) + "\n", encoding="utf-8")
+        return path, said["uuid"]
+
+    def grant(self, path, ident, repo="shop"):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "consent.py"), "grant", "--message", ident, "--session", path.stem,
+                               "--transcript", str(path), "--", "git", "push", "origin", "old"], cwd=self.folder / repo, env=self.env, capture_output=True, encoding="utf-8")
+        return done.returncode, done.stdout + done.stderr
+
+    def passes(self, source, repo="shop"):
+        call = {"session_id": pathlib.Path(source).stem, "transcript_path": str(source), "cwd": str(self.folder / repo), "hook_event_name": "PreToolUse",
+                "tool_name": "Bash", "tool_input": {"command": "git push origin old"}}
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json"), "--profile", "worker",
+                               "--mode", "block"], input=json.dumps(call), cwd=self.folder / repo, env=self.env, capture_output=True, encoding="utf-8")
+        return done.returncode == 0 and '"deny"' not in done.stdout, (done.returncode, (done.stdout + done.stderr)[-500:])
+
+
+def test_ki_380_a_linked_project_folder(tmp):
+    """5.2.0 KI-380: a yes recorded from a conversation in a linked project folder (a junction, a symlink) counts; the
+    conversation of another project, or of a folder that is no link of the host, still does not."""
+    k = Ki380(tmp / "ki380")
+    projects = k.host / "projects"
+    path, ident = k.talk(projects / "plain")
+    check("ki380 nothing recorded yet: held", not k.passes(path)[0], k.passes(path))
+    got = k.grant(path, ident)
+    check("ki380 a plain folder", got[0] == 0 and k.passes(path)[0], (got, k.passes(path)))
+    (tmp / "ki380" / "moved" / "shop").mkdir(parents=True)
+    why = ki329_link(projects / "linked", k.moved / "shop")
+    if why:
+        skip("ki380 linked project folder", why)
+        return
+    books = lambda: [p for p in (k.folder / "shop").rglob("dw-consents/*.json")]
+    for p in books():
+        p.unlink()
+    path, ident = k.talk(projects / "linked")
+    got = k.grant(path, ident)
+    check("ki380 a linked folder", got[0] == 0 and k.passes(path)[0], (got, k.passes(path)))
+    check("ki380 the hook is given the real place", k.passes(k.moved / "shop" / path.name)[0], k.passes(k.moved / "shop" / path.name))
+    worker, _ = k.talk(projects / "plain")
+    check("ki380 a worker of the project uses it", k.passes(worker)[0], k.passes(worker))
+    if os.name == "nt":
+        check("ki380 other letter case", k.passes(str(path).swapcase())[0], k.passes(str(path).swapcase()))
+    # not loosened
+    other, _ = k.talk(projects / "blog", "blog")
+    check("ki380 another project's repository: held", not k.passes(other, "blog")[0], k.passes(other, "blog"))
+    book = json.loads(books()[0].read_text(encoding="utf-8"))
+    forged, _ = k.talk(k.moved / "blog")  # beside the linked folder, and no link leads there
+    consent, kept = load_tool_240("consent"), os.environ.get("CLAUDE_CONFIG_DIR")
+    ki329_link(k.folder / "host2", k.host)
+    cases = ((True, path, path), (True, k.folder / "host2" / "projects" / "plain" / worker.name, path), (True, k.moved / "shop" / path.name, worker), (True, path, k.moved / "shop" / path.name), (True, worker, k.moved / "shop" / path.name),
+             (False, forged, path), (False, forged, worker), (False, path, forged), (False, k.folder / "shop" / "x.jsonl", path), (False, k.moved / "x.jsonl", path))
+    wrong = lambda module: [(want, str(a), str(b)) for want, a, b in cases if module.same_host(a, b) != want]
+    os.environ["CLAUDE_CONFIG_DIR"] = str(k.host)
+    try:
+        check("ki380 which places are the host's", not wrong(consent), wrong(consent))
+        for name, swap in (("links", ("[real(root) for root in _load(\"hook_guard\").transcript_roots(top)]", "[real(top)]")),
+                           ("one spelling", ("os.path.normcase(os.path.realpath(path))", "path")),
+                           ("the host's own places", ("return real(top) in kept.parents or", "return True or"))):
+            module = mutant(TOOLS / "consent.py", [swap], "ki380" + name[:3])
+            if module:
+                module._load = consent._load
+                killed("ki380 " + name, wrong(module))
+    finally:
+        os.environ.pop("CLAUDE_CONFIG_DIR", None) if kept is None else os.environ.update(CLAUDE_CONFIG_DIR=kept)
+    book["transcript"] = str(forged)
+    books()[0].write_text(json.dumps(book, ensure_ascii=False), encoding="utf-8")
+    check("ki380 a record that points to a file anybody can write: held", not k.passes(path)[0], k.passes(path))
+    ki329_unlink(projects / "linked")
+    ki329_unlink(k.folder / "host2")
+
+
+def test_ki_380_the_same_file_by_two_names(tmp):
+    """5.2.0 KI-380: a kept folder, the wrap-up file, the log and an excluded folder are known through a link too."""
+    base = tmp / "ki380b"
+    (base / "real").mkdir(parents=True)
+    (base / "real" / "a.md").write_text("x\n", encoding="utf-8")
+    why = ki329_link(base / "link", base / "real")
+    if why:
+        skip("ki380 two names", why)
+        return
+    one, two = base / "real" / "a.md", base / "link" / "a.md"
+    old = "os.path.normcase(os.path.realpath(%s)) == os.path.normcase(os.path.realpath(%s))"
+    for tool, ask, names in (("audit_log", lambda m: m.same_file(str(one), str(two)) and not m.same_file(str(one), str(base / "link" / "b.md")), ("a", "b")),
+                             ("usage_line", lambda m: m.same_file(str(two), {}, one) and not m.same_file(str(base / "link" / "b.md"), {}, one), ("path", "state"))):
+        check(f"ki380 {tool}", ask(load_tool_240(tool)), tool)
+        module = mutant(TOOLS / f"{tool}.py", [(old % names, (old % names).replace("realpath", "abspath"))], "ki380" + tool[:3])
+        if module:
+            killed(f"ki380 {tool}", not ask(module))
+
+    def wrong(module):
+        cases = ((True, base / "real", two), (True, base / "link", one), (True, base / "link", base / "real"), (True, base / "real", one),
+                 (False, base / "real", base / "link"), (False, base / "real", base / "link2"), (False, one, base / "link" / "b.md"))
+        return [(want, str(keep), str(cand)) for want, keep, cand in cases if bool(module.overlaps([str(keep)], [str(cand)])) != want]
+    check("ki380 the keep list, and only the link may go", not wrong(load_tool_240("delete_guard")), wrong(load_tool_240("delete_guard")))
+    module = mutant(TOOLS / "delete_guard.py", [("for k in keep for follow in (False, True)}", "for k in keep for follow in (False,)}")], "ki380del")
+    if module:
+        killed("ki380 the keep list", wrong(module))
+    (base / "director_work.json").write_text(json.dumps({"inject_scan": {"exclude": [(base / "link").as_posix() + "/*"]}}), encoding="utf-8")
+    kept = os.environ.get("CLAUDE_PROJECT_DIR")
+    os.environ["CLAUDE_PROJECT_DIR"] = str(base)
+    try:
+        scan = load_tool_240("inject_scan")
+        ask = lambda path: scan.excluded({"cwd": str(base)}, [str(path)])
+        check("ki380 an excluded folder", ask(one) and ask(two) and not ask(base / "b.md"), (ask(one), ask(two)))
+    finally:
+        os.environ.pop("CLAUDE_PROJECT_DIR", None) if kept is None else os.environ.update(CLAUDE_PROJECT_DIR=kept)
+    ki329_unlink(base / "link")
+
+
+def ki381_bare(source, name):
+    """The printed commands of a tool that put a value into a command line without quotes: [(line, text)]."""
+    import ast
+    out = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.JoinedStr):
+            continue
+        text = "".join(p.value if isinstance(p, ast.Constant) else "\0" for p in node.values)
+        for m in re.finditer(r"(?:python[\w.]* (?:-I |-X utf8 )*|\b\w+\.py (?:[\w-]+ )*--(?:log|order|repo|director|record|config|to) )\0", text):
+            spot = text[:m.end()].count("\0") - 1
+            value = ast.get_source_segment(source, [p for p in node.values if not isinstance(p, ast.Constant)][spot]) or ""
+            if not re.search(r"shell_quote|quote_blank|\bq\(", value):
+                out.append((node.lineno, " ".join(text[m.start():m.end() + 60].replace("\0", "{}").split())))
+    return out
+
+
+def test_ki_381_commands_as_printed(tmp):
+    """5.2.0 KI-381: a command a tool prints to be run as it is runs in a folder with a blank and Chinese letters in its name."""
+    root = tmp / "ki381" / "我的 專案"
+    tools = root / "DIRECTOR" / "tools"
+    shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest.py", "samples"))
+    f502_write(root, {"DIRECTOR/REQUESTS.md": P520_REQ, "DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+    p520_old(root / "DIRECTOR" / "REQUESTS.md", 1 / 24)
+    talk = tmp / "ki381" / "s1.jsonl"
+    env = dict(os.environ, PATH=str(pathlib.Path(sys.executable).parent) + os.pathsep + os.environ.get("PATH", ""), PYTHONIOENCODING="utf-8")
+    shells = [None] + [[found, *more] for found, more in ((shutil.which("powershell"), ["-NoProfile", "-NonInteractive", "-Command"]),
+                                                          (shutil.which("bash") if os.name != "nt" else None, ["-c"])) if found]
+
+    def answers(source):
+        (tools / "heard.py").write_text(source, encoding="utf-8")
+        out = []
+        for shell in shells:
+            shutil.rmtree(root / "DIRECTOR" / ".dw_state", ignore_errors=True)
+            talk.write_text(p520_said("匯出的檔名要有日期", -30, "user-0002"), encoding="utf-8")
+            spec = importlib.util.spec_from_file_location("dw_ki381", tools / "heard.py")
+            heard = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(heard)
+            heard.hear(root / "DIRECTOR", {"session_id": "s1", "transcript_path": str(talk), "cwd": str(root)})
+            said = "\n".join(load_tool_240("notices").take(root / "DIRECTOR" / ".dw_state", "s1"))
+            line = next((x.split("：", 1)[1] for x in said.splitlines() if "都看過" in x), "")
+            done = subprocess.run([*shell, line] if shell else line, shell=not shell, cwd=root, env=env, capture_output=True, timeout=120)
+            out.append((done.returncode, "SEEN 1" in done.stdout.decode("utf-8", "replace"), line, done.stderr.decode("utf-8", "replace")[-200:]))
+        return out
+    source = (TOOLS / "heard.py").read_text(encoding="utf-8")
+    got = answers(source)
+    check("ki381 the line of heard.py runs as printed", all(code == 0 and seen for code, seen, *_ in got), got)
+    killed("ki381 the quotes", all(code != 0 or not seen for code, seen, *_ in answers(source.replace(".as_posix()}\\\" seen", ".as_posix()} seen").replace(
+        "utf8 \\\"{(HERE", "utf8 {(HERE"))))
+    # guard_check.py's own repair commands
+    log = root / "DIRECTOR" / "a.jsonl"
+    log.write_text('{"seq": 1}\n', encoding="utf-8")
+    out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "audit_log.py"), "verify", "--log", str(log)], cwd=root, capture_output=True, timeout=120).stdout.decode("utf-8")
+    line = next((x.split("audit_log.py ", 1)[1].split(" (keeps")[0] for x in out.splitlines() if "recover --log" in x), "")
+    done = subprocess.run(f'python -I -X utf8 "{(tools / "audit_log.py").as_posix()}" {line}', shell=True, cwd=root, env=env, capture_output=True, timeout=120)
+    check("ki381 the line of audit_log.py runs as printed", line and b"unrecognized" not in done.stderr and list(log.parent.glob("a.jsonl*")) != [log], (line, done.stderr.decode("utf-8", "replace")[-300:]))
+    bare = [(p.name, *hit) for p in sorted(TOOLS.glob("*.py")) if p.name != "selftest.py" for hit in ki381_bare(p.read_text(encoding="utf-8-sig"), p.name)]
+    check("ki381 no printed command with a bare path", not bare, bare)
+    guard = (TOOLS / "guard_check.py").read_text(encoding="utf-8")
+    killed("ki381 the scan", ki381_bare(guard.replace('utf8 \\"{tools', "utf8 {tools"), "guard_check.py"))
+
+
+def test_ki_382_one_switch_in_two_cells(tmp):
+    """5.2.0 KI-382: a switch, a commit or a check written in two cells of one row is looked at and told once."""
+    class Repo:
+        version = "v1"
+        holds = staticmethod(lambda sha: False)
+        text = staticmethod(lambda path: '{"menu": false}')
+
+    def told(module, how, proof):
+        return str(module.check_requests([["R-1", "選單", how, "已生效", proof, "甲", "2099-01-01"]], Repo, datetime.date(2026, 12, 22)))
+    one = "開關 config/flags.json:menu=true"
+    wrong = lambda m: [(how, proof, want) for how, proof, want in ((one, one, 1), (one, "開關 config\\flags.json:menu=True", 1), (one, "開關 config/flags.json:other=true", 2),
+                       (one, "看過了", 1)) if told(m, how, proof).count("要 true") != want]
+    module = load_tool_240("request_ledger")
+    check("ki382 once", not wrong(module), (wrong(module), told(module, one, one)))
+    module = mutant(TOOLS / "request_ledger.py", [("switches = list(dict.fromkeys((path", "switches = list(((path")], "ki382")
+    if module:
+        killed("ki382 once", wrong(module))
 
 
 # ==== 520 end ====
@@ -44096,6 +44308,10 @@ def main(argv=None):
         guarded(test_ki_375_what_the_user_said_since, tmp)
         guarded(test_ki_376_what_goes_with_a_worktree, tmp)
         guarded(test_ki_379_many_groups_at_a_time, tmp)
+        guarded(test_ki_380_a_linked_project_folder, tmp)
+        guarded(test_ki_380_the_same_file_by_two_names, tmp)
+        guarded(test_ki_381_commands_as_printed, tmp)
+        guarded(test_ki_382_one_switch_in_two_cells, tmp)
         # ---- 520 end ----
         groups, QUEUE = QUEUE, None
         if WORKER:
