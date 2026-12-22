@@ -1460,7 +1460,7 @@ def check_binding(ac, name, record, binding, problems, notes, strict):
     order at this revision and hash, or an EVIDENCE_EQUIVALENT line must carry it over. An unbound record is accepted
     with a warning at REVISION 1; from REVISION 2 it may answer an earlier revision, which fails Strict."""
     bound, rev, now, ids = record.get("order"), binding["rev"], binding["sha"], binding["ids"]
-    key, fix = order_key(ids) or "<WO-ID>", f"evidence_record.py run --order {binding['path'] or '<order>'}"
+    key, fix = order_key(ids) or "<WO-ID>", f"evidence_record.py run --order \"{binding['path'] or '<order>'}\""
     out = problems if strict else notes
     if bound is None:
         if rev == 1:

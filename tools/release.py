@@ -614,18 +614,18 @@ class Release:
             problems = problems + clear
         except (OSError, UnicodeDecodeError, ValueError) as error:
             raise Stop(f"the known-issues ledger {path.name} cannot be checked: {error}",
-                       f"run python -I tools/known_issues_check.py {path} and fix it")
+                       f"run python -I tools/known_issues_check.py \"{path}\" and fix it")
         for line in problems[:40]:
             print(f"  - {line}")
         if problems:
             raise Stop(f"known_issues_check: {len(problems)} problem(s) in {path.name}",
-                       f"fix every line above (python -I tools/known_issues_check.py {path}), then run again")
+                       f"fix every line above (python -I tools/known_issues_check.py \"{path}\"), then run again")
         bad, _, left, listed = tool.check_changelog(rows, self.at_head("CHANGELOG.md") or "", version)
         for line in bad[:40]:
             print(f"  - {line}")
         if bad:
             raise Stop(f"the 延後 part of the {version} CHANGELOG section does not match the ledger ({len(bad)} problem(s))",
-                       f"replace it with the output of python -I tools/known_issues_check.py {path} "
+                       f"replace it with the output of python -I tools/known_issues_check.py \"{path}\" "
                        "--changelog-deferred, commit, and run again")
         decided = tool.decided_rows(rows, known)
         self.step("ledger", "OK", f"KNOWN_ISSUES: PASS rows={counts['rows']} open=0 reset=0 (every row done"
