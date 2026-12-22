@@ -32,6 +32,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 CHILD = "--child-run"
+WHY = 900  # characters of a failure that are shown
 
 
 def child(repo, groups):
@@ -67,8 +68,15 @@ def one_run(argv, timeout):
         return -1, [f"FAIL timeout after {timeout}s"]
     except OSError as error:
         return -2, [f"FAIL cannot start: {error}"]
-    fails = sorted(line.strip() for line in (done.stdout or "").splitlines() if line.startswith("FAIL"))
-    return done.returncode, fails
+    fails = []
+    for line in (done.stdout or "").splitlines():
+        if line.startswith("FAIL"):
+            fails.append(line.strip())
+        elif fails and line.startswith("  - ") and len(fails[-1]) < WHY:  # 6.0.0: what regress_all.py says below it, numbers and all; after ": ", so it is no part of the result
+            fails[-1] += (": " if ": " not in fails[-1] else " | ") + line[4:].strip()
+        else:
+            fails += [""] if fails and fails[-1] else []
+    return done.returncode, sorted(line for line in fails if line)
 
 
 def register_path(repo):
@@ -176,7 +184,7 @@ def main(argv=None):
             results.append((code, fails))
             print(f"RUN {n}/{a.count}: {'PASS' if code == 0 else 'FAIL'} exit={code} failed={len(fails)}", flush=True)
             for line in fails[:5]:
-                print(f"  {line[:300]}")
+                print(f"  {line[:WHY]}")
     result = verdict(results)
     passed = sum(1 for code, _ in results if code == 0)
     print(f"REPEAT: {result} runs={a.count}" + (f" passed={passed}" if result == "FLAKY" else ""))

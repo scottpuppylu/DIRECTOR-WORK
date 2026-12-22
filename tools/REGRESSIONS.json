@@ -4509,6 +4509,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "evidence_record.py run --reuse points at the passed record while the commit, the changed files, the named files and settings are the same; a failure, a change, every tenth time, --fresh and outside git run."
+    },
+    {
+      "name": "test_b3c_a_repeated_failure_says_what_failed",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "repeat_groups.py prints what regress_all.py says below a FAIL line, numbers and all; the numbers do not make two runs differ."
     }
   ]
 }

@@ -296,3 +296,15 @@ def test_b3c_the_same_check_is_not_run_twice(tmp):
     outside = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "evidence_record.py"), "run", "--reuse", "--out-dir", str(out_dir), "--label", "x", "--cwd", str(tmp), "--",
                               sys.executable, "-c", "pass"], capture_output=True, encoding="utf-8", env=dict(env, GIT_CEILING_DIRECTORIES=str(tmp)))
     check("b3c reuse: outside git it always runs", outside.returncode == 0 and "REUSED" not in outside.stdout, outside.stdout)
+
+
+def test_b3c_a_repeated_failure_says_what_failed(tmp):
+    """KI-391: when a new test fails while it is run again, its failure is printed with the numbers, and two runs that failed on the same test with
+    other numbers are still the same result."""
+    folder = tmp / "b3c_repeat"
+    f502_write(folder, {"suite.py": "import pathlib\np = pathlib.Path(__file__).with_name('n')\nn = int(p.read_text()) + 1 if p.exists() else 1\np.write_text(str(n))\n"
+                                    "print('OK   test_a (KI-1, checks=2)')\nprint('FAIL test_b (KI-2)')\nprint(f'  - REG_FAILED test_b: 1 check(s) failed: two seconds at most: cpu {n}.5 s')\n"
+                                    "print('  ~ a note')\nraise SystemExit(1)\n"})
+    code, out = run("repeat_groups.py", "--count", "2", "--", sys.executable, folder / "suite.py")
+    check("b3c repeat: which check failed, with its numbers", code == 1 and "FAIL test_b (KI-2): REG_FAILED test_b: 1 check(s) failed: two seconds at most: cpu 1.5 s" in out and "cpu 2.5 s" in out, out)
+    check("b3c repeat: other numbers are not another result", "REPEAT: FAIL runs=2" in out and "a note" not in out, out)
