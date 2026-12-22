@@ -898,14 +898,6 @@
   },
   {
    "kind": "old test",
-   "name": "test_trace_gaps_400",
-   "checks": [
-    "gaps 4.0.0: docs/08 says frozen is not verified correct"
-   ],
-   "because": "搬家：docs/07 第 5 節「凍結代表「不准無意中改變」，不代表「已驗證正確」」，templates/FROZEN_LIST.md 開頭也有；README 的對照表照樣指到第 5a 節"
-  },
-  {
-   "kind": "old test",
    "name": "test_runtime_known_400",
    "checks": [
     "b8c docs: 06b explains why the parallel cap only covers dwlock work"
