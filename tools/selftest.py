@@ -44949,8 +44949,12 @@ def test_ki_410_a_tool_name_only_asks(tmp):
     check("ki410 deleting stays as it was", stops(call("trash_thread")) == [("deny", "G11")], stops(call("trash_thread")))
     text = guard.mcp_question(call("buy_domain", talk="b"), data, now=at(0))[1]
     check("ki410 the question", guard.MCP_ASK in text and "還沒執行" in text and "再呼叫就會執行" in text and "consent.py" in text, text)
-    quiet = ["get_order", "list_comments", "get_deployment", "get_settings", "search_messages", "read_reply", "fetch_order", "describe_payment", "view_checkout"]
+    quiet = ["get_order", "list_comments", "get_deployment", "get_settings", "search_messages", "read_reply", "fetch_page", "describe_scene", "view_layout"]
     check("ki410 what only reads is not asked about", not any(asked(call(n, talk=f"c{i}")) for i, n in enumerate(quiet)), quiet)
+    old = ["fetch_order", "describe_payment", "view_checkout", "view_update_settings", "show_deploy"]  # KI-419: 5.1.0 stopped them; the first word alone excuses nothing
+    check("ki410 a reading word does not excuse a name 5.1.0 stopped", all((asked(call(n, talk=f"o{i}")) or "").startswith("G") for i, n in enumerate(old)), old)
+    p520_main(consent, ["tool", "mcp__srv__fetch_order", "查詢", "--cwd", str(top)])
+    check("ki410 registered as one that only looks, it runs", asked(call("fetch_order", talk="o9")) is None)
     check("ki410 the pane tools of the host are not asked about", asked(call("mark_chapter", server="ccd_session", talk="d")) is None
           and guard.mcp_question({"tool_name": "SendMessage", "tool_input": {}}, data) is None)
     got = [asked(call(n, talk="e"), s) for s, n in ((0, "label_thread"), (5, "move_thread"), (10, "send_message"), (20, "send_message"), (30, "label_thread"))]

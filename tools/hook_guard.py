@@ -3778,7 +3778,8 @@ def mcp_match(m, action, read_only, tool=""):
     return any(f"_{w}_" in f"_{action}_" if "_" in w else w in words for w in m.get("words", []))
 
 
-# 6.0.0 (KI-410): a name that begins so and joins nothing on (get_order, list_comments) is not asked about
+# 6.0.0 (KI-410): a name that begins so and joins nothing on (get_order, list_comments) is not asked about. The words 5.1.0 did not know
+# (read_only_mcp_prefixes of the rules file are the ones it did) excuse no name it stopped: view_update_settings waits (KI-419)
 MCP_READING = {"get", "list", "read", "search", "query", "status", "find", "fetch", "describe", "show", "view", "lookup", "count", "check",
                "guide", "help", "wait"}
 MCP_ASK = "請看這個工具會做什麼；會花錢、寄出、刪除、公開或改設定的，使用者同意過嗎？"
@@ -3812,7 +3813,10 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
     action, server = mcp_action(tool), re.match(r"mcp__.+?(?=__)", tool).group(0)
     parts, cwd = action.split("_"), call.get("cwd")
     own = load_runtime().project_rule("mcp_question", cwd, config)  # the project's own rule wins
+    asked = [r for r in rules if r.get("category") in MCP_ASKED]
+    hit = next((r for r in asked for m in as_list(r["match"]) if m["kind"] == "mcp" and mcp_match(m, action, (), tool)), None)
     reads = parts[0] in MCP_READING and not {"and", "then", "or"} & set(parts[1:-1])
+    reads = reads and (hit is None or parts[0] in data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"]))
     try:
         consent = load_consent()
         kind = consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool, None if reads else server)
@@ -3825,10 +3829,8 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
             fine, why = False, f"同意的紀錄讀不到（{type(error).__name__}）：先問使用者"
         lasting = f"\n{lasting_yes(tool, own, kind)}" if own and own["use"].lower() == "off" else ""
         return None if fine else ("MCP", f"這一步還沒執行：`{tool}` 登記的是「{kind}」，每次都要對得到使用者的同意。{why}{lasting}")
-    rules = [r for r in rules if r.get("category") in MCP_ASKED]
-    if reads or kind and consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool) or not any(rule_decision(r, profile) == "look" for r in rules):
+    if reads or kind and consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool) or not any(rule_decision(r, profile) == "look" for r in asked):
         return None
-    hit = next((r for r in rules for m in as_list(r["match"]) if m["kind"] == "mcp" and mcp_match(m, action, (), tool)), None)
     rule = held = hit and hit["id"]
     if own and own["use"].lower() == "off" and not held:  # the project may leave out the question, not the yes to a payment
         return None

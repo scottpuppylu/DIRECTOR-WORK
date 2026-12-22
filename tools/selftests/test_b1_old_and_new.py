@@ -98,13 +98,16 @@ def b1_examples(tmp):
     def hook(name, bad, kind, given, profiles=(("worker", "block"), ("director", "block"))):
         for profile, mode in profiles:
             code, out = f520_hook("hook_guard.py", {"hook_event_name": "PreToolUse", "session_id": "b1-session-1", "transcript_path": str(base / "talk.jsonl"), "tool_name": kind,
-                                                    "tool_input": given, "cwd": str(repo)}, "--profile", profile, "--mode", mode)
+                                                    "tool_input": given, "cwd": str(repo)}, "--rules", TOOLS / "guard_rules.json", "--profile", profile, "--mode", mode)
             add(f"hook {name} ({profile}, {mode})", bad, code == 2 or '"ask"' in out or '"deny"' in out, out)
     for name, line in B1_BAD_LINES.items():
         hook(name, True, "Bash", {"command": line})
     for name, line in B1_GOOD_LINES.items():
         hook(name, False, "Bash", {"command": line})
-    for name in ("create_api_key", "apply_migration", "refund_order", "delete_file", "send_message"):
+    for name in ("get_order", "list_comments", "search_messages"):
+        hook(f"a tool that only reads: {name}", False, f"mcp__shop__{name}", {"id": 1})
+    for name in ("view_update_settings", "fetch_checkout", "view_checkout", "show_share_dialog", "show_deploy", "fetch_order", "show_payment", "view_settings", "lookup_payment",
+                 "view_share", "describe_order", "create_api_key", "apply_migration", "refund_order", "delete_file", "send_message"):
         hook(f"audit 13 a tool called {name}", True, f"mcp__shop__{name}", {"id": 1}, (("worker", "block"), ("director", "remind")))
     hook("the guard's own settings", True, "Write", {"file_path": str(repo / ".claude" / "settings.json"), "content": '{"disableAllHooks": true}'}, (("worker", "block"), ("director", "remind")))
     hook("a program file", False, "Write", {"file_path": str(repo / "sub" / "a.py"), "content": "print(1)\n"})

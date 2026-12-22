@@ -1235,6 +1235,48 @@
     "ki228 hook process: exit 2, HOOK_ERROR, no traceback:"
    ],
    "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）；舊測試用 cat notes.txt 當例子，那是讀檔；換成執行程式的例子照樣停"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_protect",
+   "checks": [
+    "a hook_guard.py that is gone is not OK (H04):",
+    "plain --hooks does not accept it either:",
+    "--apply writes the working command back:"
+   ],
+   "because": "KI-419：設定的指令改成啟動 safe_hook_guard.py，舊測試要換掉的檔名不在指令裡，所以沒有弄壞；新測試換對檔名後三項都過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_hook_rules",
+   "checks": [
+    "hook_guard rules bad rules file:"
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_review",
+   "checks": [
+    "review bad review section ("
+   ],
+   "because": "KI-419：守門檢查壞掉時，5.1.0 對規則檔壞掉是結束碼 1：安裝設定有 onFailure=block 的全部停，沒有的全部照跑，6.0.0 改成只有讀檔、存進度、修復照做，其他一律停（計劃第 8 節）；現在是結束碼 2，真的停下"
+  },
+  {
+   "kind": "old test",
+   "name": "test_doctor",
+   "checks": [
+    "doctor a hook_guard.py that is not there is NOT_ENFORCED:"
+   ],
+   "because": "KI-419：指令改成啟動 safe_hook_guard.py，舊測試換不到檔名；新測試換對檔名後照樣是 NOT_ENFORCED"
+  },
+  {
+   "kind": "old test",
+   "name": "test_safety_400",
+   "checks": [
+    "mutation dw6: the director session would write:"
+   ],
+   "because": "KI-344：拿掉總監的身分後，工作線改到沒有工單的檔也會停一次，所以舊的弄壞法看不出差別；新測試把資料夾換到專案外後照樣抓到"
   }
  ],
  "calls": []

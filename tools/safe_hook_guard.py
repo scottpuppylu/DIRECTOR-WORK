@@ -176,8 +176,11 @@ def works(folder):
         except (OSError, subprocess.SubprocessError):
             return None
         return done.returncode, "HOOK_ERROR" in done.stdout + done.stderr
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as place:
+    place = tempfile.mkdtemp()
+    try:
         return asked("git status", place) == (0, False) and asked("git push origin main", place) == (2, False)
+    finally:
+        shutil.rmtree(place, ignore_errors=True)
 
 
 def sha(data):
