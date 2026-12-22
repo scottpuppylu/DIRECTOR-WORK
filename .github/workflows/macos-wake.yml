@@ -32,7 +32,7 @@ jobs:
           record="$RUNNER_TEMP/wake_os.json"
           mkdir -p "$HOME/Library/LaunchAgents"
           at=$(python -c "import datetime as d; print((d.datetime.now().astimezone() + d.timedelta(minutes=3)).replace(second=0, microsecond=0).isoformat())")
-          python -I -X utf8 tools/wake_os.py arm --at "$at" --record "$record" --no-audit
+          python -I -X utf8 tools/wake_os.py arm --at "$at" --record "$record" --no-audit --open "[\"/usr/bin/touch\", \"$RUNNER_TEMP/opened\"]"
           ls "$HOME/Library/LaunchAgents"
           for _ in $(seq 1 24); do
             sleep 15
@@ -40,5 +40,8 @@ jobs:
           done
           cat "$record"
           grep -q '"status": *"fired"' "$record" || { echo "MACOS_WAKE: FAIL launchd did not run the task"; exit 1; }
+          sleep 5  # the task opens its target and takes itself out after it wrote "fired"
+          [ -f "$RUNNER_TEMP/opened" ] || { echo "MACOS_WAKE: FAIL the target was not opened"; exit 1; }
+          launchctl list | grep -q 'dw.wake.' && { echo "MACOS_WAKE: FAIL launchd still has the task"; exit 1; }
           ls "$HOME/Library/LaunchAgents" | grep -q 'dw.wake.' && { echo "MACOS_WAKE: FAIL the plist is still there"; exit 1; }
           echo "MACOS_WAKE: PASS"

@@ -4303,6 +4303,14 @@
       "expect": "`git push REMOTE :BRANCH` is not released (as in 5.1.0), and the stop says how to write it."
     },
     {
+      "name": "test_b3b_mac_wake_finishes_first",
+      "ki": "KI-402",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a macOS wake opens its target and deletes its plist before launchd takes the task out, because that ends the task itself."
+    },
+    {
       "name": "test_b3b_cut_off_upgrade",
       "ki": "KI-422",
       "added": "6.0.0",

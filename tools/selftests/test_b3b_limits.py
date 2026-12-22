@@ -125,3 +125,36 @@ def test_b3b_delete_by_colon(tmp):
     k.grant(lines, drop)
     after = hook(lines, drop)
     check("b3b 402 --hook pre-tool: D01 stops a branch deletion he did not agree to, and lets the one he named pass", (before[0], after[0]) == (2, 0), f"{before} {after}")
+
+
+def b3b_mac_fire(module, folder):
+    """What a macOS wake really got done, with a launchctl that ends the caller when it takes the task out."""
+    class Ended(Exception):
+        pass
+    name, did = "DW-wake-b3b", []
+    (folder / "LaunchAgents").mkdir(parents=True)
+    plist = folder / "LaunchAgents" / f"dw.wake.{name}.plist"
+    plist.write_text("x", encoding="utf-8")
+    record = folder / "wake_os.json"
+    record.write_text(json.dumps({"schema": module.SCHEMA, "tasks": [
+        {"name": name, "at": "2026-01-01T00:00:00+00:00", "status": "armed", "kind": "launchd", "open": "some-target"}]}), encoding="utf-8")
+
+    def call(command, args, stdin=None):
+        did.append(args[0])
+        raise Ended
+    module.call, module.open_it = call, lambda target: did.append(f"open {target}")
+    with c3l3_env(DW_WAKE_KIND="launchd", DW_WAKE_SCHEDULER=json.dumps(["launchctl"]), DW_WAKE_LAUNCHD_DIR=str(folder / "LaunchAgents")):
+        try:
+            module.fired(name, record=record)
+        except Ended:
+            pass
+    return did, plist.exists(), json.loads(record.read_text(encoding="utf-8"))["tasks"][0]["status"]
+
+
+def test_b3b_mac_wake_finishes_first(tmp):
+    """KI-402: on macOS taking the task out ends the task itself (seen on a real Mac: the plist stayed, nothing was opened)."""
+    got = b3b_mac_fire(load_tool_240("wake_os"), tmp / "mac")
+    check("KI-402: the target is opened and the plist is gone before launchd is told", got == (["open some-target", "remove"], False, "fired"), str(got))
+    module = mutant(TOOLS / "wake_os.py", [("    if own:  # launchd ends", "    if False:  # launchd ends")], "b3b_mac_own")
+    if module is not None:
+        killed("KI-402: unloading first leaves the plist", b3b_mac_fire(module, tmp / "mac_m")[1] is True)
