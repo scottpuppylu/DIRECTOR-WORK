@@ -1343,6 +1343,18 @@
    "name": "templates/PO_MESSAGE.md#還沒確認的事",
    "now": "templates/PO_MESSAGE.md#還有什麼沒做",
    "because": "KI-399：交件固定三段；沒驗證、沒查的寫在「還有什麼沒做」，不另開一段"
+  },
+  {
+   "kind": "section",
+   "name": "docs/13_bootstrap_details.md#7. 壓縮門檻（25 萬）",
+   "now": "docs/13_bootstrap_details.md#7. 壓縮門檻（40 萬）",
+   "because": "KI-360：預設門檻改成 40 萬，內容照舊；舊專案的數字不會自己變，升級時問使用者"
+  },
+  {
+   "kind": "option",
+   "name": "tools/install.py --rules",
+   "changed": "install、manifest 的預設照舊；新的 rollback 也有 --rules，沒寫時用升級留下的備份",
+   "because": "KI-422：一個指令退回前一版"
   }
  ],
  "calls": []

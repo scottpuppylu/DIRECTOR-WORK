@@ -4165,6 +4165,110 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "two groups that quote docs/03 and docs/07 were red in the cloud after --docs had passed."
+    },
+    {
+      "name": "test_b3b_secret_in_a_folder",
+      "ki": "KI-402",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the secret stays known when its folder is moved or copied, when a search would print its line, and when a file like .env gets another name; searches that do not print it, and a move alone, pass."
+    },
+    {
+      "name": "test_b3b_linked_transcript_file",
+      "ki": "KI-402",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one transcript that is itself a link: deleting or rewriting the real file is stopped like deleting the link."
+    },
+    {
+      "name": "test_b3b_delete_by_colon",
+      "ki": "KI-402",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "`git push REMOTE :BRANCH` is not released (as in 5.1.0), and the stop says how to write it."
+    },
+    {
+      "name": "test_b3b_cut_off_upgrade",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a program that ends in the middle of an upgrade, at three places: the same command goes on, and `rollback` goes back."
+    },
+    {
+      "name": "test_b3b_a_living_install_is_left_alone",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "only the lock of a program that is gone is taken over; without a note whose it is, it is BUSY as in 5.1.0."
+    },
+    {
+      "name": "test_b3b_back_to_510",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "rollback: the hooks still run, new records stay, a lasting yes is stopped, the project's files are as they were."
+    },
+    {
+      "name": "test_b3b_back_is_tested",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with one step of the rollback taken out, the project is worse off, and the test sees it."
+    },
+    {
+      "name": "test_b3b_real_510",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install, set up, up to this version, set up, back: the hooks answer at every step."
+    },
+    {
+      "name": "test_b3b_asked_once",
+      "ki": "KI-360",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "DW's old 250000 and the checks the project has switched off are asked about in one message; without an answer all stays."
+    },
+    {
+      "name": "test_b3b_text_of_the_config",
+      "ki": "KI-360",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one value of the config is changed and the rest of its text stays as the project wrote it."
+    },
+    {
+      "name": "test_b3b_empty_tables",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an upgrade makes the two tables --final reads, empty, and never touches one that is there or that the project keeps elsewhere."
+    },
+    {
+      "name": "test_b3b_window",
+      "ki": "KI-360",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "400000 for a project without a number; one that is there stays unless it is given."
+    },
+    {
+      "name": "test_b3b_poll_hint_matcher",
+      "ki": "KI-426",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the matcher DW gave before is widened; the project's own matcher and its own hooks stay."
     }
   ]
 }
