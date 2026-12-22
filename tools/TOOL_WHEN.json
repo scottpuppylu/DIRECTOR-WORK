@@ -79,6 +79,7 @@
     "safety_gate": {"when": "library"},
     "scope_check": {"when": "stop"},
     "series_check": {"when": "on_demand"},
+    "safe_hook_guard": {"when": "hook"},
     "secret_mask": {"when": "library"},
     "selftest": {"when": "maintainer"},
     "setup_check": {"when": "setup"},

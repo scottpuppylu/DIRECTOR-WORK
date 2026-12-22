@@ -1118,6 +1118,30 @@
    "name": "KI-194: {} gives one to three questions as a hint (建議), not a rule",
    "now": "KI-194: {} leaves the number of questions to the Director",
    "because": "原本就只是建議；現在不寫題數，由總監拿捏（使用者 12-22 原話：「有更好的想法跟po說法衝突應該主動討論，不然品質會被使用者的能力限縮」；問題數量不寫死是總監依這句做的安排）"
+  },
+  {
+   "kind": "check",
+   "name": "ki228 the Director is denied like a worker",
+   "now": "ki228 what the small check stops runs",
+   "because": "KI-419：守門壞掉時總監也停，不再只是詢問或提醒；平台設成不詢問時，問等於放行（變嚴）。讀檔、存進度、修復改成照做（計劃第 8 節：停到連修都不能修）"
+  },
+  {
+   "kind": "check",
+   "name": "ki228 the sessions file's role is not used",
+   "now": "ki228 reading is stopped too",
+   "because": "KI-419：守門壞掉時總監也停，不再只是詢問或提醒；平台設成不詢問時，問等於放行（變嚴）。讀檔、存進度、修復改成照做（計劃第 8 節：停到連修都不能修）"
+  },
+  {
+   "kind": "check",
+   "name": "ki228 an error in the sessions lookup is let out (no --profile fallback)",
+   "now": "ki228 reading is stopped too",
+   "because": "KI-419：守門壞掉時總監也停，不再只是詢問或提醒；平台設成不詢問時，問等於放行（變嚴）。讀檔、存進度、修復改成照做（計劃第 8 節：停到連修都不能修）"
+  },
+  {
+   "kind": "check",
+   "name": "ki228 the pre-tool hook does not record the director",
+   "now": "ki228 what the small check stops runs",
+   "because": "KI-419：守門壞掉時總監也停，不再只是詢問或提醒；平台設成不詢問時，問等於放行（變嚴）。讀檔、存進度、修復改成照做（計劃第 8 節：停到連修都不能修）"
   }
  ],
  "calls": []

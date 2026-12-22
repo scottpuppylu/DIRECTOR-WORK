@@ -3725,6 +3725,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "during a test run no conversation is the current one and the home folder is an empty one, so that no test reads what the user said today."
+    },
+    {
+      "name": "test_b1_a_broken_guard_lets_only_reading_and_saving_run",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_broken_guard.py",
+      "expect": "a guard that is gone, has a syntax error, a rules file nobody can read or an error inside: reading, saving work and the repair run, everything else is stopped in every mode and for the Director too; --restore puts the last good version back and changes nothing when there is none."
+    },
+    {
+      "name": "test_b1_the_installed_hook_is_the_safe_starter",
+      "ki": "KI-419",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_broken_guard.py",
+      "expect": "setup installs safe_hook_guard.py; moving to it takes no protection away, moving back does; a guarded session may not edit it."
+    },
+    {
+      "name": "test_b1_a_name_in_text_is_not_run",
+      "ki": "KI-417",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_text_is_not_run.py",
+      "expect": "a report, a search word, a comment or a commit message that names consent.py grant goes on; every form that runs it is stopped for a worker, code in a here-document included, and what cannot be told names its piece; --hook pre-tool asks who records too."
     }
   ]
 }

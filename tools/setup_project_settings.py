@@ -20,7 +20,7 @@ Why both keys: a plain CLI run honours "autoCompactWindow"; in the desktop app o
 CLAUDE_CODE_AUTO_COMPACT_WINDOW was confirmed to work. Both are written.
 Plugins: "enabledPlugins": {"name@marketplace": false} turns off a USER-installed plugin for this project only.
 Plugins that come from the desktop app / claude.ai: whether this setting turns them off is not tested.
---hooks also adds a PreToolUse hook that runs hook_guard.py (next to this file) before every Bash / PowerShell call
+--hooks also adds a PreToolUse hook that runs hook_guard.py (next to this file, started by safe_hook_guard.py, 6.0.0) before every Bash / PowerShell call
 and (5.1.0, KI-312) every call of an MCP tool whose name says terminal, process, shell, command or exec; an entry with
 the old matcher is replaced in place.
 --guard-mode remind|ask|block (config guard_mode) is what a call the hook flags gets. remind, the default, lets it
@@ -126,6 +126,7 @@ CONFIG_VERSION = 1  # director_work.json without schema_version counts as 1
 ENV_KEY = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 SCRUB_KEY = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"
 GUARD = pathlib.Path(__file__).resolve().parent / "hook_guard.py"
+SAFE = GUARD.parent / "safe_hook_guard.py"  # 6.0.0 (KI-419): starts hook_guard.py and stands in for it when it is broken
 RULES = GUARD.parent / "guard_rules.json"
 AUDIT = GUARD.parent / "audit_log.py"
 POST_EVENTS = ("PostToolUse", "PostToolUseFailure")
@@ -137,7 +138,7 @@ INJECT_MATCHER = "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*"
 # 5.1.0 (KI-312): a command the hook stops in Bash ran in an MCP terminal. Not mcp__.*: that starts the hook for every call
 SHELL_MATCHER = ("Bash|PowerShell|mcp__.*([Tt]erminal|TERMINAL|[Pp]rocess|PROCESS|[Ss]hell|SHELL|[Cc]ommand|COMMAND|[Ee]xec|EXEC).*")
 HOOK = {"matcher": SHELL_MATCHER, "hooks": [{"type": "command", "command":
-        f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{GUARD.as_posix()}"'}]}
+        f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{SAFE.as_posix()}"'}]}
 PROFILES = ("worker", "director", "cleaner")
 MODES = ("remind", "ask", "block")
 STRICTNESS = {"none": 0, "look": 1, "ask": 2, "deny": 3}  # look: 6.0.0 (KI-410), a question once
@@ -682,6 +683,7 @@ def hook_entry_matches(entry, want, exact=True):
             and review_arg(command) == review_arg(wanted) and sessions_arg(command) == sessions_arg(wanted)
             and mode_arg(command) == mode_arg(wanted) and only_arg(command) == only_arg(wanted)
             and loop_arg(command) == loop_arg(wanted) and loop_config_arg(command) == loop_config_arg(wanted)
+            and ("safe_hook_guard.py" in command) == ("safe_hook_guard.py" in wanted)  # 6.0.0 (KI-419): the old command does not survive a broken guard
             and hook.get("onFailure") == want["hooks"][0].get("onFailure") and (not exact or same_command(command, wanted)))
 
 
