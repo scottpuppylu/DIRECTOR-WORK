@@ -19,8 +19,10 @@ group there; one that needs a file of the rule pack's own repo is a named SKIP. 
 import base64
 import datetime
 import functools
+import gc
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -37,6 +39,7 @@ import tempfile
 import threading
 import time
 import traceback
+import types
 import uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parent
@@ -165,6 +168,99 @@ QUEUE = None  # the groups main() names, (function, arguments), while it names t
 GROUP_SECONDS = 3600  # a group that takes longer is stopped and fails
 ALONE = ()  # groups that share something outside their temporary folder: after the others, one at a time
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
+
+
+# 5.2.0 KI-379: most of the time of a run went into starting Python for one call of a tool (and into the virus scan of each
+# start). A call `python -I -X utf8 <tool>.py ...` whose output is captured is answered in this process instead: the same
+# file, arguments, input, folder and environment, in a fresh module, with the same bytes back. What starts, watches or ends
+# processes itself, or hands its own output on, is still started (STARTED), and so is everything with --real.
+REAL, REAL_RUN = False, subprocess.run
+STARTED = {"dwlock.py", "ran_line.py", "pause_ctl.py", "selftest.py", "proc_tree.py", "regress_all.py", "repeat_groups.py"}
+INSIDE_KEYS = {"cwd", "capture_output", "stdout", "stderr", "stdin", "input", "encoding", "errors", "text", "universal_newlines", "env",
+               "timeout", "check"}
+CODE = {}  # (path, time, size) -> compiled
+CALLS = {"inside": 0, "started": 0}
+
+
+def can_answer(argv, more):
+    """The script of a call this process can answer, or None."""
+    if REAL or not isinstance(argv, (list, tuple)) or len(argv) < 5 or set(more) - INSIDE_KEYS:
+        return None
+    if [str(x) for x in argv[:4]] != [sys.executable, "-I", "-X", "utf8"] or not str(argv[4]).endswith(".py"):
+        return None
+    if not (more.get("capture_output") or more.get("stdout") == subprocess.PIPE and more.get("stderr") == subprocess.PIPE):
+        return None
+    script = pathlib.Path(more.get("cwd") or ".", str(argv[4]))
+    return script if script.name not in STARTED and script.is_file() and more.get("stdin") in (None, subprocess.DEVNULL) else None
+
+
+def smart_run(argv, *rest, **more):
+    """subprocess.run, with the calls of can_answer() answered here."""
+    script = None if rest else can_answer(argv, more)
+    if script is None:
+        CALLS["started"] += 1
+        return REAL_RUN(argv, *rest, **more)
+    CALLS["inside"] += 1
+    textual = more.get("encoding") or more.get("errors") or more.get("text") or more.get("universal_newlines")
+    encoding, errors = more.get("encoding") or "utf-8", more.get("errors") or "strict"
+    given = more.get("input") or b""
+    if isinstance(given, str):
+        given = given.replace("\n", os.linesep).encode(encoding, errors)
+    code, out, err = answer(script, [str(x) for x in argv[4:]], given, more.get("cwd"), more.get("env"))
+    if textual:
+        out, err = (x.decode(encoding, errors).replace("\r\n", "\n").replace("\r", "\n") for x in (out, err))
+    done = subprocess.CompletedProcess(argv, code, out, err)
+    if more.get("check"):
+        done.check_returncode()
+    return done
+
+
+def answer(script, argv, given, cwd, env):
+    """(exit code, stdout, stderr) of the script, run in this process as python would run it; everything is put back."""
+    stat = script.stat()
+    key = (str(script.resolve()), stat.st_mtime_ns, stat.st_size)
+    streams, before = (io.BytesIO(given), io.BytesIO(), io.BytesIO()), set(sys.modules)
+    kept = sys.argv, sys.stdin, sys.stdout, sys.stderr, sys.modules["__main__"], tempfile.tempdir, os.getcwd(), list(sys.path)
+    upper = (lambda k: k.upper()) if os.name == "nt" else (lambda k: k)
+    want = None if env is None else {upper(str(k)): str(v) for k, v in env.items()}
+    change = {} if want is None else {k: v for k, v in want.items() if os.environ.get(k) != v}
+    gone = () if want is None else [k for k in os.environ if k not in want]
+    module = types.ModuleType("__main__")
+    module.__file__ = argv[0]
+    code = 0
+    with env_patch(change, gone):
+        try:
+            sys.argv, sys.modules["__main__"], tempfile.tempdir = list(argv), module, None
+            sys.stdin, sys.stdout, sys.stderr = io.TextIOWrapper(streams[0], encoding="utf-8"), \
+                io.TextIOWrapper(streams[1], encoding="utf-8"), io.TextIOWrapper(streams[2], encoding="utf-8", errors="backslashreplace")
+            if cwd:
+                os.chdir(cwd)
+            if key not in CODE:
+                CODE[key] = compile(script.read_bytes(), argv[0], "exec")
+            exec(CODE[key], module.__dict__)  # noqa: S102 - the tool under test
+        except SystemExit as stop:
+            code = stop.code if isinstance(stop.code, int) else 0 if stop.code is None else 1
+            if stop.code is not None and not isinstance(stop.code, int):
+                print(stop.code, file=sys.stderr)
+        except BaseException:  # noqa: BLE001 - python prints it and ends with 1
+            traceback.print_exc()
+            code = 1
+        finally:
+            for stream in (sys.stdout, sys.stderr):
+                try:
+                    stream.flush()
+                except (OSError, ValueError):
+                    pass
+            texts = [s.getvalue() if not s.closed else b"" for s in streams[1:]]
+            sys.argv, sys.stdin, sys.stdout, sys.stderr, sys.modules["__main__"], tempfile.tempdir = kept[:6]
+            os.chdir(kept[6])
+            sys.path[:] = kept[7]
+            for name in set(sys.modules) - before:  # what the tool loaded beside the standard library
+                if str(TOOLS.parent) in str(getattr(sys.modules[name], "__file__", None) or "") or name.startswith("dw_"):
+                    del sys.modules[name]
+            module.__dict__.clear()
+            gc.collect()  # a file the tool left open is closed at its end
+    return code & 0xFFFFFFFF if os.name == "nt" else code & 0xFF, texts[0], texts[1]
 
 
 def stderr_tail(text, size=300):
@@ -10947,15 +11043,18 @@ def died(name):
 def group_result(test, args):
     """Run one group: {name, total, failures, skipped, ran, seconds} of it alone."""
     start, marks = time.monotonic(), (total, len(failures), len(skipped), len(RAN_GROUPS))
+    CALLS.update(inside=0, started=0)
+    subprocess.run = smart_run
     guarded(test, *args)
     return {"name": test.__name__, "total": total - marks[0], "failures": failures[marks[1]:], "skipped": skipped[marks[2]:],
-            "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1)}
+            "ran": RAN_GROUPS[marks[3]:], "seconds": round(time.monotonic() - start, 1), "calls": dict(CALLS)}
 
 
 def progress(done, count, got):
     bad = len(got["failures"])
     state = "FAIL" if bad else "skip" if got["skipped"] and not got["total"] else "ok"
-    print(f"[{done}/{count}] {state} {got['name']} {got['total'] - bad}/{got['total']} {got['seconds']:.0f}s", flush=True)
+    print(f"[{done}/{count}] {state} {got['name']} {got['total'] - bad}/{got['total']} {got['seconds']:.0f}s"
+          + (f" started={got['calls']['started']} inside={got['calls']['inside']}" if got.get("calls") else ""), flush=True)
     for failure in got["failures"]:
         print(f"    {failure}", flush=True)
 
@@ -11015,7 +11114,8 @@ def run_jobs(names, jobs):
             start, late, line = time.monotonic(), [], ""
             try:
                 if worker is None:
-                    worker = subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--worker"],
+                    worker = subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--worker",
+                                               *(["--real"] if REAL else [])],
                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8",
                                               start_new_session=os.name != "nt")
                 timer = threading.Timer(GROUP_SECONDS, lambda w=worker: (late.append(1), stop_tree(w)))
@@ -40693,11 +40793,12 @@ def only_groups(argv):
                     "release evidence")
     ap.add_argument("--jobs", type=int, default=1, metavar="N", help="5.2.0 (KI-379): run N groups at a time (default 1, one by "
                     "one); the same groups and checks")
+    ap.add_argument("--real", action="store_true", help="5.2.0 (KI-379): start a process for every call of a tool; slower")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.jobs < 1:
         ap.error("--jobs needs 1 or more")
-    globals().update(JOBS=a.jobs, WORKER=a.worker)
+    globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real)
     if a.worker:
         return None
     if sum((bool(a.only), a.install_only, a.quick, a.docs, a.changed is not None)) > 1 and (a.quick or a.docs or a.changed is not None):
@@ -41452,7 +41553,7 @@ NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
 DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_300", "test_readme_prompt_first",
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
-RUNNER = {"guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
+RUNNER = {"smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "group_texts", "top_level",
           "main_groups", "git_lines"}  # a change here can change every result
 
 
@@ -43357,7 +43458,7 @@ def test_ki_379_many_groups_at_a_time(tmp):
     text = suite.read_text(encoding="utf-8")
 
     def lines(out):
-        return sorted(re.findall(r"^\[\d+/3\] (\w+ \w+ \d+/\d+) \d+s$", out, re.M))
+        return sorted(re.findall(r"^\[\d+/3\] (\w+ \w+ \d+/\d+) \d+s\b", out, re.M))
     one, many = f502_tier_run(repo), f502_tier_run(repo, "--jobs", "2")
     want = [f"ok test_zz_{name} 1/1" for name in ("alpha", "beta", "other")]
     check("ki379 the same groups and checks either way", one[0] == many[0] == 0 and lines(one[1]) == lines(many[1]) == want
