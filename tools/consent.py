@@ -870,6 +870,14 @@ def own_kind(kind, find):
 
 def resolve(words, cwd):
     """The action of a command line, as hook_guard.py understands it, with the facts about it now."""
+    guard = _load("hook_guard")
+    try:
+        return action_of(guard, words, cwd)
+    except guard.GitSilent as error:
+        raise NoConsent(f"git 沒有回答，所以還沒記錄（不是查不到遠端或分支）：再跑一次同一行。{error}") from None
+
+
+def action_of(guard, words, cwd):
     if words and words[0] in OWN_KINDS:
         action = OWN_KINDS[words[0]](list(words[1:]), cwd)
         if action.get("kind") != words[0]:
@@ -879,7 +887,6 @@ def resolve(words, cwd):
         if len(words) > 2 or len(words) == 2 and judgements(cwd)["rows"].get(words[1], {}).get("tool") != words[0]:
             raise NoConsent(f"沒有 {words[-1]} 這次呼叫：照提醒印的那一行跑（含 --cwd）")
         return tool_action({"cwd": str(cwd)}, words[0], key=words[1] if len(words) == 2 else None)
-    guard = _load("hook_guard")
     guard.GIT_WAIT = max(guard.GIT_WAIT, 60)  # nobody waits for a hook here: a busy PC gets the time it needs
     line = " ".join(shlex.quote(w) for w in words)
     actions = [(text, action, note) for _, text, action, note, _, _ in guard.release_pieces(line, "bash", cwd) if action or note]
@@ -894,15 +901,12 @@ def resolve(words, cwd):
         raise NoConsent((actions[0][2] if actions else None)
                         or "只能記錄一個動作：git push <遠端> <分支或標籤>、git push <遠端> --delete <分支>、git branch -d <分支>、git worktree remove <路徑>、gh／npm 等發布指令、刪檔（寫完整檔名）")
     action = actions[0][1]
-    try:
-        why = guard.action_facts(action)
-        if why:
-            raise NoConsent(why)
-        found = guard.consent_action(action, actions[0][0])
-        if deletion(found):
-            found["only_here"] = guard.only_here(action)
-    except guard.GitSilent as error:
-        raise NoConsent(f"git 沒有回答，所以還沒記錄（不是查不到遠端或分支）：再跑一次同一行。{error}") from None
+    why = guard.action_facts(action)
+    if why:
+        raise NoConsent(why)
+    found = guard.consent_action(action, actions[0][0])
+    if deletion(found):
+        found["only_here"] = guard.only_here(action)
     return found
 
 

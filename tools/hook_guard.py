@@ -5686,7 +5686,12 @@ def git_text(folder, *args):
 
 def common_dir(folder):
     """The shared .git folder of the repository folder is in (the same for every worktree of it), or None."""
-    found = git_text(folder, "rev-parse", "--git-common-dir") if folder else None
+    try:
+        found = git_text(folder, "rev-parse", "--git-common-dir") if folder else None
+    except GitSilent:  # no git on this PC, and the files show no repository around it: git's own answer would be no
+        if shutil.which("git") or any(os.environ.get(n) for n in ("GIT_DIR", "GIT_COMMON_DIR")) or load_runtime().git_folders(folder)[0]:
+            raise
+        found = None
     return rule_path(os.path.join(str(folder), found), None) if found else None
 
 

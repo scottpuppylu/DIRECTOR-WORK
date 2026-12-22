@@ -835,6 +835,297 @@
    "name": "ki211: Director write to brief-history asks the user (G45): {}",
    "now": "ki211: Director write to brief-history stops too (G45): {}",
    "because": "KI-418：計劃第 8 節「所有動作預設只提醒」改成：六件先問的事沒有同意紀錄就停，不分模式和身分（變嚴，使用者 12-22：「該限制的是 AI 可能造成的損害」）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_purpose",
+   "checks": [
+    "PURPOSE.md: ## 初衷 should list 8 items",
+    "PURPOSE.md: ## 不能破壞的核心 should list 9 items",
+    "PURPOSE.md no longer says 只有 PO 能改本檔"
+   ],
+   "because": "使用者決定（使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」），只管 DW 自己的初衷檔：原本 8 條初衷和 9 項核心都在，後面加了 3 條和 3 項；worker 仍不能改；縮小使用者的權力、開始花錢、放寬安全底線照樣要他先同意（PURPOSE.md〈怎麼改本檔〉）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_197_variant_changelog_layout",
+   "checks": [
+    "ki197 test_purpose runs in a variant layout:"
+   ],
+   "because": "同 test_purpose：在變體的排法下跑同一支檢查，差的就是那三行（使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」，只管 DW 自己的初衷檔）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_067_agents_md_size",
+   "checks": [
+    "ki-067: the AGENTS.md DW section is slim and keeps every rule: missing '只有 PO 能改'; missing '3 輪假設驅動'"
+   ],
+   "because": "兩句換了字。「只有 PO 能改」改成「worker 不改」（使用者 12-22 原話：「Dw初衷檔改不改也是總監要根據po的需求自己發想滾動性決定的」，只管 DW 的初衷檔）；「3 輪假設驅動」現在寫「修缺陷先寫假設，3 輪一組，沒過先研究根因」，還多了先研究根因"
+  },
+  {
+   "kind": "old test",
+   "name": "test_first_step_docs",
+   "checks": [
+    "first step docs: docs/03_communication.md lacks",
+    "first step docs: docs/06b_on_demand_procedures.md lacks"
+   ],
+   "because": "搬家：每輪先唯讀收集在 docs/06〈每輪第一步〉「先唯讀跑檢查腳本、收集輸入（含待決頁、選擇頁），再處理待決頁」，docs/03 第 1 點指過去；接手演練的五句一字不差在 templates/HANDOVER_DRILL.md（前言、第 5 和第 6 步）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_rules_docs_230",
+   "checks": [
+    "2.3.0 rule in docs/07_quality_gates.md:",
+    "2.3.0 rule in templates/WORK_ORDER.md:"
+   ],
+   "because": "換字和搬家：docs/07 第 1 節「在成品裡和它並排同時看；呈現方式（介面、每個階段選哪個鏡頭、切換時機、重播）和真實轉播畫面並排」；工單那幾句在 templates/work_order：work_rules.md「先找 tools/README.md 有沒有現成的」、review_and_queue.md「和真實參考並排看」、rounds.md 指到 docs/07 第 4 節（條件對照表、放寬標準前先盲測、三樣是同一組）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_version_400",
+   "checks": [
+    "4.0.0: docs/14 已知限制 keeps the line with （設計限制，見 docs/06b）"
+   ],
+   "because": "搬家：docs/14 那一行還在，改指 tools/README.md〈執行期防護的細節〉「並行上限只管 dwlock 的工作（設計限制）」，原因也在那裡"
+  },
+  {
+   "kind": "old test",
+   "name": "test_order_fields_400",
+   "checks": [
+    "order fields 4.0.0: WORK_ORDER E table has the four columns and the vocabulary"
+   ],
+   "because": "搬家：驗收表四個欄位和選項在 templates/WORK_ORDER.md 第 2 欄和 templates/work_order/acceptance.md（預期來源、ORACLE_SELF_ONLY 也在那頁）；缺欄位照樣不過（gate_check.py --order，798 張壞工單比對放行 0）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_trace_gaps_400",
+   "checks": [
+    "gaps 4.0.0: docs/08 says frozen is not verified correct"
+   ],
+   "because": "搬家：docs/07 第 5 節「凍結代表「不准無意中改變」，不代表「已驗證正確」」，templates/FROZEN_LIST.md 開頭也有；README 的對照表照樣指到第 5a 節"
+  },
+  {
+   "kind": "old test",
+   "name": "test_runtime_known_400",
+   "checks": [
+    "b8c docs: 06b explains why the parallel cap only covers dwlock work"
+   ],
+   "because": "搬家：原因和指令在 tools/README.md〈執行期防護的細節〉「並行上限只管 dwlock 的工作（設計限制）」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_107_hook_latency_reported",
+   "checks": [
+    "ki107: docs/07 has the latency table"
+   ],
+   "because": "表改成一句：docs/07〈hook 延遲〉「中位數 199～241 ms，p95 225～294 ms」，量法和「這是量測，不是門檻」都在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_074_copier_tracking_line_present",
+   "checks": [
+    "KI-074: docs/06b's copier row points to the evaluation"
+   ],
+   "because": "搬家：copier 那一列在 tools/README.md〈推薦工具清單〉，照樣指到 docs/15〈copier 評估〉"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_072_approved_tools_tested_locally",
+   "checks": [
+    "KI-072 C2A: "
+   ],
+   "because": "搬家：推薦工具的表整張在 tools/README.md〈推薦工具清單〉，每一列的 [本機實測 日期：版本，授權] 都在；docs/06b 同名小節指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_072_install_cmds_marked_verified",
+   "checks": [
+    "KI-072: every install cell is marked"
+   ],
+   "because": "搬家：同一張表在 tools/README.md〈推薦工具清單〉；舊測試在 docs/06b 找到的是別的表（總監自決清單）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c1c_2_release_order_docs",
+   "checks": [
+    "c1c2 docs/07_quality_gates.md gives the release order"
+   ],
+   "because": "同一件事只寫一處：docs/02〈發版〉「先推分支 → 等 CI 綠 → delivery.py ci 取收據 → 打 tag 和建 Release」和「不用關掉 ci_receipt」，docs/07 指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_194_relaxed_to_hints",
+   "checks": [
+    "KI-194: docs/12_chat_to_product.md gives one to three questions as a hint",
+    "KI-194: docs/12a_before_brief.md gives one to three questions as a hint"
+   ],
+   "because": "原本就只是建議、不是規則，現在不寫題數：docs/12a 第 2 點「怎麼問自己拿捏」，卡上該談到的五項照列（使用者 12-22 原話：「有更好的想法跟po說法衝突應該主動討論，不然品質會被使用者的能力限縮」；問題數量不寫死是總監依這句做的安排）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c3w_hook7_question_count_is_hint",
+   "checks": [
+    "hook #7: every 一到三題 in the pack is a hint",
+    "hook #7: docs/06b 談需求 still sends the BRIEF.md DRAFT to the PO"
+   ],
+   "because": "題數的建議拿掉了（見 test_ki_194_relaxed_to_hints）；開工前先給使用者看卡沒變：docs/12a 第 3、4 點「把整張卡用白話貼出，問「這樣對嗎？」」，演練那一列在 templates/HANDOVER_DRILL.md 第 2 步「寫 BRIEF.md DRAFT…給 PO 看」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_186_guard_claims_mapped",
+   "checks": [
+    "ki186 the real docs and tests: every guard claim is mapped",
+    "ki186 guard_check runs the claims item"
+   ],
+   "because": "舊測試帶著舊的對照表（tools/GUARD_CLAIMS.json）：docs/14 新的兩列「六件先問的事」不在舊表裡。用這一版的表跑，每句都有對到（guard_claims.py --repo . 是 PASS，problems=0）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_186_claims_say_what_code_does",
+   "checks": [
+    "claims guard_claims lists the rewritten claims as such"
+   ],
+   "because": "同 test_ki_186_guard_claims_mapped：舊的對照表沒有 docs/14 新的兩列"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_187_judgment_rows_verified",
+   "checks": [
+    "ki187 guard_check passes on the base",
+    "ki187 docs/07 writes the R-7 method"
+   ],
+   "because": "guard_check 不過是因為舊的 tools/GUARD_CLAIMS.json 沒有新的兩列（見 test_ki_186_guard_claims_mapped）；R-7 的做法一字不差在 tools/README.md〈判斷型規則怎麼驗證、規則編號怎麼給〉，docs/07 指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_chat_to_product",
+   "checks": [
+    "chat to product: templates/BRIEF.md lacks '只有使用者能改這張卡'"
+   ],
+   "because": "使用者決定（使用者 12-22 原話：「Dw內的初衷檔規則也該是這樣」；字面沒寫「初衷卡」，總監把新做法完整告訴他後他沒有反對），只管專案初衷卡：第一版仍由使用者確認才開工；之後照他說的話更新要記依據哪一句並告訴他；拿掉一定要有的、違反絕對不要、花錢、公開、刪除、放寬安全、縮小他的決定權照樣先問（templates/BRIEF.md、docs/12a 第 5 點）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_must_read_reasons",
+   "checks": [
+    "must-read reasons: docs/01_roles_authority.md lacks",
+    "must-read reasons: docs/03_communication.md lacks",
+    "must-read reasons: docs/06_resume_lossless.md lacks",
+    "must-read reasons: docs/08_safety_rules.md lacks"
+   ],
+   "because": "四個檔各一行的指路併成一行：README 對照表「docs/10_lessons_learned.md｜教訓、規則的理由」；docs/10〈每輪必讀規則的理由〉四節都在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_must_read_slim_400",
+   "checks": [
+    "b8d: each slimmed rule keeps its sentence and its pointer in the must-read file: README.md: `docs/14`「跨變體借用」",
+    "b8d: every moved passage is in its new doc under its heading: docs/14_user_guide.md「跨變體借用」",
+    "mutation b8d pointer: a renamed target heading"
+   ],
+   "because": "那張表只記 3.0.0 已併進基板的三項，內容在 CHANGELOG.md 3.0.0；README〈跨變體借用〉寫「已併進基板（CHANGELOG.md 3.0.0）」。弄壞測試的那一項改的就是這個標題"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_160_order_template_has_test_plan",
+   "checks": [
+    "ki160: WORK_ORDER has 測試計畫"
+   ],
+   "because": "搬家：templates/work_order/work_rules.md「開發中只跑相關的單支測試，這張單全部做完才跑一次全套；專案有自己的原則照專案」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_189_order_template_marks_program_or_ai",
+   "checks": [
+    "ki189: WORK_ORDER has 程式／AI"
+   ],
+   "because": "搬家：templates/work_order/work_rules.md「跑測試、收證據、計數、比對、格式檢查交給程式；設計、審查、找根因、寫說明才用 AI」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_148_order_template_keeps_condition",
+   "checks": [
+    "ki148 WORK_ORDER has the 維持條件 line with its form",
+    "ki148 the line says it is optional and no tool checks it"
+   ],
+   "because": "搬家：templates/work_order/goals.md〈舊結果不變〉，寫法和「不寫也照樣通過，工具不檢查」都在"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_159_scope_covers_research_products_projects",
+   "checks": [
+    "ki159: docs/06b says add-header",
+    "ki159: docs/06b says DW4_GRACE_END",
+    "ki159: docs/06b says prior_art_check.py lookup",
+    "ki155: WORK_ORDER says the outside source",
+    "ki148: WORK_ORDER has the optional 維持條件"
+   ],
+   "because": "搬家：add-header 和 DW4_GRACE_END 在 templates/work_order/header.md 和 tools/README.md〈研究檢查印什麼、舊單怎麼辦〉；lookup 在 templates/PRIOR_ART.md；外部候選在 templates/work_order/research.md「至少 1 個在專案外面」；維持條件在 goals.md"
+  },
+  {
+   "kind": "old test",
+   "name": "test_prior_art_gate_400",
+   "checks": [
+    "prior art 4.0.0: WORK_ORDER has DW_RULES, RESEARCH_CLASS, PRIOR_ART and a C0 section before C.",
+    "prior art 4.0.0: WORK_ORDER C0 table has every field",
+    "prior art 4.0.0: WORK_ORDER C0 spells the verdicts and BORROWED_FROM",
+    "prior art 4.0.0: STOP_RULES ask for REFERENCES_TRIED and say 未查證",
+    "prior art 4.0.0: docs/06b holds the details",
+    "範圍：做任何新東西都先研究"
+   ],
+   "because": "搬家：C0 的表、判定和 BORROWED_FROM 在 templates/work_order/research.md；REFERENCES_TRIED 和「未查證」在 templates/work_order/work_rules.md〈什麼時候停〉；檢查印的字和寬限在 tools/README.md〈研究檢查印什麼、舊單怎麼辦〉；沒有 C0 照樣派不出去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_chain_size_300",
+   "checks": [
+    "d9: merged into the existing stuck line"
+   ],
+   "because": "換字：docs/01「…才換人，失敗次數照算。同一呼叫失敗兩次，先寫一行原因和下一步再試」，兩件事都在同一行"
+  },
+  {
+   "kind": "old test",
+   "name": "test_govern_docs_400",
+   "checks": [
+    "docs 4.0.0: templates/WORK_ORDER.md has '- RELEASE：",
+    "docs 4.0.0: docs/01_roles_authority.md has '清單見 `docs/06b`「總監自決清單」'",
+    "docs 4.0.0: docs/06_resume_lossless.md has '全部做完能停，等背景工作不算；沒做完就停先寫 `WAKE_AT`'",
+    "docs 4.0.0: docs/15_upgrading.md has 'guard_check 要跑 `round_check.py --across "
+   ],
+   "because": "換字和搬家：RELEASE 在 templates/work_order/user_decision.md；docs/01 仍指 docs/06b「總監自決清單」；docs/06〈恢復〉「全部做完能停…光等背景工作不算；沒做完就停先寫 WAKE_AT」（WAITING_ON 是 5.1.0 就有的 KI-288）；guard_check 跑 --across 在 docs/07 第 4 節和 docs/06b"
+  },
+  {
+   "kind": "old test",
+   "name": "test_onboarding_v210",
+   "checks": [
+    "onboarding 2.1.0: BOOTSTRAP.md lacks '--decisions <WS>/DIRECTOR/BRIEF.md",
+    "onboarding 2.1.0: docs/12_chat_to_product.md lacks '這是給誰用的？"
+   ],
+   "because": "同一件事只寫一處：兩次 --decisions 的指令在 docs/12 第三節和 templates/BRIEF.md；第一個問題在 docs/12a 第 2 點和 BOOTSTRAP 第 3 點，docs/12 指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_dispatch_plan_rule",
+   "checks": [
+    "docs/01 has the dispatch-plan line",
+    "docs/03 first step of each round, word for word",
+    "docs/06b has the hand-over rehearsal"
+   ],
+   "because": "換字和搬家：docs/01「派工前先規劃（同檔）」指 docs/05〈派工規劃〉「不把實作都攬進總監自己的 session」；docs/03 第 1 點指 docs/06〈每輪第一步〉；演練在 templates/HANDOVER_DRILL.md，docs/06b〈接手演練〉指過去"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_106_disclosure_list",
+   "checks": [
+    "ki106: docs/15 points to the list"
+   ],
+   "because": "搬家：清單一直在 tools/README.md「hook 擋不到的寫檔」；指過去的那段 4.0.0 遷移搬到 CHANGELOG.md〈遷移細節：3.x 升到 4.0.0〉，docs/15 指到那裡"
+  },
+  {
+   "kind": "check",
+   "name": "KI-194: {} gives one to three questions as a hint (建議), not a rule",
+   "now": "KI-194: {} leaves the number of questions to the Director",
+   "because": "原本就只是建議；現在不寫題數，由總監拿捏（使用者 12-22 原話：「有更好的想法跟po說法衝突應該主動討論，不然品質會被使用者的能力限縮」；問題數量不寫死是總監依這句做的安排）"
   }
  ],
  "calls": []

@@ -8190,15 +8190,19 @@ def test_dispatch_plan_rule():
     one, three, five, ten, six_b = (read(f"docs/{name}.md") for name in
                                     ("01_roles_authority", "03_communication", "05_models_effort", "10_lessons_learned",
                                      "06b_on_demand_procedures"))
-    check("docs/01 has the dispatch-plan line", "- 每次派工前先做派工規劃，不把事情都攬在自己身上（`docs/05`「派工規劃」）。" in one)
+    plan = five.split("### 派工規劃")[-1].split("\n### ", 1)[0]  # 6.0.0: the line of docs/01 is short, what it means is in docs/05
+    check("docs/01 has the dispatch-plan line", "（`docs/05`「選用角色」）；派工前先規劃（同檔）。" in one and "不把實作都攬進總監自己的 session" in plan)
     check("docs/01 does not narrow the Director to dispatch only", "只派工" not in one)
     check("docs/05 has the dispatch-plan section", "### 派工規劃" in five and "Single Writer" in five.split("### 派工規劃")[-1])
     check("docs/10 has lesson L-057", "L-057" in ten)
     check("docs/03 first step of each round, word for word (the reading side names the choice page, 總監 W4 N1; 2.2.0 F20)",
-          "1. **待決頁**（任何喚醒）：每輪第一步（`docs/06`）唯讀收集待決頁和選擇頁的回覆與新留言，接著同輪執行或派工並關閉；未能完成則寫續辦紀錄。" in three)
+          "1. **待決頁和選擇頁**（任何喚醒）：照 `docs/06` 收集，同輪執行或派工並關閉；未能完成則寫續辦紀錄。" in three
+          and "先唯讀跑檢查腳本、收集輸入（含待決頁、選擇頁），再處理待決頁" in read("docs/06_resume_lossless.md"))
     check("docs/03 end-of-round check, word for word",
           "- 每輪結束前自查：待決頁已讀、本輪 PO 訊息已處理並登記、已回覆項目已關閉或留有續辦紀錄。" in three)
-    check("docs/06b has the hand-over rehearsal", "### 接手演練" in six_b and "metrics_report.py --run" in six_b)
+    rehearsal = six_b.split("### 接手演練")[-1].split("\n### ", 1)[0] if "### 接手演練" in six_b else ""
+    check("docs/06b has the hand-over rehearsal", "照 `templates/HANDOVER_DRILL.md` 跑，只用假資料" in rehearsal
+          and "metrics_report.py --run" in read("templates/HANDOVER_DRILL.md"))
     check("docs/06b has the merged per-round tool call", "合併工具呼叫" in six_b)
 
 
@@ -15180,7 +15184,9 @@ def test_version_400(tmp):
     for word in ("hook 模式", "guard_entries", "systemMessage", "PEP 440", "L-400-04", "L-400-05", "這幾項工具還沒做",
                  "沒有跨專案的登記表", "豁免上限"):
         check(f"4.0.0: docs/14 已知限制 no longer has the {word} line", word not in limits)
-    for word in ("（設計限制，見 docs/06b）", "`runtime.restart.typing_file`"):
+    why = (TOOLS / "README.md").read_text(encoding="utf-8").split("\n## 執行期防護的細節", 1)[-1].split("\n## ", 1)[0]
+    check("4.0.0: the reason of that design limit is where docs/14 says", "**並行上限只管 dwlock 的工作（設計限制）。**" in why and "原因：DW 看不到也不該去管平台的排程" in why)
+    for word in ("（設計限制，見 `tools/README.md`〈執行期防護的細節〉）", "`runtime.restart.typing_file`"):
         check(f"4.0.0: docs/14 已知限制 keeps the line with {word} (not fully fixed, merge B8)", word in limits)
     rows = [l for l in limits.splitlines() if "`stop_gate.py`" in l and "`usage_line.py`" in l]
     check("4.0.0: docs/14 已知限制 says the variants' adapters wrap JSON, no 4.1.0", len(rows) == 1
@@ -30863,7 +30869,7 @@ def test_ki_066_must_read_margin_crlf_2k(tmp):
 KI_067_AGENTS_MAX = 2400  # 5.0.0 KI-067: DW section of templates/AGENTS.md, CRLF bytes (4.0.0 had 2,643)
 KI_067_KEEP = ("PURPOSE.md", "worker 不改", "TASK_REPORT.md", "總監說可以才直接找 PO", "RESUME_STATE.md",
                "PROGRESS / DOING / NEXT_STEP / COMMS", "06b_on_demand_procedures.md", "要對方立刻改行動時發；不回覆；",
-               "PO_REPLY_NEEDED", "交給子代理", "動手做之前先深入找現成的", "常識閘門", "修缺陷 3 輪一組，沒過先研究根因",
+               "PO_REPLY_NEEDED", "交給子代理", "動手做之前先深入找現成的", "常識閘門", "修缺陷先寫假設，3 輪一組，沒過先研究根因",
                "不破壞已通過的基準", "最終驗收屬 PO", "PO 核准", "force push", "reset --hard", "git clean",
                "git stash", "批次刪證據", "自己的 PID", "<language.label>", "回報", "TASK REPORT", "RESUME_STATE",
                "commit 訊息維持原文", "LANG: <language.user>", "系統時鐘", "外包派工也帶")
@@ -39890,10 +39896,10 @@ def test_ki_194_relaxed_to_hints():
     sat next to (ask the mode first, agree the brief before work, setup_check before the report) are still there."""
     for rel, phrase in C3L7_KI194_GONE:
         check(f"KI-194: {rel} no longer says {phrase!r}", phrase not in c3l7_read(*rel.split("/")), rel)
-    for rel in ("docs/12_chat_to_product.md", "docs/12a_before_brief.md"):
+    for rel, left_open in (("docs/12_chat_to_product.md", "照 `docs/12a` 第 1、2 點"), ("docs/12a_before_brief.md", "怎麼問自己拿捏")):  # 6.0.0 (KI-414)
         text = c3l7_read(*rel.split("/"))
-        bare = [m.start() for m in re.finditer("一到三題", text) if "建議" not in text[max(0, m.start() - 12):m.start()]]
-        check(f"KI-194: {rel} gives one to three questions as a hint (建議), not a rule", "一到三題" in text and not bare, bare)
+        bare = re.findall(r"(?:一次|最多|至少)[^，。；\n]{0,4}[一二兩三四五1-5](?:到[一二三四五])?\s*題", text)
+        check(f"KI-194: {rel} leaves the number of questions to the Director", left_open in text and "絕對不要" in text and not bare, bare)
     report = c3l7_section(c3l7_read("docs", "13_bootstrap_details.md"), "## 13. 第一份回報給 PO")
     check("KI-194: docs/13 step 13 lists what the first report covers, order, titles and length the director's",
           "順序、標題和長短自己定" in report and "setup_check.py" in report, "docs/13")
@@ -44324,6 +44330,28 @@ def test_ki_383_git_that_does_not_answer(tmp):
     killed("ki383 a timeout nobody catches", wrong([("            except GitSilent as error:  # not known is never a yes", "            except ZeroDivisionError as error:")], "ki383g2"))
     plain = mutant(TOOLS / "hook_guard.py", [], "ki383g3")
     check("ki383 git answers: released", go(plain, push)[0], "")
+    bare = tmp / "ki383_no_repository"
+    bare.mkdir()
+
+    def not_installed(swaps, tag):
+        """What a PC with no git answers about a folder outside every repository, and about a repository."""
+        module = mutant(TOOLS / "hook_guard.py", swaps, tag)
+        if module is None:
+            return ["no mutant"]
+
+        def run(argv, *a, **more):
+            raise FileNotFoundError(argv[0])
+        module.subprocess = types.SimpleNamespace(run=run, SubprocessError=subprocess.SubprocessError, TimeoutExpired=subprocess.TimeoutExpired, DEVNULL=subprocess.DEVNULL)
+        module.shutil = types.SimpleNamespace(which=lambda name: None)
+        said_ = []
+        for folder in (bare, k.repo):
+            try:
+                said_.append(module.common_dir(str(folder)))
+            except module.GitSilent:
+                said_.append("not known")
+        return said_
+    check("ki383 no git on the PC: outside a repository a yes can be recorded, inside one it is not known", (got := not_installed([], "ki383g6")) == [None, "not known"], got)
+    killed("ki383 no git, and a repository taken for none", not_installed([(" or load_runtime().git_folders(folder)[0]:", ":")], "ki383g7") != [None, "not known"])
     check("ki383 a remote that is really not there is still named", "no remote named upstream" in go(plain, "git push upstream main")[1], "")
     guard = slow(mutant(TOOLS / "hook_guard.py", [], "ki383g4"), ("remote",))
     fresh = mutant(TOOLS / "consent.py", [], "ki383g5")
@@ -44647,6 +44675,14 @@ def test_ki_419_what_was_stopped_is_stopped(tmp):
         call = lambda text, level: ["g", "t.py", text, level]
         pairs, alone = module.same_calls([call("a 1", 2), call("b", 2), call("c", 0)], [call("a 77", 0), call("c", 0)])
         out += ["the same call in both"] * ([(o[2], n[2]) for o, n in pairs] != [("a 1", "a 77"), ("c", "c")] or [c[2] for c in alone] != ["b"])
+        words = lambda text, *args: call(json.dumps([list(args), text]), 2)
+        pairs, alone = module.same_calls([words("", "--count", "3", "x"), words("", "--force", "y")], [words("", "--count", "3", "--jobs", "1", "x"), words("", "y")])
+        out += ["the same call with one more option"] * (len(pairs) != 1 or "--jobs" not in pairs[0][1][2] or [json.loads(c[2])[0][0] for c in alone] != ["--force"])
+        hook = lambda level, *args: ["g", "gate_check.py", json.dumps([list(args), "in"]), level]
+        sides = (folder / "old", folder / "new")
+        f502_write(folder, {"order.md": P419_ORDER.replace("src/a.py", "相關檔案")})
+        both = [module.replayed(hook(level, *args), sides, folder, None, 60) for level, args in ((2, ["order.md"]), (0, ["order.md"]), (2, ["{tmp}/order.md"]))]
+        out += [f"a call only the old one makes, given to both: {both}"] * ([b and b[1][3] for b in both] != [0, None, None])
         row = {"kind": "looser", "name": "g", "tool": "t.py", "call": "a"}
         full = {"false_stop": "KI-1", "happened": "a real case", "still_caught": "ki419 the comparison"}
         suite = {"tools/selftest.py": b'def test_a(tmp):\n    check("ki419 the comparison", True)\n'}
@@ -44669,7 +44705,8 @@ def test_ki_419_what_was_stopped_is_stopped(tmp):
     check("ki419 the comparison", not (left := wrong(fresh("own"))), left)
     for name, swap in (("strength", ('"ask": 1}', '"ask": 0}')), ("words", ("(\"user_words\", \"covers\")", "(\"user_words\",)")), ("case", ("not all(str(r.get(k) or \"\").strip() for k in FALSE_STOP)", "False")),
                        ("check", ('if r["still_caught"] not in checks:', "if False:")), ("ways", ('for words in VAGUE_PATHS:', "for words in ():")),
-                       ("through", ("for n in stops if not new[n][0]]", "for n in stops[:0]]"))):
+                       ("through", ("for n in stops if not new[n][0]]", "for n in stops[:0]]")),
+                       ("more words", ("all(word in left for word in args)", "True")), ("replay", ("if levels[0] == call[3] else None", "if True else None"))):
         module = fresh(name, swap)
         if module is not None:
             try:
@@ -45980,8 +46017,11 @@ def load(name):
     spec = importlib.util.spec_from_file_location(name, pathlib.Path(sys.argv[1], name + ".py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 def peak():
     if sys.platform != "win32":
-        import resource
-        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+        try:  # Linux: this program's own peak. ru_maxrss also holds the peak of the self-test that started it, so nothing seemed to grow
+            return next(int(l.split()[1]) * 1024 for l in open("/proc/self/status") if l.startswith("VmHWM:"))
+        except (OSError, StopIteration):
+            import resource
+            return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
     import ctypes, ctypes.wintypes as w
     class Counters(ctypes.Structure):
         _fields_ = [("cb", w.DWORD), ("faults", w.DWORD)] + [(n, ctypes.c_size_t) for n in ("peak", "now", "a", "b", "c", "d", "e", "f")]

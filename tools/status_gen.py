@@ -676,6 +676,7 @@ def settings(a):
 
 
 def main(argv=None):
+    sys.stdout.reconfigure(encoding="utf-8")  # before parse_args: --help prints CJK too
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, help="the status.py to write")
     ap.add_argument("--force", action="store_true", help="replace an existing --out file")
@@ -693,7 +694,6 @@ def main(argv=None):
     ap.add_argument("--max-lines", type=int)
     ap.add_argument("--width", type=int)
     a = ap.parse_args(argv)
-    sys.stdout.reconfigure(encoding="utf-8")
     try:
         conf = settings(a)
     except (OSError, ValueError) as e:

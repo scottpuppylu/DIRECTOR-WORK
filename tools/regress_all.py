@@ -689,6 +689,7 @@ def record(log, suite, args):
             for form in {str(place), place.as_posix(), json.dumps(str(place))[1:-1], json.dumps(json.dumps(str(place))[1:-1])[1:-1]}:
                 text = text.replace(form, name)
         text = re.sub(r"\{tmp\}(?:[\\/]+[\w.-]+)?", "{tmp}", text)  # the first folder has a name made up at each run
+        text = re.sub(re.escape(re.sub(r"[^A-Za-z0-9]", "-", str(tmp))) + r"-director-work-selftest-[\w-]{8}", "{tmp}", text)  # the same folder as a project name
         with lock, open(log, "a", encoding="utf-8", newline="\n") as out:
             out.write(json.dumps([group, pathlib.Path(tool).name, text[:4000], level], ensure_ascii=False) + "\n")
     run = subprocess.run
@@ -749,16 +750,47 @@ def record(log, suite, args):
 
 def same_calls(old, new):
     """(pairs, calls of OLD nobody can compare). The suite is the same, so its calls come in the same order; a number, a time or an
-    id in one is not what tells them apart."""
+    id in one is not what tells them apart. A call at the same place with every word of the old one and some more is the same call."""
     key = lambda c: (c[1], re.sub(r"[0-9a-f]{7,}|\d+", "#", c[2]))
     pairs, alone = [], []
+
+    def more_of(one, other):
+        try:
+            (args, given), (more, given_too) = json.loads(key(one)[1]), json.loads(key(other)[1])
+            left = iter(more)
+            return one[1] == other[1] and given == given_too and all(word in left for word in args)
+        except (ValueError, TypeError):
+            return False
     match = difflib.SequenceMatcher(None, [key(c) for c in old], [key(c) for c in new], autojunk=False)
     for what, a, b, c, d in match.get_opcodes():
         if what == "equal":
             pairs += zip(old[a:b], new[c:d])
         elif what != "insert":
-            alone += old[a:b]
+            for call in old[a:b]:
+                at = next((i for i in range(c, d) if more_of(call, new[i])), None)
+                if at is None:
+                    alone.append(call)
+                else:
+                    pairs.append((call, new[at]))
+                    c = at + 1
     return pairs, alone
+
+
+def replayed(call, sides, home, env, timeout):
+    """(call, the same call of the other version) for a hook call only the old version makes, or None. A hook gets all it needs in its
+    input, so the same input is given to both versions here; the old one must answer as it did in its own self-test."""
+    try:
+        args, given = json.loads(call[2])
+    except (ValueError, TypeError):
+        return None
+    if not given or not isinstance(args, list) or "{tmp}" in call[2]:
+        return None
+    levels = []
+    for side in sides:
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(side / "tools" / call[1]), *(str(x).replace("{dw}", side.as_posix()) for x in args)],
+                              cwd=home, env=env, timeout=timeout, input=given.replace("{dw}", side.as_posix()), capture_output=True, encoding="utf-8", errors="replace")
+        levels.append(strength(done.returncode, done.stdout))
+    return (call, [*call[:3], levels[1]]) if levels[0] == call[3] else None
 
 
 FALSE_STOP = ("false_stop", "happened", "still_caught")
@@ -952,9 +984,11 @@ def old_tests(a, repo):
             calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
             if side == "old":
                 return calls
-            before = one(name, "old")
+            pairs, lost = same_calls(one(name, "old"), calls)
+            again = {c[2]: replayed(c, (tmp / "old", tmp / "dw"), home, env, a.timeout) for c in lost if c[3]}
+            pairs, lost = pairs + [again[c[2]] for c in lost if again.get(c[2])], [c for c in lost if not again.get(c[2])]
             shutil.rmtree(home, ignore_errors=True)
-            return name, last and (int(last[1]), int(last[2])), fails, same_calls(before, calls)
+            return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost)
 
         def why(name, call):
             return next((r for r in rows if r.get("kind") == "looser" and r.get("name") == name and r.get("tool") == call[1]
@@ -1002,7 +1036,7 @@ def old_tests(a, repo):
     failed = bool(let or wrong_rows or not caught[0] and not a.only)
     print(f"FOUNDATION: {'FAIL' if failed else 'PASS'} from={a.kept} stopped_by_old={caught[0]} stopped_by_new={caught[1]} let_through={len(let)} "
           f"allowed={len(allowed)} not_compared={len(alone)}; passed_by_old={passed[0]} stopped_now={passed[1]}")
-    for word, lines in (("FAIL LOOSER", let), ("FAIL", wrong_rows), ("ALLOWED", allowed), ("STOPPED_NOW", newly), ("~ NOT_COMPARED (the suite did not get there)", [f"{c[0]} {c[1]} {c[2][:300]}" for c in alone])):
+    for word, lines in (("FAIL LOOSER", let), ("FAIL", wrong_rows), ("ALLOWED", allowed), ("STOPPED_NOW", newly), ("~ NOT_COMPARED (this version makes no such call)", [f"{c[0]} {c[1]} {c[2][:300]}" for c in alone])):
         for line in lines:
             print(f"  {word} {line}")
     return 1 if bad or failed else 0
