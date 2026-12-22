@@ -13,6 +13,7 @@ director; this program only shows the words, keeps what the director judged, and
   python -I -X utf8 tools/consent.py done GRANT-ID                              the job is finished: the grant ends
   python -I -X utf8 tools/consent.py status                                     what is open, what is not read yet
   python -I -X utf8 tools/consent.py judged J-xxxxxxxx 同意|不同意|不確定 [--words "HIS SENTENCE"]    a text another tool showed you
+  python -I -X utf8 tools/consent.py small --why "WHAT CHANGES" FILE [FILE ...]   the Director makes a small fix himself (at most 3 files, no core file)
   python -I -X utf8 tools/consent.py tool mcp__server__tool KIND ["WHAT IT DOES"]   what a tool (or mcp__server) is: see KINDS
   python -I -X utf8 tools/consent.py grant --message ID [--times N] -- mcp__server__tool [C-xxxxxxxx]     a tool that pays, sends or deletes
   common options: --transcript FILE, --session ID (default: CLAUDE_CODE_SESSION_ID), --cwd DIR
@@ -1194,7 +1195,7 @@ def judgements(cwd):
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
-    return {"schema_version": 1, "rows": dict(data.get("rows") or {}), "asked": dict(data.get("asked") or {})}
+    return {"schema_version": 1, "rows": dict(data.get("rows") or {}), "asked": dict(data.get("asked") or {}), "small": [r for r in data.get("small") or [] if isinstance(r, dict)]}
 
 
 def keep_judgements(cwd, data):
@@ -1202,6 +1203,7 @@ def keep_judgements(cwd, data):
     rows = sorted(data["rows"].items(), key=lambda r: (bool(r[1].get("judgement")), r[1].get("at") or ""))
     data["rows"] = dict(rows[-KEEP_ROWS:])
     data["asked"] = dict(list(data["asked"].items())[-40:])
+    data["small"] = data["small"][-40:]
     write_file(home(cwd) / JUDGED, data)
 
 
@@ -1278,6 +1280,38 @@ def around(cwd, words, session=None):
 
 
 # ---- what an MCP tool does (6.0.0, KI-410) ----
+
+SMALL_FILES = 3
+
+
+def small(cwd, files, why, session, now=None):
+    """6.0.0 (X-50): the Director makes a small fix himself (a typo, a colour, one number): which files, and what he changes. Whether it is
+    small he judges; looked up here: each file is there and named in full, there are few, and none is a core file of the project."""
+    guard, why = _load("hook_guard"), " ".join(str(why or "").split())
+    if not session:
+        raise NoConsent("不知道是哪個對話（--session）")
+    if len(why) < 4:
+        raise NoConsent("--why 寫一句改了什麼")
+    if not files or len(files) > SMALL_FILES:
+        raise NoConsent(f"寫出要改的檔，最多 {SMALL_FILES} 個；更多就不是小東西，開工單")
+    paths = [guard.arg_path(f, cwd) for f in files]
+    gone = [f for f, p in zip(files, paths) if not os.path.isfile(p)]
+    if gone:
+        raise NoConsent(f"沒有這個檔：{'、'.join(gone)}（小東西是改已經有的檔，名字要寫完整）")
+    core = [f for f, p in zip(files, paths) if guard.core_file(p, cwd)]
+    if core:
+        raise NoConsent(f"{'、'.join(core)} 是登記過的核心檔：開工單，不當小東西改")
+    data = judgements(cwd)
+    data["small"].append({"files": paths, "why": why[:300], "session": session, "at": stamp_of(now)})
+    keep_judgements(cwd, data)
+    return paths
+
+
+def small_files(cwd, session, now=None):
+    """The files this conversation may fix by itself: recorded in the last HOURS hours."""
+    since = (now or datetime.datetime.now().astimezone()) - datetime.timedelta(hours=HOURS)
+    return {p for r in judgements(cwd)["small"] if session and r.get("session") == session and (_load("_runtime").parse_iso(r.get("at") or "") or since) > since for p in r.get("files") or []}
+
 
 def tool_known(cwd, tool, kind, note="", now=None):
     """What an MCP tool (or every other tool of its server: mcp__server) does, as the Director registers it: one of KINDS."""
@@ -1403,12 +1437,19 @@ def main(argv=None):
     p.add_argument("judgement", help="同意、不同意 or 不確定")
     p.add_argument("--words", help="the one of his sentences it rests on")
     p.add_argument("--note", default="")
+    p = sub.add_parser("small", parents=[common])
+    p.add_argument("--why", required=True)
+    p.add_argument("files", nargs="+")
     p = sub.add_parser("tool", parents=[common])
     p.add_argument("tool")
     p.add_argument("kind", help=KINDS_HELP)
     p.add_argument("note", nargs="?", default="")
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "small":
+            paths = small(a.cwd, a.files, a.why, a.session)
+            print(f"CONSENT: SMALL {a.why}（這個對話 {HOURS} 小時內可以改）\n  " + "\n  ".join(paths) + "\n  改完看成品，用一句話告訴使用者改了什麼")
+            return 0
         if a.cmd == "tool":
             path = tool_known(a.cwd, a.tool, a.kind, a.note)
             print(f"CONSENT: TOOL {a.tool}：{a.kind}（{'每次呼叫都要對得到使用者的同意' if KINDS[a.kind] else '這個專案以後不再問'}）\n  寫入：{path}")

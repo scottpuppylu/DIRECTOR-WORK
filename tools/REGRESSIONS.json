@@ -3749,6 +3749,38 @@
       "layer": "base",
       "suite": "tools/selftests/test_b1_text_is_not_run.py",
       "expect": "a report, a search word, a comment or a commit message that names consent.py grant goes on; every form that runs it is stopped for a worker, code in a here-document included, and what cannot be told names its piece; --hook pre-tool asks who records too."
+    },
+    {
+      "name": "test_b1_a_change_no_order_covers_stops_once",
+      "ki": "KI-344",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_orders.py",
+      "expect": "a worker, a subagent or a conversation nobody registered that changes a project file no order out covers stops once and says what to do; covered files, documents, logs, ignored files and the user's own conversation never stop; a core file stops every time."
+    },
+    {
+      "name": "test_b1_both_hooks_ask_for_the_order",
+      "ki": "KI-354",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_orders.py",
+      "expect": "the installed hook and --hook pre-tool both stop it once, by a file tool or a shell line, in a linked worktree too."
+    },
+    {
+      "name": "test_b1_the_director_makes_a_small_fix",
+      "ki": "KI-344",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_orders.py",
+      "expect": "a small fix the Director recorded (consent.py small) goes through the platform-neutral hook with its commit; another file, a core file, the settings, a push, a delete and a commit of everything do not."
+    },
+    {
+      "name": "test_b1_words_of_an_earlier_conversation",
+      "ki": "KI-352",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_consent.py",
+      "expect": "an approval recorded afterwards rests on his words: said in an older conversation of the project they count once what he said since was read; found nowhere, only in another project or taken back they are none; a platform with no record still records UNVERIFIED."
     }
   ]
 }

@@ -126,7 +126,9 @@ DEFAULTS = {
               "write_tools": ["Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch", "mcp__*__write*",
                               "mcp__*__edit*", "mcp__*__create_file", "mcp__*__create_directory", "mcp__*__move_file",
                               "mcp__*__delete_file", "mcp__*__apply_patch", "mcp__*__str_replace*"],
-              "director_may_write": []},
+              "director_may_write": [],
+              # 6.0.0 (KI-344): globs of the files the project lives on, and those the user called important: no change without an order
+              "core_files": []},
     "restart": {"inflight_globs": ["*.lock", ".dw_locks/*.lock"], "dispatch_log": None, "typing_file": None,
                 "typing_window_s": 120},
     # 4.0.0 B7 (N11): proof that the rules were really loaded (doctor.py --rules-load). log: the rule-load records the
@@ -437,6 +439,7 @@ PROJECT_DEFAULTS = {
     "consent_reading": ("使用者對放寬安全、驗收的回答，總監讀過並記下判斷才算（KI-408）", True),
     "delete_names": ("刪分支、標籤或工作資料夾：每個名字都列給使用者看過（consent.py）", True),
     "own_scratch": ("這個對話自己建立、沒有報告提到的暫存夾可以刪（KI-369）", True),
+    "order_first": ("改到專案的檔案卻對不到工單：每個對話停一次，先說明（KI-344、KI-354）", False),
     "nothing_checked": ("什麼都沒查到就印 NOT_CHECKED，結束碼 3，不算通過（KI-411）", False),
     "saving": ("存檔（git add／commit、寫接續檔）在用量到停止線時也放行（KI-412）", False),
     "blocked_mark": ("待辦寫 BLOCKED、「卡住：」或 UNBLOCK_AT 才算卡住（stop_gate.py）", False),

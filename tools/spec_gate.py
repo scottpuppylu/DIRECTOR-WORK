@@ -523,7 +523,7 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
     if stance and stance[0] in (False, "whole"):  # KI-372: anything beside the card's words is read first
         after = [(at, m) for at, m in order if at > at_last and tr.is_user(m, own)]
         newest = max([at_last] + [at for at, _ in after])
-        if (after or stance[0] is False and plain(stance[1][1]) != plain(want)) and read != newest:
+        if (after or stance[0] is False and plain(stance[1][1]) != plain(want)) and read not in (newest, "shown"):
             shown = "\n".join(f"    [{at}] {' '.join(tr.HOST_BLOCKS.sub(' ', str(m.get('content') or '')).split())[:600]}"
                               for at, m in [(at_last, stance[2]), *after[-10:]])
             return None, (f"READ_FIRST: 使用者說的不只是卡上那句確認原話，或之後又說了話；先讀完整原文：\n{shown}\n    讀完確定是核准這張卡，"
@@ -553,6 +553,30 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
                       "使用者說的；代理不能自己核准，要使用者在對話裡親口確認")
     return None, ("NO_USER_WORDS: 對話紀錄裡找不到使用者說過的這句確認原話（工具輸出、子代理的提示都不算）；"
                   "原話要照使用者說的寫進初衷卡")
+
+
+def earlier_evidence(words, transcript, brief, since, reader, read):
+    """6.0.0 KI-352: chat_evidence in the older conversations of the project, for words that are not in this one. What he said here since
+    then may change it, so it is read first, together with what he said there. Found nowhere: no approval."""
+    path, want, tr, why = pathlib.Path(transcript), squash(words), load_transcript_reader(), None
+    own, talk = tr.load_reader(reader), load_sibling("consent")
+    here = [(place(m, at), m) for at, m in enumerate(tr.iter_messages(path, own, results=False)) if isinstance(m, dict) and tr.is_user(m, own)]
+    for old in sorted(path.parent.glob("*.jsonl"), key=lambda p: -p.stat().st_mtime) if want else []:
+        if old.name == path.name or not any(want in squash(m["text"]) for m in talk.said_since(old, 0)[0]):
+            continue
+        evidence, why = chat_evidence(words, old, brief, since, reader, "shown")
+        if evidence is None:
+            continue
+        newest = max((at for at, _ in here), default=-1)
+        if here and read != newest:
+            there = chat_evidence(words, old, brief, since, reader)[1] or f"    （對話 {old.stem}）{evidence['said'][:600]}"
+            shown = "\n".join(line for line in there.splitlines() if line.startswith("    ") and "--read" not in line)
+            shown += "".join(f"\n    [{at}] {' '.join(tr.HOST_BLOCKS.sub(' ', str(m.get('content') or '')).split())[:600]}" for at, m in here[-10:])
+            return None, (f"READ_FIRST: 這句確認原話是使用者在更早的對話（{old.stem}）說的，之後他在這個對話又說了話；先讀完整原文：\n{shown}\n    讀完確定是核准這張卡，"
+                          f"再跑一次並加 `--read {newest}`；是反對、要改或看不懂，就改卡或用選項卡問使用者，不要加")
+        return dict(evidence, read_upto=newest), None
+    return None, why or ("NO_USER_WORDS: 這個對話和這個專案更早的對話裡，都找不到使用者說過卡上這句確認原話，不算同意："
+                         f"「{' '.join(str(words).split())[:200]}」。照他真的說過的話寫；沒說過就把卡貼給他看、再問一次")
 
 
 def approved_since(folder, rev, sha):
@@ -957,8 +981,9 @@ def approve_locked(brief, text, data, folder, sha, rev, lines, from_chat, transc
         if transcript:
             evidence, why = chat_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief,
                                           approved_since(folder, rev, sha), reader, read)
-            if why and (why.startswith("NO_TRANSCRIPT")  # KI-223 ruling: cannot be read -> recorded, no block
-                        or isinstance(transcript, OwnTranscript) and why.startswith("NO_USER_WORDS")):  # KI-352
+            if why and why.startswith("NO_USER_WORDS") and isinstance(transcript, OwnTranscript):  # KI-352: there is a record, so he is looked up in it
+                evidence, why = earlier_evidence(field(strip_comments(text), "使用者確認原話"), transcript, brief, approved_since(folder, rev, sha), reader, read)
+            if why and why.startswith("NO_TRANSCRIPT"):  # KI-223 ruling: cannot be read -> recorded, no block
                 evidence, unread = {"source": "brief", "verified": False, "status": "UNVERIFIED",
                                     "why": why.split(":")[0], "transcript": pathlib.Path(transcript).as_posix()}, why
             elif why:

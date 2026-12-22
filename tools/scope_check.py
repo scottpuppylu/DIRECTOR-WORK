@@ -91,6 +91,42 @@ def parse_list(text, key):
     return None
 
 
+def orders_in(director):
+    """The order files a DIRECTOR folder has out: those of the dispatch log with no DONE line; all of them when the log names none."""
+    files = [p for p in sorted((director / "orders").rglob("*.md")) if p.is_file()] if (director / "orders").is_dir() else []
+    try:
+        text = (director / "DIRECTOR_LOG.md").read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        text = ""
+    if not re.search(r"^(?:[^|`]*\|[ \t]*)?DISPATCH[ \t]", text, re.M):
+        return files
+    spec = importlib.util.spec_from_file_location("dw_pause_ctl", pathlib.Path(__file__).with_name("pause_ctl.py"))
+    pause = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(pause)
+    out = [wo.lower() for wo in pause.open_orders(text)]
+    return [p for p in files if any(p.stem.lower() == wo or p.stem.lower().startswith(wo + "-") for wo in out)]
+
+
+def covering_order(rel, directors):
+    """6.0.0 (KI-344, KI-354): the order that is out and whose SCOPE holds the file REL (from the project's top), or None. An order without a
+    SCOPE list (the project's own form) covers what it names: the file, or a folder above it."""
+    rel = rel.replace("\\", "/")
+    for order in dict.fromkeys(p for d in directors for p in orders_in(d)):
+        try:
+            text = order.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        scope = parse_list(text, "SCOPE")
+        if scope is not None:
+            if any(g != "NONE" and glob_regex(g).fullmatch(rel) for g in scope):
+                return order
+        else:
+            said = set(re.findall(r"[\w.@+~*?-]+(?:/[\w.@+~*?-]*)*", text.replace("\\", "/")))
+            if any(w.rstrip("/") in (rel, rel.rsplit("/", 1)[-1]) or "/" in w and (rel.startswith(w.rstrip("/*") + "/") or glob_regex(w).fullmatch(rel)) for w in said if len(w) > 2):
+                return order
+    return None
+
+
 NOTE = re.compile(r"(?<=[^/\s])\s*（[^（）/]*）\s*$")
 
 

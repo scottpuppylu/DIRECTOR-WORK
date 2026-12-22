@@ -261,8 +261,17 @@ BLOCK_RULES = [
                    ["Bash", "git restore --staged notes.txt"], ["Bash", "echo \"git reset --hard\""]]},
     {"id": "DW6", "purpose": "a session marked director does not change files itself",
      "why_not_remind": "the Director's writes skip the worker's review; the platform setting is the fence, this the belt",
+     "allowed": "dispatch it; a small fix (a typo, a colour, one number) he records with consent.py small --why TEXT FILE and makes himself, "
+                "then git add / git commit -m TEXT -- FILE",
      "negatives": [["Bash", "git status"], ["Bash", "git branch --list"], ["Read", "PLAN.md"],
                    ["Bash", "tree -L 2 docs"], ["Bash", "tree -R docs"], ["Bash", "tree -P R -L 1 docs"]]},
+    {"id": "NO_ORDER", "purpose": "6.0.0 KI-344, KI-354: a worker or subagent that changes a project file no order covers stops once and says what it "
+     "is; a file registered as a core file (runtime.roles.core_files) waits for its order",
+     "why_not_remind": "work handed out by chat skips every check of the order, and nobody notices until it is merged",
+     "allowed": "covered by an order that is out: nothing stops. No order: tell the Director, who adds it, or, when it is a small thing or what the "
+                "user just asked for, make the same call again (stopped once per conversation)",
+     "negatives": [["Bash", "git diff src/app.py"], ["Write", "DIRECTOR/RESUME_STATE.md"], ["Write", "docs/notes.md"], ["Bash", "python -m pytest -q"],
+                   ["Bash", "python build.py > build.log"]]},
 ]
 WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "time", "xargs", "call", "timeout", "nice", "ionice", "stdbuf",
             "doas", "watch"}
@@ -6343,7 +6352,7 @@ def not_text(command, shell_name, plain=lambda name, args: False, depth=0):
         return command
 
 
-CONSENT_VERBS = r"(?:grant|ready|read|done|tool|judged|project[-_]rule|rule)"
+CONSENT_VERBS = r"(?:small|grant|ready|read|done|tool|judged|project[-_]rule|rule)"
 CONSENT_NAMED = re.compile(r"consent\.py|import\s+consent\b|from\s+consent\b|['\"]consent['\"]", re.I)
 
 
@@ -6959,6 +6968,141 @@ def director_write(roles, written, gits, cwd, home, unseen=None):
     return next((f"git {g}" for g in gits), None)
 
 
+def project_roles(config, cwd):
+    """runtime.roles of the project's director_work.json (the one given, else the one of CWD's project)."""
+    rt = load_runtime()
+    try:
+        return rt.load_runtime(config or rt.config_for(cwd or os.getcwd()))[0].get("roles") or {}
+    except Exception:  # noqa: BLE001 - doctor reports a config nobody can read
+        return {}
+
+
+def load_scope():
+    spec = importlib.util.spec_from_file_location("dw_scope_check", pathlib.Path(__file__).with_name("scope_check.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# files a run leaves behind, not the product
+RUN_OUTPUT = (".log", ".tmp", ".out", ".diff", ".patch", ".bak", ".pyc")
+
+
+def project_file(path, config=None):
+    """(the file from the top of its working tree, that top, the DIRECTOR folders of the project) for a file of a project that uses DW and
+    has work orders; None for a document, a DIRECTOR file, the output of a run and a file of no such project."""
+    here = pathlib.Path(path)
+    top = next((p for p in here.parents if (p / ".git").exists()), None)
+    if top is None:
+        return None
+    rel = here.relative_to(top).as_posix()
+    low, parts = rel.lower(), rel.lower().split("/")
+    if "director" in parts[:-1] or parts[0] == "docs" and len(parts) > 1 or low.endswith((".md", ".rst", ".txt", *RUN_OUTPUT)):
+        return None
+    tops = [top]
+    if (top / ".git").is_file():  # a linked worktree: the orders may stand in the main checkout only
+        found = re.match(r"gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]", (top / ".git").read_text(encoding="utf-8", errors="replace"))
+        tops += [pathlib.Path(found.group(1))] if found else []
+    folders = [d for t in tops for d in (t / "DIRECTOR",) if any((d / n).exists() for n in ("director_work.json", "DIRECTOR_LOG.md", "orders"))]
+    if config and pathlib.Path(config).is_file():
+        folders.append(pathlib.Path(config).resolve().parent)
+    return (rel, top, list(dict.fromkeys(folders))) if folders else None
+
+
+def core_file(path, cwd, roles=None, config=None):
+    """Is this one of the files the project registered in runtime.roles.core_files?"""
+    if roles is None:
+        roles = project_roles(config, cwd)
+    globs = [g if "/" in g else "**/" + g for g in roles.get("core_files") or [] if isinstance(g, str)]
+    if not globs:
+        return False
+    top = next((p for p in pathlib.Path(path).parents if (p / ".git").exists()), None)
+    inside = [pathlib.Path(path).relative_to(top).as_posix()] if top else []
+    return any(re.fullmatch(load_scope().glob_body(g.replace("\\", "/")), t, re.I if os.name == "nt" else 0) for g in globs for t in inside)
+
+
+def order_stop(call, written, roles, worker, config=None):
+    """6.0.0 (KI-344, KI-354): (rule id, "", text) when this call changes a file of the project that no order covers: once per conversation and
+    agent for a worker, every time for a core file; else None. worker: True / False as the project registered the session, None when it did
+    not: then a subagent is one, and a conversation in which the user wrote nothing. Whether the work is a small thing nobody can read
+    from the file: the agent says so by doing the same again, and the Director gets a note. Anything that cannot be read stops nothing."""
+    cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    found = []
+    for word in written:
+        if not isinstance(word, str) or KI276_HOLDS_VAR.search(word) or word.lower() in NULL_SINKS:
+            continue
+        path = arg_path(word, cwd)
+        place = project_file(path, config)
+        if place:
+            found.append((path, *place, core_file(path, cwd, roles)))
+    if not found:
+        return None
+    if worker is None:
+        worker = bool(call.get("agent_id")) or not load_consent().user_wrote(call.get("transcript_path"))
+    core = [f for f in found if f[4]]
+    if not core and (not worker or (load_runtime().project_rule("order_first", cwd, config) or {}).get("use", "").lower() == "off"):
+        return None
+    scope = load_scope()
+    loose = [f for f in (core or found) if scope.covering_order(f[1], f[3]) is None]
+    loose = [f for f in loose if subprocess.run(["git", "-C", str(f[2]), "check-ignore", "-q", f[1]], capture_output=True, timeout=10).returncode != 0]
+    if not loose:
+        return None
+    names = "、".join(dict.fromkeys(f[1] for f in loose))[:200]
+    if core:
+        return "NO_ORDER", "", (f"這一步還沒執行：{names} 是登記過的核心檔（runtime.roles.core_files），派出去還沒完成的工單沒有一張的 SCOPE 包含它。"
+                                "總監先開工單、SCOPE 寫進這個檔、記 DISPATCH，再照原樣做一次。工作線和子代理回報總監，不要換別的寫法做同一件事。")
+    if not load_consent().ask_tool(call, "NO_ORDER", "NO_ORDER"):
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("dw_notices", pathlib.Path(__file__).with_name("notices.py"))
+        notices = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(notices)
+        notices.post(loose[0][3][0] / ".dw_state", f"no_order:{call.get('agent_id') or call.get('session_id') or '-'}",
+                     f"NO_ORDER 有人改了 {names}，對不到派出去的工單（KI-344）：是正式的工作就補工單，是小東西就不用理")
+    except Exception:  # noqa: BLE001 - the note is extra, the stop stands
+        pass
+    return "NO_ORDER", "", (f"這一步還沒執行，每個對話只停這一次：{names} 不在任何一張派出去還沒完成的工單的 SCOPE 裡。"
+                            "是正式的工作：回報總監補工單（或補 SCOPE），再做。是小東西，或使用者剛剛直接交代的：回報裡寫一句改了什麼，照原樣再做一次就會執行。")
+
+
+def order_question(call, written, roles, worker, config=None):
+    try:
+        return order_stop(call, written, roles, worker, config)
+    except Exception:  # noqa: BLE001 - which orders there are cannot be read: rule_hints and the review still look
+        return None
+
+
+def small_fix(call, written, gits):
+    """(written, gits) without what the Director recorded as a small fix of his own (consent.py small): those files, and git add / commit that
+    names only them."""
+    if not written and not gits:
+        return written, gits
+    cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    try:
+        files = load_consent().small_files(cwd, call.get("session_id"))
+    except Exception:  # noqa: BLE001 - not known: nothing is recorded
+        files = set()
+    if not files or call.get("agent_id"):
+        return written, gits
+    left = [w for w in written if arg_path(w, cwd) not in files]
+    if gits and set(gits) <= {"add", "commit"}:
+        given = shell_view(call)
+        line, kind = given["tool_input"]["command"], "powershell" if given.get("tool_name") == "PowerShell" else "bash"
+        named = []
+        for name, rest in simple_commands(FIXED_TEXT[kind].sub("'text'", line), kind):
+            if name != "git":
+                continue
+            sub, words = git_split(rest)
+            if sub == "add":
+                named.append(bool(words) and all(w == "--" or arg_path(w, cwd) in files for w in words))
+            elif sub == "commit":
+                at = words.index("--") if "--" in words else len(words)
+                named.append(len(words) > at + 1 and words[:at - 1] == ["-m"] and at == 2 and all(arg_path(w, cwd) in files for w in words[at + 1:]))
+        if named and all(named):
+            gits = []
+    return left, gits
+
+
 def pre_tool_hook(config, fmt, block_path=None, seen=None):
     """--hook pre-tool: block a dangerous command (runtime.danger) and any write by a director session (DW6).
     seen: what is known so far (call, director), for hook_error when a check fails (5.0.0 KI-228)."""
@@ -6978,11 +7122,13 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     lines, written, cwd, gits = call_facts(call, roles.get("write_tools") or [], unseen)
     home = rule_path(str(pathlib.Path.home()), None)
     if seen["director"]:
-        what = director_write(roles, written, gits, cwd, home, unseen)
+        what = director_write(roles, *small_fix(call, written, gits), cwd, home, unseen)
         if what:
             block_log(block_path, call, "deny", "DW6")
             return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
-                                 "(runtime.roles); the Director dispatches and reviews, a worker changes files", fmt)
+                                 "(runtime.roles); the Director dispatches and reviews, a worker changes files. A small fix (a typo, a colour, one number; "
+                                 f"no core file) he records and then makes himself: python -I -X utf8 \"{pathlib.Path(__file__).with_name('consent.py').as_posix()}\" "
+                                 "small --why TEXT FILE, then the same call again; save it with git add FILE and git commit -m TEXT -- FILE", fmt)
     data = load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
     left, notes = call, []
     if isinstance(call.get("tool_input"), dict) and isinstance(call["tool_input"].get("command"), str) and call.get("tool_name") in SHELL_TOOLS:
@@ -7005,6 +7151,10 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
         if stop:
             block_log(block_path, call, "deny", stop[0])
             return rt.hook_block(f"ASK_FIRST [{stop[0]}] {stop[2]}", fmt)
+        stop = order_question(call, written, roles, not seen["director"] if roles.get("director_sessions") else False if seen["director"] else None, config)
+        if stop:
+            block_log(block_path, call, "deny", stop[0])
+            return rt.hook_block(f"[{stop[0]}] {stop[2]}", fmt)
     if hit:
         block_log(block_path, call, "deny", hit["id"])
         return rt.hook_block(f"DANGER_BLOCKED [{hit['id']}] {hit['what']}: {hit['reason']}", fmt)
@@ -7250,6 +7400,9 @@ def judged(a, seen):
         why = why + more if why and "PO" in why else why
         hits = [(d, i, r + more if i in ("G01", "G02") else r) for d, i, r in hits]
     stop = None if a.only else asks_first(call, data, a.profile, hits if data is not None else None, notes, a.config)
+    if not stop and not a.only and data is not None:
+        roles = project_roles(a.config, call.get("cwd"))
+        stop = order_question(original, call_facts(call, roles.get("write_tools") or [])[1], roles, None if sessions is None else a.profile == "worker", a.config)
     if data is not None and not stop and not isinstance(command, str):  # the Director has said what this MCP tool does, or it is a yes on record
         name = str(mcp_call(call).get("tool_name") or "")
         gone = settled(data, name.startswith("mcp__") and load_consent().tool_kind(call.get("cwd") or os.getcwd(), name, re.match(r"mcp__.+?(?=__)|", name).group(0)))
