@@ -313,7 +313,7 @@ def tool_said(raw):
 
 def said_since(path, start, stop=None):
     """(messages of the user from byte START on, each with its offset; the byte the next look starts at). STOP: not from there on.
-    One line at a time, and what a tool answered is most of a conversation and is not parsed (6.0.0, KI-425: it can be over 2 GB)."""
+    One line at a time, and what a tool answered is most of a conversation and is not parsed (6.0.0, KI-427: it can be over 2 GB)."""
     found, end = [], start
     for offset, raw in lines_from(path, start):
         if stop is not None and offset >= stop:
@@ -328,7 +328,7 @@ def said_since(path, start, stop=None):
 
 
 def said_back(path, enough):
-    """once(said_since(path, 0)[0])[-ENOUGH:] read from the end back, no further than those need (6.0.0, KI-425). When he said less, or
+    """once(said_since(path, 0)[0])[-ENOUGH:] read from the end back, no further than those need (6.0.0, KI-427). When he said less, or
     nothing, that is known only at the start of the file: all of it is read, one line at a time."""
     end = stop = os.path.getsize(path)
     found, step = [], CHUNK

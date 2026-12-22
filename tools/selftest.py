@@ -11270,7 +11270,7 @@ def worker_loop(groups):
 
 
 def away_from_home():
-    """6.0.0 KI-425: a test never meets a real conversation: no conversation is the current one, and the home folder is an empty one of this run."""
+    """6.0.0 KI-427: a test never meets a real conversation: no conversation is the current one, and the home folder is an empty one of this run."""
     os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
     os.environ.pop("CLAUDE_CONFIG_DIR", None)
     home = tempfile.mkdtemp(prefix="director_work_home_")
@@ -46003,8 +46003,8 @@ print(json.dumps({"ok": bool(found), "sha": (found or {}).get("transcript_sha256
 '''
 
 
-def test_ki_425_a_huge_conversation(tmp):
-    """6.0.0 KI-425: a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action
+def test_ki_427_a_huge_conversation(tmp):
+    """6.0.0 KI-427: a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action
     and the approval of a card take under 100 MB, the first in two seconds, and what the user said right after his yes or at the very end is still seen."""
     k, _ = p520_consent(tmp, "ki425", steady=True)
     u, drop = k.user, "git branch -D feature-x"
@@ -46077,8 +46077,8 @@ def test_ki_425_a_huge_conversation(tmp):
     check("ki425 the check before an action takes two seconds at most", not slow, slow)
 
 
-def test_ki_425_the_readers_keep_little(tmp):
-    """6.0.0 KI-425: the one reader gives the same messages, calls and numbers line by line as with every line parsed; a line that cannot matter is counted, a
+def test_ki_427_the_readers_keep_little(tmp):
+    """6.0.0 KI-427: the one reader gives the same messages, calls and numbers line by line as with every line parsed; a line that cannot matter is counted, a
     last line that is still being written is left out, and a file that is no UTF-8 is not read as empty."""
     reader, consent = load_tool_240("transcript_reader"), load_tool_240("consent")
     ask = {"questions": [{"question": "要推嗎", "options": [{"label": "推", "description": "現在"}, {"label": "不推", "description": ""}]}]}
@@ -46120,8 +46120,8 @@ def test_ki_425_the_readers_keep_little(tmp):
             killed(f"ki425 {what}", mine(module.iter_messages(path, results=False)) != mine(reader.read_messages(rows)))
 
 
-def test_ki_425_no_test_meets_a_real_conversation(tmp):
-    """6.0.0 KI-425: during a test run no conversation is the current one and the home folder is an empty one, so that no test reads what the user said today."""
+def test_ki_427_no_test_meets_a_real_conversation(tmp):
+    """6.0.0 KI-427: during a test run no conversation is the current one and the home folder is an empty one, so that no test reads what the user said today."""
     probe = "import importlib.util, os, pathlib, sys\nspec = importlib.util.spec_from_file_location('st', sys.argv[1])\nm = importlib.util.module_from_spec(spec)\nsys.modules['st'] = m\n" \
             "spec.loader.exec_module(m)\nm.away_from_home()\nprint(m.load_tool_240('spec_gate').own_transcript(), pathlib.Path.home() == pathlib.Path(sys.argv[2]), 'CLAUDE_CONFIG_DIR' in os.environ)\n"
     home = tmp / "ki425 home"
@@ -46886,9 +46886,9 @@ def main(argv=None):
         guarded(test_ki_410_the_projects_rule_and_a_lasting_yes, tmp)
         guarded(test_ki_418_an_action_of_a_platform, tmp)
         guarded(test_ki_418_the_way_named_can_be_gone, tmp)
-        guarded(test_ki_425_a_huge_conversation, tmp)
-        guarded(test_ki_425_the_readers_keep_little, tmp)
-        guarded(test_ki_425_no_test_meets_a_real_conversation, tmp)
+        guarded(test_ki_427_a_huge_conversation, tmp)
+        guarded(test_ki_427_the_readers_keep_little, tmp)
+        guarded(test_ki_427_no_test_meets_a_real_conversation, tmp)
         # ---- 520 end ----
         groups, QUEUE = QUEUE, None
         if WORKER:

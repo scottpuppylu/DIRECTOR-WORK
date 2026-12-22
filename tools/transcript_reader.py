@@ -41,7 +41,7 @@ read_messages(source) giving this shape. It may also give is_user(msg), tool_cal
 name: Read / Glob / Grep / Write / Edit / ...}) and PATH_FIELDS (input fields holding a path); the defaults are this
 module's. A reader without read_messages, or one that cannot be loaded -> ReaderError.
 
-6.0.0 (KI-425): a conversation can be over 2 GB. A file is read line by line and never held: numbered() is the one way in, a line that
+6.0.0 (KI-427): a conversation can be over 2 GB. A file is read line by line and never held: numbered() is the one way in, a line that
 cannot matter is counted and not parsed, and the caller keeps only what it needs.
 
 Limits: the Claude Code format is not documented; the AskUserQuestion answer is read from toolUseResult.answers and,

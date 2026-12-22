@@ -940,7 +940,7 @@ def old_tests(a, repo):
             log = tmp / f"{side}_{name}.calls"
             log.write_bytes(b"")
             env = dict(os.environ, TMP=str(home), TEMP=str(home), TMPDIR=str(home), HOME=str(home), USERPROFILE=str(home))
-            for name_ in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):  # 6.0.0 (KI-425): an old test does not meet the conversation it is run from
+            for name_ in ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR"):  # 6.0.0 (KI-427): an old test does not meet the conversation it is run from
                 env.pop(name_, None)
             done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--record", str(log), str(tmp / side / DEFAULT_SUITE), "--only", name], cwd=tmp / side,
                                   env=env, timeout=a.timeout,

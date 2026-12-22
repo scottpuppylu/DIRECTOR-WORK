@@ -486,7 +486,7 @@ def chat_evidence(words, transcript, brief=None, since=None, reader=None, read=N
     path = pathlib.Path(transcript)
     tr = load_transcript_reader()
     own = tr.load_reader(reader)  # ReaderError goes to the caller (main checks --reader first: exit 2)
-    try:  # 6.0.0 (KI-425): a conversation can be over 2 GB: read once line by line, kept is what he said and where the agent wrote these words
+    try:  # 6.0.0 (KI-427): a conversation can be over 2 GB: read once line by line, kept is what he said and where the agent wrote these words
         order = []
         for at, m in enumerate(tr.iter_messages(path, own, results=False)):
             if isinstance(m, dict) and (tr.is_user(m, own) or m.get("role") == "assistant" and want and want in squash(str(m.get("content") or ""))):

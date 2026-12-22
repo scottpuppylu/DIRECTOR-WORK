@@ -6558,7 +6558,7 @@ def past_calls(path, names=()):
             for raw in fh:
                 use = b'"tool_use"' in raw and (not look or any(n in raw.lower() for n in look))
                 if not use and (b'"tool_result"' not in raw or not any(i.decode("utf-8", "replace") in asked for i in answered.findall(raw))):
-                    continue  # the answer to a call that is not looked for is not parsed (KI-425)
+                    continue  # the answer to a call that is not looked for is not parsed (KI-427)
                 try:
                     entry = json.loads(raw.decode("utf-8", "replace"))
                     parts = entry["message"]["content"]

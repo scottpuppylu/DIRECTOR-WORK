@@ -147,7 +147,7 @@ def content_text(content):
 
 def read_calls(files, keep=None):
     """(calls in reading order, results by tool_use_id, counts, transcript records). KEEP(result): what is kept of a result, made at once:
-    all the answers of the tools of one conversation do not fit in memory (6.0.0, KI-425)."""
+    all the answers of the tools of one conversation do not fit in memory (6.0.0, KI-427)."""
     calls, results, counts, sources = {}, {}, {"duplicates": 0, "bad_lines": 0}, []
     order = 0
     for path in files:

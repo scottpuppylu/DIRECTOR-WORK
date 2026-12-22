@@ -3703,24 +3703,24 @@
       "expect": "5.1.0 asked the user on the spot; now the line stops until his yes is recorded, so the stop never names a line consent.py refuses."
     },
     {
-      "name": "test_ki_425_a_huge_conversation",
-      "ki": "KI-425",
+      "name": "test_ki_427_a_huge_conversation",
+      "ki": "KI-427",
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action and the approval of a card take under 100 MB, the first in two seconds, and what the user said right after his yes or at the very end is still seen."
     },
     {
-      "name": "test_ki_425_the_readers_keep_little",
-      "ki": "KI-425",
+      "name": "test_ki_427_the_readers_keep_little",
+      "ki": "KI-427",
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the one reader gives the same messages, calls and numbers line by line as with every line parsed; a line that cannot matter is counted, a last line that is still being written is left out, and a file that is no UTF-8 is not read as empty."
     },
     {
-      "name": "test_ki_425_no_test_meets_a_real_conversation",
-      "ki": "KI-425",
+      "name": "test_ki_427_no_test_meets_a_real_conversation",
+      "ki": "KI-427",
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
