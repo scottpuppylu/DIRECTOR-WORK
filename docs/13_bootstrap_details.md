@@ -15,7 +15,7 @@
 | 4 | 專案 `CLAUDE.md` 最上方加總監段落 | git 身分、push |
 | 5 | 登記 PO 指示，寫總監自己的 RESUME_STATE | — |
 | 6 | 待決頁：網頁發布並置頂、本機帳、備援、`setup_check` | 不要網頁時改用本機帳 |
-| 7 | 壓縮門檻 25 萬：開第一位 worker 前，只設那位 worker 的資料夾 | `.gitignore` 要不要改 |
+| 7 | 壓縮門檻 40 萬：開第一位 worker 前，只設那位 worker 的資料夾 | `.gitignore` 要不要改 |
 | 8 | 量固定成本基準（不花額度） | — |
 | 9 | 列無關 plugin | 要關哪些 |
 | 10 | 記憶索引大小 | — |
@@ -144,18 +144,18 @@ DIRECTOR/
 6. 從這一步起，照 `docs/06` 每輪第一步，在唯讀收集時讀待決頁（網頁和 `PO_PENDING.md`）上 PO 已回覆的項目，和聊天裡還沒處理的回答（`docs/03`）。對外分享另循 `docs/08`。
 7. 檢查：`python -I -X utf8 <RULES>/tools/setup_check.py <WS>/DIRECTOR` 要 exit 0。兩行缺了、格式不對，exit 1。它只驗格式：偽造的 Artifact 網址、`NONE reason=x` 也會過，所以第一份回報（第 13 步）要貼出發布和置頂時工具回傳的結果原文。
 
-## 7. 壓縮門檻（25 萬）
+## 7. 壓縮門檻（40 萬）
 
 **時點**：壓縮門檻只在開第一位 worker 前設定，而且只設定那位 worker 的資料夾：`setup_project_settings.py --repo <worker 的資料夾> --only-this` 報告模式 → 確認忽略規則（下面第 3 點）→ 加 `--apply` → 再跑報告模式要 `OK` → `git -C <worker 的資料夾> check-ignore -q .claude/settings.local.json`（exit 0）→ 開線 → 用 `get_usage` 讀該 worker 的 `contextWindow`（讀不到記 NOT_VERIFIED，不當成已生效）。設定完同步寫進 `GUARDS.md`（第 11 步）。小白快速路徑一定這樣做；一般模式也可以在建置時照下面 7.1～7.6 整批做，但那不是談需求的前提。
 
-1. 填好 `DIRECTOR/director_work.json`（`window`: 250000；固定載入的規則和工具很多時要更高，見 `docs/04` 的 `COMPACT_TOO_OFTEN`，6.0.0；`plugins_off` 先留空，`mode` 填一開始選的 `general` 或 `beginner`）。
+1. 填好 `DIRECTOR/director_work.json`（`window`: 400000，為什麼見 `docs/04` 規則 1；固定載入的規則和工具很多時要更高，見 `docs/04` 的 `COMPACT_TOO_OFTEN`，6.0.0；`plugins_off` 先留空，`mode` 填一開始選的 `general` 或 `beginner`）。
 2. 報告模式：`python -I -X utf8 <WS>/DIRECTOR/tools/setup_project_settings.py --repo <REPO> --config <WS>/DIRECTOR/director_work.json`
 3. 確認每個 worktree 都是 `MISSING` 或 `OK`。`NOT_IGNORED` 代表 `.claude/settings.local.json` 會被 commit；沒有 `.gitignore` 的新 repo 一定會這樣。處理：
    - 先把 `.claude/settings.local.json` 和 `DIRECTOR/` 加進 git 的 exclude 檔（只在本機、不進版控，所有 worktree 共用）：`python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO>`，要印 `BOOTSTRAP_REPO: DONE`。不要手打 `echo ... >> <REPO>/.git/info/exclude`：`<REPO>` 是 linked worktree 時 `.git` 是檔案，那個路徑不存在。重跑報告模式要變成 `MISSING`。
    - 在待決頁開一題：要不要改成寫進 `.gitignore`（這會改 repo，要 commit）。PO 回覆前不動 `.gitignore`。
 4. 寫入：同一行加 `--apply`。再跑一次報告模式，要全部 `OK`。
-5. 驗證生效（不花額度）：`python -I -X utf8 <WS>/DIRECTOR/tools/context_probe.py --cwd <REPO> --json-out <WS>/DIRECTOR/research/probe-<日期>.json`（約 20 秒，會啟動一次完整的 claude CLI）。預期 `maxTokens: 250000`、`autoCompactThreshold: 217000`（25 萬減去預留緩衝，CLI 改版可能略有不同）；`autocompactSource` 說明是哪個鍵生效。
-   設定只對之後開的 session 生效，建置中的這個 session 看不到。總監換到下一個 session 時再確認自己的上下文視窗：Desktop 上用 `get_usage` 看 `contextWindow` 是不是 250000（`docs/11`）；找不到能看的工具才寫 NOT_VERIFIED，列進風險。
+5. 驗證生效（不花額度）：`python -I -X utf8 <WS>/DIRECTOR/tools/context_probe.py --cwd <REPO> --json-out <WS>/DIRECTOR/research/probe-<日期>.json`（約 20 秒，會啟動一次完整的 claude CLI）。預期 `maxTokens: 400000`、`autoCompactThreshold` 約 367000（40 萬減去預留緩衝；25 萬時實測是 217000，40 萬的數字照同樣的緩衝推算，CLI 改版可能略有不同）；`autocompactSource` 說明是哪個鍵生效。
+   設定只對之後開的 session 生效，建置中的這個 session 看不到。總監換到下一個 session 時再確認自己的上下文視窗：Desktop 上用 `get_usage` 看 `contextWindow` 是不是 400000（`docs/11`）；找不到能看的工具才寫 NOT_VERIFIED，列進風險。
 6. 「已設好」只在第 4、5 步都看到結果後才能寫。只寫了檔案不算。
 7. `tools/hook_guard.py`（擋 push、`reset --hard` 等）是選用的；要不要裝放上待決頁。小白模式不問，第 2、4 步那一行直接加 `--guard-only G54 --guard-mode block`：只擋刪對話紀錄（G54；`CLAUDE_CONFIG_DIR` 搬走的設定資料夾也算），其他動作照常（5.0.0）。
 
