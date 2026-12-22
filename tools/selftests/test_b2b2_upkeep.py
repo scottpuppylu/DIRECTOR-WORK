@@ -58,3 +58,26 @@ def test_b2b2_groups_close_to_a_change(tmp):
           and "NOT_RELEASE_EVIDENCE" in out.strip().splitlines()[-1], out[-900:])
     code, out = f502_tier_run(repo, "--near", "--quick")
     check("b2b2 near: alone", code == 2 and "do not go together" in out, out[-300:])
+
+
+def test_b2b2_a_changed_document_runs_who_reads_it(tmp):
+    """--docs and --near run every group that reads the documents of this copy, not a fixed list: two groups that quote docs/03 and
+    docs/07 were red in the cloud after --docs had passed."""
+    del tmp
+    quoted = {"test_must_read_slim_400", "test_ki_107_hook_latency_reported", "test_ki_256_bootstrap_readme_agree", "test_readme_check_300"}
+    found = docs_groups(TOOLS)
+    check("b2b2 docs: the groups that quote docs/03 and docs/07 run", quoted <= found, str(quoted - found))
+    check("b2b2 docs: the fixed list is part of it", set(DOC_GROUPS) <= found)
+    left = {"test_poll_hint", "test_hook_rules"} & found
+    check("b2b2 docs: a group that reads no document stays out", not left and len(found) < len(main_groups(suite_source(TOOLS))) / 3, f"{left} {len(found)}")
+    seen = {}
+    was = git_lines, globals()["git_lines"]
+    try:
+        for name in ("docs/03_communication.md", "docs/07_quality_gates.md"):
+            globals()["git_lines"] = near_groups.__globals__["git_lines"] = \
+                lambda root, *args, name=name: [name] if args[0] == "diff" else []
+            seen[name] = near_groups("any")[0]
+    finally:
+        near_groups.__globals__["git_lines"] = was[0]
+        globals()["git_lines"] = was[1]
+    check("b2b2 near: a changed document brings them too", all(quoted <= groups for groups in seen.values()), str({k: quoted - v for k, v in seen.items()}))

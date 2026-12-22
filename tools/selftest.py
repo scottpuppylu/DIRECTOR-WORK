@@ -41860,6 +41860,9 @@ NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
 DOC_GROUPS = ("test_must_read_size", "test_must_read_reasons", "test_chain_size_300", "test_readme_prompt_first",
               "test_ki_256_bootstrap_readme_agree", "test_ki_255_readme_map", "test_first_step_docs", "test_po_page_docs",
               "test_rules_docs_230", "test_govern_docs_400", "test_variant_readme_300")
+# a test reads this copy's documents: a folder it takes from beside the tools, then docs/, templates/ or a file of the top folder in it
+READS = r"(?<![\w.])(?:{0})(?:\s*/\s*(?:f?[\"'](?:docs|templates|README|BOOTSTRAP|PURPOSE|CHANGELOG)|[a-z_]\w*)|\.r?glob\(|\.joinpath\()"
+HANDED = r"(?<!upstream_300)(?<!Path)(?<!str)(?:\(|, )TOOLS\.parent[,)]"  # this copy as a whole goes to a tool or a helper
 # 6.0.0: --near always runs these, whatever changed: orders and dispatch, the six things asked first, acceptance evidence, the user's
 # words, the resume file, the hook rules and the modes of the guard. Two hand-picked lists missed test_hook_rules and test_guard_modes.
 FOUNDATION = ("test_hook_rules", "test_guard_modes", "test_gate", "test_acceptance", "test_dispatch", "test_evidence", "test_evidence_match",
@@ -41872,7 +41875,7 @@ FOUNDATION = ("test_hook_rules", "test_guard_modes", "test_gate", "test_acceptan
               "test_b1_a_change_no_order_covers_stops_once", "test_b2a_one_command_reads_the_whole_order",
               "test_b2a_done_is_read_from_what_was_done", "test_b2a_what_python_does_is_asked_like_the_plain_command")
 FEW = 25  # --near: a file that more groups than this name brings only those that name what changed in it
-RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level",
+RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "docs_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level",
           "main_groups", "git_lines", "suite_files", "suite_source", "extra_groups"}  # a change here can change every result
 
 
@@ -41943,6 +41946,18 @@ def group_texts(source):
                 todo += uses[name]
         out[group] = (seen, "\n".join(parts[name] for name in sorted(seen)))
     return out
+
+
+def docs_groups(tools):
+    """6.0.0: what --docs runs, and --near when a document changed: DOC_GROUPS and every group that reads the documents of this copy. The
+    fixed list alone passed 210 checks while two groups that quote docs/03 and docs/07 were red in the cloud."""
+    source = suite_source(tools)
+    reads = set()
+    for name, text in top_level(source).items():
+        tops = {r"TOOLS\.parent"} | set(re.findall(r"^\s*(\w+)\s*=\s*(?:pathlib\.Path\()?TOOLS\.parent\)?\s*$", text, re.M))
+        if re.search(READS.format("|".join(sorted(tops))), text) or re.search(HANDED, text) or re.match(r"TEMPLATES\b|\w+_DOC\b", text):
+            reads.add(name)
+    return {group for group, (names, _) in group_texts(source).items() if names & reads or group in DOC_GROUPS}
 
 
 def tools_named(text):
@@ -42035,6 +42050,9 @@ def near_groups(base, root=None):
         if file == "tools/selftest.py" or path.parent.as_posix() == "tools/selftests":
             chosen |= {group for group, (names, _) in texts.items() if names & (set(edited) - (RUNNER - {"near_groups", "changed_groups", "tier_plan"}))}
             continue
+        if path.suffix == ".md" and path.parts[0] in ("docs", "templates") or file in ("README.md", "BOOTSTRAP.md", "PURPOSE.md"):
+            chosen |= docs_groups(root / "tools") & set(texts)
+            continue
         hit = {group for group, (_, text) in texts.items() if path.name in text or path.suffix == ".py" and path.stem in tools_named(text)}
         if len(hit) > FEW:  # what changed in it: its functions, and the words in capitals it prints
             added = "\n".join(set(here.splitlines()) - set(old.splitlines()))
@@ -42056,7 +42074,7 @@ def tier_plan(request):
         groups, why = (changed_groups if request[0] == "changed" else near_groups)(request[1])
         why = why if groups is not None else f"every group runs: {why}"
     else:
-        groups, why = (set(DOC_GROUPS), "the groups that read the must-read documents") if request[0] == "docs" else \
+        groups, why = (docs_groups(TOOLS), "the groups that read the documents") if request[0] == "docs" else \
             (set(QUICK), "a fixed list of fast groups")
         if request[0] in ("changed", "near"):
             why = "an installed copy has no repo of its own to compare: this is --quick"
