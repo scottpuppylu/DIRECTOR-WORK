@@ -35,6 +35,11 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 
 ### 行為改變
 
+安全（KI-408～410）：
+- 使用者答「不可以」不再被當成同意。放寬安全設定要有總監讀完原話填的 `DECISION: YES` 和原話出處（`PO_PENDING.md`）；`NO`、空白、沒寫都算沒同意。`PO_ACCEPTANCE:` 前面寫 `ACCEPTED` 或 `REJECTED`；沒寫就印原話請總監讀。
+- 暫停旗標的檔名只有一個來源。舊安裝看 `PAUSE.flag` 的也擋得住；`pause_ctl.py --hook pre-tool` 沒給資料夾時自己找專案的 `DIRECTOR`。
+- 外掛工具看整個名字，不只看第一個字：`check_and_buy`、`get_and_send`、`list_and_delete` 照付款、送出、刪除處理；`get_order`、`fetch_order`、`sort_order` 這類查詢不擋。名字像但只是查詢的，總監用 `consent.py tool-reads` 確認一次就記住。Antigravity 的 `call_mcp_tool` 先取出裡面真正的工具名。
+
 從字句猜意思的檢查不再擋（KI-383）。詞表不再加字，判斷留給讀的人；真正擋的改看紀錄、欄位和檔案：
 
 - 驗收：`gate_check.py --strict` 查 `PO_ACCEPTANCE:` 指到的紀錄在不在、有沒有綁定成品和 PO 的回覆。「已驗收」「ART_PASS」這些字只提醒。
@@ -100,7 +105,7 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 - 5.x 的專案直接升級：舊設定、舊工單、舊指令照樣能用，不用搬東西。5.1.0 有的功能都還在；換了位置或改了做法的，逐筆寫在 `tools/KEPT.json`。
 - 換上檔案後，重跑一次專案原本的 `setup_project_settings.py` 指令。
 - 5.1.0 時手動放的 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，留著不會重複提醒；移除方法見 `docs/15_upgrading.md`。
-- 以前在對話裡的同意不會自動帶過來，要用時由總監記一次原來那則訊息，不用再問使用者。
+- 以前在對話裡的同意不會自動帶過來，要用時由總監記一次原來那則訊息，不用再問使用者。放寬過安全設定的專案，總監在 `PO_PENDING.md` 那一筆補 `DECISION: YES` 和原話出處即可，不用再問。
 ### 遷移
 
 - 變體：`spec_gate.chat_evidence` 多一個 `read` 參數並多一種結果 `READ_FIRST`；`stop_gate.BLOCK_RULES` 是空的，內容移到 `REMIND_RULES`；`hook_guard.person_lines` 和同意詞表已刪除；`hook_guard.danger_hit` 多一個 `call` 參數。平台沒有可讀的對話紀錄時，`consent.py` 會說 `TRANSCRIPT_UNREADABLE`，救不回來的動作請向使用者確認一次。

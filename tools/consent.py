@@ -6,6 +6,7 @@ this program only looks up facts. There is no list of words that mean yes or no 
   python -I -X utf8 tools/consent.py read --upto ID --verdict 仍有效|改了|取消 [--grant GRANT-ID ...]
   python -I -X utf8 tools/consent.py done GRANT-ID                              the job is finished: the grant ends
   python -I -X utf8 tools/consent.py status                                     what is open, what is not read yet
+  python -I -X utf8 tools/consent.py tool-reads mcp__server__tool --why TEXT    this MCP tool only reads, whatever its name says
   common options: --transcript FILE, --session ID (default: CLAUDE_CODE_SESSION_ID), --cwd DIR
 
 How it goes: the user says something; the director reads it and records which action it allows (grant), naming the message
@@ -690,6 +691,38 @@ def standing(folder):
              "source": f"consent.py {g['id']}"} for b in books(places(str(folder))) for g in b["grants"] if g["state"] == "open"]
 
 
+READ_TOOLS = "tools_that_read.json"
+
+
+def read_tools(cwd):
+    """6.0.0 (KI-410): the MCP tools the Director confirmed as reading only, for the project of CWD."""
+    try:
+        return set(json.loads((home(cwd) / READ_TOOLS).read_text(encoding="utf-8"))["tools"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
+def tool_reads(tool, why, cwd):
+    """Keep that TOOL only reads. A name that itself says two things (check_and_buy) is not confirmed."""
+    guard = _load("hook_guard")
+    if not re.fullmatch(r"mcp__\S+?__\S+", tool):
+        raise NoConsent(f"{tool} 不是外掛工具的完整名稱（mcp__伺服器__工具）")
+    if not why.strip():
+        raise NoConsent("--why 要寫你從工具說明讀到它只做什麼")
+    words = guard.mcp_words(guard.load_rules(str(HERE / "guard_rules.json")))
+    if guard.mcp_joined(guard.mcp_action(tool).split("_"), words) and guard.mcp_kind(tool)[0] not in (None, "read"):
+        raise NoConsent(f"{tool} 的名字寫著會做兩件事，其中一件要使用者同意；用它時照平常問使用者")
+    path = home(cwd) / READ_TOOLS
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))["tools"]
+    except (OSError, ValueError, KeyError, TypeError):
+        data = {}
+    data[tool] = {"why": why.strip(), "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _load("_common").write_json_atomic(path, {"tools": data})
+    return path
+
+
 def shown(text, limit=200):
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit - 1] + "…"
@@ -719,8 +752,14 @@ def main(argv=None):
     p = sub.add_parser("done", parents=[common])
     p.add_argument("grant")
     sub.add_parser("status", parents=[common])
+    p = sub.add_parser("tool-reads", parents=[common])
+    p.add_argument("tool")
+    p.add_argument("--why", required=True)
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "tool-reads":
+            print(f"CONSENT: TOOL_READS {a.tool}（這個專案以後不再擋）\n  寫入：{tool_reads(a.tool, a.why, a.cwd)}")
+            return 0
         if a.cmd == "messages":
             path = transcript_of(a.session, a.transcript)
             size, back = os.path.getsize(path), 4 * CHUNK

@@ -1077,7 +1077,7 @@ def main():
             wt_protect = None if is_director else protect
             if protect is None and not is_director and installed and protect_arg(installed):  # keep an installed --protect
                 wt_protect = pathlib.Path(protect_arg(installed))
-            wt_pause = pause or (wt_protect / "PAUSE" if wt_protect else None) if wt_profile == "worker" else None
+            wt_pause = pause or (load_tool("pause_ctl").flag_of(wt_protect) if wt_protect else None) if wt_profile == "worker" else None
             want = hook_entry(wt_protect, wt_profile, wt_pause, wt_audit_arg, review or (keep_review and bool(installed and review_arg(installed))),
                               smap, wt_mode, wt_loop, wt_loop_config, only)
         if hooks and want is None:  # without --protect-director / --guard-profile the installed entry keeps both

@@ -3557,6 +3557,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the action log holds the whole message the agent saw, in a project with a remote too, where it is longest (the cloud run of 6.0.0 found it cut at 500 characters)."
+    },
+    {
+      "name": "test_ki_408_a_no_is_not_a_yes",
+      "ki": "KI-408",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "loosening a safety gate needs a PO_PENDING entry whose DECISION line says YES and whose SOURCE says where the user's words are; NO, an empty line, no line and a later NO all count as no consent. The words are never judged by a program."
+    },
+    {
+      "name": "test_ki_409_one_name_for_the_pause_flag",
+      "ki": "KI-409",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the pause flag's name is written once, in pause_ctl.py. `pause_ctl.py on` stops the command an install writes into the settings, `off` lets it write again; an older install that names another file in the same folder is stopped too."
+    },
+    {
+      "name": "test_ki_410_what_an_mcp_tool_does",
+      "ki": "KI-410",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every platform asks hook_guard.mcp_kind what an MCP tool's name says. Every word counts, not only the first: check_and_buy is a purchase. A name that only sounds like one runs once the Director confirmed it, for that project."
     }
   ]
 }

@@ -1801,6 +1801,8 @@ def review(conf, call, rule, reason):
 def pause_state(flag):
     """None when the flag file is absent, else (by, at, reason) with no angle brackets; unreadable parts are unknown."""
     path = pathlib.Path(flag)
+    if not path.exists():  # 6.0.0 (KI-409): installs before 6.0.0 could name PAUSE.flag; `pause_ctl.py on` never wrote that
+        path = path.with_suffix("")
     if not path.exists():
         return None
     try:
@@ -2972,6 +2974,7 @@ def pause_ctl_line(call):
 
 def pause_allows(data, profile, call):
     """True when the pause section lets this call through while the flag is on."""
+    call = mcp_call(call)
     pause = data["pause"]
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
     tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
@@ -2979,8 +2982,7 @@ def pause_allows(data, profile, call):
     if tool in pause.get("allow_tools", []) or tool in data.get("internal_report_tools", []):
         return True
     if tool.startswith("mcp__") and pause.get("allow_mcp_read_only"):
-        read_only = data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"])
-        return mcp_action(tool).split("_")[0] in read_only
+        return mcp_kind(tool, data, cwd)[0] == "read"
     if tool in WRITE_TOOLS:
         value = next((tool_input[f] for f in PATH_FIELDS if isinstance(tool_input.get(f), str) and tool_input[f]), None)
         home = rule_path(str(pathlib.Path.home()), None)
@@ -3069,6 +3071,8 @@ def load_rules(path):
     for key in ("internal_report_tools", "read_only_mcp_prefixes"):
         if key in data and not string_list(data[key], empty=True):
             problems.append(f"{key} must be a list of strings")
+    if "mcp" in data and not (isinstance(data["mcp"], dict) and all(string_list(data["mcp"].get(k, []), empty=True) for k in MCP_WORDS)):
+        problems.append(f"mcp must be an object of word lists: {', '.join(MCP_WORDS)}")
     if "pause" in data:
         problems += pause_problems(data["pause"])
     if "auto_pause" in data:
@@ -3672,13 +3676,93 @@ def mcp_action(tool):
     return re.sub(r"[^a-z0-9]+", "_", action.lower()).strip("_")
 
 
-def mcp_match(m, action, read_only):
-    if action is None:
+# 6.0.0 (KI-410): what a rules file of an older version does not say
+MCP_WORDS = {"read_words": ["get", "list", "read", "search", "query", "status", "find", "fetch", "describe", "show", "view", "lookup", "count"],
+             "joining": ["and", "then", "or", "plus"], "read_names": ["sort_order", "share_price", "pay_table"],
+             "acting": ["buy", "pay", "subscribe", "renew", "refund", "send", "publish", "delete", "destroy", "purge", "wipe", "erase", "uninstall",
+                        "create_pr", "create_pull_request", "authorize", "authorise"]}
+
+
+def mcp_call(call):
+    """6.0.0 (KI-410): the call of a wrapper tool (Antigravity's call_mcp_tool) as the call of the MCP tool it names, with that
+    tool's input; any other call as it is."""
+    given = call.get("tool_input")
+    if call.get("tool_name") != "call_mcp_tool" or not isinstance(given, dict):
+        return call
+    named = {re.sub(r"[^a-z]", "", str(k).lower()): v for k, v in given.items()}
+    inner = named.get("arguments", named.get("args", named.get("input")))
+    if isinstance(inner, str):
+        try:
+            inner = json.loads(inner)
+        except ValueError:
+            inner = {}
+    tool, server = (str(named.get(k) or named.get(k[:-4]) or "unknown").strip() for k in ("toolname", "servername"))
+    return dict(call, tool_name=f"mcp__{server}__{tool}", tool_input=inner if isinstance(inner, dict) else {})
+
+
+def mcp_words(data):
+    """The word lists of the rules file's "mcp" section over MCP_WORDS; read_only_mcp_prefixes (before 6.0.0) are reading words too."""
+    own = data.get("mcp") if isinstance(data, dict) and isinstance(data.get("mcp"), dict) else {}
+    out = {k: own.get(k, v) for k, v in MCP_WORDS.items()}
+    return dict(out, read_words=[*out["read_words"], *((data or {}).get("read_only_mcp_prefixes") or [])])
+
+
+def mcp_match(m, action, words):
+    """The word of the rule's list that the action name says, or None. Every word of the name counts. A name that begins with a
+    reading word (get_order, list_comments) is about the thing, unless the word stands after and / then / or
+    (check_and_buy, list_or_purchase) or can only be something done (list_delete, get_pay)."""
+    if action is None or action in words["read_names"]:
+        return None
+    parts, acting, reads = action.split("_"), words["acting"], action.split("_")[0] in words["read_words"]
+    says = lambda names: [w for w in m["words"] if (f"_{w}_" in f"_{'_'.join(names)}_" if "_" in w else w in names)]
+    found = says(parts)
+    if not found:
+        return None
+    if not reads:
+        return found[0]
+    joined = mcp_joined(parts, words)
+    return next((w for w in found if w in acting), None) or next(iter(says(joined)), None)
+
+
+def mcp_joined(parts, words):
+    """The words after the first and / then / or of a name, [] when none joins two things."""
+    joined = []
+    for at, word in enumerate(parts):
+        if word in words["joining"] and 0 < at < len(parts) - 1:
+            joined = parts[at + 1:]
+            break
+    return joined
+
+
+def mcp_confirmed(tool, cwd):
+    """Whether the Director confirmed for this project that the tool only reads (consent.py tool-reads); a record that cannot be
+    read confirms nothing."""
+    try:
+        return tool in load_consent().read_tools(cwd or os.getcwd())
+    except Exception:  # noqa: BLE001 - no record, no exception to the rule
         return False
-    words = action.split("_")
-    if words[0] in read_only:
-        return False
-    return any(f"_{w}_" in f"_{action}_" if "_" in w else w in words for w in m["words"])
+
+
+def mcp_kind(tool, data=None, cwd=None):
+    """6.0.0 (KI-410): (what an MCP tool's name says it does, the word that says so). The one place every platform asks:
+    "pay" / "send" / "delete" / "config" (the category of the rule that stops it: wait for the user's yes), "read", or None: the
+    name says neither, so the platform does what it did before. data: the rules, default the guard_rules.json beside this file."""
+    data = data or load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
+    action, words = mcp_action(tool), mcp_words(data)
+    for rule in data["rules"]:
+        for m in as_list(rule["match"]):
+            word = mcp_match(m, action, words) if m["kind"] == "mcp" else None
+            if word:
+                return ("read", "confirmed") if mcp_confirmed(tool, cwd) else (rule["category"], word)
+    parts = action.split("_")
+    if action in words["read_names"] or parts[0] in words["read_words"] and not mcp_joined(parts, words):
+        return "read", action if action in words["read_names"] else parts[0]
+    return None, None
+
+
+def mcp_way_out(tool, word):
+    return (f" [the name says `{word}`; if this tool only reads, the Director reads its description and confirms it once: "
+            f"consent.py tool-reads {tool} --why TEXT]")
 
 
 DELETE_CHECK = {"record": ".dw_delete_guard.jsonl", "ttl_hours": 12,
@@ -5251,7 +5335,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
     if tool in data.get("internal_report_tools", []):
         return []
-    call = shell_view(call)
+    call = shell_view(mcp_call(call))
     tool = call.get("tool_name") if isinstance(call.get("tool_name"), str) else ""
     mcp_tool = call.get("mcp_tool") or tool
     tool_input = call.get("tool_input") if isinstance(call.get("tool_input"), dict) else {}
@@ -5275,7 +5359,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
                           if isinstance(pattern, str) and pattern else [])
     home = rule_path(str(pathlib.Path.home()), None)
     action = mcp_action(mcp_tool) if mcp_tool.startswith("mcp__") else None
-    read_only = data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"])
+    words = mcp_words(data)
     hits = []
     own = pathlib.Path(__file__)
     guarded = {rule_path(str(rules_path), None), rule_path(str(own), None), rule_path(str(own.with_name("guard_rules.json")), None)}
@@ -5335,8 +5419,13 @@ def decide(data, profile, call, rules_path, full=None, held=None):
                             if not (read and m.get("shown") and getattr(r, "ps", False)))
                     or m["kind"] == "path" and path_match(m, tool, targets, home)
                     or m["kind"] == "path" and m.get("shell_write") and shell_write_match(m, commands, line_targets + inline, cwd, home, command if shell_call else "")
-                    or m["kind"] == "mcp" and mcp_match(m, action, read_only)):
+                    ):
                 hits.append((decision, rule["id"], rule["reason"]))
+                break
+            word = mcp_match(m, action, words) if m["kind"] == "mcp" else None
+            if word:  # 6.0.0 (KI-410): the record is looked up only for a name that would be stopped
+                if not mcp_confirmed(mcp_tool, cwd):
+                    hits.append((decision, rule["id"], rule["reason"] + mcp_way_out(mcp_tool, word)))
                 break
         else:
             word = next((w for m in as_list(rule["match"]) if m["kind"] == "path" and m.get("shell_write")
@@ -5747,7 +5836,7 @@ def released(call, command, shell, now=None):
     return out, done, notes
 
 
-CONSENT_WRITE = re.compile(r"\bconsent\.py\b[\"']?\s+(?:grant|read|done)\b")
+CONSENT_WRITE = re.compile(r"\bconsent\.py\b[\"']?\s+(?:grant|read|done|tool-reads)\b")
 
 
 def consent_writer(call, command, sessions, profile):

@@ -68,7 +68,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `tool_use.py`（5.1.0） | 哪些工具真的有在用（KI-319）：hook 自動記下跑過的工具，`doctor.py`、setup、`install.py` 列出屬於派工／收尾／發版／接續步驟卻沒跑過或沒安裝的。時機表是 `tools/TOOL_WHEN.json` | `<狀態資料夾>/tool_use/` 每支工具一個小檔 | 不花 |
 | `request_ledger.py`（6.0.0，KI-347、342、343、348） | 使用者要求的事有沒有進到他真正拿到的版本：讀 `DIRECTOR/REQUESTS.md`（一條要求一列），對照交付版本的提交、開關、檢查；另查每個工作樹放著沒提交的檔（KI-373）、`requests.switch_patterns` 找到的程式碼開關（KI-374）、表更新後使用者說的話（KI-375，`seen --upto` 記已看過）；逾期、沒證據、沒進版本、開關沒開都提醒。派工、收工、發版、接續自動跑；`init` 產生空表 | exit 0（只提醒） | 不寫（`init` 只寫不存在的表） |
 | `have_it.py`（6.0.0，KI-340、341） | 先查做過的東西：`find 詞` 查檔案、未併入分支、紀錄；`order 工單` 查這張要新做的東西並寫進工單；`stopped` 找使用者停做卻又出現的工作 | exit 0；查不到東西可查 1 | `order` 由 dispatch_check 寫進工單 |
-| `consent.py`（6.0.0，KI-351、372） | 使用者的同意：`messages` 列訊息編號，`grant --message <編號> -- <指令>` 記錄核准（原話由程式照抄），`read --upto <編號> --verdict 仍有效／改了／取消` 記下後來的訊息讀過了，`done` 結束，`status` 列出核准和執行紀錄。`hook_guard.py` 只查事實：真的是使用者說的、原話沒變、對象一致、後來的話都讀過 | exit 0；不成立 1 | git 資料夾的 `dw-consents/` |
+| `consent.py`（6.0.0，KI-351、372） | 使用者的同意：`messages` 列訊息編號，`grant --message <編號> -- <指令>` 記錄核准（原話由程式照抄），`read --upto <編號> --verdict 仍有效／改了／取消` 記下後來的訊息讀過了，`done` 結束，`status` 列出核准和執行紀錄。`tool-reads mcp__伺服器__工具 --why 理由`（KI-410）：名字像付款、送出、刪除但其實只是查詢的外掛工具，總監確認一次，這個專案以後不擋。`hook_guard.py` 只查事實：真的是使用者說的、原話沒變、對象一致、後來的話都讀過 | exit 0；不成立 1 | git 資料夾的 `dw-consents/` |
 | `notices.py`（6.0.0，KI-359） | 共用函式庫：提醒的待送信箱。Stop hook 的文字送不到模型，所以先放這裡，由下一個送得到的 hook 交出去 | — | 狀態資料夾的 `notices.json` |
 | `series_check.py`（6.0.0，KI-345、350、368） | 一個改動、五個版本：`callers --since 版次` 列出回傳格式、參數或常數變了的函式和五版裡叫用它的每一行；`tests` 先跑各版自己的測試再合補丁；`version` 找改了內容卻沒換版號的補丁 | `tests` 有失敗、`version` 有沒版號的補丁 exit 1 | 不寫 |
 | `wait_for.py`（6.0.0，KI-361） | 等背景工作：完成檔出現、程序結束、log 太久沒動、到最長時間，哪個先到就結束並說明是哪一個；用背景執行，結束就是通知 | exit 0 做完、3 程序沒了卻沒有完成檔、4 沒動靜、5 時間到 | 不寫 |
@@ -285,7 +285,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 - 間接執行看不到：`python -c "import subprocess; ..."`、`node -e` 裡用 `child_process` 這類在程式裡再叫別的程式（git、cp），自己寫的腳本裡呼叫 git 或寫檔。這類情況由容器路線處理（容器裡沒有 token、沒有 push 權限），hook 不再追。
 - G02 擋不到的：用環境變數帶設定（`GIT_CONFIG_PARAMETERS`、`GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n`）、直接改 `.git/config` 或用 `include.path` 引入的 alias。G02 會多擋只讀的 `git config get alias.p`（新語法）和不帶值的 `git config alias.p`，寧可多擋。
 - 指令名稱要到執行時才知道的寫法（5.0.0 KI-054、KI-055，規則 INDIRECT）：對每個身分都 deny，暫停時也不算允許的讀取。Bash：`$(...)`、反引號、`$'...'`、`$1`〜`$9`、`${1}`、`$@`、`$*` 放在指令名稱的位置（`bash -c`／`sh -c` 字串裡、`eval` 後面也算）；PowerShell：`&`、`.`、`iex`、`Invoke-Expression` 後面接 `(...)`、`$變數`、含 `$` 的字串，或什麼都不接（從管線讀）。放在參數裡照常通過：`git commit -m "$(cat msg.txt)"`、`cd "$(git rev-parse --show-toplevel)"`、`x=$(pwd)`、`iex 'Get-Date'`、`& 'Git Portable/bin/git.exe' status`。`$NAME` 放在指令名稱位置（C1A 裁定 6）：同一行前面有設定（`PY=python; $PY -V`、PowerShell `$py = 'python'; & $py -V`）或是已知的直譯器變數（`$PYTHON`、`$env:GIT` 等）就代換成真正的指令，其他規則照代換後的指令檢查（`PY=rm; $PY -rf build` 一樣被刪除規則擋；值有空白時照 bash 拆成字，`G="rm -rf build"; $G` 也一樣擋，`"$G"` 加引號則是一個字；值裡用到同一行前面設定的名稱也會先代換）；同一行沒設定、或是執行時才算出來的（`PY=$(which x)`），改成詢問（ask），不擋。另外這三種一律 deny，合法出口是「把指令寫成腳本檔再執行」（`bash x.sh`、`python x.py`、`pwsh -File x.ps1`）：`eval` 後面接展開（`eval "$cmd"`；`eval ls` 這種字面內容照常檢查）、把文字用管線送進 bash／sh（`curl ... | bash`、`cat s.sh | sh -s`；`echo y | bash setup.sh` 是執行腳本檔，照常通過）、`powershell`／`pwsh -EncodedCommand`（含 `-enc`、`-e`）。
-- 兩條暫停路徑同一個判斷（5.0.0 KI-060、KI-061）：`pause_ctl.py --hook pre-tool` 也用 `hook_guard.pause_verdict`（讀 `guard_rules.json` 的 pause 段），所以唯讀 MCP 工具（get／list／read／search／query／status 開頭）、pause 段允許的唯讀指令、進度檔，兩條路徑都放行。5.0.0 KI-213 起連讀取工具清單（`hook_guard.PAUSE_READ_TOOLS`，含 LS、WebFetch、WebSearch）和 `pause_ctl.py status|procs|stop` 也收進同一個 `pause_verdict`，兩條路徑放行的完全一樣，擋下訊息也是同一個函式（`pause_message`）印的。
+- 兩條暫停路徑同一個判斷（5.0.0 KI-060、KI-061）：`pause_ctl.py --hook pre-tool` 也用 `hook_guard.pause_verdict`（讀 `guard_rules.json` 的 pause 段），所以唯讀 MCP 工具（6.0.0 起由 `hook_guard.mcp_kind` 判斷，見 KI-410）、pause 段允許的唯讀指令、進度檔，兩條路徑都放行。5.0.0 KI-213 起連讀取工具清單（`hook_guard.PAUSE_READ_TOOLS`，含 LS、WebFetch、WebSearch）和 `pause_ctl.py status|procs|stop` 也收進同一個 `pause_verdict`，兩條路徑放行的完全一樣，擋下訊息也是同一個函式（`pause_message`）印的。
 - hook 擋不到的寫檔（一覽，5.0.0 KI-106；`--protect`、DW6 總監白名單、G40 都看不到）：
   - 直譯器裡再叫別的程式：`python -c` 裡用 `subprocess`、`os.system`，`node -e` 裡用 `child_process` 跑寫檔指令（5.0.0 KI-219 起，程式碼本身的 `open`、`write_text`、`shutil.copy`、`fs.writeFileSync` 這類寫檔看得到，見上面「直譯器程式碼裡的寫檔」）。
   - 執行腳本檔：`bash fix.sh`、`python fix.py`、`pwsh fix.ps1`，腳本裡寫什麼都看不到。
@@ -347,6 +347,7 @@ python -I -X utf8 pause_ctl.py procs --pids-file <檔案>                       
 
 - `--flag <檔案>` 取代 `<DIRECTOR>/PAUSE`；只給 `--flag` 時不寫 LOG。`--by` 預設 `Director`。
 - `off` 只有總監能跑：worker 的 hook 在暫停時擋下它。
+- 旗標檔名只寫在 `pause_ctl.FLAG_NAME`（6.0.0 KI-409），其他程式和各平台版叫 `pause_ctl.flag_of(DIRECTOR)`。`pause_ctl.round_trip(安裝出來的指令, 寫檔呼叫, DIRECTOR)` 真的按暫停再試，給各平台的測試用。舊安裝若看 `PAUSE.flag`，`on` 一樣擋得住，`off` 一起移除。
 - `procs` 列出給定 PID 和它們所有子孫，隔至少 `--sample` 秒讀兩次 CPU 時間（Windows 經 PowerShell 讀 `Win32_Process`，Linux 讀 `/proc`），印：
   - `STOPPED`：已經不存在的給定 PID。
   - `REMAINING`：還在的程序，取樣期間 CPU 秒數最多的排最前，每行 PID、PPID、CPU 秒數、名稱、指令列。
@@ -590,11 +591,11 @@ python -I -X utf8 safety_gate.py --show [--config director_work.json]    # 印�
 | `tests_first` | 關 | 開 | 開 | 工單要有 `TESTS_LOCKED`（`- <路徑> sha256=<64 位>`，或 `- NONE  # 原因`；空的清單、沒寫原因的 NONE 都 FAIL）；鎖住的測試檔變了就 FAIL。`--match --candidate` 從候選 commit 讀檔（`git cat-file`），所以 commit 進去的改動也抓得到 |
 | `plan_gate` | 關 | 關 | 開 | `--match` 有 DIRECTOR_LOG 時，要有 `PLAN_APPROVED <WO> sha=<64 位>`；`<WORK_DIR>/<WO>/PLAN.md` 只能多打勾，而且每項都要打勾 |
 | `spec_review_for_standard` | 關 | 關 | 開 | `--match` 也要有這張工單的 SPEC_REVIEW（log 行或 reviews/ 檔） |
-| `stop_after_rounds` | 0 | 0 | 1 | STOP_RULES 允許的輪數不能超過這個數（0 = 不查） |
+| `stop_after_rounds` | 0 | 0 | 1 | 工單的 `STOP_AFTER_ROUNDS: <數字>` 不能超過這個數（0 = 不查）；沒寫就印出 STOP_RULES 原文提醒（6.0.0 KI-404） |
 | `prefer_auto` | 關 | 關 | 開 | 沒有 AUTO 驗收條件時給 `~` 提示（不擋） |
 
 - 設定：`director_work.json` 的 `"strength"`，和選用的 `"safety": {開關: 值}`。沒給 `--config` 時，讀工單資料夾或上一層的 `director_work.json`；都沒有就是預設強度。`setup_check` 也會檢查這兩個欄位。
-- 不准自己放鬆（硬底線）：`strength` 設成 light，或某個開關比強度鬆（開改關、`stop_after_rounds` 改 0 或改大），Standard / Strict 工單 FAIL，除非 `PO_PENDING.md` 有一筆寫明這個開關（例如 `strength`、`tests_first`）、狀態 answered 或 closed、有 ANSWER 的紀錄，這時改成 `~` 提示。調嚴不需要 PO。
+- 不准自己放鬆（硬底線）：`strength` 設成 light，或某個開關比強度鬆（開改關、`stop_after_rounds` 改 0 或改大），Standard / Strict 工單 FAIL，除非 `PO_PENDING.md` 有一筆寫明這個開關（例如 `strength`、`tests_first`）、狀態 answered 或 closed、有 ANSWER 的紀錄，這時改成 `~` 提示。調嚴不需要 PO。6.0.0（KI-408）：還要有總監讀完原話填的 `DECISION: YES` 和 `SOURCE`（原話在哪）；`NO`、空白、沒寫都算沒同意，訊息會印出原話請總監讀。有同意也有拒絕時看 `CREATED` 較晚的那一筆。
 - 值的型別不對（`"strength": "lite"`、`"tests_first": "no"`、`stop_after_rounds` 給負數或 true）、不認得的開關、讀不了的設定檔：FAIL，不會往寬鬆的方向猜。
 - 變體預設強度（3.0.0 B15，dsh 回報）：預設是 standard；變體在 tools/ 旁邊的 `adapters/<名稱>/VARIANT.json` 寫 `{"default_strength": "light"}`（dshdw 照規格預設 light），就不必覆寫 `safety_gate.py`（同一個檔的 `approval_how`／`approval_verify` 是 spec_gate 訊息裡的核准方法，KI-214）。規則 repo 和裝好的 `DIRECTOR/` 都是 `tools/` 和 `adapters/<名稱>/` 並排，兩邊都讀得到。這個預設和 standard 一樣算預設（設成它不用 PO 回覆）；`--show` 多印一行 `~ default strength <強度> from <檔>`。檔案讀不了、值不是三種強度之一、兩個檔不一致：FAIL，預設維持 standard；沒有這個鍵就是 standard。
 - 限制：把 `"strength": "strict"` 整行刪掉會回到預設強度，這個工具看不出來；要靠 git 歷史或總監審查。

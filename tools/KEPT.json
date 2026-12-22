@@ -221,6 +221,18 @@
    "because": "KI-351、KI-372：使用者的同意由總監讀懂並登記，程式只核對紀錄（使用者 12-22 的決定）"
   },
   {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G30",
+   "changed": "多認 refund；名字以查詢開頭、後面接 and／then／or 加付款字的也擋（KI-410）",
+   "because": "原本 check_and_buy 這種名字會溜過去；原有的字一個都沒少"
+  },
+  {
+   "kind": "rule",
+   "name": "tools/guard_rules.json G42",
+   "changed": "多認 authorize／authorise（KI-410）",
+   "because": "授權和改權限同一類，要先問使用者；原有的字一個都沒少"
+  },
+  {
    "kind": "report",
    "name": "tools/spec_gate.py NEGATED_WORDS",
    "changed": "不再猜否定句；使用者又說了話時，先請總監讀完再登記",
