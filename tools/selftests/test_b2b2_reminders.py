@@ -182,5 +182,7 @@ def test_b2b2_sent_again_and_what_went_out_unchecked(tmp):
     check("b2b2 405 a turn that handed nothing out", turn("d") == "")
     run("dispatch_check.py", "--order", root / "DIRECTOR/orders/WO-1.md")
     check("b2b2 405 checked, then handed out", turn("e", "WO-1") == "")
+    f502_write(root, {"DIRECTOR/orders/WO-2_menu.md": "# WO-2 x\n"})
+    check("b2b2 405 an order with no file is not for this one", turn("g", "WO-22") == "")
     both = turn("f", "WO-1", "WO-2")
     check("b2b2 405 only the one that was not", "WO-2" in both and "WO-1、" not in both and "WO-1，" not in both, both)

@@ -603,10 +603,12 @@ def design_changed(tool_input, command, cwd, conf, now):
 
 
 def unchecked_orders(repo, orders):
-    """The orders handed out this round that dispatch_check.py --order never looked at (its own record, orders_checked.json)."""
+    """The orders handed out this round whose file is there and dispatch_check.py --order never looked at it (its own record,
+    orders_checked.json). An order with no file is another check's to say (KI-363)."""
     state = _load("notices").home(repo)
     known = _read_json(state / "orders_checked.json", {}) if state else {}
-    return [order for order in orders if order not in known]
+    there = lambda order: any(re.match(re.escape(order) + r"(?![0-9])", p.name) for p in (state.parent / "orders").glob("*.md")) if state else False  # noqa: E731
+    return [order for order in orders if order not in known and there(order)]
 
 
 def left_running(command, tool, tool_input):
