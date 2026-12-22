@@ -3731,7 +3731,7 @@
       "ki": "KI-419",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_broken_guard.py",
+      "suite": "tools/selftest.py",
       "expect": "a guard that is gone, has a syntax error, a rules file nobody can read or an error inside: reading, saving work and the repair run, everything else is stopped in every mode and for the Director too; --restore puts the last good version back and changes nothing when there is none."
     },
     {
@@ -3739,7 +3739,7 @@
       "ki": "KI-419",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_broken_guard.py",
+      "suite": "tools/selftest.py",
       "expect": "setup installs safe_hook_guard.py; moving to it takes no protection away, moving back does; a guarded session may not edit it."
     },
     {
@@ -3747,7 +3747,7 @@
       "ki": "KI-417",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_text_is_not_run.py",
+      "suite": "tools/selftest.py",
       "expect": "a report, a search word, a comment or a commit message that names consent.py grant goes on; every form that runs it is stopped for a worker, code in a here-document included, and what cannot be told names its piece; --hook pre-tool asks who records too."
     },
     {
@@ -3755,7 +3755,7 @@
       "ki": "KI-344",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_orders.py",
+      "suite": "tools/selftest.py",
       "expect": "a worker, a subagent or a conversation nobody registered that changes a project file no order out covers stops once and says what to do; covered files, documents, logs, ignored files and the user's own conversation never stop; a core file stops every time."
     },
     {
@@ -3763,7 +3763,7 @@
       "ki": "KI-354",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_orders.py",
+      "suite": "tools/selftest.py",
       "expect": "the installed hook and --hook pre-tool both stop it once, by a file tool or a shell line, in a linked worktree too."
     },
     {
@@ -3771,7 +3771,7 @@
       "ki": "KI-344",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_orders.py",
+      "suite": "tools/selftest.py",
       "expect": "a small fix the Director recorded (consent.py small) goes through the platform-neutral hook with its commit; another file, a core file, the settings, a push, a delete and a commit of everything do not."
     },
     {
@@ -3779,7 +3779,7 @@
       "ki": "KI-352",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_consent.py",
+      "suite": "tools/selftest.py",
       "expect": "an approval recorded afterwards rests on his words: said in an older conversation of the project they count once what he said since was read; found nowhere, only in another project or taken back they are none; a platform with no record still records UNVERIFIED."
     },
     {
@@ -3787,7 +3787,7 @@
       "ki": "KI-420",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_not_checked.py",
+      "suite": "tools/selftest.py",
       "expect": "gate_check --final says NOT_CHECKED for a ledger or an anti-repeat index that is not there or cannot be read, and stops a project that works by DW 6; empty is not unread; a project that has none, or keeps it elsewhere, says so with its source."
     },
     {
@@ -3795,7 +3795,7 @@
       "ki": "KI-420",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_not_checked.py",
+      "suite": "tools/selftest.py",
       "expect": "plan_check: a foundation entry is replaced only with the user's own words; without index or ledger it says what it did not look at; tool_use says a ledger is too big to read (KI-423)."
     },
     {
@@ -3803,7 +3803,7 @@
       "ki": "KI-423",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_not_checked.py",
+      "suite": "tools/selftest.py",
       "expect": "release.py: a repo that ships the ledger check stops without a ledger, with an unowned row or without a row for a KI its CHANGELOG names; a check the previous release had, or its tag, that is gone stops too; another project without a ledger still releases."
     },
     {
@@ -3811,7 +3811,7 @@
       "ki": "KI-379",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_flaky.py",
+      "suite": "tools/selftest.py",
       "expect": "a group that only passed when it ran again is in the register; the second time without a cause fails the run, the third without a work order; a stable group never gets there."
     },
     {
@@ -3819,7 +3819,7 @@
       "ki": "KI-369",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_stops.py",
+      "suite": "tools/selftest.py",
       "expect": "-ErrorAction SilentlyContinue and its kind are no file for a copy, a write, a move or a delete, and the file really written is looked at."
     },
     {
@@ -3827,7 +3827,7 @@
       "ki": "KI-376",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_stops.py",
+      "suite": "tools/selftest.py",
       "expect": "before a folder with a .git folder is deleted the worktrees elsewhere, the commits no remote has, stashes and open changes are named, at the first try and with the yes; a pushed clean clone or a plain folder brings no line."
     },
     {
@@ -3835,7 +3835,7 @@
       "ki": "KI-419",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_old_and_new.py",
+      "suite": "tools/selftest.py",
       "expect": "what the audit found looser than 5.1.0, one by one, and the commands DW is there for stop; normal work that looks like them goes on; the same list is read by the older version for the comparison."
     },
     {
@@ -3843,7 +3843,7 @@
       "ki": "KI-353",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_stops.py",
+      "suite": "tools/selftest.py",
       "expect": "a note in the memory folder is written or changed, the record of a conversation beside it is not changed or deleted by a write, an edit, a redirection or a delete, and it can be read."
     },
     {
@@ -3851,7 +3851,7 @@
       "ki": "KI-418",
       "added": "6.0.0",
       "layer": "base",
-      "suite": "tools/selftests/test_b1_stops.py",
+      "suite": "tools/selftest.py",
       "expect": "push, release and a named branch can get a lasting yes, a force push, a history rewrite, a whole folder, throwing changes away and a git setting cannot; two candidates fail whatever reason is written; an order without a known level fails."
     }
   ]

@@ -1142,6 +1142,12 @@
    "name": "ki228 the pre-tool hook does not record the director",
    "now": "ki228 what the small check stops runs",
    "because": "KI-419：守門壞掉時總監也停，不再只是詢問或提醒；平台設成不詢問時，問等於放行（變嚴）。讀檔、存進度、修復改成照做（計劃第 8 節：停到連修都不能修）"
+  },
+  {
+   "kind": "check",
+   "name": "ki 5.0.0 final: without a ledger --final says nothing about it",
+   "now": "ki 5.0.0 final: without a ledger --final says it was not checked (6.0.0 KI-420)",
+   "because": "KI-420：找不到問題總表時明說 NOT_CHECKED，不再不說話；只多說一句，結束碼不變（6.0.0 以後的專案在 --final 會停，比 5.1.0 嚴）"
   }
  ],
  "calls": []
