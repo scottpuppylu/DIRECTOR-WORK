@@ -42,12 +42,12 @@
 
 ## 檔案地圖
 
-總監只讀這條鏈：本檔 → `BOOTSTRAP.md` → 標「每輪必讀」的四份（恢復、換 session 也讀）；小白模式加 `docs/12a`。每條鏈連同規則檔的 DW 段落上限 24 KB、留 2 KB（CRLF 量，`tools/memory_size_check.py --chain --rules-file`）。其他照「何時讀」。
+總監只讀這條鏈：本檔 → `BOOTSTRAP.md` → 標「每輪必讀」的四份（恢復、換 session 也讀）；小白模式加 `docs/12a`。上限 24 KB（`docs/09`）。其他照「何時讀」。
 
 | 檔案 | 內容 | 何時讀 |
 |---|---|---|
 | `README.md` | 本檔：啟動提示詞、檔案地圖 | 第一次 |
-| `PURPOSE.md` | 初衷和核心，只有 PO 能改 | 談需求、改規則／工具／範本前 |
+| `PURPOSE.md` | 初衷和核心，總監維護 | 談需求、改規則／工具／範本前 |
 | `BOOTSTRAP.md` | 新總監第一輪和步驟清單 | 第一次 |
 | `docs/01_roles_authority.md` | 角色、權限、總監自決和送 PO 的事 | **每輪必讀** |
 | `docs/02_work_orders_gates.md` | 工單、gate、報告、裁決、測試排程 | 派工、裁決時 |
@@ -85,7 +85,7 @@
 
 ## 跨變體借用
 
-無：已併進基板（見 `docs/14`「跨變體借用」）。
+無：已併進基板（`CHANGELOG.md` 3.0.0）。
 
 ## 版號規則
 

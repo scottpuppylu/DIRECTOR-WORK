@@ -3695,6 +3695,14 @@
       "expect": "a platform version adds a kind of action of its own with own_kind() and replaces no function of consent.py. The grant and every check of it are those of the other actions: this action only, said by the user, nothing he said since unread, a loss named by him."
     },
     {
+      "name": "test_ki_418_the_way_named_can_be_gone",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "5.1.0 asked the user on the spot; now the line stops until his yes is recorded, so the stop never names a line consent.py refuses."
+    },
+    {
       "name": "test_ki_425_a_huge_conversation",
       "ki": "KI-425",
       "added": "6.0.0",

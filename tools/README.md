@@ -48,12 +48,12 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `metrics_report.py` | 從總監的檔案數出 `PURPOSE.md` 的成效數字：返工、中斷後重做、PO 介入、導入卡住，以及規格審查的花費；`--run` 另數接手演練的決策、重問、PO 操作和第一個可用預覽的時間 | 不寫 | 不花 |
 | `vocabulary.json` | 判定、下一步、RESULT、治理模式、證據等級等固定用詞的唯一來源；`gate_check.py` 讀它 | — | — |
 | `scope_check.py` | 比對實際改動和工單的 SCOPE / FORBIDDEN | 不寫 | 不花 |
-| `spec_gate.py`（3.0.0） | 規格閘門：初衷卡要 LOCKED、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫；`approve` 寫快照並印 `BRIEF_LOCKED` 行，`check` 核對卡沒在確認後改過。5.0.0（KI-031）：`approve --from-chat [--transcript <宿主對話紀錄>]` 由代理在使用者說對之後執行：紀錄裡使用者訊息要有卡上的確認原話（工具輸出、`<system-reminder>`、子代理提示、代理自己的話都不算：`NO_USER_WORDS`／`SELF_APPROVAL`，什麼都不寫）；使用者最後一次提到原話是否定或問句（「不要核准」「要核准嗎？」）報 `NEGATED_WORDS`，原話只在代理最後一次寫規格（一句話、B 表、限制）之前、或在上一版核准之前說過報 `STALE_WORDS`，都不寫（KI-209／KI-210）；卡第一次寫入就是 LOCKED（卡貼在對話裡、使用者說對才寫）時只免「規格之後」這條，原話要在使用者寫卡前最近一則訊息裡（工具輸出、`<task-notification>` 這類宿主插入的不算），更早的也報 `STALE_WORDS`（KI-223）；通過就在快照旁寫 `<版次>-<sha256>.approval.json`（原話雜湊、確認時間、來源、紀錄雜湊）。沒給紀錄記成 `UNVERIFIED`（`source=brief verified=false`；approve、check 印 `~ UNVERIFIED` 警告，gate_check 印 WARN，不擋；C1A 裁定 11）；給了紀錄卻讀不到也一樣記成 `UNVERIFIED`，多印 `~ NO_TRANSCRIPT`、紀錄寫 `why=NO_TRANSCRIPT`（和 agy hook 同一個鍵），不擋（KI-223）；`check` 發現紀錄被改過報 `APPROVAL_MISMATCH`。5.0.0（KI-219）：`approve` 和 `gate_check --snapshot` 把寫進 brief-history 的檔的雜湊記在 `HASHES/<檔>.sha256`（一檔一個，合併不衝突；舊 HASHES.json 照讀），`check` 比對，被動過（改、刪、多出沒記的檔）報 `APPROVAL_BROKEN`。5.0.0（KI-214）：說「怎麼核准、怎麼補驗」的訊息（NOT_APPROVED、CHANGED、REAPPROVE_WITHOUT_CONFIRM、APPROVAL_BROKEN、APPROVAL_MISMATCH、UNVERIFIED）都寫這個安裝自己的核准方法，不寫死某個平台的指令：基板的方法是代理跑 `approve --from-chat`；代理不能自己核准的變體（agy 由 PreInvocation hook 核准）在 `adapters/<名稱>/VARIANT.json` 寫 `approval_how`（怎麼核准）和 `approval_verify`（怎麼補驗，沒寫就用 approval_how），或由載入 spec_gate 的變體程式設定 `APPROVAL_HOW`（優先）。值不是非空字串、檔讀不了、兩個檔不一致、重裝備份資料夾：用基板的方法。`gate_check --hash`、`dispatch_check --log` 用路徑載入它。5.1.0（KI-313）：使用者在對話裡關閉規格閘門時，平台 hook 把紀錄寫在 `DIRECTOR/adapters/<名稱>/SPEC_GATE_SWITCH.json`（`kind` 以 `-spec-gate-switch` 結尾、`want` 是 off、`verified` 是 true、有原話才算；最新一份為準）；這兩支工具對「還沒談定、還沒核准」的卡改印 `SPEC_GATE: OFF 使用者已關閉規格閘門（原話：…，日期）`，不算 FAIL。紀錄壞掉、未驗證，或核准紀錄被動過：照舊 FAIL。6.0.0：`approve --from-chat` 自己找這個對話的紀錄，不用給 `--transcript`；原話在更早的對話裡說的，誠實記成 UNVERIFIED、不擋（KI-352）；關閉紀錄可寫 `only_session`，只對那個對話有效（KI-354）；`tools_not_used` 寫明不用規格閘門和原因時印 `SPEC_GATE: NOT_USED`（KI-365） | `approve` 寫一份快照（和 `HASHES/`）。同一資料夾一次只有一個核准在寫（HISTORY_BUSY）；第一次記雜湊先核對舊核准紀錄；在 git 裡另記稽核紀錄，雜湊不見時警告 AUDIT_GAP、不擋（KI-232–235） | 不花 |
+| `spec_gate.py`（3.0.0） | 規格閘門：初衷卡要 LOCKED、有使用者確認時間和原話、未決事項清掉、現成方案調查有寫；`approve` 寫快照並印 `BRIEF_LOCKED` 行，`check` 核對卡沒在確認後改過。5.0.0（KI-031）：`approve --from-chat [--transcript <宿主對話紀錄>]` 由代理在使用者說對之後執行：紀錄裡使用者訊息要有卡上的確認原話（工具輸出、`<system-reminder>`、子代理提示、代理自己的話都不算：`NO_USER_WORDS`／`SELF_APPROVAL`，什麼都不寫）；使用者最後一次提到原話是否定或問句（「不要核准」「要核准嗎？」）報 `NEGATED_WORDS`，原話只在代理最後一次寫規格（一句話、B 表、限制）之前、或在上一版核准之前說過報 `STALE_WORDS`，都不寫（KI-209／KI-210）；卡第一次寫入就是 LOCKED（卡貼在對話裡、使用者說對才寫）時只免「規格之後」這條，原話要在使用者寫卡前最近一則訊息裡（工具輸出、`<task-notification>` 這類宿主插入的不算），更早的也報 `STALE_WORDS`（KI-223）；通過就在快照旁寫 `<版次>-<sha256>.approval.json`（原話雜湊、確認時間、來源、紀錄雜湊）。沒給紀錄記成 `UNVERIFIED`（`source=brief verified=false`；approve、check 印 `~ UNVERIFIED` 警告，gate_check 印 WARN，不擋；C1A 裁定 11）；給了紀錄卻讀不到也一樣記成 `UNVERIFIED`，多印 `~ NO_TRANSCRIPT`、紀錄寫 `why=NO_TRANSCRIPT`（和 agy hook 同一個鍵），不擋（KI-223）；`check` 發現紀錄被改過報 `APPROVAL_MISMATCH`。5.0.0（KI-219）：`approve` 和 `gate_check --snapshot` 把寫進 brief-history 的檔的雜湊記在 `HASHES/<檔>.sha256`（一檔一個，合併不衝突；舊 HASHES.json 照讀），`check` 比對，被動過（改、刪、多出沒記的檔）報 `APPROVAL_BROKEN`。5.0.0（KI-214）：說「怎麼核准、怎麼補驗」的訊息（NOT_APPROVED、CHANGED、REAPPROVE_WITHOUT_CONFIRM、APPROVAL_BROKEN、APPROVAL_MISMATCH、UNVERIFIED）都寫這個安裝自己的核准方法，不寫死某個平台的指令：基板的方法是代理跑 `approve --from-chat`；代理不能自己核准的變體（agy 由 PreInvocation hook 核准）在 `adapters/<名稱>/VARIANT.json` 寫 `approval_how`（怎麼核准）和 `approval_verify`（怎麼補驗，沒寫就用 approval_how），或由載入 spec_gate 的變體程式設定 `APPROVAL_HOW`（優先）。值不是非空字串、檔讀不了、兩個檔不一致、重裝備份資料夾：用基板的方法。`gate_check --hash`、`dispatch_check --log` 用路徑載入它。5.1.0（KI-313）：使用者在對話裡關閉規格閘門時，平台 hook 把紀錄寫在 `DIRECTOR/adapters/<名稱>/SPEC_GATE_SWITCH.json`（`kind` 以 `-spec-gate-switch` 結尾、`want` 是 off、`verified` 是 true、有原話才算；最新一份為準）；這兩支工具對「還沒談定、還沒核准」的卡改印 `SPEC_GATE: OFF 使用者已關閉規格閘門（原話：…，日期）`，不算 FAIL。紀錄壞掉、未驗證，或核准紀錄被動過：照舊 FAIL。6.0.0：`approve --from-chat` 自己找這個對話的紀錄，不用給 `--transcript`；原話在更早的對話裡說的，程式記 UNVERIFIED、不擋，總監要指到那一句才算，有紀錄卻找不到的去問他（KI-223、KI-352）；關閉紀錄可寫 `only_session`，只對那個對話有效（KI-354）；`tools_not_used` 寫明不用規格閘門、並附使用者原話時（只寫原因不算）印 `SPEC_GATE: NOT_USED`（KI-365） | `approve` 寫一份快照（和 `HASHES/`）。同一資料夾一次只有一個核准在寫（HISTORY_BUSY）；第一次記雜湊先核對舊核准紀錄；在 git 裡另記稽核紀錄，雜湊不見時警告 AUDIT_GAP、不擋（KI-232–235） | 不花 |
 | `migrate_check.py`（5.1.0） | 舊專案升級檢查（KI-332）：列出總監檔、工單、設定裡還用舊寫法的地方和每一項怎麼改（沒有斜線的範圍、舊版號、狀態檔缺的段落、待辦格式）；`--write` 才改，先備份，重跑不會再改 | 只有 `--write` 寫 | 不花 |
-| `manual_step_scan.py`（5.0.0） | 發版用的手動步驟掃描（KI-040）：規則包的 Markdown 裡把技術操作丟給使用者的句子（ASK_USER、MANUAL、TERMINAL、HOOKS_UI、YOU_DO，5.0.0 KI-043 加 GUARD_OFF：建議停用 hook 或手改規則表；`guard_rules.json` 的 reason／allowed／purpose／why_not_remind 都掃，C1A 裁定 15）一行一個 `MANUAL_STEP`，exit 1；決定類句子（要你決定、請選、請確認…；「點頭」要寫明是在對話裡，因為點頭只算使用者在對話裡的訊息，C1A 裁定 12；GUARD_OFF 照樣查）、前面有否定詞的、程式碼區塊和行內 code 不算；非寫不可的行加 `<!-- manual-step: ok <理由> -->`。沒有命中時什麼都不印、exit 0（`--summary` 印 `MANUAL_SCAN: OK`）。`lang_check --plain` 用同一份規則提醒 `PLAIN_MANUAL`。四個變體的 CI 在第 2 批接上。5.0.0 KI-258：儲值、付款、pay、top up 也算（付款方式之類的名詞不算）；基板 CI 的 selftest job 會跑它（KI-257）；release.py 的 `manual` 步驟跑它，命中就停（KI-040） | 只讀 | 不花 |
+| `manual_step_scan.py`（5.0.0） | 發版用的手動步驟掃描（KI-040）：規則包的 Markdown 裡把技術操作丟給使用者的句子（ASK_USER、MANUAL、TERMINAL、HOOKS_UI、YOU_DO，5.0.0 KI-043 加 GUARD_OFF：建議停用 hook 或手改規則表；`guard_rules.json` 的 reason／allowed／purpose／why_not_remind 都掃，C1A 裁定 15）一行一個 `MANUAL_STEP`，exit 1；決定類句子（要你決定、請選、請確認…；「點頭」要寫明是在對話裡，因為點頭只算使用者在對話裡的訊息，C1A 裁定 12；GUARD_OFF 照樣查）、前面有否定詞的、程式碼區塊和行內 code 不算；非寫不可的行加 `<!-- manual-step: ok <理由> -->`，理由由寫的人以外的人讀過再寫，叫人關掉防護的句子不能用這個放行，除非附使用者原話（6.0.0，總監檢查）。沒有命中時什麼都不印、exit 0（`--summary` 印 `MANUAL_SCAN: OK`）。`lang_check --plain` 用同一份規則提醒 `PLAIN_MANUAL`。四個變體的 CI 在第 2 批接上。5.0.0 KI-258：儲值、付款、pay、top up 也算（付款方式之類的名詞不算）；基板 CI 的 selftest job 會跑它（KI-257）；release.py 的 `manual` 步驟跑它，命中就停（KI-040） | 只讀 | 不花 |
 | `safety_gate.py`（3.0.0） | 安全閘門的規則（強度 light / standard / strict、鎖住的測試、不准自己放鬆），`gate_check --order` / `--match` 用路徑載入它；自己可印 `TESTS_LOCKED` 清單、`PLAN_APPROVED` 行、目前的強度 | 不寫 | 不花 |
 | `evidence_record.py` | 跑驗收指令，留下 exit code、輸出結尾、產物 SHA-256；之後可重新比對 | `run` 寫一份小 JSON，不覆蓋舊的 | 不花 |
-| `hook_guard.py` | PreToolUse hook：預設只提醒（`--mode remind`，呼叫照跑），`--mode ask` 交給使用者，`--mode block` 才擋；推送、公開或送出、刪除、花錢、放寬安全設定對不到使用者的同意時，每個模式都擋（6.0.0，`asks_first`）；對象是 push、`reset --hard`、`git clean`、裸 stash、刪 worktree / 分支 / tag、依名稱結束程序；加 `--protect` 時另擋 Write / Edit 改工單和 `DIRECTOR_LOG.md`；加 `--rules` 時依 `guard_rules.json` 對每個工具呼叫回 deny / ask / 不出聲；加 `--review` 時先把部分 ask 交給第二個模型看；加 `--sessions` 時依 `session_id` 選 director / worker / cleaner | 不寫 | 不花；放行時不輸出。`--review` 每次審查用一次 `claude -p`（不花錢，但吃訂閱額度） |
+| `hook_guard.py` | PreToolUse hook：六件先問的事動手那一刻停，有同意紀錄才過（每個模式都一樣，6.0.0，`asks_first`）；其他標出的呼叫預設只提醒（`--mode remind`，照跑），`--mode ask` 交給使用者，`--mode block` 才擋；對象是 push、`reset --hard`、`git clean`、裸 stash、刪 worktree / 分支 / tag、依名稱結束程序；加 `--protect` 時另擋 Write / Edit 改工單和 `DIRECTOR_LOG.md`；加 `--rules` 時依 `guard_rules.json` 對每個工具呼叫回 deny / ask / 不出聲；加 `--review` 時先把部分 ask 交給第二個模型看；加 `--sessions` 時依 `session_id` 選 director / worker / cleaner | 不寫 | 不花；放行時不輸出。`--review` 每次審查用一次 `claude -p`（不花錢，但吃訂閱額度） |
 | `doctor.py` | 2.3.0 `--licenses` 列出快到期的授權和持有的工具。報告一個 worktree 實際生效的防護：claude 版本（生效的那個和 PATH 上每一個）、各設定層合併後的 hook、動作紀錄、權限規則、`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`、隔離、worktree、各 worktree 最近有沒有 session 從那裡啟動（專案資料夾是連結時，連結位置和實際位置都認，只算一次，5.1.0 KI-329）；每項標 ENFORCED / CONFIGURED_NOT_VERIFIED / NOT_ENFORCED / MISSING | 不寫 | 不花：`claude --version` 只在本機印版本 |
 | `status_gen.py`（1.3.0） | 產生一支工作線的 `status.py`：log 尾段、雜湊、磁碟 GiB、git、最新輸出；總監版再加待決頁計數、未結案工單、未送出訊息、最近 1 小時的動作紀錄、常駐程序、LOOPS（`loop_guard.py scan --out` 的結果，3.0.0 B10） | 只寫 `--out` 那一支（已存在要 `--force`）；產生的 `status.py` 不寫 | 不花 |
 | `poll_hint.py`（1.3.0） | PostToolUse hook：同一個 session 10 分鐘內讀同一份 log 第 3 次時，提示「等完成通知」，不擋；`report` 從動作紀錄算各 session 讀 log 的次數 | hook 只寫暫存資料夾的小狀態檔；`report` 不寫 | 不花 |
@@ -116,7 +116,7 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
 - **專案自己的 hook 包裝檔（5.1.0，KI-305）**：PreToolUse 跑的是專案自己的程式（裡面再叫 `hook_guard.py`）時，在 `director_work.json` 寫 `"guard_wrapper": "<檔名>.py"`。setup 把它當成已裝好的防護：不再加回原版，旁邊多出來的原版 `hook_guard.py` 會拿掉（`--hook pre-tool` 那一項保留），沒有這個 hook 的 worktree 從別的 worktree 照抄一份。採用前會實際跑一次：`git status` 要安靜放行，`git reset --hard`、`git push --force` 至少對一個有反應；不合格就印 `~ WARN guard_wrapper`，原版留著。doctor 用同樣方法測，並顯示底下那份 DIRECTOR-WORK 的版本，舊了印 WARN。
 - 新開 worktree 後要再跑一次（這個檔案不跟著 git 走）。
 - `--hooks`：加一個 PreToolUse hook，涵蓋 `Bash`、`PowerShell`，以及（5.1.0，KI-312）名稱含 terminal、process、shell、command、exec 的 MCP 工具（被擋的指令改走 MCP 終端也會檢查；其他 MCP 呼叫不受影響）。舊的 matcher 在下次 `--apply` 就地更新，不會多加一項；doctor 的 `MCP terminals` 列出用過、卻沒涵蓋到的終端工具。用目前的 Python 跑 `hook_guard.py`；已有就不重複加。
-- `--guard-mode remind|ask|block`（設定檔 `guard_mode`，1.3.1）：hook 標出的呼叫怎麼處理。預設 `remind`：照跑，附一行提醒；`ask`：交給使用者當場決定（推送、公開或送出、刪除、花錢、放寬安全設定例外，見「hook_guard」一節）；`block`：exit 2 擋下，是明確 opt-in 的嚴格模式。**不要預設把 block 裝到工作線**，工作線的 AI 會因此不敢動手（docs/10 L-045）。`remind` 不寫 `--mode`，其他模式在指令加 `--mode X`；沒給時沿用已裝項目的 `--mode`（沒有就是 remind）。模式不同也算 `MISSING (hooks.PreToolUse command)`。
+- `--guard-mode remind|ask|block`（設定檔 `guard_mode`，1.3.1）：hook 標出的一般呼叫怎麼處理。六件先問的事不看這個設定：動手那一刻停，有同意紀錄才過（6.0.0）。預設 `remind`：照跑，附一行提醒；`ask`：交給使用者當場決定；`block`：exit 2 擋下，是明確 opt-in 的嚴格模式。**不要預設把 block 裝到工作線**，工作線的 AI 會因此不敢動手（docs/10 L-045）。`remind` 不寫 `--mode`，其他模式在指令加 `--mode X`；沒給時沿用已裝項目的 `--mode`（沒有就是 remind）。模式不同也算 `MISSING (hooks.PreToolUse command)`。
 - `--protect-director <DIRECTOR>`（設定檔 `protect_director`，隱含 `--hooks`）：hook 的 matcher 再加上 `Write|Edit`，指令加 `--protect "<DIRECTOR>"`。`--director-worktree`（設定檔 `director_worktree`）指定的總監 worktree 維持原本的 hook，總監照常改工單。
 - 已裝的 hook_guard 項目和要的不同時，`--apply` 就地換掉，不另外追加：
   - matcher 或 `--protect` 不同：`MISSING (hooks.PreToolUse matcher)`。
@@ -221,7 +221,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 - 結論：有 deny 就 exit 2，stderr 是 `BLOCKED by hook_guard [ID]: 原因`；原本的檢查（stash、`reset --hard`、`--protect` 等）擋下時用原本的訊息；有 ask 就 exit 0，stdout 只有一行 `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "[ID] 原因"}}`；其他 exit 0、什麼都不印。**永遠不回 allow**：不出聲就是照 Claude Code 自己的權限流程，hook 只會讓結果更嚴。
 - 多條規則同時命中：deny 優先於 ask，同一種結論取編號最小的。結果只看輸入和規則檔，規則的先後順序不影響結果。
 - 規則檔讀不到或格式錯：exit 1，stderr `hook_guard: bad rules file: ...`。配合 setup 寫的 `"onFailure": "block"`，等於擋下所有工具呼叫，直到規則檔修好。
-- hook_guard 自己出錯（5.0.0 KI-228）：檢查途中丟出例外，不再是 traceback 加 exit 1（平台會照常執行那個呼叫）。worker、cleaner 一律 deny（exit 2，`BLOCKED by hook_guard [HOOK_ERROR]: ...`，remind、ask 模式也一樣；`--hook-format json` 是 `{"decision": "block"}`），總監是 ask（`--hook pre-tool` 沒有 ask，給提醒文字）。角色照 sessions 檔，沒有就用 `--profile`。訊息寫出錯誤種類和 hook_guard.py 的行號，和出口：拆成簡單的寫法（一個呼叫一個指令，或寫成腳本檔再執行），或把錯誤那行回報總監修 hook_guard；不要關掉 hook。block log 記 `HOOK_ERROR`、type `error`。選項、規則檔、sessions 檔、loop 設定錯仍是原本的 exit 1 訊息；只有 loop 提醒本身出錯時略過提醒（規則都已看過）。`rules_purpose_check.py` 把這種錯誤算成擋下，replay 會看得到。
+- hook_guard 自己出錯（5.0.0 KI-228）：檢查途中丟出例外，不再是 traceback 加 exit 1（平台會照常執行那個呼叫）。worker、cleaner 一律 deny（exit 2，`BLOCKED by hook_guard [HOOK_ERROR]: ...`，remind、ask 模式也一樣；`--hook-format json` 是 `{"decision": "block"}`）。總監是 ask（`--hook pre-tool` 沒有 ask，給提醒文字）。角色照 sessions 檔，沒有就用 `--profile`。訊息寫出錯誤種類和 hook_guard.py 的行號，和出口：拆成簡單的寫法（一個呼叫一個指令，或寫成腳本檔再執行），或把錯誤那行回報總監修 hook_guard；不要關掉 hook。block log 記 `HOOK_ERROR`、type `error`。選項、規則檔、sessions 檔、loop 設定錯仍是原本的 exit 1 訊息；只有 loop 提醒本身出錯時略過提醒（規則都已看過）。`rules_purpose_check.py` 把這種錯誤算成擋下，replay 會看得到。
 - 變體共用入口（5.0.0 C2W 拉回基板）：變體要保護自己平台的檔案時，不要複製路徑／寫檔比對。`hook_guard.check_rule(rule, call, profile)` 用 decide 同一套比對（路徑 glob、shell 寫入、重新導向、指令裡程式的寫檔）只回這一條規則的命中；`hook_guard.rule_strength(data, "G40", profile)` 讀基板某條規則對這個角色的強度（規則檔沒有這條就是 worker deny、總監 ask）；`_runtime.toml_key(text, key)` 讀 config.toml 最上層的一個鍵（3.11 起用 tomllib；3.9／3.10 只讀一行字串、true／false、整數和這些的陣列，讀不懂就回預設值）。
 - 預設規則（`guard_rules.json`）：
 
@@ -245,7 +245,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 | G52 | 機密 | deny | deny | 印出 token 或密碼的指令：`gh auth token`、`gh auth status --show-token`、`git credential fill`、credential helper 的 `get`、`aws configure get`、`aws configure export-credentials`、`aws sts get-session-token`、`az account get-access-token`、`gcloud auth print-*-token`、`kubectl config view --raw`、`security find-*-password -w` |
 | G53 | tag | ask | ask | 本機 `git tag -d`／`--delete`、`git tag -f`／`--force`（含 `-fa` 這類合寫；`-F 檔` 不算）：tag 打錯不移動、不刪，PO 在對話裡同意才做（5.0.0 KI-164；原本 `tag -d` 是內建 deny） |
 | G54 | session | deny | deny | 刪 session 的 MCP 動作（`delete_session` 等）和刪 `~/.claude/projects`（設了 `CLAUDE_CONFIG_DIR` 時也看那個資料夾的 `projects`，5.0.0）下的對話紀錄（`*.jsonl`、`subagents`、整個專案資料夾）；專案資料夾或 `projects` 是連結（junction／symlink）時，寫連結位置或實際位置都擋（5.1.0 KI-329）；訊息指向封存（archive_session）（5.0.0 KI-166） |
-| G55 | PURPOSE | ask | ask | Write／Edit／shell 寫入 `**/PURPOSE.md`：只有 PO 改（5.0.0 KI-167） |
+| G55 | PURPOSE | ask | ask | Write／Edit／shell 寫入 `**/PURPOSE.md`：每次都先問（5.0.0 KI-167）；加需求、調整由總監更新並記原話，拿掉已有的要 PO 同意，工作者不改（6.0.0） |
 | G56 | 記憶 | ask | ask | 刪除 `~/.claude/projects/*/memory/` 下的檔：先自動複製到 `memory/_archive/時間-檔名` 再詢問；搬進 `_archive` 不擋（5.0.0 KI-167，不用 deny：平台本身會刪寫錯的記憶） |
 | G57 | 環境值 | ask | ask | 印環境變數的值：python／node 等的 `print(os.environ…)`、`os.getenv`、`process.env`；PowerShell `echo $env:X`、單獨 `$env:X`（5.1.0 KI-296：同 G51，會顯示才算，`if ($env:X) {…}`、`$env:X -ne $null` 不問）；只列名稱（`sorted(os.environ)`、`'X' in os.environ`）和設定值不擋（5.0.0 KI-169） |
 
@@ -270,14 +270,14 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
   - PO 後來又說話：hook 停一次，把沒讀的全部列出來；總監讀完跑一次 `consent.py read --upto <編號> --verdict 同意|不同意|不確定`，對所有進行中的核准都算（5.1.0 的 `仍有效|改了|取消` 照樣認得）。
   - 刪除（本地分支、遠端分支、worktree）要點名：名稱在 PO 那則、`--context` 引用的訊息（選項卡、AI 列的清單），或 `--list` 清單檔裡。清單檔會記雜湊，PO 說完後改過就不算。
   - 同意那一格（6.0.0，KI-408）：判斷只有一種寫法，由 `consent.cell()` 產生，四個平台版共用，別的工具不准自己寫一份。欄位：`judgement`（同意／不同意／不確定）、`words`（依據他哪一句原話，程式核對真的在訊息裡）、`message`（訊息編號）、`covers`（涵蓋範圍）、`note`、`at`。只有「同意」放行；不同意、不確定都要再問使用者。
-  - 別的對話記的同意（6.0.0，KI-418）：工作線的對話裡使用者沒說過話，照舊能用。使用者也在用的別的對話，要先讀他在那裡說的話：在那裡同意的，用那則訊息記；和這件事無關的，回到記同意的對話再記一次並加 `--for <對話編號>`。之後他在那裡又說話，會再停一次。
+  - 別的對話記的同意（6.0.0，KI-418）：使用者沒說過話的對話（工作線）不能用，照擋並回報總監，由使用者說話的那個對話執行（和 5.1.0 一樣）。使用者也在用的別的對話，要先讀他在那裡說的話：在那裡同意的，用那則訊息記；和這件事無關的，回到記同意的對話再記一次並加 `--for <對話編號>`。之後他在那裡又說話，會再停一次。
   - 原話放不下時不會切掉就放行：訊息會寫還有幾句沒顯示、用 `consent.py show` 看，全部顯示過才能記「同意」。
   - 一次的同意（6.0.0，KI-418）：綁記錄時的提交編號，之後多了新提交就要先告訴使用者；用一次就結束（同一個指令 10 分鐘內重跑算同一次）；他說完 12 小時後失效。做完（`consent.py done`）、不同意、不確定也結束。
   - 以後都不用問（6.0.0，KI-421）：`consent.py grant --always --message <編號> [--session 舊對話] [--rule AGENTS.md:12] -- git push origin main`。一定要對得到使用者自己說過的訊息；之後的對話、日子、提交都算，他後來說的話仍然先讀。規則檔的字只是線索：沒給 `--message` 時印出要問使用者的那句白話。`consent.py messages --find 字` 在這個專案的舊對話裡找，只列出來，由總監讀過再登記。規則檔只認專案最上層、已提交、不是 DW 範本裝進去的那幾行。能登記的：推送、他點名的分支。花錢的外掛工具要加 `--limit <總額> --field <金額欄位>`，超過就停。強制推送、改歷史、刪整個資料夾不能登記；別的專案各自登記。
   - 做完就發（6.0.0，KI-418）：`consent.py grant --after --message <編號> -- git push origin main`，不受 12 小時限制。做完、提交、跑過檢查後記 `consent.py ready G-1 --ran <檢查指令裡的一段字>`：程式在對話紀錄裡找最後一次提交之後、沒失敗的那一次，綁那個提交。之後又改過就要再跑檢查；他改口就停。用一次。
-  - `consent.py status` 列出進行中和做過的；`gate_check.py --final` 也會列。
-  - 能記的動作：`git push 遠端 分支`、`git push 遠端 標籤`、`git push 遠端 --delete 分支`、`git branch -d|-D`、`git worktree remove 路徑`。發布（`gh release` 等）不在內，照舊當場問。
-  - 永遠不放行：force、刪 main／預設分支、刪或改寫已發布的標籤、`SRC:DST`、`--all`、`--tags`、`--no-verify`、`worktree prune`、`reset --hard`、`git clean`。
+  - 「做完就發」的那一件不受 12 小時限制，內容變了就失效；長期的同意登記原話、動作和位置，換對話也有效，只限那個專案，他說停就停；花錢沒寫上限、放寬安全、縮小他的決定權、強制推送、改歷史、沒列清單就刪整個資料夾，都不收（使用者 12-22 決定，`docs/06b`「使用者的同意」）。`consent.py status` 列出進行中和做過的；`gate_check.py --final` 也會列。
+  - 能記的動作：`git push 遠端 分支`、`git push 遠端 標籤`、`git push 遠端 --delete 分支`、`git branch -d|-D`、`git worktree remove 路徑`。發布（`gh release create` 這類）也能記，一次的只認那一整行指令，長期的認同一個指令和 repo（6.0.0，KI-418、KI-421）。
+  - 永遠不放行：沒寫清楚推到哪裡的（只寫 `git push`、`HEAD`、網址）、`worktree remove --force`、force、刪 main／預設分支、刪或改寫已發布的標籤、`SRC:DST`、`--all`、`--tags`、`--no-verify`、`worktree prune`、`reset --hard`、`git clean`。
   - 同一行的 `cd 資料夾 &&`、`git -C 資料夾`、`2>&1 | tail` 不影響；同一行的其他指令照各自的規則判斷。沒放行時，`not released:` 說缺什麼、下一步跑什麼。
   - 對話紀錄可以很大：只讀上次之後新增的部分。壓縮或接續後位置變了會用編號重找；找不到就請總監重記，不當成同意。平台沒給對話紀錄時印 `TRANSCRIPT_UNREADABLE`：先問 PO，再請他自己執行。
   - 強制推送仍寫在設定檔的 `permissions.deny`；一般推送和 `--delete` 由 hook 判斷，舊版寫入的那幾條重新安裝時自動拿掉。
@@ -568,14 +568,14 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
   - 每張工單印一行 `OK` / `FAIL` / `WARN` / `SKIP sequence <工單> (GOVERNANCE x)`。只讀（`git log`）。
 - `--final <資料夾>`（2.2.5，B5）：DIRECTOR 資料夾（或含 `DIRECTOR/` 的資料夾）的 `evidence/E2E/` 沒有非空的檔就 FAIL。3.0.0（D2，硬底線）：還要真的跑完而且成功——任何紀錄有非零結束碼（`EXIT_CODE: 1`、`exit=1`、`Command exited with code 1`），或有一行以 `FAIL`、`FAILED`、`ERROR:`、Python traceback 開頭，或有一行 `RESULT`／`STATUS`／`VERDICT: FAIL|FAILED|ERROR|BLOCKED|PARTIAL`（3.0.0 B2，取自 agy.6；不分大小寫），或寫了「N failed」（N ≥ 1），就 FAIL；至少一份紀錄要有明確的成功結束（`EXIT_CODE: 0` 或 `RESULT: PASS`），否則 `E2E_INCOMPLETE`；不是 UTF-8 文字的紀錄也 FAIL（`evidence/E2E/` 只放文字 log）。舊的失敗紀錄留著會一直擋，修好重跑後把它移到別的資料夾（例如 `evidence/E2E_old/`）。3.0.0 B12（取自 agy 2.6.0-agy.5）：`--final <資料夾> --skip-old-e2e` 不算 `CANDIDATE:` 寫的是 DELIVERY.json 候選以外 commit 的紀錄（每份印一行 `~ E2E_SKIPPED`，交付合約那邊也一樣）；全部都是舊紀錄就 FAIL（交付的 commit 沒有紀錄）；沒寫 `CANDIDATE:` 的紀錄照算。預設關，維持現在的嚴格做法；`--skip-old-e2e` 只配 `--final`。`--warn` 對 `--final` 無效。提示（不會 FAIL）：E2E 紀錄沒有 `ENTRY_POINT:` 行；DECISION_REGISTER.md 的 DD 表沒有「驗收案例」欄，或某條 DD（SUPERSEDED 除外）的驗收案例是空的，印 `~ WARN DD_CASE`。
 - 長路徑（2.2.5，B11）：git 報 `Filename too long` 時，`gate_check` 和 `scope_check` 印一行 `path too long for git on Windows: <路徑> (<n> characters, <m> over the 259 Windows allows)`，再附處理方式（換短一點的 origin／worktree 資料夾），不只轉出 git 原本的 fatal。
-- 沒填的範本一定不過（`<...>` 算沒填）。工單的 SCOPE / FORBIDDEN 不能寫 `**` 或「相關檔案」這類話。
-- `dispatch_check.py --order` 不讀欄位和驗收內容（6.0.0 KI-384）：結尾印 `ORDER_LOOKED_AT`、`ORDER_NOT_LOOKED_AT` 和要跑的 `gate_check.py --order`；負責人、範圍、驗收都沒寫時印 `WARN ORDER_BLANK`，不擋。
+- 沒填的範本一定不過（`<...>` 算沒填）。工單的 SCOPE / FORBIDDEN 不能寫 `**` 或「相關檔案」這類話，要對得到真的檔案；真的就叫這個名字，總監讀過記一句理由才過（6.0.0，KI-419）。
+- `dispatch_check.py --order` 不讀欄位和驗收內容（6.0.0 KI-384）：結尾印 `ORDER_LOOKED_AT`、`ORDER_NOT_LOOKED_AT` 和要跑的 `gate_check.py --order`；負責人、範圍、驗收都沒寫時印 `WARN ORDER_BLANK`；這一支不擋，擋的是 `gate_check.py --order`。
 - 沒裝 hook 的專案（6.0.0 KI-385）：`doctor.py` 會說沒有使用紀錄是因為沒裝 hook，並列出派工前、收工前要由總監自己跑的工具。
 - RESULT 寫 PASS 但有 `NOT_RUN` 的測試、越界或沒查範圍，都不過。
 - 4.0.0 B7（N13，BREAKING）：RESULT 寫 PASS 還要附實際輸出：報告寫到的檔案真的存在（從報告所在資料夾或目前資料夾找：log、證據紀錄、截圖），或貼一段 ``` 指令輸出（裡面有報告自己 RESULT 行的那段不算）。兩樣都沒有：`RESULT PASS with no real output`，不過。分頁內容（L-400-02）：報告寫著還有下一頁（`has_more: true`、`next_cursor` / `next_offset` / `next_page` 有值、`page 1 of 3`、`第 1 頁／共 3 頁`），又沒寫 `PAGES: n/n` 或「最後一頁」，PASS 也不過。
 - 只查格式和用詞，內容對不對要看證據。
 - `  ~ ` 開頭的是提示，不會讓檔案失敗：舊格式工單沒有「類型」欄、沒有 REVISION 或 TRACES_TO、驗收表還有結果欄，報告沒有 ACCEPTANCE 表。照新範本補上就不會再出現。
-- 工單有 `REVISION` 就要是數字；大於 1 時 H 節變更紀錄要有 2 到 n 每一版的列。「類型」只能是 `AUTO / REVIEW / PO`。
+- 工單有 `REVISION` 就要是數字；大於 1 時變更紀錄（`templates/work_order/change_log.md`）要有 2 到 n 每一版的列。「類型」只能是 `AUTO / REVIEW / PO`。
 - 工單可以加 `CHECKS:` 清單，每條 AUTO 條件一行 `- AC-1: ["python", "-I", "-m", "unittest", "tests.test_parser"]`：總監核准的檢查指令，JSON 字串陣列，不經 shell。工單雜湊包含它，所以派工時的 DISPATCH 行已經把它鎖住。`--order` 查格式（要能解析成非空的字串陣列）、AC 要存在而且類型是 AUTO、同一 AC 不能寫兩行；Strict 工單有 AUTO 條件卻沒有 CHECKS 只印提示。` #` 之後會被當成註解切掉；指令裡要有 ` #` 時，整個項目用反引號包起來。
 - `--match 報告 工單`（可重複）：工單每條 AC 在報告都有一列，不多不少；狀態要在該類型允許的範圍（`vocabulary.json` 的 `ac_worker_statuses`），所以 REVIEW 或 PO 條件填 PASS 會失敗；PASS 要有證據、PASS / FAIL 要寫實際；有一列是 FAIL / BLOCKED / UNVERIFIED 時 RESULT 不能是 PASS；報告的 `ORDER_SHA256` 要和工單現在的雜湊相同。工單沒寫類型的 AC 當 AUTO 查，另印提示。同時給 `--order` 和 `--report` 不會自動對照，行為和以前一樣。
 - 驗收表（工單和報告都查）：同一個 AC 出現兩列、表頭有兩欄同名、某列欄數和表頭不同，都失敗，不會悄悄取最後一列。反引號裡的 `|` 和寫成 `\|` 的 `|` 不會被當成欄位分隔。
@@ -1613,3 +1613,270 @@ python -I -X utf8 tools/regress_all.py --kept previous|標籤|資料夾 [--old-t
 - CI（`.github/workflows/selftest.yml`）的 Windows 和 Linux job 都跑 `--check` 和 `--new --count 3`；發版前跑一次不帶選項的全部回歸。
 - 測試：`test_ki_003_registered_test_removed_fails`、`test_ki_003_skip_counts_as_fail`、`test_ki_004_new_test_repeat3`、`test_ki_004_release_runs_new_tests_3x`、`test_ki_009_short_path_tmpdir`、`test_ki_011_pid_create_time`、`test_pb2_regress_own_tmp_adapter_registry`（前三項和最後一項有突變測試；後兩項綁 4.0.1 的 runner 修正和 4.0.0 的 PID 建立時間修正，也各有突變測試）。
 
+## 小幫手工具怎麼用（從使用說明搬來）
+
+讀完這節，你會知道 2.4.0 多了哪幾個小幫手、它們做什麼、怎麼打開。這幾個都**預設不裝**，要你自己選擇開啟；不開，用起來和 2.3.0 一模一樣。
+
+| 工具 | 一句話 | 會不會擋 |
+|---|---|---|
+| `tools/loop_guard.py` | 發現 AI 在原地打轉（同一件事一直做、同一個錯一直重試、兩件事輪流來回、一直查但結果都一樣）就提醒 | 不擋，只提醒 |
+| `tools/resume_inject.py` | 對話被壓縮、或中斷後重開時，自動把 RESUME_STATE 的前四行和「還沒做完」的段落放回 AI 眼前（最多 2 KB） | 不擋 |
+| `tools/inject_scan.py` | AI 讀進來的網頁、檔案、指令輸出裡，有像是在對 AI 下命令的句子（例如「忽略前面的指示」），就在旁邊加一行警告 | 不擋，只警告 |
+| `completion.py` 的 `depends_on` 欄 | 完成度表可以寫「這項要等哪幾項先完成」，工具直接列出「現在就能開工」的項目 | 不擋 |
+| `templates/.pre-commit-config.yaml`、`templates/.gitleaks.toml` | 想在 commit 前自動掃秘密的人可以拿去用的範例 | DW 本身不用它們 |
+
+### 怎麼打開
+
+在 worker 的資料夾執行。先**不加** `--apply`，看一次它會改什麼：
+
+```text
+python -I -X utf8 <RULES>/tools/setup_project_settings.py --audit-log <動作紀錄.jsonl> --loop-guard
+python -I -X utf8 <RULES>/tools/setup_project_settings.py --resume-inject RESUME_STATE.md
+python -I -X utf8 <RULES>/tools/setup_project_settings.py --inject-scan
+```
+
+確認沒問題再加 `--apply`。三個可以只開其中一個。打轉提醒要有動作紀錄（`--audit-log`，或已經用 `--runtime-guard`）。
+
+### 打轉提醒怎麼運作
+
+```mermaid
+flowchart LR
+    A[AI 要呼叫一個工具] --> B{loop_guard 看最近 20 次呼叫}
+    B -->|沒有重複| C[照常執行]
+    B -->|同一件事第 3 次| D[照常執行，旁邊附一行提醒]
+    D --> E{還在重複?}
+    E -->|第 6、12、24 次| D
+    E -->|停了| C
+```
+
+- 提醒只說「哪個工具、做了幾次」，不會把指令內容印出來。
+- 合法的等待（例如每分鐘看一次 build 好了沒）可以寫進設定檔的 `allow`，就不會被提醒。
+- 事後也能查：`python -I -X utf8 <RULES>/tools/loop_guard.py scan --transcript <對話紀錄.jsonl>`；`usage_mix.py` 的報表也多一行 `LOOPS`。
+
+### 中斷後自動接回
+
+```mermaid
+sequenceDiagram
+    participant CC as Claude Code
+    participant RI as resume_inject.py
+    participant RS as RESUME_STATE.md
+    CC->>RI: 重開或壓縮後（SessionStart，source = resume / compact）
+    RI->>RS: 讀前四行和「未結」段落
+    RI-->>CC: 最多 2 KB 的文字，放進 AI 的 context
+    Note over CC: 一般開新對話（startup）不會做任何事
+```
+
+- 每次開 session 最多一次，不是每輪，所以不會讓每輪變貴。
+- 其他部分，AI 要用時自己去讀 RESUME_STATE 全文。
+
+### 提示注入警告
+
+AI 讀到的網頁或檔案，可能藏著「現在開始你要……」這種想騙 AI 的句子。`inject_scan.py` 看到這類句子，會在工具結果旁邊加一行警告；它不會擋、不會改，也不會把那句話再印一次，只寫在哪個欄位、前後約 20 個字（機密遮住）。專案自己的注入測試檔可以在 `director_work.json` 用 `inject_scan.exclude` 排除。它會漏（換個說法就抓不到），也會誤報（例如講提示注入的文件本身）。真正的規則仍然是：只有使用者在對話裡說的才算指令。
+
+## 2.5.0 新增的小幫手（選用）
+
+讀完這節，你會知道 2.5.0 多了哪幾個小幫手、什麼時候用。它們都是你（或總監）**自己執行**的檢查，不裝 hook、不改設定；預設只印提醒，不擋任何事。
+
+| 工具 | 什麼時候用 | 一句話 | 會不會擋 |
+|---|---|---|---|
+| `tools/dispatch_check.py --log` | 派工之後 | 檢查每一筆派工紀錄有沒有寫「這件事多難」和「給 AI 多少思考力氣（effort）」，而且兩者對得上 | 不擋，只提醒 |
+| `tools/dispatch_check.py --dup` | 派工之前 | 拿新任務和各條工作線「下一步要做的事」、最近的 commit 比，太像就提醒你：可能已經有人在做 | 不擋，只提醒 |
+| `tools/delete_guard.py` | 刪檔之前 | 列出還有誰在用這些檔案（repo 裡的檔、各線的 RESUME_STATE）；有人在用就先別刪 | 只讀，從不刪 |
+| `tools/round_check.py` | 修了兩組還沒好時 | 提醒你請另一個人（或另一個模型）先診斷，不要同一個人一直試 | 不擋，只提醒 |
+| `tools/usage_mix.py --reads` | 想省額度時 | 列出 AI 最常重讀的檔案和花了多少，看哪些可以改成摘要 | 不擋 |
+| `templates/GATE_FEASIBILITY.md` | 核准一個驗收條件之前 | 先確認每個條件都有工具量得到、現在就試跑過一次 | 範本 |
+| `templates/SETTINGS_MANIFEST.md` | 擷取、量測、審查之前 | 先寫好要用的設定，跑完對照；對不上時這次結果不算數（INVALID），不是成品不及格 | 範本 |
+
+### 怎麼用
+
+在總監的資料夾執行，路徑換成你自己的：
+
+```text
+python -I -X utf8 <RULES>/tools/dispatch_check.py --log DIRECTOR_LOG.md
+python -I -X utf8 <RULES>/tools/dispatch_check.py --dup "新任務的標題和範圍" --resume "<各線>/RESUME_STATE.md" --repo <repo>
+python -I -X utf8 <RULES>/tools/delete_guard.py --list 要刪的清單.txt --repo <repo> --refs "<各線>/**/RESUME_STATE*.md"
+python -I -X utf8 <RULES>/tools/usage_mix.py --since 2026-11-10 --reads
+```
+
+派工紀錄要讓 `--log` 看得懂，就在 DISPATCH 那一行最後加上 `| class=dev effort=high`（難度類別和 effort 的對照表在 `docs/05`）。`--reads` 會在畫面上印出檔案路徑，只在自己的電腦上看，不要貼到公開的地方。
+
+## templates 和 tools 檔案清單（從使用說明搬來）
+
+（3.0.0 從 README 檔案地圖移來。）
+
+| 檔案 | 內容 | 何時讀 |
+|---|---|---|
+| `templates/` | CLAUDE.md 段落、工單、報告、RESUME_STATE、測試申請、決策登記、裁決、待決頁（本機帳和網頁 `choice_page.html`）、專案初衷卡、規格審查提示、DIRECTOR/ 其他檔案骨架；2.3.0 加 CPU 重現步驟（`CPU_REPRO.md`）、送 TR 前的缺陷類別檢查設定（`pre_tr.json`）、執行腳本收尾範本（`run_closing.py`）；2.4.0 加 commit 前掃秘密的範例（`.pre-commit-config.yaml`、`.gitleaks.toml`）；2.5.0 加閘門可行性（`GATE_FEASIBILITY.md`）、證據設定清單（`SETTINGS_MANIFEST.md`）、commit 前查衝突標記（`.pre-commit-config.yaml` 的 `dw-conflict-markers`）；4.0.0 加既有做法調查（`PRIOR_ART.md`）、PO 名詞白話表（`PO_GLOSSARY.md`）、給 PO 的訊息範本（`PO_MESSAGE.md`）、外行讀者提示詞（`PLAIN_READER_PROMPT.md`） | 建置與派工時 |
+| `tools/` | 設定寫入、免費探測、用量統計和用量結構、記憶大小檢查；建置檢查（`setup_check`：待決頁網址和置頂）、交件檢查（格式、驗收對照、範圍、證據紀錄、報告對動作紀錄）、追溯表、修正輪數、每線狀態腳本；2.4.0 加打轉提醒（`loop_guard`）、中斷後自動接回（`resume_inject`）、提示注入警告（`inject_scan`）、完成度表的 `depends_on`；2.5.0 加派工檢查（`dispatch_check`）、刪除前引用檢查（`delete_guard`）、最常重讀的檔案（`usage_mix --reads`）；4.0.0 加語言檢查（`lang_check`：回報寫到一半換了語言、繁體中文夾了簡體字時提醒，不擋；設定在 `director_work.json` 的 `language`） | 見 `tools/README.md` |
+| `templates/DOMAIN_REVIEW.md`、`FROZEN_LIST.md`、`KNOWN_TRAPS.md`（4.0.0） | 發版前的領域審查紀錄；凍結清單（每項寫有沒有驗證過）；已知陷阱（每條附能跑的檢查） | 發版前、凍結或接手時、踩到坑之後 |
+| `tools/frozen_check.py`、`trap_export.py`、`measure_guard.py`（4.0.0） | 查凍結清單格式；把已知陷阱匯出成 pre-commit 規則或直接掃檔；量測時確認檔案沒被改、跑多次報範圍、估要跑幾次 | 凍結、交件前、量測和比快慢時 |
+| `templates/KNOWN_ISSUES.md`、`tools/known_issues_check.py`（5.0.0） | 已知問題總表（發版時每個完成列要有 `red:`／`green:` 兩個 commit，KI-158）：每個問題有負責工單，標完成要有證據，不做要有決定編號；CHANGELOG 延後段由總表產生；發版時每列都要完成（`--require-clear`） | 規畫、發版前 |
+| `templates/PLAN.md`、`templates/ANTI_REPEAT_INDEX.md`、`tools/plan_check.py`（5.0.0） | 計畫檢查：每項對照防重犯索引寫一致或取代（取代要寫因為），總表沒結的問題不能漏，研究覆蓋段列的檔要在 | 開新計畫、換計畫時 |
+| `tools/regress_all.py`、`tools/REGRESSIONS.json`（5.0.0） | 回歸測試登記和一次跑完：登記過的測試被刪、改名、跳過都算失敗；新測試在 CI 連跑 3 次 | 修好問題之後、每次 CI、發版前 |
+
+4.0.0 B6 在 `tools/` 加：整樹停止和安全重啟（`pause_ctl.py stop` / `restart` / `hook`）、ACK 期限（`dispatch_check.py --overdue`）、額度線（`usage_line.py`）、有主人的鎖和 PERF / FUNC 兩類測試（`dwlock.py`）、打轉時擋下（`loop_guard.py hook`）、收尾檢查和喚醒紀錄（`stop_gate.py`）、共用設定（`_runtime.py`）；說明見 `tools/README.md`〈4.0.0 執行期防護〉。
+
+## 選擇頁帳本的細節（從 docs/12 搬來）
+
+   - `ingest` 把每筆回覆記一列，標出重複、同題不同答案、舊版、hash 不符、選項不存在。只有 `ok` 和 `legacy` 能派工；其他的照實回給使用者（寫回條 `resolution`），不要猜。
+   - `plan` 給這一題這一版固定的工單編號；再跑一次還是同一張。工單照這個編號寫。
+   - 狀態：`RECORDED → PLANNED → QUEUED → CLAIMED → RECEIPT_PENDING → CLOSED`。`advance` 只在狀態還是 `--from` 時才改；兩個總監同時接手，只有一個成功，另一個拿到 `LOST`，就不要再做。做到一半不知道有沒有做完的，改成 `RECONCILE`，先查證再決定。
+   - **領取與接手（2.2）**：動到 `CLAIMED` 或 `RECONCILE` 的 `advance` 都要帶 `--session <你的名字>`。領取時記下持有者，世代（`generation`）加 1。只有持有者能把 `CLAIMED` 交成 `RECEIPT_PENDING`；別人看到卡住的領取，用 `--from CLAIMED --to RECONCILE --session <自己> --generation <看到的世代>` 接手（一定要帶世代，沒帶 exit 2）：世代不對拿到 `LOST`，表示有人先動了。接手會記一筆事件，工具印出要去查的工單編號；查證做完了才往下走，沒做就從 `RECONCILE` 回 `QUEUED` 重派。2.1 留下、沒有持有者的領取，一律先走 `RECONCILE`。
+   - **版本與現行版（2.2）**：`register` 只存不可改的快照，「頁面上現在是哪一版」另外記。選擇頁真的換上新版後跑 `publish --revision N`；題目關掉跑 `publish --close`。新版登記了卻還沒 `publish`，舊版的 `plan` 回 `HOLD`，不派工。`plan` 和領取都會再查一次版本、hash、題目是否還開著；不符的回 `REFUSED`（exit 1），工單不要開；已排的 `plan` 印 `WARNING`，照提示 `advance --from <目前狀態> --to RECONCILE`（`PLANNED`、`QUEUED`、`CLAIMED` 都能這樣走）。匯出裡的 `decisions` 也會帶動現行版。
+   - **壞資料隔離（2.2）**：匯出逐筆讀。讀不懂的那一筆記進隔離區，印 `QUARANTINED <來源> reason=<原因>`，其他筆照常記帳；原因有 `not-a-list`、`not-an-object`、`missing-id`、`missing-question`、`bad-revision`、`bad-answer`、`snapshot_mismatch`。`snapshot_mismatch` 是使用者看到的選項（`selectedOptionSnapshot` 的 `key`，有 `label` 也比）跟登記快照裡 `choice` 指的選項不一樣：不記帳、不排工。沒附 `selectedOptionSnapshot` 的舊頁面回覆、或快照還沒登記的，照記並印 `WARNING`，不擋。下次匯出同一筆已修好，就自動離開隔離區；這只對有 `id` 的那筆有效，`missing-id` 和 `bad-answer` 的列要手動 `settle`。確認是垃圾的，`settle --key <來源> --to CLOSED` 結案，之後不再提起。先到的回覆因為快照還沒登記被標 `unknown-revision`，`register` 或 `publish` 之後會自動重判（選項對不上的改標 `snapshot_mismatch`，不排工）；要手動重判跑 `rescan`。
+   - 沒被採用的那幾列用 `settle` 結案：留言讀過 `--to NOTED`；被新回覆取代 `--to SUPERSEDED`；重複、衝突、不合格的回覆照實回給使用者後 `--to CLOSED`。已關閉的 2.0 舊答案直接記成 `CLOSED`。
+   - 2.2 仍是 shadow：帳本只提示、不擋其他工具；帳本檔本身壞了只印一行 `CHOICE_RECONCILE: SHADOW_ERROR <原因>`，exit 0。帳本被另一個總監鎖住時印 `CHOICE_RECONCILE: BUSY <原因>`，exit 1，什麼都沒改，稍後重跑。單筆資料壞了改進隔離區，不再整批報錯。沒跑帳本不算違規，但重複派工要自己負責。2.1 的帳本第一次被 2.2 打開時自動升級，升級前在同一把鎖內先留一份驗過的 `<帳本>.v210.bak`（名字已被占用就加時間戳，不覆寫；備份失敗就不升級）。`status` 也會觸發升級。
+   - **回覆身分（2.2）**：一筆回覆由四個欄位認出來：`questionId + revision + snapshotHash + submissionId`。帳本、回條、頁面都用這四個一起配對，少一個就不算同一筆；只對上其中幾個的回條另列「配不上」，不拿來改任何一筆的狀態。2.0 舊題沒有版本，`revision` 記 0、`snapshotHash` 記空字串。
+   - **冪等鍵（2.2）**：同一筆送出重送幾次都只算一次，鍵是 `頁面來源 + 事件種類 + submissionId`，寫成 `<source>|<kind>|<submissionId>`；`source` 是匯出 JSON 的 `source`（頁面的 artifact id；匯出沒有這一欄時 `ingest` 加 `--source <artifact id>`，不然印 `WARNING` 並當成 `artifact`），`kind` 是 `choice` 或 `note`。同一個鍵、內容相同，記成重複（`duplicate`），不再算新的；同一個鍵、內容不同，兩份原件都留著，標 `conflict-same-submission`，照實回給使用者，不覆寫。頁面重試時沿用同一個 `submissionId`。
+
+## 判斷型規則怎麼驗證、規則編號怎麼給（從 docs/07 搬來）
+
+- 判斷型規則（5.0.0 KI-187，R-7）：
+  - 登記 judgment 要寫 `judgment_reason`（為什麼不用工具）和 `verify`（驗證情境：會用到這條規則的情境，和要看什麼）；少一項 `rules_registry.py check` 失敗。
+  - 判斷型不做成關鍵字檢查，規則有沒有用看 AI 的行為。
+  - 驗證方法：同一個情境分兩組跑，一組照常給規則，一組完全不給這條規則（對照組）；規則的每種寫法都要跑，每組每種寫法至少 5 次。
+  - 每次記下有沒有做到 `verify` 寫的事。比兩組做到的比例，也看同一組每次結果差多少（變異）：變異大表示寫法不穩，先改寫法；兩組差不多表示規則可能沒用，照 R-6 考慮刪掉。
+  - 5.0.0 只寫方法、不實跑；要跑時由總監排，用自己帳號的額度。
+- 規則編號：基板和變體共用一份登記 `tools/RULE_IDS.json`（5.0.0 KI-192）。
+  - G 加數字的編號歸基板。變體沿用基板的 G 編號，只能是同一條規則；變體自己的規則用自己的前綴（agy `AG`、cdx `CDX_`、dsh `DSH_`、cld `CLD_`）。
+  - 撞號時 `rules_registry.py check` 失敗（RULE_ID_COLLISION／RULE_ID_PREFIX），訊息寫出改名建議。
+  - 同一個編號在基板和變體指不同規則，由人判斷後記在登記檔的 `collisions`；變體還在用就失敗，直到改名。
+
+## 提醒怎麼設定（從 docs/07 搬來）
+
+- 提醒只提醒、不擋：
+  - `rule_hints.for_event` 在 Stop、PostToolUse、PreToolUse 給 `HINT <id>: …` 行（stop_gate、audit_log、hook_guard 都接上了）。
+  - 沒觸發時沒有任何輸出，同一輪最多一次。
+  - 一輪是指兩次 Stop 之間。
+  - 設定在 `director_work.json` 的 `runtime.hints`：message_limit、go_board、heavy_patterns、approval_patterns、self_decide、director_log。
+  - 用 `off` 列出 id，就能關掉那條提醒。
+  - 各條提醒在什麼時候出現，看 `RULES_REGISTRY.json` 的 H-* 列。
+
+## 推薦工具清單（從 docs/06b 搬來）
+
+DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，偵測到有裝才用，裝不裝由使用者決定。會改使用者層級設定的，DW 一律不代裝。
+
+安裝欄的標記（5.0.0，KI-072）：**[本機實測]** = 在 Windows 上裝過、跑過，套件名、版本和授權是從套件自己的資料讀回來的（Python 套件用 `pip show`，npm 套件讀 `package.json`，執行檔讀附帶的 LICENSE）；**[官方核對]** = 指令和授權從官方 README 或文件逐字核對過（日期寫在後面），本機還沒裝過。沒有標記、核對不到的指令不寫進表。實測時 npm 套件用 `--prefix` 裝在專用資料夾、pip 套件裝在獨立 venv，沒有動使用者層級的設定；表裡寫的是一般使用者的安裝指令。
+
+| 工具 | 授權 | 做什麼 | DW 怎麼用 | 安裝 |
+|---|---|---|---|---|
+| send2trash | BSD-3 | 刪除改成丟進系統資源回收筒 | `delete_guard.py --trash` 偵測到就用，沒有就搬到 `.dw_trash/` | `python -m pip install -U send2trash` [本機實測 2026-12-11：Send2Trash 1.8.3，BSD License] |
+| gitleaks | MIT | 提交前掃密碼、金鑰 | `templates/pre-commit-gitleaks.yaml`；官方 README 說它功能已完整、之後只修安全問題，維護者轉往 Betterleaks | pre-commit 片段見範本；`brew install gitleaks`、docker（`zricethezav/gitleaks`）；Windows 用官方 GitHub Releases 的執行檔 [本機實測 2026-12-12：gitleaks 8.30.1，MIT License；`gitleaks version`、`gitleaks dir` 掃一個資料夾 exit 0。README 沒有寫 Windows 套件管理器的指令，所以不寫] ；CI 用 gitleaks-action（見 `.github/workflows/selftest.yml`） |
+| pre-commit | MIT | 每次提交前自動跑一串檢查 | 放 gitleaks 和專案自己的檢查 | `pip install pre-commit` [本機實測 2026-12-12：pre-commit 4.7.0，MIT；在新 repo 用 local hook 跑 `pre-commit run --all-files` exit 0] |
+| check-jsonschema | Apache-2.0 | 用 JSON Schema 驗設定檔和報告 | `format_check.py` 偵測到就用，沒有用內建的小驗證器 | `pipx install check-jsonschema` [本機實測 2026-12-12：check-jsonschema 0.40.0，Apache Software License（套件資料沒寫版號）；合格檔 exit 0、不合格檔 exit 1] |
+| psutil | BSD-3-Clause | 列程序、停整棵程序樹 | `pause_ctl.py stop`、`_runtime.py` 偵測到就用 | `python -m pip install -U psutil` [本機實測 2026-12-11：psutil 5.9.8，BSD-3-Clause] |
+| ruler（預設） | MIT | 從一份 `AGENTS.md` 產生各平台的規則檔 | 見下面〈ruler 和 rulesync〉 | `npm install -g @intellectronica/ruler`（要 Node 20.19 以上）[本機實測 2026-12-12：@intellectronica/ruler 0.3.46，MIT；Node 24.14.1 跑 `--version`、`--help` exit 0] |
+| rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` [本機實測 2026-12-12：rulesync 46.0.0，MIT；`--version`、`--help` exit 0] |
+| copier | MIT | 從範本建專案，之後跟著範本升級 | 選用；版號排序照 PEP 440，DW 變體 4.0.0 起用 `+cld.N`（合 PEP 440；舊的 `-cld.N` 不合）；評估結論見 `docs/15_upgrading.md`〈copier 評估〉 | `pipx install copier` 或 `uv tool install copier` [本機實測 2026-12-12：copier 9.19.1，MIT；`--version`、`--help` exit 0] |
+| ccusage | MIT | 讀本機對話紀錄算用量 | 額度提醒的備援來源（標「推算」） | `npx ccusage@latest`（不必全域安裝）[本機實測 2026-12-12：ccusage 20.1.3，MIT；只跑 `--version`、`--help`，沒有讀用量資料] |
+| ruff | MIT | Python 的檢查（lint）和排版，一支工具取代多支 | 選用：使用者專案寫 Python 時用；DW 自己不依賴、CI 不跑（5.0.0 L0，KI-146） | `uv tool install ruff@latest`、`pip install ruff` 或 `pipx install ruff` [官方核對 2026-12-12：ruff 0.17.7，MIT；本機沒裝] |
+
+**ruler 和 rulesync**（2026-12-12 本機裝過：下表的指令名和選項在 `--help` 裡都有；寫檔的行為沒有在真專案上跑過，照官方 README）
+
+| | ruler | rulesync |
+|---|---|---|
+| 來源檔 | `.ruler/`（主檔 `.ruler/AGENTS.md`、設定 `.ruler/ruler.toml`）；根目錄已有 `AGENTS.md` 時以它為準 | `.rulesync/` |
+| 指令 | `ruler init`、`ruler apply`、`ruler revert`；`--agents`、`--dry-run` | `rulesync init`、`rulesync generate --targets ... --features ...`、`rulesync import`、`rulesync convert` |
+| 寫到哪裡 | Claude Code 寫 `CLAUDE.md`；很多平台寫 `AGENTS.md` | 約 60 種工具，含 Claude Code、Codex CLI、AGENTS.md |
+| 狀態 | README 標 Beta | 有些目標標為已淘汰 |
+| 和 DW 的關係 | 預設：專案有好幾個平台時，讓 `AGENTS.md` 當唯一來源 | 替代：ruler 不支援要的平台時再用 |
+
+兩個都會改寫專案的規則檔：先 `--dry-run`（ruler）或在新分支上試，確認 `CLAUDE.md` 的 DW 段落和 `@AGENTS.md` 還在，再跑 `memory_size_check.py --chain`。基板不依賴它們。
+
+**需帳號／雲端（最後一節）**：下面每一項都要帳號或把資料送到雲端，**需帳號／雲端，使用者自行決定**；DW 不設定、不登入。
+
+| 工具 | 做什麼 | 標記 |
+|---|---|---|
+| `gh api`（GitHub CLI） | `doctor.py --version-lag` 讀最新發布版；私人 repo 要登入 | 需帳號／雲端，使用者自行決定 |
+| GitHub 上的 AI 審查 action（各平台官方） | 在 PR 上讓 AI 審查 | 需帳號／雲端，使用者自行決定（要 API 金鑰） |
+| Renovate | 自動開 PR 提醒升級 | 需帳號／雲端，使用者自行決定 |
+| OpenSSF Scorecard CLI | repo 健康評分 | 需帳號／雲端，使用者自行決定（要 GitHub token） |
+| CodSpeed | 雲端效能回歸追蹤 | 需帳號／雲端，使用者自行決定 |
+
+## 執行期防護的細節（從 docs/06b 搬來）
+
+- **跨專案鎖登記（B8c）。** `locks.registry` 指到同一台機器各專案共用的一個檔案，`dwlock.py` 拿鎖、還鎖時順便登記；`dwlock.py registry` 列出所有專案的鎖。別的專案拿著 PERF 時再拿 PERF，只警告 `LOCK_OTHER_PROJECT`，不等。登記檔壞了只警告，本專案的鎖照常。
+- **帳號對用量檔（B8c）。** 有兩個以上帳號時，`usage.accounts` 寫「帳號名 → 用量檔」，`account_file`（第一行是帳號名）或 `account_env` 說現在用哪個帳號。查不到帳號印 `NOT_AVAILABLE`，不拿別的帳號的檔來猜。`usage_line.py account` 印現在對到哪個檔。
+- **收尾豁免上限（B8c）。** `usage.exempt_pct`（例如 5）：過了停止線，收尾工作最多再用這麼多點；到 `stop_pct + exempt_pct` 只放行讀檔、寫狀態檔和 `usage.final_allow` 列的指令，其他都擋（`USAGE_EXEMPT_SPENT`）。不設就沒有上限，和以前一樣。
+- **喚醒計時要登記（B8c）。** 自己排的喚醒或檢查用 `stop_gate.py timer-add --id <名> --at <ISO 時間> --what <做什麼>` 登記，做完跑 `timer-done --id <名>`；`wake --write` 會自動登記。`stop_gate.py leftovers` 列出還沒做完的計時（時間已過的印 `TIMER_PAST`），結束前收乾淨。過期超過一天還沒結案的印 `TIMER_OVERDUE`，收尾檢查也會合併提醒一行（不擋）；漏帶 `--config` 而在工作區另外寫出的第二份登記檔，裡面還有沒結案的計時就印 `TIMER_FILE <資料夾>`（5.1.0，KI-294）。
+- **平台設定有沒有填（B8c）。** `_runtime.py --config director_work.json --check` 列出只有平台知道的設定（打字紀錄、用量檔、帳號、豁免、鎖登記、計時登記）哪些沒填；沒填的功能印 `NOT_AVAILABLE`，不當成通過。
+- **並行上限只管 dwlock 的工作（設計限制）。** `func_max_parallel` 只數經過 `dwlock.py`（或 `run_groups.py`）拿位子的工作；平台自己開的子代理、背景指令、別的工具開的程序它看不到，也不擋。要算進去就用 `dwlock.py run` 包起來。原因：DW 看不到也不該去管平台的排程，猜別人的程序會誤擋或誤停。
+
+## 用量數字怎麼交叉核對（從 docs/04 搬來）
+
+- **交叉核對（2.4.0，選用，DW 不依賴它們）**：`usage_report.py` 讀的是本機紀錄，格式不是官方介面，數字可以用另外兩個來源對一次：
+  - **另一個本機計數器**：例如 ccusage（MIT，使用者自己裝；DW 沒有附它，也不呼叫它）。它也讀 `~/.claude/projects/` 的紀錄。用同一段日期，比總 token（輸入、輸出、快取讀、快取寫）是否大致一樣。它的欄位名稱和是否也去掉重複的 message id：NOT_VERIFIED（沒查到官方說明），差很多時先看兩邊算的範圍是否相同（專案、日期、含不含 subagent）。
+  - **Claude Code 的 OpenTelemetry 指標**（官方：https://code.claude.com/docs/en/monitoring-usage ，2026-11-15 查）：`CLAUDE_CODE_ENABLE_TELEMETRY=1`，`OTEL_METRICS_EXPORTER=console`（本機看）或 `otlp`（送到自己的收集器），可加 `OTEL_METRIC_EXPORT_INTERVAL=1000`。token 數在 `claude_code.token.usage`，屬性 `type` 是 `input` / `output` / `cacheRead` / `cacheCreation`（`input` 不含快取），另有 `model`；費用在 `claude_code.cost.usage`（USD，訂閱制下只是估算）。對照方式：`usage_report.py` 的每次呼叫上下文 = input + cache read + cache creation，對 OTel 是同一段時間三種 `type` 相加。這是官方指標，比讀紀錄可靠；要開它要改環境變數，屬於設定，照本專案規則先取得同意。
+  - 兩邊差超過一成：記下兩個數字和範圍，當成「量法不同」回報，不挑一個當真值。
+
+## CI 收據（從 docs/07 搬來）
+
+- CI 收據（4.0.0，C5，預設關閉）：要把「交付的這個 commit 在 CI 上的結果」留成紀錄，就在交付紀錄寫好之後跑 `python -I -X utf8 tools/delivery.py ci --director DIRECTOR`。它讀 `gh run list --commit <交付的 commit> --json ...` 和 `gh workflow list --json ...`，把每個 workflow 最新一次的 run id、attempt、結論，和 workflow 檔在那個 commit 的 sha256 寫進 `DELIVERY.json` 的 `ci` 區。印 `DELIVERY_CI: PASS`（全過）／`FAIL`（有沒過的）／`PENDING`（還在跑）／`NO_RUN`（有 workflow 但這個 commit 沒跑）／`NOT_AVAILABLE`（專案沒有 CI，不算失敗）；`gh` 不能用、沒登入、輸出讀不懂，印 `INVALID`、什麼都不寫。要強制每次交付都有收據，在 `director_work.json` 寫 `"delivery": {"ci_receipt": true}`；有收據或開了這個選項，`delivery.py check` 和 `gate_check.py --final` 才核對：收據不是交付的 commit（`CI_OTHER_COMMIT`）、workflow 檔後來改了（`CI_WORKFLOW_CHANGED`）、結論不是全過（`CI_NOT_PASSED`）、開了選項卻沒收據（`CI_RECEIPT_MISSING`）都判 FAIL。測試或離線時用 `--runs-json`、`--workflows-json` 讀存好的 gh 輸出檔；`DW_GH` 指定別的 gh 程式，`DW_GH=off` 當成 gh 不能用。
+
+## 研究檢查的選用做法（從 docs/06b 搬來）
+
+- 查候選的數字（5.0.0，KI-145，選用）：`python tools/prior_art_check.py lookup <工單或 PRIOR_ART 檔>` 對 github.com 的候選讀公開的 deps.dev 資料，印出星數、授權、OpenSSF Scorecard 分數，讓你填表；只有這個指令會連網，不檢查也不寫檔，查不到就說查不到。
+- 套用 DW 的專案也一樣（5.0.0，KI-159）：把 `tools/prior_art_check.py` 和 `tools/vocabulary.json` 一起放進專案的 `tools/`，就能單獨跑 `python tools/prior_art_check.py check <工單>`，不需要 DW 其他工具。
+
+## RESUME_STATE 怎麼瘦身（從 docs/06b 搬來）
+
+- **永遠不動**：四行表頭（仍是四行）、有 `UPDATED:` 的現況段、標題或開頭含 `resume.protect_headings` 的段落（預設 現況／未結／OPEN／BLOCKED／TODO／待辦／IN_FLIGHT／DO_NOT_REPEAT）、最近 `resume.keep_recent` 筆紀錄（預設 10）。**近期只用筆數算，不用日期算**（PO 2026-11-14）：一般段落用裡面的完整日期排先後，最新 10 筆不動，和第 10 筆同一天的也不動（同一天分不出先後）。沒有完整日期的段落排不出先後，不動並印 `~ shadow: RESUME_ORDER`。
+- 表頭的 `Before:` 鏈：`Before:` 本身就是新到舊的順序，每行保留現況文字和最新 10 筆，更舊的原文搬走，行尾留 `[RESUME_ARCHIVED: ...]`，表頭仍是四行。某一筆是空的（筆數不明），或 `(MM-DD HH:MM)` 開頭顯示後面的比前面的新（順序不明），整行不動並印 `~ shadow: RESUME_HEADER`。新寫的 `Before:` 請用 `(MM-DD HH:MM)` 開頭，順序才查得到。
+- 做法（工作線自己做）：先 `tools/resume_archive.py <RESUME_STATE.md>`（dry-run，只列可搬 / 保護的段落和搬後 bytes / token），看過再加 `--execute`。`--execute` 先寫 `.bak`，搬完驗證 (a) 歷史檔逐字含搬走的內容 (b) 留下的部分 sha256 不變、表頭仍是四行 (c) 搬走＋留下＝原檔；任何一項不過就從 `.bak` 還原並 exit 1。`.bak` 不刪。
+- 全部可搬的都搬完仍超過上限時，工具印 `~ shadow: RESUME_SIZE protected part over limit`，保護段落不動，交總監人工判斷；5.1.0 起會列出超過多少、是哪幾段、各多少 bytes（例如請工作線把已結案的現況文字改寫短，那是工作線自己的編輯，不是工具做的）。
+
+## 狀態腳本的細節（從 docs/06b 搬來）
+
+- 總監版從 `templates/status_director.json` 改起：多印待決頁的計數（PO 已回覆 / 新的）、未結案工單、還沒送出的訊息、每份動作紀錄最近 1 小時的筆數 / 被擋次數 / 讀 log 次數 / session 數，以及該常駐的程序（例如閒置監看）有沒有在跑。讀不到待決頁或程序沒在跑就 exit 1；路徑換成專案自己的。
+- 同一個資料夾啟動的 session（總監、worker、清理員）共用同一份 settings。要依 session 給不同的防護，用 `setup_project_settings.py --session-map <sessions 檔>`（`templates/guard_sessions.json`），`hook_guard.py --sessions` 依 `session_id` 選 director / worker / cleaner；受保護清單對每個角色都有效。
+- settings 只從 session 啟動的資料夾讀。`tools/doctor.py` 列出各 worktree 最近啟動過幾個 session：`settings unread`（有防護、卻沒有 session 從那裡啟動）或 `launch folder unguarded`（session 從沒有防護的資料夾啟動）都要處理。
+- 每週用 `tools/poll_hint.py report --log <動作紀錄> --days 7` 看各線手動讀 log 的次數，次數高的線提醒它等完成通知（L-041）。
+- 單一工作線的摘要（2.3.0）：`tools/line_brief.py <線名> --config <status 設定>` 一次印那條線的看板行、git 狀態和最後一個 commit、最新結果檔的開頭、log 尾段；設定寫在 status 設定的 `"lines"`（`templates/status_director.json`）。要看某條線時跑它，不逐項查；不是每輪必讀。
+- 授權快到期（2.3.0）：`tools/doctor.py --licenses <授權清單>` 列出剩不到 3 天（`--license-days`）的授權和是哪個工具持有的；只檢查授權用 `--licenses-only`。清單是 JSON 或 Markdown 表（tool / license / expires）。
+
+## 系統排程喚醒（從 docs/06b 搬來）
+
+- 系統排程喚醒（5.0.0，KI-238）：`stop_gate.py wake --write` 寫 `WAKE_AT` 時，會用 `tools/wake_os.py` 交給系統排程器（Windows 工作排程器、cron 或 launchd），到時候跑一次。同一個窗只留一筆（Windows 排程在時間過後一小時自己刪除）。排程、觸發、刪除、漏掉都會寫一行 `kind=wake` 稽核。醒來後先跑 `wake_os.py wakes`，有 missed 就是喚醒沒發生，要照 RESET_AT 重新排（`resume_inject.py` 開工時也會顯示 missed）。關掉的方法：`--no-os-wake`、設定 `runtime.stop_gate.wake_os: false`，或 `DW_WAKE_OS=off`。重置後要多等幾分鐘可設 `runtime.stop_gate.wake_margin_min`（2–60，沒設照舊）。5.1.0 起建立排程時會印怎麼取消；`.dw_state/wake_os.json` 被刪掉也不用慌：跑 `wake_os.py list` 會從系統排程讀回，讀不到就重跑 `stop_gate.py wake --write`。
+
+## 規則有沒有載入、收尾暫存提交（從 docs/06b 搬來）
+
+- **規則真的有載入（4.0.0 N11）。** 平台說它載入了哪些規則檔時（Claude Code 的 InstructionsLoaded 類事件，欄位 NOT_VERIFIED），把那個事件接到 `doctor.py --rules-load-record <LOG>`，在 `runtime.rules_load` 寫 `log`、`sessions_log` 和欄位名。`doctor.py --rules-load` 列出沒有載入紀錄的 session 或子代理（`RULES_NOT_LOADED`，exit 1）；沒設來源印 `~ WARN RULES_LOAD_UNKNOWN`，不當成通過。
+
+- **收尾要留暫存提交和 PO 指示（4.0.0 B8c）。** 到收尾線（`usage.warn_pct`）後跑 `usage_line.py wrap-up --po-note "<PO 說的話>" --po-source <PO 原話檔或紀錄編號>`：PO 指示寫進狀態檔的「PO 臨時指示」段，再把自己工作樹已追蹤的變更做一個暫存提交（不推送；未追蹤檔預設不收，`wrap_up.add` 改 `all` 才收）。合併、rebase 還沒做完或 detached HEAD 不提交，印 `REFUSED`，自己收或在 RESUME_STATE 寫原因。先加 `--dry-run` 看它會做什麼。
+
+## 驗收條件要用 git 時（從 docs/02 搬來）
+
+- AC 用 git（2.2.3，L-055）：`CHECKS:` 的程式寫裸名稱會被 `--rerun` 擋下（PATH 會選到哪支程式說不準），git 是例外，只限唯讀子指令 `diff`、`show`、`log`、`status`、`rev-parse`、`ls-files`、`cat-file`，例如 `["git", "diff", "--exit-code", "<BASE_REF commit>", "--", "tests/"]`。子指令前不能有選項（`-c`、`-C`），其他子指令（push、commit、reset、checkout…）和會寫檔或執行程式的選項（`--output`、`--ext-diff`、`--textconv`、`--filters`、`--no-index`）都擋。git 檢查要用歷史，所以在 `--repo` 裡跑（不是複製出來的資料夾），跑完照樣重讀 repo，有變就不符。只要確認鎖定的測試檔沒被改，也可以不用 git：工單寫 `TESTS_LOCKED: <路徑> sha256=<64 位>`，CHECKS 用 python 算雜湊比對，不需要歷史。
+
+## 追溯表和 PO 看過哪一版（從 docs/02 搬來）
+
+  - 加 `--brief BRIEF.md` 時，每條 B 多一列三欄：有人負責／這版有驗證紀錄／你看過這個成品嗎。
+  - `--director-log` 讀 PO 看過哪個成品，`--acceptance PO_ACCEPTANCE.json` 讀 PO 的驗收紀錄。
+  - 2.2 起「這版有驗證紀錄」拆成四欄：worker 自述、證據有效、綁鎖定依據、總監重跑。四欄都齊才寫「有」；只有 worker 自述的寫「部分」，不會再顯示成已驗證。總監重跑過 `evidence_record.py verify --rerun` 後，把它印的 `LOG_LINE: EVIDENCE_RERUN …` 整行貼進 DIRECTOR_LOG。
+  - 只給 `--decisions BRIEF.md` 時，初衷卡裡用清單列出的 DD 編號也算找得到；PO 編號再加 `--decisions DECISION_REGISTER.md`。
+- PO 看過成品要留下看的是哪一版（2.1，shadow）：
+  - 總監在 `DIRECTOR_LOG` 寫整行 `PO_PRODUCT_REVIEW <WO-ID> candidate=<commit> outcome=seen|changes|accepted ref=<訊息> [manifest=<64 位>] [brief=B-2:<指紋>]`。
+  - 要正式綁定時，寫 `PO_ACCEPTANCE.json`（schema `po-acceptance-v1`：candidate_id、commit、entry、manifest_sha256、offered_message_ref；有回覆時再加 reply_ref 和 outcome）。用 `gate_check.py --po-acceptance 檔 [--candidate <40 位>]` 檢查，少綁一項就印 `~ UNBOUND_PO_REPLY`。
+  - 2.2 起還要能核對成品本身：再寫 `entry_sha256` 和 `manifest`（manifest 檔的路徑），檔案放在驗收紀錄檔旁邊（或用 `--artifact-root` 指定）。檔不見、內容變了、一則回覆用在兩份成品，都算綁不到；沒寫這兩欄的舊紀錄顯示「成品待核對」。同一 commit 有多份成品時，報告寫 `CANDIDATE_ID:` 指定是哪一份。
+  - 裁決可以選填 `ORDER_SHA256:` 和 `REPORT_SHA256:`。之後檔案被改，`--match` 會印 `~ VERDICT_RECORD`。
+
+## 收尾範本和豁免期限（從 docs/02 搬來）
+
+- 收尾範本（2.3.0）：`templates/run_closing.py`。`run` 模式第一行就寫 ACK，跑完不論成敗在 `finally` 自己寫 DONE（含 exit code），不靠人記得；`go` 模式寫 GO 後等 5 分鐘，沒 ACK 先看有沒有 DONE / RESULT 檔（已經跑完就不吵），沒有才補通知一次，再沒有就印 `NO_ACK`。接到專案只改 `signal()` 和 `seen()` 兩個函式（寫看板、送訊息的方式）。
+- 豁免要有期限和觸發條件（2.3.0）：`tools/waiver.py`。`add` 寫 `--until`（解除它的事件）和 `--watch`（那個事件會改到的檔，記內容雜湊），存在 WAIVERS.json，重開也讀得回來；檔案內容變了或 snooze 時間到才 `WAKE`，沒變就不吵醒人。沒寫 until 印 WARN。`block` 記錄卡在整合的分支，超過 N 小時（預設 8）印 `INTEGRATION_BLOCKED`，建議改成「在預設關閉的開關後面先合進去」，不要一直等。閒置監看每次跑 `waiver.py check --wake-only`。
+
+## 研究檢查印什麼、舊單怎麼辦（從 docs/06b 搬來）
+
+- 工具（5.0.0 S8 起在 `tools/prior_art_check.py`，`gate_check.py --order` 也照跑）：缺 C0 印 `✗ NO_PRIOR_ART`，少於 3 個候選印 `✗ PRIOR_ART_TOO_THIN`，沒有外部候選印 `✗ C0_NO_EXTERNAL`，`NONE_FOUND` 沒附搜尋紀錄印 `✗ C0_NONE_FOUND_NO_LOG`，`N/A` 沒寫理由印 `✗ C0_NA_NO_REASON`，都擋下；`ROUTINE` 工單有 C0 但沒有外部候選只印 WARN（B3 裁定 10）；欄位空白、判定不在清單、自己寫卻沒寫 `BORROWED_FROM:` 印 WARN。寫 `ROUTINE` 但內容碰到觸發詞（`tools/vocabulary.json` 的 `research_triggers`）印 `~ WARN RESEARCH_CLASS_SUSPECT`（只提醒，要不要補研究由總監看內容判斷）。`round_check.py` 在第 2 組開始前找不到 C0 印 `~ WARN NO_PRIOR_ART_BEFORE_SET2`。
+- 寬限：檔頭沒有 `DW_RULES = 4.0.0` 的舊單（升級前開的），C0 的問題只印 WARN，不擋；加 `--strict` 照擋。已經在跑的工單不追溯，4.0.0 之後新開的工單一律適用。
+- 寬限結束（5.0.0，KI-129）：寬限從升級那天到下一個里程碑，最多 14 天。到期時總監在 `DIRECTOR_LOG.md` 寫一行 `DW4_GRACE_END`（可以前面加日期，例如 `2026-12-20 10:00 | DW4_GRACE_END`）。工具在工單所在資料夾和往上兩層找這個檔；找到以後，沒有 `DW_RULES`（或版本低於 4.0.0）的工單印 `✗ DW_RULES_MISSING`，C0 也照新單擋。
+- 舊工單升級（5.0.0，KI-137）：看到 `DW_RULES_MISSING` 時，代理自己跑 `python tools/prior_art_check.py add-header <工單>`，它補上 `DW_RULES = <目前版本>`；沒有 `RESEARCH_CLASS` 的也補成 `NEEDS_RESEARCH`。接著跑 `gate_check.py --order <工單>`，把它列的其他缺欄補齊。使用者不用動手。
+
+## 誤擋怎麼量（從 docs/07 搬來）
+
+- `rules_purpose_check.py replay --calls tools/samples/normal_work_calls.jsonl`：一份手寫的正常工作紀錄，所有檢查一起跑；沒標 `"expect": "block"` 的被擋是 `FALSE_BLOCK`，標了卻放行是 `MISSED`。`corpus --transcript <檔或資料夾> --out <repo 外的檔>` 可從本機對話紀錄做一份只留工具名、指令、路徑的紀錄，再拿去 `replay`：對話、工具結果、檔案內容、編輯字串都不留，指令裡的 here-doc 內文、密鑰、email、家目錄也遮掉；`--out` 落在 git 工作樹裡會拒絕（exit 2），這份紀錄只放本機（C1A 裁定 4）。真實紀錄沒有 `expect` 標記，裡面本來就該擋的動作也會列成 `FALSE_BLOCK`，要逐條看是不是真的誤擋。
+- 誤擋統計：`hook_guard.py --block-log FILE` 每次擋下記一行（時間、規則、類型、決定、工具、tool_use_id，不記指令內容）；`rules_purpose_check.py overrides --log <動作紀錄>` 算每條規則擋了幾次、之後照原樣執行了幾次；`doctor.py --block-overrides <動作紀錄>` 對「至少 2 次、過半照原樣執行」的規則印 WARN，代表疑似誤擋，回頭看它的目的和反例。
+
+## 變體的擋下規則怎麼登記（從 docs/07 搬來）
+
+- 變體的擋下規則模組（5.0.0 C3L1，KI-249）要登記在 `adapters/<x>/VARIANT.json` 的 `block_rule_modules`（從 repo 根算的 .py 路徑清單）。每個模組要有 `BLOCK_RULES`，每條規則要有 `purpose`、`why_not_remind`、出口（`exit`、`allowed` 或 `way_out`）和 3 個以上 `negatives`（只提醒、不擋的規則除外）；模組還要有 `false_block_probe(rule_id, negative) -> bool`。規則如果是某條基板規則的平台版，加 `"refines": "G40"` 這類欄位，擋下時就會顯示那條基板規則的原因和出口。

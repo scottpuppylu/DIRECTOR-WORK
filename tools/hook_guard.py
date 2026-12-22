@@ -6101,7 +6101,8 @@ def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=No
             continue  # a setting of git or of the machine loosens nothing here; another file is no settings file
         if category == "config":
             why = "用指令改設定檔，看不出改完守門還在不在；用 Edit 改，程式才看得到"
-        return rule, SIX[category], ask_text(category, why + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), command)
+        known = run_action(command, shell, cwd, data, profile)[0] if category in ("approval", "config") else notes
+        return rule, SIX[category], ask_text(category, why + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), command, bool(known))
     if re.search(r"\bgit(?:\.exe)?\b", command):
         for piece in release_pieces(command, shell, cwd):
             for name, rest in simple_commands(piece[1], shell):
@@ -6118,13 +6119,20 @@ def agreed(call, action, line, now=None):
         return None
 
 
-def ask_text(category, why, line):
-    """The reason, and how his yes lets it through."""
+WRITTEN = {"push": "一行只寫一個 git push <遠端> <分支>", "delete": "一行只刪一次，寫出每個檔案的完整名字，不用萬用字元、變數和 find -exec",
+           "approval": "用改檔案的工具（Write、Edit）一次改一個檔案", "config": "用改檔案的工具（Write、Edit）一次改一個檔案"}
+
+
+def ask_text(category, why, line, known=True):
+    """The reason, and how his yes lets it through. KNOWN False: a yes cannot be recorded for a line written this way, so the text says which
+    way can (5.1.0 asked him on the spot; a way that leads nowhere would be stricter than that for no gain)."""
     tool = f"python -I -X utf8 \"{str(pathlib.Path(__file__).with_name('consent.py')).replace(chr(92), '/')}\""
     never = category in ("force_push", "disk", "session")
     line = " ".join(line.split())
     return (f"這一步還沒執行：{SIX[category]}要先有使用者的同意，現在查不到紀錄。{why}。"
             + ("這種動作同意了也不由 AI 做，要做請使用者自己執行。" if never else
+               f"這一行的寫法記不了同意。他同意過：{WRITTEN.get(category, '一行只寫這一個指令')}，再做一次；那時擋下的說明會印出總監要登記的那一行。"
+               "還沒問：先問他一次（工作線和子代理回報總監），沒同意就不要做。" if not known else
                f"他同意過：總監用 {tool} messages 找那則的編號，記 {tool} grant --message 編號{' --cwd 這個資料夾' if line.startswith('edit ') else ''} -- {line[:300] or '要做的指令'}，再照原樣做一次。"
                "還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。"))
 

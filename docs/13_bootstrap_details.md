@@ -188,7 +188,7 @@ DIRECTOR/
 
 在 `ACTIVE_WORKSTREAMS.md` 寫草案：要幾條 worker 線、各做什麼、要不要總管和清理員、各線的模型和 effort（`docs/05`）。第 2 步記下沒有產品方向時，草案寫成假設，等第 14 步初衷卡鎖定後再定。**開新 session 會花額度，第一批由 PO 同意後才開。** 小白模式由總監照 `docs/05` 定第一批並登記 DD；開線的同意併進第 14 步那一則回覆（卡片對，請開助手），不另外問第二次。
 
-開 worker 的提示加一句：開工時把 TEMP、TMP（及 TMPDIR）設成工單的 `WORK_DIR/tmp`；harness 的 scratchpad 和系統暫存資料夾算工作區外（2.2.4，`docs/02`）。更正（2.2.5）：在 Git Bash 裡 `export TEMP=...` 對 Windows 的 Python 沒用：Git Bash 自己匯出 TMPDIR，Python 先讀 TMPDIR；agent 每次 Bash 呼叫又是新的 shell，export 不會留到下一次。所以提示改成「設環境變數 `WORK_DIR`，自寫的指令在同一個呼叫裡加 `TMPDIR=<WORK_DIR>/tmp`」；DW 工具看到 `WORK_DIR` 會自己把暫存檔放到 `WORK_DIR/tmp`。
+開 worker 的提示加一句：暫存檔放工單的 `WORK_DIR/tmp`（做法見 `docs/02`「暫存檔」）。
 
 ## 13. 第一份回報給 PO
 
@@ -209,20 +209,14 @@ DIRECTOR/
 
 小白快速路徑下，選完模式的那一輪就開始（見「先問模式」）。
 
-1. 照 `docs/12` 第三節：和使用者談到 `templates/BRIEF.md` 每一列都填得出來，寫成 `DIRECTOR/BRIEF.md`，整張貼給使用者確認。使用者說對才改成 `LOCKED`，之後只有使用者能改。卡可以只鎖「第一階段」；看過真實畫面才能選的事（配色、字型這類）放卡上的「待預覽」，不編 B 號。
+1. 照 `docs/12` 第三節：和使用者談到 `templates/BRIEF.md` 每一列都填得出來，寫成 `DIRECTOR/BRIEF.md`，整張貼給使用者確認，說對才改成 `LOCKED`；之後怎麼更新照 `docs/12a` 第 5 點。卡可以只鎖「第一階段」；看過真實畫面才能選的事（配色、字型這類）放卡上的「待預覽」，不編 B 號。
 2. **一句回覆同時確認卡和授權開工**：把卡和開工說明（交付與停點、開幾位助手、額度與費用、會動哪些檔）放在同一則貼出。使用者回「卡片對，請開一位 AI 助手做這一批」這類明確包含兩件事的話，才同時鎖卡並開線；只說「對」只鎖卡。範本和狀態（`LOCK_ONLY`、`NO_START`、`LOCK_AND_USER_ASKED`……）見 `docs/12` 第三節。
-3. 之後每張工單的 `TRACES_TO` 都寫 B 編號，派工前跑：
-
-   ```text
-   python -I -X utf8 <WS>/DIRECTOR/tools/trace_report.py --orders <WS>/DIRECTOR/orders --reports <報告資料夾> --decisions <WS>/DIRECTOR/BRIEF.md --decisions <WS>/DIRECTOR/DECISION_REGISTER.md
-   ```
-
-   舊專案還沒有 `DECISION_REGISTER.md` 才只給 `BRIEF.md` 一個。只有 B 開頭的列算待做項目；DD、PO、OD 列出現在「沒有工單的需求」不代表缺工單（`docs/12` 第三節）。
+3. 之後每張工單的 `TRACES_TO` 都寫 B 編號，派工前跑 `docs/12` 第三節第 8 點的追溯指令。
 4. 卡沒鎖定前不派工單。
 
 ## 驗收條件的預期來源和獨立性（4.0.0，R-02）
 
-工單 E 節的 `預期來源` 一格寫下面其中一個；`gate_check.py --order` 照 `tools/vocabulary.json` 的 `oracle_sources` 把它對應成 SELF 或 INDEPENDENT。要改對應，改那個檔，不改程式。
+工單驗收表的 `預期來源` 一格寫下面其中一個；`gate_check.py --order` 照 `tools/vocabulary.json` 的 `oracle_sources` 把它對應成 SELF 或 INDEPENDENT。要改對應，改那個檔，不改程式。
 
 | 預期來源 | 意思 | 對應 | 什麼時候不算獨立 |
 |---|---|---|---|

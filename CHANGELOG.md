@@ -8,11 +8,11 @@
 
 ## 6.0.0 — 2026-12-22
 
-MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-340～385）。重點有三個：使用者提的要求自動追到成品裡、使用者的同意由總監讀懂而不是用關鍵字猜、檢查要說清楚查了什麼和沒查什麼。沒有新的必填欄位。變體呼叫的幾個函式回傳格式有改，合併前先看「遷移」。
+MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-340～423；409 使用者說「這個不用」，415 使用者說「自主權過大也先拿掉好了」，兩件不做）。重點有四個：使用者提的要求自動追到成品裡、使用者的同意由總監讀懂而不是用關鍵字猜、檢查要說清楚查了什麼和沒查什麼、工單改成六欄。工單六欄都要有內容；舊工單照樣能用，沒有的欄位標「沒查」。5.1.0 會擋的都還會擋，放寬的只有「行為改變」寫明依據的那幾件。變體呼叫的幾個函式回傳格式有改，合併前先看「遷移」。
 
 ### 新增
 
-- `tools/request_ledger.py` 和 `DIRECTOR/REQUESTS.md`（KI-347、KI-342、KI-343）：使用者提的每個要求一列，自動核對有沒有真的進到使用者拿到的版本。做出來沒人決定的成果、關著沒人管的開關、講過兩次還沒有檢查的糾正，也會列出來。只提醒，不擋；使用者不用填表。
+- `tools/request_ledger.py` 和 `DIRECTOR/REQUESTS.md`（KI-347、KI-342、KI-343）：使用者提的每個要求一列，自動核對有沒有真的進到使用者拿到的版本。做出來沒人決定的成果、關著沒人管的開關、講過兩次還沒有檢查的糾正，也會列出來。工具只提醒；給使用者的正式版，還有要求沒結果（已修、不做＋決定編號、負責人＋叫醒時機）就不發，由總監檢查。使用者不用填表。
 - `request_ledger.py` 另外查三種沒有登記的東西：
   - KI-373：每個工作樹裡改了沒提交、七天沒動的檔。結束回合時最多花 4 秒，沒查完會說，下次接著查。
   - KI-374：寫在程式碼裡的開關，照專案填的 `requests.switch_patterns` 查。沒填就在 `NOT_CHECKED` 寫明沒有查。
@@ -29,6 +29,9 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 - `REQUESTS.md` 同一列兩欄寫同一個開關、提交或檢查時，只看一次、只提醒一次（KI-382）。
 - `selftest.py --jobs N`（KI-379）：同時跑 N 組，組別和檢查不變；每組跑完就印進度；一組當掉算那一組失敗，其他照跑。`release.py` 預設同時跑 6 組。
 - `selftest.py --part K/N`、`--without-git`、`--learn`（KI-391）：雲端測試分成幾份並行，沒有 git 的那一輪只跑會找 git 的組；名單和分法都由程式從實際紀錄算出，漏一組就失敗。檢查一個都沒少。
+- 防重犯（KI-420）：同樣的錯記一條結論、為什麼、靠什麼守住；動手前先對（`docs/02`「不再犯同樣的錯」、`templates/ANTI_REPEAT_INDEX.md` 多三欄）。
+- 照專案規則要登記（KI-421）：讓位的那一條要對得到使用者說過的話；六件先問的事，規則檔的字只當線索。
+- 新工單範本（KI-416）：六欄加 14 張說明頁，用到哪一頁才附哪一頁，由總監照表挑；還沒證明送得到的平台，14 頁全部附上。表頭和驗收表的寫法沒變，舊工單照樣能用，5.1.0 判不過的一樣判不過。
 - `regress_all.py --kept`（KI-407）：列出上一版提供的每一樣東西（工具、選項、規則、設定、範本、文件章節、測試、檢查），逐項核對還在不在；搬走或改做法的要在 `tools/KEPT.json` 寫去處和依據，沒寫的不能發版。另拿上一版自己的自測來跑新工具，每一次呼叫兩版都做、逐筆比；真的工單逐欄弄壞也比一次。上一版擋、這一版放過的，要有使用者原話或真的誤擋例子，否則不能發版（KI-419）。專案整合時也能用。
 - 動作紀錄完整保留代理看到的訊息，最多 2000 字；原本 500 字，6.0.0 的訊息較長，結尾會被截掉（KI-407）。
 - `doctor.py --local-checks`（KI-370）：專案自己的檢查載不起來或格式不對時指出來，不再默默跳過。
@@ -69,13 +72,16 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 
 - 驗收：`gate_check.py --strict` 也查 `PO_ACCEPTANCE:` 指到的紀錄在不在、有沒有綁定成品和 PO 的回覆。
 - 時間：紀錄欄位（`UPDATED:`、`ts:`、`RAN` 等）晚於現在，就算同一行寫著計畫的字也擋。
-- `dispatch_check.py --order` 結尾說明查了什麼、沒查什麼；工單沒寫負責人、範圍、驗收任何一項時提醒（KI-384）。
+- `dispatch_check.py --order` 結尾說明查了什麼、沒查什麼；工單沒寫負責人、範圍、驗收任何一項時提醒（KI-384）；真正擋下的是 `gate_check.py --order`。
 - 沒裝 hook 的專案，`doctor.py` 會說明為什麼沒有使用紀錄，並列出要由總監自己安排的工具（KI-385）。
 - 電腦很忙時答案不變：`consent.py` 直接讀檔找紀錄位置，不等 git；`hook_guard.py` 分得出「git 逾時」和「真的沒有這個遠端」，逾時不放行，並請你再跑一次；`pause_ctl.py stop` 讀不到程序清單時說沒停任何東西，不再印 `DONE`。
 
 使用者的同意（KI-351、KI-372）：
 
-- 程式不再用詞表判斷「同意」或「不要」，舊的詞表全部刪除。它只查四件事：話真的是使用者說的、原文對得上、動作和對象一樣、核准後使用者有沒有再說話。
+- 程式不再用詞表判斷「同意」或「不要」，舊的詞表全部刪除。它只查四件事：話真的是使用者說的、原文對得上、動作和對象一樣、核准後使用者有沒有再說話。沒登記長期的，照 5.1.0：一次一件、一個對話、12 小時內。
+- 六件先問的事：花錢、公開、刪除、放寬安全、換大方向、動到他明說要的。動手那一刻停，有同意紀錄才過，每個模式都一樣。前四件程式看得到；後兩件由總監停下來問。
+- 初衷卡第一版使用者確認；之後總監依他的話更新、重算指紋再派工；`spec_gate.py` 目前重鎖時還是要他回一句。刪掉他明確要的、花錢、公開、刪除、放寬安全、縮小他的決定權，要重新確認（KI-406）。
+- 小東西（改錯字、換顏色、調數字）總監可以自己修，不開工單；碰到六件先問的事、登記過的核心檔、他說過重要的都不算小。
 - 核准之後使用者又說話，動作前停一次並列出全部沒讀的話；總監讀完記一次「仍有效／改了／取消」就繼續。使用者不用多做事。
 - 使用者在代理工作到一半時打的字、從手機送來的訊息，現在都讀得到。
 - 刪除類的動作，對象名稱要出現在使用者的話、他回答的那則訊息、選項卡或清單檔裡。
@@ -83,7 +89,8 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 
 收尾和派工：
 
-- KI-344：開工作者或子代理卻沒有工單時提醒；總監轉達時加了使用者沒說過的條件也會提醒。
+- KI-372：收尾檢查照 5.1.0：說這件事做完了卻沒附輸出，停一次；`po_source_strict` 照舊有效。交件的檢查（`gate_check.py --final`、`--report`、`delivery.py`）照樣擋。
+- KI-344：叫別人動手改專案檔案要有工單；派出去沒寫工單時 `rule_hints.py` 會提醒；改了檔案對不到工單，由總監停下來補。查資料和小東西不停。總監轉達時加了使用者沒說過的條件也會提醒。
 - KI-363：工單檔不存在就不派出；工單編號和別張重複，或蓋掉已做完的工單時指出，並給下一個空號。
 - KI-355：語言檢查也看工作途中的說明，不只看最後一則。
 - KI-357：接續檔開頭比內文舊、要求清單很久沒有人更新時提醒。
@@ -94,7 +101,7 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 
 規格閘門：
 
-- KI-352：`spec_gate.py approve --from-chat` 自己找這個對話的紀錄；原話是在更早的對話說的，記成 UNVERIFIED，不擋。只有代理自己說的，仍然不行。
+- KI-352：`spec_gate.py approve --from-chat` 自己找這個對話的紀錄；原話是在更早的對話說的，記成 UNVERIFIED，程式不擋；總監要指到他那句原話，找不到就再問一次。只有代理自己說的，仍然不行。
 - KI-354：關閉紀錄可以只對一個對話有效。
 - KI-365：專案在 `tools_not_used` 寫明不用規格閘門和原因時，印 `NOT_USED`，不報 FAIL。
 
@@ -110,13 +117,16 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 
 ### 規則檔改動
 
+- `PURPOSE.md` 整份更新：初衷 11 條、核心 12 項。依據使用者 12-22 的決定：改不改由總監依他的需求滾動決定，不必每次等他改；縮小他的最終權力、開始花錢、放寬安全底線仍要他先同意。
+- 規則逐句重看（KI-414）：重複的只留一處，細節搬到用到時才讀的檔；`docs/03_communication.md`、`docs/09_memory.md` 等都有改寫，搬走的逐筆寫在 `tools/KEPT.json`。
 - `docs/02_work_orders_gates.md`：使用者的要求和做過的東西、檢查要說查了什麼、一個修正放進多個版本時的順序、只重跑失敗的和受影響的測試（KI-340～350、KI-368、KI-370）。
 - `docs/04_quota_efficiency.md`：壓縮太頻繁時怎麼調門檻；使用者說額度已刷新時怎麼記（KI-360）。
 - `docs/05_models_effort.md`：模型名稱更新為 Opus 5.6；批次換模型只動要換的那幾條。
 - `docs/06b_on_demand_procedures.md`：程式內的東西怎麼刪、背景工作與等待、使用者的同意怎麼記（KI-351、KI-356、KI-361、KI-364、KI-372）。
 - `docs/06b_on_demand_procedures.md`、`templates/WORK_ORDER.md`：說「沒有／找不到」要寫查了哪裡，影響刪除或重做的換一種方法再查一次（KI-377）。
 - `docs/07_quality_gates.md`：下載、上傳、匯出要看到檔案、大小合理才算完成（KI-378）。
-- `docs/08_safety_rules.md`：核准做完或取消才結束；程式內的物件也算刪除。
+- `docs/08_safety_rules.md`：核准一次一件、一個對話、12 小時內，做完、取消或東西又改過就結束；程式內的物件也算刪除。
+- `docs/07_quality_gates.md`、`docs/06b_on_demand_procedures.md`、`docs/02_work_orders_gates.md`、`docs/04_quota_efficiency.md`、`docs/14_user_guide.md`：工具細節和檔案清單搬到 `tools/README.md`，一字不改，原處留一句和去處。
 - `docs/12_chat_to_product.md`、`docs/12a_before_brief.md`：核准規格的指令不用再指定對話紀錄檔（KI-352）。
 - `docs/13_bootstrap_details.md`、`docs/15_upgrading.md`：`REQUESTS.md`、過渡補丁怎麼移除、升級後同意要重新記一次。
 - `tools/guard_rules.json`：G01、G02 改指向 `consent.py`；暫停時放行 `git add` 和 `git commit`（KI-364、KI-372）。
@@ -126,11 +136,11 @@ MAJOR：整合和優化，並修實際專案用 5.1.0 時遇到的問題（KI-34
 - 5.x 的專案直接升級：舊設定、舊工單、舊指令照樣能用，不用搬東西。5.1.0 有的功能都還在；換了位置或改了做法的，逐筆寫在 `tools/KEPT.json`。
 - 換上檔案後，重跑一次專案原本的 `setup_project_settings.py` 指令。
 - 5.1.0 時手動放的 `DIRECTOR/tools/local_checks/request_ledger.py` 已經內建，留著不會重複提醒；移除方法見 `docs/15_upgrading.md`。
-- 以前在對話裡的同意不會自動帶過來，要用時由總監記一次原來那則訊息，不用再問使用者。放寬過安全設定的專案，總監讀過原話後在 `PO_PENDING.md` 那一筆補上判斷和原話出處即可，不用再問。
+- 以前在對話裡的同意不會自動帶過來，要用時由總監記一次原來那則訊息，不用再問使用者。放寬過安全設定的專案，總監讀過原話，那句話真的講到這個開關，就在 `PO_PENDING.md` 那一筆補上判斷和出處；找不到原話就再問一次。
 - 自己寫腳本讀檢查工具結束碼的專案：0 才是通過；3 是「什麼都沒查到」，以前這種情況是 0。想維持 0，在 `project_rules` 把 `nothing_checked` 設成 `off`。
 ### 遷移
 
-- 變體：`spec_gate.chat_evidence` 多一個 `read` 參數並多一種結果 `READ_FIRST`；`stop_gate.BLOCK_RULES` 是空的，內容移到 `REMIND_RULES`；`hook_guard.person_lines` 和同意詞表已刪除；`hook_guard.danger_hit` 多一個 `call` 參數。外掛工具的提問在 `hook_guard.mcp_question`，規則的處置多一種 `look`；只做存檔的呼叫由 `hook_guard.saving` 認出，各版本的用量和重複檢查用 `_runtime.is_saving`；沒查到東西用 `_runtime.nothing_checked`（結束碼 3）。平台沒有可讀的對話紀錄時，`consent.py` 會說 `TRANSCRIPT_UNREADABLE`，救不回來的動作請向使用者確認一次。
+- 變體：`spec_gate.chat_evidence` 多一個 `read` 參數並多一種結果 `READ_FIRST`；`hook_guard.person_lines` 和同意詞表已刪除；`hook_guard.danger_hit` 多一個 `call` 參數。外掛工具的提問在 `hook_guard.mcp_question`，規則的處置多一種 `look`；只做存檔的呼叫由 `hook_guard.saving` 認出，各版本的用量和重複檢查用 `_runtime.is_saving`；沒查到東西用 `_runtime.nothing_checked`（結束碼 3）。平台沒有可讀的對話紀錄時，`consent.py` 會說 `TRANSCRIPT_UNREADABLE`，救不回來的動作請向使用者確認一次。
 
 ### 延後
 
@@ -1906,3 +1916,35 @@ Deprecated：
 對齊初衷（補記）：幫已在用的專案導入時不被舊檔案卡住（`--warn` / `--since`）、用詞不再漂移、必讀文件不再無聲變長；服務省額度（2）和中斷不丟進度（4）；舊檔案照樣通過。
 
 遷移：不用改任何舊檔案。已建置的專案可以把 `"schema_version": 1` 加進 `director_work.json`，不加也一樣。把 `tools/` 整個重新複製到 `DIRECTOR/tools/`，`vocabulary.json` 要一起帶過去，否則 `gate_check.py` 會無法執行。
+
+## copier 評估（從升級說明搬來）
+
+- 結論：**基板和變體之間不採用 copier；使用者專案可以選用**（`tools/README.md`〈推薦工具清單〉那一列）。
+- copier（MIT，https://copier.readthedocs.io/ ）做的事：從一個範本 repo 產生專案，`.copier-answers.yml` 記下用的範本版本和回答；`copier update` 依範本的 git tag（PEP 440 排序）重算舊版和新版的差，套到專案上，衝突留成衝突標記或 `.rej` 檔。
+- 不用在基板→變體的理由：
+  - 變體是完整的 repo，不是從範本產生的：基板沒有 `copier.yml` 和 Jinja 範本檔，要用就得把基板改寫成範本，所有工具和文件的路徑都會變。
+  - 變體跟上基板靠 `VARIANT_SYNC.md`＋`base_sync_check.py --sync`（落後幾版、覆寫表）和逐檔比對；copier 的 update 不知道「這個檔是變體刻意改過的」，覆寫表要另外維護，等於兩套。
+  - DW 的工具只用 Python 標準庫；copier 要另外安裝（pipx／uv），不能當必要條件。
+- 可以用的地方：使用者自己的專案如果是從某個範本產生、之後要跟著範本升級，用 copier 比手動合併好；DW 的版號從 4.0.0 起合 PEP 440（`+cld.N`），copier 排得出順序。
+
+## 遷移細節：3.x 升到 4.0.0（從升級說明搬來）
+
+這三項是 BREAKING：照舊的做法，新版的檢查會不過或被擋。
+
+1. **共通規則搬到 `AGENTS.md`（N10）。**
+   - 專案 `CLAUDE.md`（或 `CLAUDE.local.md`）裡的「總監制（Director mode）」段落，整段搬到專案根目錄的 `AGENTS.md`，照新的 `templates/AGENTS.md` 對一次；`AGENTS.md` 已經有內容就貼在最上方，原內容一字不刪。
+   - 只有 Claude Code 才有的那一行（新 worktree 先跑 `setup_project_settings.py`）留在 `CLAUDE.md`。原段落的位置換成新的 `templates/CLAUDE_PROJECT_SECTION.md`：標題、一行 `@AGENTS.md`、平台專屬的那一行。`@AGENTS.md` 不要放進 ``` 區塊或行內 code，放在那裡不算匯入。
+   - 檢查：`tools/memory_size_check.py --chain <必讀鏈> --rules-file CLAUDE.md` 要印出 `CHAIN AGENTS.md [imported by CLAUDE.md]`，最後一行有 `imports=1`，總量在上限內。`tools/doctor.py` 不再印 `LANG_MISMATCH CLAUDE.md`（語言行寫在匯入的 `AGENTS.md` 裡也算）。
+   - 原生讀 `AGENTS.md` 的平台不用再複製一份。要從一份來源產生各平台的規則檔，見 `docs/06b`〈推薦工具清單〉的 ruler、rulesync。
+2. **說完成要附實際輸出（N13）。** `gate_check.py --report`：RESULT 寫 PASS，報告卻沒寫到真的存在的檔案（log、證據紀錄、截圖），也沒貼 ``` 指令輸出，就不過（`RESULT PASS with no real output`）。`stop_gate.py --hook stop`：回覆說做完了卻沒附輸出，擋一次，之後只提醒。舊報告重跑 gate 會不過：補上證據路徑或輸出段。stop hook 這一項可以用 `runtime.stop_gate.done_needs_output: false` 關掉，要寫進 `DECISION_REGISTER.md` 並說明原因。
+   - stop hook 停一次的是：說做完了卻沒附輸出（問句、「完成一半」、計畫、條件、引號裡的字、表格標題列不算）。補證據，或寫明「沒測」。改過成品卻沒有之後的驗證紀錄，由總監檢查（6.0.0）。``` 輸出段要對得上這一輪真的跑過的輸出，寫到的檔要是這一輪寫的，或是一份證據紀錄。只寫一個本來就在的檔名（例如 README.md）不算。
+3. **總監只派工和審查（DW6）。** 這一條是給**採用 DW 的專案**設的，不是給建 DW 規則包的人。
+   - 用平台的權限設定拿掉總監 session 的改檔權限（怎麼設由各平台變體寫；基板不寫死平台）。
+   - 再加一道 DW 的擋下規則：在 `director_work.json` 的 `runtime.roles` 標出總監：`director_sessions` 列總監 session 的 `session_id`，或在總監 session 的環境變數 `DW_SESSION_ROLE` 設 `director`（變數名和值可用 `identity_env`、`director_value` 改）。總監自己的狀態檔、工單、決策登記要能寫，放進 `director_may_write`（例如 `"**/DIRECTOR/**"`）。
+   - 把 `tools/hook_guard.py --hook pre-tool --config <director_work.json>` 接到平台「呼叫工具前」的事件。總監寫其他檔或跑會改 repo 的 git 指令：`DIRECTOR_WRITE_BLOCKED [DW6] ...`（exit 2）；worker 照常。
+   - B9a 起 DW6 的細節：
+     - 只算會改東西的 git：config、update-ref、notes、gc、fetch、replace 等也算寫入；只讀的寫法照常通過（branch／tag 不帶參數或只帶列出選項、stash list／show、worktree list、config --get／--list、notes list／show、show-ref 等）。
+     - mkdir、patch 也算寫入；`write_tools` 可以寫萬用字元（預設含常見的 MCP 寫檔工具，例如 `mcp__*__write*`），專案用到別的 MCP 寫檔工具要自己加。
+     - subagent 不算總監：平台在 subagent 裡觸發 hook 時會帶 `agent_id`，有這個欄位就不當總監。來源是 Claude Code 官方 hooks 文件（https://code.claude.com/docs/en/hooks），`agent_type` 在主 session 用 `--agent` 時也會出現，所以只看 `agent_id`。
+     - 擋不到：用直譯器寫檔（`python -c`、`node -e`）、執行腳本檔、`curl -o`／`curl --output`／`wget -O`／`Invoke-WebRequest -OutFile`、`tar`／`unzip`／`Expand-Archive`、git alias。這些要靠平台的權限設定擋（5.0.0 KI-106：完整清單在 `tools/README.md`「hook 擋不到的寫檔」）。
+   - B4 的輪數上限（跨工單第 4 輪要先有根因研究）是 ERROR：專案的 guard_check 要跑 `round_check.py --across 舊 新…`（RESUME_STATE 檔或資料夾，舊的在前），只看單一工單查不到跨工單的累計。
