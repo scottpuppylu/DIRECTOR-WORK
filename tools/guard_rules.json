@@ -53,7 +53,7 @@
       "id": "G02",
       "category": "push",
       "decision": {"worker": "deny", "director": "deny"},
-      "reason": "pushing needs the PO's approval (docs/08); the hook reads the PO's yes in the conversation and then lets that push through",
+      "reason": "pushing needs the PO's approval (docs/08); the PO's yes in the conversation, once the Director has recorded it, lets exactly that push through",
       "allowed": "commit locally and report the branch to the Director; once the PO agreed in the conversation, the Director records which message that was (tools/consent.py grant) and runs `git push REMOTE BRANCH` without force",
       "purpose": "nothing leaves this machine through git without the PO",
       "why_not_remind": "a push is public and cannot be called back; the PO approves it in the conversation, then it runs",

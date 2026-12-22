@@ -3391,6 +3391,14 @@
       "expect": "switches in the program text are listed by the pattern the project gives, against the delivered version; with none given NOT_CHECKED always says so, flags file or not; nothing is guessed."
     },
     {
+      "name": "test_ki_375_a_platform_makes_a_new_copy",
+      "ki": "KI-375",
+      "added": "5.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a platform whose reader makes a copy of the conversation makes it again before it is read; when that fails the old copy is read and the check says that the last words may be missing."
+    },
+    {
       "name": "test_ki_375_what_the_user_said_since",
       "ki": "KI-375",
       "added": "5.2.0",

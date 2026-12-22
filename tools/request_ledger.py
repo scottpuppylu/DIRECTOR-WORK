@@ -709,7 +709,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
             out.append(f"WARN {code} {'、'.join(found[code][:SHOWN])}{more}：{SAYS[code]}")
     out += stopped
     heard = _load("heard")
-    more, readable, whole = heard.waiting(director) if words and (director / LEDGER).is_file() else ([], not words, True)
+    more, readable, whole, copies = heard.waiting(director) if words and (director / LEDGER).is_file() else ([], not words, True, [])
     if more:
         out.append("WARN " + heard.text_of(more, heard.kept_at(director, heard.load_state(director)), 20))
     warnings = len(out)
@@ -725,6 +725,8 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
         ["使用者說過、但沒登記的要求（讀不到對話紀錄）"]
     if not whole:
         outside.append("更早的對話（紀錄太大，只看了最後一段）")
+    if copies:
+        outside.append(f"{len(copies)} 個對話最近說的話（這次讀不到新的，看的是舊抄本，可能少了最近幾句）")
     if seen["words_only"]:
         outside.append(f"{seen['words_only']} 個已生效只有文字證據，程式沒辦法確認")
     if seen["not_run"]:

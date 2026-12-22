@@ -192,6 +192,9 @@ def can_answer(argv, more):
         return None
     if not (more.get("capture_output") or more.get("stdout") == subprocess.PIPE and more.get("stderr") == subprocess.PIPE):
         return None
+    given = {str(k).upper(): v for k, v in (more.get("env") or os.environ).items()}
+    if os.name == "nt" and any(given.get(k) != os.environ.get(k) and "" in (given.get(k), os.environ.get(k)) for k in {*given, *os.environ}):
+        return None  # Windows: writing an empty value takes the variable away, so such an environment needs a process of its own
     script = pathlib.Path(more.get("cwd") or ".", str(argv[4]))
     return script if script.name not in STARTED and script.is_file() and more.get("stdin") in (None, subprocess.DEVNULL) else None
 
@@ -30007,6 +30010,13 @@ def test_ki_073_gitleaks_in_ci(tmp):
           re.search(r"uses: gitleaks/gitleaks-action@[0-9a-f]{40}  # v\d+\.\d+\.\d+", job) is not None, job[:400])
     check("KI-073: full history and the token", "fetch-depth: 0" in job
           and "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}" in job, job[:400])
+    # 5.2.0: a line of .gitleaksignore names a commit, which another branch does not have; .gitleaks.toml names the values
+    config = (TOOLS.parent / ".gitleaks.toml").read_text(encoding="utf-8") if (TOOLS.parent / ".gitleaks.toml").is_file() else ""
+    allowed = [re.compile(x) for x in re.findall(r"^regexes = \['''(.+)'''\]$", config, re.M)]
+    check("KI-073: the made-up values are let through by value, in this file only, and nothing else is",
+          "useDefault = true" in config and "'''^tools/selftest\\.py$'''" in config and config.count('condition = "AND"') == config.count("[[rules.allowlists]]") == 1
+          and len(allowed) == 1 and all(allowed[0].search(x) for x in F520_SECRET_VALUES)
+          and not any(allowed[0].search(x) for x in ("hunter2", "x" + F520_SECRET_VALUES[0], F520_SECRET_VALUES[1] + "9", "ghp_" + "a1" * 18)), config[-300:])
     check("KI-073: a timeout, and the workflow runs on push",
           re.search(r"^    timeout-minutes: *\d+", job, re.M) is not None and re.search(r"^  push:", text, re.M) is not None, "")
 
@@ -42658,6 +42668,7 @@ def test_ki_372_facts_not_words(tmp):
             ("another repository counts", [('("kind", "gone", "repo", "remote")', '("kind", "gone", "remote")'), ('    if mine.get("url") != action.get("url"):', "    if False:")])):
         module = mutant(TOOLS / "consent.py", swaps, "ki372b")
         if module:
+            module._READER[:] = [None]  # what is taken out is this file's own reading, which a variant's consent_reader goes round
             killed(f"ki372 {what}", any(pushes.wrong(mutant(TOOLS / "hook_guard.py", [], "ki372c"), first=True, consent=module)))
 
 
@@ -43085,6 +43096,7 @@ F520_CODE = ["const TOKEN = new RegExp(source)", "token = make_token(user)", "co
              "https://example.com:443?mail=a@b.c", "api_key = settings.api_key", "password: str = None"]
 F520_SECRET = ["token = 'abc def ghi SYNTHTAIL'", "password=hunter2SYNTHTAIL", "API_KEY=SYNTHTAILabcdefgh1234", "token: SYNTHTAIL99x",
                "https://user:SYNTHTAIL9@host/x", "password = correct.horse9.SYNTHTAIL"]
+F520_SECRET_VALUES = [F520_SECRET[1].split("=")[1], F520_SECRET[2].split("=")[1], F520_SECRET[5].split(" = ")[1]]  # what gitleaks finds in them
 
 
 def test_ki_366_mask_leaves_program_text(tmp):
@@ -43338,6 +43350,50 @@ def p520_said(text, minutes, ident, **more):
                        "message": {"role": "user", "content": text}, **more}, ensure_ascii=False) + "\n"
 
 
+def test_ki_375_a_platform_makes_a_new_copy(tmp):
+    """5.2.0 KI-375: a platform whose reader makes a copy of the conversation makes it again before it is read; when that fails the
+    old copy is read and the check says that the last words may be missing."""
+    root = p520_project(tmp / "ki375c", {"DIRECTOR/REQUESTS.md": P520_REQ, "DIRECTOR/director_work.json": "{}"})
+    director, old, new = root / "DIRECTOR", tmp / "ki375c_old.jsonl", tmp / "ki375c_new.jsonl"
+    p520_old(director / "REQUESTS.md", 1 / 24)
+    old.write_text(p520_said("匯出的檔名要有日期", -30, "user-0001"), encoding="utf-8")
+    new.write_text(old.read_text(encoding="utf-8") + p520_said("字再大一點", -2, "user-0002"), encoding="utf-8")
+
+    def fails(session):
+        raise OSError("locked")
+
+    def wrong(heard):
+        bad, load = [], heard._load
+        base = load("consent")
+        base._READER[:] = [None]
+        for what, reader, want, copies in (("a new copy", types.SimpleNamespace(transcript_of=lambda session: str(new)), ["user-0001", "user-0002"], []),
+                                           ("it fails", types.SimpleNamespace(transcript_of=fails), ["user-0001"], ["s1"]),
+                                           ("it finds none", types.SimpleNamespace(transcript_of=lambda session: None), ["user-0001"], ["s1"]),
+                                           ("a reader that makes no copy", types.SimpleNamespace(), ["user-0001"], []), ("no platform reader", None, ["user-0001"], [])):
+            consent = load("consent")
+            if reader:
+                reader.spoken = base.spoken
+            consent._READER[:] = [reader]
+            heard._load = lambda name, c=consent: c if name == "consent" else load(name)
+            shutil.rmtree(director / ".dw_state", ignore_errors=True)
+            (director / ".dw_state").mkdir()
+            heard.save_state(director, {"sessions": {"s1": {"transcript": str(old)}}, "seen": {}})
+            rows, readable, _, got = heard.waiting(director)
+            if not readable or [m["id"] for m in rows] != want or got != copies:
+                bad.append(f"{what}: {rows} {got}")
+        return bad
+    check("ki375 the newest copy, or the old one and a word about it", not (left := wrong(load_tool_240("heard"))), left)
+    for what, swap in (("the old copy is read", ("            path, old = newest(name, entry, consent)", '            path, old = pathlib.Path(entry["transcript"]), False')),
+                       ("nobody says it is old", ("        copies += [name] * old", "        pass"))):
+        module = mutant(TOOLS / "heard.py", [swap], "ki375c")
+        if module:
+            killed(f"ki375 {what}", wrong(module))
+    ledger = load_tool_240("request_ledger")
+    real = ledger._load
+    ledger._load = lambda name: types.SimpleNamespace(waiting=lambda d: ([], True, True, ["s1"])) if name == "heard" else real(name)
+    check("ki375 the check says it read an old copy", "舊抄本" in str(ledger.look(director)["scope"]), ledger.look(director)["scope"])
+
+
 def test_ki_375_what_the_user_said_since(tmp):
     """5.2.0 KI-375: what the user said after the table was last written is shown once at the start of the next round, until the
     table is written or the director records it as read; not to a worker; a host with no transcript is under NOT_CHECKED."""
@@ -43369,7 +43425,7 @@ def test_ki_375_what_the_user_said_since(tmp):
         heard.hear(director, call, skip="現在在問的這句")
         text = told()
         bad += [] if "] 好" in text and "檔名" not in text and "現在在問" not in text else [f"only the new ones: {text}"]
-        rows, readable, _ = heard.waiting(director)
+        rows, readable, _, _ = heard.waiting(director)
         bad += [] if readable and [m["id"] for m in rows] == ["user-0002", "user-0003", "user-0004"] else [f"the check has them all: {rows}"]
         said = heard.seen(director, "user-0003", "無新要求")
         bad += [] if "SEEN 2 則" in said and [m["id"] for m in heard.waiting(director)[0]] == ["user-0004"] else [f"seen: {said}"]
@@ -43380,7 +43436,7 @@ def test_ki_375_what_the_user_said_since(tmp):
         keep, heard.FIRST_LOOK = heard.FIRST_LOOK, 300
         heard.hear(director, call)
         few = len(heard.load_state(director)["sessions"]["s1"]["messages"])
-        rows, _, whole = heard.waiting(director)
+        rows, _, whole, _ = heard.waiting(director)
         heard.FIRST_LOOK = keep
         bad += [] if few < 4 and len(rows) == 4 and whole else [f"a long conversation is read back by hand: {few} {rows}"]
         # not the director's
@@ -43403,7 +43459,7 @@ def test_ki_375_what_the_user_said_since(tmp):
                            "seen": ("return max(times + ([upto] if upto else []))", "return max(times)"),
                            "worker": ("    if role or roles.get(\"director_sessions\")", "    if role or False and roles.get(\"director_sessions\")"),
                            "worktree": ("    return code != 0 or len(set(folders)) == 1", "    return True"),
-                           "back": ("            read_back(entry, pathlib", "            (lambda *a: None)(entry, pathlib"),
+                           "back": ("            read_back(entry, path, consent, floor)", "            pass"),
                            "current": ("        if skip and left and", "        if False and left and")}.items():
             module = mutant(tool, [swap], f"ki375_{name}")
             if module:
@@ -43508,7 +43564,8 @@ def test_ki_379_many_groups_at_a_time(tmp):
     # out of time beside the others: again alone, and that result counts
     flag = (repo / "began.txt").as_posix()
     slow = f'mark = pathlib.Path("{flag}")\n    if not mark.exists():\n        mark.write_text("x")\n        raise subprocess.TimeoutExpired("x", 1)\n    check("zz beta", True)'
-    suite.write_text(text.replace('    check("zz beta", "beta.py" and True)', "    " + slow), encoding="utf-8")
+    # the line of the probe only: this test's own text holds the same words, and a line break put in there breaks the file
+    suite.write_text(text.replace('\n    check("zz beta", "beta.py" and True)', "\n    " + slow), encoding="utf-8")
     code, out = f502_tier_run(repo, "--jobs", "2", "--first", "test_zz_other")
     check("ki379 a time-out runs again alone", code == 0 and "TIMED_OUT 1 group(s), now one at a time: test_zz_beta" in out and "LATE test_zz_beta" in out
           and "selftest: 3/3 passed" in out and "GROUPS 3/3" in out, out[-700:])
@@ -44656,6 +44713,7 @@ def main(argv=None):
         guarded(test_ki_357_ledger_nobody_keeps, tmp)
         guarded(test_ki_373_work_in_no_commit, tmp)
         guarded(test_ki_374_switches_in_the_code, tmp)
+        guarded(test_ki_375_a_platform_makes_a_new_copy, tmp)
         guarded(test_ki_375_what_the_user_said_since, tmp)
         guarded(test_ki_376_what_goes_with_a_worktree, tmp)
         guarded(test_ki_379_many_groups_at_a_time, tmp)
