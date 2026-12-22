@@ -3583,8 +3583,11 @@ def frozen_notes(folder, notes):
     """4.0.0 (R-03, DW5): with DIRECTOR/FROZEN_LIST.md present, --final prints frozen_check.py's findings as notes:
     `~ WARN FROZEN_UNVERIFIED` per item never verified, and a note for each format problem (run frozen_check.py for
     the exit code). Frozen is "must not change by accident", not "verified correct"."""
-    path = director_base(folder) / "FROZEN_LIST.md"
-    if not path.is_file():
+    base = director_base(folder)
+    path = RUNTIME.registered("frozen_file", base)
+    if path is None or not path.is_file():
+        if path is not None and RUNTIME.project_rule("frozen_file", str(base)):
+            notes.append(f"NOT_CHECKED {path.name}：登記的凍結清單找不到，沒有查")
         return
     import importlib.util
     spec = importlib.util.spec_from_file_location("dw_frozen_check", pathlib.Path(__file__).with_name("frozen_check.py"))
@@ -3626,7 +3629,7 @@ def future_time_problems(text, now=None):
 
 # 6.0.0 (KI-420): the papers --final reads, the project rule that names another file (or says it has none), and what is in it
 PAPERS = {"known_issues_file": ("KNOWN_ISSUES.md", "已知問題總表"), "anti_repeat_file": ("ANTI_REPEAT_INDEX.md", "防重犯索引"),
-          "plan_file": ("PLAN.md", "計畫")}
+          "plan_file": ("PLAN.md", "計畫"), "requests_file": ("REQUESTS.md", "要求清單"), "frozen_file": ("FROZEN_LIST.md", "凍結清單")}
 PAPERS_FROM = (6, 0, 0)
 
 
@@ -3665,6 +3668,10 @@ def papers_read(base):
             text = path.read_text(encoding="utf-8-sig")
             if rule == "known_issues_file":
                 rows, other = len(sibling_tool("known_issues_check").read_rows(text)), bool(re.search(r"(?m)^[ \t]*\|.*\n[ \t]*\|[-:| \t]+$", text))
+            elif rule == "requests_file":
+                rows, other = len(sibling_tool("request_ledger").request_rows(text)), bool(text.strip()) and path.name != PAPERS[rule][0]
+            elif rule == "frozen_file":
+                rows, other = sibling_tool("frozen_check").check_list(path)[2]["rows"], 0
             elif rule == "anti_repeat_file":
                 rows, other = sibling_tool("plan_check").index_count(text)
             else:

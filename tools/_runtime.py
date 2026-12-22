@@ -444,6 +444,8 @@ PROJECT_DEFAULTS = {
     "known_issues_file": ("已知問題總表放在 DIRECTOR/KNOWN_ISSUES.md；use 寫檔案路徑，沒有這種東西寫 off（gate_check.py --final，KI-420）", True),
     "anti_repeat_file": ("防重犯索引放在 DIRECTOR/ANTI_REPEAT_INDEX.md；use 寫檔案路徑，沒有寫 off（KI-420）", True),
     "plan_file": ("計畫放在 DIRECTOR/PLAN.md；use 寫檔案路徑，沒有寫 off（KI-420）", False),
+    "requests_file": ("使用者的要求清單放在 DIRECTOR/REQUESTS.md；use 寫檔案路徑，沒有寫 off（request_ledger.py，KI-420）", False),
+    "frozen_file": ("不能改的清單放在 DIRECTOR/FROZEN_LIST.md；use 寫檔案路徑，沒有寫 off（gate_check.py --final，KI-420）", True),
     "saving": ("存檔（git add／commit、寫接續檔）在用量到停止線時也放行（KI-412）", False),
     "blocked_mark": ("待辦寫 BLOCKED、「卡住：」或 UNBLOCK_AT 才算卡住（stop_gate.py）", False),
     "decided_state": ("成果的狀態欄只寫決定的字（已放進、不用…）才算決定了（request_ledger.py）", False),
@@ -506,7 +508,8 @@ def project_rule(name, folder, config=None):
         return None
 
 
-PAPER_FILES = {"known_issues_file": "KNOWN_ISSUES.md", "anti_repeat_file": "ANTI_REPEAT_INDEX.md", "plan_file": "PLAN.md"}
+PAPER_FILES = {"known_issues_file": "KNOWN_ISSUES.md", "anti_repeat_file": "ANTI_REPEAT_INDEX.md", "plan_file": "PLAN.md",
+               "requests_file": "REQUESTS.md", "frozen_file": "FROZEN_LIST.md"}
 
 
 def registered(rule, base):

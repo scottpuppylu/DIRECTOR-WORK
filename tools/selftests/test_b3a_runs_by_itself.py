@@ -26,6 +26,27 @@ def test_b3a_registered_files_are_read_at_once(tmp):
           and runtime.registered("anti_repeat_file", top / "DIRECTOR") is None)
 
 
+def test_b3a_own_request_and_frozen_lists(tmp):
+    """B10, B11 (KI-420): the project's own request list and frozen list, under their own names, are the ones the checks read."""
+    top, ledger, gate = tmp / "b3a_own_lists", load_tool_240("request_ledger"), load_tool_240("gate_check")
+    template = (TOOLS.parent / "templates/REQUESTS.md").read_text(encoding="utf-8")
+    frozen = (TOOLS.parent / "templates/FROZEN_LIST.md").read_text(encoding="utf-8")
+    rules = {"project_rules": [{"rule": "requests_file", "use": "list/要求.md", "source": "RULES.md:1"}, {"rule": "frozen_file", "use": "list/基準.md", "source": "RULES.md:1"}]}
+    f502_write(top, {"DIRECTOR/DIRECTOR_LOG.md": "x\n", "DIRECTOR/RULES.md": "規則\n", "DIRECTOR/director_work.json": json.dumps(rules, ensure_ascii=False),
+                     "DIRECTOR/list/要求.md": template, "DIRECTOR/list/基準.md": frozen})
+    director = top / "DIRECTOR"
+    check("b3a B10 the registered list is the one that is read", ledger.listed(director) == director / "list/要求.md" and ledger.listed(tmp / "b3a_x/p/q") == tmp / "b3a_x/p/q/REQUESTS.md"
+          and ledger.init(director) is None)
+    said = " ".join(gate.papers_read(director)[0] + gate.papers_read(director)[1])
+    check("b3a B11 both are read at once", "要求.md" in said and "基準.md" in said, said)
+    (director / "list/要求.md").write_text("id\twhat\n1\tbig menu\n", encoding="utf-8")
+    check("b3a B10 a list in another format is said to give nothing", "一筆都讀不到" in " ".join(gate.papers_read(director)[0]), gate.papers_read(director))
+    notes = []
+    (director / "list/基準.md").unlink()
+    gate.frozen_notes(director, notes)
+    check("b3a B11 a registered frozen list that is gone is no silence", any("NOT_CHECKED 基準.md" in n for n in notes), notes)
+
+
 def test_b3a_own_checks_are_tried(tmp):
     """B12 (KI-420): doctor.py --local-checks runs each of the project's own checks once: one that loads and then fails is BROKEN."""
     doctor = load_tool_240("doctor")

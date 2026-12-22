@@ -4269,6 +4269,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "notices_rest.json, problems.json, hints_count.json, tool_talks.json, approvals and line-by-line logs from the older folder: nothing is lost, the newer record wins, the older files stay, and it happens once."
+    },
+    {
+      "name": "test_b3a_own_request_and_frozen_lists",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B10, B11 (KI-420): the project's own request list and frozen list, under their own names, are the ones the checks read."
     }
   ]
 }

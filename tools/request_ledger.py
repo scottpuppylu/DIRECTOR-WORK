@@ -209,6 +209,12 @@ def settings(director, config=None):
     return (own if isinstance(own, dict) else {}), data
 
 
+def listed(director):
+    """The user's requests: the file the project registered (project_rules requests_file), else REQUESTS.md; where it says `off`, a file that
+    is not there."""
+    return _load("_runtime").registered("requests_file", director) or pathlib.Path(director) / "-"
+
+
 def home_of(folder):
     """The DIRECTOR folder of a config folder or a repo, or None: this is no project of these rules."""
     folder = pathlib.Path(folder)
@@ -943,7 +949,7 @@ def decided_for_him(register, since=None):
 def handover(director, config=None, since=None):
     """The draft: three parts from the project's own records; nothing in them is judged or left out."""
     conf, _ = settings(director, config)
-    register, rows = read(director / REGISTER), request_rows(read(director / LEDGER))
+    register, rows = read(director / REGISTER), request_rows(read(listed(director)))
     done = messages_to_po(director)
     since = since or (datetime.date.fromtimestamp(done[-1].stat().st_mtime) if done else None)
     line = lambda *cells: "| " + " | ".join((c or "？").replace("|", "/") for c in cells) + " |"  # noqa: E731
@@ -1016,7 +1022,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     folder = pathlib.Path(repo) if repo else director.parent / conf["repo"] if isinstance(conf.get("repo"), str) else director.parent
     trunk = whole.get("trunk") if isinstance(whole.get("trunk"), str) else None
     checkout = Repo(folder, rev, conf, director, trunk)
-    ledger, register = read(director / LEDGER), read(director / REGISTER)
+    ledger, register = read(listed(director)), read(director / REGISTER)
     rows, new = request_rows(ledger), scope.fresh(director)
     found, seen = check_requests(rows, checkout, today, run)
     switches, files = check_switches(checkout, conf, ledger + "\n" + register)
@@ -1038,7 +1044,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     out = []
     if not rows and not new:
         out.append(f"WARN REQUESTS_NONE DIRECTOR/{LEDGER} 沒有任何一列，等於沒檢查：把使用者提過的要求記進去，一個要求一列")
-    old = ledger_age(director / LEDGER, rows, checkout)
+    old = ledger_age(listed(director), rows, checkout)
     if old:
         out.append(old)
     if checkout.version is None and checkout.name:
@@ -1049,7 +1055,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
             out.append(f"WARN {code} {'、'.join(found[code][:SHOWN])}{more}：{SAYS[code]}")
     out += stopped
     heard = _load("heard")
-    more, readable, whole, copies = heard.waiting(director) if words and (director / LEDGER).is_file() else ([], not words, True, [])
+    more, readable, whole, copies = heard.waiting(director) if words and listed(director).is_file() else ([], not words, True, [])
     if more:
         out.append("WARN " + heard.text_of(more, heard.kept_at(director, heard.load_state(director)), 20))
     warnings = len(out)
@@ -1139,7 +1145,7 @@ def start_line(folder, config=None, now=None, limit=420):
 def init(director):
     """Make REQUESTS.md when there is none; the line that says so, or None. A table that is there is never touched."""
     path = pathlib.Path(director) / LEDGER
-    if path.exists() or not path.parent.is_dir():
+    if path.exists() or not path.parent.is_dir() or listed(director) != path:  # a project with its own list, or none, gets no second one
         return None
     template = HERE.parent / "templates" / LEDGER
     text = read(template) if template.is_file() else "# 使用者的要求\n\n" + HEADER
@@ -1205,7 +1211,7 @@ def main(argv=None):
                 print("\n".join(f"    {where}（{since} 起）" for where, since in group))
             print(f"REQUESTS: WAITS reasons={len(groups)} items={sum(len(g) for _, g in groups)} shared={sum(len(g) > 1 for _, g in groups)}")
             return 0
-        rows = request_rows(read(director / LEDGER))
+        rows = request_rows(read(listed(director)))
         waiting = check_later(director, conf, read(director / REGISTER), rows, Repo(director.parent, None, conf, director))[3]
         left = [(where, what) for where, what, text in waiting if waits_for(text, a.on.strip())]
         print("\n".join([f"  {where} {what}" for where, what in left] + [f"REQUESTS: WAITS on={a.on} items={len(left)} looked_at={len(waiting)}"]))
