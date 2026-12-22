@@ -168,7 +168,10 @@
         "switch_files": {"type": "array", "items": {"type": "string"}},
         "switches_ok": {"type": "object"},
         "results_days": {"type": "integer", "minimum": 0},
-        "results_ok": {"type": "object"}
+        "results_ok": {"type": "object"},
+        "later_lists": {"type": ["array", "string"], "items": {"type": "string"}},
+        "later_outcomes": {"type": "string"},
+        "later_ok": {"type": "object"}
       }
     },
     "have_it": {

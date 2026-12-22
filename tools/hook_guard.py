@@ -976,6 +976,9 @@ def git_reason(args):
         return ("deleting a branch needs the PO's approval (docs/08). Allowed: ask the PO about this branch by its whole name "
                 "(delete the local branch NAME?), after the yes record it (tools/consent.py grant) and run `git branch -d NAME` (-D when "
                 "it is not merged): the hook checks the record; without a yes report it to the Director")
+    if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(rest):
+        return ("git filter-branch / filter-repo rewrites history (docs/08): every commit gets another number and what it leaves out is gone. "
+                "Allowed: take the content out in a new commit; a secret that is already public needs its key changed, report it")
     # 5.0.0 (KI-164): git tag -d / -f is rule G53 in guard_rules.json (ask), not a built-in deny
     return None
 
@@ -2917,10 +2920,13 @@ def inline_writes(command, shell="bash", commands=None, cwd=None, unseen=None):
     return [p for p in exact if p], [p for p in guessed if p]
 
 
-def read_inline(command, shell, commands, cwd, unseen=None):
+def read_inline(command, shell, commands, cwd, unseen=None, codes_seen=None):
     exact, guessed, stdin, dynamic, counted = [], [], {}, {}, set()
 
     def scan(kind, code, args):
+        if codes_seen is not None:  # 6.0.0 (KI-430): the Python code itself is wanted, not what it writes
+            codes_seen.extend([str(code)] if kind == "py" else [])
+            return
         paths, partial, unknown = code_writes(code, kind, cwd)
         exact.extend(paths)
         guessed.extend(partial)
@@ -5945,7 +5951,7 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
 # host is told not to ask (bypassPermissions): so these stop in every mode, unless his yes is on record (consent.py). One question for
 # main, --hook pre-tool and every platform's guard: asks_first. ----
 SIX = {"force_push": "推送", "push": "推送", "send": "公開或送出", "delete": "刪除", "disk": "刪除", "tag": "刪除或移動標籤", "session": "刪除對話",
-       "approval": "改使用者同意的紀錄", "self": "改這個守門", "config": "放寬安全"}
+       "rewrite": "改寫歷史", "approval": "改使用者同意的紀錄", "self": "改這個守門", "config": "放寬安全"}
 RUN_KINDS = ("send", "delete", "tag")  # a yes can be recorded for exactly this line (send, tag) or for these files (delete)
 MCP_ASKED = ("delete", "send", "pay", "config")  # of an MCP tool the Director registers what it does (mcp_question)
 LOOSER = {"bypassPermissions", "dontAsk", "auto", "acceptEdits"}
@@ -5999,6 +6005,8 @@ def git_loses(rest, folder):
         return "刪除工作資料夾"
     if sub == "stash" and args[:1] in (["drop"], ["clear"]):
         return "刪除暫存的修改"
+    if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(args):
+        return SIX["rewrite"]  # KI-430: every commit gets another number, and what was filtered out is gone
     try:
         if sub == "reset" and "--hard" in args:
             return "" if folder and git_text(folder, "status", "--porcelain", "--untracked-files=no") == "" else "丟掉還沒提交的修改"
@@ -6094,6 +6102,112 @@ def settled(data, kind):
     return {r.get("id") for r in data["rules"] if kind and r.get("category") in MCP_ASKED and any(m["kind"] == "mcp" for m in as_list(r["match"]))}
 
 
+# ---- 6.0.0 KI-430: what Python code in the line really does: a delete, or a program it starts. Read from its syntax tree, never from its
+# words, so a string, a comment or a file that names git push is nothing. ----
+PY_DELETES = {"shutil.rmtree": "rm -rf", "os.remove": "rm", "os.unlink": "rm", "os.rmdir": "rmdir", "os.removedirs": "rmdir"}
+PY_STARTS = {"os.system", "os.popen", *(f"subprocess.{n}" for n in ("run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput"))}
+PY_SAME_PATH = {"Path", "PurePath", "pathlib.Path", "os.path.abspath", "os.path.realpath", "os.path.normpath", "os.path.expanduser", "os.fspath", "str",
+                "sorted", "list", "reversed", "set", "glob.glob", "glob.iglob"}
+
+
+def python_lines(code, quote):
+    """The shell lines that do what this code does with PY_DELETES and PY_STARTS. A name is followed to what the code gives it; an unknown part of a
+    path is `*`. A path or a program nobody can tell from the code gives no line: this check adds nothing for it."""
+    try:
+        nodes = list(ast.walk(ast.parse(textwrap.dedent(code))))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    called, given = {}, {}
+    for n in nodes:
+        if isinstance(n, ast.Import):
+            called.update({a.asname or a.name.split(".")[0]: a.name if a.asname else a.name.split(".")[0] for a in n.names})
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            called.update({a.asname or a.name: f"{n.module}.{a.name}" for a in n.names})
+        pairs = [(t, n.value) for t in n.targets] if isinstance(n, ast.Assign) else [(n.target, n.iter)] if isinstance(n, (ast.For, ast.comprehension)) \
+            else [(n.target, n.value)] if isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value else []
+        for target, value in pairs:
+            if isinstance(target, ast.Name):
+                given.setdefault(target.id, []).append(value)
+
+    def dotted(node):
+        if isinstance(node, ast.Name):
+            return called.get(node.id, node.id)
+        inner = dotted(node.value) if isinstance(node, ast.Attribute) else ""
+        return f"{inner}.{node.attr}" if inner else ""
+
+    def texts(node, depth=0):
+        """Every text this expression may be, [] when nobody can tell."""
+        if depth > 8 or node is None:
+            return []
+        deeper = lambda other: texts(other, depth + 1)  # noqa: E731
+        if isinstance(node, ast.Constant):
+            return [node.value] if isinstance(node.value, str) and node.value else []
+        if isinstance(node, ast.Name):
+            return [t for value in given.get(node.id, []) for t in deeper(value)][:20]
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            return [t for e in node.elts for t in deeper(e)][:20]
+        if isinstance(node, ast.JoinedStr):
+            whole = "".join(v.value if isinstance(v, ast.Constant) else (deeper(v.value) or ["*"])[0] for v in node.values)
+            return [whole] if whole.strip("*") else []
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Div, ast.Add)):
+            between = "/" if isinstance(node.op, ast.Div) else ""
+            return [left + between + right for left in deeper(node.left) for right in (deeper(node.right) or ["*"])][:20]
+        if isinstance(node, ast.Call):
+            name = dotted(node.func)
+            if name == "os.path.join" and node.args:
+                return ["/".join([left, *((deeper(a) or ["*"])[0] for a in node.args[1:])]) for left in deeper(node.args[0])]
+            if name in PY_SAME_PATH and node.args or name.endswith(".Path") and node.args:
+                return deeper(node.args[0])
+            if name in ("os.listdir", "os.scandir") and node.args:
+                return [t + "/*" for t in deeper(node.args[0])]
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ("glob", "rglob", "iterdir"):
+                return [t + "/" + (deeper(node.args[0]) if node.args else ["*"] or ["*"])[0] for t in deeper(node.func.value)] if not node.args or deeper(node.args[0]) else []
+            if isinstance(node.func, ast.Attribute) and node.func.attr in ("resolve", "absolute", "expanduser", "with_suffix"):
+                return deeper(node.func.value)
+        return []
+    out = []
+    for n in nodes:
+        if not isinstance(n, ast.Call):
+            continue
+        name, first = dotted(n.func), n.args[0] if n.args else next((k.value for k in n.keywords if k.arg in ("path", "args", "cmd", "command")), None)
+        method = n.func.attr if isinstance(n.func, ast.Attribute) else ""
+        if name in PY_DELETES:
+            out += [f"{PY_DELETES[name]} {quote(t)}" for t in texts(first)]
+        elif method in ("unlink", "rmdir") and not name.startswith("os."):
+            out += [f"{'rm' if method == 'unlink' else 'rmdir'} {quote(t)}" for t in texts(n.func.value)]
+        elif name in PY_STARTS:
+            words = first
+            while isinstance(words, ast.Name) and len(given.get(words.id, [])) == 1:
+                words = given[words.id][0]
+            if isinstance(words, (ast.List, ast.Tuple)):
+                found = [(texts(e) or [None])[0] if not isinstance(e, ast.Starred) else None for e in words.elts]
+                line = " ".join(quote(w) if w else '"$UNKNOWN"' for w in found) if found and found[0] else ""
+            else:
+                line = (texts(words) or [""])[0]
+            where = next((texts(k.value) for k in n.keywords if k.arg == "cwd"), [])
+            out += [f"cd {quote(where[0])} && {line}" if where else line] if line else []
+    return list(dict.fromkeys(out))
+
+
+def python_asks(call, command, shell, data, profile, config, now):
+    """The first line of python_lines the user is asked about first, or None: the same rule as for the plain command, his recorded yes and the
+    agent's own temporary files included."""
+    if not re.search(r"py", command, re.I) or call.get("python_line"):
+        return None
+    codes, inner = [], "'\\''" if shell == "bash" else "''"
+    quote = lambda w: w if re.fullmatch(r"[\w./:=@%+,*-]+", w) else "'" + w.replace("'", inner) + "'"  # noqa: E731
+    try:
+        read_inline(command, shell, list(simple_commands(FD_DUP.sub(" ", command), shell)), call.get("cwd"), None, codes)
+    except Exception:  # noqa: BLE001 - not readable: the other checks still look at the line
+        return None
+    for line in dict.fromkeys(line for code in codes for line in python_lines(code, quote)):
+        found = asks_first(dict(call, tool_name="PowerShell" if shell == "powershell" else "Bash", tool_input={"command": line}, python_line=True),
+                           data, profile, config=config, now=now)
+        if found:
+            return found[0], found[1], "這一行的 Python 真的會做：" + line + "。" + found[2]
+    return None
+
+
 def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=None, now=None):
     """What the user is asked about first and has not agreed to: (rule id, what it is, the reason and what to do), or None. The same answer
     in every mode of the guard and whether the host asks or not. call: the hook input; hits: what decide() gave for the line WITHOUT the
@@ -6154,10 +6268,11 @@ def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=No
     if re.search(r"\bgit(?:\.exe)?\b", command):
         for piece in release_pieces(command, shell, cwd):
             for name, rest in simple_commands(piece[1], shell):
-                lost = git_loses(rest, piece[5]) if name == "git" else ""
+                lost = git_loses(rest, piece[5]) if name == "git" else git_loses([name[4:], *rest], piece[5]) if name.startswith("git-") else ""
                 if lost:
-                    return "builtin", lost, ask_text("delete", (git_reason(rest) or lost) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), piece[1])
-    return None
+                    return "builtin", lost, ask_text("rewrite" if lost == SIX["rewrite"] else "delete", (git_reason(rest) or lost) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), piece[1])
+    whole = shell_view(call.get("sent") or call).get("tool_input") or {}
+    return python_asks(call, whole.get("command") if isinstance(whole.get("command"), str) else command, shell, data, profile, config, now)
 
 
 def agreed(call, action, line, now=None):
@@ -6175,7 +6290,7 @@ def ask_text(category, why, line, known=True):
     """The reason, and how his yes lets it through. KNOWN False: a yes cannot be recorded for a line written this way, so the text says which
     way can (5.1.0 asked him on the spot; a way that leads nowhere would be stricter than that for no gain)."""
     tool = f"python -I -X utf8 \"{str(pathlib.Path(__file__).with_name('consent.py')).replace(chr(92), '/')}\""
-    never = category in ("force_push", "disk", "session")
+    never = category in ("force_push", "disk", "session", "rewrite")
     line = " ".join(line.split())
     return (f"這一步還沒執行：{SIX[category]}要先有使用者的同意，現在查不到紀錄。{why}。"
             + ("這種動作同意了也不由 AI 做，要做請使用者自己執行。" if never else
@@ -7173,7 +7288,7 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
             block_log(block_path, call, "deny", "ASK_FIRST")
             return rt.hook_block(f"ASK_FIRST {held_back}", fmt)
     if not hit:
-        stop = asks_first(left, data, "director" if seen["director"] else "worker", None if left is call else decide(
+        stop = asks_first(dict(left, sent=call), data, "director" if seen["director"] else "worker", None if left is call else decide(
             data, "director" if seen["director"] else "worker", left, str(pathlib.Path(__file__).with_name("guard_rules.json"))), notes, config)
         if stop:
             block_log(block_path, call, "deny", stop[0])
@@ -7426,7 +7541,7 @@ def judged(a, seen):
         more = f" (not released: {'; '.join(dict.fromkeys(notes))})"
         why = why + more if why and "PO" in why else why
         hits = [(d, i, r + more if i in ("G01", "G02") else r) for d, i, r in hits]
-    stop = None if a.only else asks_first(call, data, a.profile, hits if data is not None else None, notes, a.config)
+    stop = None if a.only else asks_first(dict(call, sent=original), data, a.profile, hits if data is not None else None, notes, a.config)
     if not stop and not a.only and data is not None:
         roles = project_roles(a.config, call.get("cwd"))
         stop = order_question(original, call_facts(call, roles.get("write_tools") or [])[1], roles, None if sessions is None else a.profile == "worker", a.config)

@@ -3580,6 +3580,26 @@ def paper(base, rule, problems, notes):
     return found
 
 
+def no_result_problems(folder, config, notes):
+    """6.0.0 (KI-342): a request, a result or a put-off item with no end does not go to the user as finished. In a project whose orders are
+    older than DW 6 it is a note; the lines that name each one are printed by the request ledger itself."""
+    base = director_base(folder)
+    try:
+        ledger = sibling_tool("request_ledger")
+        if ledger.home_of(base) is None or "request_ledger" in sibling_tool("tool_use").decided(config or base / "director_work.json"):
+            return []
+        stops = ledger.look(base, config)["stops"]
+    except Exception as error:  # noqa: BLE001 - what was not looked at is said, never a pass
+        stops = [f"NOT_CHECKED {type(error).__name__}"]
+    if not stops:
+        return []
+    line = f"NO_RESULT {'、'.join(stops)}：還有沒結果的要求、成果或之後再做的事，不能當成做完交給使用者；逐項看下面的行（tools/request_ledger.py check）"
+    if unread_blocks(base):
+        return [line]
+    notes.append(line + "（舊專案，只提醒）")
+    return []
+
+
 def unread_blocks(base):
     return (project_rules(base) or (0,)) >= PAPERS_FROM
 
@@ -3838,6 +3858,7 @@ def main():
         problems += anti_repeat_problems(a.final, notes)  # 6.0.0 (KI-420)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
+        problems += no_result_problems(a.final, a.config, notes)  # 6.0.0 (KI-342)
         said = project_notes("request_ledger", "note", director_base(a.final), "final", a.config, False)  # 6.0.0 (KI-347)
         said += project_notes("consent", "used", director_base(a.final))  # 6.0.0 (KI-372): whose words let what through
         notes += [line[2:] if line.startswith("~ ") else line for line in said]

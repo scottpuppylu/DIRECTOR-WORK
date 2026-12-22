@@ -97,8 +97,10 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
   plain      4.0.0 (P-PLAIN), dry run only: `lang_check.py --plain` on the 「PO 版」 part of the CHANGELOG section (a
              heading with PO 版 or 給 PO inside it): `~` lines and `STEP plain: WARN`; no such part is SKIP. Never stops
   requests   6.0.0 (KI-342, KI-347): request_ledger.py on <director>/REQUESTS.md against the commit that goes out: a request
-             whose commit is not in it, a switch that is off and nobody decided, a result nobody decided. `~` lines and
-             `STEP requests: WARN`; no table is SKIP. Never stops
+             whose commit is not in it, a switch that is off and nobody decided, a result nobody decided, an item of a list of
+             put-off work with no end. `~` lines. What has no result (request_ledger.NO_RESULT: no owner, past its date, nobody
+             decided, never read) stops a version for the user; a test version (1.2.0-beta.1, -alpha, -rc, -dev, -test) is only
+             told, `STEP requests: WARN`. No DIRECTOR folder with work handed out: SKIP
   delivery   3.0.0 B3 (C2 hard line, from cdx_release): when <director>/evidence/DELIVERY.json exists (default
              DIRECTOR/ of the repo, --director or "director" in the config), `delivery.py check --delivered <the
              checked commit>` must exit 0 with `DELIVERY_CHECK: PASS`: the commit about to be pushed is the delivered,
@@ -418,6 +420,7 @@ class Release:
         self.planned = []
         self.director = pathlib.Path(director) if director else repo / config["director"]
         self.target = self.verified_remote = None  # 3.0.0 B3: set by pin() right after the state step
+        self.releasing = None  # the version check_version() read
         self.today = None  # 5.0.0 C2W (KI-195): the release day for the heading date (tests: --release-day), else today
 
     def pin(self):
@@ -1027,23 +1030,32 @@ class Release:
                   "release notes (lang_check.py --plain); never stops")
 
     def requests(self, config_path=None):
-        """6.0.0 (KI-342, KI-347): request_ledger.py on the project, against the commit that goes out. Never a stop."""
-        if not (self.director / "REQUESTS.md").is_file():
-            self.step("requests", "SKIP", f"no {self.director.name}/REQUESTS.md")
-            return
+        """6.0.0 (KI-342, KI-347): request_ledger.py on the project, against the commit that goes out. What the user asked for or somebody
+        put off and has no result stops the version he gets; a test version is told."""
+        final = not re.search(r"-(?:alpha|beta|rc|dev|test|internal|pre)\b", self.releasing or "", re.I)
         spec = importlib.util.spec_from_file_location("dw_request_ledger", HERE / "request_ledger.py")
         module = importlib.util.module_from_spec(spec)
         try:
             spec.loader.exec_module(module)
+            if not (self.director / "REQUESTS.md").is_file() and (not self.director.is_dir() or module.scope.fresh(self.director)):
+                self.step("requests", "SKIP", f"no {self.director.name}/REQUESTS.md and no work handed out there")
+                return
             config = config_path or self.director / "director_work.json"
             found = module.look(self.director, config if pathlib.Path(config).is_file() else None, self.repo, self.target)
-        except Exception as error:  # noqa: BLE001 - said, never a stop
+        except Exception as error:  # noqa: BLE001 - said; what was not looked at is no pass
+            if final:
+                raise Stop(f"what the user asked for was not checked ({type(error).__name__}: {error})",
+                           f"run python -I tools/request_ledger.py check --director \"{self.director}\" and fix what it says")
             self.step("requests", "WARN", f"not checked ({type(error).__name__}: {error})")
             return
         for line in found["lines"] + found["scope"]:
             print(f"  ~ {line}")
+        if final and found["stops"]:
+            raise Stop(f"requests or put-off work with no result: {', '.join(found['stops'])}",
+                       "give each a result (done and what shows it / not done and why / who and the version, order or day that wakes it), or "
+                       "release a test version (1.2.0-beta.1)")
         self.step("requests", "WARN" if found["warnings"] else "OK", f"{found['rows']} request(s) of the user, {found['warnings']} "
-                  f"kind(s) of open point against {self.target[:12]}; never stops")
+                  f"kind(s) of open point against {self.target[:12]}")
 
     def delivery(self):
         """3.0.0 B3 (C2 hard line, from cdx_release): the commit about to be pushed is the delivered, verified one."""
@@ -1292,7 +1304,7 @@ def main(argv=None):
         job.lang(a.config)  # 4.0.0 (P-LANG): WARN only
         if not a.execute:
             job.plain(a.config)  # 4.0.0 (P-PLAIN): WARN only, dry run
-        job.requests(a.config)  # 6.0.0 (KI-342, KI-347): WARN only
+        job.requests(a.config)  # 6.0.0 (KI-342, KI-347)
         job.delivery()
         if state == "diverged" and not a.execute:
             job.planned.insert(0, f"git switch -c release/{version} {job.upstream}; git merge --no-ff <current branch>")
