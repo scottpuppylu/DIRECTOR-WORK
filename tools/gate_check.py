@@ -3553,15 +3553,65 @@ def future_time_problems(text, now=None):
     return [said(*row) for row in sorted(found)]
 
 
+# 6.0.0 (KI-420): the papers --final reads, the project rule that names another file (or says it has none), and what is in it
+PAPERS = {"known_issues_file": ("KNOWN_ISSUES.md", "已知問題總表"), "anti_repeat_file": ("ANTI_REPEAT_INDEX.md", "防重犯索引"),
+          "plan_file": ("PLAN.md", "計畫")}
+PAPERS_FROM = (6, 0, 0)
+
+
+def paper(base, rule, problems, notes):
+    """The file, or None. Not there is NOT_CHECKED, never silence: a problem in a project with an order of DW_RULES 6.0.0 or later,
+    a note in an older one; a plan is only missed when the project names one. A project that has none says so with its project rule."""
+    name, what = PAPERS[rule]
+    own = RUNTIME.project_rule(rule, str(base)) or {}
+    if own.get("use", "").lower() == "off":
+        notes.append(f"沒有{what}：專案寫明不用（{own['source']}）")
+        return None
+    tried = [base / own["use"], base.parent / own["use"]] if own else [base / name]
+    found = next((p for p in tried if p.is_file()), None)
+    if found is None:
+        if rule == "plan_file" and not own:
+            notes.append(f"沒有 {name}：這個專案沒有寫計畫，沒有東西要查")
+            return None
+        needed = bool(own) or unread_blocks(base)
+        (problems if needed else notes).append(
+            f"NOT_CHECKED {name}：找不到{what}（{'、'.join(p.as_posix() for p in tried)}），沒有查，不算通過。放在別處就在 director_work.json 的 "
+            f"project_rules 寫 {rule} 和檔案路徑；還沒有，就從 templates/{name} 建一份空表" + ("" if needed else "（只提醒）"))
+    return found
+
+
+def unread_blocks(base):
+    return (project_rules(base) or (0,)) >= PAPERS_FROM
+
+
+def anti_repeat_problems(folder, notes):
+    """6.0.0 (KI-420): the anti-repeat index is there and can be read; how many entries it has is said."""
+    base, problems = director_base(folder), []
+    path = paper(base, "anti_repeat_file", problems, notes)
+    if path is None:
+        return problems
+    try:
+        count, unread = sibling_tool("plan_check").index_count(path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, ImportError) as error:
+        return [f"NOT_CHECKED {path.name}：讀不出來（{type(error).__name__}），沒有查，不算通過"]
+    if unread and not count:
+        (problems if unread_blocks(base) else notes).append(
+            f"NOT_CHECKED {path.name}：表格有 {unread} 列，沒有一列以 AR-<數字> 開頭，一條都沒讀到，不算通過。照 templates/ANTI_REPEAT_INDEX.md 的欄位寫")
+    else:
+        notes.append(f"{path.name}：共 {count} 條舊結論")
+    return problems
+
+
 def known_issues_problems(folder, repo, notes):
     """5.0.0 (KI-001): with DIRECTOR/KNOWN_ISSUES.md present, --final runs known_issues_check.py on it (the commits in
     --repo, the owner order's files from DIRECTOR/PLAN.md when present) and its FAIL lines FAIL the final check:
     no owner, done without evidence, a won't-do without a decision, an evidence commit off target. Its WARN lines
     are notes."""
     base = director_base(folder)
-    path = base / "KNOWN_ISSUES.md"
-    if not path.is_file():
-        return []
+    absent = []
+    path = paper(base, "known_issues_file", absent, notes)
+    if path is None:
+        return absent
     plan = base / "PLAN.md"
     try:
         tool = sibling_tool("known_issues_check")
@@ -3578,18 +3628,21 @@ def plan_problems(folder, notes):
     """5.0.0 (KI-002): with DIRECTOR/PLAN.md present, --final runs plan_check.py on it (the ledger and
     DIRECTOR/ANTI_REPEAT_INDEX.md when present; research files relative to the project): an item without an AR
     stance, a supersede without a reason, an open known issue dropped, research coverage missing or naming files
-    that are not there FAIL the final check. A plan with no item table (an older plan) is a note."""
-    base = director_base(folder)
-    path = base / "PLAN.md"
-    if not path.is_file():
-        return []
-    ledger, index = base / "KNOWN_ISSUES.md", base / "ANTI_REPEAT_INDEX.md"
+    that are not there FAIL the final check. A plan with no item table is a note in a project of before DW 6 (an older plan)."""
+    base, absent = director_base(folder), []
+    path = paper(base, "plan_file", absent, notes)
+    if path is None:
+        return absent
+    ledger, index = (paper(base, rule, [], []) or base / PAPERS[rule][0] for rule in ("known_issues_file", "anti_repeat_file"))
     try:
         tool = sibling_tool("plan_check")
         problems, warnings, _ = tool.check_plan(path, ledger if ledger.is_file() else None,
                                                 index if index.is_file() else None, roots=[base.parent])
     except ValueError as error:
-        notes.append(f"WARN PLAN {path.name} not checked: {error}")
+        said = f"NOT_CHECKED PLAN {path.name} not checked: {error}"
+        if unread_blocks(base):
+            return [said]
+        notes.append(said)
         return []
     except (OSError, UnicodeDecodeError, ImportError) as error:
         return [f"PLAN: {path.name} cannot be checked ({type(error).__name__}); run plan_check.py"]
@@ -3782,6 +3835,7 @@ def main():
         problems += coordinator_review_problems(a.final, notes, a.config)  # 4.0.0 B8b (L-400-04)
         problems += known_issues_problems(a.final, a.repo, notes)  # 5.0.0 (KI-001)
         problems += plan_problems(a.final, notes)  # 5.0.0 (KI-002)
+        problems += anti_repeat_problems(a.final, notes)  # 6.0.0 (KI-420)
         frozen_notes(a.final, notes)  # 4.0.0 (R-03, DW5): notes only
         unlisted_notes_400(a.final, a.repo, a.config, notes)  # 4.0.0 G-19: half-done work is a TODO too
         said = project_notes("request_ledger", "note", director_base(a.final), "final", a.config, False)  # 6.0.0 (KI-347)
@@ -3793,7 +3847,7 @@ def main():
         print(f"{'FAIL' if problems else 'OK  '} final {a.final}")
         if problems and a.warn:
             notes.append("--warn does not soften --final (3.0.0 hard line: no finished end-to-end run, no final PASS)")
-        for line in [f"  - {p}" for p in problems] + [f"  ~ {n}" for n in notes]:
+        for line in [f"  - {p}" for p in problems] + [f"  {'?' if n.startswith(NOT_LOOKED_AT) else '~'} {n}" for n in notes]:
             print(line)
     for path in a.feasibility:  # 2.3.0 (N2)
         notes = []
@@ -3945,7 +3999,8 @@ def main():
 
 
 # 6.0.0 (KI-411): what was not looked at has its own mark `?`: `~` is something seen that needs a look
-NOT_LOOKED_AT = ("NOT_CHECKED GOVERNANCE", "NOT_CHECKED EVIDENCE", "NOT_CHECKED DW_RULES")
+NOT_LOOKED_AT = ("NOT_CHECKED GOVERNANCE", "NOT_CHECKED EVIDENCE", "NOT_CHECKED DW_RULES", "NOT_CHECKED PLAN",
+                 "NOT_CHECKED KNOWN_ISSUES", "NOT_CHECKED ANTI_REPEAT")
 
 
 def not_utf8(error, argv=None):

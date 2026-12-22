@@ -3781,6 +3781,38 @@
       "layer": "base",
       "suite": "tools/selftests/test_b1_consent.py",
       "expect": "an approval recorded afterwards rests on his words: said in an older conversation of the project they count once what he said since was read; found nowhere, only in another project or taken back they are none; a platform with no record still records UNVERIFIED."
+    },
+    {
+      "name": "test_b1_a_paper_nobody_reads_is_not_checked",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_not_checked.py",
+      "expect": "gate_check --final says NOT_CHECKED for a ledger or an anti-repeat index that is not there or cannot be read, and stops a project that works by DW 6; empty is not unread; a project that has none, or keeps it elsewhere, says so with its source."
+    },
+    {
+      "name": "test_b1_old_conclusions_and_the_users_words",
+      "ki": "KI-420",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_not_checked.py",
+      "expect": "plan_check: a foundation entry is replaced only with the user's own words; without index or ledger it says what it did not look at; tool_use says a ledger is too big to read (KI-423)."
+    },
+    {
+      "name": "test_b1_release_needs_its_ledger",
+      "ki": "KI-423",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_not_checked.py",
+      "expect": "release.py: a repo that ships the ledger check stops without a ledger, with an unowned row or without a row for a KI its CHANGELOG names; a check the previous release had, or its tag, that is gone stops too; another project without a ledger still releases."
+    },
+    {
+      "name": "test_b1_unstable_groups_are_written_down",
+      "ki": "KI-379",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftests/test_b1_flaky.py",
+      "expect": "a group that only passed when it ran again is in the register; the second time without a cause fails the run, the third without a work order; a stable group never gets there."
     }
   ]
 }

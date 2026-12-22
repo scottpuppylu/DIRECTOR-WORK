@@ -441,6 +441,9 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   | `saving` | 存檔（git add／commit、寫接續檔）在用量到停止線時也放行（KI-412） |
   | `blocked_mark` | 待辦寫 BLOCKED、「卡住：」或 UNBLOCK_AT 才算卡住（stop_gate.py） |
   | `decided_state` | 成果的狀態欄只寫決定的字（已放進、不用…）才算決定了（request_ledger.py） |
+  | `known_issues_file` | 已知問題總表放在 `DIRECTOR/KNOWN_ISSUES.md`；`use` 寫檔案路徑，沒有這種東西寫 `off`（gate_check.py --final，KI-420）（安全） |
+  | `anti_repeat_file` | 防重犯索引放在 `DIRECTOR/ANTI_REPEAT_INDEX.md`；`use` 寫檔案路徑，沒有寫 `off`（KI-420）（安全） |
+  | `plan_file` | 計畫放在 `DIRECTOR/PLAN.md`；`use` 寫檔案路徑，沒有寫 `off`（KI-420） |
   | `archive_done` | 接續檔只搬標了完成的段落（resume_archive.py） |
 
 - **外掛工具先問一次（6.0.0，KI-410）**：`hook_guard.mcp_question`。工具第一次用、而且名字帶付款、送出、公開、改設定的字，或整個伺服器第一次用而名字不是讀取開頭時，先把那次呼叫退回，請代理看清楚它會做什麼。名字帶那些字的要總監登記過才執行（每個模式都一樣）；只是第一次用的伺服器，照原樣再呼叫就執行，同一個對話問一次。登記的類別：`查詢`、`可還原` 以後不再問；`花錢`、`送出`、`刪除` 每一次呼叫都要對得到使用者的同意（`consent.py grant --message <編號> -- <工具> <C-編號>`，用一次就結束，`--times` 可以多次）。讀取用的伺服器列在 `guard_rules.json` 的 `mcp_no_question_servers`。刪除類（G11、G54）和確定會改權限的兩個工具（G42）照規則表擋或問，不走這一條。
@@ -1432,7 +1435,7 @@ python -I -X utf8 tools/release.py --execute --reason "<為什麼今天要再發
 ```
 
 - `reset_time.py`（`docs/06b`「額度重置後的喚醒」）：`--official` 收 Unix 秒、毫秒或 ISO 8601（沒寫時區當本機時間）；`--message` 取訊息裡第一個時間；`--estimate` 用了也標「(推算)」。已經過去的時間不用（那是上一次的）。永遠 exit 0。程式內用法：`from reset_time import wake_plan`，`wake_plan(official=..., message=..., estimate=...)` 回傳 `reset_at`、`source`、`estimated`、`wake_at`、`poll_seconds`（UNKNOWN 時 1800）、`line`。
-- `repeat_groups.py`（`docs/07`「新測試要在 CI 條件下連過 3 次」）：`--jobs N`（6.0.0）同時跑幾次，預設一次一次跑。兩次的結果相同是指 exit code 和失敗的檢查名稱都一樣（細節裡的暫存路徑、時間不比）。exit 0 只有 PASS；FLAKY、FAIL 是 1；參數不對（`--count` 小於 2、組名和命令都給或都沒給）是 2。每次預設逾時 1800 秒，`--timeout` 可改。 在 CI 上連跑（5.0.0，KI-064）：`.github/workflows/repeat.yml`，只能手動開（Actions 頁或 `gh workflow run repeat.yml --ref <分支> -f count=20 -f groups="<組名> ..."`），Windows／Linux 各跑 3.9、3.12；預設組名是 `test_worker_clone test_ki_064_worker_clone_import_isolated`、20 次；輸入只透過環境變數進 bash，先檢查（次數 1～50、組名只有英數和底線）。
+- `repeat_groups.py`（`docs/07`「新測試要在 CI 條件下連過 3 次」）：`--jobs N`（6.0.0）同時跑幾次，預設一次一次跑。兩次的結果相同是指 exit code 和失敗的檢查名稱都一樣（細節裡的暫存路徑、時間不比）。exit 0 只有 PASS；FLAKY、FAIL 是 1；參數不對（`--count` 小於 2、組名和命令都給或都沒給）是 2。每次預設逾時 1800 秒，`--timeout` 可改。 在 CI 上連跑（5.0.0，KI-064）：`.github/workflows/repeat.yml`，只能手動開（Actions 頁或 `gh workflow run repeat.yml --ref <分支> -f count=20 -f groups="<組名> ..."`），Windows／Linux 各跑 3.9、3.12；預設組名是 `test_worker_clone test_ki_064_worker_clone_import_isolated`、20 次；輸入只透過環境變數進 bash，先檢查（次數 1～50、組名只有英數和底線）。 6.0.0（KI-379）：時好時壞的組，和 `selftest.py --jobs` 逾時、單獨重跑才過的組，自動記進不穩測試登記簿（在這個 repo 的 git 資料夾裡，各工作資料夾共用，不會被提交）；第 2 次沒寫原因、第 3 次沒有工單，自測就算失敗。`--flaky` 列出，`--why 測試 原因 [--order 工單]` 寫原因，`--fixed 測試 怎麼修的` 重新計算。
 - `doctor.py --version-lag`（`docs/15_upgrading.md`）：本機版號讀 `VERSION`，沒有就讀 `INSTALL_MANIFEST.json` 的 `version`；最新版用 `gh api repos/<owner>/<repo>/releases/latest` 只讀。上游從 `--upstream`、`director_work.json` 的 `"version_lag": {"repo"}`、再來 `"release": {"gh_repo"}`。只比 `<MAJOR>.<MINOR>`，`+cld.N`（舊的 `-cld.N`）這類後綴和基板同版；同一個標籤的序號落後只寫在 `serial_behind=`。同一個 MAJOR 落後 2～3 個 MINOR 印 `~ WARN VERSION_LAG`，4 個以上 `✗ FAIL VERSION_LAG`；落後 1 個 MAJOR 是 WARN（新 MAJOR 已到 .4 以後是 FAIL），2 個以上 FAIL。沒有 gh、沒網路、版號讀不懂印 `VERSION_LAG: UNKNOWN`，exit 0。只有 FAIL exit 1。
 - `release.py` 的發版節奏（`docs/02`「發版節奏」）：version 步驟後多一步 `cadence`，數當天（本機日期）打的版本 tag。少於上限（`director_work.json` 頂層 `"release_cadence": {"per_day_warn": 2}`）印 OK；到上限印 `~ WARN RELEASE_CADENCE`，dry run 印 `STEP cadence: PLAN` 繼續，`--execute` 沒有 `--reason` 就停在這一步（遠端不動），有就印理由繼續。重跑（tag 已指向 HEAD）印 SKIP。
 - `gate_check.py --final` 的決策登記 WARN（`templates/DECISION_REGISTER.md`）：`DECISION_QUOTE`（有 PO 列但沒有含「PO 原話」欄的表，或 ACTIVE 的列原話空白）、`SCOPE_EXTENDED`（標了卻沒寫 OD 編號）、`DECISION_ID_DUP`（同一個編號兩列）、`OD_STALE`（open 的 OD、open 或延續的 TODO 開立超過 3 天）。`SUPERSEDED`、`SUPERSEDED_BY <ID>` 的列和只填了編號與狀態的範本列不查（重複編號照查）。都只是 WARN，不擋。
@@ -1588,7 +1591,7 @@ python -I -X utf8 tools/plan_check.py PLAN.md [--ledger KNOWN_ISSUES.md] [--inde
 - ③ 研究覆蓋：要有「研究覆蓋」段，表格有研究檔欄和讀完狀態欄（`READ`／`PARTIAL`／`MISSING`）；沒有 `PLAN_NO_RESEARCH_COVERAGE`，狀態不是三者之一 `PLAN_RESEARCH_BAD_STATUS`。反引號裡的檔要找得到（計畫資料夾、它上面每一層、`--root`；`docs/10` 對得到 `docs/10_*.md`；同一格裡前面有路徑的裸檔名算同一個資料夾），找不到 `PLAN_RESEARCH_FILE_MISSING`（MISSING 列不找）。PARTIAL／MISSING 要寫怎麼處理（狀態後括號，或列裡有「處理」／→），否則 `PLAN_RESEARCH_NO_HANDLING`。有 `--index` 時，索引「研究檔」段列的每份都要在計畫表裡，否則 `PLAN_RESEARCH_NOT_COVERED`。
 - ④ 舊計畫（`--old-plan`）：舊計畫每項要是新計畫的工單，或在「舊承諾對照」段同一行寫新工單或決定編號，否則 `PLAN_DROPS_OLD_ITEM`。
 - 最後一行 `PLAN: PASS|FAIL items= ar= open_ki= carried= disposed= research=`；exit 0／1，計畫讀不到或沒有工單表 exit 2。只讀。
-- `gate_check.py --final`：總監資料夾有 `DIRECTOR/PLAN.md` 就跑（有 `DIRECTOR/KNOWN_ISSUES.md`、`DIRECTOR/ANTI_REPEAT_INDEX.md` 一起帶），問題印成 `PLAN ...` 算 FAIL；沒有工單表的舊格式計畫只印附註。
+- `gate_check.py --final`：總監資料夾有 `DIRECTOR/PLAN.md` 就跑（有 `DIRECTOR/KNOWN_ISSUES.md`、`DIRECTOR/ANTI_REPEAT_INDEX.md` 一起帶），問題印成 `PLAN ...` 算 FAIL；沒有工單表的舊格式計畫只印附註。6.0.0（KI-420）：總表、索引、計畫找不到，或找到卻一列都讀不出來，都印 `NOT_CHECKED`；專案有 `DW_RULES` 6.0.0 以後的工單時，沒有總表、沒有索引、讀不出來都算 FAIL，舊專案只提醒。放在別處或本來就沒有，用 `project_rules` 的 `known_issues_file`、`anti_repeat_file`、`plan_file` 寫明（要附出處）。
 - 測試：`test_ki_002_missing_ar_fails`、`test_ki_002_supersede_needs_reason`、`test_ki_002_open_ki_dropped_fails`、`test_ki_002_research_coverage_missing_fails`（每項都有突變測試）。
 
 ## 5.0.0 回歸測試登記和一次跑完（KI-003、KI-004）

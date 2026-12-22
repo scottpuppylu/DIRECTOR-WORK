@@ -11383,6 +11383,10 @@ def run_groups(groups):
                     late.append(got["name"])
                     progress(len(times), len(names), got, True)
                     continue
+                if part is late and not got["failures"]:  # KI-379: it passed because it ran again, so it is written down
+                    line, fine = load_tool_240("repeat_groups").unstable(TOOLS.parent, got["name"], f"和別組同時跑超過時間，單獨跑 {got['seconds']:.0f} 秒過")
+                    print(line, flush=True)
+                    got = dict(got, total=got["total"] + 1, failures=[] if fine else [line])
                 total += got["total"]
                 failures.extend(got["failures"])
                 skipped.extend(got["skipped"])
@@ -23924,8 +23928,8 @@ def test_ki_001_unowned_fails(tmp):
     _write_text(director / "evidence" / "E2E" / "run.txt", "ENTRY_POINT: python -m tool run\nEXIT_CODE: 0\n")
     _write_text(director / "DECISION_REGISTER.md", "| ID | 決定 | 驗收案例 |\n|---|---|---|\n| DD-01 | 用 CSV | tests/a.py |\n")
     delivery_ok_300(base, director)
-    expect("ki 5.0.0 final: without a ledger --final says nothing about it", "gate_check.py", 0, "--final", director,
-           lacks="KNOWN_ISSUES")
+    expect("ki 5.0.0 final: without a ledger --final says it was not checked (6.0.0 KI-420)", "gate_check.py", 0, "--final", director,
+           says="? NOT_CHECKED KNOWN_ISSUES.md", lacks="KI_")
     ki410_ledger(director, "KNOWN_ISSUES", [ki410_row("KI-001")])
     expect("ki 5.0.0 final: an owned ledger passes", "gate_check.py", 0, "--final", director, lacks="KNOWN_ISSUES KI_")
     ki410_ledger(director, "KNOWN_ISSUES", [ki410_row("KI-001", owner="")])
@@ -43946,13 +43950,15 @@ def test_ki_379_many_groups_at_a_time(tmp):
         check(f"ki379 {name}: a failure, and the others run", not left, left)
     killed("ki379 without the catch the run ends", bool(dies('raise ValueError("x")', runner=[("    except (Exception, SystemExit):", "    except KeyError:")])))
     # out of time beside the others: again alone, and that result counts
+    for name in ("repeat_groups", "audit_log", "_common", "_runtime", "secret_mask"):  # what writes the register (KI-379)
+        shutil.copy(TOOLS / f"{name}.py", repo / "tools" / f"{name}.py")
     flag = (repo / "began.txt").as_posix()
     slow = f'mark = pathlib.Path("{flag}")\n    if not mark.exists():\n        mark.write_text("x")\n        raise subprocess.TimeoutExpired("x", 1)\n    check("zz beta", True)'
     # the line of the probe only: this test's own text holds the same words, and a line break put in there breaks the file
     suite.write_text(text.replace('\n    check("zz beta", "beta.py" and True)', "\n    " + slow), encoding="utf-8")
     code, out = f502_tier_run(repo, "--jobs", "2", "--first", "test_zz_other")
     check("ki379 a time-out runs again alone", code == 0 and "TIMED_OUT 1 group(s), now one at a time: test_zz_beta" in out and "LATE test_zz_beta" in out
-          and "selftest: 3/3 passed" in out and "GROUPS 3/3" in out, out[-700:])
+          and "FLAKY test_zz_beta 第 1 次" in out and "selftest: 4/4 passed" in out and "GROUPS 3/3" in out, out[-700:])
     suite.write_text(text.replace("            done.put(got)\n", '            done.put(got) if "beta" not in name else None\n', 1), encoding="utf-8")
     code, out = f502_tier_run(repo, "--jobs", "2")
     check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])

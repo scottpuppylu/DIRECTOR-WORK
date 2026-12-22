@@ -194,7 +194,7 @@
 - tag 打錯不移動、不刪；修好後發下一個 PATCH。
 - CI 收據（4.0.0，預設關閉）：要把交付的 commit 在 CI 上的結果留成紀錄，跑 `delivery.py ci`。開了 `delivery.ci_receipt` 或已有收據，對不上、沒全過或沒收據，`delivery.py check` 和 `gate_check.py --final` 判 FAIL。細節在 `tools/README.md`〈CI 收據〉。
 - CI 時間預算（4.0.0，R-08）：整個 CI job 跑完不超過它 `timeout-minutes` 的 80%；單一測試不超過總時間的 10%。超過就先拆或加速，不先調高逾時。pytest 專案用 `--durations=20` 找最慢的測試；pytest-timeout 給單一測試上限（Windows 用 `timeout_method=thread`）；workflow 每個 job 都寫 `timeout-minutes`。
-- 不穩的測試（flaky，同一份程式有時過、有時不過）：第一次失敗、重跑就過的，就記進 `FLAKY_REGISTER.md`（`templates/FLAKY_REGISTER.md`），不只重跑。同一個測試記到第 2 次，先查原因並寫下來，沒寫原因，總監不收（6.0.0；沒有程式擋，總監檢查）；記到第 3 次，必須開工單找根因；找根因的期間可以移到隔離的 job，但不刪測試。pytest-rerunfailures 只能用在那個隔離的 job，主 job 不自動重跑。
+- 不穩的測試（flaky，同一份程式有時過、有時不過）：第一次失敗、重跑就過的，就記進 `FLAKY_REGISTER.md`（`templates/FLAKY_REGISTER.md`），不只重跑。同一個測試記到第 2 次，先查原因並寫下來，沒寫原因就不算通過；記到第 3 次，必須開工單找根因。DW 自己的測試由程式登記和擋（`selftest.py --jobs`、`repeat_groups.py`，6.0.0）：`repeat_groups.py --flaky` 列出來，`--why 測試 原因 --order 工單` 寫原因，修好用 `--fixed`；其他專案的測試由總監看登記簿。找根因的期間可以移到隔離的 job，但不刪測試。pytest-rerunfailures 只能用在那個隔離的 job，主 job 不自動重跑。
 - 新測試要在 CI 條件下連過 3 次才算數：`python -I -X utf8 tools/repeat_groups.py --count 3 <selftest 組名>`，或 `tools/repeat_groups.py -- <命令>`（pytest 專案可用 pytest-repeat 的 `--count=3`）。印 `REPEAT: FLAKY` 就照上一條處理。參考：https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html ；https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
 
 ## 不誤擋（5.0.0，KI-156、KI-188）

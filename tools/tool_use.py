@@ -359,9 +359,13 @@ def ledger_note(director, step, config=None, once=True):
     try:
         director = pathlib.Path(director)
         ledger = director / "KNOWN_ISSUES.md"
-        if not ledger.is_file() or ledger.stat().st_size > LEDGER_LIMIT \
+        if not ledger.is_file() \
                 or "known_issues_check" in decided(config or director / "director_work.json"):
             return None
+        size = ledger.stat().st_size
+        if size > LEDGER_LIMIT:  # 6.0.0 (KI-423): too long to read at every step is said, never silence
+            return (f"~ NOTE KNOWN_ISSUES {step}: NOT_CHECKED，{ledger.name} 有 {size / 1e6:.1f} MB，超過 {LEDGER_LIMIT / 1e6:.0f} MB，"
+                    "這裡沒有讀，不知道還有幾項沒做完；把結案的列搬去封存檔，或自己跑 known_issues_check.py")
         check = _load("known_issues_check")
         try:
             problems, _, _, rows = check.check_ledger(ledger)
