@@ -191,6 +191,11 @@ def test_b3b_back_is_tested(tmp):
         check(f"b3b the tools folder is known however it is written: {spelled[:40]}", load_tool_240("install").script_in(spelled, tools, repo) == "safe_hook_guard.py")
     for spelled in ("python other/DIRECTOR/tools/safe_hook_guard.py", "python mine.py"):
         check(f"b3b another folder is not ours: {spelled}", load_tool_240("install").script_in(spelled, tools, repo) is None)
+    install = load_tool_240("install")
+    f502_write(repo, {".codex/hooks.json": json.dumps({"hooks": {"PreToolUse": [{"command": f'python "{tools}{os.sep}safe_hook_guard.py"'}]}}),
+                      ".agents/hooks.json": json.dumps({"command": f"python {tools.as_posix()}/hook_guard.py"})})
+    left = install.hooks_left(tools, [repo], lambda name: name == "hook_guard.py")
+    check("b3b another platform's hook on a missing file is named", len(left) == 1 and "~ HOOK_LEFT" in left[0] and ".codex/hooks.json runs safe_hook_guard.py" in left[0], str(left))
     b3b_book(repo, ("git push origin main", {"always": True}))
     check("b3b stop_lasting without writing", consent.stop_lasting([repo], "5.1.0", write=False) == ["G-1 git push origin main"] and not consent.stopped([repo]))
     check("b3b stop_lasting", consent.stop_lasting([repo], "5.1.0") == ["G-1 git push origin main"] == consent.stopped([repo]))

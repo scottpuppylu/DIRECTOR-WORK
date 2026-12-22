@@ -443,6 +443,7 @@ def _swap(new, rules, to, lines, local, source=None, record=None, word="INSTALL"
 # ---- 6.0.0 (KI-422): the settings files that run these tools, what an upgrade asks and makes, and the way back ----
 
 SETTINGS = (".claude/settings.local.json", ".claude/settings.json")
+OTHER_SETTINGS = (".codex/hooks.json", ".codex/config.toml", ".agents/hooks.json", ".gemini/settings.json")
 
 
 def worktrees_of(to, repo=None):
@@ -492,8 +493,8 @@ def settings_of(tree):
 PROJECT_DIR = re.compile(r"\$\{?CLAUDE_PROJECT_DIR\}?|%CLAUDE_PROJECT_DIR%")
 
 
-def script_in(command, to, tree):
-    """The file of the tools folder a hook command runs, relative to it, or None. The folder may be written in full, from
+def scripts_in(command, to, tree):
+    """The files of the tools folder a text names, relative to it (for a hook command: the one it runs). The folder may be written in full, from
     $CLAUDE_PROJECT_DIR, or from the worktree --to is in."""
     top, folder, ways = pathlib.Path(tree).resolve(), pathlib.Path(to).resolve(), re.I if os.name == "nt" else 0
     text = PROJECT_DIR.sub(lambda m: top.as_posix(), str(command)).replace("\\", "/").replace('"/', "/").replace("'/", "/")
@@ -502,8 +503,25 @@ def script_in(command, to, tree):
         names.append(r"(?<![\w./:-])(?:\./)?" + re.escape(folder.relative_to(top).as_posix()))
     except ValueError:
         pass
-    hit = next((m for m in (re.search(name + r"/([\w./-]+\.py)", text, ways) for name in names) if m), None)
-    return hit[1] if hit else None
+    return [m[1] for name in names for m in re.finditer(name + r"/([\w./-]+\.py)", text, ways)]
+
+
+def script_in(command, to, tree):
+    return next(iter(scripts_in(command, to, tree)), None)
+
+
+def hooks_left(to, trees, has):
+    """Settings files of other platforms that run a tool the old version does not have: their own setup writes them."""
+    out = []
+    for path in (pathlib.Path(t) / name for t in trees for name in OTHER_SETTINGS):
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError):
+            continue
+        gone = sorted({n for n in scripts_in(text.replace("\\\\", "/"), to, path.parent.parent) if not has(n)})
+        out += [f"~ HOOK_LEFT {path.as_posix()} runs {', '.join(gone)}: the old version has no such file, and this hook stops every call; "
+                "run the hook setup of that platform's older version"] if gone else []
+    return out
 
 
 def hooks_on(data, to, tree):
@@ -740,7 +758,7 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
     lines.append(f"~ ROLLBACK {now or '?'} -> {version}, from {source.as_posix()}")
     if not trees:
         lines.append("~ NOTE no settings file beside this DIRECTOR runs these tools; if a repository elsewhere does, name it with --repo")
-    lines += cannot_read(to, source, director)
+    lines += cannot_read(to, source, director) + hooks_left(to, places[1:], has)
     consent, stops = neighbour("consent"), not has("consent.py")
     if not execute:
         for tree in trees:
