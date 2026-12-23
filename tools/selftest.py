@@ -11079,6 +11079,11 @@ def install_only(tools=None, alone=True):
     return 1 if bad else 0
 
 
+def calendar_day():
+    """The day here and the day in UTC: a tool under test may read either."""
+    return datetime.date.today(), datetime.datetime.now(datetime.timezone.utc).date()
+
+
 def guarded(test, *args):
     """Run one test group. Without git on PATH, a group that dies on a missing git program is a named skip, not a crash.
     3.0.0 B11: a group that names an optional tool this variant left out is a named skip too."""
@@ -11093,7 +11098,7 @@ def guarded(test, *args):
     absent = optional_absent(inspect.getsource(test), TOOLS)
     if absent:
         return skip(test.__name__, f"needs {', '.join(absent)} (optional, not installed here: 3.0.0 B11)")
-    mark = (total, len(failures))
+    mark, day, late = (total, len(failures)), calendar_day(), len(LATE)
     try:
         test(*args)
         RAN_GROUPS.append(test.__name__)  # 5.1.0 KI-331
@@ -11108,6 +11113,13 @@ def guarded(test, *args):
         skip(test.__name__, f"needs git, none on PATH ({type(error).__name__} after it started)")
     except (Exception, SystemExit):  # noqa: BLE001 - 6.0.0 KI-379: the other groups still run
         died(test.__name__)
+    if len(failures) > mark[1] and calendar_day() != day:
+        # 6.0.0 KI-391: midnight came while it ran, so what it wrote as today was yesterday to the tool. It is run once more, in a
+        # folder of its own, and that run counts; a failure with the same day at both ends stays one.
+        print(f"~ {test.__name__}: the day changed while it ran; run again. Was: {failures[mark[1]][:200]}", flush=True)
+        total, failures[mark[1]:], LATE[late:] = mark[0], [], []
+        RAN_GROUPS[:] = [name for name in RAN_GROUPS if name != test.__name__]
+        return guarded(test, *(pathlib.Path(tempfile.mkdtemp(prefix="next_day_", dir=a)) if isinstance(a, pathlib.Path) else a for a in args))
 
 
 def died(name):

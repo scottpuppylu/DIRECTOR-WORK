@@ -4517,6 +4517,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "repeat_groups.py prints what regress_all.py says below a FAIL line, numbers and all; the numbers do not make two runs differ."
+    },
+    {
+      "name": "test_b3c_a_day_that_ends_during_a_group",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a group that failed while the calendar day changed is run once more in its own folder and that run counts; a failure within one day stays."
     }
   ]
 }

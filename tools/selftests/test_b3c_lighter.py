@@ -308,3 +308,26 @@ def test_b3c_a_repeated_failure_says_what_failed(tmp):
     code, out = run("repeat_groups.py", "--count", "2", "--", sys.executable, folder / "suite.py")
     check("b3c repeat: which check failed, with its numbers", code == 1 and "FAIL test_b (KI-2): REG_FAILED test_b: 1 check(s) failed: two seconds at most: cpu 1.5 s" in out and "cpu 2.5 s" in out, out)
     check("b3c repeat: other numbers are not another result", "REPEAT: FAIL runs=2" in out and "a note" not in out, out)
+
+
+def test_b3c_a_day_that_ends_during_a_group(tmp):
+    """KI-391: a group that failed while the day changed runs once more in its own folder and that run counts; without a new day the failure
+    stays, and a group that fails on the new day too fails."""
+    tool = load_tool_240("selftest")
+    for name, days, good, runs, left in (("midnight", [1, 2, 2], [False, True], 2, 0), ("the same day", [1, 1], [False], 1, 1),
+                                         ("wrong on both days", [1, 2, 2, 2], [False, False], 2, 1), ("passed at midnight", [1], [True], 1, 0)):
+        clock, answers, folders = iter(days), iter(good), []
+        tool.calendar_day = lambda clock=clock: next(clock)
+        tool.optional_absent, tool.QUEUE, tool.ONLY, tool.total = lambda *a: [], None, None, 0
+        for kept in (tool.failures, tool.RAN_GROUPS, tool.LATE):
+            kept.clear()
+
+        def group(folder):
+            folders.append(folder)
+            (folder / "made").mkdir()
+            tool.check("the day", next(answers))
+        place = tmp / ("b3c_day_" + name.replace(" ", "_"))
+        place.mkdir()
+        tool.guarded(group, place)
+        check(f"b3c 391 {name}", len(folders) == runs and len(tool.failures) == left and tool.total == 1 and tool.RAN_GROUPS == ["group"],
+              (folders, tool.failures, tool.total, tool.RAN_GROUPS))
