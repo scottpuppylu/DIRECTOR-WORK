@@ -4525,6 +4525,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a group that failed while the calendar day changed is run once more in its own folder and that run counts; a failure within one day stays."
+    },
+    {
+      "name": "test_b3c_the_shares_of_the_new_tests_are_the_whole",
+      "ki": "KI-391",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "regress_all.py --new --part K/N: the shares together run every new test once, each says it is not the whole, and the cloud runs all of them."
     }
   ]
 }

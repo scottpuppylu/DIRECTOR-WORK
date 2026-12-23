@@ -49,6 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.9", "3.12"]
+        part: ["1/2", "2/2"]  # 6.0.0 (KI-391): two machines, each its half of the new tests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -62,7 +63,7 @@ jobs:
       - name: regression registry
         run: python -I -X utf8 tools/regress_all.py --check
       - name: new tests, 3 runs
-        run: python -I -X utf8 tools/regress_all.py --new --count 3 --since previous --jobs 3
+        run: python -I -X utf8 tools/regress_all.py --new --count 3 --since previous --jobs 3 --part ${{ matrix.part }}
       # 5.0.0 C3L4 (KI-257, from the dsh adapter workflow; KI-040 / KI-038): no sentence of the pack hands the user a
       # manual step (README, docs, templates, tools/README.md, guard_rules.json).
       - name: manual_step_scan

@@ -331,3 +331,32 @@ def test_b3c_a_day_that_ends_during_a_group(tmp):
         tool.guarded(group, place)
         check(f"b3c 391 {name}", len(folders) == runs and len(tool.failures) == left and tool.total == 1 and tool.RAN_GROUPS == ["group"],
               (folders, tool.failures, tool.total, tool.RAN_GROUPS))
+
+
+def test_b3c_the_shares_of_the_new_tests_are_the_whole(tmp):
+    """KI-391: --new --part K/N: every new test is in exactly one share, the last line says it is not the whole, a wrong K/N is no pass."""
+    import argparse, contextlib
+    tool, seen = load_tool_240("regress_all"), []
+    tool.subprocess = types.SimpleNamespace(DEVNULL=None, run=lambda argv, **k: seen.append(argv[argv.index("--only") + 1:]) or types.SimpleNamespace(
+        returncode=0, stdout="REPEAT: PASS runs=3\n", stderr=""))
+    names = [f"test_{n}" for n in range(5)]
+
+    def ask(part, only=()):
+        out = _Out()
+        with contextlib.redirect_stdout(out):
+            code = tool.run_new(argparse.Namespace(since="1.0.0", only=list(only), part=part, registry=None, layer=[], count=3, jobs=1, timeout=9),
+                                tmp, tmp / "r.json", [{"name": n, "added": "1.1.0"} for n in names] + [{"name": "test_old", "added": "1.0.0"}])
+        return code, "".join(out.parts).strip().splitlines()[-1]
+    said = [ask(f"{k}/3") for k in (1, 2, 3)]
+    check("b3c 391 shares: together every new test once", sorted(sum(seen, [])) == names and len(seen) == 3, seen)
+    check("b3c 391 shares: it says it is a share", all(code == 0 and last.endswith(f"part={k}/3 NOT_THE_WHOLE") for k, (code, last) in enumerate(said, 1)), said)
+    check("b3c 391 shares: no share is the whole, as before", ask(None) == (0, "REGRESS: PASS new=5 runs=3") and seen[-1] == names, seen[-1])
+    wrong = [ask(part) for part in ("0/2", "3/2", "2", "a/b")]
+    check("b3c 391 shares: a wrong share is no pass", all(code == 2 and "FAIL" in last for code, last in wrong) and len(seen) == 4, wrong)
+    check("b3c 391 shares: an empty share", ask("2/2", ["test_1"]) == (0, "REGRESS: PASS new=0 runs=0 part=2/2 NOT_THE_WHOLE"))
+    flow = TOOLS.parent / ".github" / "workflows" / "selftest.yml"
+    if flow.is_file():  # not in an installed copy
+        text = flow.read_text(encoding="utf-8")
+        shares = re.search(r'part: \["([^\]]*)"\][^\n]*new tests', text)
+        got = shares.group(1).split('", "') if shares else []
+        check("b3c 391 shares: the cloud runs all of them", got and got == [f"{k}/{len(got)}" for k in range(1, len(got) + 1)], got)

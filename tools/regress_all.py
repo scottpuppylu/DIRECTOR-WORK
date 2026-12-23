@@ -46,7 +46,7 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
 
   regress_all.py [--repo DIR] [--registry FILE] [--layer LAYER ...] [--only NAME ...] [--check] [--ledger FILE]
                  [--layer-repo LAYER=DIR ...]
-  regress_all.py --new [--count 3] [--since VERSION] [--timeout S] ...
+  regress_all.py --new [--count 3] [--since VERSION] [--part K/N] [--timeout S] ...
 
 --check: only the static checks (exists, registered, fields); nothing runs.
 --new: the tests added after the released version (their `added` is newer than the repo's VERSION file) are run
@@ -382,6 +382,18 @@ def run_new(a, repo, registry, entries):
     if not new:
         print(f"REGRESS: PASS new=0 runs=0 (nothing added after {released})")
         return 0
+    share = ""
+    if a.part:  # 6.0.0 (KI-391): the shares run on machines of their own; all of them together are the whole
+        k, _, n = a.part.partition("/")
+        if not (k.isdigit() and n.isdigit() and 1 <= int(k) <= int(n)):
+            print(f"FAIL --part {a.part!r}: write K/N, K from 1 to N")
+            print("REGRESS: FAIL new=0 runs=0")
+            return 2
+        new, share = new[int(k) - 1::int(n)], f" part={a.part} NOT_THE_WHOLE"
+        print(f"part {a.part}: {len(new)} of them: {', '.join(new)}")
+        if not new:
+            print(f"REGRESS: PASS new=0 runs=0{share}")
+            return 0
     command = [sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--repo", str(repo),
                *(["--registry", str(registry)] if a.registry else []), *[f"--layer={x}" for x in a.layer], "--only", *new]
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "repeat_groups.py"), "--count", str(a.count), "--jobs", str(a.jobs),
@@ -395,7 +407,7 @@ def run_new(a, repo, registry, entries):
         result = "FAIL"
     if not last:
         print(f"  - repeat_groups gave no REPEAT line (exit {done.returncode}): {(done.stderr or '')[-300:]}")
-    print(f"REGRESS: {result} new={len(new)} runs={a.count}")
+    print(f"REGRESS: {result} new={len(new)} runs={a.count}{share}")
     return 0 if result == "PASS" and done.returncode == 0 else 1
 
 
@@ -1077,7 +1089,7 @@ def main(argv=None):
     ap.add_argument("--old-logs", nargs="+", default=[], metavar="LOG", help="with --kept: logs of a full self-test of OLD")
     ap.add_argument("--new-logs", nargs="+", default=[], metavar="LOG", help="with --kept: the same of this version; compares the checks that ran")
     ap.add_argument("--old-tests", action="store_true", help="with --kept: run OLD's own self-test on the tools of this version")
-    ap.add_argument("--part", metavar="K/N", help="with --old-tests: only the K-th of N shares")
+    ap.add_argument("--part", metavar="K/N", help="with --old-tests or --new: only the K-th of N shares")
     ap.add_argument("--jobs", type=int, help="with --old-tests: groups at a time (default 2); with --new: runs at a time (default 1)")
     if argv is None and sys.argv[1:2] == ["--record"]:
         return record(sys.argv[2], sys.argv[3], sys.argv[4:])
