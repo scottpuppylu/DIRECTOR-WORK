@@ -341,3 +341,22 @@ def test_fix11_the_first_order_finds_its_tables(tmp):
         ledger.write_text(own, encoding="utf-8")
         code, out = run("gate_check.py", "--papers", root / "DIRECTOR")
         check(f"fix11 first order: {what} still fails", code == 1 and "PAPER_NOT_READ" in out, out)
+
+
+def test_fix11_a_sample_run_takes_no_reminder(tmp):
+    """B-12: a hook run by setup or doctor on a sample gets no reminder that waits for the conversation, so the hook test does not fail on
+    it and the reminder is still there for the conversation."""
+    hints, root = load_tool_240("rule_hints"), tmp / "fix11_sample"
+    f502_write(root, {"DIRECTOR/director_work.json": json.dumps({"schema_version": 1, "language": {"user": "zh-Hant-TW"}})})
+    call = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"prompt": "Look at the code and tell what it does. " * 5}, "session_id": "s", "cwd": str(root)}
+    was = os.environ.pop("DW_HOOK_SAMPLE", None)
+    try:
+        os.environ["DW_HOOK_SAMPLE"] = "1"
+        sample = hints.hook_lines("PreToolUse", call, root, state_dir=root / ".s")
+        del os.environ["DW_HOOK_SAMPLE"]
+        real = hints.hook_lines("PreToolUse", call, root, state_dir=root / ".s")
+    finally:
+        os.environ.pop("DW_HOOK_SAMPLE", None)
+        if was is not None:
+            os.environ["DW_HOOK_SAMPLE"] = was
+    check("fix11 sample: no line for the sample, the line for the conversation", sample == [] and any("H-182" in line for line in real), (sample, real))

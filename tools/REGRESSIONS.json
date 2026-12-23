@@ -4847,6 +4847,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "gate_check.py --papers passes DW's own empty table and still fails rows under other columns; dw.py dispatch and dispatch_check.py --order make the three tables when the project's records came after the install."
+    },
+    {
+      "name": "test_fix11_a_sample_run_takes_no_reminder",
+      "ki": "KI-319",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "rule_hints.hook_lines gives nothing to a DW_HOOK_SAMPLE run and the reminder is still there for the real call."
     }
   ]
 }
