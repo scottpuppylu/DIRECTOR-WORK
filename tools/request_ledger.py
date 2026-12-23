@@ -892,6 +892,14 @@ def waiting_rows(director, conf, register, today_rows, items, table):
     return out
 
 
+def later_lack(row):
+    """What the result of one put-off item lacks (its row of the table, or None), or ""."""
+    end = row["結果"] if row else ""
+    wake = (row["叫醒"] if not blank(row["叫醒"]) else row["依據"]) if row else ""
+    return "沒有結果" if end not in LATER_ENDS else "沒寫依據" if end in LATER_ENDS[:2] and blank(row["依據"]) else \
+        "沒寫負責人" if end == "有主" and blank(row["負責"]) else "沒寫看得到的叫醒時機" if end == "有主" and not WAKE.search(wake) else ""
+
+
 def check_later(director, conf, register, rows, checkout):
     """KI-342: ({code: [texts]}, number of items, number of lists, the rows that wait). Only cells are read: a result, who, and a moment
     somebody can see. What the item means is not judged."""
@@ -911,8 +919,7 @@ def check_later(director, conf, register, rows, checkout):
         row = (table or {}).get(key)
         end = row["結果"] if row else ""
         wake = (row["叫醒"] if not blank(row["叫醒"]) else row["依據"]) if row else ""
-        lack = "沒有結果" if end not in LATER_ENDS else "沒寫依據" if end in LATER_ENDS[:2] and blank(row["依據"]) else \
-            "沒寫負責人" if end == "有主" and blank(row["負責"]) else "沒寫看得到的叫醒時機" if end == "有主" and not WAKE.search(wake) else ""
+        lack = later_lack(row)
         if lack:
             say("LATER_NO_END", f"{where} {lack} {key}")
         elif end == "有主":
@@ -928,6 +935,15 @@ def check_later(director, conf, register, rows, checkout):
     for key, ident, name, left, _ in mentions(director, register, waiting, gone):
         say("DECISION_MENTIONS", f"{ident} {'改過了' if ident == name else '提到 ' + name}，有 {len(left)} 件在等它（{key}）")
     return found, len(items), len(lists), waiting
+
+
+def later_unfinished(director, config=None):
+    """[(code, what it lacks, the row as it stands)] of the items that are in the table of results and still have no end."""
+    conf, _ = settings(director, config)
+    lists, path, _ = later_paths(director, conf)
+    table = later_table(path) or {}
+    keys = [key for file in lists for _, key, _, _ in later_items(read(file)) if key in table]
+    return [(key, later_lack(table[key]), " | ".join([key, *(table[key][c] for c in LATER_COLUMNS[1:])])) for key in keys if later_lack(table[key])]
 
 
 def later_open(director, config=None):
@@ -1071,7 +1087,7 @@ def handover(director, config=None, since=None):
     chosen = [line(f"{i} {what}", why, f"「{i} 改回去」（{back or '？'}）") for i, what, why, back in decided_for_him(register, since)]
     left = [f"- {c[1]}（{c[3]}；負責：{c[5] if len(c) > 5 else '？'}）" for c in rows if len(c) > 3 and c[3] == STATES[0]]
     left += still_open(director, conf, register)
-    later, _ = later_open(director, config)
+    later = later_open(director, config)[0] + later_unfinished(director, config)
     left += [f"- 之後再做的事還有 {len(later)} 項沒有結果（request_ledger.py later）"] if later else []
     return "\n".join(["<!-- dw: po-message -->", "# 交件", "", f"## {HANDOVER[0]}", "",
                       *(["| 你要的 | 做到沒 | 在哪裡看得到 |", "|---|---|---|", *asked] if asked else ["？（REQUESTS.md 沒有任何一列）"]), "", f"## {HANDOVER[1]}", "",
@@ -1314,7 +1330,9 @@ def main(argv=None):
     if a.action == "later":
         rows, path = later_open(director, a.config)
         print("\n".join([f"把下面的列貼進 {path.name}，後四欄填好：", "| " + " | ".join(LATER_COLUMNS) + " |", "|---" * len(LATER_COLUMNS) + "|", *rows] if rows else []))
-        print(f"REQUESTS: LATER_OPEN items={len(rows)}")
+        half = later_unfinished(director, a.config)
+        print("".join([f"已經在 {path.name}、還缺一格的 {len(half)} 列，在原來那一列補：\n" if half else "", *(f"  {lack}：| {row} |\n" for _, lack, row in half)]), end="")
+        print(f"REQUESTS: LATER_OPEN items={len(rows)}" + (f" unfinished={len(half)}" if half else ""))
         return 0
     if a.action == "handover":
         print(handover(director.resolve(), a.config))

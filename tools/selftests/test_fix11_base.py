@@ -335,6 +335,11 @@ def test_fix11_the_first_order_finds_its_tables(tmp):
         name.unlink()
     run("dispatch_check.py", "--order", order)
     check("fix11 first order: the order check makes them too", all(n.is_file() for n in names))
+    log = root / "DIRECTOR/DIRECTOR_LOG.md"
+    log.write_text("DISPATCH WO-000 rev=1 sha=" + "a" * 64 + "\n", encoding="utf-8")
+    names[0].rename(root / "gone.md")
+    code, out = run("dw.py", "dispatch", order, "--repo", root)
+    check("fix11 first order: a table that got lost later is named, not replaced", not names[0].exists() and "沒有 ANTI_REPEAT_INDEX.md" in out, out)
     ledger = root / "DIRECTOR/KNOWN_ISSUES.md"
     text = ledger.read_text(encoding="utf-8")
     for what, own in (("rows under other columns", "| 名稱 | 說明 |\n|---|---|\n| a | b |\n"), ("both", text + "\n| 名稱 | 說明 |\n|---|---|\n| a | b |\n"), ("an empty table of another form", "| 名稱 | 說明 |\n|---|---|\n")):
@@ -364,7 +369,10 @@ def test_fix11_a_sample_run_takes_no_reminder(tmp):
 
 def test_fix11_the_next_lines_are_all_there_is_to_do(tmp):
     """B-13: an upgrade prints the platform's own command after the base's, ready to run; without the field nothing more, with a wrong one it is said."""
-    b3b = fix9_beside("test_b3b_upgrade")
+    spec = importlib.util.spec_from_file_location("fix11_b3b", TOOLS / "selftests" / "test_b3b_upgrade.py")
+    b3b = importlib.util.module_from_spec(spec)
+    vars(b3b).update({k: v for k, v in check.__globals__.items() if not k.startswith(("__", "test_"))})
+    spec.loader.exec_module(b3b)
     for name, field, want in (("none", None, 0), ("own", "adapters/other/setup.py apply", 1), ("not there", "adapters/other/gone.py", 0)):
         repo, tools, _, new = b3b.b3b_project(tmp / ("next_" + name.replace(" ", "")))
         f502_write(new, {"adapters/other/setup.py": "", "adapters/other/VARIANT.json": json.dumps({"setup_command": field} if field else {})})
@@ -372,3 +380,53 @@ def test_fix11_the_next_lines_are_all_there_is_to_do(tmp):
         lines = [x for x in out.splitlines() if x.startswith("NEXT 再換")]
         check(f"fix11 next: {name}", code == 0 and len(lines) == want and all(x.endswith(f'"{(new / "adapters/other/setup.py").as_posix()}" apply --repo "{repo.resolve().as_posix()}" --tools "{tools.resolve().as_posix()}"') for x in lines), lines or out[-600:])
         check(f"fix11 next: {name}: a wrong field is said", ("setup_command is written" in out) == (name == "not there"), out[-600:])
+
+
+def test_fix11_small_things_that_looked_wrong(tmp):
+    """B-14, B-15, B-16, B-18: the project's own limit of the state file, what a switched-off reminder is about, no pin without a page, and
+    `later` names the rows `check` complains about."""
+    root = tmp / "fix11_small"
+    line = "- 球門網子要會動"
+    key = load_tool_240("request_ledger").later_key(line)
+    f502_write(root, {"DIRECTOR/director_work.json": json.dumps({"schema_version": 1, "resume": {"max_bytes": 40960}, "runtime": {"hints": {"off": ["H-182"]}}, "requests": {"later_lists": ["BACKLOG.md"]}}),
+                      "DIRECTOR/RESUME_STATE.md": "# R\n" + "- 一行紀錄\n" * 1800, "BACKLOG.md": line + "\n", "DIRECTOR/DIRECTOR_STATE.md": "# S\nUPDATED: 2026-01-01 10:00\nPO_PAGE_URL: NONE reason=沒有網頁\n## 專案概況\n## 各工作線狀態\n## 下一步\n",
+                      "DIRECTOR/LATER.md": f"| 代號 | 清單 | 內容 | 結果 | 依據 | 負責 | 叫醒 |\n|---|---|---|---|---|---|---|\n| {key} | BACKLOG.md | 球門網子要會動 | 有主 | | 乙 | 之後 |\n"})
+    config = root / "DIRECTOR/director_work.json"
+    look = lambda: run("stop_gate.py", "leftovers", "--config", config)[1]  # noqa: E731
+    check("fix11 small: the project's own limit of the state file holds", (root / "DIRECTOR/RESUME_STATE.md").stat().st_size > 20480 and "RESUME_BIG" not in look(), look())
+    config.write_text(config.read_text(encoding="utf-8").replace("40960", "20480"), encoding="utf-8")
+    check("fix11 small: over that limit it is still said", "RESUME_BIG" in look(), look())
+    asks = {q["key"]: q["ask"] for q in load_tool_240("migrate_check").questions(root / "DIRECTOR", config)}
+    check("fix11 small: a reminder is named by what it is about", "子代理" in asks.get("hints:H-182", ""), asks)
+    code, out = run("migrate_check.py", "--project", root)
+    check("fix11 small: no page, so nothing to pin", "PO_PAGE_PINNED" not in out, out[-600:])
+    code, out = run("request_ledger.py", "later", "--director", root / "DIRECTOR")
+    check("fix11 small: later names the row that lacks a cell", "items=0 unfinished=1" in out and "沒寫看得到的叫醒時機" in out and key in out, out)
+
+
+def test_fix11_a_base_of_head_becomes_a_commit(tmp):
+    """B-17: `BASE_REF = HEAD` compares a committed change with itself; the order gets the number of the commit when it goes out."""
+    root = tmp / "fix11_head"
+    text = "# WO-001 x\nBASE_REF = HEAD（現在）\nSCOPE:\n- a.txt\nFORBIDDEN:\n- /b.txt\n"
+    f502_write(root, {"DIRECTOR/director_work.json": '{"schema_version": 1}', "DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/orders/WO-001.md": text, "a.txt": "x\n"})
+    git = lambda *a: subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], capture_output=True, encoding="utf-8").stdout.strip()  # noqa: E731
+    order, tool = root / "DIRECTOR/orders/WO-001.md", load_tool_240("have_it")
+    git("init", "-q")
+    check("fix11 base: no commit yet is said", "還沒有任何提交" in (tool.pin_base(order) or "") and order.read_text(encoding="utf-8") == text)
+    git("add", "-A"), git("commit", "-qm", "a")
+    head = git("rev-parse", "HEAD")
+    code, out = run("dw.py", "dispatch", order, "--repo", root)
+    now = order.read_text(encoding="utf-8")
+    check("fix11 base: the commit stands in the order", f"BASE_REF = {head}（現在）" in now and "BASE_PINNED" in out, now)
+    check("fix11 base: the hash printed is the one of the changed order", load_tool_240("gate_check").order_hash(order.read_bytes()) in out, out)
+    (root / "b.txt").write_text("out of scope\n", encoding="utf-8")
+    git("add", "-A"), git("commit", "-qm", "b")
+    code, out = run("scope_check.py", "--order", order, "--repo", root)
+    check("fix11 base: a committed change out of scope is seen", code == 1 and "b.txt" in out, out)
+    order.write_text(text, encoding="utf-8")
+    code, out = run("scope_check.py", "--order", order, "--repo", root)
+    check("fix11 base: a base of HEAD is said at the hand-in", "BASE_IS_HEAD" in out, out)
+    (root / "DIRECTOR/DIRECTOR_LOG.md").write_text("DISPATCH WO-001 rev=1 sha=" + "a" * 64 + "\n", encoding="utf-8")
+    check("fix11 base: an order that went out is not changed", "已經派出" in tool.pin_base(order) and order.read_text(encoding="utf-8") == text)
+    order.write_text(text.replace("HEAD（現在）", "origin/main @ abc1234"), encoding="utf-8")
+    check("fix11 base: a base with a number is left alone", tool.pin_base(order) is None)

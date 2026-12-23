@@ -4863,6 +4863,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "setup_command of VARIANT.json is printed whole as the last NEXT line of an upgrade; a wrong one is said."
+    },
+    {
+      "name": "test_fix11_a_base_of_head_becomes_a_commit",
+      "ki": "KI-398",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "BASE_REF = HEAD is replaced by the commit when the order goes out, before its hash is made; an order that went out is not changed and scope_check.py says BASE_IS_HEAD."
+    },
+    {
+      "name": "test_fix11_small_things_that_looked_wrong",
+      "ki": "KI-357",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "stop_gate.py leftovers uses resume.max_bytes; a switched-off reminder is named by what it is about; no page, no pin line; later names the rows check complains about."
     }
   ]
 }

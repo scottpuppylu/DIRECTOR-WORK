@@ -301,8 +301,12 @@ def main(argv=None):
     if a.what == "dispatch" and not a.dry_run:
         try:
             print("".join(f"{line}\n" for line in _load("install").first_papers(director)), end="")
-        except Exception as error:  # noqa: BLE001 - what is not there is listed as not checked below
-            skipped.append(f"專案紀錄的空表（{type(error).__name__}）")
+            for order in (f for f in files if pathlib.Path(f).is_file()):  # what changes the order comes first: the line with its hash is made beside the checks
+                for step in (_load("have_it").pin_base, _load("have_it").attach):
+                    line = step(order)
+                    print(line, end="\n") if line else None
+        except Exception as error:  # noqa: BLE001 - the check of the order tries it again and says what it could not do
+            skipped.append(f"派工前的準備（{type(error).__name__}）")
     rows = plan(a.what, files, repo, director, config, a.days, a.fresh)
     if a.dry_run:
         for what, tool, args in rows:

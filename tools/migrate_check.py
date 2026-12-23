@@ -222,7 +222,8 @@ def state_items(files, director):
     if text is not None:
         lines = text.split("\n")
         at = 1 + next((n for n, line in enumerate(lines) if line.startswith("# ")), -1)
-        for key in STATE_LINES:
+        no_page = any(re.match(r"\s*PO_PAGE_URL\s*[:：]\s*NONE\b", line) for line in lines)  # no page: nothing to pin (setup_check.py)
+        for key in STATE_LINES[:2] if no_page else STATE_LINES:
             here = next((n for n, line in enumerate(lines) if re.match(rf"\s*{key}\s*[:：]", line)), None)
             if here is None:
                 files.item("STATE_MISSING", True, path, None, f"no `{key}:` line", f"add `{key}: {MARK}` under the title")
@@ -358,6 +359,15 @@ def value_at(data, path):
     return data
 
 
+def reminder(ident):
+    """What a reminder is about, in the words of the list of rules: its number alone tells the user nothing."""
+    try:
+        rows = json.loads((HERE / "RULES_REGISTRY.json").read_text(encoding="utf-8"))["rules"]
+        return "提醒：" + next(str(r["sentence"]) for r in rows if r.get("id") == ident).strip("。")
+    except (OSError, ValueError, KeyError, StopIteration, TypeError):
+        return "提醒"
+
+
 def closed(data, defaults):
     """[(key, path, what stands there, what it is)] of the checks director_work.json has switched off: an id in a list named
     `off`, and a value that is false or "off" where DW's own is not."""
@@ -368,7 +378,7 @@ def closed(data, defaults):
             here, mine = f"{path}.{key}", own.get(key) if isinstance(own, dict) else None
             if key == "off" and isinstance(value, list):
                 kind = path.split(".")[-1]
-                out.extend((f"{kind}:{item}", here, item, DANGER.get(item, "") if kind == "danger" else "提醒") for item in value if isinstance(item, str))
+                out.extend((f"{kind}:{item}", here, item, DANGER.get(item, "") if kind == "danger" else reminder(item)) for item in value if isinstance(item, str))
             elif value is False and mine is True or isinstance(value, str) and value.lower() == "off" and mine not in (None, value):
                 out.append((here.split(".", 1)[1], here, value, "檢查"))
             elif isinstance(value, dict):

@@ -607,9 +607,13 @@ def papers(to, rules):
 
 
 def first_papers(director):
-    """Before the first order goes out: the empty tables an install could not make because the project's records were not there yet."""
+    """Before the first order goes out: the empty tables an install could not make because the project's records were not there yet. Later
+    a table that is not there was lost or moved, and an empty one in its place would hide that: it stays named as not looked at."""
     director = pathlib.Path(director)
     if not any((director / n).exists() for n in ("director_work.json", "DIRECTOR_LOG.md", "orders")):
+        return []
+    log = director / "DIRECTOR_LOG.md"
+    if any((director / "orders").rglob("*.md")) and log.is_file() and re.search(r"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]", log.read_text(encoding="utf-8-sig", errors="replace")):
         return []
     made = neighbour("request_ledger").init(director)
     return papers(director / "tools", pathlib.Path(__file__).resolve().parent.parent) + ([made] if made else [])
