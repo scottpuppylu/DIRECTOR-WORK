@@ -151,3 +151,47 @@ def test_fix11_the_line_that_goes_back(tmp):
     check("fix11 back: no such version is said as before", code == 2 and "there is no backup of 4.0.0" in out, out[-400:])
     said = (TOOLS.parent / "docs" / "15_upgrading.md").read_text(encoding="utf-8") + (TOOLS.parent / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## 5.")[0]
     check("fix11 back: the pages name no version to type", "--version 5.1.0 --execute" not in said and "~ BACK" in said)
+
+
+def test_fix11_a_decision_that_names_what_others_wait_for(tmp):
+    """B-5: whatever words a new or changed decision uses, an ID (any prefix) that others wait for is asked about once; the fixed forms are listed as before."""
+    root = tmp / "fix11j"
+    head = "# 登記\n\n| 編號 | 日期 | 決定 | 理由 | 狀態 |\n|---|---|---|---|---|\n"
+    old = "| DD-01 | 2026-12-01 | 先做比賽 | 快 | 有效 |\n| LO-154 | 2026-12-01 | 下一次拍圖 | 省事 | 有效 |\n"
+    later = "| 代號 | 清單 | 內容 | 結果 | 依據 | 負責人 | 叫醒時機 |\n|---|---|---|---|---|---|---|\n"
+    items = ["- 帽子", "- 手套", "- 鞋子"]
+    ledger = load_tool_240("request_ledger")
+    rows = "".join(f"| {ledger.later_key(line)} | BACKLOG.md | x | 有主 | 等 {wait} | 甲 | {wait} |\n" for line, wait in zip(items, ("LO-154", "LO-154", "WO-055")))
+    f502_write(root, {"DIRECTOR/director_work.json": '{"requests": {"later_lists": ["BACKLOG.md"]}}', "DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/BACKLOG.md": "\n".join(items) + "\n",
+                      "DIRECTOR/LATER.md": later + rows, "DIRECTOR/DECISION_REGISTER.md": head + old, "DIRECTOR/REQUESTS.md": "# r\n"})
+    director = root / "DIRECTOR"
+
+    def ask(*args):
+        code, out = run("request_ledger.py", args[0], "--director", director, *args[1:])
+        return code, out
+
+    def told(text):
+        (director / "DECISION_REGISTER.md").write_text(head + text, encoding="utf-8")
+        out = ask("check")[1]
+        return [code for code in ("DECISION_MENTIONS", "LATER_WAKE_GONE") if code in out], out
+
+    check("fix11 mentions: nothing names what others wait for", told(old)[0] == [])
+    for words in ("取代 LO-154", "取消 LO-154，整批不做", "LO-154 作廢", "LO-154 先不用了", "取消 WO-055", "WO-055 作廢", "那一輪拍圖（LO-154）改成下個月再說"):
+        got, out = told(old + f"| DD-02 | 2026-12-02 | {words} | 沒空 | 有效 |\n")
+        check(f"fix11 mentions: {words!r} is asked", got == ["DECISION_MENTIONS"] and "DD-02 提到" in out and ("有 2 件" if "LO" in words else "有 1 件") in out, out[-700:])
+    got, out = told(old + "\n## DD-03 拍圖\n- 做法：LO-154 那批先放著。\n")
+    check("fix11 mentions: a decision written as a section", got == ["DECISION_MENTIONS"] and "DD-03 提到 LO-154" in out, out[-700:])
+    got, out = told(old.replace("下一次拍圖 | 省事 | 有效", "下一次拍圖 | 省事 | 不拍了"))
+    check("fix11 mentions: the decision itself in other words", got == ["DECISION_MENTIONS"] and "LO-154 改過了" in out, out[-700:])
+    got, out = told(old.replace("下一次拍圖 | 省事 | 有效", "下一次拍圖 | 省事 | 取消"))
+    check("fix11 mentions: a fixed form is listed as before", got == ["LATER_WAKE_GONE"], out[-700:])
+    row = "| DD-02 | 2026-12-02 | LO-154 先不用了 | 沒空 | 有效 |\n"
+    told(old + row)
+    key = re.search(r"M-[0-9a-f]{8}", ask("mentions")[1])
+    code, out = ask("mentions", "--key", key[0] if key else "M-0", "--answer", "算數", "--note", "只是改日期")
+    check("fix11 mentions: answered once, not asked again", code == 0 and told(old + row)[0] == [] and "items=0" in ask("mentions")[1], out)
+    check("fix11 mentions: the row changed, asked again", told(old + row.replace("沒空", "不想做"))[0] == ["DECISION_MENTIONS"])
+    code, out = ask("mentions", "--key", "all", "--answer", "不算")
+    got, said = told(old + row.replace("沒空", "不想做"))
+    check("fix11 mentions: 不算 lists the ones that wait", code == 0 and got == ["LATER_WAKE_GONE"] and "還有 2 件在等" in said, said[-700:])
+    check("fix11 mentions: a key nobody gave", ask("mentions", "--key", "M-00000000", "--answer", "算數")[0] == 1)

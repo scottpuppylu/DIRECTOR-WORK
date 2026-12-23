@@ -12,6 +12,8 @@ release.py run it; install.py makes the empty table.
                                                                           ask before you cancel it; afterwards `check` says it by itself
   python -I -X utf8 tools/request_ledger.py waits --director DIRECTOR              without --on: every `WAITING_ON:` of the project, the ones that wait
                                                                           for the same thing together, most blocked and longest first (KI-396)
+  python -I -X utf8 tools/request_ledger.py mentions --director DIRECTOR           decisions that name something others wait for, with a key each;
+                                                                          --key M-1a2b3c4d --answer 算數|不算 [--note WHY]: read once, not asked again
   python -I -X utf8 tools/request_ledger.py handover --director DIRECTOR   the draft of what the user reads when work is handed in (KI-399):
                                                                           what he asked for, what was decided for him, what is not done
   python -I -X utf8 tools/request_ledger.py seen --upto ID [--note 無新要求]      the director has read what the user said up to ID
@@ -48,6 +50,9 @@ evidence/DELIVERY.json, else the newest version tag, else the trunk. The CHECKED
                           a day), 不是項目 (a line that explains)
   LATER_WAKE_PASSED       its day is past, that version is out or that order is closed, and it has no end
   LATER_WAKE_GONE         a decision is cancelled or replaced, or its subject stopped (停做：試玩), and these rows wait for it
+  DECISION_MENTIONS       a line of the register, new or changed, names an ID (any prefix) that such rows wait for: does it still hold? Nothing
+                          is judged from the words; the director reads the line and answers once (`mentions`). 不算 lists the rows as
+                          LATER_WAKE_GONE until they wait for something else
   CORRECTION_NO_CHECK     KI-343: the user said it twice or more (ANTI_REPEAT_INDEX.md, 使用者糾正過的事) and no
                           automatic check is named; one more line of text did not help the first time
 
@@ -63,6 +68,7 @@ Last line REQUESTS: OK|WARN rows=n warnings=n; exit 0, 1 only with --strict, 2 w
 """
 import argparse
 import concurrent.futures
+import contextlib
 import datetime
 import fnmatch
 import hashlib
@@ -118,6 +124,7 @@ SAYS = {
     "LATER_NO_END": "之後再做的項目沒有結果：寫進 LATER.md（已修＋依據、不做＋原因、有主＋負責人＋哪一版／哪張單／哪一天；說明文字寫不是項目）；`request_ledger.py later` 印出可以貼的列",
     "LATER_WAKE_PASSED": "叫醒它的時機已經過了，還沒有結果：做、改時機，或寫不做和原因",
     "LATER_WAKE_GONE": "等的事已經取消：這些項目不會再有人叫醒，改時機、找人做，或寫不做和原因",
+    "DECISION_MENTIONS": "決策登記提到有人在等的編號，還算數嗎：總監讀那一列，用 `request_ledger.py mentions` 看完整清單並回答一次，之後不再問",
     "WAITS_SAME": "這幾件在等同一個原因，先處理它（擋最多、等最久的排前面）：看它還在不在、是不是被閒著的程式占住；已經空出來、或其實不搶的，直接開始",
     "COPY_DIFFERS": "和正本不同，照正本改，或換成一個連結（每種事實只有一份正本，docs/02）",
     "CORRECTION_NO_CHECK": "使用者講過兩次以上，還只是文字：改成自動檢查（DIRECTOR/tools/local_checks/），再把檔名寫進表裡",
@@ -784,6 +791,87 @@ def cancelled(register):
     return out
 
 
+MENTIONS, HOLDS = "decision_mentions.json", ("算數", "不算")
+
+
+def register_lines(register):
+    """[(the decision a line belongs to, the line)] of the register; code blocks, table heads and empty lines left out."""
+    out, ident, fence, lines = [], "", False, register.splitlines()
+    for n, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        if fence or not line.strip() or re.fullmatch(r"\|[\s:|-]+\|?\s*", line) or line.startswith("|") and re.fullmatch(r"\|[\s:|-]+\|?\s*", (lines + [""])[n + 1]):
+            continue
+        head = re.match(r"(?:#+\s*|[-*]\s+|\|\s*)?[*`~]*([A-Z][A-Z0-9]*(?:-[A-Z]+)*-\d+)(?![\w-])", line)
+        ident = head[1] if head else "" if re.match(r"#", line) else ident
+        out.append((ident, " ".join(line.split())))
+    return out
+
+
+def mentions_state(director):
+    path = _load("_runtime").state_home(director) / MENTIONS
+    try:
+        data = json.loads(read(path) or "{}")
+    except ValueError:
+        data = {}
+    return path, {"own": dict(data.get("own") or {}), "read": dict(data.get("read") or {})} if isinstance(data, dict) else {"own": {}, "read": {}}
+
+
+def mentions(director, register, waiting, known=()):
+    """[(key, the decision, the ID it names, the rows that wait for that, the line)] the director has not answered yet. A decision that others wait
+    for is itself asked about once its text is another than when it was first seen. known: said by `cancelled` already."""
+    wanted, lines = {}, register_lines(register)
+    for where, what, text in waiting:
+        for name in dict.fromkeys(WAKE.findall(text)):
+            if not name[0].isdigit() and re.match(r"[A-Z][A-Z0-9]*(?:-[A-Z]+)*-\d", name) and name != where and not names(what.lstrip("|-*# `")[:len(name) + 1], name):
+                wanted.setdefault(name, []).append(where)
+    path, state = mentions_state(director)
+    blocks, out, fresh = {}, [], False
+    for ident, line in lines:
+        blocks.setdefault(ident, []).append(line)
+    mark = lambda *parts: hashlib.sha1("\0".join(parts).encode("utf-8")).hexdigest()[:8]  # noqa: E731
+    for name, left in wanted.items():
+        if name in known:
+            continue
+        if name in blocks:
+            now = mark(*blocks[name])
+            fresh = fresh or name not in state["own"]
+            if state["own"].setdefault(name, now) != now:
+                out.append((f"M-{mark(name, now)}", name, name, left, blocks[name][0]))
+        out += [(f"M-{mark(name, line)}", ident or "登記", name, left, line) for ident, line in lines
+                if ident != name and ident not in left and names(line, name)]
+    if fresh:
+        with contextlib.suppress(OSError):
+            _load("_runtime").ready_state_dir(path.parent)
+            _load("_common").write_json_atomic(path, state)
+    return [row for row in dict((r[0], r) for r in out).values() if row[0] not in state["read"]]
+
+
+def answer_mentions(director, asked, keys, answer, note=""):
+    """Write down what the director said of these mentions; the keys that are not on the list."""
+    path, state = mentions_state(director)
+    rows = {row[0]: row for row in asked}
+    keys = list(rows) if keys == ["all"] else keys
+    for key in keys:
+        if key in rows:
+            state["read"][key] = {"decision": rows[key][1], "name": rows[key][2], "answer": answer, "note": note,
+                                  "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+    _load("_runtime").ready_state_dir(path.parent)
+    _load("_common").write_json_atomic(path, state)
+    return [key for key in keys if key not in rows]
+
+
+def off_by_answer(director, register):
+    """{ID: why} the director said no longer holds (不算), as long as that decision is still there; the last answer counts."""
+    out, there = {}, {ident or "登記" for ident, _ in register_lines(register)}
+    for row in sorted(mentions_state(director)[1]["read"].values(), key=lambda r: str(r.get("at"))):
+        out.pop(row.get("name"), None)
+        if row.get("answer") == HOLDS[1] and row.get("decision") in there:
+            out[row["name"]] = f"{row['name']} 依 {row['decision']} 不算數了"
+    return out
+
+
 def waits_for(row, name):
     """Does this row wait for NAME: an ID as a name of its own in it, a keyword anywhere in it."""
     return names(row, name) if WAKE.fullmatch(name) else name.lower() in row.lower()
@@ -832,10 +920,13 @@ def check_later(director, conf, register, rows, checkout):
             if over and len(over) == len(WAKE.findall(wake)):
                 say("LATER_WAKE_PASSED", f"{where} {over[0]} {key}")
     waiting = waiting_rows(director, conf, register, rows, items, table)
-    for name, why in cancelled(register).items():
+    gone = {**off_by_answer(director, register), **cancelled(register)}
+    for name, why in gone.items():
         left = [where for where, _, text in waiting if waits_for(text, name) and where != name]
         if left:
             say("LATER_WAKE_GONE", f"{why}，還有 {len(left)} 件在等：{'、'.join(left[:SHOWN])}{'…' if len(left) > SHOWN else ''}")
+    for key, ident, name, left, _ in mentions(director, register, waiting, gone):
+        say("DECISION_MENTIONS", f"{ident} {'改過了' if ident == name else '提到 ' + name}，有 {len(left)} 件在等它（{key}）")
     return found, len(items), len(lists), waiting
 
 
@@ -1169,8 +1260,10 @@ def old_copy(tools_dir):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("check", "init", "seen", "later", "waits", "handover"), nargs="?", default="check")
+    ap.add_argument("action", choices=("check", "init", "seen", "later", "waits", "mentions", "handover"), nargs="?", default="check")
     ap.add_argument("--on", metavar="NAME", help="waits: a decision, an order, a version, or a word such as 試玩")
+    ap.add_argument("--key", action="append", default=[], metavar="M-...", help="mentions: the one that is answered (repeatable; `all`: every one listed)")
+    ap.add_argument("--answer", choices=HOLDS, help="mentions: does what the others wait for still hold")
     ap.add_argument("--director", default="DIRECTOR", help="the DIRECTOR folder (default: DIRECTOR/ here)")
     ap.add_argument("--config", help="director_work.json (default: in the DIRECTOR folder)")
     ap.add_argument("--repo", help="the checkout the delivered version is made from (default: the folder above DIRECTOR)")
@@ -1202,6 +1295,21 @@ def main(argv=None):
         return 0
     if a.action == "handover":
         print(handover(director.resolve(), a.config))
+        return 0
+    if a.action == "mentions":
+        if bool(a.key) != bool(a.answer):
+            ap.error("--key goes with --answer")
+        conf, _ = settings(director, a.config)
+        register, home = read(director / REGISTER), director.resolve()
+        waiting = check_later(home, conf, register, request_rows(read(listed(director))), Repo(director.parent, None, conf, director))[3]
+        asked = mentions(home, register, waiting, {**off_by_answer(home, register), **cancelled(register)})
+        if a.key:
+            wrong = answer_mentions(home, asked, a.key, a.answer, a.note)
+            print(f"REQUESTS: MENTIONS answered={len(asked) if a.key == ['all'] else len(a.key) - len(wrong)}" + (f" not_found={' '.join(wrong)}" if wrong else ""))
+            return 1 if wrong else 0
+        for key, ident, name, left, line in asked:
+            print(f"  {key} {ident} {'改過了' if ident == name else '提到 ' + name}，有 {len(left)} 件在等它（{'、'.join(left[:SHOWN])}{'…' if len(left) > SHOWN else ''}）\n    {line[:300]}")
+        print(f"REQUESTS: MENTIONS items={len(asked)}" + ("（讀過就回答：request_ledger.py mentions --key M-… --answer 算數｜不算）" if asked else ""))
         return 0
     if a.action == "waits":
         conf, _ = settings(director, a.config)
