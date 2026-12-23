@@ -341,7 +341,14 @@ NO_ANSWER = "還沒回答，照他原本的"
 OLD_WINDOW, NEW_WINDOW = 250000, 400000
 DANGER = {"D01": "強制推送、刪遠端分支", "D02": "git reset --hard（丟掉還沒提交的修改）", "D03": "git clean（刪掉沒進版控的檔）",
           "D04": "刪除整個資料夾", "D05": "格式化磁碟", "D06": "改使用者層或系統的設定"}
-STILL_ASKED = ("D01", "D03", "D04")  # 6.0.0 (KI-418) waits for the user's yes there, also with the rule off
+# what 6.0.0 (KI-418) still does with the rule off: some wait for his yes, some are not done by the AI even then
+STILL_ASKED = {
+    "D01": "關著也一樣，6.0.0 推送和刪遠端分支會先問你（一般推送想以後不用問，說一聲就登記長期同意）；強制推送你同意了也不由 AI 做，要你自己執行。",
+    "D02": "關著也一樣，還有沒提交的修改會不見時，你同意了也不由 AI 做，要你自己執行；沒有東西會不見就直接放行。",
+    "D03": "關著也一樣，有沒提交過的檔會被刪時，你同意了也不由 AI 做，要你自己執行；沒有東西會被刪就直接放行。",
+    "D04": "關著也一樣，會刪掉拿不回來的東西時每次先問你，不能登記長期同意。",
+    "D05": "關著也一樣，格式化磁碟你同意了也不由 AI 做，要你自己執行。",
+    "D06": "關著時一般設定直接改；會放寬 AI 安全設定的，仍然先問你。"}
 SWITCHES = {"inject_scan": (True, "讀到的內容裡有沒有藏指令"), "language.check": ("po_error", "回覆是不是使用者的語言")}
 
 
@@ -390,10 +397,7 @@ def questions(director, config, windows=(), no_stop=False):
         out.append({"key": "window", "now": str(OLD_WINDOW), "ask": "對話壓縮門檻是 25 萬，這是 DW 以前寫的。建議改成 40 萬：同一批紀錄試算，25 萬比 40 萬多花兩到四成，"
                     "50 萬以上又變貴（試算，不是實測）。要改嗎？"})
     for key, _, value, what in closed(data, tool("_runtime").DEFAULTS):
-        more = ""
-        if key.startswith("danger:") and value in STILL_ASKED:
-            more = ("關著也一樣，6.0.0 推送會先問你；一般推送想以後不用問，說一聲就登記長期同意，強制推送不能登記。" if value == "D01" else
-                    "關著也一樣，6.0.0 這種刪除每次都會先問你，不能登記長期同意。")
+        more = STILL_ASKED.get(value, "") if key.startswith("danger:") else ""
         named = key.split(":", 1)[-1]
         out.append({"key": key, "now": value if isinstance(value, str) and value.lower() == "off" else "關著",
                     "ask": f"你把這個檢查關掉了：{what or '專案自己的規則'}（{named}）。{more}要繼續關著嗎？"})
