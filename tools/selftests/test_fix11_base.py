@@ -256,3 +256,57 @@ def test_fix11_a_test_version_goes_out(tmp):
     check("fix11 test version: a test version does not stand in for the upgrade part of a major version", module.major_upgrade_problem(text, "2.0.0") is not None)
     common = load_tool_240("_common")
     check("fix11 test version: only these are test versions", [v for v in ("1.0.0", "1.0.0+cld.1", "1.0.0-cld.1", "1.0.0+rc.1", "1.0.0-rc.1", "v1.0.0-beta.2") if common.test_version(v)] == ["1.0.0-rc.1", "v1.0.0-beta.2"])
+
+
+def test_fix11_evidence_nobody_read_is_no_ok(tmp):
+    """B-7: dw.py done brings the evidence folder by itself; evidence that is gone is not checked, and that is never OK."""
+    root = tmp / "fix11_proof"
+    order = "# WO-001 x\nWORK_LEVEL: Lite\nSCOPE:\n- a.txt\n\n| ID | 類型 | 條件 |\n|---|---|---|\n| AC-1 | AUTO | works |\n"
+    report = "RESULT: PASS\n\n| ID | 實際 | 證據 | 狀態 |\n|---|---|---|---|\n| AC-1 | works | e1.json | PASS |\n"
+    f502_write(root, {"DIRECTOR/director_work.json": '{"schema_version": 1}', "DIRECTOR/orders/WO-001.md": order, "DIRECTOR/reports/WO-001.md": report, "a.txt": "x\n", "DIRECTOR/evidence/WO-001/e1.json": "{}"})
+    entry, files = load_tool_240("dw"), (root / "DIRECTOR/reports/WO-001.md", root / "DIRECTOR/orders/WO-001.md")
+    find = lambda: entry.evidence_of(*map(str, files), root / "DIRECTOR", root)  # noqa: E731
+    done = lambda: run("dw.py", "done", *files, "--repo", root)  # noqa: E731
+    check("fix11 evidence: the folder is found below DIRECTOR/evidence", find() == (root / "DIRECTOR/evidence/WO-001").resolve(), find())
+    code, out = done()
+    check("fix11 evidence: it is read (an empty record is none)", code == 1 and "e1.json is not an evidence_record file" in out, out[:900])
+    shutil.rmtree(root / "DIRECTOR/evidence")
+    code, out = done()
+    check("fix11 evidence: gone is named under what was not checked", "證據（報告寫的證據一個都找不到：e1.json）" in out.split("NOT_CHECKED dw done:")[-1], out[-900:])
+    said = {"n": 0}
+
+    def fake(row, repo, seconds):
+        said["n"] += 1
+        return (row[0], row[1], None, str(row[2])) if isinstance(row[2], entry.Skip) else (row[0], row[1], 0, "all: OK")
+    real, stdout = entry.ask, sys.stdout
+    try:
+        entry.ask, sys.stdout = fake, io.TextIOWrapper(io.BytesIO(), encoding="utf-8", write_through=True)
+        code = entry.main(["done", *map(str, files), "--repo", str(root)])
+        out = sys.stdout.buffer.getvalue().decode("utf-8")
+    finally:
+        entry.ask, sys.stdout = real, stdout
+    check("fix11 evidence: everything else fine, and still no OK", said["n"] and code == 2 and "DW done: OK" not in out, out[-600:])
+    f502_write(root, {"DIRECTOR/reports/WO-001.md": report.replace("e1.json", "NONE").replace("| PASS |", "| FAIL |").replace("RESULT: PASS", "RESULT: FAIL")})
+    check("fix11 evidence: a report that names none is not asked for a folder", find() is None, find())
+
+
+def test_fix11_the_draft_names_what_is_left(tmp):
+    """B-8: put-off work with an owner, an open to-do and an open question stand under what is not done yet."""
+    ledger = load_tool_240("request_ledger")
+    line = "- 球門網子要會動"
+    register = ("## C. 待 PO 決定\n| ID | 開立時間 | 問題 | 建議 | 狀態 |\n|---|---|---|---|---|\n| OD-01 | | | | open |\n| OD-02 | 2026-01-01 | 要不要雨天 | 要 | open |\n| OD-03 | 2026-01-01 | 用哪個字型 | A | closed |\n\n"
+                "## D. 總待辦\n| ID | 開立時間 | 待辦 | 來源 | 負責 | 狀態 | 理由 |\n|---|---|---|---|---|---|---|\n| TODO-01 | | | | | open | |\n| TODO-02 | 2026-01-01 | 補音效 | PO-1 | 甲 | open | |\n| TODO-03 | 2026-01-01 | 換皮膚 | PO-1 | 甲 | done | |\n")
+    page = "# x\n\n## 未關閉\n\nID: OD-04\nCREATED: 2026-01-01 10:00\nSTATUS: open\nQUESTION: 開場要不要音樂\n\n## 已關閉\n"
+    table = f"| 代號 | 清單 | 內容 | 結果 | 依據 | 負責 | 叫醒 |\n|---|---|---|---|---|---|---|\n| {ledger.later_key(line)} | BACKLOG.md | 球門網子要會動 | 有主 | DD-9 | 乙 | 2099-01-01 |\n"
+    asks = "| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |\n|---|---|---|---|---|---|---|\n| RQ-1 | 光影 | 近拍 | 已生效 | v1 | 甲 | |\n"
+    root = tmp / "fix11_left"
+    f502_write(root, {"DIRECTOR/director_work.json": json.dumps({"schema_version": 1, "requests": {"later_lists": ["BACKLOG.md"]}}), "DIRECTOR/DECISION_REGISTER.md": register, "DIRECTOR/PO_PENDING.md": page,
+                      "DIRECTOR/LATER.md": table, "DIRECTOR/REQUESTS.md": asks, "BACKLOG.md": line + "\n"})
+    code, draft = run("request_ledger.py", "handover", "--director", root / "DIRECTOR")
+    left = draft.split("## 還有什麼沒做")[1]
+    check("fix11 draft: all four are there", code == 0 and all(x in left for x in ("球門網子要會動", "負責：乙", "TODO-02 補音效", "OD-02 要不要雨天", "OD-04 開場要不要音樂")) and "沒有。" not in left, left)
+    check("fix11 draft: what is closed and the empty sample rows are not", not any(x in left for x in ("TODO-01", "TODO-03", "OD-01", "OD-03")), left)
+    file = root / "DIRECTOR/message.md"
+    file.write_text(draft, encoding="utf-8")
+    code, out = run("gate_check.py", "--po-message", file)
+    check("fix11 draft: it passes the check of messages", code == 0, out)

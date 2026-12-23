@@ -4823,6 +4823,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "1.1.0-beta.1 and -rc.1 pass release.py as pre-releases and are never the latest; +beta.1 stops with the right spelling; an old platform mark still stops."
+    },
+    {
+      "name": "test_fix11_evidence_nobody_read_is_no_ok",
+      "ki": "KI-411",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "dw.py done hands the evidence folder to the report check; evidence that is gone is listed as not checked and the result is not OK."
+    },
+    {
+      "name": "test_fix11_the_draft_names_what_is_left",
+      "ki": "KI-399",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the draft lists put-off work with an owner, open to-dos and open questions; closed and empty rows are left out."
     }
   ]
 }

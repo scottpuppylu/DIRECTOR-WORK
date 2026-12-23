@@ -1038,6 +1038,28 @@ def decided_for_him(register, since=None):
     return out
 
 
+def still_open(director, conf, register):
+    """What is known to be left and has somebody or something it waits for: put-off work with an owner, the to-do table, open questions."""
+    lists, path, _ = later_paths(director, conf)
+    table, out = later_table(path) or {}, {}
+    short = lambda text: re.sub(r"\s+", " ", (text or "").strip("|* ")).replace("|", "/")[:80].strip()  # noqa: E731
+    own = [(row, line) for file in lists for _, key, line, _ in later_items(read(file)) for row in [table.get(key)] if row and row["結果"] == "有主"]
+    out["延後"] = [f"{short(row['內容'] if not blank(row['內容']) else line)}（之後再做；負責：{row['負責'] or '？'}；等：{row['叫醒'] if not blank(row['叫醒']) else row['依據'] or '？'}；來源：{path.name}）"
+                 for row, line in own]
+    out["待辦"] = [f"{c[0]} {short(c[2])}（待辦；負責：{c[4] or '？'}；來源：{REGISTER}）" for c in table_rows(register)
+                 if re.fullmatch(r"TODO-\d+", c[0]) and len(c) > 5 and not blank(c[2]) and not GONE.fullmatch(c[5]) and not CLOSED_WORD.fullmatch(c[5])]
+    page = read(director / "PO_PENDING.md")
+    asked = {i: short(m[1]) for i in _load("handoff").open_items(director) for m in [re.search(rf"(?m)^\s*ID\s*[:：]\s*{i}\b[^\n]*\n(?:(?!\s*ID\s*[:：]).*\n)*?\s*QUESTION\s*[:：]\s*(.*)", page) or [None, "？"]]}
+    for header, c in section(register, "待 PO"):
+        if len(c) > 4 and not blank(c[2]) and re.match(r"(?i)open|answered", c[4]) and not re.search(rf"(?m)^\s*ID\s*[:：]\s*{re.escape(c[0])}\b", page):  # the page wins where it has the question
+            asked[c[0]] = short(c[2])
+    out["待決"] = [f"{i} {what}（等你決定）" for i, what in asked.items()]
+    return [f"- {row}" for rows in out.values() for row in rows[:SHOWN_LEFT]] + [f"- 另外還有 {len(rows) - SHOWN_LEFT} 件{kind}" for kind, rows in out.items() if len(rows) > SHOWN_LEFT]
+
+
+SHOWN_LEFT = 12
+
+
 def handover(director, config=None, since=None):
     """The draft: three parts from the project's own records; nothing in them is judged or left out."""
     conf, _ = settings(director, config)
@@ -1048,6 +1070,7 @@ def handover(director, config=None, since=None):
     asked = [line(c[1], c[3], c[2] if c[3] != STATES[2] else c[4]) for c in rows if len(c) > 4]
     chosen = [line(f"{i} {what}", why, f"「{i} 改回去」（{back or '？'}）") for i, what, why, back in decided_for_him(register, since)]
     left = [f"- {c[1]}（{c[3]}；負責：{c[5] if len(c) > 5 else '？'}）" for c in rows if len(c) > 3 and c[3] == STATES[0]]
+    left += still_open(director, conf, register)
     later, _ = later_open(director, config)
     left += [f"- 之後再做的事還有 {len(later)} 項沒有結果（request_ledger.py later）"] if later else []
     return "\n".join(["<!-- dw: po-message -->", "# 交件", "", f"## {HANDOVER[0]}", "",
