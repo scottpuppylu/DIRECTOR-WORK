@@ -44,7 +44,7 @@ hook_guard.py asks check():
   2. the command is the one of the grant: same kind, same repository, same remote (and the remote still has the address it
      had), same names; a branch to delete still ends at the same commit
   3. for a deletion: each name stands in the message, in a message the grant cites (--context: an option card, the list the
-     user answered) or in a list file named in one of them (--list; its hash is kept)
+     user answered) or in a list file named in one of them (--list; its hash is kept); a folder holds no file that came after the grant
   4. the user has said nothing since, or every message since is read (read --upto): what he said may change the answer, so
      the director reads it first. All unread messages are shown at once, and one `read` serves every open grant.
 A grant is for one time (KI-418): for the commit there was when it was recorded, for one use (the same command again within RETRY
@@ -91,11 +91,13 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 HOURS = 12  # how long a yes for one time counts after the user said it
 RETRY = 10  # minutes in which the same approved command may run again (it failed the first time)
 FOLDER = "dw-consents"
+LISTS = "lists"  # in FOLDER: what was in a folder when the user agreed to delete it
 ANSWERS = ("同意", "不同意", "不確定")  # the three judgements of the consent cell; only the first lets anything through
 OLD_ANSWERS = {"仍有效": "同意", "改了": "不同意", "取消": "不同意"}  # what 5.1.0's `read --verdict` took: still understood
 # what a tool of an MCP server does, as the director registers it -> must every call match a consent of the user?
@@ -552,12 +554,26 @@ def pending(book):
 
 # ---- the question the hook asks ----
 
-def whole_name(text, word, path=False):
-    """WORD stands in TEXT as a whole name: main is not in main2, main/x or my-main. path: Windows compares without case."""
-    text, word = text.replace("\\", "/"), word.replace("\\", "/")
-    edge = "A-Za-z0-9_" if word.isascii() else r"\w"
-    return bool(re.search(rf"(?<![{edge}./#@-])" + re.escape(word) + rf"(?![{edge}/#@-]|\.[A-Za-z0-9])", text,
-                          re.I if path and os.name == "nt" else 0))
+class Listed(str):
+    """The text of a list file: each of its lines is a name."""
+
+
+def whole_name(text, word, path=False, folder=False):
+    """WORD stands in TEXT as a whole name: main is not in main2, main/x or my-main. path: Windows compares without case. folder: ./old and
+    old/ are old too, old/x is not. A name of one letter is also a word (a, "plan b"), so it counts only where it surely is a name: in
+    quotes, as ./b, on its own line of a list, b/ on its own line (6.0.0)."""
+    flat = lambda x: re.sub(r"\\+", "/", x)  # noqa: E731
+    listed, text, word = isinstance(text, Listed), flat(text), flat(word)
+    if not re.search(r"\w", word):
+        return False  # a full stop, a slash or nothing at all stands in every text
+    edge, case = "A-Za-z0-9_" if word.isascii() else r"\w", re.I if path and os.name == "nt" else 0
+    here, end = (r"(?:\./)?", r"""(?:/(?=$|[\s。，、；：！？,;:!?)）」』】》"'`”’|>]|\.(?!\w)))?""") if folder else ("", "")
+    name = here + re.escape(word) + end
+    if max(len(re.sub(r"[\W_]", "", part)) for part in word.split("/")) < 2 and not re.match(r"[A-Za-z]:/", word):
+        own = "" if listed else r"(?:[-*•]|\d+[.)、])[ \t]+"
+        return bool(re.search(rf"""[`"'「『《【“‘]{name}[`"'」』》】”’]|^[ \t]*{own}{name}[ \t]*$""" + (
+            rf"|^[ \t]*{re.escape(word)}/[ \t]*$|(?<![\w./#@-])\./{re.escape(word)}(?![\w/#@-]|\.\w)" if folder else ""), text, case | re.M))
+    return bool(re.search(rf"(?<![{edge}./#@-])" + name + rf"(?![{edge}/#@-]|\.[A-Za-z0-9])", text, case))
 
 
 def evidence(book, grant):
@@ -577,7 +593,7 @@ def evidence(book, grant):
             raise NoConsent(f"清單檔 {grant['list']['path']} 在核准後改過：把新的清單給使用者看，再重新記錄")
         if not any(whole_name(t, pathlib.Path(grant["list"]["path"]).name) for t in texts):
             raise NoConsent(f"引用的訊息都沒有提到清單檔 {pathlib.Path(grant['list']['path']).name}：請把提到它的那則也用 --context 帶上")
-        texts.append(data.decode("utf-8-sig", "replace"))
+        texts.append(Listed(data.decode("utf-8-sig", "replace")))
     return texts
 
 
@@ -624,12 +640,99 @@ def deletion(action):
     return action["kind"] in ("branch", "worktree") or bool(action.get("gone"))
 
 
+def spelled(action, name):
+    """[(a spelling of this target that counts as its name, compare it as a path)]. 6.0.0: of a folder only its name and its path are; `.`, `..`,
+    `./`, `x/..`, `*`, `~` and `$PWD` say where somebody stands and stand in any text. A whole disk has none; the home folder and what it is in
+    have only their full path."""
+    words, tree = [name, *(action.get("called") or {}).get(name, [])], action["kind"] == "worktree"
+    if not os.path.isabs(name):
+        return [(w, tree) for w in words]
+    flat = lambda x: re.sub(r"^(?:\./+)+", "", re.sub(r"\\+", "/", x)).rstrip("/")  # noqa: E731
+    full, mine = flat(name), flat(str(real(pathlib.Path.home())))
+    if not full or re.fullmatch(r"[A-Za-z]:", full):
+        return []
+    if (mine + "/").lower().startswith(full.lower() + "/"):
+        words = [name]
+    words = dict.fromkeys(w for w in map(flat, words) if re.search(r"\w", w.rsplit("/", 1)[-1]) and not re.search(r"[*?$%~]", w[:1]))
+    return [(w, tree or os.path.isabs(w)) for w in words]
+
+
+def own_way(action):
+    """Does the project delete by another rule of its own? Then it is not asked for names here."""
+    return bool(_load("_runtime").project_rule("delete_names", action.get("folder")))
+
+
 def not_named(action, texts):
     """Names of a deletion that stand in none of the texts; none when the project deletes by another rule of its own."""
-    if _load("_runtime").project_rule("delete_names", action.get("folder")):
+    if own_way(action):
         return []
-    called, path = action.get("called") or {}, action["kind"] == "worktree"
-    return [n for n in action["names"] if not any(whole_name(t, w, path) for t in texts for w in [n, *called.get(n, [])])]
+    return [n for n in action["names"] if not any(whole_name(t, w, path, os.path.isabs(n)) for t in texts for w, path in spelled(action, n))]
+
+
+NOBODYS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".dw_state", FOLDER, ".dw_delete_guard.jsonl"}  # caches, and what DW itself writes when it asks
+COMPARE = 6  # seconds the hook may look through the folders of one deletion
+
+
+def inside(folder, seconds):
+    """(the files under FOLDER by their paths in it, was all of it looked through), what is on top first. Links are not followed."""
+    found, rows, end = [], [""], time.monotonic() + seconds
+    for row in rows:
+        if time.monotonic() > end:
+            return found, False
+        try:
+            here = sorted(os.scandir(os.path.join(folder, row)), key=lambda e: e.name)
+        except OSError:
+            found.append(row + "?")  # cannot be read: the same mark both times
+            continue
+        for one in here:
+            if one.name.lower() in NOBODYS:
+                continue
+            if one.is_dir(follow_symlinks=False):
+                rows.append(row + one.name + "/")
+            else:
+                found.append(row + one.name)
+    return found, True
+
+
+def held_now(action, book):
+    """{folder: {"files", "list", "whole"}} of the folders a deletion takes: what is in them when the yes is recorded. The names go into a file beside
+    the book, called by its hash."""
+    out = {}
+    for name in (n for n in action["names"] if deletion(action) and os.path.isabs(n) and os.path.isdir(n)):
+        files, whole = inside(name, 20 * COMPARE)
+        text = json.dumps(files)
+        for place in book["places"]:
+            path = pathlib.Path(place) / LISTS / f"{digest(text)}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _load("_common").write_text_atomic(path, text)
+        out[name] = {"files": len(files), "list": digest(text), "whole": whole}
+    return out
+
+
+def came_since(grant, action, book):
+    """What stops a deletion the user agreed to because of what is in its folders now, or "" (6.0.0): he agreed to what was there, one by one, so a
+    file that came later is not his yes. A folder nobody can look through in time is compared as far as it goes, from the top."""
+    end = time.monotonic() + COMPARE
+    if own_way(action):
+        return ""
+    for name in (n for n in action["names"] if deletion(action) and os.path.isabs(n) and os.path.isdir(n)):
+        held = (grant.get("holds") or {}).get(name)
+        kept = next((t for t in (read_text(pathlib.Path(p) / LISTS / f"{held['list']}.json") for p in book["places"]) if t and digest(t) == held["list"]), None) if held else None
+        if kept is None:
+            return (f"這個同意（{grant['id']}）沒有記下資料夾 {name} 裡有哪些檔，比不出後來有沒有多：用同一則訊息再記一次就好，不用再問使用者"
+                    f"（consent.py grant --message {grant['message']['id']} -- 這個指令）")
+        new = sorted(set(inside(name, max(0, end - time.monotonic()))[0]) - set(json.loads(kept))) if held["whole"] else []
+        if new:
+            return (f"資料夾 {name} 在使用者同意後多了 {len(new)} 個檔，不在他同意的範圍：{'、'.join(new[:8])}{'……' if len(new) > 8 else ''}。"
+                    "先把多的搬到別處，再跑同一行（原本的同意還算）；要一起刪，先告訴他多了什麼，他同意後再記一次")
+    return ""
+
+
+def read_text(path):
+    try:
+        return pathlib.Path(path).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
 
 
 def who_names(path, offset, action, names):
@@ -772,6 +875,9 @@ def look_up(action, call, now=None):
                 left = not_named(action, texts) if deletion(action) else []
                 if left:
                     raise NoConsent(f"引用的訊息和清單都沒有提到 {'、'.join(left)}")
+                more = came_since(grant, action, book)
+                if more:
+                    raise NoConsent(more)
                 other = elsewhere(book, grant, call)
                 if other:
                     save(book)
@@ -997,6 +1103,12 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
                         "或用 --list <清單檔>" + (f"。之前提到它的有：\n{near}" if near else "。之前的對話也沒有提到：先列給使用者看"))
     if action["kind"] not in ("mcp", "run", *OWN_KINDS) and remote_changed(path, cite["offset"]):
         raise NoConsent("使用者說完之後改過 git 遠端設定：先告訴使用者現在會推到哪裡，等他回覆再記錄")
+    before = next((g for g in reversed(book["grants"]) if g["message"]["id"] == message and g.get("holds") and set(action["names"]) & set(g["holds"])), None)
+    more = came_since(before, dict(action, names=[n for n in action["names"] if n in before["holds"]]), book) if before else ""
+    if more:  # the same words again are no yes to what came after them
+        raise NoConsent(more)
+    holds = held_now(action, book)
+    record.update({"holds": holds} if holds else {})
     if book["looked"] is None or cite["offset"] < book["looked"] and not any(g["state"] == "open" for g in book["grants"]):
         book["looked"], book["messages"], book["mark"] = cite["offset"], [], mark(path, cite["offset"])
     elif cite["offset"] < min((m["offset"] for m in book["messages"]), default=book["looked"]):
@@ -1585,6 +1697,8 @@ def main(argv=None):
             if record["action"]["kind"] == "worktree":  # KI-376: what goes with the folder
                 notes = [_load("check_scope").ignored_note(name) for name in record["action"]["names"]]
                 print("".join(f"  ~ NOTE {note}\n" for note in notes if note), end="")
+            for name, held in (record.get("holds") or {}).items():
+                print(f"  ~ NOTE {name} 現在有 {held['files']} 個檔，" + ("名單已記下；之後多出來的，刪之前會停" if held["whole"] else "太多，沒看完：之後多出來的檔比不出來，刪之前自己再看一次"))
             if record["action"].get("gone"):  # KI-376: a folder with a .git folder in it
                 notes = [_load("check_scope").repo_note(name) for name in record["action"]["names"] if os.path.isdir(name)]
                 print("".join(f"  ~ NOTE {note}\n" for note in notes if note), end="")

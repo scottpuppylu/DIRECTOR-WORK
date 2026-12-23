@@ -480,6 +480,29 @@ def worktrees_of(to, repo=None):
     return list(out.values())
 
 
+def platform_files():
+    """((files, what its programs run) or None, what is wrong): the field hook_files of a variant (variant_info.py)."""
+    try:
+        return neighbour("variant_info").hook_files(), ""
+    except ValueError as error:
+        return None, str(error)
+
+
+def platform_hooks(trees):
+    """What the hook files of a platform version say (None: this pack names none, Claude Code's settings are the ones). They are only read
+    here: the platform's own setup writes them, for the version that is in place."""
+    named, wrong = platform_files()
+    if named is None:
+        return [f"~ NOT_CHECKED {wrong}"] if wrong else None
+    out = []
+    for tree in trees:
+        for path, data in neighbour("variant_info").hook_settings(tree, user=False):
+            runs = sorted({m for entries in data["hooks"].values() for m in re.findall(r"([\w-]+\.py)", json.dumps(entries))})
+            out += [f"~ NOTE {path.as_posix()} connects the guards of this platform ({', '.join(runs)}); it is not changed here: run the hook setup of that "
+                    "platform's version that is back"] if runs else []
+    return out or [f"~ NOTE no hook of this platform is connected ({', '.join(f for f in named[0] if not f.startswith('~/'))}): run its hook setup"]
+
+
 def settings_of(tree):
     """[(path, its text, its data)] of the settings files of a worktree that can be read."""
     out = []
@@ -517,8 +540,8 @@ def script_in(command, to, tree):
 
 def hooks_left(to, trees, has):
     """Settings files of other platforms that run a tool the old version does not have: their own setup writes them."""
-    out = []
-    for path in (pathlib.Path(t) / name for t in trees for name in OTHER_SETTINGS):
+    out, own = [], [f for f in (platform_files()[0] or ([],))[0] if not f.startswith("~/")]
+    for path in (pathlib.Path(t) / name for t in trees for name in dict.fromkeys([*OTHER_SETTINGS, *own])):
         try:
             text = path.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError):
@@ -633,6 +656,8 @@ def own_checks(to):
 
 def no_stop_check(to, repo=None):
     """6.0.0 (KI-405): [worktree] of a project that runs hooks, when none of its settings files runs stop_gate.py at the end of a turn."""
+    if platform_files() != (None, ""):
+        return []  # the command that adds it writes Claude Code's settings; a platform's own setup connects its own
     setup, with_hooks = neighbour("setup_project_settings"), []
     for tree in project_trees(to, repo):
         found = [data for _, _, data in settings_of(tree)]
@@ -816,12 +841,14 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
         have = "、".join(dict.fromkeys(v for v, _ in found)) or "none"
         return 2, lines + [f"ROLLBACK: FAIL {now or 'no version'} is what is there now, and there is no backup of {version or 'an older version'} beside {to} (there: {have}); "
                            "give a rules checkout of it with --rules DIR"]
-    for name in ("_runtime", "migrate_check", "consent", "setup_project_settings"):
+    for name in ("_runtime", "migrate_check", "consent", "setup_project_settings", "variant_info"):
         neighbour(name)  # before the folder they are in is another version's
     has = lambda name: (source / name).is_file() and (name != "handoff.py" or b"takeover" in (source / name).read_bytes())  # noqa: E731 - 5.1.0's has no hook
     trees, places = wired(to, repo), [director, *project_trees(to, repo)]
     lines.append(f"~ ROLLBACK {now or '?'} -> {version}, from {source.as_posix()}")
-    if not trees:
+    own = platform_hooks(places[1:])
+    lines += own or []
+    if not trees and own is None:
         lines.append("~ NOTE no settings file beside this DIRECTOR runs these tools; if a repository elsewhere does, name it with --repo")
     lines += cannot_read(to, source, director) + hooks_left(to, places[1:], has)
     consent, stops = neighbour("consent"), not has("consent.py")

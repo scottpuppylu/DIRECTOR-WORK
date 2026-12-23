@@ -4533,6 +4533,66 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "regress_all.py --new --part K/N: the shares together run every new test once, each says it is not the whole, and the cloud runs all of them."
+    },
+    {
+      "name": "test_fix7_a_dot_is_no_name",
+      "ki": [
+        "KI-372",
+        "KI-418"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes to a delete rests on the name or the full path of the folder in the user's words: a full stop, ./, .., /, ~, $PWD or a single letter in a sentence names nothing; ./old, old/ and back slashes name old."
+    },
+    {
+      "name": "test_fix7_a_yes_to_a_folder_is_a_yes_to_what_was_in_it",
+      "ki": [
+        "KI-372",
+        "KI-418"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what is in a folder is kept when the yes is recorded; a file that came later stops the delete until it is moved away or he agreed again; a cache and a file that went do not."
+    },
+    {
+      "name": "test_fix7_a_scratch_folder_of_another_name",
+      "ki": "KI-369",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "named_in_papers reads scratchpad as before and also the scratch_folders of the variant; a report that names a thing there keeps it."
+    },
+    {
+      "name": "test_fix7_what_a_worker_is_told_about_a_yes",
+      "ki": [
+        "KI-418",
+        "KI-421"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the text for a worker says where a yes counts, and check() does that: one time only where he said it, a lasting one also at a worker."
+    },
+    {
+      "name": "test_fix7_the_hook_file_of_a_platform",
+      "ki": [
+        "KI-405",
+        "KI-422"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "hook_files in VARIANT.json is where dw.py, migrate_check.py and install.py rollback look for the platform's guards; without it Claude Code's settings files, as before; a wrong shape is said."
+    },
+    {
+      "name": "test_b3b_the_release_a_platform_upgrades_from",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "test_b3b_real_510 takes v5.1.0 in the base and the last own 5.1.0 in a platform's repository; a missing tag is named, never replaced by another."
     }
   ]
 }

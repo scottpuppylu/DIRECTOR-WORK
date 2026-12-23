@@ -6230,7 +6230,7 @@ def run_action(text, shell, folder, data, profile="worker"):
     line = " ".join([name, *map(str, rest)])
     if hit and hit[0] == "delete":
         named = delete_targets(data, commands, folder, home)
-        if not named or any(full is None for _, full in named):
+        if not named or any(full is None for _, full in named) or any(re.search(r"(?i)\$\{?(?:env:)?(?:OLD)?PWD\b|%CD%", str(w)) for w in rest):  # not the hook's folder
             return None, "write out the whole name of every file (no wildcard, no variable): the user agrees to names"
         return {"kind": "run", "gone": True, "folder": folder, "names": [full for _, full in named],
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
@@ -6772,7 +6772,8 @@ def consent_writer(call, command, sessions, profile):
     piece = f" [{re.sub(r'[<>]', ' ', piece)}]"
     if call.get("agent_id") or sessions is not None and profile != "director":
         return ("the user's words are read and recorded by the Director, not by a worker or a subagent (KI-372); report the message and "
-                "the command to the Director, who records it, and then run the command: the record counts for you too" + piece)
+                "the command to the Director, who records it and runs the command: a yes for one time counts only in the conversation the user said it in, "
+                "a lasting yes counts here too" + piece)
     if sessions is None and not load_consent().user_wrote(call.get("transcript_path")):  # KI-421: nobody is registered as the director
         return ("the user wrote nothing in this conversation, so it is a worker's: his words are read and recorded where he said them (KI-372, "
                 "KI-421); report the message and the command to the conversation that sent you this work" + piece)
@@ -7206,8 +7207,14 @@ NOT_LOOKED = {".git", "node_modules", "__pycache__", ".venv", "venv", "Library",
 
 def named_in_papers(spots, folders, limit=100000, seconds=6):
     """The first report, review pack, resume file or work order in FOLDERS that names one of SPOTS (a place in a scratchpad), a folder it is
-    in or a thing in it, or None (AR-128: what a paper points to is evidence, whoever made it). A paper inside one of SPOTS is one too. More than LIMIT files, or SECONDS: says so."""
-    parts = [s.split("/scratchpad/", 1)[1].rstrip("/").lower().split("/") for s in spots]
+    in or a thing in it, or None (AR-128: what a paper points to is evidence, whoever made it). A paper inside one of SPOTS is one too. More than LIMIT files, or SECONDS: says so.
+    A platform whose scratch folder has another name writes it into its VARIANT.json: "scratch_folders": ["scratch"]."""
+    more = load_consent()._load("variant_info").variant_values("scratch_folders")[0].values()
+    pads = dict.fromkeys(["scratchpad", *(n for names in more if isinstance(names, list) for n in names if isinstance(n, str) and re.fullmatch(r"[\w.-]+", n))])
+    own = [[s.split(f"/{pad}/", 1)[1].rstrip("/").lower().split("/") for pad in pads if f"/{pad}/" in s] for s in spots]
+    if not all(own):
+        raise ValueError("not a place in a scratchpad")
+    parts, said_there = [p for one in own for p in one], re.compile("(?:" + "|".join(map(re.escape, pads)) + r")/([^\s\"'`<>|()（）「」，。、；]+)", re.I)
     seen, done, end = 0, set(), time.monotonic() + seconds
     for top in folders:
         for folder, dirs, files in os.walk(top):
@@ -7227,7 +7234,7 @@ def named_in_papers(spots, folders, limit=100000, seconds=6):
                     text = pathlib.Path(folder, name).read_text(encoding="utf-8-sig", errors="replace")
                 except OSError:
                     return str(pathlib.Path(folder, name))
-                for m in re.finditer(r"scratchpad/([^\s\"'`<>|()（）「」，。、；]+)", re.sub(r"\\+", "/", text).lower()):
+                for m in said_there.finditer(re.sub(r"\\+", "/", text).lower()):
                     said = [p for p in m[1].rstrip("/.,;:*").split("/") if p]
                     if any(said[:len(p)] == p[:len(said)] for p in parts):
                         return str(pathlib.Path(folder, name))

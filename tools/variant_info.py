@@ -8,6 +8,14 @@ variant_values(key, tools_dir=None) -> (values, problems)
 Same folder rules as safety_gate.variant_default: reinstall backup folders (".bak-" in the name, or a name ending in
 ".bak") are skipped. Standard library only. The command line prints the values as JSON and each problem on its own
 line (stderr); exit 1 when there is a problem, else 0.
+
+6.0.0: "hook_files" names the files in which this platform keeps its hooks. dw.py, migrate_check.py and install.py read them here;
+without the field they read Claude Code's settings files.
+  "hook_files": {"files": [".codex/hooks.json", "~/.codex/hooks.json"],
+                 "runs": {"cdx_hook.py": {"PreToolUse": ["hook_guard", "inject_scan"], "Stop": ["stop_gate"]}}}
+  files  from the project's top folder, or from the home folder with ~/; JSON as Claude Code writes it ({"hooks": {EVENT: [...]}}) or one
+         such object under each name ({NAME: {EVENT: [...]}})
+  runs   optional: the base tools a hook program of the platform starts by itself, by event; they count only while the file runs that program
 """
 import argparse
 import json
@@ -40,6 +48,50 @@ def variant_values(key, tools_dir=None):
         if key in data:
             values[name] = data[key]
     return values, problems
+
+
+def hook_files(tools_dir=None):
+    """(files, runs) of the field "hook_files", or None when no variant has it. ValueError: it is there and has another shape."""
+    values, problems = variant_values("hook_files", tools_dir)
+    files, runs = [], {}
+    for name, value in values.items():
+        rows, own = (value.get("files"), value.get("runs", {})) if isinstance(value, dict) else (None, None)
+        if not (isinstance(rows, list) and rows and all(isinstance(f, str) and f.strip() for f in rows) and isinstance(own, dict) and all(
+                isinstance(events, dict) and all(isinstance(tools, list) and all(isinstance(t, str) for t in tools) for tools in events.values()) for events in own.values())):
+            raise ValueError(f'{name}: hook_files is written {{"files": [PATH, ...], "runs": {{PROGRAM.py: {{EVENT: [TOOL, ...]}}}}}}')
+        files += [f for f in rows if f not in files]
+        runs.update(own)
+    if problems:
+        raise ValueError("; ".join(problems))
+    return (files, runs) if values else None
+
+
+def hook_settings(repo, tools_dir=None, user=True):
+    """[(path, its hooks as Claude Code's settings hold them)] of the platform's hook files that can be read, the tools its programs start added;
+    None when no variant names such files. user: those in the home folder too. For looking only: never write this back."""
+    named = hook_files(tools_dir)
+    if named is None:
+        return None
+    out = []
+    for name in named[0]:
+        at_home = name.startswith("~/")
+        path = pathlib.Path.home() / name[2:] if at_home else pathlib.Path(repo) / name
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig")) if user or not at_home else None
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        hooks = {}
+        for events in [data["hooks"]] if isinstance(data.get("hooks"), dict) else [v for v in data.values() if isinstance(v, dict)]:
+            for event, entries in events.items():
+                hooks.setdefault(event, []).extend(e for e in entries if isinstance(e, dict)) if isinstance(entries, list) else None
+        for program, events in named[1].items():
+            for event, tools in events.items():
+                if program in json.dumps(hooks.get(event, []), ensure_ascii=False):
+                    hooks[event].append({"hooks": [{"type": "command", "command": t if ".py" in t else f"{t}.py"} for t in tools]})
+        out.append((path, dict(data, hooks=hooks)))
+    return out
 
 
 def main(argv=None):
