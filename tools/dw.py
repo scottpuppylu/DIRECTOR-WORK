@@ -298,6 +298,11 @@ def main(argv=None):
     files = [str(pathlib.Path(f).resolve()) if a.what != "pretest" else f for f in a.files]
     if a.map:
         return subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "check_inventory.py"), "map", "--all", "--repo", str(repo), "--director", str(director)]).returncode
+    if a.what == "dispatch" and not a.dry_run:
+        try:
+            print("".join(f"{line}\n" for line in _load("install").first_papers(director)), end="")
+        except Exception as error:  # noqa: BLE001 - what is not there is listed as not checked below
+            skipped.append(f"專案紀錄的空表（{type(error).__name__}）")
     rows = plan(a.what, files, repo, director, config, a.days, a.fresh)
     if a.dry_run:
         for what, tool, args in rows:

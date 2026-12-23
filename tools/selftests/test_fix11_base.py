@@ -310,3 +310,34 @@ def test_fix11_the_draft_names_what_is_left(tmp):
     file.write_text(draft, encoding="utf-8")
     code, out = run("gate_check.py", "--po-message", file)
     check("fix11 draft: it passes the check of messages", code == 0, out)
+
+
+def test_fix11_the_first_order_finds_its_tables(tmp):
+    """B-9, B-10: a table the install made and nobody has filled yet is no failure; a project whose records came after the install gets
+    its tables when the first order goes out."""
+    root = tmp / "fix11_first"
+    f502_write(root, {"DIRECTOR/director_work.json": '{"schema_version": 1}', "DIRECTOR/orders/WO-001.md": "# WO-001 x\nWORK_LEVEL: Lite\nSCOPE:\n- a.txt\n", "a.txt": "x\n"})
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    names = [root / "DIRECTOR" / n for n in ("ANTI_REPEAT_INDEX.md", "KNOWN_ISSUES.md", "REQUESTS.md")]
+    order = root / "DIRECTOR/orders/WO-001.md"
+    run("dw.py", "dispatch", order, "--repo", root, "--dry-run")
+    check("fix11 first order: a dry run makes nothing", not any(n.exists() for n in names))
+    code, out = run("dw.py", "dispatch", order, "--repo", root)
+    check("fix11 first order: the three tables are made and looked at", all(n.is_file() for n in names) and "沒有 ANTI_REPEAT_INDEX.md" not in out and "沒有 KNOWN_ISSUES.md" not in out and "PAPER_MADE" in out, out)
+    code, out = run("gate_check.py", "--papers", root / "DIRECTOR")
+    check("fix11 first order: empty is no failure", code == 0 and "還是空的" in out, out)
+    code, out = run("dw.py", "list", "--repo", root)
+    check("fix11 first order: list has nothing to do", "TODO dw list" not in out, out)
+    before = [n.read_bytes() for n in names]
+    run("dispatch_check.py", "--order", order)
+    check("fix11 first order: a table that is there is left alone", before == [n.read_bytes() for n in names])
+    for name in names:
+        name.unlink()
+    run("dispatch_check.py", "--order", order)
+    check("fix11 first order: the order check makes them too", all(n.is_file() for n in names))
+    ledger = root / "DIRECTOR/KNOWN_ISSUES.md"
+    text = ledger.read_text(encoding="utf-8")
+    for what, own in (("rows under other columns", "| 名稱 | 說明 |\n|---|---|\n| a | b |\n"), ("both", text + "\n| 名稱 | 說明 |\n|---|---|\n| a | b |\n"), ("an empty table of another form", "| 名稱 | 說明 |\n|---|---|\n")):
+        ledger.write_text(own, encoding="utf-8")
+        code, out = run("gate_check.py", "--papers", root / "DIRECTOR")
+        check(f"fix11 first order: {what} still fails", code == 1 and "PAPER_NOT_READ" in out, out)

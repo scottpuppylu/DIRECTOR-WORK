@@ -862,6 +862,11 @@ def main(argv=None):
         warned = any(counts(w) for w in warns)
     if a.order:  # 6.0.0 (KI-363): an order nobody can read is not dispatched; exit 1 with or without --strict
         absent = [path for path in a.order if not pathlib.Path(path).is_file()]
+        try:  # a project whose records were made after the install gets its empty tables now
+            homes = {neighbour("_runtime").tool_home(pathlib.Path(path).resolve().parent, a.config) for path in a.order if path not in absent}
+            print("".join(f"{line}\n" for home in homes if home for line in neighbour("install").first_papers(home)), end="")
+        except Exception as error:  # noqa: BLE001 - never stops a dispatch
+            print(f"~ NOTE NOT_CHECKED 專案紀錄的空表（{type(error).__name__}）")
         for path in absent:
             print(f"FAIL ORDER_MISSING {path}: 沒有這個工單檔，先不要派出；把檔案寫好、確認打得開，再跑一次")
             fb_failed = True

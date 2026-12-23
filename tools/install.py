@@ -606,6 +606,15 @@ def papers(to, rules):
     return made
 
 
+def first_papers(director):
+    """Before the first order goes out: the empty tables an install could not make because the project's records were not there yet."""
+    director = pathlib.Path(director)
+    if not any((director / n).exists() for n in ("director_work.json", "DIRECTOR_LOG.md", "orders")):
+        return []
+    made = neighbour("request_ledger").init(director)
+    return papers(director / "tools", pathlib.Path(__file__).resolve().parent.parent) + ([made] if made else [])
+
+
 def back_line(to, rules, before):
     """The line that goes back to BEFORE: the platform's own command for it (rollback_command of its VARIANT.json) takes its own part back too."""
     out, words, top = [], [(pathlib.Path(rules) / "tools" / "install.py").as_posix(), "rollback"], pathlib.Path(to)
