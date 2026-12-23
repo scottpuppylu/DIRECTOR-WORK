@@ -931,8 +931,9 @@ PO_MARK = re.compile(r"\s*<!--\s*dw\s*:\s*po-message\s*-->", re.I)
 
 
 def messages_to_po(director):
-    """The files to the user (first line <!-- dw: po-message -->) below DIRECTOR, newest last."""
-    return sorted((p for p in director.rglob("*.md") if ".dw_state" not in p.parts and PO_MARK.match(read(p)[:200].lstrip("\ufeff"))), key=lambda p: p.stat().st_mtime)
+    """The files to the user (first line <!-- dw: po-message -->) below DIRECTOR, newest last. DW's own samples are none."""
+    found = [p for p in director.rglob("*.md") if ".dw_state" not in p.parts and PO_MARK.match(read(p)[:200].lstrip("\ufeff"))]
+    return sorted(_load("_runtime").not_dw(found, director), key=lambda p: p.stat().st_mtime)
 
 
 def decided_for_him(register, since=None):

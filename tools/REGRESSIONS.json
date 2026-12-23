@@ -4775,6 +4775,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "before the card is approved an Edit of three lines in a tracked file and its commit run; a core file, a new file, a larger change and any other command wait."
+    },
+    {
+      "name": "test_fix11_dw_samples_are_no_message",
+      "ki": "KI-399",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "DW's own sample messages, found by the list of the installation, are never taken for the message the user got."
     }
   ]
 }

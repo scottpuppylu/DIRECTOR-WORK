@@ -227,6 +227,7 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
     notes, kept = [], {pathlib.Path(p).resolve() for p in skip}
     records = [p for p in sorted(director.rglob("*.md")) if p.resolve() not in kept
                and not {"tools", "_trash_pending", "worktrees"} & {x.lower() for x in p.relative_to(director).parts[:-1]}] if director else []
+    records = _load("_runtime").not_dw(records, director) if director else []
     for path in records:
         if path.stat().st_size <= RECORD_LIMIT:
             notes += [(path.relative_to(director).as_posix(), n, line.strip()) for n, line in enumerate(read(path).splitlines(), 1)

@@ -74,3 +74,24 @@ def test_fix11_a_typo_waits_for_no_card(tmp):
     check("fix11 small: a typo in a long paragraph", spec.small_fix(fix11_edit(other, "long.md", "九十\n", "九十。\n"), other / "DIRECTOR", guard)[0])
     wrong = mutant(TOOLS / "spec_gate.py", [("if lines > SMALL_LINES:", "if False:")], "small lines")
     killed("small lines", wrong and wrong.small_fix(fix11_edit(other, "f.js", "line 1\nline 2\nline 3\nline 4\nline 5\n", "x\n1\n2\n3\n4\n"), other / "DIRECTOR", guard)[0])
+
+
+def test_fix11_dw_samples_are_no_message(tmp):
+    """B-2: the sample messages of the tools and of their backups, newer than everything else, are not what the user got."""
+    root = tmp / "fix11c"
+    f502_write(root, {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+    director = root / "DIRECTOR"
+    for _ in range(2):
+        code, out = run("install.py", "install", "--to", director / "tools", "--rules", TOOLS.parent, "--execute")
+        (director / "tools" / "own.md").write_text("mine\n", encoding="utf-8")
+        (director / "tools" / "samples" / "plain_good.md").write_bytes((TOOLS / "samples" / "plain_good.md").read_bytes() + b"x\n")
+    check("fix11 samples: installed, with a backup", code == 0 and list(director.glob("tools.bak-*")), out[-400:])
+    ledger = load_tool_240("request_ledger")
+    check("fix11 samples: none is a message", ledger.messages_to_po(director) == [], ledger.messages_to_po(director))
+    mark = "<!-- dw: po-message -->\n# 交件\n"
+    f502_write(root, {"DIRECTOR/reports/m.md": mark, "DIRECTOR/tools_notes/plain_good.md": mark, "DIRECTOR/tools/samples_of_mine.md": mark})
+    for path in list(director.rglob("plain_*.md")):
+        if "samples" in path.parts:
+            os.utime(path, (time.time() + 500, time.time() + 500))
+    found = sorted(p.relative_to(director).as_posix() for p in ledger.messages_to_po(director))
+    check("fix11 samples: the project's own are, whatever their name", found == ["reports/m.md", "tools/samples_of_mine.md", "tools_notes/plain_good.md"], found)
