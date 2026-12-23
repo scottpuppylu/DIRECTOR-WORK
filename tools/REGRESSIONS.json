@@ -4815,6 +4815,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "every secret 5.1.0 masked is masked: words without a digit, dotted words, NAME=value with brackets; token=token, a type, new X(...), a variable that is read and a call are left."
+    },
+    {
+      "name": "test_fix11_a_test_version_goes_out",
+      "ki": "KI-342",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "1.1.0-beta.1 and -rc.1 pass release.py as pre-releases and are never the latest; +beta.1 stops with the right spelling; an old platform mark still stops."
     }
   ]
 }

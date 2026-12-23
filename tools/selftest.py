@@ -20912,7 +20912,7 @@ def test_variant_mark_400(tmp):
     expect("5.0.0 (KI-092) release: the old -<label>.<n> mark stops, with the + version to use", r, 1, "--repo", old,
            *cfg, says=["1.1.0-x.1 uses the old -<label>.<n> mark (not PEP 440",
                        "NEXT: set VERSION and the CHANGELOG top to 1.1.0+x.1"])
-    module = mutant(TOOLS / r, [('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_no_warn")
+    module = mutant(TOOLS / r, [('        if sep == "-" and not test and not self.tag_done:', "        if False:")], "b8a_release_no_warn")
     if module is not None:
         killed("KI-092 release: without the stop the old mark goes out",
                b8a_main(module, "--repo", old, *cfg)[0] == 0)
@@ -20939,13 +20939,13 @@ def test_variant_mark_400(tmp):
     expect("B8a release: after a + tag of the label, the old mark stops (no going back)", r, 1, "--repo", back, *cfg,
            says=["the label x already uses the +<label>.<n> mark on the remote (v1.1.0+x.3)",
                  "NEXT: set VERSION and the CHANGELOG top to 1.2.0+x.4"])
-    module = mutant(TOOLS / r, [('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_back_only")
+    module = mutant(TOOLS / r, [('        if sep == "-" and not test and not self.tag_done:', "        if False:")], "b8a_release_back_only")
     if module is not None:  # 5.0.0 (KI-092 stops every new - mark): the no-going-back check still works on its own
         code, out = b8a_main(module, "--repo", back, *cfg)
         check("B8a release: without the KI-092 stop, the no-going-back check alone still stops the old mark",
               code == 1 and "already uses the +<label>.<n> mark" in out, out[-300:])
     module = mutant(TOOLS / r, [('            if sep == "-" and moved:\n', "            if False:\n"),
-                                ('        if sep == "-" and not self.tag_done:', "        if False:")], "b8a_release_back")
+                                ('        if sep == "-" and not test and not self.tag_done:', "        if False:")], "b8a_release_back")
     if module is not None:
         killed("B8a release: without the no-going-back check the old mark passes after a + tag",
                b8a_main(module, "--repo", back, *cfg)[0] == 0)
@@ -21120,11 +21120,11 @@ def test_variant_sync_400(tmp):
            says="~ WARN VERSION_MARK VERSION 4.0.0-x.1 uses the old -<label>.<n> mark; the next release is 4.0.0+x.<n>")
     expect("B8a --base: the old mark still passes, with a VERSION_MARK line", t, 0, "--base", base, "--variant", var,
            says=["VERSION_MARK VERSION 4.0.0-x.1 uses the old -<label>.<n> mark", "BASE_SYNC: PASS"])
-    m = mutant(TOOLS / t, [('    elif common.parse_version(var_v)[3] == "-":', "    elif False:")], "b8a_base_mark")
+    m = mutant(TOOLS / t, [('    elif common.parse_version(var_v)[3] == "-" and not common.test_version(var_v):', "    elif False:")], "b8a_base_mark")
     if m is not None:
         killed("B8a --base: without the mark line the old mark passes silently",
                "VERSION_MARK" not in b8a_main(m, "--base", base, "--variant", var)[1])
-    m = mutant(TOOLS / t, [('    if parsed[3] == "-":\n', "    if False:\n")], "b8a_sync_mark")
+    m = mutant(TOOLS / t, [('    if parsed[3] == "-" and not common.test_version(var_v):\n', "    if False:\n")], "b8a_sync_mark")
     if m is not None:
         killed("B8a sync: without the mark warning the old mark passes silently",
                "VERSION_MARK" not in b8a_main(m, *s, "--latest", "4.0.0")[1])

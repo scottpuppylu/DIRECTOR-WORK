@@ -232,3 +232,27 @@ def test_fix11_a_secret_in_plain_words_is_masked(tmp):
     for what, swap in (("a line NAME=value", ("if joined and not inside:", "if False:")), ("a name in capitals", ("called = not capitals and", "called ="))):
         module = mutant(TOOLS / "secret_mask.py", [swap], "fix11mask")
         killed(f"fix11 mask {what}", module and wrong(module))
+
+
+def test_fix11_a_test_version_goes_out(tmp):
+    """B-6: 1.1.0-beta.1 and -rc.1 go out, marked as test versions; behind a + stands a platform, never a test version."""
+    origin, base, config = rel_origin(tmp, "fix11_beta")
+    r, cfg = "release.py", ("--config", config)
+    work = rel_clone(origin, base / "work")
+    rel_commit(work, "1.1.0-beta.1")
+    expect("fix11 test version: -beta.1 passes and is no latest release", r, 0, "--repo", work, *cfg,
+           says=["STEP version: OK 1.1.0-beta.1", "--prerelease --verify-tag", "STEP describe: SKIP"], lacks=["--latest", "gh repo edit"])
+    for tag in ("v1.1.0-beta.1", "v1.1.0-beta.2"):
+        rel_git(work, "tag", "-a", tag, "-m", tag)
+        rel_git(work, "push", "-q", "origin", f"refs/tags/{tag}")
+    for name, version, code, says in (("rc", "1.1.0-rc.1", 0, "STEP version: OK"), ("next", "1.2.0-beta.1", 0, "STEP version: OK"), ("skip", "1.1.0-beta.4", 1, "the next one is -beta.3"),
+                                      ("final", "1.1.0", 0, "--latest --verify-tag"), ("plus", "1.1.0+beta.1", 1, "a test version is 1.1.0-beta.1"), ("bare", "1.1.0-beta", 1, "1.2.0-beta.1"),
+                                      ("old", "1.1.0-x.1", 1, "uses the old -<label>.<n> mark")):
+        copy = rel_clone(origin, base / name)
+        rel_commit(copy, version)
+        expect(f"fix11 test version: {version}", r, code, "--repo", copy, *cfg, says=says)
+    module = load_tool_240("release")
+    text = "## 2.0.0\n\n- x\n\n## 2.0.0-beta.1\n\n- x\n\n## 1.0.0\n\n- x\n"
+    check("fix11 test version: a test version does not stand in for the upgrade part of a major version", module.major_upgrade_problem(text, "2.0.0") is not None)
+    common = load_tool_240("_common")
+    check("fix11 test version: only these are test versions", [v for v in ("1.0.0", "1.0.0+cld.1", "1.0.0-cld.1", "1.0.0+rc.1", "1.0.0-rc.1", "v1.0.0-beta.2") if common.test_version(v)] == ["1.0.0-rc.1", "v1.0.0-beta.2"])
