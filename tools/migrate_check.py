@@ -9,9 +9,12 @@ Read: the project's director folder (the folder of director_work.json, else <pro
 orders/. One line per item, `~ <KIND> [auto|manual] <file>:<line> <what>` and `  -> <how to change it>`:
 
   SCOPE_BARE     an entry of an order's SCOPE / FORBIDDEN / REQUIRED_CHANGES with no slash. Before 5.1.0 it meant the top
-                 folder only, now any folder, as in gitignore (KI-314). auto: `x.py` becomes `/x.py`, the old meaning;
-                 write `**/x.py` yourself where any folder is right. manual: an order that was dispatched (its hash is in
-                 DIRECTOR_LOG.md: a change is a new REVISION); protected_tests in director_work.json
+                 folder only, now any folder, as in gitignore (KI-314). 6.0.0: listed only in a project that had an
+                 older version than 5.1.0 (the backups of tools/ and the rule files say so); a finished order, and one
+                 written since DW 6 came, is left alone. auto: `x.py` becomes `/x.py`, the old meaning;
+                 write `**/x.py` yourself where any folder is right. manual: an order that was dispatched (a change is a new
+                 REVISION) or has a line in DIRECTOR_LOG.md or a review; every order when it is not known which
+                 version the project had; protected_tests in director_work.json
   OLD_VERSION    a rule file that still names another version of the rule pack (the lines install.py lists, KI-308).
                  auto: the one version on an undated line becomes the installed one. manual: a line with a date or with
                  several versions (it may be history). At most 20 lines a run: run again after --write
@@ -123,13 +126,45 @@ class Files:
         return out
 
 
-def scope_items(files, director, dispatched, gate):
+ANY_FOLDER = (5, 1, 0)  # since this version an entry with no slash means any folder (KI-314)
+
+
+def meant_top(director, install):
+    """Did an entry with no slash mean the top folder when this project's orders were written? True: only versions before ANY_FOLDER
+    are known here; False: only later ones; None: both, or none is known. Read: the backups of tools/ and what the rule files say."""
+    key, said = tool("_common").version_key, [version for version, _ in install.backups_of(director / "tools")]
+    for found in install.old_versions(director / "tools", "0.0.0"):
+        hit = re.match(r"~ OLD_VERSION .+:\d+ says (.+), the tools are ", found)
+        said += hit[1].split(", ") if hit and install.NOT_SURE not in found else []
+    old = {k[:3] < ANY_FOLDER for k in map(key, said) if k and k[:3] < (6, 0, 0)}
+    return old.pop() if len(old) == 1 else None
+
+
+def told_of(names, log, director):
+    """"done" / "sent" / "" for an order: a line of the log or a review says so."""
+    word = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+    if not word:
+        return ""
+    if re.search(rf"(?mi)(?:\b(?:DONE|CLOSED)[ \t]+(?:{word})|(?<![\w-])(?:{word})[ \t]+(?:PASS|DONE|CLOSED|完成|已完成|結案|已結案))(?![\w-])", log):
+        return "done"
+    reviews = (p.name for p in (director / "reviews").rglob("*") if p.is_file()) if (director / "reviews").is_dir() else ()
+    return "sent" if any(re.search(rf"(?i)(?<![\w-])(?:{word})(?!\d)", text) for text in (log, *reviews)) else ""
+
+
+def scope_items(files, director, dispatched, gate, install):
     """KI-314: list entries with no slash in the orders."""
+    top, log = meant_top(director, install), files.read(director / "DIRECTOR_LOG.md") or ""
+    if top is False:
+        return
     for path in sorted((director / "orders").rglob("*.md")):
         text = files.read(path)
         if text is None:
             continue
-        sent = {name.upper() for name in gate.order_ids(text, path)} & dispatched
+        names = {name.upper() for name in gate.order_ids(text, path)}
+        told = told_of(names, log, director)
+        if told == "done" or tool("_runtime").order_age(path, director / "tools") == "new":
+            continue
+        sent = names & dispatched or told
         lines, inside = text.split("\n"), False
         for n, line in enumerate(lines):
             if re.fullmatch(rf"\s*(?:{'|'.join(LISTS)})\s*[:：]\s*", line):
@@ -143,6 +178,9 @@ def scope_items(files, director, dispatched, gate):
             if sent:
                 files.item("SCOPE_BARE", False, path, n + 1, f"{entry[2]} now matches in any folder",
                            f"{how}; the order was dispatched, so change it only with a new REVISION")
+            elif top is None:
+                files.item("SCOPE_BARE", False, path, n + 1, f"{entry[2]} now matches in any folder",
+                           f"{how}, only if the order was written with DW before 5.1.0: which version this project had then is not known, so nothing is changed")
             else:
                 files.item("SCOPE_BARE", True, path, n + 1, f"{entry[2]} now matches in any folder", how)
                 lines[n] = f"{entry[1]}/{entry[2]}{entry[3]}"
@@ -271,8 +309,9 @@ def todo_items(files, config, gate):
     files.change(path, lines)
 
 
-def config_items(files, config, director):
+def config_items(files, config, director, install):
     if config:
+        top = meant_top(director, install)
         text = files.read(config)
         for problem in tool("setup_check").check_config(text or "", []):
             files.item("CONFIG", False, config, None, problem.split(": ", 1)[-1], "fix the key (director_work.example.json shows each)")
@@ -281,7 +320,7 @@ def config_items(files, config, director):
         except (ValueError, AttributeError):
             entries = None
         for entry in entries if isinstance(entries, list) else []:
-            if isinstance(entry, str) and "/" not in entry:
+            if isinstance(entry, str) and "/" not in entry and top is not False:
                 files.item("SCOPE_BARE", False, config, None, f"protected_tests {entry} now matches in any folder",
                            f"write /{entry} (the top folder only) or leave it")
     for path in sorted(files.texts):
@@ -530,11 +569,11 @@ def main(argv=None):
             return code
         log = files.read(director / "DIRECTOR_LOG.md") or ""
         dispatched = {hit[1].upper() for hit in map(gate.DISPATCH.fullmatch, log.split("\n")) if hit}
-        scope_items(files, director, dispatched, gate)
+        scope_items(files, director, dispatched, gate, tool("install"))
         version_items(files, director, tool("install"))
         state_items(files, director)
         todo_items(files, config, stop)
-        config_items(files, config, director)
+        config_items(files, config, director, tool("install"))
     except (OSError, ValueError) as error:
         print(f"FAIL {error}")
         print("MIGRATE: INVALID items=0 auto=0 manual=0 changed_files=0")

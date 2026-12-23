@@ -4783,6 +4783,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "DW's own sample messages, found by the list of the installation, are never taken for the message the user got."
+    },
+    {
+      "name": "test_fix11_an_upgrade_narrows_no_list",
+      "ki": "KI-314",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "migrate_check --write leaves the SCOPE and FORBIDDEN of a project that had 5.1.0 or later, and of every finished order, as they are."
     }
   ]
 }

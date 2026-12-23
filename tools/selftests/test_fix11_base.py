@@ -95,3 +95,28 @@ def test_fix11_dw_samples_are_no_message(tmp):
             os.utime(path, (time.time() + 500, time.time() + 500))
     found = sorted(p.relative_to(director).as_posix() for p in ledger.messages_to_po(director))
     check("fix11 samples: the project's own are, whatever their name", found == ["reports/m.md", "tools/samples_of_mine.md", "tools_notes/plain_good.md"], found)
+
+
+def test_fix11_an_upgrade_narrows_no_list(tmp):
+    """B-3: `README.md` already meant any folder in 5.1.0. Only a project that had an older version gets `/README.md`, never in a finished order."""
+    order = "# {0} x\nFORBIDDEN:\n- README.md\n- *.env\n"
+    log = "# LOG\n2026-12-01 | DISPATCH WO-002 rev=1 sha=" + "a" * 64 + "\n2026-12-02 | WO-003 PASS | DD-01\n2026-12-03 | DONE WO-004 | x\n"
+
+    def project(name, versions, rules=""):
+        root = tmp / name
+        f502_write(root, {"DIRECTOR/director_work.json": '{"protected_tests": ["test_a.py"]}', "DIRECTOR/DIRECTOR_LOG.md": log, "DIRECTOR/reviews/WO-005-verdict.md": "VERDICT: PASS\n",
+                          "DIRECTOR/DIRECTOR_OPERATING_RULES.md": rules, **{f"DIRECTOR/orders/WO-00{n}.md": order.format(f"WO-00{n}") for n in range(1, 6)},
+                          **{f"DIRECTOR/tools.bak-{v}-20261201-0{n}0000/INSTALL_MANIFEST.json": json.dumps({"schema": "dw-install/1", "version": v, "files": []}) for n, v in enumerate(versions)}})
+        code, out = run("migrate_check.py", "--project", root, "--write")
+        return out, {p.stem[-1]: p.read_text(encoding="utf-8") for p in sorted((root / "DIRECTOR" / "orders").glob("*.md"))}
+
+    same = {str(n): order.format(f"WO-00{n}") for n in range(1, 6)}
+    for name, versions, rules in (("fix11d", ["5.1.0+cld.6"], ""), ("fix11e", ["5.1.0", "6.0.0"], "DIRECTOR-WORK 5.1.0\n")):
+        out, texts = project(name, versions, rules)
+        check(f"fix11 scope: {versions}: nothing listed, nothing changed", texts == same and "SCOPE_BARE" not in out, out[-600:])
+    out, texts = project("fix11f", ["5.0.2+cld.1", "6.0.0"])
+    check("fix11 scope: from 5.0.2 the open order is changed, the others are not", texts == dict(same, **{"1": same["1"].replace("README", "/README").replace("*.env", "/*.env")}), texts)
+    check("fix11 scope: a dispatched or reviewed one is listed, a finished one is not", [f"WO-00{n}.md" in out for n in range(1, 6)] == [True, True, False, False, True], out[-900:])
+    for name, versions in (("fix11g", []), ("fix11h", ["5.0.2", "5.1.0"])):
+        out, texts = project(name, versions)
+        check(f"fix11 scope: {versions}: not known which, only said", texts == same and "SCOPE_BARE [manual]" in out and "SCOPE_BARE [auto]" not in out, out[-600:])
