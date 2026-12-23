@@ -43615,7 +43615,7 @@ def test_ki_365_other_forms_of_block_and_gate(tmp):
 
 
 F520_CODE = ["const TOKEN = new RegExp(source)", "token = make_token(user)", "const token = process.env.API_TOKEN;", "token: string;",
-             "password=password, user=user", "id-token: write", "secret = None", "token = $TOKEN", "token = /[a-z]+/gi;",
+             "password=password, user=user", "id-token: write", "secret = None", "token = $TOKEN",
              "https://example.com:443?mail=a@b.c", "api_key = settings.api_key", "password: str = None"]
 F520_SECRET = ["token = 'abc def ghi SYNTHTAIL'", "password=hunter2SYNTHTAIL", "API_KEY=SYNTHTAILabcdefgh1234", "token: SYNTHTAIL99x",
                "https://user:SYNTHTAIL9@host/x", "password = correct.horse9.SYNTHTAIL"]
@@ -43630,8 +43630,8 @@ def test_ki_366_mask_leaves_program_text(tmp):
     def wrong(module):
         return [t for t in F520_CODE if module.mask(t)[0] != t] + [t for t in F520_SECRET if "SYNTHTAIL" in module.mask(t)[0]]
     check("ki366 program text is kept, secrets are masked", not wrong(mask), [mask.mask(t)[0] for t in wrong(mask)])
-    for what, swap in (("program text is masked", ('if kind == "assignment" and CODE_VALUE', "if False and CODE_VALUE")),
-                       ("a port is a password", (r"(?!\d{1,5}[?#])", ""))):
+    for what, swap in (("program text is masked", ('if kind == "assignment" and program_text(', "if False and program_text(")),
+                       ("a port is a password", (r":\d{1,5}[?#][\w.-]+=)", ":NEVER)"))):
         module = mutant(TOOLS / "secret_mask.py", [swap], "ki366")
         if module:
             killed(f"ki366 {what}", wrong(module))

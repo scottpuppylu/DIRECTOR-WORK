@@ -4807,6 +4807,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a line of the register that names an ID others wait for is asked about in any wording and with any prefix, once; 不算 lists the rows that wait."
+    },
+    {
+      "name": "test_fix11_a_secret_in_plain_words_is_masked",
+      "ki": "KI-366",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every secret 5.1.0 masked is masked: words without a digit, dotted words, NAME=value with brackets; token=token, a type, new X(...), a variable that is read and a call are left."
     }
   ]
 }

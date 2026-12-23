@@ -195,3 +195,40 @@ def test_fix11_a_decision_that_names_what_others_wait_for(tmp):
     got, said = told(old + row.replace("沒空", "不想做"))
     check("fix11 mentions: 不算 lists the ones that wait", code == 0 and got == ["LATER_WAKE_GONE"] and "還有 2 件在等" in said, said[-700:])
     check("fix11 mentions: a key nobody gave", ask("mentions", "--key", "M-00000000", "--answer", "算數")[0] == 1)
+
+
+FIX11_SECRETS = ["DB_PASSWORD=synthtail", "MYSQL_ROOT_PASSWORD=synthtail docker compose up", "POSTGRES_PASSWORD=postgres_password", "password = synthtail", "SECRET=thisisasynthtail",
+                 "SECRET_KEY=django.secret.key", "API_KEY=prod.key.live", "PASSWORD=correct.horse.battery", "password=correct_password(1)", "password = correct_password (temp)",
+                 "password = correct(horse)battery", "PASSWORD = correct_password(1)", "password: correct_password(1)", "password=$synthtail", "password=${synthtail", "password={{synthtail",
+                 "password=string", "password: write", "token=null", "PASSWORD=/abc/", "password = synth[0]", "docker run -e PASSWORD=pass(1) img", "Server=x;Password=my_pass(1);",
+                 "https://h.example/?user=a&password=pass(1)", "--password=password", "--password password", "PASSWORD=PASSWORD", "export token=abc.def.ghi", "postgres://admin:123?pw@host/x",
+                 "postgres://admin:123?a=b@host/x", "set PASSWORD=none", "password: secret.value.here", "secret: optional", "password = new synthtail", "SECRET=new Secret(1)", "password: string-theory",
+                 "api_key: prod.api_key", "password = my.password.x", "password=token", "password: true-love"]
+FIX11_CODE = ["token=token", "password=password, user=user", "token = self.token", "api_key = settings.api_key", "self.token = token", "token: string;", "password: str = None", "password: string | null",
+              "const TOKEN = new RegExp(source)", "const token = process.env.API_TOKEN;", 'token = os.environ["X"]', "TOKEN=${TOKEN}", "TOKEN=$CI_TOKEN", "token = make_token(user)",
+              "login(user, password=get_password(user))", "token = await getToken();", "{ token: getToken(), a: 1 }", "secret = None", '"auth": true,', "id-token: write"]
+
+
+def test_fix11_a_secret_in_plain_words_is_masked(tmp):
+    """甲-1: a password with no quotes and no digit is masked as in 5.1.0. Only what can be nothing but program text is left as it is."""
+    def wrong(module):
+        return [t for t in FIX11_SECRETS if "[MASKED:" not in module.mask(t)[0]] + [t for t in FIX11_CODE if module.mask(t)[0] != t]
+
+    mask = load_tool_240("secret_mask")
+    check("fix11 mask: secrets are masked, program text is kept", wrong(mask) == [], wrong(mask))
+    for name, text, code in (("a.env", "DB_PASSWORD=synthtail\n", 1), (".env.local", "password = correct_password(1)\n", 1), ("b.py", "token = make_token(user)\n", 0), ("c.env", "PASSWORD=${PASSWORD}\n", 0)):
+        (tmp / name).write_text(text, encoding="utf-8")
+        got, out = run("secret_mask.py", "--check", tmp / name)
+        check(f"fix11 mask: --check {name}", got == code, out)
+    log = tmp / "fix11.jsonl"
+    call = {"tool_name": "Bash", "tool_input": {"command": "MYSQL_ROOT_PASSWORD=synthtail docker compose up"}, "cwd": str(tmp), "session_id": "s", "hook_event_name": "PostToolUse", "tool_response": {"stdout": "x"}}
+    subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)], input=json.dumps(call).encode("utf-8"), capture_output=True, cwd=tmp)
+    said = log.read_text(encoding="utf-8")
+    check("fix11 mask: the action log does not hold it", "MASKED:assignment" in said and "synthtail" not in said, said[-300:])
+    start = time.monotonic()
+    for text in ("token = f(" + "(" * 20000, "token = " + "a." * 20000, "token = f(x), " * 20000, '{"token":"' + "password=a(" * 9000):
+        mask.mask(text)
+    check("fix11 mask: a long line does not hold it up", time.monotonic() - start < 20, time.monotonic() - start)
+    for what, swap in (("a line NAME=value", ("if joined and not inside:", "if False:")), ("a name in capitals", ("called = not capitals and", "called ="))):
+        module = mutant(TOOLS / "secret_mask.py", [swap], "fix11mask")
+        killed(f"fix11 mask {what}", module and wrong(module))
