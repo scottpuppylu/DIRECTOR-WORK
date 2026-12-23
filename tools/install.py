@@ -851,6 +851,10 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
     if back_already:  # only what comes after the swap is left
         source, record = to, read_record(to)
     if source is None:
+        near = next((v for v, _ in found if version and numbers(v) == numbers(version)), None)
+        if near:  # a platform's version carries its mark: 5.1.0+cld.6
+            return 2, lines + [f"ROLLBACK: FAIL 沒有動到任何檔。這個專案的 {version} 是 {near}，跑下面這一行（平台的部分也會一起退）：",
+                               *back_line(to, pathlib.Path(__file__).resolve().parent.parent, near)]
         have = "、".join(dict.fromkeys(v for v, _ in found)) or "none"
         return 2, lines + [f"ROLLBACK: FAIL {now or 'no version'} is what is there now, and there is no backup of {version or 'an older version'} beside {to} (there: {have}); "
                            "give a rules checkout of it with --rules DIR"]
@@ -870,7 +874,8 @@ def rollback(to, version=None, rules=None, repo=None, execute=False):
             lines += settings_back(to, tree, has, False)
         lasting = consent.stop_lasting(places, version, write=False) if stops else []
         lines += [f"~ WOULD_STOP {len(lasting)} 條長期同意：{'、'.join(lasting)}"] if lasting else []
-        return 0, lines + [f"ROLLBACK: DRY_RUN version={version} (add --execute to go back; nothing in the project is deleted)"]
+        return 0, lines + [*back_line(to, pathlib.Path(__file__).resolve().parent.parent, version),
+                           f"ROLLBACK: DRY_RUN version={version} (the BACK line goes back; nothing in the project is deleted)"]
     mine = take_lock(lock)
     if not mine:
         return 1, lines + [f"ROLLBACK: BUSY {lock} exists: another install is running; run again after it ends"]

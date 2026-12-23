@@ -120,3 +120,34 @@ def test_fix11_an_upgrade_narrows_no_list(tmp):
     for name, versions in (("fix11g", []), ("fix11h", ["5.0.2", "5.1.0"])):
         out, texts = project(name, versions)
         check(f"fix11 scope: {versions}: not known which, only said", texts == same and "SCOPE_BARE [manual]" in out and "SCOPE_BARE [auto]" not in out, out[-600:])
+
+
+def test_fix11_the_line_that_goes_back(tmp):
+    """B-4: a backup named 5.1.0+cld.6 is not found as 5.1.0: the whole line of that platform is printed, and a dry run prints it again."""
+    pack = tmp / "fix11pack"
+    shutil.copytree(TOOLS, pack / "tools", ignore=shutil.ignore_patterns("selftest*", "samples", "__pycache__"))
+    shutil.copytree(TOOLS.parent / "templates", pack / "templates")
+    f502_write(pack, {"VERSION": "6.0.0+oth.2\n", "adapters/other/VARIANT.json": '{"rollback_command": "adapters/other/setup.py rollback"}', "adapters/other/setup.py": "x = 1\n"})
+    root = tmp / "fix11i"
+    f502_write(root, {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+    to = root / "DIRECTOR" / "tools"
+
+    def go(*args):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(pack / "tools" / "install.py"), *map(str, args)], capture_output=True, encoding="utf-8", cwd=root)
+        return done.returncode, done.stdout + done.stderr
+
+    go("install", "--to", to, "--execute")
+    record = json.loads((to / "INSTALL_MANIFEST.json").read_text(encoding="utf-8"))
+    (to / "INSTALL_MANIFEST.json").write_text(json.dumps(dict(record, version="5.1.0+oth.1")), encoding="utf-8")
+    code, first = go("install", "--to", to, "--execute")
+    line = next((x for x in first.splitlines() if x.startswith("~ BACK")), "")
+    check("fix11 back: the upgrade prints the platform's line", code == 0 and "setup.py" in line and "--version 5.1.0+oth.1 --execute" in line, first[-600:])
+    before = {p: p.read_bytes() for p in to.rglob("*") if p.is_file()}
+    code, out = go("rollback", "--to", to, "--version", "5.1.0", "--execute")
+    check("fix11 back: --version 5.1.0 changes nothing and prints that line", code == 2 and line in out.splitlines() and before == {p: p.read_bytes() for p in to.rglob("*") if p.is_file()}, out[-600:])
+    code, out = go("rollback", "--to", to)
+    check("fix11 back: the line is printed again when it was lost", code == 0 and line in out.splitlines(), out[-600:])
+    code, out = go("rollback", "--to", to, "--version", "4.0.0")
+    check("fix11 back: no such version is said as before", code == 2 and "there is no backup of 4.0.0" in out, out[-400:])
+    said = (TOOLS.parent / "docs" / "15_upgrading.md").read_text(encoding="utf-8") + (TOOLS.parent / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## 5.")[0]
+    check("fix11 back: the pages name no version to type", "--version 5.1.0 --execute" not in said and "~ BACK" in said)

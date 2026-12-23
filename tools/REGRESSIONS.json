@@ -4791,6 +4791,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "migrate_check --write leaves the SCOPE and FORBIDDEN of a project that had 5.1.0 or later, and of every finished order, as they are."
+    },
+    {
+      "name": "test_fix11_the_line_that_goes_back",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "install.py rollback --version 5.1.0 where the backup is 5.1.0+oth.1 changes nothing and prints the platform's own whole line; a dry run prints it again."
     }
   ]
 }
