@@ -4663,6 +4663,78 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "no grant and no verified approval rests on a typed line without a sender; a marked, queued or picked one does; a missing or home-made conversation lets nothing through."
+    },
+    {
+      "name": "test_fix9_the_words_group_on_a_platform_with_another_default",
+      "ki": "KI-408",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the words group sets the strength it asks about itself; it passes where the default strength is light."
+    },
+    {
+      "name": "test_fix9_the_way_back_of_a_platform",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "rollback_command in VARIANT.json is the line an upgrade prints for going back; without it install.py rollback; a wrong one is said and the usual line printed."
+    },
+    {
+      "name": "test_fix9_a_backup_folder_is_no_platform",
+      "ki": "KI-192",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "adapters/NAME.bak-... that an upgrade keeps changes no answer of the tools that look through adapters/; a real second platform is still told."
+    },
+    {
+      "name": "test_fix9_a_platform_without_a_hook_file",
+      "ki": "KI-405",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "hook_files {none: WHY}: no guard passes for connected, health and rollback say that nothing was looked at; an empty list or reason stays an error."
+    },
+    {
+      "name": "test_fix9_a_list_of_files_is_asked_like_one",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete of a,b, an array, a pipe, a loop or a cmd list is asked first like one file; tracked, missing and own files are not; a yes covers exactly the names."
+    },
+    {
+      "name": "test_fix9_a_platforms_checks_of_words",
+      "ki": "KI-404",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "read_and_go adds the checks of a platform; an unknown name, or one of the base with another meaning, lets nothing go."
+    },
+    {
+      "name": "test_fix9_a_look_is_no_use",
+      "ki": "KI-372",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "asking first (look) takes no use, doing takes one; one yes never does it twice, also when something else ran after the look."
+    },
+    {
+      "name": "test_fix9_what_ran_in_another_form",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "calls_of and same_host of the platform's reader are asked; when nobody can tell, the grant says NOT_CHECKED or is refused, and no check counts as run."
+    },
+    {
+      "name": "test_fix9_an_approval_in_another_conversations_words",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a line of another conversation, a teammate or the platform approves no spec."
     }
   ]
 }

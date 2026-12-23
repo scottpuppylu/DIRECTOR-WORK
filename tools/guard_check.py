@@ -286,7 +286,7 @@ def main(argv=None):
         print(f"NOTE    ar_repeat: no known-issues ledger{' at ' + ledger.as_posix() if ledger else ''} (--ledger), not checked")
     else:
         regressions = []
-        variant_files = sorted((rules / "adapters").glob("*/REGRESSIONS.json"))
+        variant_files = _load("variant_info").adapter_files(rules, "REGRESSIONS.json")
         for path in [rules / "tools" / "REGRESSIONS.json"] + variant_files:
             try:
                 regressions += json.loads(path.read_text(encoding="utf-8-sig")).get("tests", [])

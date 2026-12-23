@@ -549,7 +549,7 @@ def director_read(name, folder, problems, which=None, bind="", offer=True):
         consent = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(consent)
         key, why = consent.stopped_at(str(folder), name, "\n".join(picked), bind)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, KeyError) as error:
         return problems, [f"READ_AND_GO {type(error).__name__}：這裡記不了，只能照上面說的改"] if offer else []
     if why:
         return [p for p in problems if p not in picked], [f"{p}; read by the Director: {why}" for p in picked]

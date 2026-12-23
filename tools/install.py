@@ -500,6 +500,8 @@ def platform_hooks(trees):
             runs = sorted({m for entries in data["hooks"].values() for m in re.findall(r"([\w-]+\.py)", json.dumps(entries))})
             out += [f"~ NOTE {path.as_posix()} connects the guards of this platform ({', '.join(runs)}); it is not changed here: run the hook setup of that "
                     "platform's version that is back"] if runs else []
+    if not named[0]:
+        return [f"~ NOTE this platform has no hook file ({neighbour('variant_info').no_hook_file()}): none was looked at, and none is to be set up"]
     return out or [f"~ NOTE no hook of this platform is connected ({', '.join(f for f in named[0] if not f.startswith('~/'))}): run its hook setup"]
 
 
@@ -604,6 +606,18 @@ def papers(to, rules):
     return made
 
 
+def back_line(to, rules, before):
+    """The line that goes back to BEFORE: the platform's own command for it (rollback_command of its VARIANT.json) takes its own part back too."""
+    out, words, top = [], [(pathlib.Path(rules) / "tools" / "install.py").as_posix(), "rollback"], pathlib.Path(to)
+    try:
+        own = neighbour("variant_info").own_command("rollback_command", pathlib.Path(rules) / "tools")
+    except ValueError as error:
+        own, out = None, [f"~ NOT_CHECKED {error}; the line below takes back the tools only"]
+    if own:
+        words, top = [pathlib.Path(own[0]).as_posix(), *own[1:]], top.parent
+    return out + [f'~ BACK 要退回 {before}：python -I -X utf8 "{words[0]}" {" ".join([*words[1:], ""])}--to "{top.as_posix()}" --version {before} --execute']
+
+
 def upgrade_lines(to, rules, version, before, execute, repo=None):
     """What an install of another version leaves to do: the empty tables, the one question for the user, the settings command."""
     try:
@@ -628,8 +642,7 @@ def upgrade_lines(to, rules, version, before, execute, repo=None):
             lines += [f"~ CONSENT_STOPPED {len(stopped)} 條長期同意在退回舊版時停用了：{'、'.join(stopped)}。要再用，總監讀過那句原話再登記一次（{neighbour('consent').called()} grant --always）"] if stopped else []
             lines += ["NEXT 換上新版的掛鉤和設定：" + " ".join(setup_command(to, tree, True)) for tree in wired(to, repo)
                       if {n for _, _, d in settings_of(tree) for *_, n in hooks_on(d, to, tree)} != {"stop_gate.py"}]  # it took only that one
-            back = pathlib.Path(rules) / "tools" / "install.py"
-            lines.append(f'~ BACK 要退回 {before}：python -I -X utf8 "{back.as_posix()}" rollback --to "{pathlib.Path(to).as_posix()}" --version {before} --execute')
+            lines += back_line(to, rules, before)
         return lines
     except Exception as error:  # noqa: BLE001 - the tools are in place; what was not done is said
         return [f"~ NOT_CHECKED upgrade questions and empty tables: {type(error).__name__}: {error}; run migrate_check.py"]

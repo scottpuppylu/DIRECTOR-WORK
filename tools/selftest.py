@@ -35438,7 +35438,7 @@ def test_pb2_regress_own_tmp_adapter_registry(tmp):
     rg410_cases("pb2 regress", cases)
     rg410_mutants("pb2 regress", cases, (
         ("shared tmp", [("                more, made = run_one(module, fn, own)", "                more, made = run_one(module, fn, tmp)")]),
-        ("no adapter registry", [('    paths = [registry] + ([] if a.registry else sorted((repo / "adapters").glob("*/REGRESSIONS.json")))',
+        ("no adapter registry", [('    paths = [registry] + ([] if a.registry else adapter_files(repo, "REGRESSIONS.json"))',
                                   "    paths = [registry]")]),
         ("no cross-file duplicate", [("            if name in where and where[name] != label:", "            if False:")]),
     ))
@@ -43178,7 +43178,7 @@ def test_ki_372_what_changed_and_who_records(tmp):
         return out + ["changed before the record"] * (not k.grant([*lines, edit], push, message=0, consent=consent))
     check("ki372 what changed", not (left := changed(k.consent)), left)
     for what, swaps in (("the remote", [('    if mine.get("url") != action.get("url"):', "    if False:")]), ("the commit", [('    if moved and not grant.get("always"):', "    if False:")]),
-                        ("an edit before the record", [('    if action["kind"] not in ("mcp", "run", *OWN_KINDS) and remote_changed(path, cite["offset"]):', "    if False:")])):
+                        ("an edit before the record", [('    if action["kind"] not in ("mcp", "run", *OWN_KINDS) and remote_moved(path, cite["offset"], action, record):', "    if False:")])):
         module = mutant(TOOLS / "consent.py", swaps, "ki372w")
         if module:
             killed(f"ki372 {what}", changed(module))
@@ -44945,11 +44945,13 @@ def test_ki_408_the_words_go_to_the_model(tmp):
     top = pathlib.Path(tmp) / "ki408"
     top.mkdir(parents=True)
     safety, gate, consent = load_tool_240("safety_gate"), load_tool_240("gate_check"), load_tool_240("consent")
+    safety.DEFAULT_STRENGTH = "standard"  # a platform version may have another default; what is tested here is light below standard
     entry = lambda answer, n=7, status="answered": (
         f"ID: OD-{n}\nCREATED: 2026-12-22 10:00\nSTATUS: {status}\nQUESTION: strength light for this project?\nANSWER: {answer}\nRESOLUTION:\n\n")
     page = lambda text: (top / "PO_PENDING.md").write_text(text, encoding="utf-8")
 
     def look(module=safety):
+        module.DEFAULT_STRENGTH = "standard"
         config, notes = module.from_data({"strength": "light"})[0], []
         config["_dir"] = str(top)
         return module.loosening_problems(config, "Standard", notes), "\n".join(notes), config["tests_first"]

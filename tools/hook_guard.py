@@ -1024,7 +1024,7 @@ def string_run(name, args):
         flag = next((k for k, a in enumerate(args) if re.fullmatch(r"-[a-z]*c[a-z]*", a)), None)
         return None if flag is None or flag + 1 >= len(args) else (args[flag + 1], "bash")
     if name == "cmd":
-        flag = next((k for k, a in enumerate(low) if a in ("/c", "/k", "/r")), None)
+        flag = next((k for k, a in enumerate(low) if a in ("/c", "/k", "/r", "//c", "//k", "//r")), None)  # Git Bash hands //c on as /c
         return None if flag is None else (" ".join(args[flag + 1:]), "cmd")
     if name in ("powershell", "pwsh"):
         found = powershell_run(args)
@@ -3233,6 +3233,7 @@ class Args(list):
     ps = False  # 5.1.0 (KI-296): a command of a PowerShell script
     text = False  # 5.1.0 (KI-296): 'set' alone is text in PowerShell (ps_shown reads & 'printenv')
     first = ""  # 6.0.0 (KI-369): the command name as written, for $T='x', which is no command
+    cmd = False  # 6.0.0: a command of cmd.exe, which cuts its words at , ; and = too
 
 
 PIPE_RESET = ("", ";", "&&", "||", "&", "\n", "$(", "`")
@@ -3397,7 +3398,7 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
         if not args:
             continue
         name, rest = command_name(args[0]), Args(args[1:])
-        rest.ps, rest.first = shell == "powershell", str(args[0])
+        rest.ps, rest.cmd, rest.first = shell == "powershell", shell == "cmd", str(args[0])
         rest.text = rest.ps and not rest and getattr(args[0], "quoted", False)
         if "xargs" in wrappers or shell == "powershell":
             rest.piped = tuple(piped)
@@ -3914,6 +3915,63 @@ DELETE_CHECK = {"record": ".dw_delete_guard.jsonl", "ttl_hours": 12,
 MEMORY_GLOB = "~/.claude/projects/*/memory/**"
 VALUE_OPTS = {"-erroraction", "-ea", "-warningaction", "-wa", "-filter", "-include", "-exclude", "-name", "-type",
               "-maxdepth", "-mindepth", "-mtime", "-newer", "-path", "-iname"}
+
+
+def names_in(word, ps, cwd):
+    """[(name, path or None)] one word of a delete stands for (6.0.0): each name of a PowerShell or cmd list a,b on its own, and the word as it
+    is when there is such a file. None: known only when it runs (a variable, a pattern that finds something)."""
+    text, parts = str(word), [a for a in getattr(word, "alts", ()) or () if a != word]
+    given = len(parts) == 1 and "," not in text  # $f, and the line gave it one value
+    if getattr(word, "unknown", False) or ps and not given and (word.startswith("@") or re.search(r"(?i)\$(?!env:|\{env:|home\b)", text)):
+        return [(text, None)]
+    listed = "," in text or not ps and re.search(r"[;=]", text)
+    if len(parts) > 1 and not listed:  # a name the line gave more than one value
+        return [(text, None)]
+    if not parts and listed and not ps:
+        parts = re.split(r"[,;=]", text)
+    parts = parts or [text]
+    out = []
+    for part in dict.fromkeys([p for p in parts if p.strip()] + [text] * bool(listed and os.path.lexists(arg_path(text, cwd)))):
+        written = os.path.expanduser(os.path.expandvars(re.sub(r"\$\{env:(\w+)\}|\$env:(\w+)", lambda v: os.environ.get(v[1] or v[2], v[0]), part, flags=re.I))).replace("\\", "/")
+        full = None if re.search(r"[*?$%`]", written) else arg_path(part, cwd)
+        if full and "[" in written and [p for p in glob.glob(full) if arg_path(p, cwd) != full]:
+            full = None
+        out.append((written, full))
+    return out
+
+
+PS_QUOTED = r"(?:'[^'\n]*'|\"[^\"$`\n]*\")"
+PS_LIST = re.compile(rf"(?<![\w$\])])@\(\s*({PS_QUOTED}(?:\s*,\s*{PS_QUOTED})*)\s*\)(?=\s*(?:[;|\n)}}]|-\w|$))")
+
+
+def all_own(call, named, line, shell):
+    """Did this agent make each file a delete names, and nobody else touch it (as delete_check has it for one name)?"""
+    if HIDDEN_NAMES[shell == "powershell"].search(line):
+        return False
+    files = files_taken(named, call.get("cwd"))
+    own, _ = (made_by(call, files, call.get("cwd")) if files else None) or ([], [])
+    return bool(files) and len(own) == len(files)
+
+
+def names_taken(data, commands, cwd, home):
+    """delete_targets() for the question to the user and for his yes: every name a delete takes (names_in), and (what is written, None) for a
+    delete that says in no name what it takes, also when another one on the line does."""
+    rule, out = next((r for r in data["rules"] if r.get("id") == "G10"), None), []
+    for name, rest in commands:
+        if rule is None or not any(m["kind"] == "shell" and shell_match(m, name, rest, cwd, home) for m in as_list(rule["match"])):
+            continue
+        ps = rest.ps or name in ("remove-item", "ri")  # his yes is recorded from the words alone
+        if ps or rest.cmd:
+            view = Args(rest)
+            view.ps = ps
+            words = deleted_words(name, view)
+            goes_on = words and words[-1].rstrip().endswith(",")  # a, and the next line
+            found = [(" ".join(rest), None)] if words is None or goes_on else [n for w in words if w.strip() or getattr(w, "unknown", False) for n in names_in(w, rest.ps, cwd)]
+        else:
+            found = delete_targets(data, [(name, rest)], cwd, home)
+            found = [n for w, full in found for n in (names_in(w, False, cwd) if full and re.search(r"[,\[]", w) else [(w, full)])]
+        out += found or [(" ".join([name, *rest]), None)]
+    return out
 
 
 def delete_targets(data, commands, cwd, home):
@@ -6252,7 +6310,7 @@ def run_action(text, shell, folder, data, profile="worker"):
                 for m in as_list(r["match"]) if m["kind"] == "shell" and shell_match(m, name, rest, folder, home)), None)
     line = " ".join([name, *map(str, rest)])
     if hit and hit[0] == "delete":
-        named = delete_targets(data, commands, folder, home)
+        named = names_taken(data, commands, folder, home)
         if not named or any(full is None for _, full in named) or any(re.search(r"(?i)\$\{?(?:env:)?(?:OLD)?PWD\b|%CD%", str(w)) for w in rest):  # not the hook's folder
             return None, "write out the whole name of every file (no wildcard, no variable): the user agrees to names"
         return {"kind": "run", "gone": True, "folder": folder, "names": [full for _, full in named],
@@ -6447,7 +6505,7 @@ def python_asks(call, command, shell, data, profile, config, now):
     if not re.search(r"py", command, re.I) or call.get("python_line"):
         return None
     codes, inner = [], "'\\''" if shell == "bash" else "''"
-    quote = lambda w: w if re.fullmatch(r"[\w./:=@%+,*-]+", w) else "'" + w.replace("'", inner) + "'"  # noqa: E731
+    quote = lambda w: w if re.fullmatch(r"[\w./:=@%+*-]+", w) else "'" + w.replace("'", inner) + "'"  # noqa: E731
     try:
         read_inline(command, shell, list(simple_commands(FD_DUP.sub(" ", command), shell)), call.get("cwd"), None, codes)
     except Exception:  # noqa: BLE001 - not readable: the other checks still look at the line
@@ -6508,8 +6566,11 @@ def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=No
         if category in ("send", "push", "force_push") and matched and all(nobody_sees(n, r) for n, r in matched):
             continue
         if category == "delete":
-            named, base = delete_targets(data, commands, cwd, home), delete_folder(commands, cwd)
-            if base and named and all(full and comes_back(arg_path(word, base)) for word, full in named):
+            flat = PS_LIST.sub(r" \1 ", command) if shell == "powershell" else command  # @('a', 'b') is the list 'a', 'b'
+            commands = commands if flat == command else list(simple_commands(FD_DUP.sub(" ", flat), shell))
+            base = delete_folder(commands, cwd)
+            named = names_taken(data, commands, base, home) if base else []
+            if named and all(full for _, full in named) and (all(comes_back(full) for _, full in named) or all_own(call, named, flat, shell)):
                 continue
         if category == "config" and not (matched or re.search(r"(?i)settings[\w.-]*\.json", command)) or category == "config" and matched:
             continue  # a setting of git or of the machine loosens nothing here; another file is no settings file
@@ -7159,6 +7220,9 @@ def deleted_words(name, rest):
             return None
         if PS_REMOVE[full[0]] == 0:
             continue
+        if value and len(getattr(word, "alts", ())) > 1:  # -LiteralPath:a,b
+            value = Word(value)
+            value.alts = (word.alts[0].partition(":")[2], *word.alts[1:])
         values = [value] if value else words[:1]
         words = words if value else words[1:]
         while values and values[-1].endswith(",") and words:  # a, b

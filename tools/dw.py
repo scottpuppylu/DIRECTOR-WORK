@@ -285,9 +285,12 @@ def main(argv=None):
         (todo if "WARN" in line else skipped).append(line.split("：")[0].strip("~ "))
     try:
         have, missing = wiring(repo, config)
+        none = _load("variant_info").no_hook_file()
         if a.what == "health" or not have:
-            print("GUARDS 接了：" + ("、".join(f"{n}（{'、'.join(e)}）" for n, e in sorted(have.items())) or "一個都沒有")
+            print("GUARDS 接了：" + ("、".join(f"{n}（{'、'.join(e)}）" for n, e in sorted(have.items())) or f"一個都沒有{f'（這個平台沒有掛鉤檔：{none}）' if none else ''}")
                   + ("；沒接：" + "、".join(missing) if missing else ""))
+        if none:
+            skipped.append("掛鉤檔：平台版寫明沒有，所以沒有去看哪些防護接上了")
         if not have:
             skipped.append("沒接自動檢查：工作途中不會有提醒，也擋不到動作；派工和交件的檢查在這裡跑")
     except Exception as error:  # noqa: BLE001
