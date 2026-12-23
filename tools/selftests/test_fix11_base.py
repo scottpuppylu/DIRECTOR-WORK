@@ -1,0 +1,76 @@
+"""6.0.0: what the final acceptance found: a typo waits for no card, a sample of the tools is no message to the user, an upgrade narrows no list, and more."""
+
+
+def fix11_repo(tmp, name, files, config="{}"):
+    root = tmp / name
+    f502_write(root, {"DIRECTOR/director_work.json": config, "DIRECTOR/DIRECTOR_LOG.md": "# log\n", ".gitignore": "DIRECTOR/\n", **files})
+    for args in (("init", "-q", "-b", "main"), ("config", "user.email", "a@example.com"), ("config", "user.name", "a"), ("config", "core.autocrlf", "false"),
+                 ("add", "-A"), ("commit", "-q", "-m", "one")):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+    return root
+
+
+def fix11_edit(root, name, old, new, session="s", **more):
+    return dict({"tool_name": "Edit", "tool_input": {"file_path": str(root / name), "old_string": old, "new_string": new}, "cwd": str(root), "session_id": session}, **more)
+
+
+def fix11_line(root, command, tool="Bash", session="s"):
+    return {"tool_name": tool, "tool_input": {"command": command}, "cwd": str(root), "session_id": session}
+
+
+def test_fix11_a_typo_waits_for_no_card(tmp):
+    """B-1: before the card is approved a change of three lines in a file git has runs, and its commit; all else waits as before."""
+    spec, guard = load_tool_240("spec_gate"), load_tool_240("hook_guard")
+    lines = "".join(f"line {n}\n" for n in range(40))
+    root = fix11_repo(tmp, "fix11a", {"a.js": lines, "b.js": lines, "c.js": lines, "d.js": lines, "core.js": lines, "docs/x.md": "接水裹\n"},
+                      '{"runtime": {"roles": {"core_files": ["core.js"]}}}')
+    director = root / "DIRECTOR"
+
+    def ask(call):
+        return spec.small_fix(call, director, guard)
+
+    ok, said = ask(fix11_edit(root, "docs/x.md", "接水裹", "接水果"))
+    check("fix11 small: a typo runs, said once", ok and len(said) == 1 and "SMALL_FIX" in said[0], (ok, said))
+    (root / "docs/x.md").write_text("接水果\n", encoding="utf-8")
+    ok, said = ask(fix11_edit(root, "a.js", "line 1\nline 2\nline 3\n", "one\ntwo\nthree\n"))
+    check("fix11 small: three lines, not said again", ok and said == [], (ok, said))
+    for command, tool in (("git commit -am 'typo'", "Bash"), ("git add docs/x.md && git commit -m 'typo'", "Bash"), ("git status; git add -A; git commit -m typo", "PowerShell"),
+                          ("git commit -m \"$(cat <<'EOF'\ntypo; rm -rf x\n\nCo-Authored-By: x\nEOF\n)\" -- docs/x.md", "Bash")):
+        got = ask(fix11_line(root, command, tool))
+        check(f"fix11 small: {command[:40]!r} runs", got[0], got)
+    for what, call in {"four lines": fix11_edit(root, "b.js", "line 1\nline 2\nline 3\nline 4\n", "1\n2\n3\n4\n"),
+                       "a whole file": {"tool_name": "Write", "tool_input": {"file_path": str(root / "b.js"), "content": lines + "x\n"}, "cwd": str(root), "session_id": "s"},
+                       "a new file": fix11_edit(root, "new.js", "", "x\n"), "a core file": fix11_edit(root, "core.js", "line 1\n", "x\n"),
+                       "a file of DIRECTOR": fix11_edit(root, "DIRECTOR/DIRECTOR_LOG.md", "log", "x"), "text that is not there": fix11_edit(root, "b.js", "nowhere", "x"),
+                       "a long text in one line": fix11_edit(root, "b.js", "line 5\n", "x" * 900 + "\n"), "all lines at once": fix11_edit(root, "b.js", "line", "x", tool_input={
+                           "file_path": str(root / "b.js"), "old_string": "line", "new_string": "x", "replace_all": True}),
+                       "a subagent": fix11_edit(root, "b.js", "line 1\n", "x\n", agent_id="a1")}.items():
+        got = ask(call)
+        check(f"fix11 small: {what} waits", not got[0], got)
+    (root / "new.js").write_text("x\n", encoding="utf-8")
+    for command in ("git add -A && git commit -m x", "git add new.js", "git commit -am x && git push", "git commit --amend -m x", "git commit --no-verify -am x", "git commit -m \"$(rm -rf b.js)\" -a",
+                    "git -c core.hooksPath=x commit -am x", "GIT_DIR=y git commit -am x", "git commit -am x > b.js", "echo x; git commit -am x", "bash -c 'git commit -am x; touch y'", "git commit -m x",
+                    "git checkout -- a.js", "git commit -am x --allow-empty", "git add \"$F\" && git commit -m x"):
+        got = ask(fix11_line(root, command))
+        check(f"fix11 small: {command!r} waits", not got[0], got)
+    (root / "new.js").unlink()
+    (root / "a.js").write_text(lines.replace("line 1\nline 2\nline 3\n", "one\ntwo\nthree\n"), encoding="utf-8")
+    done = ask(fix11_edit(root, "b.js", "line 10\nline 11\nline 12\n", "1\n2\n3\n"))[0]
+    (root / "b.js").write_text(lines.replace("line 10\nline 11\nline 12\n", "1\n2\n3\n"), encoding="utf-8")
+    got = ask(fix11_edit(root, "c.js", "line 1\n", "x\n"))
+    check("fix11 small: a fourth file waits", done and not got[0] and "4 個檔" in "".join(got[1]), (done, got))
+    (root / "b.js").write_text(lines.replace("line 1\n", "x\n").replace("line 20\n", "y\nz\n").replace("line 30\nline 31\nline 32\nline 33\nline 34\nline 35\n", "1\n2\n3\n4\n5\n6\n"), encoding="utf-8")
+    got = ask(fix11_line(root, "git commit -am x"))
+    check("fix11 small: a commit of more than ten lines waits", not got[0], got)
+    subprocess.run(["git", "commit", "-qam", "two"], cwd=root, check=True, capture_output=True)
+    check("fix11 small: after the commit the count starts again", ask(fix11_edit(root, "c.js", "line 1\n", "x\n"))[0])
+    (director / "director_work.json").write_text("{", encoding="utf-8")
+    check("fix11 small: core files not readable, waits", not ask(fix11_edit(root, "d.js", "line 1\n", "x\n"))[0])
+    # files the installation changed, or the user's own unfinished work, do not use the count up
+    other = fix11_repo(tmp, "fix11b", dict({f"{n}.js": lines for n in "abcdef"}, **{"long.md": "一二三四五六七八九十" * 100 + "\n"}))
+    for n in "abcde":
+        (other / f"{n}.js").write_text(lines + "mine\n" * 20, encoding="utf-8")
+    check("fix11 small: beside the user's unfinished work", spec.small_fix(fix11_edit(other, "f.js", "line 1\n", "x\n"), other / "DIRECTOR", guard)[0])
+    check("fix11 small: a typo in a long paragraph", spec.small_fix(fix11_edit(other, "long.md", "九十\n", "九十。\n"), other / "DIRECTOR", guard)[0])
+    wrong = mutant(TOOLS / "spec_gate.py", [("if lines > SMALL_LINES:", "if False:")], "small lines")
+    killed("small lines", wrong and wrong.small_fix(fix11_edit(other, "f.js", "line 1\nline 2\nline 3\nline 4\nline 5\n", "x\n1\n2\n3\n4\n"), other / "DIRECTOR", guard)[0])

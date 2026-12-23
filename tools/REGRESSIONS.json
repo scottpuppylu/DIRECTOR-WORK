@@ -4767,6 +4767,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a platform that says it has no compact setting is not asked about one; without a reason it is."
+    },
+    {
+      "name": "test_fix11_a_typo_waits_for_no_card",
+      "ki": "KI-354",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "before the card is approved an Edit of three lines in a tracked file and its commit run; a core file, a new file, a larger change and any other command wait."
     }
   ]
 }
