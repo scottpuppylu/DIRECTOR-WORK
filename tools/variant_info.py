@@ -16,10 +16,16 @@ without the field they read Claude Code's settings files.
   files  from the project's top folder, or from the home folder with ~/; JSON as Claude Code writes it ({"hooks": {EVENT: [...]}}) or one
          such object under each name ({NAME: {EVENT: [...]}})
   runs   optional: the base tools a hook program of the platform starts by itself, by event; they count only while the file runs that program
+
+6.0.0: "consent_command" names the command that records the user's yes on this platform; without it the texts name tools/consent.py.
+  "consent_command": "adapters/codex/cdx_consent.py"     or with fixed words after it: "adapters/other/run.py consent"
+  The file, from the folder above tools/, takes what consent.py takes (messages, grant, read, show ...). hook_guard.py holds it to the
+  same rule: a worker records nothing with it.
 """
 import argparse
 import json
 import pathlib
+import re
 import sys
 
 VARIANT_FILE = "VARIANT.json"
@@ -64,6 +70,18 @@ def hook_files(tools_dir=None):
     if problems:
         raise ValueError("; ".join(problems))
     return (files, runs) if values else None
+
+
+def consent_command(tools_dir=None):
+    """[full path of the file, fixed word, ...] of the field "consent_command", or None when no variant has it. ValueError: it cannot be used."""
+    folder = pathlib.Path(tools_dir) if tools_dir else pathlib.Path(__file__).resolve().parent
+    for name, value in variant_values("consent_command", folder)[0].items():
+        words = value.split() if isinstance(value, str) else []
+        if not words or not re.fullmatch(r"adapters/[\w./-]+\.py", words[0]) or ".." in words[0] or not (folder.parent / words[0]).is_file() or not all(
+                re.fullmatch(r"[\w-]+", w) for w in words[1:]):
+            raise ValueError(f'{name}: consent_command is written "adapters/NAME/FILE.py", a file that is there, with plain words after it if it needs them')
+        return [str(folder.parent / words[0]), *words[1:]]
+    return None
 
 
 def hook_settings(repo, tools_dir=None, user=True):

@@ -625,7 +625,7 @@ def upgrade_lines(to, rules, version, before, execute, repo=None):
         if execute and before and before != version:
             migrate.note_rows(director, version, [("換版本", before, f"升到 {version}", "—")])
             stopped = neighbour("consent").stopped([director, *project_trees(to, repo)])
-            lines += [f"~ CONSENT_STOPPED {len(stopped)} 條長期同意在退回舊版時停用了：{'、'.join(stopped)}。要再用，總監讀過那句原話再登記一次（consent.py grant --always）"] if stopped else []
+            lines += [f"~ CONSENT_STOPPED {len(stopped)} 條長期同意在退回舊版時停用了：{'、'.join(stopped)}。要再用，總監讀過那句原話再登記一次（{neighbour('consent').called()} grant --always）"] if stopped else []
             lines += ["NEXT 換上新版的掛鉤和設定：" + " ".join(setup_command(to, tree, True)) for tree in wired(to, repo)
                       if {n for _, _, d in settings_of(tree) for *_, n in hooks_on(d, to, tree)} != {"stop_gate.py"}]  # it took only that one
             back = pathlib.Path(rules) / "tools" / "install.py"

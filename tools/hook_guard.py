@@ -949,6 +949,26 @@ def parse(command, shell="bash"):
     return [words for _, words in parse_seps(command, shell)]
 
 
+@functools.lru_cache(maxsize=1)
+def consent_command():
+    """[file, fixed word, ...] when a platform names its own command for consent.py (variant_info.py), else None."""
+    if not (pathlib.Path(__file__).resolve().parent.parent / "adapters").is_dir():
+        return None
+    spec = importlib.util.spec_from_file_location("dw_variant_info", pathlib.Path(__file__).with_name("variant_info.py"))
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        return module.consent_command()
+    except (OSError, ValueError):  # consent.py says what is wrong with the field
+        return None
+
+
+def ours(text):
+    """A text of this file with the name of the command that records a yes on this platform. Never for text that is the user's or a command's."""
+    own = consent_command()
+    return re.sub(r"(?:tools/)?\bconsent\.py\b", lambda _: " ".join([pathlib.Path(own[0]).name, *own[1:]]), text) if own else text
+
+
 def git_reason(args):
     i = 0
     while i < len(args) and args[i].startswith("-"):
@@ -957,7 +977,7 @@ def git_reason(args):
         return None
     sub, rest = args[i], args[i + 1:]
     if sub == "push":
-        return ("git push needs the PO's approval (docs/08); ask the PO about this push by remote and branch, and after the "
+        return ours("git push needs the PO's approval (docs/08); ask the PO about this push by remote and branch, and after the "
                 "yes record it (tools/consent.py grant) and run `git push REMOTE BRANCH`: the hook checks the record")
     if sub == "reset" and "--hard" in rest:
         return "git reset --hard is forbidden (docs/08); use a WIP commit or git restore on named files"
@@ -971,10 +991,10 @@ def git_reason(args):
         if action == "push" and not any(a in ("-m", "--message") or a.startswith("--message=") for a in rest):
             return "git stash push needs -m UNIQUE_MARK (docs/08)"
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
-        return ("deleting a worktree needs the PO's approval (docs/08); ask the PO about this worktree by its folder, and after "
+        return ours("deleting a worktree needs the PO's approval (docs/08); ask the PO about this worktree by its folder, and after "
                 "the yes record it (tools/consent.py grant) and run `git worktree remove PATH`: the hook checks the record")
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
-        return ("deleting a branch needs the PO's approval (docs/08). Allowed: ask the PO about this branch by its whole name "
+        return ours("deleting a branch needs the PO's approval (docs/08). Allowed: ask the PO about this branch by its whole name "
                 "(delete the local branch NAME?), after the yes record it (tools/consent.py grant) and run `git branch -d NAME` (-D when "
                 "it is not merged): the hook checks the record; without a yes report it to the Director")
     if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(rest):
@@ -3157,6 +3177,8 @@ def load_rules(path):
         problems += review_problems(data["review"])
     if problems:
         raise RulesError(f"{path}: " + "; ".join(problems))
+    for rule in data["rules"] if consent_command() else ():
+        rule.update({key: ours(rule[key]) for key in ("reason", "allowed") if isinstance(rule.get(key), str)})
     return data
 
 
@@ -3823,8 +3845,9 @@ def lasting_yes(tool, own, kind=None):
         return "專案規則寫了外掛工具不用問；會刪東西的例外，每次都要列清單問使用者。"
     source = own.get("source") or ""
     line = source if re.search(r":\d+$", source) else "檔案:行號"
+    line, tool = (load_common().shell_word(x) or "照抄" for x in (line, tool))
     return (f"專案規則（{source}）寫了外掛工具不用問：會花錢、送出的，總監用使用者那句話登記一次長期，以後就不再問："
-            f"consent.py grant --always --rule {line} --message 編號 -- {tool}（花錢的再加 --limit 總額 --field 金額欄位；"
+            f"{ours('consent.py')} grant --always --rule {line} --message 編號 -- {tool}（花錢的再加 --limit 總額 --field 金額欄位；"
             "不知道是哪一則，先不寫 --message，它會告訴你怎麼找、怎麼問）")
 
 
@@ -3872,11 +3895,11 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
             return None
     except Exception:  # noqa: BLE001 - a question that cannot be remembered would come back for ever
         return None
-    record = f"python -I -X utf8 \"{str(pathlib.Path(__file__).with_name('consent.py')).replace(chr(92), '/')}\" tool"
+    record = load_consent().run_line() + " tool"
     text = (f"這一步還沒執行：`{tool}` {own['use'] if own else MCP_ASK}\n"
             + ("先讀它的說明，總監登記它是哪一類之後，照原樣再呼叫就會執行。" if held else "沒有這些後果，或使用者已經同意這一次：照原樣再呼叫一次就會執行。")
             + "還沒同意：先問使用者（工作線和子代理回報總監），不要換別的工具做同一件事。")
-    text += (f"\n總監登記一次它是哪一類：{record} {tool if rule else server} 查詢|可還原|花錢|送出|刪除（查詢、可還原以後不再問；其他三類每次都要對得到使用者的同意）"
+    text += (f"\n總監登記一次它是哪一類：{record} {load_common().shell_word(tool if rule else server) or '這個工具的全名'} 查詢|可還原|花錢|送出|刪除（查詢、可還原以後不再問；其他三類每次都要對得到使用者的同意）"
              + ("" if rule else "。登記整個伺服器時，名字有明顯字樣的工具仍各問一次"))
     if own and own["use"].lower() == "off":
         text += "\n" + lasting_yes(tool, own)
@@ -4237,7 +4260,7 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
 def guard_line(paths):
     """5.0.0 C2A (C1A ruling 20): the delete_guard command to run, with the paths filled in."""
     tool = str(pathlib.Path(__file__).with_name("delete_guard.py")).replace("\\", "/")
-    return " ".join([f"python {quote_blank(tool)}", *(quote_blank(p) for p in paths), "--repo . --record"])
+    return f"python {quote_blank(tool)} {load_common().shell_words(paths)} --repo . --record"
 
 
 def unlisted_delete(named, cwd):
@@ -6475,7 +6498,7 @@ def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=No
             line = f"edit {quote_blank(found[0])}" if found else ""
             if found and agreed(call, edit_action(found[0], cwd), line, now):
                 continue
-            return rule, SIX[category], ask_text(category, why, line)
+            return rule, SIX[category], ask_text(category, why, [(["edit", found[0]], "這個資料夾")] if found else [])
         return None
     home = rule_path(str(pathlib.Path.home()), None)
     commands = list(simple_commands(FD_DUP.sub(" ", command), shell))
@@ -6492,14 +6515,15 @@ def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=No
             continue  # a setting of git or of the machine loosens nothing here; another file is no settings file
         if category == "config":
             why = "用指令改設定檔，看不出改完守門還在不在；用 Edit 改，程式才看得到"
-        known = run_action(command, shell, cwd, data, profile)[0] if category in ("approval", "config") else notes
-        return rule, SIX[category], ask_text(category, why + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), command, bool(known))
+        return rule, SIX[category], ask_text(category, why + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""),
+                                             needs_yes(command, shell, cwd, data, profile, [x["match"] for x in data["rules"] if x.get("id") == rule], home))
     if re.search(r"\bgit(?:\.exe)?\b", command):
         for piece in release_pieces(command, shell, cwd):
             for name, rest in simple_commands(piece[1], shell):
                 lost = git_loses(rest, piece[5]) if name == "git" else git_loses([name[4:], *rest], piece[5]) if name.startswith("git-") else ""
                 if lost:
-                    return "builtin", lost, ask_text("rewrite" if lost == SIX["rewrite"] else "delete", (git_reason(rest) or lost) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""), piece[1])
+                    return "builtin", lost, ask_text("rewrite" if lost == SIX["rewrite"] else "delete", (git_reason(rest) or lost) + (f" (not released: {'; '.join(dict.fromkeys(notes))})" if notes else ""),
+                                                             needs_yes(command, shell, cwd, data, profile))
     whole = shell_view(call.get("sent") or call).get("tool_input") or {}
     return python_asks(call, whole.get("command") if isinstance(whole.get("command"), str) else command, shell, data, profile, config, now)
 
@@ -6515,17 +6539,34 @@ WRITTEN = {"push": "一行只寫一個 git push <遠端> <分支>", "delete": "�
            "approval": "用改檔案的工具（Write、Edit）一次改一個檔案", "config": "用改檔案的工具（Write、Edit）一次改一個檔案"}
 
 
-def ask_text(category, why, line, known=True):
-    """The reason, and how his yes lets it through. KNOWN False: a yes cannot be recorded for a line written this way, so the text says which
-    way can (5.1.0 asked him on the spot; a way that leads nowhere would be stricter than that for no gain)."""
-    tool = f"python -I -X utf8 \"{str(pathlib.Path(__file__).with_name('consent.py')).replace(chr(92), '/')}\""
+def needs_yes(command, shell, cwd, data, profile, match=(), home=None):
+    """[(words, folder when it is another one)] of each piece of the line a yes can be recorded for: only these are named for copying, never the
+    line, whose other pieces would run (6.0.0). [] when one of them is written so that none can, or a piece the rule stops at (MATCH) is not one of them."""
+    out = []
+    for _, text, action, note, length, folder in release_pieces(command, shell, cwd):
+        action, note = (action, note) if action or note else run_action(text[:length], shell, folder, data, profile)
+        if action:
+            words = next((w for _, w in parse_seps(text[:length].strip(), shell)), [])
+            out.append(([str(w) for w in words], "" if folder == (cwd or os.getcwd()) else folder))
+        elif note or any(m["kind"] == "shell" and shell_match(m, n, r, folder, home) for n, r in simple_commands(text, shell) for each in match for m in as_list(each)):
+            return []
+    return out
+
+
+def ask_text(category, why, pieces):
+    """The reason, and how his yes lets it through. PIECES: needs_yes(); empty: a yes cannot be recorded for a line written this way, so the text says
+    which way can (5.1.0 asked him on the spot; a way that leads nowhere would be stricter than that for no gain)."""
+    tool = load_consent().run_line()
     never = category in ("force_push", "disk", "session", "rewrite")
-    line = " ".join(line.split())
+    words, rows = load_common(), []
+    for piece, folder in pieces:
+        there = folder and (words.shell_word(folder) or "這個資料夾")
+        rows.append(f"{tool} grant --message 編號{f' --cwd {there}' if there else ''} {words.shell_words(piece, '--')}")
     return (f"這一步還沒執行：{SIX[category]}要先有使用者的同意，現在查不到紀錄。{why}。"
             + ("這種動作同意了也不由 AI 做，要做請使用者自己執行。" if never else
                f"這一行的寫法記不了同意。他同意過：{WRITTEN.get(category, '一行只寫這一個指令')}，再做一次；那時擋下的說明會印出總監要登記的那一行。"
-               "還沒問：先問他一次（工作線和子代理回報總監），沒同意就不要做。" if not known else
-               f"他同意過：總監用 {tool} messages 找那則的編號，記 {tool} grant --message 編號{' --cwd 這個資料夾' if line.startswith('edit ') else ''} -- {line[:300] or '要做的指令'}，再照原樣做一次。"
+               "還沒問：先問他一次（工作線和子代理回報總監），沒同意就不要做。" if not rows else
+               f"他同意過：總監用 {tool} messages 找那則的編號，記 " + "\n另外記 ".join(rows) + "，再照原樣做一次。"
                "還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。"))
 
 
@@ -6728,8 +6769,11 @@ CONSENT_NAMED = re.compile(r"consent\.py|import\s+consent\b|from\s+consent\b|['\
 
 
 def consent_words(name, args):
-    """The words after consent.py when this command runs it, or None."""
-    words = [str(name), *map(str, args)]
+    """The words after consent.py, or after the platform's own command for it, when this command runs it, or None."""
+    words, own = [str(name), *map(str, args)], consent_command()
+    at = next((i for i, w in enumerate(words) if own and re.split(r"[\\/]", w)[-1].lower() == pathlib.Path(own[0]).name.lower()), None)
+    if at is not None and words[at + 1:at + len(own)] == own[1:]:
+        return words[at + len(own):]
     at = next((i for i, w in enumerate(words) if re.split(r"[\\/]", w)[-1].lower() == "consent.py"), None)
     return None if at is None else [w for w in words[at + 1:]]
 
@@ -6742,7 +6786,8 @@ def consent_run(command, shell):
     except Exception:  # noqa: BLE001 - not readable: the line itself is searched below
         pass
     for text, kind in lines:
-        if "consent" not in re.sub(r"[\"'`^\\\r\n]", "", text).lower():
+        flat, own = re.sub(r"[\"'`^\\\r\n]", "", text).lower(), consent_command()
+        if "consent" not in flat and not (own and pathlib.Path(own[0]).name.lower() in flat):
             continue
         try:
             for name, args in simple_commands((no_comments(text) or (text,))[0] if kind == "bash" else text, kind):
@@ -6753,9 +6798,9 @@ def consent_run(command, shell):
             pass
         looks = lambda name, args: (consent_words(name, args) or [""])[0] in ("messages", "show", "status", "--help", "-h")  # noqa: E731
         left = not_text(text, kind, looks)
-        named = CONSENT_NAMED.search(left)
+        named = CONSENT_NAMED.search(left) or own and re.search(re.escape(pathlib.Path(own[0]).name), left, re.I)
         if named and (re.search(rf"\b{CONSENT_VERBS}\b", left) or re.search(r"consent\.py[\"']?[\s,]+[\"']?[$({]", left)):
-            line = next((x for x in left.splitlines() if CONSENT_NAMED.search(x)), left)
+            line = next((x for x in left.splitlines() if named.group(0) in x), left)
             return f"{' '.join(line.split())[:80]}（看不出這一段會不會執行；只是要寫文字就改用 Write、Edit 寫檔）"
     return None
 
@@ -7505,7 +7550,7 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
             block_log(block_path, call, "deny", "DW6")
             return rt.hook_block(f"DIRECTOR_WRITE_BLOCKED [DW6] {what}: this session is marked director in the config "
                                  "(runtime.roles); the Director dispatches and reviews, a worker changes files. A small fix (a typo, a colour, one number; "
-                                 f"no core file) he records and then makes himself: python -I -X utf8 \"{pathlib.Path(__file__).with_name('consent.py').as_posix()}\" "
+                                 f"no core file) he records and then makes himself: {load_consent().run_line()} "
                                  "small --why TEXT FILE, then the same call again; save it with git add FILE and git commit -m TEXT -- FILE", fmt)
     data = load_rules(str(pathlib.Path(__file__).with_name("guard_rules.json")))
     left, notes = call, []

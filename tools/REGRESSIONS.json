@@ -4593,6 +4593,76 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "test_b3b_real_510 takes v5.1.0 in the base and the last own 5.1.0 in a platform's repository; a missing tag is named, never replaced by another."
+    },
+    {
+      "name": "test_fix8_a_printed_line_runs_nothing",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a line a stop prints for copying names only the pieces that need a yes, quoted for PowerShell, cmd and sh; pasted, it runs nothing of the stopped command; a piece that cannot be recorded gets no line."
+    },
+    {
+      "name": "test_fix8_a_name_in_a_printed_check",
+      "ki": [
+        "KI-404",
+        "KI-418"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "folder and file names in the other printed lines (READ_AND_GO, judged, show) cannot run anything either."
+    },
+    {
+      "name": "test_fix8_another_platforms_conversation",
+      "ki": [
+        "KI-372",
+        "KI-418"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with a platform's own reader, user_wrote and the ids of messages of the assistant come from that reader; Claude Code's records are read as before."
+    },
+    {
+      "name": "test_fix8_a_platform_names_its_own_command",
+      "ki": "KI-418",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "consent_command in VARIANT.json is the command every printed line names and the guard knows; without it tools/consent.py; a wrong shape is said and the base's is used; a worker cannot record with it."
+    },
+    {
+      "name": "test_fix8_a_proof_nobody_saw",
+      "ki": "KI-383",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "done, with an output no tool of this conversation gave or an old file nobody read or wrote as the proof, stops once as in 5.1.0; real, shortened, given, explained ones and a cut record do not."
+    },
+    {
+      "name": "test_fix8_a_platforms_own_texts",
+      "ki": "KI-197",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in a platform's repo the document groups ask of its own README only that it names the files, read the base's record where it is and say what they did not ask; the base is asked every word."
+    },
+    {
+      "name": "test_fix8_guard_check_in_an_installed_project",
+      "ki": "KI-186",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an installed project passes the claims item with a line that says which documents were not compared; a gone test fails there, a wrong or missing guide fails in the rule pack's repo."
+    },
+    {
+      "name": "test_fix8_a_line_that_does_not_say_who_sent_it",
+      "ki": "KI-018",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "no grant and no verified approval rests on a typed line without a sender; a marked, queued or picked one does; a missing or home-made conversation lets nothing through."
     }
   ]
 }
