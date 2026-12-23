@@ -4855,6 +4855,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "rule_hints.hook_lines gives nothing to a DW_HOOK_SAMPLE run and the reminder is still there for the real call."
+    },
+    {
+      "name": "test_fix11_the_next_lines_are_all_there_is_to_do",
+      "ki": "KI-422",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "setup_command of VARIANT.json is printed whole as the last NEXT line of an upgrade; a wrong one is said."
     }
   ]
 }

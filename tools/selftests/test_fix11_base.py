@@ -360,3 +360,15 @@ def test_fix11_a_sample_run_takes_no_reminder(tmp):
         if was is not None:
             os.environ["DW_HOOK_SAMPLE"] = was
     check("fix11 sample: no line for the sample, the line for the conversation", sample == [] and any("H-182" in line for line in real), (sample, real))
+
+
+def test_fix11_the_next_lines_are_all_there_is_to_do(tmp):
+    """B-13: an upgrade prints the platform's own command after the base's, ready to run; without the field nothing more, with a wrong one it is said."""
+    b3b = fix9_beside("test_b3b_upgrade")
+    for name, field, want in (("none", None, 0), ("own", "adapters/other/setup.py apply", 1), ("not there", "adapters/other/gone.py", 0)):
+        repo, tools, _, new = b3b.b3b_project(tmp / ("next_" + name.replace(" ", "")))
+        f502_write(new, {"adapters/other/setup.py": "", "adapters/other/VARIANT.json": json.dumps({"setup_command": field} if field else {})})
+        code, out = b3b.b3b_run({}, "install", "--rules", new, "--to", tools, "--execute")
+        lines = [x for x in out.splitlines() if x.startswith("NEXT 再換")]
+        check(f"fix11 next: {name}", code == 0 and len(lines) == want and all(x.endswith(f'"{(new / "adapters/other/setup.py").as_posix()}" apply --repo "{repo.resolve().as_posix()}" --tools "{tools.resolve().as_posix()}"') for x in lines), lines or out[-600:])
+        check(f"fix11 next: {name}: a wrong field is said", ("setup_command is written" in out) == (name == "not there"), out[-600:])
