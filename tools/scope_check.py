@@ -116,15 +116,18 @@ def covering_order(rel, directors):
             text = order.read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
             continue
-        scope = parse_list(text, "SCOPE")
-        if scope is not None:
-            if any(g != "NONE" and glob_regex(g).fullmatch(rel) for g in scope):
-                return order
-        else:
-            said = set(re.findall(r"[\w.@+~*?-]+(?:/[\w.@+~*?-]*)*", text.replace("\\", "/")))
-            if any(w.rstrip("/") in (rel, rel.rsplit("/", 1)[-1]) or "/" in w and (rel.startswith(w.rstrip("/*") + "/") or glob_regex(w).fullmatch(rel)) for w in said if len(w) > 2):
-                return order
+        if covers(text, rel):
+            return order
     return None
+
+
+def covers(text, rel):
+    """Does the order with this TEXT hold the file REL? See covering_order()."""
+    scope = parse_list(text, "SCOPE")
+    if scope is not None:
+        return any(g != "NONE" and glob_regex(g).fullmatch(rel) for g in scope)
+    said = set(re.findall(r"[\w.@+~*?-]+(?:/[\w.@+~*?-]*)*", text.replace("\\", "/")))
+    return any(w.rstrip("/") in (rel, rel.rsplit("/", 1)[-1]) or "/" in w and (rel.startswith(w.rstrip("/*") + "/") or glob_regex(w).fullmatch(rel)) for w in said if len(w) > 2)
 
 
 NOTE = re.compile(r"(?<=[^/\s])\s*（[^（）/]*）\s*$")
