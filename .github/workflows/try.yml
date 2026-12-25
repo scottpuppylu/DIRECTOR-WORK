@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --only test_b20_req_a_tuned_line_is_there,test_b20_req_checks_on_the_delivered_version,test_b20_req_a_check_sees_its_change,test_b20_req_not_done_is_really_gone,test_b20_req_release_runs_the_checks,test_b20_req_rows_do_not_get_lost,test_b20_req_records_outside_git,test_b20_req_decisions_of_a_closed_order,test_b20_req_a_better_way_gets_an_answer,test_b20_delivered_by_content,test_b20_the_director_looked,test_b20_in_time"}, {"n": 2, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --only test_after_verdict_224,test_b1_the_director_makes_a_small_fix,test_b20_a_redesign_says_what_it_kept,test_b20_the_form_a_project_had_before,test_b2a_a_list_nobody_registered_is_not_looked_at,test_b2a_every_put_off_item_has_an_end,test_b2a_no_model_name_in_the_rules,test_b2a_no_result_does_not_go_to_the_user,test_b2a_what_waits_for_a_cancelled_moment,test_b2b1_handing_in,test_b2b1_one_true_record,test_b2b1_waits_for_the_same,test_b2b2_one_broken_tool_does_not_stop_the_rest,test_b2b2_one_way_in,test_b3a_a_handover_is_checked,test_b3a_own_request_and_frozen_lists,test_b3a_traps_are_searched_at_hand_in,test_b3a_words_in_packs_handovers_and_rule_files,test_b3b_back_to_510,test_b3b_poll_hint_matcher,test_b3c_a_new_conversation_hears_of_the_handover,test_base_sync_check_300,test_c1a_10_longpaths_repo_only,test_c3w_hook7_question_count_is_hint,test_chain_size_300,test_chat_to_product,test_delivery_300,test_director_in_project_300,test_fix11_a_base_of_head_becomes_a_commit,test_fix11_a_decision_that_names_what_others_wait_for,test_fix11_an_upgrade_narrows_no_list,test_fix11_dw_samples_are_no_message,test_fix11_evidence_nobody_read_is_no_ok,test_fix11_small_things_that_looked_wrong,test_fix11_the_draft_names_what_is_left,test_fix11_the_first_order_finds_its_tables,test_fix12_evidence_beside_its_report,test_fix12_the_newest_decision_first,test_fix8_a_platforms_own_texts,test_git_fail_400b9e,test_guard_fixes_400b9a,test_guard_modes,test_handoff_300,test_hook,test_hook_rules,test_ki_032_pin_retry_no_user_step,test_ki_033_review_flag_toggle,test_ki_034_longpaths_auto,test_ki_035_settings_auto_merge,test_ki_037_ask_mode_wording,test_ki_061_pause_paths_same_verdict,test_ki_066_must_read_margin_crlf_2k,test_ki_072_approved_tools_tested_locally,test_ki_072_install_cmds_marked_verified,test_ki_074_copier_tracking_line_present,test_ki_081_output_options_abbreviated,test_ki_081_tree_rerun_less_case_git_c,test_ki_104_no_kill_by_bare_pid,test_ki_106_disclosure_list,test_ki_156_fb_na_with_reason_passes,test_ki_159_scope_covers_research_products_projects,test_ki_161_new_defaults_give_way,test_ki_161_project_rule_overrides_default,test_ki_170_size_limits,test_ki_184_inventory_lists_all,test_ki_184_normal_flow_no_reminder,test_ki_187_judgment_rows_verified,test_ki_194_relaxed_to_hints,test_ki_196_lang_hook_user_apply_asks,test_ki_212_g50_parse_root_cause,test_ki_213_one_pause_verdict,test_ki_214_approval_way_per_platform,test_ki_215_pid_scan_covers_adapters,test_ki_241_encoded_commands_decoded,test_ki_255_draft_on_top_and_readme_words,test_ki_255_readme_map,test_ki_256_bootstrap_readme_agree,test_ki_307_three_small_reports,test_ki_330_proc_tree_git_bash_pid,test_ki_332_migrate_check_lists_then_writes,test_ki_341_stopped_work,test_ki_342_results_need_an_end,test_ki_343_said_before,test_ki_347_interim_copy,test_ki_347_requests_in_the_delivered_version,test_ki_357_ledger_nobody_keeps,test_ki_359_reminders_reach_the_agent,test_ki_373_work_in_no_commit,test_ki_374_switches_in_the_code,test_ki_375_a_platform_makes_a_new_copy,test_ki_375_what_the_user_said_since,test_ki_379_many_groups_at_a_time,test_ki_381_commands_as_printed,test_ki_382_one_switch_in_two_cells,test_ki_404_nothing_vanishes,test_ki_409_one_name_for_the_pause_flag,test_ki_421_only_the_user_makes_a_rule_a_yes,test_must_read_reasons,test_must_read_size,test_must_read_slim_400,test_onboarding_v210,test_optional_tools_300,test_pack_check_230,test_pause,test_po_item_ch_300,test_po_page_docs,test_pre_tr_230,test_prior_art_gate_400,test_py39_newline,test_readme_check_300,test_readme_prompt_first,test_release_222,test_runtime_known_400,test_safety_400,test_trace_gaps_400,test_variant_default_300,test_variant_mark_400,test_variant_readme_300,test_variant_sync_400,test_version_400,test_version_mark_docs_400b8g"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.9"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
