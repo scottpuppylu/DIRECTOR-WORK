@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --part 1/2; echo finished"}, {"n": 2, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --part 2/2; echo finished"}, {"n": 3, "cmd": "python -I -X utf8 tools/selftest.py --docs; echo finished"}, {"n": 4, "cmd": "git worktree add -q ../old v5.1.0 && python -I -X utf8 tools/regress_all.py --kept ../old --old-tests --jobs 4 --only test_audit_names test_doctor test_doctor_launch test_container test_worker_clone test_dns_allow test_no_git test_doctor_licenses_230 test_doctor_pre_tool_400 test_lang_check_400 test_govern_version_lag_400 test_safety_400 test_version_mark_docs_400b8g test_git_fail_400b9e test_ki_009_short_path_tmpdir test_ki_188_overridden_block_counted test_ki_038_decision_wording test_ki_163_doctor_shows_current_usage_lines test_ki_045_setup_check_flags_missing_todo test_ki_304_config_is_remembered test_ki_303_local_changes_shown test_ki_306_waivers test_ki_319_tool_use test_ki_305_guard_wrapper test_ki_312_mcp_terminals test_ki_316_missing_file_and_one_line test_ki_046_no_5h_window_not_blocked test_ki_044_partial_install_loud test_ki_102_103_run_worker_leftovers test_ki_206_hook_args_any_quoting test_ki_329_linked_transcript_folder test_ki_240_doctor_reads_variant_hooks test_ki_170_size_limits test_c3w_hook3_doctor_health test_ki_332_migrate_check_lists_then_writes; echo finished"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
