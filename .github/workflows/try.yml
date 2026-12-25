@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --only test_spec_gate_300,test_optional_tools_300,test_spec_reapprove_300,test_spec_content_300,test_worktree_gate_300,test_ki_031_from_chat_writes_evidence,test_ki_031_no_user_words_rejected,test_ki_031_agent_cannot_self_approve,test_ki_313_spec_gate_switched_off,test_c1a_11_from_chat_unverified,test_ki_209_negated_words_not_approval,test_ki_210_words_after_the_spec,test_ki_214_approval_way_per_platform,test_ki_211_brief_history_spec_gate_only,test_ki_223_locked_card_latest_yes_only,test_ki_219_brief_history_hashes,test_ki_252_git_option_starts,test_ki_320_summary_is_not_the_user,test_ki_253_agent_option_not_approval,test_ki_253_option_pick_scope,test_ki_232_history_lock,test_ki_233_hashes_merge,test_ki_234_legacy_intake,test_ki_235_audit_hashes,test_ki_247_history_writers,test_ki_325_wake_says_cancel_and_reads_back,test_c3w_hook8_line_requests,test_c3w_r4_approval_items,test_ki_265_ki219_follows_variant_approval,test_ki_332_migrate_check_lists_then_writes,test_ki_359_reminders_reach_the_agent,test_ki_352_own_record_and_one_conversation,test_ki_365_other_forms_of_block_and_gate,test_ki_375_what_the_user_said_since,test_ki_381_commands_as_printed,test_b1_words_of_an_earlier_conversation,test_b1_a_change_no_order_covers_stops_once,test_b20_461_no_spec_gate,test_b20_479_a_settled_reminder_stays_home,test_b20_439_a_card_with_gaps,test_ki_449_a_suggested_command_is_not_stopped,test_b20_the_other_readers_of_the_todo_list,test_b20_words_the_form_of_a_reminder,test_b20_words_the_user_is_shown_whole,test_b20_words_nothing_is_open,test_b2a_the_director_keeps_the_card,test_b2b1_three_lines_at_most,test_b2b1_problem_nobody_takes,test_b2b2_sent_again_and_what_went_out_unchecked,test_b3a_one_state_folder,test_b3a_word_lists_in_reports_and_records,test_b3b_which_line_names_the_pack,test_b3b_stop_check_is_offered_once,test_b3b_asked_once,test_b3b_text_of_the_config,test_fix10_a_platform_that_compacts_by_itself,test_fix11_a_typo_waits_for_no_card,test_fix11_an_upgrade_narrows_no_list,test_fix11_small_things_that_looked_wrong,test_fix12_a_commit_with_a_look_behind_it,test_fix7_the_hook_file_of_a_platform,test_fix8_a_line_that_does_not_say_who_sent_it,test_fix9_an_approval_in_another_conversations_words; echo finished"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.9"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
