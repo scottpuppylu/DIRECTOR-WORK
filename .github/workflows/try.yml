@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -I -X utf8 tools/selftest.py --only test_doctor_pre_tool_400,test_version_400,test_plain_check_400,test_plain_compound_400,test_lang_check_400,test_runtime_guards_400,test_safety_400,test_runtime_known_400,test_guard_fixes_400b9a,test_ki_035_settings_auto_merge,test_ki_039_po_message_decide,test_ki_045_todo_unknown_blocks_once,test_ki_045_template_has_todo,test_ki_045_setup_check_flags_missing_todo,test_ki_045_wait_for_user_not_valid_stop,test_ki_288_dispatched_items_are_waiting,test_ki_289_done_claim_means_now,test_ki_290_week_reset_inferred,test_ki_291_reset_times_local_too,test_ki_292_blocked_expires_cancelled_inline,test_ki_293_po_status_is_not_an_instruction,test_ki_294_overdue_timers_and_second_file,test_ki_303_local_changes_shown,test_ki_303_local_checks_reach_the_gates,test_ki_319_tool_use,test_ki_046_no_5h_window_not_blocked,test_ki_044_partial_install_loud,test_ki_112_report_real_output_roots,test_c1a_9_lang_hook_user_prints_command,test_ki_238_stop_gate_wake_write_arms_os,test_ki_322_log_times_checked_at_closing,test_ki_323_wake_margin_from_config,test_ki_326_done_claim_sentences,test_c3w_hook1_rule_hints_wired,test_c3w_hook4_interrupted_hint,test_c3w_hook5_plan_rows_at_stop,test_c3w_hook8_line_requests,test_ki_261_state_dir_ignores_itself,test_ki_334_project_word_list,test_ki_335_sample_local_checks,test_ki_359_reminders_reach_the_agent,test_ki_355_text_between_tool_calls,test_ki_372_files_hold_words_remind,test_ki_370_local_checks_are_looked_at,test_ki_375_what_the_user_said_since,test_ki_381_commands_as_printed,test_ki_383_words_that_stopped_still_stop,test_ki_404_nothing_vanishes,test_ki_161_new_defaults_give_way,test_b1_a_change_no_order_covers_stops_once,test_b20_agents_hooks_say_how_long,test_b20_461_no_spec_gate,test_b20_479_a_settled_reminder_stays_home,test_b20_439_a_card_with_gaps,test_ki_449_a_suggested_command_is_not_stopped,test_b20_the_line_of_the_template_is_no_item,test_b20_words_the_form_of_a_reminder,test_b20_words_the_user_is_shown_whole,test_b20_words_why_it_was_dropped,test_b2a_done_is_read_from_what_was_done,test_b2a_done_two_real_answers,test_b2a_done_by_an_agent,test_b2a_done_in_a_very_long_turn,test_b2a_done_without_a_conversation,test_fix8_a_proof_nobody_saw,test_b2b1_three_lines_at_most,test_b2b1_problem_nobody_takes,test_b2b1_health_and_open_programs,test_b2b2_one_broken_tool_does_not_stop_the_rest,test_b2b2_sent_again_and_what_went_out_unchecked,test_b2b2_an_answer_is_late_after_working_hours,test_b3a_words_a_hook_stops_at,test_b3a_three_small_tools,test_b3a_one_state_folder,test_b3a_word_lists_in_reports_and_records,test_b3b_stop_check_is_offered_once,test_b3b_asked_once,test_b3c_the_projects_own_wake_margin,test_fix10_every_hook_reads_the_same_way,test_fix11_small_things_that_looked_wrong,test_fix7_what_a_worker_is_told_about_a_yes --jobs 4"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.9"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
