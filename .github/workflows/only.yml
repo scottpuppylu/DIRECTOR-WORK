@@ -1,0 +1,31 @@
+# Only on try/ branches: the same part with another git program and another temp folder. Never part of a release.
+name: only
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+jobs:
+  only:
+    strategy:
+      fail-fast: false
+      matrix:
+        git: ["", "yes"]
+        temp: ["", "yes"]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: {python-version: "3.12"}
+      - if: matrix.git
+        shell: bash
+        run: cygpath -w "$(git --exec-path)/../../bin" >> "$GITHUB_PATH"
+      - if: matrix.temp
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/t"; echo "TEMP=$(cygpath -w "$RUNNER_TEMP/t")" >> "$GITHUB_ENV"; echo "TMP=$(cygpath -w "$RUNNER_TEMP/t")" >> "$GITHUB_ENV"
+      - shell: bash
+        run: which git; echo "$TEMP"; time (for i in $(seq 40); do git rev-parse HEAD >/dev/null; done)
+      - run: python -I -X utf8 tools/selftest.py --jobs 4 --part 3/9
