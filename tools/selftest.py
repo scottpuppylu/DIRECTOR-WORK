@@ -27132,8 +27132,10 @@ def test_ki_045_todo_unknown_blocks_once(tmp):
 
 def test_ki_045_template_has_todo(tmp):
     """5.0.0 (KI-045): templates/RESUME_STATE.md has the `## TODO` section stop_gate reads, each line with the owning
-    order and a due date; a copy of the template is readable by stop_gate (its placeholder line is one open item, all
-    [x] passes); docs/14 no longer says an unreadable todo list only warns."""
+    order and a due date; a copy of the template is readable by stop_gate (all [x] passes); docs/14 no longer says an
+    unreadable todo list only warns. 6.0.0 (KI-443): the placeholder line was expected to be one open item. In a new project
+    nobody has filled it in, so every stop was blocked because of work that is not there; as it came it is no item now, and a
+    line with one word filled in still is (test_b20_todo.py)."""
     text = (TEMPLATES / "RESUME_STATE.md").read_text(encoding="utf-8")
     check("ki 045 template: a `## TODO` section with owner= and due= on the item line",
           "\n## TODO\n" in text.replace("\r\n", "\n")
@@ -27142,8 +27144,8 @@ def test_ki_045_template_has_todo(tmp):
     d, cfg, hook, evaluate = ki045_gate(tmp, "ki045_template", KI045_USAGE)
     sg = load_tool_240("stop_gate")
     got = evaluate(sg, text + KI045_WAKE, "x")
-    check("ki 045 template: stop_gate reads the template's TODO section (the placeholder is one open item)",
-          got["state"] == "BLOCK" and "next doable item: <待辦>" in got["why"] and "TODO_UNKNOWN" not in got["why"],
+    check("ki 045 template: stop_gate reads the template's TODO section (KI-443: the placeholder as it came is no item)",
+          got["state"] == "PASS" and "only the line of the template" in got["why"] and "TODO_UNKNOWN" not in got["why"],
           str(got))
     done = re.sub(r"^- \[ \] ", "- [x] ", text, flags=re.M)
     got = evaluate(sg, done, "x")
