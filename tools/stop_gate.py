@@ -155,6 +155,7 @@ WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY
                      r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
 WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
 CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
+TEMPLATE_ITEM = "<待辦> owner=<工單 ID> due=<YYYY-MM-DD>"  # 6.0.0 (KI-443): the line of templates/RESUME_STATE.md; as it came it is no item
 # 5.1.0 (KI-291, KI-292): when a blocked or waiting item is to be looked at again
 TIME_MARK = re.compile(r"\b(?:UNBLOCK_AT|CHECK_BY)\s*[:：=]\s*(?P<at>\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[0-9:.]*"
                        r"(?:Z|[+-]\d\d:?\d\d)?)?)", re.I)
@@ -966,7 +967,7 @@ def todo_items(settings, base, now=None):
             seen = seen or inside
             continue
         hit = CHECKBOX.match(line) if inside else None
-        if hit:
+        if hit and (hit["mark"], hit["text"]) != (" ", TEMPLATE_ITEM):  # one word filled in, or ticked, makes it an item
             body = hit["text"]
             state = {"-": "cancelled"}.get(hit["mark"]) or "done" if hit["mark"] in "xX-" else \
                 item_state(body, "blocked" if is_blocked(body, base) else "open", now)
@@ -1326,7 +1327,8 @@ def closing(message, settings, base, now):
     notes += listed
     if not open_items and not blocked:
         return {"state": "REMIND" if remind else "PASS", "why": " | ".join(
-            ["legal stop: all done" + (f" ({dropped} cancelled)" if dropped else "")] + remind),
+            ["legal stop: all done" + (f" ({dropped} cancelled)" if dropped else "") if items or TEMPLATE_ITEM not in todo_text else
+             "legal stop: nothing is on the todo list yet (it holds only the line of the template; work that is not finished goes there)"] + remind),
                 "notes": notes}
     legal = legal_stop(message, settings, base, now, marker, todo_text)
     problems = []
