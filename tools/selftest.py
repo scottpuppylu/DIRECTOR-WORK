@@ -175,6 +175,10 @@ SLOW, LATE = 1, []  # with --jobs a time limit of 20 s or more is this many time
 FIRST = ()  # --first: the groups that go first
 ALONE = ()  # groups that share something outside their temporary folder: after the others, one at a time
 PART, WITHOUT_GIT, SHUFFLE = None, False, None  # 6.0.0 KI-391: (k, n) of --part k/n; --without-git; the number of --shuffle
+PICK = None  # --pick: the groups a cloud plan leaves to this machine
+LOOK = False  # --looks-at
+LOOKING = None  # --looks-at: told the name of each group right before it starts
+GROUP_READS = TOOLS / "SELFTEST_READS.json"  # which files of this checkout each group looks at, as the system saw it (--looks-at)
 GROUP_FACTS = TOOLS / "SELFTEST_GROUPS.json"  # {"groups": {name: [seconds, mark of the files when it was seen not to look for git, or null]}}
 LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call, so a failure can show it
 
@@ -11102,6 +11106,8 @@ def guarded(test, *args):
         return skip(test.__name__, f"needs {', '.join(absent)} (optional, not installed here: 3.0.0 B11)")
     mark, day, late = (total, len(failures)), calendar_day(), len(LATE)
     try:
+        if LOOKING:  # 6.0.0 KI-472
+            LOOKING(test.__name__)
         test(*args)
         RAN_GROUPS.append(test.__name__)  # 5.1.0 KI-331
     except OSError as error:
@@ -11224,6 +11230,11 @@ def groups_of_this_run(groups):
         never = never_git(facts)
         left = [g for g in groups if g[0].__name__ not in never]
         print(f"WITHOUT_GIT groups={len(left)} of {len(groups)}: the other {len(groups) - len(left)} never look for git ({GROUP_FACTS.name})", flush=True)
+    if PICK is not None:  # 6.0.0 KI-471: every group of this copy is either here or named as left out
+        known = {g[0].__name__ for g in groups}
+        chosen = pick_groups(PICK, known)
+        left = [g for g in left if g[0].__name__ in chosen]
+        print(f"PICK groups={len(left)} of {len(groups)}: the other {len(groups) - len(left)} are not run here, see the job `plan`", flush=True)
     names = [test.__name__ for test, _ in left]
     if PART:
         parts = split_groups(names, PART[1], facts)
@@ -11242,6 +11253,214 @@ def groups_of_this_run(groups):
     return left
 
 
+def pick_groups(text, known):
+    """The groups of --pick: `all`, `+a,b` (these) or `-a,b` (all but these), names without test_. One this copy does not have ends the run."""
+    names = {"test_" + name for name in text[1:].split(",") if name}
+    if text != "all" and (text[:1] not in ("+", "-") or names - known):
+        raise SystemExit(f"selftest: --pick {text[:60]!r}: all, +name,name or -name,name; not here: {sorted(names - known)[:5]}")
+    return known if text == "all" else names if text[0] == "+" else known - names
+
+
+def pick_text(chosen, known):
+    """The shorter way to say it: a variable on Windows holds 32,767 characters."""
+    say = lambda sign, names: sign + ",".join(sorted(name[5:] for name in names))  # noqa: E731
+    return "all" if chosen == known else min(say("+", chosen), say("-", known - chosen), key=len)
+
+
+def times_old(names, facts, times, unmeasured=0.05, off=0.25):
+    """6.0.0 KI-472: one line when the table of times is old, else None: more than 5 % of the groups were never measured, or this
+    run spread its time otherwise by more than 25 %. Shares are compared, so a slow machine says nothing. The finding that an old table is
+    what makes parts uneven: GSD Core docs/research/2026-11-20-win32-shard-balance-offline-scoring.md @a6e9f258 (MIT, (c) 2026 Open GSD)."""
+    new = [name for name in names if name not in facts]
+    said = [f"{len(new)} of {len(names)} groups were never measured"] if len(new) > unmeasured * len(names) else []
+    both = [(seconds, facts[name][0]) for seconds, name in times if name in facts]
+    here, there = sum(a for a, _ in both), sum(b for _, b in both)
+    if len(both) > 9 and here > 60 and there:
+        moved = sum(abs(a / here - b / there) for a, b in both) / 2
+        said += [f"{moved:.0%} of the time is in other groups than the table says"] if moved > off else []
+    return f"~ NOTE TIMES_OLD {'; '.join(said)}: the parts are uneven; write {GROUP_FACTS.name} again (selftest.py --learn LOG ...)" if said else None
+
+
+def look_state(root, path):
+    """What a group sees of one path of the checkout: the text of a file, the names in a folder (path/), or that nothing is there."""
+    place = pathlib.Path(root, path)
+    try:
+        if path.endswith("/"):
+            return ",".join(sorted(p.name for p in place.iterdir() if p.name not in ("__pycache__", ".git")))
+        return hashlib.sha256(place.read_bytes().replace(b"\r\n", b"\n")).hexdigest() if place.is_file() else "folder" if place.is_dir() else "none"
+    except OSError:
+        return "none"
+
+
+def look_mark(root, text, paths, states=None):
+    """The mark of a list: the text of the group and what is in all it looked at. The same mark: the same group looks at the same."""
+    states = {} if states is None else states
+    for path in paths:
+        if path not in states:
+            states[path] = look_state(root, path)
+    return digest_of(text + "\0" + "\0".join(f"{path}={states[path]}" for path in sorted(paths)))
+
+
+def trace_looks(trace, root, start):
+    """{group: paths} from what strace -f wrote: every call that names a path, by the group whose process, or a process below it,
+    made it. A path that was not there counts too (somebody may put it there), a folder that was opened is `path/`, all of git's own
+    folder is `.git`. A path relative to a folder is followed through chdir."""
+    call = re.compile(r"^(\d+) +(?:<\.\.\. (\w+) resumed>)?(.*)$")
+    waiting, rows = {}, []
+    for line in trace:
+        found = call.match(line)
+        if not found:
+            continue
+        pid, resumed, text = found.groups()
+        if resumed:
+            at, first = waiting.pop((pid, resumed), (len(rows), ""))
+            if first:
+                rows[at] = (pid, first + text)
+            continue
+        if text.endswith("<unfinished ...>"):
+            text = text[:-len("<unfinished ...>")]
+            waiting[pid, text.split("(", 1)[0]] = (len(rows), text)
+        rows.append((pid, text))
+    unescape = lambda s: re.sub(rb"\\(?:([0-7]{1,3})|(.))", lambda m: bytes([int(m[1], 8)]) if m[1] else m[2], s.encode()).decode("utf-8", "replace")  # noqa: E731
+    born, moves, groups = {}, {}, {}
+    for at, (pid, text) in enumerate(rows):
+        name, _, rest = text.partition("(")
+        if name in ("clone", "clone3", "fork", "vfork"):
+            child = re.search(r"\)\s*= (\d+)", rest)
+            if child:
+                born[child.group(1)] = (pid, at)
+        elif name == "chdir" and rest.rstrip().endswith("= 0"):
+            moves.setdefault(pid, []).append((at, unescape(re.match(r'"((?:[^"\\]|\\.)*)"', rest).group(1))))
+        marked = re.search(r'"/dw-selftest-group/(\w+)"', rest)
+        if marked:
+            groups.setdefault(pid, []).append((at, marked.group(1)))
+
+    def back(table, pid, at):  # the newest entry of the process, or of the one that started it, before that line
+        while pid:
+            found = [value for when, value in table.get(pid, ()) if when < at]
+            if found:
+                return found[-1], pid
+            pid, at = born.get(pid, (None, 0))
+        return None, None
+
+    def folder(pid, at):
+        here, owner = back(moves, pid, at)
+        if here is None:
+            return start
+        if os.path.isabs(here):
+            return here
+        when = max(w for w, value in moves[owner] if value == here and (owner != pid or w < at))
+        return os.path.join(folder(owner, when), here)
+    out, top = {}, str(root).rstrip("/")
+    for at, (pid, text) in enumerate(rows):
+        group = back(groups, pid, at)[0]
+        if group is None:
+            continue
+        name, _, rest = text.partition("(")
+        for base, given in re.findall(r'(?:(?:AT_FDCWD|\d+)(?:<((?:[^>\\]|\\.)*)>)?, )?"((?:[^"\\]|\\.)*)"', rest.rsplit(") = ", 1)[0] if name != "execve" else rest.split(", [", 1)[0]):
+            path = unescape(given)
+            if not os.path.isabs(path):
+                path = os.path.join(unescape(base) if base else folder(pid, at), path)
+            path = os.path.normpath(path)
+            if path != top and not path.startswith(top + "/"):
+                continue
+            path = path[len(top) + 1:]
+            if "__pycache__" in path.split("/"):
+                continue
+            if path.split("/")[0] == ".git":
+                path = ".git"
+            elif "O_DIRECTORY" in rest or not path:
+                path += "/" if "O_DIRECTORY" in rest else ""
+            if path and path != "/":
+                out.setdefault(group, set()).add(path)
+            elif path == "/":
+                out.setdefault(group, set()).add("./")
+    return out
+
+
+def look_run(groups):
+    """--looks-at (Linux with strace): run the groups, each in a process of its own so that nothing an earlier one read is in memory, and
+    print for each what it looked at: `LOOKS name mark [paths]`. The system writes it down, not the author of the test: a file nobody thought of is in it."""
+    global LOOKING
+    names = [test.__name__ for test, _ in groups]
+    if os.environ.get("DW_SELFTEST_TRACED") == "1":
+        LOOKING = lambda name: os.access(f"/dw-selftest-group/{name}", 0)  # noqa: E731
+        bad = 0
+        for at, (test, args) in enumerate(groups, 1):
+            sys.stdout.flush()
+            pid = os.fork()
+            if not pid:
+                got = {"failures": [1]}
+                try:
+                    got = group_result(test, args)
+                    progress(at, len(groups), got)
+                finally:
+                    sys.stdout.flush()
+                    os._exit(bool(got["failures"]))
+            bad += os.waitpid(pid, 0)[1] != 0
+        return 1 if bad else 0
+    program = shutil.which("strace")
+    if not program:
+        raise SystemExit("selftest: --looks-at needs Linux and strace")
+    folder = pathlib.Path(tempfile.mkdtemp(prefix="director_work_looks_"))
+    shares = [share for share in split_groups(names, JOBS, group_facts()) if share]
+    print(f"RUN_ON {sys.platform} python={sys.version.split()[0]} jobs={JOBS} groups={len(names)} looks-at", flush=True)
+    try:
+        started = [subprocess.Popen([program, "-f", "-qq", "--seccomp-bpf", "-y", "-s", "4096", "-e", "trace=%file,clone,clone3,fork,vfork", "-o", str(folder / f"{k}.trace"),
+                                     sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--looks-at", "--only", ",".join(share)],
+                                    env=dict(os.environ, DW_SELFTEST_TRACED="1"), stdin=subprocess.DEVNULL, stdout=open(folder / f"{k}.out", "wb"), stderr=subprocess.STDOUT)
+                   for k, share in enumerate(shares)]
+        codes, texts, count = [process.wait() for process in started], group_texts(suite_source(TOOLS)), 0
+        for k, share in enumerate(shares):
+            said = (folder / f"{k}.out").read_text(encoding="utf-8", errors="replace")
+            print(said, end="")
+            fine = set(re.findall(r"^\[\d+/\d+\] ok (test_\w+)", said, re.M))
+            with open(folder / f"{k}.trace", encoding="utf-8", errors="replace") as lines:
+                found, states = trace_looks(lines, TOOLS.parent.resolve(), os.getcwd()), {}
+            for name in share:
+                if name in fine:  # one that failed, or was skipped, has shown nothing
+                    paths = sorted(found.get(name, ()))
+                    print(f"LOOKS {name} {look_mark(TOOLS.parent, texts[name][1], paths, states)} {json.dumps(paths, ensure_ascii=False)}")
+                    count += 1
+        print(f"LOOKED_AT groups={count} of {len(names)}")
+        return 1 if any(codes) or count == 0 else 0
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def learn_reads(logs):
+    """--learn with logs of --looks-at: write SELFTEST_READS.json, {files, groups: {name: [mark, numbers of files]}}."""
+    rows = {}
+    for log in logs:
+        text = re.sub(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", "", pathlib.Path(log).read_text(encoding="utf-8", errors="replace"), flags=re.M)
+        rows.update({name: (mark, json.loads(paths)) for name, mark, paths in re.findall(r"^LOOKS (test_\w+) (\w+) (\[.*\])\s*$", text, re.M)})
+    if not rows:
+        return 0
+    files = sorted({path for _, paths in rows.values() for path in paths})
+    number = {path: n for n, path in enumerate(files)}
+    lines = ",\n".join(f"  {json.dumps(name)}: {json.dumps([mark, [number[p] for p in paths]], separators=(',', ':'))}" for name, (mark, paths) in sorted(rows.items()))
+    GROUP_READS.write_bytes(('{"schema": "dw-selftest-reads/1", "what": "the files of this checkout each group looked at, as strace saw it on Linux; the mark is true while the group and all of these stay the same. Written by selftest.py --learn from logs of --looks-at", "files": '
+                             + json.dumps(files, ensure_ascii=False) + ', "groups": {\n' + lines + "\n}}\n").encode("utf-8"))
+    print(f"LEARNED_READS {len(rows)} groups, {len(files)} paths")
+    return len(rows)
+
+
+def group_reads(root=None):
+    """{group: paths} of the lists that are still true for this copy: the group and everything it looked at are what they were."""
+    root = root or TOOLS.parent
+    try:
+        data = json.loads((root / "tools" / GROUP_READS.name).read_text(encoding="utf-8"))
+        files, rows = data["files"], data["groups"]
+    except (OSError, ValueError, KeyError):
+        return {}
+    texts, states, out = group_texts(suite_source(root / "tools")), {}, {}
+    for name, (mark, numbers) in rows.items():
+        paths = [files[n] for n in numbers]
+        if name in texts and mark == look_mark(root, texts[name][1], paths, states):
+            out[name] = paths
+    return out
+
+
 def learn(logs):
     """--learn LOG ...: write SELFTEST_GROUPS.json from the printed lines of runs: the most seconds of each group, and whether
     it looks for git: yes when one run saw it, no only when a Windows and a Linux run both saw that it does not."""
@@ -11249,6 +11468,8 @@ def learn(logs):
     for log in logs:
         text = pathlib.Path(log).read_text(encoding="utf-8", errors="replace")
         system = re.search(r"\bRUN_ON (\w+)", text)
+        if re.search(r"\bRUN_ON .*looks-at", text):  # everything is slower there
+            continue
         for state, name, seconds, git in re.findall(r"\[\d+/\d+\] (\w+) (test_\w+) \d+/\d+ (\d+)s\b[^\n]*?(?: git=(\w+))?\s*$", text, re.M):
             row = seen.setdefault(name, [0, set()])
             row[0] = max(row[0], int(seconds))
@@ -11257,8 +11478,12 @@ def learn(logs):
     marks = group_marks()
     groups = {name: [row[0], marks.get(name) if row[1] == {"win32", "linux"} else None] for name, row in sorted(seen.items())}
     lines = ",\n".join(f"  {json.dumps(name)}: {json.dumps(row)}" for name, row in groups.items())
-    GROUP_FACTS.write_bytes(('{"schema": "dw-selftest-groups/1", "what": "seconds; the mark of its text when it was seen not to look for git, on Windows and on Linux. Written by selftest.py --learn, from logs of runs of this very version", "groups": {\n'
+    if groups:
+        GROUP_FACTS.write_bytes(('{"schema": "dw-selftest-groups/1", "what": "seconds; the mark of its text when it was seen not to look for git, on Windows and on Linux. Written by selftest.py --learn, from logs of runs of this very version", "groups": {\n'
                            + lines + "\n}}\n").encode("utf-8"))
+    learn_reads(logs)
+    if not groups:  # logs of --looks-at alone
+        return 0
     print(f"LEARNED {len(groups)} groups from {len(logs)} log(s): {sum(row[1] is not None for row in groups.values())} never look for git")
     return 0 if groups else 1
 
@@ -11386,7 +11611,8 @@ def run_jobs(names, jobs):
 
 def run_groups(groups):
     """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
-    start, times, late, names, facts, stale = time.monotonic(), [], [], [test.__name__ for test, _ in groups], never_git(group_facts()), []
+    start, times, late, names, facts_of_times, stale = time.monotonic(), [], [], [test.__name__ for test, _ in groups], group_facts(), []
+    facts = never_git(facts_of_times)
     print(f"RUN_ON {sys.platform} python={sys.version.split()[0]} jobs={JOBS} groups={len(names)}", flush=True)
     names.sort(key=lambda name: name not in FIRST)
 
@@ -11428,6 +11654,9 @@ def run_groups(groups):
     if len(times) > 1:
         print(f"GROUPS {len(times)}/{len(names)} jobs={JOBS} minutes={(time.monotonic() - start) / 60:.1f}; slowest: "
               + ", ".join(f"{name} {seconds:.0f}s" for seconds, name in sorted(times, reverse=True)[:5]))
+    old = times_old(names, facts_of_times, times) if len(names) > 40 else None  # a few picked by hand say nothing of the parts
+    if old:
+        print(old)
 
 
 # Runs a tool's --help with stdout / stderr in cp1252 (a Windows console with no CJK), whatever this machine uses;
@@ -27132,8 +27361,10 @@ def test_ki_045_todo_unknown_blocks_once(tmp):
 
 def test_ki_045_template_has_todo(tmp):
     """5.0.0 (KI-045): templates/RESUME_STATE.md has the `## TODO` section stop_gate reads, each line with the owning
-    order and a due date; a copy of the template is readable by stop_gate (its placeholder line is one open item, all
-    [x] passes); docs/14 no longer says an unreadable todo list only warns."""
+    order and a due date; a copy of the template is readable by stop_gate (all [x] passes); docs/14 no longer says an
+    unreadable todo list only warns. 6.0.0 (KI-443): the placeholder line was expected to be one open item. In a new project
+    nobody has filled it in, so every stop was blocked because of work that is not there; as it came it is no item now, and a
+    line with one word filled in still is (test_b20_todo.py)."""
     text = (TEMPLATES / "RESUME_STATE.md").read_text(encoding="utf-8")
     check("ki 045 template: a `## TODO` section with owner= and due= on the item line",
           "\n## TODO\n" in text.replace("\r\n", "\n")
@@ -27142,8 +27373,8 @@ def test_ki_045_template_has_todo(tmp):
     d, cfg, hook, evaluate = ki045_gate(tmp, "ki045_template", KI045_USAGE)
     sg = load_tool_240("stop_gate")
     got = evaluate(sg, text + KI045_WAKE, "x")
-    check("ki 045 template: stop_gate reads the template's TODO section (the placeholder is one open item)",
-          got["state"] == "BLOCK" and "next doable item: <待辦>" in got["why"] and "TODO_UNKNOWN" not in got["why"],
+    check("ki 045 template: stop_gate reads the template's TODO section (KI-443: the placeholder as it came is no item)",
+          got["state"] == "PASS" and "only the line of the template" in got["why"] and "TODO_UNKNOWN" not in got["why"],
           str(got))
     done = re.sub(r"^- \[ \] ", "- [x] ", text, flags=re.M)
     got = evaluate(sg, done, "x")
@@ -41160,6 +41391,10 @@ def only_groups(argv):
     ap.add_argument("--shuffle", type=int, metavar="N", help="6.0.0 (KI-391): the groups in an order of chance; N is printed and "
                     "gives the same order again")
     ap.add_argument("--learn", nargs="+", metavar="LOG", help="6.0.0 (KI-391): write SELFTEST_GROUPS.json from the logs of full runs")
+    ap.add_argument("--looks-at", action="store_true", help="6.0.0 (KI-472): on Linux with strace: print which files of this checkout "
+                    "each group looks at; --learn writes SELFTEST_READS.json from it")
+    ap.add_argument("--pick", metavar="all|+NAME,..|-NAME,..", help="6.0.0 (KI-471): the groups the job `plan` of the cloud left to this "
+                    "machine; goes with --part")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.learn:
@@ -41169,7 +41404,7 @@ def only_groups(argv):
         ap.error("--part needs K/N with K from 1 to N")
     if a.without_git and GIT is not None:
         ap.error(f"--without-git is for a machine where git is missing; here it is {GIT}")
-    globals().update(PART=part and tuple(map(int, part.groups())), WITHOUT_GIT=a.without_git, SHUFFLE=a.shuffle)
+    globals().update(PART=part and tuple(map(int, part.groups())), WITHOUT_GIT=a.without_git, SHUFFLE=a.shuffle, PICK=a.pick, LOOK=a.looks_at)
     if a.jobs < 1:
         ap.error("--jobs needs 1 or more")
     globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real, SLOW=5 if a.worker else 1, FIRST=tuple(a.first.split(",")))
@@ -41945,8 +42180,8 @@ FOUNDATION = ("test_hook_rules", "test_guard_modes", "test_gate", "test_acceptan
               "test_b1_a_change_no_order_covers_stops_once", "test_b2a_one_command_reads_the_whole_order",
               "test_b2a_done_is_read_from_what_was_done", "test_b2a_what_python_does_is_asked_like_the_plain_command")
 FEW = 25  # --near: a file that more groups than this name brings only those that name what changed in it
-RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "docs_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level",
-          "main_groups", "git_lines", "suite_files", "suite_source", "extra_groups"}  # a change here can change every result
+RUNNER = {"git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "pick_groups", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "docs_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level",
+          "main_groups", "git_lines", "suite_files", "suite_source", "suite_joined", "extra_groups"}  # a change here can change every result
 
 
 def suite_files(tools):
@@ -41956,7 +42191,12 @@ def suite_files(tools):
 
 def suite_source(tools):
     """The text of all of them as one module whose main() runs every group: what group_texts and main_groups read."""
-    first, *rest = [p.read_text(encoding="utf-8") for p in suite_files(tools)]
+    return suite_joined(tuple(p.read_text(encoding="utf-8") for p in suite_files(tools)))
+
+
+@functools.lru_cache(maxsize=2)
+def suite_joined(texts):
+    first, *rest = texts
     names = [name for text in rest for name in re.findall(r"^def (test_\w+)\(", text, re.M)]
     at = first.rindex("\ndef main(")
     at = first.index("\n        groups, QUEUE = QUEUE, None\n", at) if names else at
@@ -41985,6 +42225,7 @@ def main_groups(source):
     return re.findall(r"^\s*guarded\((test_\w+)", source, re.M)
 
 
+@functools.lru_cache(maxsize=4)  # 6.0.0 KI-472: 4 million characters, read again and again by the same group. Nobody may change what comes back
 def top_level(source):
     """{name: its text} of the functions, classes and assignments of a module; "" holds its other statements."""
     import ast
@@ -42000,6 +42241,7 @@ def top_level(source):
     return out
 
 
+@functools.lru_cache(maxsize=2)
 def group_texts(source):
     """{group: (names, text)}: each test group of main() with every helper and constant it uses, directly or not."""
     parts = top_level(source)
@@ -47142,6 +47384,8 @@ def main(argv=None):
             return 0
         count = len(groups)
         groups = groups_of_this_run(groups)
+        if LOOK:
+            return look_run(groups)
         run_groups(groups)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -47150,7 +47394,7 @@ def main(argv=None):
     note = ", see SKIP lines" if skipped else ""  # 2.2.4: every SKIP counted on its own, never inside passed
     note += f"; only={len(ONLY)} group(s)" if ONLY is not None else ""  # 5.0.0 C4B B6
     note += tier_report(tier) if tier else ""  # 5.1.0 KI-331
-    if PART or WITHOUT_GIT:
+    if PART or WITHOUT_GIT or PICK not in (None, "all"):
         note += f"; {'without_git ' * WITHOUT_GIT}{f'part={PART[0]}/{PART[1]} ' if PART else ''}groups={len(groups)}/{count} {NOT_EVIDENCE}"
     print(f"selftest: {total - len(failures)}/{total} passed; skipped={len(skipped)}{note}")
     return 1 if failures else 0
