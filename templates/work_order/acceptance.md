@@ -19,7 +19,7 @@
 - 選用 `追溯` 欄：這條驗的是 `TRACES_TO` 的哪個編號；沒有寫 `—`。寫了，`trace_report.py` 就不必猜。
 - 可有可無的不寫成 AC，寫在第 2 欄最後一行「有空再做：…」。
 
-結果不寫在工單，寫在 TASK REPORT 的 ACCEPTANCE 表。成品類交件另附常識閘門表（`docs/07`）。同一個 commit 給使用者看兩份以上成品，報告寫 `CANDIDATE_ID`（`PO_ACCEPTANCE` 的 candidate_id）。接手演練、要用 `metrics_report --run --compare` 比的單，`run.json` 寫 `sampling`（`complete`、`scenario`），不然結果是 UNKNOWN。
+結果不寫在工單，寫在 TASK REPORT 的 ACCEPTANCE 表。接手演練、要用 `metrics_report --run --compare` 比的單，`run.json` 寫 `sampling`（`complete`、`scenario`），不然結果是 UNKNOWN。
 
 ## 核准的檢查指令
 
