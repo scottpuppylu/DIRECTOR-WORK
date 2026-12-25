@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --only test_gate,test_metrics,test_purpose,test_chat_to_product,test_onboarding_v210,test_vocabulary,test_must_read_reasons,test_brief_carry,test_trace_brief,test_gate_order_225,test_after_verdict_225,test_dispatch_plan_rule,test_setup_check,test_po_item_ch_300,test_setup_check_221,test_verdict_self_check_230,test_gate_feasibility_250,test_settings_manifest_250,test_process_hygiene_250,test_safety_gate_300,test_handoff_300"}, {"n": 2, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --only test_ki_194_relaxed_to_hints,test_ki_256_bootstrap_readme_agree,test_ki_255_readme_map,test_c3w_hook7_question_count_is_hint,test_c3w_hook8_line_requests,test_ki_155_delivery_needs_borrow_table,test_c3w_r_texts,test_ki_192_rule_id_registry,test_ki_130_run_folder_and_usage_floor,test_ki_187_judgment_rows_verified,test_ki_342_results_need_an_end,test_b20_a_redesign_says_what_it_kept,test_b20_req_a_better_way_gets_an_answer,test_b20_missing_line_of_a_verdict,test_b20_aim_in_the_users_words,test_b20_the_blank_forms_are_no_answer,test_b2a_one_command_reads_the_whole_order,test_b2a_the_director_keeps_the_card,test_b2a_purpose_by_the_director,test_b3b_empty_tables,test_fix11_a_decision_that_names_what_others_wait_for,test_fix11_the_first_order_finds_its_tables,test_fix12_the_newest_decision_first,test_fix8_guard_check_in_an_installed_project"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.9"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
