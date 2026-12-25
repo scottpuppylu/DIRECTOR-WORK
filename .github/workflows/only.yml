@@ -1,0 +1,21 @@
+# Only on try/ branches: some groups. Never part of a release.
+name: only
+on:
+  push:
+    branches: ["try/**"]
+permissions:
+  contents: read
+jobs:
+  only:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{os: windows-latest, py: "3.12"}, {os: ubuntu-24.04, py: "3.9"}]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: {python-version: "${{ matrix.py }}"}
+      - run: python -I -X utf8 tools/selftest.py --jobs 4 --pick +b20_speed_what_a_push_runs,b20_speed_a_variant_runs_what_differs,b20_speed_what_a_group_looked_at,b20_speed_the_two_workflows,b20_speed_where_a_merged_check_went,b20_speed_every_test_file_by_itself,b20_heavy_who_may_start,b20_heavy_runs_and_frees,b20_heavy_the_cloud,ki_381_commands_as_printed,ki_391_parts_add_up_to_the_full_run,b3c_the_shares_of_the_new_tests_are_the_whole,ki_331_partial_runs_say_what_they_leave_out,ki_331_partial_run_is_no_release_evidence
