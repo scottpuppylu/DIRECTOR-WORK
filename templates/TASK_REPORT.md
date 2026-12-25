@@ -23,6 +23,7 @@ DONE: 完成項目，每項寫結論，並附證據路徑或下面索引的編�
 |---|---|---|---|---|
 | 1 | | | | |
 SIBLINGS_CHECKED: （修錯、改既有的東西時）同類查了哪些、各自有沒有一樣的問題、一起修了還是留給誰；沒有同類寫 NONE（6.0.0，KI-392）
+KEPT: （改外觀、換版面、搬動既有的東西時）原本有的逐項寫保留／改／拿掉＋誰說的，附新舊並排；不用就寫 N/A 原因
 DECIDED_FOR_PO: 工單沒寫、你自己選的（使用者看得到的），和怎麼改回去；沒有寫 NONE（6.0.0，KI-399）
 TESTS: 實際執行的測試與結果；沒跑的寫 NOT_RUN
 SCOPE_CHECK: PASS | VIOLATION | NOT_RUN，貼 scope_check.py 的最後一行
@@ -34,7 +35,7 @@ RAN: （選用）一行一個實際跑過的指令：- `指令` exit=N at=HH:MM
   2.2.5 起用 ran_line.py 產生，不手打：ran_line.py --to 報告 -- 指令（代跑）或 --exit N --cmd "指令"（剛跑完補記）
   工單要求跑測試就要有 RAN 行；沒有的話 report_vs_audit.py 印 WARN no_ran（5.1.0 KI-317）
   總監用 report_vs_audit.py 拿 RAN 和 TESTS / EVIDENCE / DONE 裡的 selftest、Unity、Blender、雜湊指令對動作紀錄
-  自寫腳本和暫存輸出放 WORK_DIR，不放 scratchpad 或系統暫存資料夾（算工作區外，總監重跑不到；docs/02）
+  自寫腳本和暫存輸出放 WORK_DIR（docs/02）
 ACCEPTANCE: 工單第 2 欄每條一列，不增不減。狀態：AUTO 填 PASS / FAIL / BLOCKED / UNVERIFIED；
   REVIEW 最多填 READY_FOR_REVIEW；PO 只填 PENDING_PO。AUTO 填 PASS 時證據欄寫 evidence_record 的 .json 檔名。
   交件前跑 gate_check.py --match 本報告 工單 --evidence-dir 證據資料夾
@@ -66,6 +67,6 @@ CONCLUSION_CLASS: （有研究結論時）每條結論標 立即修／先建模�
 ```
 
 不寫分數或 PASS 進盲審層；中途進度寫 RESUME_STATE，不另外發訊息。
-摘要段＝首行到 RESULT 那幾行（2.2.5）：lead 預設只讀這段和 HANDOFF.md（`templates/HANDOFF.md`），要查細節才往下讀，所以結論和缺口都要寫在這段。
+摘要段＝首行到 RESULT 那幾行：lead 預設只讀這段和 `HANDOFF.md`，結論和缺口都要寫在這段。
 
-數值帶單位（4.0.0，L-400-22）：ACCEPTANCE 的「實際」和報告裡其他給機器讀的數值寫單位（`200 ms`、`5 %`），不寫裸數字；結束碼和版本號除外。工程、功能之外，「領域正確」另寫一項狀態（`docs/02`）。
+數值帶單位；「領域正確」另寫一項狀態（`docs/02`）。
