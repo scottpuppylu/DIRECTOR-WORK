@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --only test_b20_req_a_tuned_line_is_there,test_b20_req_checks_on_the_delivered_version,test_b20_req_a_check_sees_its_change,test_b20_req_not_done_is_really_gone,test_b20_req_release_runs_the_checks,test_b20_req_rows_do_not_get_lost,test_b20_req_records_outside_git,test_b20_req_decisions_of_a_closed_order,test_b20_req_a_better_way_gets_an_answer,test_b20_delivered_by_content,test_b20_the_director_looked,test_b20_in_time,test_ki_184_inventory_lists_all,test_ki_184_normal_flow_no_reminder,test_ki_347_requests_in_the_delivered_version,test_ki_347_interim_copy,test_ki_342_results_need_an_end,test_ki_341_stopped_work,test_ki_343_said_before,test_ki_359_reminders_reach_the_agent,test_ki_357_ledger_nobody_keeps,test_ki_373_work_in_no_commit,test_ki_374_switches_in_the_code,test_ki_375_a_platform_makes_a_new_copy,test_ki_375_what_the_user_said_since,test_ki_381_commands_as_printed,test_ki_382_one_switch_in_two_cells,test_ki_404_nothing_vanishes,test_ki_161_new_defaults_give_way,test_b2a_every_put_off_item_has_an_end,test_b2a_a_list_nobody_registered_is_not_looked_at,test_b2a_what_waits_for_a_cancelled_moment,test_b2a_no_result_does_not_go_to_the_user,test_b2b1_waits_for_the_same,test_b2b1_one_true_record,test_b2b1_handing_in,test_b2b2_one_broken_tool_does_not_stop_the_rest,test_b3a_words_in_packs_handovers_and_rule_files,test_b3a_own_request_and_frozen_lists,test_b3a_a_handover_is_checked,test_b3b_back_to_510,test_b3c_a_new_conversation_hears_of_the_handover,test_fix11_dw_samples_are_no_message,test_fix11_a_decision_that_names_what_others_wait_for,test_fix11_the_draft_names_what_is_left,test_fix11_the_first_order_finds_its_tables,test_fix11_small_things_that_looked_wrong,test_fix12_the_newest_decision_first"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
