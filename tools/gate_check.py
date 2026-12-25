@@ -3021,6 +3021,7 @@ SKELETON_FIELDS = {
 }
 SKELETON_LEAVES_OUT = {
     "KNOWN_DEFECTS": "成品類交件（寫 REVIEW_PACK 時）",
+    "KEPT": "改外觀、換版面或搬動既有的東西（只提醒，templates/work_order/goals.md）",
     "CANDIDATE_ID": "同一個 commit 有兩份以上成品",
     "PROTECTED_CHANGED": "有保護的測試檔（scope_check.py 印這一行）",
     "AUDIT_RANGE": "有裝動作紀錄（選用）",
@@ -3690,6 +3691,90 @@ def papers_read(base):
     return bad, read
 
 
+KEPT_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:KEPT|原本有的)(?:（[^）\n]*）)?(?:\*\*)?[ \t]*[:：=][ \t]*([^\n]*(?:\n(?![ \t]*$|[ \t]*[A-Z][A-Z_ /]{2,40}?[:：=]|\*\*\d|---|```|#).+)*)", re.M)
+NOT_NEEDED = re.compile(r"(?i)(?:N/?A|不用|不適用)(?![A-Za-z])")
+STYLES = (".css", ".scss", ".sass", ".less", ".uss")
+PAGES = (".html", ".htm", ".vue", ".svelte", ".jsx", ".tsx", ".astro", ".xaml", ".uxml")
+PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".avif", ".svg", ".ico")
+
+
+def said_kept(text):
+    """What a report's KEPT line, or an order's 原本有的 line, says; None when it is not there or says nothing."""
+    found = KEPT_LINE.search(re.sub(r"<!--.*?-->", "", text, flags=re.S))
+    said = found.group(1).strip() if found else ""
+    return None if no_words(said) and not NOT_NEEDED.match(said) or said.startswith("（改外觀") else said  # the last: the line of templates/TASK_REPORT.md as it came
+
+
+def looks_changed(path, before, after):
+    """Can this change of one file take something away from what the user sees? before / after: its bytes (after None: it is gone). Not when nothing
+    changed, only words between the tags did, or lines without any style only came in; a style sheet or a picture counts with any change."""
+    if after is None or path.lower().endswith(PICTURES):
+        return before != after
+    old, new = (data.decode("utf-8", "replace").replace("\r\n", "\n") for data in (before, after))
+    if path.lower().endswith(PAGES):
+        old, new = (re.sub(r"(?<!=)>([^<>{}]*)<", lambda m: ">" + "T" * bool(m[1].strip()) + "\n" * m[1].count("\n") + "<", text) for text in (old, new))
+    if old == new:
+        return False
+    rest = iter(new.splitlines())
+    came_in = "\n".join(set(new.splitlines()) - set(old.splitlines()))  # a line that comes in can hide what is there
+    return path.lower().endswith(STYLES) or not all(line in rest for line in old.splitlines()) or bool(re.search(r"<style|style=|\bhidden\b|\.css\b", came_in))
+
+
+def kept_warning(report, order, order_path, repo, candidate=None):
+    """KI-459: the line that reminds of what was there before, or None. The order changes something the user already sees: it says so itself
+    (`原本有的：`), or the files it changed were there at its BASE_REF and are pages, styles or pictures (any file, when one of its acceptance rows is of
+    the type 視覺). The report then needs a KEPT line. Files and the order's own fields are read, no wording. Never a failure."""
+    if said_kept(report) is not None:
+        return None
+    listed = said_kept(order)
+    if listed is not None and NOT_NEEDED.match(listed):
+        return None
+    ask = ("報告沒有 KEPT：這張單改了使用者已經看得到的東西{}。把原本有的逐項對過（保留、改、拿掉＋誰說的），新舊並排，每一種彈出視窗都打開看，"
+           "確認使用者真的看得到；全新的、整個換掉的或只改文字，寫 KEPT: N/A 原因（只提醒，templates/work_order/goals.md）")
+    name = pathlib.Path(order_path).name
+    if listed is not None:
+        return f"~ WARN KEPT_MISSING {name}: " + ask.format("（工單列了「原本有的」）")
+    rows = ac_table(order) or {}
+    visual = any(AC_TYPE_WORDS.get((v := ac_field_value(row, "test type") or "").casefold(), v) == "視覺" for row in rows.values())
+    changed, wrong = [], None
+    for at in dict.fromkeys((candidate, None)):  # what was handed in; the files as they stand when that shows nothing
+        try:
+            changed = seen_changes(repo, order, order_path, at, visual)
+            wrong = None
+        except (OSError, RuntimeError, ValueError) as error:
+            wrong = wrong or error
+        if changed:
+            break
+    if wrong is not None and not changed:
+        return f"~ NOT_CHECKED KEPT {name}: 查不出這張單改了哪些原本就有的檔（{str(wrong)[:120]}），所以不知道要不要寫 KEPT" if visual else None
+    if not changed:
+        return None
+    return f"~ WARN KEPT_MISSING {name}: " + ask.format("：" + "、".join(changed[:3]) + (f" 等 {len(changed)} 個檔" if len(changed) > 3 else ""))
+
+
+def seen_changes(repo, order, order_path, candidate, visual):
+    """The files of the order's SCOPE that were there at its BASE_REF, that the user sees, and that changed in a way that can take something away."""
+    tool = sibling_tool("scope_check")
+    root, since, commit, paths = tool.order_files(repo, order, order_path, candidate)
+    scope = [tool.glob_regex(g) for g in tool.parse_list(order, "SCOPE") or [] if g != "NONE"]
+    there, out = set(tool.git(root, "ls-tree", "-r", "--name-only", "-z", since).split("\0")), []
+    for path in sorted(p for p in paths if p in there and (visual or p.lower().endswith(PAGES + STYLES + PICTURES))
+                       and (not scope or any(rx.fullmatch(p) for rx in scope))):
+        code, before = base_git_bytes(root, since, path)
+        now = pathlib.Path(root) / path
+        gone, after = base_git_bytes(root, commit, path) if commit else (0, now.read_bytes()) if now.is_file() else (1, b"")
+        if code == 0 and looks_changed(path, before, None if gone else after):
+            out.append(path)
+    return out
+
+
+def base_git_bytes(root, commit, path):
+    """(exit code, the bytes of one file in a commit)."""
+    import subprocess
+    done = subprocess.run(["git", "-C", str(root), "show", f"{commit}:{path}"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+    return done.returncode, done.stdout
+
+
 def trap_notes(order, repo, candidate):
     """6.0.0 (KI-405): the project's list of known traps against the files this order changed, at every hand-in: nobody has to remember to run it."""
     base = pathlib.Path(order).resolve().parent.parent
@@ -4171,6 +4256,9 @@ def main():
         print(f"{('WARN' if a.warn else 'FAIL') if problems else 'NOT_CHECKED' if unread else 'OK  '} {kind} {name}")
         for line in [f"  - {p}" for p in problems] + [f"  {'?' if n.startswith(NOT_LOOKED_AT) else '~'} {n}" for n in notes]:
             print(line)
+        if text is not None and kind == "match":  # KI-459: a line of its own, so that dw.py done shows it also when all is well
+            line = kept_warning(text, files[1].read_text(encoding="utf-8-sig"), files[1], a.repo or ".", candidate or report_head(text))
+            print(line) if line else None
     if a.warn or a.since:
         print(f"checked {len(jobs) - skipped - undated}, {'warned' if a.warn else 'failed'} {failed}, skipped {skipped}"
               + (f", UNDATED {undated} (not checked)" if undated else ""))
