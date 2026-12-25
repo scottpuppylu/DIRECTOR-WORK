@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -X utf8 tools/selftest.py --jobs 4 --only test_b20_agents_written_and_taken_back,test_b20_agents_of_the_project_stay,test_b20_agents_hooks_say_how_long,test_b20_resume_hooks_come_and_go_together,test_b20_agents_that_took_too_much_along,test_b20_resume_keeps_the_next_step,test_b20_resume_old_files_as_before,test_b20_resume_before_a_compaction,test_resume_inject_240,test_guard_modes,test_usage_mix,test_setup_opt_in_240,test_ki_324_over_limit_names_the_parts,test_pb2_hook_quote_shell,test_ki_307_three_small_reports,test_ki_304_config_is_remembered,test_b3b_real_510,test_b3c_a_new_conversation_hears_of_the_handover,test_ki_357_header_older_than_the_notes,test_ki_275_config_keys_tools_read | grep -E '^\\[[0-9]+/|^selftest|^FAIL|^    ' | sort -u | cut -c1-300; python -V"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
