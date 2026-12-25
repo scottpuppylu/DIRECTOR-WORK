@@ -10,6 +10,9 @@ in a box in the state folder, and the next hook whose text does reach the agent 
   home(folder)                       where the box of a project is
   project_check(state_dir)           every CHECK_EVERY seconds at most: look at the project's own lists
                                      (request_ledger.py, known_issues_check.py, the size of RESUME_STATE.md) and post
+  still_open(state_dir, rows)        KI-479: what the project's lists said RECHECK seconds ago or more is looked at again before it is given: a line
+                                     that is settled by now is not said. A check that fails, or a text no list makes, goes out as it is
+  brief_check(state_dir)             KI-439: a card (BRIEF.md) that changed is read once: what it still lacks is posted (spec_gate.draft_note)
   few(state_dir, who, lines)         KI-388, the one way out while work goes on: at most LINES lines a time, in the order given; the rest
                                      is kept for the next calls (keep_rest) and "另外 n 件" says so. Nothing to say: nothing
   track(state_dir, lines)            KI-395: counts what the project's lists report. A problem that is still there on another day asks for
@@ -35,12 +38,14 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 BOX, TICK = "notices.json", "project_check.txt"
 CHECK_EVERY = 1800
+RECHECK = 600  # KI-479
 MOST = 1500  # characters of one text
 KEEP_SESSIONS = 20
 KEEP_SOURCES = 40
 LINES, REST, KEEP_REST = 3, "notices_rest.json", 60  # KI-388: lines a time; the ones kept for later, for the last 20 conversations
 PROBLEMS, IDLE = "problems.json", 5  # KI-395; a check that spoke this often about nothing anybody handled is named in the report
-FIRST = ("heard:", "stop:")  # what the user said goes before how the last turn ended, and both before the project's lists
+FIRST = ("heard:", "stop:", "brief")  # what the user said goes before how the last turn ended, then the card, then the project's lists
+BRIEF_SEEN = "brief_check.txt"
 
 
 def _load(name):
@@ -93,14 +98,31 @@ def post(state_dir, source, text, now=None, session=None):
         return False
 
 
-def waiting(state_dir, session, most=2):
-    """[(source, text)] SESSION has not been given yet, at most MOST of them. Reads only."""
+def waiting(state_dir, session, most=2, now=None):
+    """[(source, text)] SESSION has not been given yet, at most MOST of them, without what is settled by now (still_open)."""
+    brief_check(state_dir, now)
     if not (pathlib.Path(state_dir) / BOX).is_file():
         return []
     rows = [(source, entry["text"]) for source, entry in read_box(state_dir).items()
             if isinstance(entry.get("text"), str) and session not in (entry.get("given") or [])
             and entry.get("session") in (None, session)]
+    rows = still_open(state_dir, rows, now)
     return sorted(rows, key=lambda row: next((n for n, name in enumerate(FIRST) if row[0].startswith(name)), len(FIRST)))[:most]
+
+
+def brief_check(state_dir, now=None):
+    """KI-439: here, because every hook that can tell the Director something comes by; one look at the file's time when nothing changed."""
+    try:
+        state = pathlib.Path(state_dir)
+        brief, seen = state.parent / "BRIEF.md", state / BRIEF_SEEN
+        mark = f"{brief.stat().st_mtime_ns} {brief.stat().st_size}" if brief.is_file() else ""
+        if mark == (seen.read_text(encoding="utf-8") if seen.is_file() else ""):
+            return
+        _load("_runtime").ready_state_dir(state)
+        seen.write_text(mark, encoding="utf-8")  # first: a card that cannot be read is not read again at every call
+        post(state, "brief", _load("spec_gate").draft_note(brief), now)
+    except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
+        pass
 
 
 def given(state_dir, session, sources):
@@ -239,8 +261,8 @@ def count(state_dir, rule):
         pass
 
 
-def resume_size(director):
-    """KI-357: one line when RESUME_STATE.md is over its size limits, or None."""
+def resume_size(director, loud=False):
+    """KI-357: one line when RESUME_STATE.md is over its size limits, or None. loud: a look that fails raises."""
     path = pathlib.Path(director) / "RESUME_STATE.md"
     if not path.is_file():
         return None
@@ -250,9 +272,82 @@ def resume_size(director):
         limits = tool.config_limits(config, []) if config.is_file() else (None, None)
         over = tool.over_limits(tool.resume_facts(path), *limits)
     except Exception:  # noqa: BLE001
+        if loud:
+            raise
         return None
     return (f"~ WARN RESUME_SIZE {path.name} 超過上限（{'、'.join(over)}）：接續時會被截斷；先試跑 resume_archive.py，把舊段落原文搬到 "
             "RESUME_HISTORY（docs/06）") if over else None
+
+
+def looked(director, config=None, now=None):
+    """(what the project's lists say now, whether every one of them could be read). note() and ledger_note() answer a failed look with the
+    same None as "nothing is open"; here that is told apart."""
+    use, director = _load("tool_use"), pathlib.Path(director)
+    off, today = use.decided(config or director / "director_work.json"), (now or datetime.datetime.now()).date()
+    book = director / "KNOWN_ISSUES.md"
+
+    def requests():
+        found = [] if "request_ledger" in off else _load("request_ledger").look(director, config, today=today, quick=True, words=False)["lines"]
+        return "\n".join(f"~ {line}" for line in found)
+
+    def issues():
+        said = use.ledger_note(director, "project", config, once=False)
+        if said is None and book.is_file() and "known_issues_check" not in off:
+            check = _load("known_issues_check")
+            if check.open_rows(check.check_ledger(book)[3]):
+                raise ValueError("there are open rows, and the note says none")
+        return said
+
+    lines, whole = [], True
+    for find in (requests, issues, lambda: resume_size(director, True), lambda: "\n".join(use.due(director, config, now))):
+        try:
+            lines += (find() or "").splitlines()
+        except Exception:  # noqa: BLE001
+            whole = False
+    failed = [line for line in lines if re.match(r"~ NOTE DUE_\w+ 沒查", line)]
+    return [line for line in lines if line not in failed], whole and not failed
+
+
+def still_open(state_dir, rows, now=None):
+    """KI-479: ROWS without what was settled since it was written down. Adapted from nudge_revalidate.go of OrchestratorInc/agent-orchestrator
+    (Apache-2.0, commit a627e776), rewritten in Python: it only keeps a reminder back, and only when it is sure. Only the project's lists can be looked at again; all else, and all that is not sure, stays."""
+    try:
+        text = dict(rows).get("project")
+        entry = read_box(state_dir).get("project") or {}
+        stamp = now or datetime.datetime.now().astimezone()
+        stamp = stamp if stamp.tzinfo else stamp.astimezone()
+        if not text or (stamp - datetime.datetime.fromisoformat(entry.get("checked") or entry["at"])).total_seconds() < RECHECK:
+            return rows
+        box = read_box(state_dir)
+        box["project"]["checked"] = stamp.isoformat(timespec="seconds")
+        write_box(state_dir, box)  # before the look: one that takes too long for its hook is not done again at every call
+        lines, whole = looked(pathlib.Path(state_dir).parent, None, now)
+        fresh, kept, keep = {}, [], True
+        for line in lines:
+            hit = PROBLEM.match(line)
+            if hit:
+                fresh.setdefault(hit[1], []).append(line)
+        for line in text.splitlines():
+            hit = PROBLEM.match(line)
+            if not hit:  # belongs to the line above it
+                kept += [line] if keep else []
+                continue
+            keep = not whole or hit[1] in fresh
+            if keep:
+                old = re.search(r"（\d{4}-\d\d-\d\d 起就在，還沒有人接.*$", line)
+                now_says = fresh[hit[1]].pop(0) if fresh.get(hit[1]) else None
+                kept.append(now_says + (old[0] if old else "") if now_says else line)
+        said = "\n".join(kept).strip()
+        said = said if len(said) <= MOST else said[:MOST - 1] + "…"
+        box = read_box(state_dir)
+        if said:
+            box["project"]["text"] = said
+        else:
+            box.pop("project", None)
+        write_box(state_dir, box)
+        return [(source, said if source == "project" else words) for source, words in rows if source != "project" or said]
+    except Exception:  # noqa: BLE001 - not known whether it is settled: it is said
+        return rows
 
 
 def project_check(state_dir, config=None, now=None):
