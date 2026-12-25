@@ -229,6 +229,74 @@ def load(name):
     return module
 
 
+def platform_guards(item, repo, home, config, variant=None):
+    """6.0.0 (KI-444): hook_guard and audit_log on a platform that is not Claude Code: its hook files stand in VARIANT.json (hook_files), as dw.py
+    reads them. None: no variant names any, so Claude Code's settings files count. Else (its hook files as settings layers, the action log or None).
+    A hook found there was not run here, so it is CONFIGURED_NOT_VERIFIED at best."""
+    info, layers, named = load("variant_info"), [], []
+    try:
+        listed = info.hook_files(variant)
+        if listed is None:
+            return None
+        named = info.hook_settings(repo, variant, home=home) or []
+        why = info.no_hook_file(variant)
+        if why and not listed[0]:
+            item("INFO", "hook_guard", f"not checked: this platform has no hook file (VARIANT.json: {why})")
+            item("INFO", "audit_log", "not checked: this platform has no hook file")
+            return [], None
+    except ValueError as error:
+        item("WARN", "hook files", f"{error}; hook_guard and audit_log not checked")
+        return [], None
+    wired, places = {}, {}
+    for path, data in named:
+        layers.append((path.as_posix(), data))
+        for tool, events in load("tool_use").wired(data, {"hook_guard": {}, "audit_log": {}}).items():
+            wired.setdefault(tool, set()).update(events)
+            places.setdefault(tool, []).append(path.as_posix())
+    files, gone = ", ".join(listed[0]), []
+    for path, data in named:  # the program behind the hook, not the tools it starts by itself (those carry no path)
+        own = {event: [e for e in rows if any(re.search(r"[\\/][\w.-]+\.py", str(h.get("command", ""))) for h in e.get("hooks") or [] if isinstance(h, dict))]
+               for event, rows in data["hooks"].items() if isinstance(rows, list)}
+        gone += missing_hook_scripts([(path.as_posix(), {"hooks": own})], repo)
+    for layer, event, name, path in gone:
+        item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that protection is off")
+    if "PreToolUse" not in wired.get("hook_guard", ()):
+        item("MISSING", "hook_guard", f"no hook file of this platform runs it before a tool call (looked in {files}); this version's adapter sets it up")
+    elif any(event == "PreToolUse" for _, event, _, _ in gone):
+        item("NOT_ENFORCED", "hook_guard", f"set up in {', '.join(places['hook_guard'])}, but its program is not there")
+    else:
+        item("CONFIGURED_NOT_VERIFIED", "hook_guard", f"set up in {', '.join(places['hook_guard'])}; not run here: the check of this version's adapter does that")
+    commands = [str(h.get("command", "")) for _, data in named for rows in data["hooks"].values() if isinstance(rows, list) for e in rows
+                for h in e.get("hooks") or [] if isinstance(h, dict) and "audit_log.py" in str(h.get("command", ""))]
+    logs = {load("setup_project_settings").hook_option(c, "--log") for c in commands} - {None} or {config_value(config, "audit_log")} - {None}
+    logs = {log for log in logs if isinstance(log, str) and log.strip()}  # an adapter that writes the log itself takes the place from director_work.json
+    found = False
+    if not commands and not logs:  # the adapter may write the usual log by itself: then it is there (an old one proves nothing, so never ENFORCED)
+        common = git_dirs(repo)[1]
+        usual = load("audit_log").default_log_path(common) if common else None
+        if usual and "hook_guard" in wired and pathlib.Path(load("audit_log").expand(usual, repo)).is_file():
+            logs, found = {usual}, True
+        else:
+            item("MISSING", "audit_log", f"no hook file of this platform runs it (looked in {files}), director_work.json names no audit_log, and there is no log in "
+                 f"the usual place ({usual or 'no git folder'})")
+            return layers, None
+    try:
+        log = pathlib.Path(load("audit_log").expand(logs.pop(), repo)) if len(logs) == 1 else None
+    except ValueError as error:
+        item("MISSING", "audit_log", str(error))
+        return layers, None
+    if log is not None and not log.is_absolute() and config:
+        log = pathlib.Path(config).parent / log
+    if log is None or not log.is_file() or not log.stat().st_size:
+        item("CONFIGURED_NOT_VERIFIED", "audit_log", f"set up; {log.as_posix() + ' has no entries yet' if log else 'where it writes is up to the adapter of this version'}")
+        return layers, None
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "audit_log.py"), "verify", "--log", str(log)], capture_output=True, encoding="utf-8", errors="replace")
+    said = (done.stdout.strip().splitlines() or [""])[-1] or f"verify exit {done.returncode}"
+    item("NOT_ENFORCED" if done.returncode else "CONFIGURED_NOT_VERIFIED" if found else "ENFORCED", "audit_log",
+         said + ("; no hook file names it: whether the adapter still writes it was not checked" if found else ""))
+    return layers, log
+
+
 RULE_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md")
 
 
@@ -861,15 +929,16 @@ def main():
         print(f"VERSION                  other {show(version_of(exe))} ({pathlib.Path(exe).as_posix()}, not on PATH)")
 
     # hooks
+    platform = platform_guards(item, repo, home, project_config, a.variant_tools)  # 6.0.0 (KI-444): not Claude Code: its own files, asked above
     disabled = [name for name, d in data if d.get("disableAllHooks") is True]
     hooks = {event: [e for _, d in data for e in ((d.get("hooks") or {}).get(event) or []) if isinstance(e, dict)]
              for event in ("PreToolUse",) + setup.POST_EVENTS}
-    found = setup.guard_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}})
+    found = setup.guard_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}}) if platform is None else []
     pre_tool = [e for e in found if is_pre_tool(e)]  # 4.0.0 (cld ruling 4): the B7 hook is its own item
     guards = [e for e in found if not is_pre_tool(e)]
     command = setup.hook_command(guards[0]) if guards else None
     wrapper, own = config_value(project_config, "guard_wrapper"), None  # 5.1.0 (KI-305): the project's own guard script
-    if isinstance(wrapper, str) and wrapper.strip():
+    if isinstance(wrapper, str) and wrapper.strip() and platform is None:
         own = next(iter(load("_runtime").wrapper_entries({"hooks": {"PreToolUse": hooks["PreToolUse"]}}, wrapper)), None)
     for layer, event, name, path in missing_hook_scripts(data, repo):  # 5.0.0 KI-044: never silent
         item("NOT_ENFORCED", "hook script", f"{layer} {event} runs {name}, but {path.as_posix()} does not exist: that "
@@ -879,7 +948,9 @@ def main():
         item(gap[0], "install", gap[1], *(gap[3] if len(gap) > 3 else ()))
         if len(gap) > 2 and gap[2] and not waived:  # 5.0.0 S5 (KI-240): the variant's own rebuild command
             print(f"{'':24} 重建: {gap[2]}")
-    if disabled:
+    if platform is not None:
+        pass  # said by platform_guards
+    elif disabled:
         item("NOT_ENFORCED", "hook_guard", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif own:
         own_command = load("_runtime").wrapper_command(own, wrapper)
@@ -912,7 +983,9 @@ def main():
             item("ENFORCED", "hook_guard", f"hook test passed ({detail}), mode {setup.mode_arg(command)}, onFailure block, "
                  f"claude {show(version)}")
     pre_command = setup.hook_command(pre_tool[0]) if pre_tool else None
-    if pre_tool and disabled:
+    if platform is not None:
+        pass
+    elif pre_tool and disabled:
         item("NOT_ENFORCED", "hook_guard pre-tool", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif pre_tool:
         works, detail = pre_tool_works(pre_command)
@@ -965,7 +1038,9 @@ def main():
     # 5.0.0 (KI-206): read --log as the hook shell does ("double", 'single', '\'' alike; the cld variant, KI-205)
     logs = {p for cmds in posts.values() for c in cmds for p in [setup.hook_option(c, "--log")] if p is not None}
     used_log = None  # 5.1.0 (KI-319): the log tool_use.py reads older runs from
-    if disabled:
+    if platform is not None:
+        used_log = platform[1]
+    elif disabled:
         item("NOT_ENFORCED", "audit_log", f"disableAllHooks is true in the {', '.join(disabled)} settings")
     elif not all(posts.values()):
         item("MISSING", "audit_log", "no audit_log.py hook for " + ", ".join(e for e, c in posts.items() if not c))
@@ -1193,7 +1268,7 @@ def main():
         else:
             places = [p / "tools" for p in (a.director and pathlib.Path(a.director), director, repo / "DIRECTOR") if p]
             print("\n".join(tool_use.lines(director, project_config, tool_use.tools_folder(*places), used_log,
-                                           [layer for _, layer in data]))
+                                           [layer for _, layer in (data if platform is None else platform[0])]))
                   or "INFO                     tool use: every tool that belongs to a step was run in this project")
             print("\n".join(tool_use.every_tool(director, project_config, used_log) + [f"{'':25}{line[2:]}" for line in tool_use.due(director, project_config)]))
     except Exception as error:  # noqa: BLE001 - never stops doctor
