@@ -461,25 +461,214 @@ def about_order(path):
     return out
 
 
+def upgraded(director, major):
+    """KI-457: ([(seconds, how it is known)] of when this project got DW MAJOR, the earliest first; empty: nobody wrote it down), and the
+    first time one of its orders said DW MAJOR (it had it by then at the latest) or None."""
+    known, here = [], pathlib.Path(__file__).resolve().parent
+    for folder in dict.fromkeys((director / "tools", *([here] if director.parent in here.parents else []))):
+        try:
+            since = json.loads((folder / "INSTALL_MANIFEST.json").read_text(encoding="utf-8-sig")).get("since") or {}
+            known += [(when.timestamp(), "安裝紀錄") for key, said in since.items() if key.isdigit() and int(key) >= major and (when := _moment(said))]
+        except (OSError, ValueError, AttributeError):
+            continue
+    try:
+        rows = (director / "UPGRADES.md").read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        rows = ""
+    known += [(when.timestamp(), "升級紀錄 UPGRADES.md") for at, got in re.findall(r"(?m)^\|\s*(\d{4}-\d\d-\d\d \d\d:\d\d)\s*\|[^|\n]*\|\s*換版本\s*\|[^|\n]*\|\s*升到 (\d+)\.", rows)
+              if int(got) >= major and (when := _moment(at))]
+    first, orders = [], director / "orders"
+    for other in orders.rglob("*.md") if orders.is_dir() else []:
+        said = re.search(r"(?m)^[ \t>*|`-]*DW_RULES[ \t`*]*[:=：＝|][ \t`*v]*(\d+)\.", other.read_text(encoding="utf-8-sig", errors="replace"))
+        first += [other.stat().st_mtime] if said and int(said[1]) >= major else []
+    if first:  # the day the words came in, not the day the file was made: an old order can have got them later
+        more = "|".join([f"[{major}-9]", "[1-9][0-9]"])
+        first += [int(at) for at in _git(orders, "log", "--format=%ct", "-G", rf"^[^0-9]*DW_RULES[^0-9]*({more})\.", "--", ".").split()]
+    return sorted(known), min(first, default=None)
+
+
+def _git(folder, *args):
+    """What git says, "" when it cannot."""
+    try:
+        done = subprocess.run(["git", "-C", str(folder), "-c", "core.quotePath=false", *args], capture_output=True, encoding="utf-8", errors="replace", timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+def born(path):
+    """The seconds a file was made on this disk; None when the system does not say."""
+    info = path.stat()
+    if getattr(info, "st_birthtime", None) or os.name == "nt":
+        return getattr(info, "st_birthtime", None) or info.st_ctime
+    try:
+        said = subprocess.run(["stat", "-c", "%W", str(path)], capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return int(said) if said.isdigit() and int(said) else None
+
+
+def made_here(path):
+    """born(), or None when that is only the day the folder was copied or unpacked: the file, or one made within ten minutes of it beside it, is
+    newer on this disk than its last change."""
+    made = born(path)
+    if made is None:
+        return None
+    for other in [path, *(p for p in path.parent.glob("*.md") if p != path)]:
+        at = born(other)
+        if at is not None and abs(at - made) < 600 and at > other.stat().st_mtime + 2:
+            return None
+    return made
+
+
+# The last five orders before the upgrade, not all of them: DW_RULES came with 4.0.0, so in a project older than that most orders cannot have it.
+# Counted over all, a project that writes it today (5 of 44, but 4 of its last 5) would pass for one with a form of its own, and an order that
+# really left it out would go. A project that never took the line up has none in its last five either.
+HABIT = 5
+
+
+def own_form(folder, path, when):
+    """KI-457: "" or how many of the last HABIT orders from before WHEN had no DW_RULES line, when that is most of them: the project writes
+    them in a form of its own. The last ones, because the line is younger than many projects. No older order: "", nothing says so."""
+    gate, dates = neighbour("gate_check"), {}
+    for row in _git(folder, "log", "--format=@%at %ct", "--name-only", "--", ".").splitlines():
+        if row.startswith("@"):
+            at = min(map(int, row[1:].split()))
+        elif row:
+            name = row.rsplit("/", 1)[-1]
+            dates[name] = min(at, dates.get(name, at))
+    head = lambda name: re.match(r"[A-Za-z]*", name)[0].upper()  # noqa: E731 - an order, not a page that lies beside it
+    before = []
+    for other in folder.rglob("*.md"):
+        if other.name != path.name and head(other.name) == head(path.name):
+            at = min(filter(None, (dates.get(other.name), other.stat().st_mtime, born(other))))
+            before += [(at, other.name, gate.rules_version(other.read_text(encoding="utf-8-sig", errors="replace")) is None)] if at < when else []
+    last = sorted(before)[-HABIT:]
+    without = sum(row[2] for row in last)
+    return f"升級前最近 {len(last)} 張工單有 {without} 張沒寫 DW_RULES，專案用的是自己的格式" if without * 2 > len(last) else ""
+
+
+def told_once(path):
+    """KI-457: has the Director been told about the project's own form with another order? With this one it is said again. Kept in .dw_state."""
+    try:
+        notices, name = neighbour("notices"), pathlib.Path(path).name
+        state = notices.home(pathlib.Path(path).resolve().parent)
+        if state is None:
+            return False
+        told = notices.read_json(state / "order_form_told.json").get("order")
+        if not told:
+            notices.write_json(state, "order_form_told.json", {"order": name})
+        return bool(told) and told != name
+    except Exception:  # noqa: BLE001 - what cannot be kept is said again
+        return False
+
+
+ERAS = {}
+
+
+def order_era(path, text, major):
+    """KI-457: ("old" | "new" | "own" | "", why) of an order that does not say which rules it is written for: was it there before the project got
+    DW MAJOR? "own": it came later, in the form the project's orders had before. "" when the records do not settle it: that is said, never
+    guessed. One sign that it is old outweighs the dates that are later: a date only says when this copy was written."""
+    path = pathlib.Path(path).resolve()
+    if path in ERAS:
+        return ERAS[path]
+    import datetime  # noqa: PLC0415
+    day = lambda at: datetime.datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M")  # noqa: E731
+
+    def look():
+        director = neighbour("_runtime").tool_home(path.parent) or (path.parent.parent if path.parent.name == "orders" else path.parent)
+        known, first = upgraded(pathlib.Path(director).resolve(), major)
+        if not known and first is None:
+            return "", f"專案裡查不到什麼時候升到 {major}.0.0（沒有安裝紀錄、升級紀錄，也沒有 {major}.0.0 的工單）"
+        when, how = min([*known[:1], *([(first, f"第一張 {major}.0.0 工單，最晚這時已經升級")] if first is not None else [])])
+        seen = f"{how}：{day(when)}"
+
+        def new(why):
+            orders = pathlib.Path(director).resolve() / "orders"
+            own = own_form(orders if orders in path.parents else path.parent, path, when)
+            return ("own", f"{why}；{own}") if own else ("new", why)
+        # the name anywhere in the repository: an order that was moved to another folder keeps it
+        commits = [row.split() for row in _git(path.parent, "log", "--format=%at %ct %H", "--", f":(top,glob)**/{path.name}").splitlines()]
+        dates, before = [min(int(a), int(c)) for a, c, _ in commits], next((row for row in commits if min(int(row[0]), int(row[1])) < when), None)
+        if before:
+            held = next((n for n in _git(path.parent, "ls-tree", "-r", "--name-only", "--full-tree", before[2]).splitlines() if n.rsplit("/", 1)[-1] == path.name), None)
+            title = lambda said: next((row.strip() for row in said.splitlines() if row.startswith("# ")), "")  # noqa: E731
+            was, now = title(_git(path.parent, "show", f"{before[2]}:{held}") if held else ""), title(text)
+            if was and now and was != now and not shares_words(was, now):
+                return new(f"升級前的同名工單是另一件事（{was[2:42]}），這份是升級後寫的（{seen}）")
+        log = pathlib.Path(director) / "DIRECTOR_LOG.md"
+        try:
+            sent = {name.upper() for name in neighbour("gate_check").order_ids(text, path)}
+            dates += [at.timestamp() for row in log.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+                      if (m := DISPATCH.match(row.rstrip())) and m[1].upper() in sent and (at := _moment(row.split("|", 1)[0]))]
+        except OSError:
+            pass
+        made = made_here(path)
+        dates += [path.stat().st_mtime, *([made] if made else [])]
+        if min(dates) < when:
+            return ("old", f"升級前就有（{seen}）") if known else ("", f"升級時間沒有紀錄，只知道{seen}；這份比它早，分不出是升級前還是升級後寫的")
+        said = re.search(r"(?m)^[ \t>*|`-]*ISSUED_BY[^\n]*?(\d{4}-\d\d-\d\d)", text)
+        if said and said[1] < day(when)[:10]:
+            return "", f"檔案日期在升級之後（{seen}），工單自己寫的發單日 {said[1]} 在升級之前，兩邊對不上"
+        if commits and _git(path.parent, "rev-parse", "--is-shallow-repository").strip() == "true":
+            return "", "這份 git 紀錄不完整（shallow clone），看不到檔案第一次出現的時間"
+        if commits or made or said and said[1] > day(when)[:10]:
+            return new(f"這份是升級後才新增的（{seen}）")
+        return "", f"git 裡沒有這份，檔案建立時間也看不出來（資料夾複製過，或這台電腦沒有記；{seen}）"
+    try:
+        ERAS[path] = look()
+    except Exception as error:  # noqa: BLE001 - a lookup that breaks is said, the order is read as before
+        ERAS[path] = "", f"查的時候出錯（{type(error).__name__}）"
+    return ERAS[path]
+
+
 def order_fields(path):
     """6.0.0 (KI-384): (lines, does it stop the dispatch) of gate_check.py --order on this file. An order in a project's own form, or for older
-    rules, is told what is missing and goes: the Director reads it."""
+    rules, is told what is missing and goes: the Director reads it. KI-457: no DW_RULES line is no sign of an old order: one that came after
+    the upgrade is held like any new one, except where the orders before it had no such line either (the project's own form wins), or when that
+    line is all it lacks. How many parts are missing is one line of its own; dw.py shows it."""
     gate, whole = neighbour("gate_check"), pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).with_name("gate_check.py")), "--order", str(path)],
                           capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
     code, lines = done.returncode, [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
-    new = (gate.rules_version(whole) or (0,)) >= gate.NEW_FORM
-    if code and not new:
+    said, name, why, era = gate.rules_version(whole), pathlib.Path(path).name, "這份是舊版或專案自己的格式", ""
+    new = (said or (0,)) >= gate.NEW_FORM
+    if said is None:
+        own = neighbour("_runtime").project_rule("order_form", pathlib.Path(path).resolve().parent)
+        era, seen = ("old", f"專案登記了自己的工單格式（{own['source']}）") if own else order_era(path, whole, gate.NEW_FORM[0])
+        why, new = seen if era == "old" else f"沒寫 DW_RULES，{seen}", era == "new"
+        if era in ("new", "own"):
+            version = ".".join(map(str, gate.NEW_FORM))
+            extra = [f"DW_RULES: missing（寫 DW_RULES = {version}）"] + gate.thought_problems(f"DW_RULES = {version}\n{whole}")
+            at = next((n for n, line in enumerate(lines) if line.startswith(("FAIL order", "OK   order"))), None)
+            if at is None:
+                lines += [f"FAIL order {path}"]
+                at = len(lines) - 1
+            lines[at:at + 1] = [lines[at].replace("OK  ", "FAIL", 1), *(f"  - {line}" for line in extra)]
+            rest, code = code or len(extra) > 1, 1
+            if not rest:
+                why, new = f"只少 DW_RULES 這一行，補上 DW_RULES = {version} 就齊了", False
+            elif era == "own" and not told_once(path):
+                why += "。請總監做一次：在 director_work.json 的 project_rules 登記 order_form，或改用新範本（這句只說這一次）"
+    lacks = f"少 {sum(line.startswith('  - ') for line in lines)} 項"
+    if code and new:
+        lines += [f"FAIL ORDER_FIELDS {name}: {lacks}（上面「- 」開頭的，一行一項），先補再派" + ("" if said else f"。{why}，照新工單查；真的是舊單，就補一行 DW_RULES = <當時的版本>；專案有自己的格式，就登記 order_form")]
+    elif code:
         left = [line.strip().removeprefix("~").strip() for line in lines if not line.startswith(("GATE_CHECK:", "FAIL"))]
-        lines = [f"  ~ {line}" for line in left[:8]] + ([f"  ~ 還有 {len(left) - 8} 行：gate_check.py --order"] if len(left) > 8 else []) + ["~ NOTE ORDER_FIELDS 這份是舊版或專案自己的格式：上面只列出來，不擋，總監自己看"]
-    return [f"ORDER_FIELDS {pathlib.Path(path).name}:", *lines], bool(code) and new
+        most = len(left) if era == "own" else 8  # an order written today: every part is listed
+        lines = [f"  ~ {line}" for line in left[:most]] + ([f"  ~ 還有 {len(left) - most} 行：gate_check.py --order"] if len(left) > most else [])
+        lines += [f"~ NOTE {'ORDER_FIELDS' if said or era else 'NOT_CHECKED ORDER_FIELDS'} {name}: {lacks}。{why}：上面只列出來，不擋，總監自己看"]
+    return [f"ORDER_FIELDS {name}:", *lines], bool(code) and new
 
 
 def order_steps(path):
     """[WARN ...] once per order (KI-425): which step this one is for and where the handover goes are not written."""
     text = pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
     gate = neighbour("gate_check")
-    if (gate.rules_version(text) or (0,)) < gate.NEW_FORM:
+    said = gate.rules_version(text)
+    if (said or (0,)) < gate.NEW_FORM and (said or neighbour("_runtime").project_rule("order_form", pathlib.Path(path).resolve().parent)
+                                           or order_era(path, text, gate.NEW_FORM[0])[0] != "new"):
         return []
     left = [name for name, words in (("這次只做哪一步", "這次只做"), ("交接寫在哪", "交接寫在"))
             if not (m := re.search(rf"{words}[^:：\n]*[:：][ \t]*(.*)", text)) or gate.no_words(m.group(1))]
