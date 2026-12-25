@@ -1,0 +1,34 @@
+# Only on try/ branches: single commands of one worker, side by side. Never part of a release.
+name: try
+
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"n": 1, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --part 1/2; echo finished"}, {"n": 2, "cmd": "python -I -X utf8 tools/selftest.py --jobs 4 --part 2/2; echo finished"}, {"n": 3, "cmd": "python -I -X utf8 tools/selftest.py --docs; echo finished"}, {"n": 4, "cmd": "git worktree add -q ../old v5.1.0 && python -I -X utf8 tools/regress_all.py --kept ../old --old-tests --jobs 4 --only test_onboarding_v210 test_audit_names test_doctor test_doctor_launch test_container test_worker_clone test_dns_allow test_no_git test_po_page_docs test_doctor_licenses_230 test_spec_gate_300 test_optional_tools_300 test_doctor_pre_tool_400 test_version_400 test_spec_reapprove_300 test_spec_content_300 test_worktree_gate_300 test_lang_check_400 test_govern_version_lag_400 test_runtime_guards_400 test_safety_400 test_runtime_known_400 test_git_env_seal_400b8g test_version_mark_docs_400b8g test_guard_fixes_400b9a test_git_fail_400b9e test_ki_009_short_path_tmpdir test_ki_188_overridden_block_counted test_ki_078_log_glob_stays_in_folder test_ki_031_from_chat_writes_evidence test_ki_031_no_user_words_rejected test_ki_031_agent_cannot_self_approve test_ki_038_decision_wording test_ki_163_doctor_shows_current_usage_lines test_ki_045_todo_unknown_blocks_once test_ki_045_template_has_todo test_ki_045_setup_check_flags_missing_todo test_ki_045_wait_for_user_not_valid_stop test_ki_288_dispatched_items_are_waiting test_ki_289_done_claim_means_now test_ki_290_week_reset_inferred test_ki_291_reset_times_local_too test_ki_292_blocked_expires_cancelled_inline test_ki_293_po_status_is_not_an_instruction test_ki_294_overdue_timers_and_second_file test_ki_313_spec_gate_switched_off test_ki_304_config_is_remembered test_ki_303_local_changes_shown test_ki_303_local_checks_reach_the_gates test_ki_306_waivers test_ki_319_tool_use test_ki_305_guard_wrapper test_ki_312_mcp_terminals test_ki_316_missing_file_and_one_line test_ki_046_no_5h_window_not_blocked test_ki_044_partial_install_loud test_ki_102_103_run_worker_leftovers test_ki_112_report_real_output_roots test_c1a_11_from_chat_unverified test_ki_206_hook_args_any_quoting test_ki_209_negated_words_not_approval test_ki_210_words_after_the_spec test_ki_214_approval_way_per_platform test_ki_211_brief_history_spec_gate_only test_ki_223_locked_card_latest_yes_only test_ki_219_brief_history_hashes test_ki_329_linked_transcript_folder test_pb2_hook_quote_shell test_ki_252_git_option_starts test_ki_320_summary_is_not_the_user test_ki_253_agent_option_not_approval test_ki_253_option_pick_scope test_ki_232_history_lock test_ki_233_hashes_merge test_ki_234_legacy_intake test_ki_235_audit_hashes test_ki_247_history_writers test_ki_238_stop_gate_wake_write_arms_os test_ki_322_log_times_checked_at_closing test_ki_323_wake_margin_from_config test_ki_325_wake_says_cancel_and_reads_back test_ki_326_done_claim_sentences test_ki_240_doctor_reads_variant_hooks test_ki_170_size_limits test_ki_161_override_logged_in_audit test_ki_161_safety_override_flagged_not_blocked test_ki_152_row_with_wo_passes test_c3w_hook1_rule_hints_wired test_c3w_hook4_interrupted_hint test_c3w_hook5_plan_rows_at_stop test_c3w_hook3_doctor_health test_c3w_hook8_line_requests test_c3w_r4_approval_items test_ki_192_rule_id_registry test_ki_186_claims_say_what_code_does test_ki_261_state_dir_ignores_itself test_ki_265_ki219_follows_variant_approval test_ki_262_pretool_json_delivered_once test_ki_332_migrate_check_lists_then_writes test_ki_335_sample_local_checks; echo finished"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - shell: bash
+        env:
+          CMD: ${{ matrix.cmd }}
+        run: bash -c "$CMD"
