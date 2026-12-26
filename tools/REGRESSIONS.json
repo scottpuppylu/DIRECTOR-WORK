@@ -6060,6 +6060,14 @@
       "expect": "a tool that lets one call through which the earlier version stopped fails the comparison, also when the self-test answered the call in its own process; a group whose calls were not seen is no pass"
     },
     {
+      "name": "test_b20_525_nothing_compared_is_no_pass",
+      "ki": "KI-525",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a comparison of the earlier version with this one that compared not one call says so and is no pass; each group without a compared call is named with its reason, and a call is recognized though its folder has a name made up at each run"
+    },
+    {
       "name": "test_610_a_disk_is_no_project",
       "ki": "KI-521",
       "added": "6.1.0",

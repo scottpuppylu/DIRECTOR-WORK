@@ -79,14 +79,16 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        A row of what used to stop something and only reminds now: "as": "reminder" and "seen": where the agent sees it. While
        nobody has shown that it gets there: "not_proven": "..." - it passes here, and release.py stops on it.
        First line `KEPT: PASS|FAIL ... lost_or_not_explained=n not_proven=n`; exit 0 / 1, and 2 when it could not look.
-  regress_all.py --kept OLD --old-tests [--part K/N] [--jobs N] [--only GROUP ...] [--looks-at]
+  regress_all.py --kept OLD --old-tests [--part K/N] [--jobs N] [--only GROUP ... [--dealt]] [--looks-at]
        OLD's own self-test on the tools of this version: what it caught before it still catches. A group that differs needs a
        row of kind "old test" ("by": our own test that shows the same for certain, run when the old one fails by chance). Last lines
        `KEPT_BEHAVIOUR: PASS|FAIL`, then the groups.
        KI-419: that self-test also runs on OLD's own tools, and every call it makes of a tool is written down for both: the bad
        examples are the calls OLD stopped (a failing exit code, a hook answer deny / block / ask). `FOUNDATION: PASS|FAIL
        stopped_by_old=n stopped_by_new=n let_through=n allowed=n not_compared=n; passed_by_old=n stopped_now=n not_seen=n`: one call
-       this version lets through (stopped before, asked or passed now) fails it, and so does a group of which not every call was seen (KI-516). Only a row of kind "looser" allows one, for two reasons:
+       this version lets through (stopped before, asked or passed now) fails it, and so does a group of which not every call was seen (KI-516).
+       KI-525: when not one call was compared the line is `FOUNDATION: NOT_COMPARED 沒有比到`, exit 2: no pass. Each group without a compared call is
+       named with the reason in `NOTHING_TO_COMPARE`; with --dealt (one machine's share of a round) that is no failure. Only a row of kind "looser" allows one, for two reasons:
          {"kind": "looser", "name": GROUP, "tool": "x.py", "call": "a piece of its arguments",
           "user_words": "his own sentence", "covers": "what it covers"}
          {... "false_stop": "KI-n", "happened": "the real case", "still_caught": "a check: the bad one of that kind is stopped"}
@@ -804,8 +806,8 @@ def record(log, suite, args, program=None):
         for place, name in ((tmp, "{tmp}"), (tools.parent, "{dw}")):
             for form in {str(place), place.as_posix(), json.dumps(str(place))[1:-1], json.dumps(json.dumps(str(place))[1:-1])[1:-1]}:
                 text = text.replace(form, name)
-        text = re.sub(r"\{tmp\}(?:[\\/]+[\w.-]+)?", "{tmp}", text)  # the first folder has a name made up at each run
-        text = re.sub(re.escape(re.sub(r"[^A-Za-z0-9]", "-", str(tmp))) + r"-director-work-selftest-[\w-]{8}", "{tmp}", text)  # the same folder as a project name
+        text = re.sub(r"\{tmp\}(?:[\\/]+[\w.-]+)?(?:[\\/]+(?:g|next_day)_[a-z0-9_]{8}(?![\w.-]))*", "{tmp}", text)  # the first folder and that of a group (KI-525) have names made up at each run
+        text = re.sub(re.escape(re.sub(r"[^A-Za-z0-9]", "-", str(tmp))) + r"-director-work-selftest-[\w-]{8}(?:-(?:g|next-day)-[a-z0-9-]{8}(?![a-z0-9]))*", "{tmp}", text)  # the same folder as a project name
         note(pathlib.Path(tool).name, text[:4000], level, *here_)
 
     def answers(inner):
@@ -892,7 +894,7 @@ def record(log, suite, args, program=None):
 def same_calls(old, new):
     """(pairs, calls of OLD nobody can compare). The suite is the same, so its calls come in the same order; a number, a time or an
     id in one is not what tells them apart. A call at the same place with every word of the old one and some more is the same call."""
-    key = lambda c: (c[1], re.sub(r"[0-9a-f]{7,}|\d+", "#", c[2]))
+    key = lambda c: (c[1], re.sub(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{7,}|\d+", "#", c[2]))
     pairs, alone = [], []
 
     def more_of(one, other):
@@ -914,6 +916,13 @@ def same_calls(old, new):
                 else:
                     pairs.append((call, new[at]))
                     c = at + 1
+    used = {id(new_one) for _, new_one in pairs}
+    left = [(key(c), c) for c in new if id(c) not in used]
+    seen = collections.Counter([key(c) for c in alone]), collections.Counter(k for k, _ in left)
+    for call in list(alone):  # threads make their calls in any order; one of a kind on both sides is the same call
+        if seen[0][key(call)] == seen[1][key(call)] == 1:
+            pairs.append((call, dict(left)[key(call)]))
+            alone.remove(call)
     return pairs, alone
 
 
@@ -1216,7 +1225,7 @@ def old_tests(a, repo):
     try:
         trees = {"a": old_tree, "b": {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}}}
         differs = {name for name in {*trees["a"], *trees["b"]} if trees["a"].get(name) != trees["b"].get(name)} | tools().folder_changes(*trees.values()) if program else set()
-        programs, met_same, met, blind = {}, [], collections.Counter(), []
+        programs, met_same, met, blind, nothing = {}, [], collections.Counter(), [], {}
         for side, tree in trees.items():
             for name, raw in tree.items():
                 (tmp / side / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1243,7 +1252,7 @@ def old_tests(a, repo):
                                    sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--record", str(log), str(tmp / side / DEFAULT_SUITE), *programs.get(side, ()), "--only", name], cwd=tmp / side,
                                   env=env, timeout=a.timeout,
                                   stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
-            last = re.search(r"selftest: (\d+)/(\d+) passed", done.stdout or "")
+            last = ([None] + list(re.finditer(r"^selftest: (\d+)/(\d+) passed", done.stdout or "", re.M)))[-1]  # its own line; a failed check may quote that of another run
             fails = [re.sub(r"^\s*(?:- |FAIL )", "", l) for l in (done.stdout or "").splitlines() if re.match(r"\s*(?:- |FAIL )", l)]
             if not last:
                 fails.append("no result: " + ((done.stderr or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][:300])
@@ -1266,6 +1275,9 @@ def old_tests(a, repo):
             pairs, lost = same_calls(was, calls)
             again = {c[2]: replayed(c, (tmp / "a", tmp / "b"), home, env, a.timeout) for c in lost if c[3]}
             pairs, lost = pairs + [again[c[2]] for c in lost if again.get(c[2])], [c for c in lost if not again.get(c[2])]
+            if not pairs:
+                nothing[name] = f"{a.kept} calls tools, and none of the calls is one of this version" if lost else "only this version makes a call" if calls \
+                    else "it calls only changed copies of a tool" if noted else "it calls no tool of that version"
             shutil.rmtree(home, ignore_errors=True)
             return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost), seen, round(time.monotonic() - begun)
 
@@ -1330,14 +1342,17 @@ def old_tests(a, repo):
     for name in bad:
         print(f"  FAIL {name}")
     failed = bool(let or wrong_rows or blind or not caught[0] and not a.only)
-    print(f"FOUNDATION: {'FAIL' if failed else 'PASS'} from={a.kept} stopped_by_old={caught[0]} stopped_by_new={caught[1]} let_through={len(let)} "
+    nothing_at_all = not failed and not caught[0] + passed[0]
+    print(f"FOUNDATION: {'FAIL' if failed else 'NOT_COMPARED 沒有比到' if nothing_at_all else 'PASS'} from={a.kept} stopped_by_old={caught[0]} stopped_by_new={caught[1]} let_through={len(let)} "
           f"allowed={len(allowed)} not_compared={len(alone)}; passed_by_old={passed[0]} stopped_now={passed[1]} not_seen={len(blind)}")
     for word, lines in (("FAIL NOT_SEEN", blind), ("FAIL LOOSER", let), ("FAIL", wrong_rows), ("ALLOWED", allowed), ("STOPPED_NOW", newly), ("~ NOT_COMPARED (this version makes no such call)", [f"{c[0]} {c[1]} {c[2][:300]}" for c in alone])):
         for line in lines:
             print(f"  {word} {line}")
+    for reason in sorted(set(nothing.values())):  # KI-525: a group of which no call was compared is not passed over in silence
+        print(f"  NOTHING_TO_COMPARE {reason}: {' '.join(name for name in names if nothing.get(name) == reason)}")
     for r in (r for r in rows if r.get("kind") == "looser" and r not in needed and (r.get("name") in names or r.get("name") == "orders" and not a.only)):
         print(f"  ~ NOTE {KEPT_FILE} explains looser {r['name']} {r['tool']} {r['call'][:60]!r}, and this version stops all the earlier one did there: the row can go")
-    return 1 if bad or failed else 0
+    return 1 if bad or failed else 2 if nothing_at_all and not (a.dealt and "orders" not in a.only) else 0
 
 
 # ---- 6.0.0 (KI-472): merging and splitting the tests of any project ----
@@ -1617,6 +1632,7 @@ def main(argv=None):
     ap.add_argument("--old-logs", nargs="+", default=[], metavar="LOG", help="with --kept: logs of a full self-test of OLD")
     ap.add_argument("--new-logs", nargs="+", default=[], metavar="LOG", help="with --kept: the same of this version; compares the checks that ran")
     ap.add_argument("--old-tests", action="store_true", help="with --kept: run OLD's own self-test on the tools of this version")
+    ap.add_argument("--dealt", action="store_true", help="with --old-tests --only: these groups are the share of one machine of a round; groups that have nothing to compare do not fail it")
     ap.add_argument("--looks-at", action="store_true", help="6.0.0 (KI-499): with --old-tests, on Linux with strace: print which files each group looks at")
     ap.add_argument("--part", metavar="K/N", help="with --old-tests or --new: only the K-th of N shares")
     ap.add_argument("--jobs", type=int, help="with --old-tests: groups at a time (default 2); with --new: runs at a time (default 1)")
