@@ -6044,6 +6044,14 @@
       "expect": "four lists made before ended up to a minute and a half apart; a group whose process ends, and a traced run that ends, are failures"
     },
     {
+      "name": "test_b20_speed_dealt_to_the_machines",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one machine of three worked 29 minutes while the others were done after 17; the groups are dealt out by the seconds they took, each on exactly one machine, and one that is on none sends the round back to the fixed matrix"
+    },
+    {
       "name": "test_b20_516_a_call_answered_in_the_process_is_compared",
       "ki": "KI-516",
       "added": "6.1.0",

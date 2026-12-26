@@ -11898,10 +11898,11 @@ def when_done(count, work, rounds, busy):
     """Seconds until the last machine of this round ends when it opens count of them for that much work (seconds of machines), beside as many other rounds
     that do the same and `busy` jobs that run or wait already: GitHub starts ROOM at a time, the others wait."""
     before = sum(BEFORE.values()) / 2
-    free = [0.0] * ROOM
+    free, last = [0.0] * ROOM, 0
     for seconds in [OTHERS_LEFT] * busy + [before + work / count] * (count * rounds):
-        heapq.heapreplace(free, free[0] + seconds)
-    return max(free)
+        last = free[0] + seconds
+        heapq.heapreplace(free, last)
+    return last  # the free ones are taken in the order of time, so the last one that starts ends last
 
 
 def rounds_now(api, here, me):

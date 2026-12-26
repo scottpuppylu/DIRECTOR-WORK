@@ -119,6 +119,7 @@ import argparse
 import ast
 import collections
 import concurrent.futures
+import contextlib
 import difflib
 import fnmatch
 import functools
@@ -131,6 +132,7 @@ import json
 import marshal
 import os
 import pathlib
+import queue
 import re
 import shutil
 import subprocess
@@ -1108,6 +1110,59 @@ def groups_asked(old_tree, names):
         f"old group {n}: that version runs it, and the list of its tests leaves it out" for n in sorted(runs - set(names))], len(every)
 
 
+SUITE = functools.lru_cache(maxsize=None)(lambda: load_suite(HERE / "selftest.py"))  # reading it takes seconds
+
+
+def trace_seen(trace, root, name):
+    """(the files of that version its process, and all below it, looked at since the mark record() made; without a mark all since the
+    start, where every suite looks for adapters/ (KI-505); all since the start, git's own too). None when nothing was written down."""
+    with open(trace, encoding="utf-8", errors="replace") as lines:
+        first = next(lines, "")
+        mark = f'{first.split(" ", 1)[0]} access("/dw-selftest-group/loading", F_OK) = -1\n'
+        found = SUITE().trace_looks(itertools.chain([mark, first], lines), pathlib.Path(root), str(root)) if first else {}
+    os.unlink(trace)
+    every, found = {path for paths in found.values() for path in paths}, found.get(name) or found.get("loading")
+    return {path for path in found if not path.startswith(".git/") and path != ".git"} if found else None, every
+
+
+def trace_readers(count):
+    """6.1.0 (KI-513): a question (trace, root, name) in, the answer of trace_seen() out, from count processes: threads of one process read the traces
+    one after the other. To be made before any thread; close() ends them."""
+    import multiprocessing
+    fork, free = multiprocessing.get_context("fork"), queue.Queue()
+    SUITE()
+
+    def work(pipe):
+        for asked in iter(pipe.recv, None):
+            try:
+                pipe.send(trace_seen(*asked))
+            except Exception as error:  # noqa: BLE001 - the one who asked gets it
+                pipe.send(error)
+    for _ in range(count):
+        ours, theirs = fork.Pipe()
+        fork.Process(target=work, args=(theirs,), daemon=True).start()
+        theirs.close()  # so that recv() ends when the process does
+        free.put(ours)
+
+    def ask(*asked):
+        pipe = free.get()
+        try:
+            pipe.send(asked)
+            got = pipe.recv()
+        finally:
+            free.put(pipe)
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+    def close():
+        for _ in range(count):
+            with contextlib.suppress(OSError):
+                free.get().send(None)
+    ask.close = close
+    return ask
+
+
 def old_tests(a, repo):
     """6.0.0 KI-407: the earlier version's own self-test, run on the tools of this version: a name that is still there can
     still do something else. A check that no longer passes needs a row of kind "old test" in KEPT.json: `name` the group, `checks`
@@ -1132,7 +1187,7 @@ def old_tests(a, repo):
     if a.looks_at and (not program or os.name == "nt"):
         print("KEPT_BEHAVIOUR: NOT_CHECKED --looks-at needs Linux and strace")
         return 2
-    tools = functools.lru_cache(maxsize=None)(lambda: load_suite(HERE / "selftest.py"))  # reading it takes seconds
+    tools = SUITE
 
     def left_of(name, fails):
         """(the failed checks nothing explains, how many mutations look for old code)."""
@@ -1148,6 +1203,7 @@ def old_tests(a, repo):
     # KI-505: an old test reads what a tool says, and a tool names folders: no words in this path, and no longer than the self-test's own
     tmp = pathlib.Path(tempfile.gettempdir(), f"dw_{time.time_ns()}").resolve()
     tmp.mkdir(0o700)
+    readers = None
     try:
         trees = {"a": old_tree, "b": {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}}}
         differs = {name for name in {*trees["a"], *trees["b"]} if trees["a"].get(name) != trees["b"].get(name)} | tools().folder_changes(*trees.values()) if program else set()
@@ -1163,8 +1219,10 @@ def old_tests(a, repo):
                 programs[side] = ["--program", str(tmp / f"{side}.program")]
                 pathlib.Path(programs[side][1]).write_bytes(suite_program(old_tree[DEFAULT_SUITE], tmp / side / DEFAULT_SUITE, tools().in_pieces))
 
+        readers = trace_readers(a.jobs) if program else None
+
         def one(name, side="b"):
-            home = tmp / f"{side}{names.index(name)}"
+            home, begun = tmp / f"{side}{names.index(name)}", time.monotonic()
             home.mkdir()
             log = home.with_suffix(".calls")
             log.write_bytes(b"")
@@ -1185,7 +1243,7 @@ def old_tests(a, repo):
             if answered and noted < int(answered[1]):  # a comparison that did not see the calls has shown nothing (KI-516)
                 blind.append(f"{name}, on the tools of {'this version' if side == 'b' else a.kept}: it answered {answered[1]} calls in its own process, {noted} written down")
             calls = [c[:4] for c in calls if c[3] is not None]
-            seen, every = looked(trace, side, name) if program else (None, None)
+            seen, every = readers(str(trace), str(tmp / side), name) if program else (None, None)
             if side == "a":
                 return calls, seen
             other = {path for path in every or () if path in differs or path.startswith(".git/")}
@@ -1200,18 +1258,7 @@ def old_tests(a, repo):
             again = {c[2]: replayed(c, (tmp / "a", tmp / "b"), home, env, a.timeout) for c in lost if c[3]}
             pairs, lost = pairs + [again[c[2]] for c in lost if again.get(c[2])], [c for c in lost if not again.get(c[2])]
             shutil.rmtree(home, ignore_errors=True)
-            return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost), seen
-
-        def looked(trace, side, name):
-            """(the files of that version its process, and all below it, looked at since the mark record() made; without a mark all since the
-            start, where every suite looks for adapters/ (KI-505); all since the start, git's own too). None when nothing was written down."""
-            with open(trace, encoding="utf-8", errors="replace") as lines:
-                first = next(lines, "")
-                mark = f'{first.split(" ", 1)[0]} access("/dw-selftest-group/loading", F_OK) = -1\n'
-                found = tools().trace_looks(itertools.chain([mark, first], lines), tmp / side, str(tmp / side)) if first else {}
-            trace.unlink()
-            every, found = {path for paths in found.values() for path in paths}, found.get(name) or found.get("loading")
-            return {path for path in found if not path.startswith(".git/") and path != ".git"} if found else None, every
+            return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost), seen, round(time.monotonic() - begun)
 
         def ours(name):
             """Our own test of what that old check only meets by luck, on these tools, now."""
@@ -1229,7 +1276,7 @@ def old_tests(a, repo):
         bad, explained, whole, code_only = [], [], [0, 0], 0
         caught, passed, let, allowed, alone, newly, needed = [0, 0], [0, 0], [], [], [], [], []
         with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-            for at, (name, got, fails, (pairs, lost), seen) in enumerate(pool.map(one, names), 1):
+            for at, (name, got, fails, (pairs, lost), seen, took) in enumerate(pool.map(one, names), 1):
                 stops = [(o, n) for o, n in pairs if o[3]]
                 goes = [(o, n) for o, n in pairs if not o[3]]
                 caught = [caught[0] + len(stops), caught[1] + sum(n[3] >= o[3] for o, n in stops)]
@@ -1246,7 +1293,7 @@ def old_tests(a, repo):
                     rest = fails
                 state = "ok" if fine else "FAIL" if rest or not fails else "EXPLAINED" if len(fails) > old_code and name in said else "OLD_CODE"
                 print(f"[{at}/{len(names)}] {state} {name} {got and '/'.join(map(str, got)) or 'no result'}", flush=True)
-                print("OLD_SEEN " + json.dumps({"name": name, "state": state, "from": a.kept, "looks": seen}, ensure_ascii=False), flush=True)
+                print("OLD_SEEN " + json.dumps({"name": name, "state": state, "from": a.kept, "seconds": took, "looks": seen}, ensure_ascii=False), flush=True)
                 if not fine:
                     code_only += state == "OLD_CODE"
                     (bad if state == "FAIL" else explained if state == "EXPLAINED" else []).append(name)
@@ -1263,6 +1310,8 @@ def old_tests(a, repo):
         print(f"FOUNDATION: NOT_CHECKED {error}")
         return 2
     finally:
+        if readers:
+            readers.close()
         shutil.rmtree(tmp, ignore_errors=True)
     if program:
         print(f"OLD_TOOLS_TOO {len(names) - len(met_same)} of {len(names)}: the others met nothing that differs from {a.kept}, so the old tools do the same. "

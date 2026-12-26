@@ -1330,7 +1330,7 @@ python -I -X utf8 flag_check.py --flags 開關.json --log 執行.log [--before "
 python -I -X utf8 selftest.py                     # 完整測試，一組一組跑；發版只認完整測試
 python -I -X utf8 selftest.py --jobs 6            # 一樣是完整測試，同時跑 6 組
 python -I -X utf8 selftest.py --quick             # 基本檢查，一兩分鐘
-python -I -X utf8 selftest.py --fast --jobs 4     # 2 秒內跑得完的組全跑，約一分鐘；雲端先跑這個，紅了就不開其他機器
+python -I -X utf8 selftest.py --fast --jobs 4     # 2 秒內跑得完的組全跑，約一分鐘；雲端同時跑這個，紅了最早知道
 python -I -X utf8 selftest.py --changed [基準]    # 只跑和這次改動有關的測試組；基準預設 HEAD（還沒 commit 的改動）
 python -I -X utf8 selftest.py --near [基準]       # 地基的組，加上直接用到改動的組；會寫另外有幾組沒跑
 python -I -X utf8 selftest.py --part 1/2          # 完整測試平均分成兩份的第一份；全部份數都過才等於完整測試
@@ -1340,8 +1340,8 @@ python -I -X utf8 selftest.py --pick +組,組         # 只跑這些（-組 是�
 python -I -X utf8 selftest.py --looks-at           # Linux：另外記下每組開過哪些檔
 python -I -X utf8 selftest.py --cloud-plan         # try.yml：這次推送要跑哪些組
 python -I -X utf8 selftest.py --cloud-count        # 雲端最後一個工作：計畫的組是不是都跑完
-python -I -X utf8 selftest.py --release-plan       # selftest.yml：哪些已經有綠燈證明過，不必再跑
-python -I -X utf8 selftest.py --release-part 系統 K/N   # selftest.yml：一台機器做計畫選的那一份
+python -I -X utf8 selftest.py --release-plan       # selftest.yml：哪些已經有綠燈證明過，不必再跑；其他的照每組實際秒數分給各台
+python -I -X utf8 selftest.py --release-part 系統 K/N   # selftest.yml：一台機器做計畫分給它的那一份
 ```
 
 6.0.0（KI-391）：GitHub Actions 分工並行。完整測試在 Windows 分兩份、每台同時跑四組；新測試重跑兩次（完整測試那次算第 1 次）、沒有 git 的那一輪各是獨立的工作。
