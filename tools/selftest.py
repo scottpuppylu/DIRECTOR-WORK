@@ -1949,8 +1949,10 @@ def test_hook_rules(tmp):
     rules = json.loads(rules_path.read_text(encoding="utf-8"))
     home = pathlib.Path.home().as_posix()
     new_here, known_here = tmp / "hook_rules_new", tmp / "hook_rules_known"  # no tool registered; every server registered as one that only looks
-    new_here.mkdir()
-    known_here.mkdir()
+    for place in (new_here, known_here):
+        place.mkdir()
+        if GIT is not None:  # a project of its own each, also when the temporary folder stands in one
+            subprocess.run(["git", "init", "-q", str(place)], check=True, capture_output=True)
 
     def hook(call, profile, rules_file=rules_path):
         if call["tool_name"].startswith("mcp__"):  # 6.0.0 (KI-410): a question is asked once per conversation
