@@ -1,0 +1,12 @@
+{
+  "address": "https://github.com/scottpuppylu/DIRECTOR-WORK",
+  "title": "DIRECTOR-WORK",
+  "lede": [
+    "讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。",
+    "One AI acts as your director: it hands out the work, checks it and delivers it. You say what you want and look at the result."
+  ],
+  "alt_release": ["最新版本", "latest release"],
+  "alt_tests": ["測試結果", "test status"],
+  "alt_license": ["授權：MIT", "licence: MIT"],
+  "badge_workflow": "selftest.yml"
+}

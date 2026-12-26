@@ -6282,6 +6282,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an order sent out under older rules and not changed since is not held by the new row rule (the three real orders of 6.0.0 go on and are handed in); one changed after it went out is looked at again"
+    },
+    {
+      "name": "test_610_readme_two_pages",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the two README pages have the same places, headings, pictures and code blocks, the start prompt first, links and pictures that are there and rows for the five repos; START.md picks a version in the words of choose.md; the maintainers' sections are still asked for where they moved; a repo on an older base is checked as before"
+    },
+    {
+      "name": "test_610_readme_is_made",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "README.md, README.en.md and the pictures are what templates/readme gives, compared by default and written with --write; a phone gets the narrow picture and a desktop never does, also with a fixed GitHub theme"
+    },
+    {
+      "name": "test_610_start_is_read_first",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the must-read chain begins with START.md, with README.md where there is no START.md; a map file without the map is no pass"
     }
   ]
 }

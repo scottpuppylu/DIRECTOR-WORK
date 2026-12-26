@@ -17,7 +17,8 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `release.py`（2.2.2） | 發版一次到位：fetch → 工作樹乾淨 → 比對遠端主線（落後停、分岔停或 `--merge`）→ HEAD 的 VERSION 與 CHANGELOG 最上段一致、tag 排序高於遠端所有 tag → README 各節（3.0.0）→ selftest → 公開掃描 → 全樹隱私掃描（3.0.0）→ 交付紀錄比對（3.0.0，`DELIVERY.json`）→ push 驗過的那個 SHA（遠端在驗證後動了就停）→ annotated tag → `gh release create --latest` → repo 說明換成新版號（3.0.0，沒有 gh 印 SKIP），每步用 ls-remote／`gh release view` 驗。預設 dry run | 只有 `--execute` 動遠端；`--merge --execute` 開本機分支 | 不花 |
 | `privacy_scan.py`（3.0.0） | 整棵樹的隱私掃描：磁碟代號路徑、使用者資料夾、email、token 格式、擁有者其他專案代號和帳號名（公開 repo 網址除外）、`privacy_banned.local.txt` 的詞；允許清單 `tools/privacy_allow.txt` 每條都要理由。`release.py` 發版前跑，有 HIT 就停；release 的公開掃描也直接用這裡的規則（3.0.0 B9） | 不寫 | 不花 |
 | `base_sync_check.py`（3.0.0） | 5.0.0：`--base-commit REV`（或登記檔的 `base_commit`）從那個 commit 讀基板，基板資料夾多出或沒 commit 的檔不算；沒釘時基板有未 commit 的變更印 `~ WARN BASE_UNPINNED_DIRTY`；變體是不是「基板原樣＋轉接」：基板的每個檔（`install.py manifest` 同一份清單）在變體裡 bytes 相同（CRLF 當 LF），除非登記檔 `adapters/<平台>/BASE_SYNC.json` 列成覆寫（要理由和審過的基板 sha256）或拿掉；另查 VERSION／BASE_VERSION／CHANGELOG-upstream。原本在 cld 的 `adapters/claude/`，B6 升到基板；4.0.0 `--sync` 查變體的版本同步表（`VARIANT_SYNC.md`）落後基板幾版 | 不寫 | 不花 |
-| `readme_check.py`（3.0.0） | DW 系列 README 的必要節：標題和開頭說明、「所屬系列」（每個 repo 一列，含網址和版號）、跨變體借用／換手提示詞／版號規則／CHANGELOG／致謝；變體另要基板版號、凍結 SHA 和新增／沿用上游／拿掉／安裝。缺節、空節都 FAIL（沒內容寫「無」）。`release.py` 的 readme 步驟用 `--rev HEAD` 跑 | 不寫 | 不花 |
+| `readme_check.py`（3.0.0） | DW 系列 README 的必要節：標題和開頭說明、「所屬系列」（每個 repo 一列，含網址和版號）、跨變體借用／換手提示詞／版號規則／CHANGELOG／致謝；變體另要基板版號、凍結 SHA 和新增／沿用上游／拿掉／安裝。6.1.0 起看新的形式：中英兩份 README、`START.md`、維護用的節在 `VARIANT_SYNC.md`／`docs/15`。缺節、空節都 FAIL（沒內容寫「無」）。`release.py` 的 readme 步驟用 `--rev HEAD` 跑 | 不寫 | 不花 |
+| `readme_build.py`（6.1.0） | 用 `templates/readme/` 的一份樣板產生 `README.md`、`README.en.md` 和 `assets/readme/` 的圖（中英 × 亮暗 × 寬窄）。平常只比對，不一樣就 exit 1；加 `--write` 才寫。`readme_check.py` 會一起比 | `--write` 才寫 README 和圖 | 不花 |
 | `ci_timeout.py`（5.0.0） | 把專案自己的 CI job 時限（`director_work.json` 的 `ci.timeout_minutes`：一個數字，或分 `windows`／`linux`／`macos`／`default`，`jobs` 指定個別 job 優先）寫進 `.github/workflows` 每個 job；沒設時只替沒有時限的 job 補 DW 預設 90 分鐘，並印一行「可依實測調整」；`setup_project_settings.py` 也會跑它。報告模式 `MISSING`／`DIFFERENT` exit 1 | 只有加 `--apply` 才寫，只寫 `--repo` 那個 worktree 的 workflow 檔 | 不花 |
 | `setup_check.py`（2.2.0） | 建置完成的檢查：`DIRECTOR_STATE.md` 的 `PO_PAGE_URL` 和 `PO_PAGE_PINNED` 兩行是不是三種合法寫法之一；2.2.1 起另查旁邊的 `PO_PENDING.md`、`RESUME_STATE.md` 表頭（2.2.2 加大小）、`director_work.json`（shadow，`--strict` 才失敗） | 不寫 | 不花 |
 | `dispatch_check.py`（2.5.0） | 派工紀錄：DISPATCH 行沒寫難度類別和 effort、或 effort 不在 `docs/05` 的表裡，印 WARN；`--dup` 派工前比對各線 NEXT_STEP 和最近 commit，重疊高就 WARN；3.0.0 起 log 有 DISPATCH 行而初衷卡沒過 `spec_gate` 是 FAIL（5.1.0 起使用者關閉了規格閘門就印一行 `SPEC_GATE: OFF`、不算 FAIL，KI-313）；6.0.0（KI-477）：同一張工單連派三次沒有回應印 `DISPATCH_SILENT`，只提醒。`gate_check.py --hash` 印 `AC_LOOSER`：比上次派出的版本少了或放鬆的驗收條件（舊版原文留在 `.dw_state/orders_sent`） | 不寫 | 不花 |
@@ -529,7 +530,7 @@ python -I -X utf8 memory_size_check.py --kind resume --workstreams <DIRECTOR>/AC
 python -I -X utf8 memory_size_check.py --kind resume --glob "<WS>/**/RESUME_STATE*.md" [--config director_work.json]
 python -I -X utf8 memory_size_check.py --kind resume --file A.md --file B.md
 python -I -X utf8 memory_size_check.py --chain CLAUDE.md DIRECTOR/RESUME_STATE.md ...   # 3.0.0：一條必讀鏈
-python -I -X utf8 memory_size_check.py --chain README.md BOOTSTRAP.md ... --rules-file AGENTS.md   # 3.0.0 B19：加平台規則檔的 DW 段落
+python -I -X utf8 memory_size_check.py --chain START.md BOOTSTRAP.md ... --rules-file AGENTS.md   # 3.0.0 B19：加平台規則檔的 DW 段落
 python -I -X utf8 memory_size_check.py --chain ... --rules-file AGENTS.md --min-margin 2048   # 5.0.0 KI-066：餘裕不到 2 KB 就 FAIL
 python -I -X utf8 memory_size_check.py --must-read . --beginner --rules-file <變體的規則檔> --min-margin 2048   # 5.0.0 C2W：開工提示第 1 點那條鏈
 ```
@@ -538,7 +539,7 @@ python -I -X utf8 memory_size_check.py --must-read . --beginner --rules-file <�
 - 2.2.2 多檔模式：每檔一行 `OK  ` / `OVER <路徑>: <bytes> (limit), ~<token>, longest line <行號>: <bytes>`，`--kind resume` 另印 `movable <bytes>`（`resume_archive.py` 會搬走的量）；最後一行 `SIZE: PASS|OVER|MISSING files=n over=n [missing=n]`。超過或找不到 exit 1。只讀。
 - `--kind resume` 上限 20480 bytes、單行 4096 bytes（`--config` 讀 `resume.max_bytes`、`resume.max_line_bytes`；`--max-bytes`、`--max-line-bytes` 優先）。`--kind memory` 上限 6144、不查單行。token 是 bytes / 2 的估計。
 - `--workstreams` 讀 ACTIVE_WORKSTREAMS.md 表格裡表頭含 RESUME 的那一欄（沒有就找文字裡的 `...RESUME_STATE*.md`）；相對路徑從那份檔案的資料夾算；NONE、`-`、`<...>` 略過。glob 找不到檔、登記的路徑不存在都算 missing。
-- `--must-read ROOT [--beginner]`（5.0.0 C2W，KI-066 拉回基板）：等於 `--chain`，檔案照開工提示第 1 點從 ROOT 取：README.md、BOOTSTRAP.md、README 地圖標 **每輪必讀** 的文件，`--beginner` 再加 docs/12a。`--chain` 可再加檔，`--rules-file` 放變體自己的規則檔，所以各變體一行就能量自己的鏈。README 沒有地圖時回報 MISSING，不會算通過。測試：`test_pb2_must_read_param`。
+- `--must-read ROOT [--beginner]`（5.0.0 C2W，KI-066 拉回基板）：等於 `--chain`，檔案從 ROOT 取：START.md（6.1.0；沒有就用 README.md）、BOOTSTRAP.md、它的地圖標 **每輪必讀** 的文件，`--beginner` 再加 docs/12a。`--chain` 可再加檔，`--rules-file` 放變體自己的規則檔，所以各變體一行就能量自己的鏈。沒有地圖時回報 MISSING，不會算通過。測試：`test_pb2_must_read_param`。
 - `--chain FILE...`（3.0.0，D4，取自 dshdw）：開工前一起讀的那幾個檔算一條鏈。每檔一行 `CHAIN <路徑>: <bytes> bytes (LF n), ~<token> tokens`（CRLF 檔才印 LF），再列兩個檔共有、連續 3 行以上的段落 `DUP a:行-行 = b:行-行 (n lines)`（空行略過，只有標點的行不當開頭），最後一行 `CHAIN: PASS|FAIL|INVALID|MISSING files=n bytes=N (limit M) lf_bytes=N crlf_bytes=N margin=N ~tokens=N dups=n [invalid=n] [missing=n]`。上限預設 24576（24 KB 必讀上限），`--max-bytes` 可改；超過是 FAIL，空檔或不是 UTF-8 是 INVALID，找不到是 MISSING，都 exit 1。重複段落只列出，不算失敗：照「加一條就併掉一條」自己決定留哪份。只能和 `--max-bytes`、`--rules-file`、`--min-margin` 一起用。只讀。5.0.0 KI-066（AR-010、AR-056）：`crlf_bytes` 是用 CRLF 取出時的大小（LF bytes 加每個換行一個 byte），`margin` 是上限減它；餘裕不到 2,048 就多印一行 `  ~ margin ...` 提醒，加 `--min-margin BYTES` 則餘裕不到 BYTES 算 FAIL。基板兩條鏈（一般、小白）都要留 2,048 以上（selftest `test_ki_066_must_read_margin_crlf_2k`）。
 - `--rules-file FILE`（3.0.0 B19，配 `--chain`，可給多次）：平台每輪都載入的規則檔（`AGENTS.md`、`CLAUDE.md`、`.agent/rules/*.md`）裡的 DW 段落也算進鏈：從第一個寫著「總監制」「Director mode」或「DIRECTOR-WORK」的標題，到下一個同級或更高級標題的前一行（沒有就到檔尾），``` / ~~~ 圍起來的標題不算。那一行印 `CHAIN <路徑> [DW section lines a-b]: ...`；找不到這種標題就整檔算（`[whole file: no DW heading]`）。最後一行多 `rules=n`。4.0.0 B7（N10）：規則檔裡的 `@路徑` 匯入（Claude Code 的寫法，例如 `CLAUDE.md` 的 `@AGENTS.md`）跟著算：匯入的檔一樣只量 DW 段落（沒有就整檔），印 `CHAIN <路徑> [imported by <檔名>] ...`，最多跟 4 層，同一個檔只算一次；``` 區塊和行內 code 裡的不算，路徑要有副檔名，找不到的檔算 MISSING；最後一行多 `imports=n`。基板的共用必讀檔（`BOOTSTRAP.md` 和每輪必讀的 docs）以 CRLF 量，要留至少 2,560 bytes 給這一段（selftest `test_chain_size_300`；目前約 2,893）。變體裡這組改量「變體自己的鏈＋它的規則檔段落 ≤ 24 KB」：段落在 `adapters/<名>/VARIANT.json` 用 `"rules_section": "<checkout 內的路徑>"` 指定，沒寫就量 `templates/CLAUDE_PROJECT_SECTION.md`。
 
@@ -696,7 +697,7 @@ python -I -X utf8 tools/base_sync_check.py --base <基板 BASE_VERSION 的 check
 - 規格 6.1、C7：變體 = 基板原樣＋`adapters/<平台>/`。原本寫在 cld 的 `adapters/claude/`，3.0.0 B6 升到基板，每個變體跑同一支。
 - `--variant` 預設目前資料夾；`--registry` 預設變體裡唯一的 `adapters/*/BASE_SYNC.json`，沒有或不只一個就印 cannot run（exit 2）。
 - 3.0.0 B11：基板標成選用的工具（`install.py` 的 OPTIONAL：`transcript_audit.py`、`context_probe.py`、`browser_check.py`，只有 Claude 用；`hook_guard.py` 4.0.0 B8g 起必帶）變體可以不帶，不用寫進 not_ported：印 `OPTIONAL <路徑>`，不是 MISSING，結尾多 `optional=N`。帶了就要跟基板一樣（或登記成覆寫）。`setup_project_settings.py`、`guard_rules.json` 不是選用（`setup_check.py` 每個平台都讀它的設定版號和模式）。
-- 每行一個結果：SAME／OVERRIDE／ADDED／NOT_PORTED／OPTIONAL，問題是 MISSING／CHANGED／EXTRA／STALE／OVERRIDE_STALE（基板改了覆寫過的檔，要重新審）／REGISTRY／VERSION／UPSTREAM／README（覆寫沒寫進 README）。
+- 每行一個結果：SAME／OVERRIDE／ADDED／NOT_PORTED／OPTIONAL，問題是 MISSING／CHANGED／EXTRA／STALE／OVERRIDE_STALE（基板改了覆寫過的檔，要重新審）／REGISTRY／VERSION／UPSTREAM／README（覆寫沒寫進 README 或 VARIANT_SYNC.md）。
 - 結尾 `BASE_SYNC: PASS|FAIL base=… variant=… same=… overrides=… added=… problems=…`；exit 0／1／2。
 - 4.0.0 B8a：變體的 `VERSION` 要是 `BASE_VERSION+<label>.<n>`；舊的 `BASE_VERSION-<label>.<n>` 照樣過，多一行 `VERSION_MARK`（下一版改用 `+`）。
 - `--sync [VARIANT_SYNC.md] --latest <版號或基板資料夾>`（4.0.0 B8a，L-400-05）：讀變體的版本同步表（範本 `templates/VARIANT_SYNC.md`）的 `BASE_VERSION`、`BASE_COMMIT`、`MAX_BEHIND_MINOR` 和〈覆寫〉表，印 `LAG major_behind=… minor_behind=… patch_behind=…`。落後超過設定值（或一個 MAJOR）`~ WARN SYNC_LAG`；表和 `BASE_VERSION` 檔不同 `SYNC_STALE`；〈覆寫〉表和登記檔不同 `SYNC_OVERRIDES`；`BASE_COMMIT` 沒寫 `SYNC_FIELD`；舊標記 `VERSION_MARK`。表讀不到、版號讀不懂、沒給 `--latest` 是 `VARIANT_SYNC: INVALID`（exit 2）。WARN exit 0，加 `--strict` exit 1。`--max-behind N` 蓋過表上的設定。可以和 `--base` 一起跑，exit 取較差的。說明見 `docs/15_upgrading.md`〈變體跟上基板〉。
@@ -713,6 +714,13 @@ python -I -X utf8 tools/readme_check.py --kind base|variant   # 預設：有 BAS
 - 兩種都要：`# ` 標題、第一個 `## ` 之前有說明；「所屬系列」的表每個 repo（基板和 cld／dsh／cdx／agy）一列，每列有 `https://github.com/` 網址和反引號裡的版號；跨變體借用（表頭 `| 做法 | 原本出自哪版 | 現在用哪版 | 怎麼處理 |` 或「無」）、換手提示詞、版號規則、CHANGELOG、致謝。
 - 變體另要：「所屬系列」寫出 `BASE_VERSION` 的版號和凍結的基板 commit（反引號裡 7～40 位 hex），以及新增／沿用上游／拿掉（NOT_PORTED）／安裝。
 - 標題從頭比對（`## 新增（只有這個變體有）` 算新增）；``` 區塊裡的 `## ` 不算。缺節印 `MISSING`、空節印 `EMPTY`、內容不對印 `BAD`。
+- **6.1.0（KI-527）起的新形式**：版號 6.1.0 以上，或已經有 `START.md` 的 repo 用它；還跟舊基板的變體照上面查。只看結構，不查用字：
+  - `README.md`、`README.en.md` 都有規定的 12 個位置（`<a id="…">`），順序一樣，下面都有內容；標題數、圖數、程式碼區塊數一樣。
+  - 第一個程式碼區塊是啟動提示詞，最多 12 行，寫出一個系列 repo 的網址和 `START.md`；`versions` 底下五個 repo 各一列，有網址和最新版的連結（或版號）。
+  - repo 裡的圖檔和連結都在，圖有替代文字；一張圖最多 40 KB，一頁合計最多 400 KB（同一頁的亮暗、寬窄都算）。
+  - `START.md` 第一節和 `templates/readme/choose.md` 一字不差，所以五版選版本的寫法相同；README 有連到 `START.md`，貼舊提示詞的人才走得到。
+  - 維護用的節移到 `docs/15_upgrading.md`（基板：跨變體借用、版號規則）或 `VARIANT_SYNC.md`（變體：再加所屬系列、新增、沿用上游、拿掉），一樣擋缺節和空節。
+  - 頁面和圖要和 `readme_build.py` 產生的一樣。
 - 結尾 `README_CHECK: PASS|FAIL|INVALID kind=<kind>`；exit 0／1／2（沒有 README、`--rev` 不是 commit）。呼叫的人拿不到 exit code、或沒看到 PASS 行，都算 FAIL（`release.py` 就是這樣判）。
 
 ## setup_check.py（2.2.0）
@@ -732,7 +740,7 @@ python -I -X utf8 setup_check.py <WS>/DIRECTOR [更多資料夾或檔案]   # �
   - `director_work.json`：JSON 物件；`schema_version` 是 1（或不寫）；window 在 100000–1000000；mode 是 general / beginner；`plugins_off` 是 `名稱@marketplace`；guard_profile / guard_mode 是已知的值；`*_pattern` 是合法正規式；其他已知鍵型別要對（不認得的鍵只提示）；2.2.2 的 `resume` 是物件：max_bytes / max_line_bytes / keep_recent 是大於 0 的整數、protect_headings 是非空字串清單（不認得的子鍵只提示）。
   - 問題印成 `  ~ shadow: ...`，exit code 只看待決頁兩行；加 `--strict` 改成 `  - ...` 並 exit 1。從範本複製、還沒填的資料夾會看到 shadow 提示（範本的範例條目和佔位）。
 - 5.0.0（KI-045）：另讀 `stop_gate.py` 收尾時讀的待辦清單（`RESUME_STATE.md` 的 `## TODO` 段，或 `runtime.stop_gate` 的 todo_file／todo_json）；讀不到印 `  ~ TODO_MISSING ...`，只提示、`--strict` 也不失敗（收尾時 `stop_gate` 自己會擋一次）。
-- 5.0.0（KI-066）：專案根目錄（DIRECTOR 的上一層）有 `CLAUDE.md` 或 `AGENTS.md` 時，量總監每輪讀的鏈：規則包的 README、BOOTSTRAP、每輪必讀 docs（`mode` 是 beginner 再加 `docs/12a`），加上專案規則檔的 DW 段落和它匯入的檔，用 CRLF 量（`memory_size_check.py --chain` 同一套）。餘裕不到 2,048 印 `  ~ CHAIN_MARGIN margin=N ...`，只提示、`--strict` 也不失敗。
+- 5.0.0（KI-066）：專案根目錄（DIRECTOR 的上一層）有 `CLAUDE.md` 或 `AGENTS.md` 時，量總監每輪讀的鏈：規則包的 START.md、BOOTSTRAP、每輪必讀 docs（`mode` 是 beginner 再加 `docs/12a`），加上專案規則檔的 DW 段落和它匯入的檔，用 CRLF 量（`memory_size_check.py --chain` 同一套）。餘裕不到 2,048 印 `  ~ CHAIN_MARGIN margin=N ...`，只提示、`--strict` 也不失敗。
 
 ## trace_report.py
 
@@ -1363,7 +1371,7 @@ python -I -X utf8 selftest.py --release-part 系統 K/N   # selftest.yml：一�
 
 5.1.0（KI-307）起，在裝了工具的專案裡跑（旁邊有 `INSTALL_MANIFEST.json`、上一層沒有 `PURPOSE.md`）只驗安裝：檔案和安裝紀錄一致、每支工具語法正確、`hook_guard.py` 放行 `git status` 並對 `git push --force` 有反應，印 `selftest: INSTALL_ONLY n/n passed`。測試組要讀規則包自己的檔案，所以印一行 SKIP；`--only <組名>` 仍可單跑一組，缺檔時照名稱 SKIP。任何地方都可以用 `--install-only` 只做這一段。
 
-改過任何工具、`vocabulary.json`、`docs/02`、範本或每輪必讀的文件就跑一次。也會檢查：文件和範本裡的固定用詞和 `vocabulary.json` 一致；README 標「每輪必讀」的文件合計不超過上限（`MUST_READ_LIMIT`，3.0.0 起為 8,192 bytes：四份必讀從 2.1.0 的 9,550 減到 8,173）；README＋BOOTSTRAP＋這四份合計不超過 24 KB（`memory_size_check.py --chain`，`test_chain_size_300`）。要提高上限，commit 訊息寫明原因。GitHub Actions 在每次 push 和 PR 跑同一支（`.github/workflows/selftest.yml`），另外在 PATH 上沒有 git 的環境跑會找 git 的那些組。
+改過任何工具、`vocabulary.json`、`docs/02`、範本或每輪必讀的文件就跑一次。也會檢查：文件和範本裡的固定用詞和 `vocabulary.json` 一致；`START.md` 標「每輪必讀」的文件合計不超過上限（`MUST_READ_LIMIT`，3.0.0 起為 8,192 bytes：四份必讀從 2.1.0 的 9,550 減到 8,173）；README＋BOOTSTRAP＋這四份合計不超過 24 KB（`memory_size_check.py --chain`，`test_chain_size_300`）。要提高上限，commit 訊息寫明原因。GitHub Actions 在每次 push 和 PR 跑同一支（`.github/workflows/selftest.yml`），另外在 PATH 上沒有 git 的環境跑會找 git 的那些組。
 
 - 變體版號（3.0.0 B16）：查基板版號和 CHANGELOG 的測試都經過 `upstream_300(root)`：有 `BASE_VERSION` 和 `CHANGELOG-upstream.md` 就讀這兩份（變體），否則讀 `VERSION`、`CHANGELOG.md`（基板）；待決頁用詞掃描也略過 `CHANGELOG-upstream.md`。所以變體不用為了自己的 `X.Y.Z+標籤.N` 版號覆寫整份 selftest（`test_upstream_300`）。
 - 沒有 git（2.1.0）：要建 git 測試資料的測試組整組略過，每組印一行 `SKIP <測試組>: needs git, none on PATH`；其餘照跑，有失敗照樣 exit 1。有 git 時這些測試組照常跑，建資料失敗仍是失敗。`test_no_git` 自己把 git 從 PATH 拿掉，確認 `evidence_record run` 仍寫紀錄、`--rerun` 是 NOT_RUN、doctor 說沒有 git。
@@ -1776,7 +1784,7 @@ python -I -X utf8 <RULES>/tools/usage_mix.py --since 2026-11-10 --reads
 
 ## templates 和 tools 檔案清單（從使用說明搬來）
 
-（3.0.0 從 README 檔案地圖移來。）
+（3.0.0 從檔案地圖移來。）
 
 | 檔案 | 內容 | 何時讀 |
 |---|---|---|

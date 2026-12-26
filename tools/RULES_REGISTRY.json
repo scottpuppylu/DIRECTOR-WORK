@@ -2015,7 +2015,7 @@
   {
    "id": "K187-A4",
    "layer": "base",
-   "source": "README.md#DIRECTOR-WORK",
+   "source": "START.md#2. 讀什麼、做什麼",
    "sentence": "每張工單要追溯到需求卡",
    "form": "judgment",
    "enforced_by": [],
@@ -2026,7 +2026,7 @@
   {
    "id": "K187-A5",
    "layer": "base",
-   "source": "README.md#DIRECTOR-WORK",
+   "source": "START.md#2. 讀什麼、做什麼",
    "sentence": "選項與截圖放同一個待決頁",
    "form": "judgment",
    "enforced_by": [],
