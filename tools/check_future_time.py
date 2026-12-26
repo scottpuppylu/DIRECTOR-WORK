@@ -7,15 +7,16 @@ now <now>`, then the last line `FUTURE_TIME: OK|WARN files=n stamps=n future=n f
 caller decides: doctor only shows it; gate_check --resume fails on it, FUTURE_TIMESTAMP, P-20), 2 when no file can be read.
 A missing file is skipped with `~ SKIP <file>: not found`.
 
-What is a record time is seen from where it stands (6.1.0, KI-515), never from the words beside it:
-  - in a record field (6.0.0, KI-383): UPDATED: / 更新時間 / ts / timestamp / RAN / 寫於 / 記錄於, with `:` `=` or `：` (JSON `"ts": "..."` too);
-  - at the start of a line of a log, `<time> | <what happened>`.
-Only the mark （未來） / (future) on its line excuses it. Any other time at the start of a line (`- 2026-12-20 10:00 ...`, a table row, a heading)
-or after another key may be a plan or an event: `~ NOTE FUTURE_LINE` shows the line and it is counted in future=, exit 0.
+What is a record time is seen from where it stands:
+  - at the start of a line, after list / table / quote / heading marks (`- 2026-12-12 15:20 done`, `| 2026-12-12 15:20 | ... |`, `## 2026-12-12`);
+  - right after a record key: UPDATED / 更新 / 時間 / TIME / DATE / 日期 / ts / timestamp / RAN / 寫於 / 記錄於, with `:` `=` or `：` (JSON `"ts": "..."` too).
+The mark （未來） / (future) on its line excuses it, in any language. A line that says it is a plan (PLAN: 預計 截止 until due ...) passes as before,
+but never the time in a record field (6.0.0, KI-383: UPDATED: / 更新時間 / ts / timestamp / RAN / 寫於 / 記錄於) or first in a row of a log,
+`<time> | <what happened>` (6.1.0, KI-515): what was done has a time that is over, whatever words follow.
 Code blocks are skipped. A time without an offset is local time (--tz, default this machine's); a date without a time
 is late only when the date is after today. The slack (default 10 minutes) covers a clock a little off.
 
-Library: future_stamps(text, now, tz=None, slack_min=10, where="") -> [(line, stamp, datetime)]; where: "record" times, or the other "line"s;
+Library: future_stamps(text, now, tz=None, slack_min=10, fields=False) -> [(line, stamp, datetime)]; fields: record fields and log rows only;
          unsourced(text, now, said="") -> [(line, date)]: 6.0.0 (KI-400) the dates still to come, in what the user reads, with nothing
          beside them that says where they come from. A source is `（來源：...）` or `source:`, a numbered record (DD-12, PO-3), a link,
          a quotation that holds the date, a field a tool reads (CHECK_BY:, WAKE_AT: ...), a quota reset, or the same day in SAID, what
@@ -36,7 +37,7 @@ KEY = re.compile(r"(?:\bUPDATED|更新(?:時間)?|時間|\bTIME|\bDATE|日期|\"
                  r"\s*[:=：]\s*\"?\s*$", re.I)
 # 6.0.0 (KI-383): the fields whose value is the time something was written; MEANT is their legal exit.
 FIELD = re.compile(r"(?:(?<![\w-])(?:UPDATED|ts|timestamp|RAN)|更新時間|寫於|記錄於)\"?\s*[:=：]\s*\"?\s*$", re.I)
-PLAN = re.compile(r"預計|預定|截止|到期|期限|之前|以前|排程|喚醒|下次|計畫|（未來）|\(future\)|\buntil\b|\bdue\b|"  # only for the reminder of stop_gate.py
+PLAN = re.compile(r"預計|預定|截止|到期|期限|之前|以前|排程|喚醒|下次|計畫|（未來）|\(future\)|\buntil\b|\bdue\b|"
                   r"\bdeadline\b|\bETA\b|\bwake|\bschedul|\bresets?\b|\bresetsAt\b|\bnext\b", re.I)
 LOG_ROW = re.compile(r"\s*(?:[-*]\s+)?")  # and ` |` right after the time: DIRECTOR_LOG's own form
 MEANT = re.compile(r"（未來）|\(future\)", re.I)
@@ -74,14 +75,13 @@ def _field(line, m):
 
 
 def _record(line, m):
-    """Does the stamp at M stand where a record has its time (line start or after a key)? It may be a plan as well."""
+    """Does the stamp at M stand where a record has its time (line start or after a record key)?"""
     before = line[:m.start()]
     return LEAD.fullmatch(before) is not None or KEY.search(before) is not None
 
 
-def future_stamps(text, now, tz=None, slack_min=10, where=""):
-    """[(line number, stamp text, datetime or date)] in TEXT later than NOW (aware) + slack. WHERE: "record", the record times;
-    "line", the other lines that begin with a time, which may be a plan; "", both without the lines of PLAN (stop_gate.py)."""
+def future_stamps(text, now, tz=None, slack_min=10, fields=False):
+    """[(line number, stamp text, datetime or date)] of the record times in TEXT later than NOW (aware) + slack."""
     tz = tz or datetime.datetime.now().astimezone().tzinfo
     limit = now + datetime.timedelta(minutes=slack_min)
     today = now.astimezone(tz).date()
@@ -90,10 +90,10 @@ def future_stamps(text, now, tz=None, slack_min=10, where=""):
         if FENCE.match(line):
             fenced = not fenced
             continue
-        if fenced or (MEANT if where else PLAN).search(line):
+        if fenced or (MEANT if fields else PLAN).search(line):
             continue
         for m in STAMP.finditer(line):
-            if not (_field(line, m) if where == "record" else _record(line, m) and not (where and _field(line, m))):
+            if not (_field(line, m) if fields else _record(line, m)):
                 continue
             when, date_only = _when(m, tz)
             if when is None:
@@ -171,7 +171,7 @@ def count_stamps(text):
 
 
 def scan(paths, now=None, tz=None, slack_min=10):
-    """(output lines without the last one, lines that begin with a later time, files read, times looked at, record times later than now)."""
+    """(output lines without the last one, times later than now, files read, times looked at, those of them in a field or a log row)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     lines, future, read, stamps, fields = [], 0, 0, 0, 0
     for path in map(pathlib.Path, paths):
@@ -183,12 +183,14 @@ def scan(paths, now=None, tz=None, slack_min=10):
         read += 1
         stamps += count_stamps(text)
         at = now.astimezone(tz).isoformat(timespec="minutes")
-        for n, stamp, _ in future_stamps(text, now, tz, slack_min, "record"):
-            fields += 1
-            lines.append(f"~ WARN FUTURE_TIMESTAMP {path.as_posix()}:{n} {stamp} is later than now {at}（這一格是紀錄時間：照時鐘改；真的是以後的，同一行加（未來））")
-        for n, stamp, _ in future_stamps(text, now, tz, slack_min, "line"):
-            future += 1
-            lines.append(f"~ NOTE FUTURE_LINE {path.as_posix()}:{n} {stamp} is later than now {at}（是紀錄就照時鐘改；是約定的日子不用理）")
+        said = future_stamps(text, now, tz, slack_min)
+        found = future_stamps(text, now, tz, slack_min, fields=True)
+        future, fields = future + len(said), fields + len(found)
+        written = {row[:2] for row in found}
+        for n, stamp in sorted(written | {row[:2] for row in said}):
+            how = "這一格是寫下的時間：照時鐘改；真的是以後的，同一行加（未來）" if (n, stamp) in written else \
+                "是約定的日子就在同一行寫「預計」或「截止」，別的語言加（未來）；是記錄時間就照時鐘改"
+            lines.append(f"~ WARN FUTURE_TIMESTAMP {path.as_posix()}:{n} {stamp} is later than now {at}（{how}）")
     return lines, future, read, stamps, fields
 
 
@@ -227,8 +229,8 @@ def main(argv=None):
         return 2
     if not (stamps or future or fields):
         return nothing_checked("FUTURE_TIME", f"files={read} stamps=0: no record time in what was read", pathlib.Path(a.files[0]).resolve().parent)
-    print(f"FUTURE_TIME: {'WARN' if fields else 'OK'} files={read} stamps={stamps} future={future} fields={fields}")
-    return 1 if fields else 0
+    print(f"FUTURE_TIME: {'WARN' if future or fields else 'OK'} files={read} stamps={stamps} future={future} fields={fields}")
+    return 1 if future or fields else 0
 
 
 if __name__ == "__main__":

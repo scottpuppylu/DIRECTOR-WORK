@@ -21,10 +21,14 @@ group there; one that needs a file of the rule pack's own repo is a named SKIP. 
 """
 import atexit
 import base64
+import collections
+import concurrent.futures
+import contextlib
 import datetime
 import functools
 import gc
 import hashlib
+import heapq
 import importlib.util
 import io
 import json
@@ -46,6 +50,7 @@ import time
 import traceback
 import types
 import uuid
+import zlib
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 # doctor.py for a test of Claude Code's settings files: in a platform version its own VARIANT.json would send doctor to that platform's hook files (KI-444)
@@ -8365,9 +8370,10 @@ def test_metrics_run(tmp):
     expect("metrics needs --director or --run", "metrics_report.py", 2)
 
 
-def in_pieces(source, size=100_000):
+def in_pieces(source, size=100_000, moved=True):
     """6.0.0 KI-472: [(first line, its tree)]: a long module cut before a `def` or `class`. Python 3.12 needs 12 s for this file in one piece and
-    1.2 s in pieces (its f-strings take longer the longer the text is); every start and every mutation of this file paid that."""
+    1.2 s in pieces (its f-strings take longer the longer the text is); every start and every mutation of this file paid that. Not MOVED: the
+    lines of a tree count from the start of its piece."""
     import ast
     import re
     lines, cuts, n = source.splitlines(True), [0], 0
@@ -8386,7 +8392,7 @@ def in_pieces(source, size=100_000):
             if end == len(lines):
                 raise
             continue
-        out.append((start, ast.increment_lineno(tree, start) if start else tree))
+        out.append((start, ast.increment_lineno(tree, start) if start and moved else tree))
         start = end
     return out
 
@@ -11373,6 +11379,9 @@ def split_groups(names, count, facts):
     return parts
 
 
+LONG = 10  # seconds
+
+
 def groups_of_this_run(groups):
     """6.0.0 KI-391: what --without-git and --part leave of the groups main() names, the longest first when they run at a time.
     Without git: a group of never_git() takes the same way there, so only the others run, and every group nobody has seen or
@@ -11399,14 +11408,17 @@ def groups_of_this_run(groups):
     if SHUFFLE is not None:
         left = sorted(left, key=lambda g: g[0].__name__)
         random.Random(SHUFFLE).shuffle(left)
+        left.sort(key=lambda g: facts.get(g[0].__name__, [99])[0] < LONG)  # 6.1.0 KI-513: the long ones first, by chance too: one of them at the end was waited for
         print(f"ORDER --shuffle {SHUFFLE} (the same number gives the same order again)", flush=True)
     elif JOBS > 1:
-        left = sorted(left, key=lambda g: -facts.get(g[0].__name__, [0])[0])
+        left = sorted(left, key=lambda g: -facts.get(g[0].__name__, [99])[0])  # nobody knows how long: not at the end
     return left
 
 
 def pick_groups(text, known):
-    """The groups of --pick: `all`, `+a,b` (these) or `-a,b` (all but these), names without test_. One this copy does not have ends the run."""
+    """The groups of --pick: `all`, `+a,b` (these) or `-a,b` (all but these), names without test_; `@FILE`: that text is in the file. One this copy
+    does not have ends the run."""
+    text = pathlib.Path(text[1:]).read_text(encoding="utf-8") if text[:1] == "@" else text
     names = {"test_" + name for name in text[1:].split(",") if name}
     if text != "all" and (text[:1] not in ("+", "-") or names - known):
         raise SystemExit(f"selftest: --pick {text[:60]!r}: all, +name,name or -name,name; not here: {sorted(names - known)[:5]}")
@@ -11438,8 +11450,13 @@ def trace_looks(trace, root, start):
     made it. A path that was not there counts too (somebody may put it there), a folder that was opened is `path/`, whatever is
     in git's own folder is `.git/` (`.git` alone: only whether it is there). A path relative to a folder is followed through chdir."""
     call = re.compile(r"^(\d+) +(?:<\.\.\. (\w+) resumed>)?(.*)$")
+    # 6.1.0 KI-513: most lines name one file elsewhere: they say nothing here, and to take each apart cost most of the time
+    here = re.escape(re.match(r'[ !#-\[\]-~]*', str(root).rstrip("/"))[0])  # up to a letter that strace writes another way
+    elsewhere = re.compile(rf'\d+ +(?!clone|v?fork|chdir)\w+\((?:(?:AT_FDCWD|\d+)(?:<[^"]*>)?, )?"(?=/)(?!{here})(?!/dw-selftest-group/)[^"]*"').match
     waiting, rows = {}, []
     for line in trace:
+        if line.count('"') == 2 and "/.." not in line and elsewhere(line):
+            continue
         found = call.match(line)
         if not found:
             continue
@@ -11510,14 +11527,23 @@ def trace_looks(trace, root, start):
     return out
 
 
+def looks_of(trace):
+    """What the groups of one traced process looked at."""
+    with open(trace, encoding="utf-8", errors="replace") as lines:
+        return trace_looks(lines, TOOLS.parent.resolve(), os.getcwd())
+
+
 def look_run(groups):
     """--looks-at (Linux with strace): the results of the groups, each run in a process of its own so that nothing an earlier one read is
     still in memory; then a line `LOOKS name [paths]` for each that passed. The system writes down what a group looked at, not the
     author of the test, so a file nobody thought of is in it. The idea that a list has to be proved before it is used: Bazel's sandbox."""
     global LOOKING
-    if os.environ.get("DW_SELFTEST_TRACED") == "1":
+    if os.environ.pop("DW_SELFTEST_TRACED", "") == "1":  # taken out: a suite that a group starts is not this one
         LOOKING = lambda name: os.access(f"/dw-selftest-group/{name}", 0)  # noqa: E731
-        for test, args in groups:
+        by_name, given = {test.__name__: (test, args) for test, args in groups}, os.fdopen(os.dup(0), encoding="utf-8")
+        os.dup2(os.open(os.devnull, os.O_RDONLY), 0)  # the groups get no input
+        for line in given:
+            test, args = by_name[line.strip()]
             sys.stdout.flush()
             pid = os.fork()
             if not pid:
@@ -11528,31 +11554,42 @@ def look_run(groups):
             code = os.waitpid(pid, 0)[1]
             print(f"ENDED {test.__name__} {code}", flush=True)
         return
+    import multiprocessing
     program = shutil.which("strace")
     if not program or os.name == "nt":
         raise SystemExit("selftest: --looks-at needs Linux and strace")
-    folder, answers = pathlib.Path(tempfile.mkdtemp(prefix="director_work_looks_")), queue.Queue()
-    shares, passed = [share for share in split_groups([test.__name__ for test, _ in groups], JOBS, group_facts()) if share], []
+    folder, answers, names = pathlib.Path(tempfile.mkdtemp(prefix="director_work_looks_")), queue.Queue(), [test.__name__ for test, _ in groups]
+    todo, shares, passed = collections.deque(split_groups(names, 1, group_facts())[0]), [[] for _ in range(min(JOBS, len(names)))], []  # the longest first
+    empty = {"total": 1, "skipped": [], "ran": [], "seconds": 0}
 
     def one(k, share):
+        """One traced process: a name goes in, its result comes out, and then the next name nobody has taken (6.1.0, KI-513: four lists made
+        before, by the times of Windows, ended up to a minute and a half apart)."""
         process = subprocess.Popen([program, "-f", "-qq", "--seccomp-bpf", "-y", "-s", "4096", "-e", "trace=%file,clone,clone3,fork,vfork", "-o", str(folder / f"{k}.trace"),
-                                    sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--looks-at", "--only", ",".join(share)],
-                                   env=dict(os.environ, DW_SELFTEST_TRACED="1"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
-        got, left = None, list(share)
-        for line in process.stdout:
-            if line.startswith("GOT "):
-                try:
-                    got = json.loads(line[4:])
-                except ValueError:
-                    got = None
-            elif line.startswith("ENDED ") and line.split()[1] in left:
-                name = line.split()[1]
-                left.remove(name)
-                answers.put(got if got and got["name"] == name else {"name": name, "total": 1, "failures": [f"{name} DIED: its process ended without a result"], "skipped": [], "ran": [], "seconds": 0})
-                got = None
+                                    *start_of_suite(), "--looks-at", "--only", ",".join(names)],
+                                   env=dict(os.environ, DW_SELFTEST_TRACED="1"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+        while process.poll() is None:
+            try:
+                name = todo.popleft()
+            except IndexError:
+                break
+            got = None
+            with contextlib.suppress(OSError):  # it ended before it got the name
+                process.stdin.write(name + "\n")
+                process.stdin.flush()
+            for line in process.stdout:
+                if line.startswith("GOT "):
+                    with contextlib.suppress(ValueError):
+                        got = json.loads(line[4:])
+                elif line.startswith("ENDED "):
+                    break
+            else:  # no more lines: the traced run itself is gone
+                process.wait()
+            share.append(name)
+            answers.put(got if got and got["name"] == name else {**empty, "name": name, "failures": [f"{name} DIED: its process ended without a result"]})
+        with contextlib.suppress(OSError):
+            process.stdin.close()
         process.wait()
-        for name in left:
-            answers.put({"name": name, "total": 1, "failures": [f"{name} DIED: never ran, the traced run ended with {process.returncode}"], "skipped": [], "ran": [], "seconds": 0})
         answers.put(None)
     try:
         threads = [threading.Thread(target=one, args=pair, daemon=True) for pair in enumerate(shares)]
@@ -11565,9 +11602,11 @@ def look_run(groups):
             if got is not None:
                 passed += [got["name"]] if got["total"] and not got["failures"] and not got["skipped"] else []
                 yield got
-        for k, share in enumerate(shares):
-            with open(folder / f"{k}.trace", encoding="utf-8", errors="replace") as lines:
-                found = trace_looks(lines, TOOLS.parent.resolve(), os.getcwd())
+        for name in todo:
+            yield {**empty, "name": name, "failures": [f"{name} DIED: never ran, every traced run had ended"]}
+        with multiprocessing.get_context("fork").Pool(len(shares) or 1) as pool:  # reading them took a minute, one after the other
+            seen = pool.map(looks_of, [folder / f"{k}.trace" for k in range(len(shares))])
+        for share, found in zip(shares, seen):
             for name in share:
                 if name in passed and found.get(name):  # one that failed, or of which nothing was seen, has shown nothing
                     print(f"LOOKS {name} {json.dumps(sorted(found[name]), ensure_ascii=False)}", flush=True)
@@ -11576,16 +11615,13 @@ def look_run(groups):
 
 
 # 6.0.0 KI-471: what an ordinary push runs in the cloud (.github/workflows/try.yml, job `plan`). A release runs selftest.yml (release_plan).
-CLOUD = {"windows": ("win32", "3.12", 700, 9), "linux": ("linux", "3.9", 1000, 4)}  # system, Python, seconds of groups in one part, most parts
+CLOUD = {"windows": ("win32", "3.12", 430, 11), "linux": ("linux", "3.9", 500, 8)}  # system, Python, seconds of groups in one part, most parts: with `fast` as many as run at once
 CLOUD_TESTS = re.compile(r"tools/(?:selftest\.py|SELFTEST_GROUPS\.json|selftests/test_\w+\.py)")
 CLOUD_WAIT = 780  # seconds to wait for the run of the base that was pushed together with this copy
 # 6.0.0 KI-499: a release round that leaves to an earlier green round what that one showed (selftest.yml, job `plan`)
 RELEASE_WAIT = 2400  # the same for a release round
-RELEASE_PART = 12  # minutes one machine of it works, about
-RELEASE_SPEED = {"windows": 210, "linux": 420}  # how many of the seconds in SELFTEST_GROUPS.json a machine there does in a minute, four at a time
 RELEASE_TEXT = re.compile(r"(?:[^/]+/)*[^/]+\.md|VERSION|BASE_VERSION")  # a change of these alone does not run everything
 OTHER_PYTHONS = {"windows": ("3.9",), "linux": ("3.11", "3.12")}  # for the groups of a tool the platform has its own copy of
-PHASE_LISTS = {"again": "new", "old": "old"}  # which list of names a phase of a plan is about; the others: the groups
 OLD_JUDGES = re.compile(r"tools/(?:regress_all\.py|KEPT\.json)|adapters/[^/]+/KEPT\.json")  # what says whether a test of the previous release passed
 
 
@@ -11604,12 +11640,12 @@ def plain_log(raw):
 
 
 def log_runs(text):
-    """[(system, Python, without git, [(state, group)])] of every self-test run in a job log, one after the other."""
+    """[(system, Python, without git, [(state, group, seconds)])] of every self-test run in a job log, one after the other."""
     pieces, out = re.split(r"^(?=RUN_ON )", text, flags=re.M), []
     for before, piece in zip(pieces, pieces[1:]):
         where = re.match(r"RUN_ON (\w+) python=(\d+\.\d+)", piece)
         if where:
-            out.append((*where.groups(), re.search(r"^WITHOUT_GIT groups=", before, re.M) is not None, [row[:2] for row in ended_groups(piece)]))
+            out.append((*where.groups(), re.search(r"^WITHOUT_GIT groups=", before, re.M) is not None, [row[:3] for row in ended_groups(piece)]))
     return out
 
 
@@ -11623,32 +11659,31 @@ def cloud_run(repo, run, api):
     run, from its logs; None for a run that had no job `plan` (somebody's single commands under the same name: they may have run other files than
     those of the commit) and when a log is missing. A run whose red jobs were started again has the logs of each attempt by themselves."""
     import zipfile
-    out, planned, many = {"results": {}, "looks": {}, "old": {}}, False, int(run.get("run_attempt") or 1)
-    for attempt in range(1, many + 1):
-        data = api(f"repos/{repo}/actions/runs/{run['id']}{f'/attempts/{attempt}' if many > 1 else ''}/logs")
+    out, planned, times = {"results": {}, "looks": {}, "old": {}}, False, getattr(api, "times", {}).setdefault(repo, {})
+    for path in logs_of(repo, run):
         try:
-            with zipfile.ZipFile(io.BytesIO(data or b"")) as pack:
+            with zipfile.ZipFile(io.BytesIO(api(path) or b"")) as pack:
                 texts = [plain_log(pack.read(name)) for name in pack.namelist() if "/" not in name]
         except zipfile.BadZipFile:
             return None
         for text in texts:
             planned = planned or re.search(r"^(?:CLOUD|RELEASE)_PLAN ", text, re.M) is not None
             for system, python, without, ended in log_runs(text):
+                for _, name, seconds in ended:
+                    times.setdefault((system, python, without), {}).setdefault(name, int(seconds))
                 if not without:
-                    out["results"].setdefault((system, python), {}).update((name, state) for state, name in ended)
+                    out["results"].setdefault((system, python), {}).update((name, state) for state, name, _ in ended)
             for name, paths in re.findall(r"^LOOKS (test_\w+) (\[.*\])[ \t]*$", text, re.M):
                 out["looks"][name] = sorted({*out["looks"].get(name, ()), *json.loads(paths)})  # with git and without it
             out["old"].update((row["name"], row) for row in log_lines(text, "OLD_SEEN"))
+    for name, row in out["old"].items():
+        if row.get("seconds") is not None:
+            times.setdefault("old", {}).setdefault(name, row["seconds"])
     return out if planned else None
 
 
-def tree_changes(root, sha):
-    """What differs between that commit and this copy: the files, the folders (`path/`) that hold other names, and the folders that came
-    or went. None: git cannot tell."""
-    files, was, now = git_lines(root, "diff", "--name-only", "--no-renames", "-z", sha, "--"), git_lines(root, "ls-tree", "-r", "-z", "--name-only", sha), git_lines(root, "ls-files", "-z")
-    if files is None or was is None or now is None:
-        return None
-
+def folder_changes(was, now):
+    """The folders (`path/`) that hold other names in one list of files than in the other, and (`path`) those that came or went."""
     def folders(names):
         out = {"./": set()}
         for name in names:
@@ -11658,7 +11693,17 @@ def tree_changes(root, sha):
         return out
     old, new = folders(was), folders(now)
     other = {name for name in {*old, *new} if old.get(name) != new.get(name)}
-    return set(files) | other | {name[:-1] for name in other if (name in old) != (name in new)}
+    return other | {name[:-1] for name in other if (name in old) != (name in new)}
+
+
+def tree_changes(root, sha):
+    """What differs between that commit and this copy: the files, the folders (`path/`) that hold other names, and the folders that came
+    or went. None: git cannot tell."""
+    files, was, now = git_lines(root, "diff", "--name-only", "--no-renames", "-z", sha, "--"), git_lines(root, "ls-tree", "-r", "-z", "--name-only", sha), git_lines(root, "ls-files", "-z")
+    if files is None or was is None or now is None:
+        return None
+
+    return set(files) | folder_changes(was, now)
 
 
 def own_files(root):
@@ -11670,33 +11715,51 @@ def own_files(root):
     return lambda path: path in names or path == "adapters" or path.startswith("adapters/")
 
 
+def phases_ended(leg, text):
+    """[(phase of a plan, the names of it that ended)] in the log of one machine. On which Python a group ran is what the run itself said."""
+    out = []
+    for system, python, without, ended in log_runs(text):
+        phase = ("without" if python == python_in(leg, "without") else f"without git on {python}") if without else "first" if (system, python) == CLOUD[leg][:2] else python
+        out.append((phase, [row[1] for row in ended]))
+    pieces = re.split(r"^PHASE (.+) on \w+ \d+/\d+[ \t]*$", text, flags=re.M)
+    for phase, piece in zip(pieces[1::2], pieces[2::2]):
+        if phase.startswith("again"):
+            out += [(phase, row["names"]) for row in log_lines(piece, "REPEATED") if row["runs"] == 2]
+        elif phase == "old":
+            out.append((phase, [row["name"] for row in log_lines(piece, "OLD_SEEN")] + ["orders"] * len(re.findall(r"^ORDERS: ", piece, re.M))))
+        elif phase.startswith("small"):
+            out.append((phase, re.findall(r"^SMALL (.+): exit=\d+", piece, re.M)))
+    return out
+
+
 def cloud_count(api=cloud_api, env=os.environ, sleep=time.sleep):
-    """--cloud-count, the last job of try.yml and of a release round that left something out: all the plan chose has ended in this run, and
+    """--cloud-count, the last job of try.yml and of a release round: all the plan chose has ended in this run, each name once, and
     nothing else. A plan that chose names which do not exist stopped every part after 16 seconds, and the run looked fast (2026-12-26). Red
     also when that cannot be read."""
     place, want, got, wrong = f"repos/{env.get('GITHUB_REPOSITORY')}/actions", {}, {}, 0
     plans = {leg: env.get(f"PLAN_{leg.upper()}") for leg in CLOUD}
-    known = release_lists(TOOLS.parent)[0] if any(plans.values()) else {"groups": [name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text]}
+    known = set() if any(plans.values()) else {name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text}
     for leg in CLOUD:
         try:
-            want.update({(leg, phase): chosen_of(marks, known[PHASE_LISTS.get(phase, "groups")]) for phase, marks in json.loads(plans[leg] or "null").items()} if any(plans.values())
-                        else {(leg, "first"): pick_groups(env.get(f"PICK_{leg.upper()}") or "", set(known["groups"]))})
+            want.update({(leg, phase): names for phase, names in unpacked(plans[leg]).items()} if any(plans.values())
+                        else {(leg, "first"): pick_groups(env.get(f"PICK_{leg.upper()}") or "", known)})
         except (AttributeError, ValueError, SystemExit) as error:
             print(f"CLOUD_COUNT {leg}: FAIL {error}")
             wrong += 1
-    for job in json.loads(api(f"{place}/runs/{env.get('GITHUB_RUN_ID')}/jobs?per_page=100") or b"{}").get("jobs", []):
-        leg = re.match(r"(?:chosen-)?(windows|linux) \(", job["name"])
-        text = ""
-        for wait in (0, 10, 20, 40) if leg else ():  # the log of a job is there a moment after its end
+    legs = {job["id"]: leg[1] for job in json.loads(api(f"{place}/runs/{env.get('GITHUB_RUN_ID')}/jobs?per_page=100") or b"{}").get("jobs", [])
+            if (leg := re.match(r"(?:chosen-)?(windows|linux) \(", job["name"]))}
+
+    def log_of(number):
+        for wait in (0, 10, 20, 40):  # the log of a job is there a moment after its end
             sleep(wait)
-            text = text or plain_log(api(f"{place}/jobs/{job['id']}/logs"))
+            text = plain_log(api(f"{place}/jobs/{number}/logs"))
             if text:
-                break
-        for system, python, without, ended in log_runs(text):
-            phase = "without" if without else "first" if (system, python) == CLOUD[leg[1]][:2] else python
-            got.setdefault((leg[1], phase), []).extend(name for _, name in ended)
-        for phase, names in [("again", row["names"]) for row in log_lines(text, "REPEATED") if row["runs"] == 2] + [("old", [row["name"]]) for row in log_lines(text, "OLD_SEEN")]:
-            got.setdefault((leg[1], phase), []).extend(names)
+                return text
+        return ""
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        for leg, text in zip(legs.values(), pool.map(log_of, legs)):
+            for phase, names in phases_ended(leg, text):
+                got.setdefault((leg, phase), []).extend(names)
     for leg, phase in sorted({*want, *got}):
         chosen, ended = want.get((leg, phase), set()), got.get((leg, phase), [])
         missing, more = sorted(chosen - set(ended)), sorted(set(ended) - chosen)
@@ -11734,19 +11797,210 @@ def green_round(run, now=None):
     return run.get("conclusion") == "success" and run.get("event") in ("push", "workflow_dispatch") and str(run.get("created_at")) >= since.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def marks_of(chosen, known):
-    """Which of the known names, as one short text: how many are known, which ones (a digest), and a bit for each chosen one."""
-    known = sorted(known)
-    return f"{len(known)}:{digest_of(','.join(known))}:{sum(1 << k for k, name in enumerate(known) if name in chosen):x}"
+# 6.1.0 KI-513: how the groups of a release round are dealt out. Only the time until the last machine ends counts; what the machines cost does not.
+ROOM = 20  # jobs GitHub runs at the same moment for one free account, all its repos together (docs.github.com/en/actions/reference/limits)
+OTHERS_LEFT = 240  # seconds a job of another workflow that is running or waiting now still takes, about
+BEFORE = {"windows": 30, "linux": 20}  # seconds from the end of the plan until a machine runs its first phase and from its last to the end of the job
+BEGIN = {"windows": 10, "linux": 8}  # seconds a phase takes beside its groups; measured in round 51985673759, as the next line
+SLOWEST = 1.3  # the same groups took 0.86 to 1.54 times as long on another machine (rounds 51985673759 and 51987945636), and a round ends with its last one
+OLD_PYTHON = 30  # more on a Windows machine that has to install Python 3.9
+EACH = 0.15  # seconds of one processor beside what a group says it took; so the four are busy all the time
+UNKNOWN = {"windows": 12, "linux": 6}  # seconds for a group nobody measured
+SMALL = {"kept": 18, "registry": 9, "manual steps": 1, "browser": 3}  # one process each, side by side: what they check is in no group
 
 
-def chosen_of(marks, known):
-    """marks_of() read back. A text that was made from other names ends the run."""
-    known = sorted(known)
-    count, digest, bits = (str(marks).split(":") + ["", ""])[:3]
-    if (count, digest) != (str(len(known)), digest_of(",".join(known))) or not re.fullmatch(r"[0-9a-f]+", bits) or int(bits, 16) >> len(known):
-        raise SystemExit(f"selftest: the plan was made from other names than the {len(known)} here: {str(marks)[:60]!r}")
-    return {name for k, name in enumerate(known) if int(bits, 16) >> k & 1}
+class Answers:
+    """What GitHub says. ahead(): these questions are asked now, all at the same time, and answered from there once: a plan asked thirteen, one after
+    the other, and that was half of its minute. times: the seconds of each group in the logs that were read, the newest log first."""
+
+    def __init__(self, api):
+        self.api, self.asked, self.times = api, {}, {}
+        self.pool = concurrent.futures.ThreadPoolExecutor(16)
+
+    def ahead(self, paths):
+        for path in paths:
+            if path not in self.asked:
+                self.asked[path] = self.pool.submit(self.api, path)
+
+    def __call__(self, path):
+        return self.asked.pop(path).result() if path in self.asked else self.api(path)
+
+
+def logs_of(repo, run):
+    """The questions for the logs of a run, one for each attempt."""
+    many = int(run.get("run_attempt") or 1)
+    return [f"repos/{repo}/actions/runs/{run['id']}{f'/attempts/{attempt}' if many > 1 else ''}/logs" for attempt in range(1, many + 1)]
+
+
+def packed(plan):
+    """{phase: names} as one short text without quotes: a variable on Windows holds 32,767 characters."""
+    import lzma
+    return base64.b64encode(lzma.compress(json.dumps({phase: sorted(names) for phase, names in plan.items() if names}).encode())).decode()
+
+
+def unpacked(text):
+    import lzma
+    try:
+        return {phase: set(names) for phase, names in json.loads(lzma.decompress(base64.b64decode(text or "", validate=True))).items()}
+    except (AttributeError, ValueError, lzma.LZMAError) as error:
+        raise SystemExit(f"selftest: this is no plan ({type(error).__name__}): {str(text)[:60]!r}") from None
+
+
+def python_in(leg, phase):
+    """The Python a phase of a plan runs on."""
+    said = re.search(r"3\.\d+$", phase)
+    return said[0] if said else {"without": {"windows": "3.9", "linux": "3.12"}[leg], "old": "3.12"}.get(phase, CLOUD[leg][1])
+
+
+def every_phase(leg, names, never):
+    """{phase: names} of a round that leaves nothing out."""
+    groups, new, small = set(names["groups"]), set(names["new"]), {"registry", "manual steps"}
+    plan = {"first": groups, "again": new, "without": groups - never, "small": small}
+    for python in OTHER_PYTHONS[leg]:
+        plan.update({python: groups, f"again {python}": new, f"small {python}": small})
+    return {**plan, "small": small | {"kept", "browser"}, "old": {*names["old"], "orders"}} if leg == "linux" else plan
+
+
+def group_seconds(leg, phase, name, times, facts):
+    """How long one of four side by side takes there: as in the newest log that has it, else from the table of times, else a guess that is too long."""
+    if phase.startswith("small"):
+        return SMALL[name]
+    if phase == "old":
+        known = 60 if name == "orders" else times.get("old", {}).get(name)
+        return known if known is not None else 3 + 0.5 * facts[name][0] if name in facts else 12
+    python = python_in(leg, phase)
+    if phase.startswith("again"):  # two more runs, all of them in four processes
+        return 2 * (0.5 + group_seconds(leg, "first" if python == CLOUD[leg][1] else python, name, times, facts))
+    known = times.get((CLOUD[leg][0], python, phase == "without"), {}).get(name)
+    if known is None and name in facts:  # the table holds the seconds of Windows
+        known = facts[name][0] * (0.2 if phase == "without" else 1.1 if leg == "windows" else 0.5 if phase == "first" else 0.25)
+    return known + EACH if known is not None else UNKNOWN[leg]
+
+
+def dealt(units, count, leg):
+    """(seconds until the last one ends, [{phase: names}] for count machines): each name of units = {phase: {name: seconds of one of four processors}} on
+    one machine. A machine is filled before the next one is opened, and the time they all get is made as short as it goes; so a machine has one phase
+    or two and starts little twice. Then the machines of a phase share its long and its short groups alike: one that got all the short ones ended two
+    minutes after the others, because short ones were taken for shorter than they are."""
+    units = {phase: {name: max(seconds, EACH) for name, seconds in names.items()} for phase, names in units.items()}  # a log says 0 for what is short
+    rows = [(phase, sorted(names.items(), key=lambda x: (-x[1], x[0]))) for phase, names in units.items() if names]
+
+    def filled(limit):
+        machines, used, at = [{} for _ in range(count)], [0.0] * count, 0
+        for phase, names in rows:
+            begin = [BEGIN[leg] + OLD_PYTHON * (leg == "windows" and python_in(leg, phase) == "3.9" and not any(python_in(leg, x) == "3.9" for x in one)) for one in machines]
+            left = [(limit - seconds - more) * 4 for seconds, more in zip(used, begin)]
+            most = [seconds / 4 for seconds in left]
+            put, last = [0.0] * count, at
+            for name, seconds in names:
+                k = next((k for k in range(at, count) if left[k] >= seconds and most[k] >= seconds), None)
+                if k is None:
+                    return None
+                left[k] -= seconds
+                put[k] += seconds
+                machines[k].setdefault(phase, []).append(name)
+                last = max(last, k)
+            used = [seconds + (more + max(took / 4, max(units[phase][name] for name in one[phase])) if took else 0) for seconds, more, took, one in zip(used, begin, put, machines)]
+            at = next((k for k in range(at, last) if limit - used[k] > 2 * BEGIN[leg] + 10), last)
+        return max(used), machines
+    if not rows:
+        return 0, []
+    low, high = 0, 60 + sum(OLD_PYTHON + BEGIN[leg] + sum(seconds for _, seconds in names) for _, names in rows)
+    best = filled(high)
+    while high - low > 1:
+        middle = (low + high) / 2
+        got = filled(middle)
+        low, high, best = (low, middle, got) if got else (middle, high, best)
+    machines = [one for one in best[1] if one]
+    for phase, names in rows:
+        room = {k: sum(units[phase][name] for name in one[phase]) for k, one in enumerate(machines) if phase in one}
+        load = dict.fromkeys(room, 0)
+        for k in room:
+            machines[k][phase] = []
+        for name, seconds in names:
+            k = min(room, key=lambda k: ((load[k] + seconds) / room[k], k))
+            machines[k][phase].append(name)
+            load[k] += seconds
+    machines = [{phase: names for phase, names in one.items() if names} for one in machines]
+
+    def takes(one):
+        return OLD_PYTHON * (leg == "windows" and any(python_in(leg, phase) == "3.9" for phase in one)) \
+            + sum(BEGIN[leg] + max(sum(units[phase][name] for name in names) / 4, max(units[phase][name] for name in names)) for phase, names in one.items())
+    return max(map(takes, machines)), [one for one in machines if one]
+
+
+def when_done(count, work, rounds, busy):
+    """Seconds until the last machine of this round ends when it opens count of them for that much work (seconds of machines), beside as many other rounds
+    that do the same and `busy` jobs that run or wait already. GitHub starts ROOM at a time, the others wait: alone, for the jobs that end; that can be
+    sooner than all at once on less places, and a slow machine then gets less to do. With other
+    rounds it is the latest it can be, all the work shared by ROOM and then one machine more, for how much they have to do is not known: four versions
+    together, each sure that the others do as it does, once opened five machines of thirteen minutes each."""
+    before = sum(BEFORE.values()) / 2
+    one = before + SLOWEST * work / count
+    if rounds > 1 and count * rounds + busy > ROOM:
+        return (rounds * (work + before * count) + busy * OTHERS_LEFT) / ROOM + one
+    free, last = [0.0] * ROOM, 0
+    for seconds in [OTHERS_LEFT] * busy + [one] * (count * rounds):
+        last = free[0] + seconds
+        heapq.heapreplace(free, last)
+    return last  # the free ones are taken in the order of time, so the last one that starts ends last
+
+
+def rounds_now(api, here, me):
+    """(rounds of selftest.yml that open their machines about now, this one too; jobs of all else that run or wait) in the repos of this account."""
+    owner = here.split("/")[0]
+    names = [row["full_name"] for row in json.loads(api(f"users/{owner}/repos?sort=pushed&per_page=10") or b"[]")]
+    lists = [f"repos/{name}/actions/runs?per_page=10" for name in {here, *names}]
+    api.ahead(lists)
+    runs = [(path.split("/actions/")[0], run) for path in lists for run in json.loads(api(path) or b"{}").get("workflow_runs", []) if run["status"] != "completed"]
+    jobs = [f"{repo}/actions/runs/{run['id']}/jobs?per_page=100" for repo, run in runs]
+    api.ahead(jobs)
+    rounds, busy = 1, 0
+    for path, (_, run) in zip(jobs, runs):
+        rows = json.loads(api(path) or b"{}").get("jobs", [])
+        early = str(run.get("path", "")).endswith("/selftest.yml") and not any(re.match(r"(?:chosen-|selftest)", job["name"]) for job in rows)
+        rounds += early and str(run["id"]) != me
+        busy += sum(job["status"] != "completed" and not (early and job["name"] in ("plan", "gitleaks")) for job in rows)  # `fast` has its machine for a minute yet
+    return rounds, busy
+
+
+def release_machines(plan, api, env, notes):
+    """{output of the job `plan`: its text}: what each machine does. As many machines as end soonest (when_done), shared between the systems so that both end
+    together; every name of the plan is on exactly one machine."""
+    facts, times, here = group_facts(), {}, env.get("GITHUB_REPOSITORY", "")
+    for _, told in sorted(api.times.items(), key=lambda x: x[0] != here):  # those of this repo before those of the base
+        for where, seconds in told.items():
+            times[where] = {**seconds, **times.get(where, {})}
+    units = {leg: {phase: {name: group_seconds(leg, phase, name, times, facts) for name in sorted(names)}
+                   for phase, names in sorted(phases.items(), key=lambda x: (python_in(leg, x[0]) == "3.9", x[0] == "small", x[0]))} for leg, phases in plan.items()}
+    try:
+        rounds, busy = rounds_now(api, here, env.get("GITHUB_RUN_ID"))
+    except Exception as error:  # noqa: BLE001 - it only says how many share the machines
+        rounds, busy = 1, 0
+        notes.append(f"nobody could tell who else needs machines now ({type(error).__name__})")
+    work = {leg: sum(BEGIN[leg] + sum(names.values()) / 4 for phase, names in units[leg].items() if names) for leg in units}
+    least = sum(bool(seconds) for seconds in work.values())
+    ends = {count: when_done(count, sum(work.values()), rounds, busy) for count in range(max(1, least), 2 * ROOM + 1)}
+    count = min(ends, key=lambda n: (ends[n], n))
+
+    def shared(windows):
+        """(seconds until both systems have ended, {system: its machines}) with that many for Windows."""
+        some = {"windows": dealt(units["windows"], windows, "windows"), "linux": dealt(units["linux"], count - windows, "linux")}
+        return max(BEFORE[leg] + seconds if machines else 0 for leg, (seconds, machines) in some.items()), {leg: machines for leg, (_, machines) in some.items()}
+    usual = round(count * work["windows"] / max(1, sum(work.values())))
+    tries = {n: shared(n) for n in range(usual - 2, usual + 4) if bool(work["windows"]) <= n <= count - bool(work["linux"])} or {usual: shared(usual)}
+    seconds, machines = tries[min(tries, key=lambda n: (tries[n][0], n))]
+    out = {}
+    for leg, parts in machines.items():
+        for phase, names in plan[leg].items():
+            if sorted(name for one in parts for name in one.get(phase, ())) != sorted(names):
+                raise ValueError(f"{leg} {phase}: not every name is on exactly one machine")
+        rows = [{"part": f"{k}/{len(parts)}", "pythons": "\n".join(sorted({"3.12", *(python_in(leg, phase) for phase in one)}, key=lambda x: (x == "3.12", x))), "plan": packed(one)} for k, one in enumerate(parts, 1)]
+        if any(len(row["plan"]) > 30_000 for row in rows):
+            raise ValueError(f"{leg}: the part of one machine is too long for a variable")
+        out[leg], out[f"plan_{leg}"] = json.dumps(rows), packed(plan[leg])
+    notes.append(f"machines: {len(machines['windows'])} Windows and {len(machines['linux'])} Linux, about {seconds / 60:.1f} minutes for {sum(work.values()) / 60:.0f} minutes of work; {rounds} round(s) share {ROOM}, {busy} other job(s) run or wait")
+    return out
 
 
 def release_lists(root):
@@ -11773,7 +12027,7 @@ def round_before(root, sha):
             return None
 
 
-def release_plan(root=None, api=cloud_api, env=os.environ, sleep=time.sleep):
+def release_plan(root=None, api=cloud_api, env=os.environ, sleep=time.sleep, deal=False):
     """--release-plan: for the job `plan` of selftest.yml (KI-471, KI-499). What a green round has shown on the same files is not shown again:
       shown    a green round of this repo had these very files (the push to main after a release): nothing runs, the log names that round
       chosen   a variant whose base is green with the same files, but for the platform's own: the groups that look at a file of the platform,
@@ -11782,20 +12036,41 @@ def release_plan(root=None, api=cloud_api, env=os.environ, sleep=time.sleep):
       (empty)  everything on every system and Python: a round started by hand, the base after any other change, a base that is red or has other files, and whatever
                cannot be told
     What a group looks at was written down by the system in a finished round (--looks-at). A group nobody saw runs.
+    deal: what runs is dealt out to as many machines as end soonest (6.1.0, KI-513), also when it is everything; the jobs read that as `chosen`. When
+    it cannot be dealt out, `mode` stays empty, and the jobs with a fixed matrix run everything.
     Returns {"mode", "shown", "need"}; what the jobs read goes to GITHUB_OUTPUT."""
-    root, notes = pathlib.Path(root or TOOLS.parent), []
-
-    def done(mode, why, need=None, shown="", **more):
-        print(f"RELEASE_PLAN {mode or 'everything'}: {why}")
-        print("".join(f"  {note}\n" for note in notes), end="")
-        if env.get("GITHUB_OUTPUT"):
-            with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
-                file.write("".join(f"{key}={value}\n" for key, value in {"mode": mode, "shown": shown, **more}.items()))
-        return {"mode": mode, "shown": shown, "need": need}
+    root, notes, out = pathlib.Path(root or TOOLS.parent), [], {}
+    done = lambda mode, why, need=None, shown="": (mode, why, need, shown)  # noqa: E731
     try:
-        return release_choice(root, api, env, sleep, notes, done)
+        mode, why, need, shown = release_choice(root, api, env, sleep, notes, done)
     except (Exception, SystemExit) as error:  # noqa: BLE001 - whatever it is: nothing is left out
-        return done("", f"this could not be told ({type(error).__name__}: {str(error)[:300]}): every group on every system and Python")
+        mode, why, need, shown = done("", f"this could not be told ({type(error).__name__}: {str(error)[:300]}): every group on every system and Python")
+    print(f"RELEASE_PLAN {mode or 'everything'}: {why}")
+    if deal and mode != "shown":
+        try:
+            out = {"mode": "chosen", **release_machines(need or everything(root, api, env, notes), api, env, notes)}
+        except (Exception, SystemExit) as error:  # noqa: BLE001 - the same
+            notes.append(f"this could not be dealt out ({type(error).__name__}: {str(error)[:300]}): the jobs with a fixed matrix run everything")
+            out = {"mode": ""}
+    print("".join(f"  {note}\n" for note in notes), end="")
+    if env.get("GITHUB_OUTPUT"):
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
+            file.write("".join(f"{key}={value}\n" for key, value in {"mode": mode, "shown": shown, **out}.items()))
+    return {"mode": mode, "shown": shown, "need": need}
+
+
+def everything(root, api, env, notes):
+    """The plan of a round that leaves nothing out. How long each group takes is in the logs of the newest round that ended."""
+    here = env.get("GITHUB_REPOSITORY", "")
+    try:
+        runs = json.loads(api(f"repos/{here}/actions/workflows/selftest.yml/runs?per_page=30") or b"{}").get("workflow_runs", [])
+        for run in [run for run in runs if run["status"] == "completed" and run["conclusion"] != "cancelled"][:3]:
+            if not api.times.get(here) and cloud_run(here, run, api):
+                notes.append(f"times: as in round {run['id']}")
+    except Exception as error:  # noqa: BLE001 - the table of times is there too
+        notes.append(f"times: as in {GROUP_FACTS.name}, no log could be read ({type(error).__name__})")
+    names, never = release_lists(root)[0], never_git(group_facts())
+    return {leg: every_phase(leg, names, never) for leg in CLOUD}
 
 
 def release_choice(root, api, env, sleep, notes, done):
@@ -11805,7 +12080,7 @@ def release_choice(root, api, env, sleep, notes, done):
     said = list(root.glob("adapters/*/BASE_SYNC.json"))
     if said:
         base = here.split("/")[0] + "/DIRECTOR-WORK"
-    runs_of = lambda repo, flow="selftest.yml": [run for run in json.loads(api(f"repos/{repo}/actions/workflows/{flow}/runs?per_page=30") or b"{}").get("workflow_runs", []) if str(run["id"]) != env.get("GITHUB_RUN_ID")]  # noqa: E731
+    runs_of = functools.lru_cache(maxsize=None)(lambda repo, flow="selftest.yml": [run for run in json.loads(api(f"repos/{repo}/actions/workflows/{flow}/runs?per_page=30") or b"{}").get("workflow_runs", []) if str(run["id"]) != env.get("GITHUB_RUN_ID")])  # noqa: E731
 
     @functools.lru_cache(maxsize=None)
     def changes(repo, sha):
@@ -11813,6 +12088,9 @@ def release_choice(root, api, env, sleep, notes, done):
             git_lines(root, "fetch", "-q", "--depth", "1", f"https://github.com/{repo}.git", sha)
         return tree_changes(root, sha)
 
+    questions = [f"repos/{repo}/actions/workflows/{flow}/runs?per_page=30" for repo in filter(None, (here, base)) for flow in ("selftest.yml", "try.yml")]
+    ahead = getattr(api, "ahead", lambda paths: None)
+    ahead(questions)
     own = [run for run in runs_of(here) if green_round(run)]
     same = next((run for run in own if tree and (run.get("head_commit") or {}).get("tree_id") == tree), None)
     if same:
@@ -11824,9 +12102,13 @@ def release_choice(root, api, env, sleep, notes, done):
             changed = changes(base, run["head_sha"]) if run["conclusion"] != "cancelled" and run.get("event") != "pull_request" else None
             if changed is not None and all(mine(name) for name in changed if not name.endswith("/")):
                 return run
+    if base:  # all the commits that may be asked about at once; one that is gone is asked for alone, in changes()
+        some = [run for flow in ("selftest.yml", "try.yml") for run in runs_of(base, flow) if run["status"] == "completed" and run["conclusion"] != "cancelled"][:8]
+        git_lines(root, "fetch", "-q", "--depth", "1", f"https://github.com/{base}.git", *sorted({run["head_sha"] for run in some}))
     twin, waited = twin_of(), 0
     while base and waited < (RELEASE_WAIT if twin and twin["status"] != "completed" else 0 if twin else 60):  # it was pushed together with this copy
         sleep(30)
+        runs_of.cache_clear()
         waited += 30
         twin = twin_of()
     notes += [f"waited {waited} s for the round of the base"] if waited else []
@@ -11838,11 +12120,13 @@ def release_choice(root, api, env, sleep, notes, done):
     if not green and not before:
         return done("", ("no green round of the base with these files" if base else "more than text files changed since the last green round of the base") + ": every group on every system and Python")
 
+    others = [run for flow in ("selftest.yml", "try.yml") for run in runs_of(base, flow) if run["status"] == "completed" and run["id"] != twin["id"]] if green else []
+    tries = [run for run in runs_of(here, "try.yml") if run["status"] == "completed"][:4] if before else []  # what they looked at, not what they showed
+    ahead([path for repo, runs in ((base, [twin, *others][:10] if green else []), (here, [*(run for run, *_ in before), *tries])) for run in runs for path in logs_of(repo, run)])
     (names, was), facts = release_lists(root), group_facts()
     texts = {name: text for name, (_, text) in group_texts(suite_source(root / "tools")).items() if text}
     need, new, old, looks = {leg: set(texts) for leg in CLOUD}, set(names["new"]), set(names["old"]), {"groups": {}, "old": {}}
     if green:
-        others = [run for flow in ("selftest.yml", "try.yml") for run in runs_of(base, flow) if run["status"] == "completed" and run["id"] != twin["id"]]
         shown, looks = base_green_unmet(root, base, set(texts), [twin, *others], changes, api, mine, history=True)
         # what a group looks at was seen on Linux: one that asks which system it is on, and names a file of the platform, runs on Windows
         files = {"adapters", *(pathlib.PurePosixPath(name).name for name in changes(base, twin["head_sha"]) if not name.endswith("/") and not name.startswith("adapters"))}
@@ -11855,7 +12139,6 @@ def release_choice(root, api, env, sleep, notes, done):
         notes.append(f"{len(shown)} group(s) and {len(gone)} test(s) of the previous release look at no file of the platform: shown by round {twin['id']} of the base "
                      f"({twin['head_sha'][:7]}, the same files but for the platform's own) {twin.get('html_url')}")
     met, met_old = {}, {}  # what they looked at in a round of this repo, where all of that is still the same
-    tries = [run for run in runs_of(here, "try.yml") if run["status"] == "completed"][:4] if before else []  # what they looked at, not what they showed
     for run, changed, there in [*before, *((run, changes(here, run["head_sha"]), None) for run in tries)]:
         if set(texts) <= {*met, *looks["groups"]} and need["linux"] | need["windows"] <= set(met) and old <= set(met_old):
             break
@@ -11879,17 +12162,13 @@ def release_choice(root, api, env, sleep, notes, done):
     tools = {name for path in said for name in json.loads(path.read_text(encoding="utf-8")).get("overrides", ()) if name.startswith("tools/")}
     seen = {**looks["groups"], **met}
     looked = {name for name, text in texts.items() if set(seen.get(name, tools)) & tools or any(pathlib.PurePosixPath(x).name in text or pathlib.PurePosixPath(x).stem in tools_named(text) for x in tools)}
-    never, plan, out = never_git(facts), {}, {}
-    took = lambda some, usual=2: sum(facts.get(name, [usual])[0] + 0.2 for name in some)  # noqa: E731
+    never, plan = never_git(facts), {}
     for leg in CLOUD:
-        plan[leg] = {"first": need[leg], "again": new, "without": need[leg] - never, "old": old if leg == "linux" else set(), **{python: need[leg] & looked for python in OTHER_PYTHONS[leg]}}
-        minutes = (sum(took(plan[leg][phase]) for phase in ("first", *OTHER_PYTHONS[leg])) * (1.25 if leg == "linux" else 1) + 2 * took(new, 5) + took(plan[leg]["without"]) / 2) / RELEASE_SPEED[leg] + len(plan[leg]["old"]) / 20
-        count = max(1 if leg == "linux" or minutes else 0, min(3, round(minutes / RELEASE_PART)))  # what always runs is in the first part of Linux
-        out[leg] = json.dumps([f"{k}/{count}" for k in range(1, count + 1)])
-        out[f"plan_{leg}"] = json.dumps({phase: marks_of(chosen, names[PHASE_LISTS.get(phase, "groups")]) for phase, chosen in plan[leg].items()})
-        notes.append(f"{leg}: parts={count}, about {minutes + count:.0f} machine minutes; " + ", ".join(f"{phase} {len(chosen)} of {len(names[PHASE_LISTS.get(phase, 'groups')])}" for phase, chosen in plan[leg].items() if chosen))
-        notes += [f"  {leg} {phase}: {', '.join(sorted(name[5:] for name in chosen))}" for phase, chosen in plan[leg].items() if chosen]
-    return done("chosen", f"{len(need['linux'] | need['windows'])} of {len(texts)} groups run, the other {len(texts) - len(need['linux'] | need['windows'])} were shown on the same files", plan, **out)
+        plan[leg] = {"first": need[leg], "again": new, "without": need[leg] - never, **{python: need[leg] & looked for python in OTHER_PYTHONS[leg]}}
+        plan[leg].update({"old": old | {"orders"}, "small": {"kept", "registry", "manual steps", "browser"}} if leg == "linux" else {})  # these are in no group: they run whatever changed
+        plan[leg] = {phase: chosen for phase, chosen in plan[leg].items() if chosen}
+        notes += [f"  {leg} {phase}, {len(chosen)}: {', '.join(sorted(re.sub('^test_', '', name) for name in chosen))}" for phase, chosen in plan[leg].items()]
+    return done("chosen", f"{len(need['linux'] | need['windows'])} of {len(texts)} groups run, the other {len(texts) - len(need['linux'] | need['windows'])} were shown on the same files", plan)
 
 
 def old_shown(root, base, there, was, rows, mine):
@@ -11934,50 +12213,94 @@ def path_without_git(folder):
     return os.pathsep.join(out)
 
 
-def release_phases(leg, part, plan, names, env, folder):
-    """[(phase, command, environment)]: what this machine does. The names go to the commands, so that the log says them."""
-    python, tools = [sys.executable, "-I", "-X", "utf8"], lambda name: str(TOOLS / name)
-    suite = [tools("selftest.py"), "--jobs", "4", "--part", part]
-    pick = lambda phase: "--pick=" + pick_text(chosen[phase], set(names["groups"]))  # noqa: E731
-    looks = ["--looks-at"] if leg == "linux" else []
-    chosen = {phase: chosen_of(marks, names[PHASE_LISTS.get(phase, "groups")]) for phase, marks in plan.items()}
+def release_phases(leg, plan, env, folder):
+    """[(phase, name or None, command, environment)]: what this machine does. The names go to the commands, so that the log says them."""
+    tools = lambda name: str(TOOLS / name)  # noqa: E731
 
-    def with_python(version, *command):
-        """(command, environment): a Python that is not the first on PATH finds its own library."""
-        other = python_of(version)
-        return [other, *python[1:], *command], {} if os.name == "nt" else {"LD_LIBRARY_PATH": os.pathsep.join([str(pathlib.Path(other).parent.parent / "lib"), *filter(None, [env.get("LD_LIBRARY_PATH")])])}
-    out = []
-    if chosen["first"]:
-        out.append(("first", [*python, *suite, *(looks or ["--shuffle", env.get("GITHUB_RUN_ID") or "1"]), pick("first")], {}))
-    if chosen["again"]:
-        out.append(("again", [*python, tools("regress_all.py"), "--new", "--count", "2", "--since", "previous", "--jobs", "4", "--part", part, "--only", *sorted(chosen["again"])], {}))
-    if chosen["without"]:
-        command, libs = with_python("3.9" if leg == "windows" else "3.12", *suite, *looks, "--without-git", pick("without"))  # not the Python of the first
-        out.append(("without", command, {**libs, "PATH": path_without_git(folder)}))
+    def python(version, *command, path=None):
+        """(command, environment) as on a machine where that Python is the first on PATH, and finds its own library."""
+        program, path = python_of(version), path or env.get("PATH", "")
+        if program == sys.executable:
+            return [program, "-I", "-X", "utf8", *command], {"PATH": path}
+        home = pathlib.Path(program).parent
+        more = {"PATH": os.pathsep.join([str(home), str(home / "Scripts"), path])} if os.name == "nt" else \
+            {"PATH": os.pathsep.join([str(home), path]), "LD_LIBRARY_PATH": os.pathsep.join([str(home.parent / "lib"), *filter(None, [env.get("LD_LIBRARY_PATH")])])}
+        return [program, "-I", "-X", "utf8", *command], more
 
-    for version in OTHER_PYTHONS[leg]:
-        if chosen[version]:
-            out.append((version, *with_python(version, *suite, "--shuffle", env.get("GITHUB_RUN_ID") or "1", pick(version))))
-    if leg == "linux":
-        out.append(("old", *with_python("3.12", tools("regress_all.py"), "--kept", "previous", "--old-tests", "--jobs", "4", "--looks-at", "--part", part, "--only", *sorted(chosen["old"]), "orders")))
-        if part.startswith("1/"):  # a minute, and in no group: they run whatever changed
-            out += [("kept", *with_python("3.12", tools("regress_all.py"), "--kept", "previous")), ("registry", [*python, tools("regress_all.py"), "--check"], {}),
-                    ("manual steps", [*python, tools("manual_step_scan.py"), "--summary"], {}),
-                    ("browser", [*python, tools("browser_check.py"), "--chrome", shutil.which("google-chrome") or "google-chrome"], {"DW_REQUIRE_BROWSER": "1"})]
-    return out
+    def pick(phase):
+        text = "+" + ",".join(name[5:] for name in sorted(plan[phase]))
+        if len(text) < 30_000:
+            return f"--pick={text}"
+        pathlib.Path(folder, f"{phase}.names").write_text(text, encoding="utf-8")  # a command on Windows holds 32,767 characters
+        return f"--pick=@{pathlib.Path(folder, f'{phase}.names')}"
+    small = {"kept": ("regress_all.py", "--kept", "previous"), "registry": ("regress_all.py", "--check"), "manual steps": ("manual_step_scan.py", "--summary"),
+             "browser": ("browser_check.py", "--chrome", shutil.which("google-chrome") or "google-chrome")}
+    chance, out = ["--shuffle", env.get("GITHUB_RUN_ID") or "1"], []
+    # 6.1.0 (KI-513): the same groups took a fifth less time with their folders on the second disk of a Windows machine (run 51989595516). The phase of Python 3.9 stays
+    # where a user has them: on another disk than the project, in a folder with a short name (RUNNER~1). `Temp`: as it is called for a user; the guard goes by it
+    faster = {}
+    if leg == "windows" and env.get("RUNNER_TEMP"):
+        second = pathlib.Path(env["RUNNER_TEMP"], "Temp")
+        second.mkdir(parents=True, exist_ok=True)
+        faster = {"TEMP": str(second), "TMP": str(second)}
+    for phase in plan:
+        version = python_in(leg, phase)
+        if phase.startswith("small"):
+            for name in sorted(plan[phase]):
+                command, more = python("3.12" if name == "kept" else version, tools(small[name][0]), *small[name][1:])
+                out.append((phase, name, command, {**more, "DW_REQUIRE_BROWSER": "1"} if name == "browser" else more))
+        elif phase.startswith("again"):
+            out.append((phase, None, *python(version, tools("regress_all.py"), "--new", "--count", "2", "--since", "previous", "--jobs", "4", "--only", *sorted(plan[phase]))))
+        elif phase == "old":
+            out.append((phase, None, *python(version, tools("regress_all.py"), "--kept", "previous", "--old-tests", "--jobs", "4", "--looks-at", "--dealt", "--only", *sorted(plan[phase]))))
+        elif phase in ("first", "without", *OTHER_PYTHONS[leg]):
+            how = ["--looks-at"] if leg == "linux" and phase in ("first", "without") else chance if phase != "without" else []
+            out.append((phase, None, *python(version, tools("selftest.py"), "--jobs", "4", *how, *(["--without-git"] if phase == "without" else []), pick(phase),
+                                             path=path_without_git(folder) if phase == "without" else None)))
+        else:
+            raise SystemExit(f"selftest: nobody knows the phase {phase!r} of this plan")
+    return [(phase, name, command, more if phase == "3.9" else {**more, **faster}) for phase, name, command, more in out]
+
+
+def processor_time():
+    """(seconds the processors did nothing, all their seconds) since the machine started; None when the system does not say."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            rows = [ctypes.c_ulonglong() for _ in range(3)]  # nothing to do, the system (that is in it too), programs
+            return (rows[0].value, rows[1].value + rows[2].value) if ctypes.windll.kernel32.GetSystemTimes(*map(ctypes.byref, rows)) else None
+        rows = [int(x) for x in pathlib.Path("/proc/stat").read_text(encoding="ascii").split("\n", 1)[0].split()[1:9]]
+        return rows[3] + rows[4], sum(rows)
+    except (OSError, ValueError, IndexError):
+        return None
 
 
 def release_part(leg, part, env=os.environ, start=subprocess.run):
-    """--release-part SYSTEM K/N: one machine of a round that left something out: one phase after the other, and red when one of them was."""
+    """--release-part SYSTEM K/N: one machine of a release round does what the plan in PLAN names for it: one phase after the other, the small ones
+    all at the same time, and red when one of them was."""
     if leg not in CLOUD or not re.fullmatch(r"[1-9]\d*/[1-9]\d*", part):
         raise SystemExit(f"selftest: --release-part {leg} {part}: windows or linux, and K/N")
-    red = []
+    plan, red = unpacked(env.get("PLAN")), []
+
+    def one(phase, name, command, more):
+        begun = time.monotonic()
+        done = start(command, env={**env, **more}, stdin=subprocess.DEVNULL, **({"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT} if name else {}))
+        if name:
+            print((done.stdout or b"").decode("utf-8", "replace").replace("\r\n", "\n") + f"SMALL {name}: exit={done.returncode} {time.monotonic() - begun:.0f}s", flush=True)
+        return done.returncode
+    if not plan:
+        raise SystemExit("selftest: the plan names nothing for this machine")
     with tempfile.TemporaryDirectory(prefix="dw_part_") as folder:
-        for phase, command, more in release_phases(leg, part, json.loads(env.get("PLAN") or "null"), release_lists(TOOLS.parent)[0], env, folder):
+        work = release_phases(leg, plan, env, folder)
+        for phase in plan:
             print(f"PHASE {phase} on {leg} {part}", flush=True)
-            begun, code = time.monotonic(), start(command, env={**env, **more}, stdin=subprocess.DEVNULL).returncode
-            print(f"PHASE {phase} on {leg} {part}: exit={code} {time.monotonic() - begun:.0f}s", flush=True)
-            red += [phase] if code else []
+            begun, before = time.monotonic(), processor_time()
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                codes = list(pool.map(lambda row: one(*row), [row for row in work if row[0] == phase]))
+            after = processor_time()
+            used = f" processors={1 - (after[0] - before[0]) / max(1, after[1] - before[1]):.0%}" if before and after else ""
+            print(f"PHASE {phase} on {leg} {part}: exit={max(codes, key=abs)} {time.monotonic() - begun:.0f}s{used}", flush=True)
+            red += [phase] if any(codes) else []
     print(f"RELEASE_PART {leg} {part}: {'FAIL ' + ', '.join(red) if red else 'PASS'}")
     return 1 if red else 0
 
@@ -11991,10 +12314,10 @@ def untouched(root, sha, changed, looks, by_name, history=True):
     before = texts
     if any(name.startswith("tools/selftest") and name.endswith(".py") for name in changed):
         files = ["tools/selftest.py", *sorted(x for x in git_lines(root, "ls-tree", "-r", "-z", "--name-only", sha, "tools/selftests/") or [] if re.fullmatch(r"tools/selftests/test_\w+\.py", x))]
-        old = [git_lines(root, "show", f"{sha}:./{name}") for name in files]
+        old = git_files(root, sha, files)
         if None in old:
             return set()
-        source = suite_joined(tuple("\0".join(x).replace("\r\n", "\n") for x in old))
+        source = suite_joined(tuple(x.replace("\r\n", "\n") for x in old))
         plain = lambda text: [x for x in text.splitlines() if not re.match(r"\s*(?:guarded\(test_|#)", x)]  # noqa: E731
         parts, mine = top_level(source), top_level(suite_source(tools))
         if any(parts.get(name) != mine.get(name) for name in RUNNER) or plain(parts.get("main", "")) != plain(mine.get("main", "")):
@@ -12264,7 +12587,7 @@ def run_jobs(names, jobs):
 def run_groups(groups):
     """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
     start, times, late, names, facts_of_times, stale = time.monotonic(), [], [], [test.__name__ for test, _ in groups], group_facts(), []
-    facts = never_git(facts_of_times)
+    facts = never_git(facts_of_times) if len(names) > 1 else set()  # 6.1.0 (KI-513): it reads this whole file and every tool; one group alone has no use for it
     print(f"RUN_ON {sys.platform} python={sys.version.split()[0]} jobs={JOBS} groups={len(names)}{' looks-at' * LOOK}", flush=True)
     names.sort(key=lambda name: name not in FIRST)
 
@@ -12314,7 +12637,7 @@ def run_groups(groups):
     if len(times) > 1:
         print(f"GROUPS {len(times)}/{len(names)} jobs={JOBS} minutes={(time.monotonic() - start) / 60:.1f}; slowest: "
               + ", ".join(f"{name} {seconds:.0f}s" for seconds, name in sorted(times, reverse=True)[:5]))
-    old = times_old(names, facts_of_times, times) if len(names) > 40 else None  # a few picked by hand say nothing of the parts
+    old = times_old(names, facts_of_times, times) if len(names) > 40 and ONLY is None else None  # a few picked by hand, or the fast ones, say nothing of the parts
     if old:
         print(old)
 
@@ -22290,13 +22613,15 @@ def test_runtime_known_400(tmp):
     wrong_cases = [t for t, want in cases if bool(dc.po_unsourced(t, [d])) != want]
     check("b8c PO source: cited without a source is found, sourced / asking / fenced text is not", not wrong_cases,
           str(wrong_cases))
-    (d / "order_po.md").write_text("LANG = zh-Hant-TW\nTRACES_TO = PO 說先做這個\n", encoding="utf-8")
-    (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nTRACES_TO = DD-016\nPO 12-05 說：先做 B8c。\n", encoding="utf-8")
-    expect("b8c PO source: an order that serves nothing with a number warns", "dispatch_check.py", 0, "--order",
-           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "PO_SOURCE: WARN files=1 warnings=1"])
+    (d / "order_po.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n", encoding="utf-8")
+    (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
+    expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
+           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
     expect("b8c PO source: --strict blocks it", "dispatch_check.py", 1, "--order", d / "order_po.md", "--strict")
-    expect("b8c PO source: a decision number is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
+    expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
            "--strict", says="PO_SOURCE: OK files=1 warnings=0")
+    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 1, "--report",
+           d / "order_po.md", "--strict", says="~ WARN PO_UNSOURCED")
     logdir = d / "polog"
     (logdir / "orders").mkdir(parents=True)
     (logdir / "DIRECTOR_LOG.md").write_text(f"DISPATCH WO-7 rev=1 sha={'0' * 64} | class=dev effort=high\n",
@@ -22304,7 +22629,7 @@ def test_runtime_known_400(tmp):
     shutil.copy(d / "order_po.md", logdir / "orders" / "WO-7.md")
     code, out = run("dispatch_check.py", "--log", logdir / "DIRECTOR_LOG.md")
     check("b8c PO source: --log checks the dispatched order and counts it as a warning",
-          "~ WARN PO_UNSOURCED WO-7 WO-7.md: TRACES_TO" in out and "warnings=1" in out, out)
+          "~ WARN PO_UNSOURCED WO-7 WO-7.md line 2" in out and "warnings=1" in out, out)
     gate_dir = d / "po_gate"
     gate_dir.mkdir()
     (gate_dir / "RESUME_STATE.md").write_text("## TODO\n- [x] done\n", encoding="utf-8")
@@ -25640,7 +25965,7 @@ def pl410_cut(swaps):
 
 def test_ki_002_missing_ar_fails(tmp):
     """5.0.0 (KI-002, WO-410-02): plan_check.py fails a plan item with no AR column, an empty AR cell or one that
-    cites no AR-<n>, only entry IDs, an AR entry the index does not have, 違反：是 without the new ruling (同上
+    cites no AR-<n>, no stance (一致 / 取代), an AR entry the index does not have, 違反：是 without the new ruling (同上
     takes the last ruling above it); a pending ruling and a missing violation field are WARNs; a repeated item fails;
     a file with no item table is exit 2. gate_check --final runs it on DIRECTOR/PLAN.md. Mutation tested."""
     d = tmp / "pl410_ar"
@@ -25653,7 +25978,7 @@ def test_ki_002_missing_ar_fails(tmp):
     cases.append(("no AR column fails", [no_col], 1, ["PLAN_NO_AR WO-1 (line", "the table has no AR column"]))
     for label, ar, mark in (("an empty AR cell", "", "PLAN_NO_AR WO-2 (line"),
                             ("an AR cell with no AR entry", "全部一致；違反：否", "PLAN_NO_AR WO-2 (line"),
-                            ("only an entry", "AR-001", "PLAN_AR_NO_STANCE WO-2"),
+                            ("no stance", "AR-001；違反：否", "PLAN_AR_NO_STANCE WO-2"),
                             ("violates without a ruling", "一致 AR-001；違反：是", "PLAN_VIOLATION_NO_RULING WO-2"),
                             ("同上 with no ruling above", "一致 AR-001；違反：是 → 同上", "PLAN_VIOLATION_NO_RULING WO-2")):
         path = pl410_plan(d, "c" + str(len(cases)), [pl410_item("WO-1"), pl410_item("WO-2", ar)])
@@ -26539,8 +26864,8 @@ def test_ki_156_public_url_named_token_not_blocked(tmp):
 
 
 def test_ki_156_fb_missing_blocks_dispatch(tmp):
-    """5.0.0 (KI-156), 6.1.0 (KI-515): dispatch_check --order names the files of blocking rules an order changes and says that their must-pass
-    examples will be run; what the order's section is called or says never stops it (test_610_words_examples_are_run)."""
+    """5.0.0 (KI-156): dispatch_check --order fails (exit 1, with or without --strict) an order whose SCOPE names a file
+    holding blocking rules and that has no 不誤擋 section, or a section with fewer than 3 items or no purpose."""
     d = tmp / "ki156_fb"
     d.mkdir(parents=True)
     f = "dispatch_check.py"
@@ -26552,20 +26877,25 @@ def test_ki_156_fb_missing_blocks_dispatch(tmp):
     for name, text in cases:
         path = d / f"{name.replace(' ', '_').replace('/', '')}.md"
         path.write_text(text, encoding="utf-8")
-        expect(f"ki156 FB_EXAMPLES: {name}", f, 0, "--order", path, says="NOTE FB_EXAMPLES", lacks="FAIL")
+        expect(f"ki156 FB_MISSING: {name} fails", f, 1, "--order", path, says="FAIL FB_MISSING")
 
 
 def test_ki_156_fb_na_with_reason_passes(tmp):
-    """5.0.0 (KI-156): a docs-only order and a tools/** glob name no file of blocking rules."""
+    """5.0.0 (KI-156): the orders FB_MISSING must let through: N/A with a reason, a full section, a docs-only order and a
+    tools/** glob (only an explicit blocking-rule file name counts)."""
     d = tmp / "ki156_fb_ok"
     d.mkdir(parents=True)
     f = "dispatch_check.py"
-    cases = [("docs only", "LANG = zh-TW\nSCOPE:\n- docs/README.md\n"),
+    head = "LANG = zh-TW\nSCOPE:\n- tools/guard_rules.json\n"
+    cases = [("N/A with reason", head + "誤擋: N/A 只改說明文字，不動判斷\n"),
+             ("full section", head + "## 不誤擋\n- 目的：不讀金鑰\n1. grep -rn credentials.json docs\n2. env | cut -d= -f1\n"
+              "3. cat .env.example\n- 為什麼提醒不夠：讀了就進紀錄\n"),
+             ("docs only", "LANG = zh-TW\nSCOPE:\n- docs/README.md\n"),
              ("glob", "LANG = zh-TW\nSCOPE:\n- tools/**\n")]
     for name, text in cases:
         path = d / f"{name.replace(' ', '_').replace('/', '')}.md"
         path.write_text(text, encoding="utf-8")
-        expect(f"ki156 FB_EXAMPLES: {name}: nothing to say", f, 0, "--order", path, lacks="FB_")
+        expect(f"ki156 FB_MISSING: {name} passes", f, 0, "--order", path, lacks="FB_MISSING")
 
 
 def test_ki_188_replay_normal_work_zero_blocks(tmp):
@@ -28462,7 +28792,7 @@ def test_ki_293_po_status_is_not_an_instruction(tmp):
     expect("ki 293 counter: --strict still blocks a new instruction", "stop_gate.py", 1, "check", "--config", cfg,
            "--message", loud[1], "--strict", says=["STOP_GATE: BLOCK", "PO: 回覆第"])
     order = d / "order.md"
-    order.write_text("LANG = zh-Hant-TW\nTRACES_TO = 依 PO 指示\n", encoding="utf-8")
+    order.write_text("LANG = zh-Hant-TW\n依 PO 指示暫停中。\n", encoding="utf-8")
     expect("ki 293 counter: an order still names the source", "dispatch_check.py", 0, "--order", order,
            says="~ WARN PO_UNSOURCED")
     for name, swap, wrong in (
@@ -39923,11 +40253,11 @@ def test_ki_179_future_timestamp_reported(tmp):
                              "NEXT: wake at 2026-12-20 10:00\n"
                              "the commit of 2026-12-20 10:00 is in the sentence\n"
                              "```\n2026-12-20 10:00 in code\n```\n"
-                             "2026-12-20 10:00 | DONE WO-3\n")
+                             "- 2026-12-01 08:00 old record\n")
     got, out = run("check_future_time.py", "scan", path, "--now", C3L5_NOW, "--tz", "+08:00")
-    warned, shown = (sorted(int(m) for m in re.findall(rf"{mark} \S+:(\d+) ", out)) for mark in ("FUTURE_TIMESTAMP", "FUTURE_LINE"))
-    check("ki179 the record times later than now are reported by line", warned == [5, 14] and shown == [3, 4, 6, 7], out[-900:])  # 6.1.0 (KI-515)
-    check("ki179 the last line counts them", "FUTURE_TIME: WARN files=1" in out and "future=4 fields=2" in out, out[-200:])
+    warned = sorted(int(m) for m in re.findall(r"FUTURE_TIMESTAMP \S+:(\d+) ", out))
+    check("ki179 the record times later than now are reported by line", warned == [3, 4, 5], out[-400:])
+    check("ki179 the last line counts them", "FUTURE_TIME: WARN files=1" in out and "future=3" in out, out[-200:])
     mod = c3l5_mod("check_future_time")
     now = datetime.datetime.fromisoformat(C3L5_NOW)
     clean = "UPDATED: 2026-12-12 15:40\n- 2026-12-12 15:20 done\n"
@@ -39950,9 +40280,9 @@ def test_ki_179_normal_flow_no_reminder(tmp):
 def test_p20_future_timestamp_fails(tmp):
     """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record time later than now,
     so a gate that runs it can stop on it; a file nobody can read is an input error (2), not a pass."""
-    path = c3l5_future_files(tmp, "p20", "2026-12-12 10:00 | ok\n2027-01-01 08:00 | 寫成未來的時間\n")
+    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\n| 2027-01-01 08:00 | 寫成未來的時間 |\n")
     expect("p20 a future record time fails", "check_future_time.py", 1, "scan", path, "--now", C3L5_NOW,
-           "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "fields=1"])
+           "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
     expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
            pathlib.Path(tmp) / "none.md", says="FUTURE_TIME: NOT_RUN")
 
@@ -41155,7 +41485,7 @@ def test_c3w_hook3_doctor_health(tmp):
     resume = d / "RESUME_STATE.md"
     now = "2026-12-12T12:00:00+08:00"
     late = local_stamp(now, 390)  # 5.0.1 (KI-279): the same instants on a machine in any zone
-    rel_write(resume, f"# RESUME\n\n- {local_stamp(now, -120)} merged\n- {late} | wrote the report\n")
+    rel_write(resume, f"# RESUME\n\n- {local_stamp(now, -120)} merged\n- {late} wrote the report\n")
     expect("hook #3: doctor --health shows every limit over, the safety override and the future time, and exits 0",
            "doctor.py", 0, "--health", "--repo", d / "over", "--memory-index", memory, "--audit-log", audit,
            "--time-file", resume, "--now", now,
@@ -41255,11 +41585,11 @@ def test_c3w_hook8_line_requests(tmp):
     saved = os.environ.get("DW_NOW")
     os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
     try:
-        resume.write_text(RESUME_OK + "RAN: 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
                resume, says=["FUTURE_TIMESTAMP line 8", "read the time from the clock"])
-        resume.write_text(RESUME_OK + "RAN: 2026-11-15 09:00 +08:00 跑完全套（未來）\n", encoding="utf-8")
-        expect("hook #8: the same time marked （未來） passes", "gate_check.py", 0, "--resume", resume,
+        resume.write_text(RESUME_OK + "- 預計 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        expect("hook #8: the same time marked 預計 passes", "gate_check.py", 0, "--resume", resume,
                lacks="FUTURE_TIMESTAMP")
     finally:
         if saved is None:
@@ -42028,6 +42358,8 @@ def only_groups(argv):
                     "release evidence")
     ap.add_argument("--docs", action="store_true", help="6.0.0 (KI-350, KI-362): the groups that read the must-read documents, "
                     "and the size of the chain, under a minute; not release evidence")
+    ap.add_argument("--fast", action="store_true", help="6.1.0 (KI-513): every group of no more than 2 s, about a minute with --jobs 4: what "
+                    "the cloud runs before it opens the other machines; not release evidence")
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE", help="5.1.0 (KI-331): the groups that name what "
                     "changed since BASE (default HEAD: the uncommitted work), every group when that cannot be told; not "
                     "release evidence")
@@ -42047,11 +42379,11 @@ def only_groups(argv):
                     "each group looks at, which is what --cloud-plan goes by")
     ap.add_argument("--cloud-count", action="store_true", help="6.0.0 (KI-471): for the last job of try.yml and selftest.yml: every group the plan chose has ended")
     ap.add_argument("--release-plan", action="store_true", help="6.0.0 (KI-471, KI-499): for the job `plan` of selftest.yml: what earlier green rounds showed on the same files")
-    ap.add_argument("--release-part", nargs=2, metavar=("SYSTEM", "K/N"), help="6.0.0 (KI-499): one machine of such a round: all that the plan in PLAN chose for it")
+    ap.add_argument("--release-part", nargs=2, metavar=("SYSTEM", "K/N"), help="6.0.0 (KI-499): machine K of N of such a round: all that the plan in PLAN names for it")
     ap.add_argument("--cloud-plan", action="store_true", help="6.0.0 (KI-471): for the job `plan` of try.yml: which groups this push has to run "
                     "in the cloud, and in how many parts")
     ap.add_argument("--pick", metavar="all|+NAME,..|-NAME,..", help="6.0.0 (KI-471): the groups the job `plan` of the cloud left to this "
-                    "machine; goes with --part")
+                    "machine, or @FILE with that text; goes with --part")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     if a.learn:
@@ -42059,7 +42391,7 @@ def only_groups(argv):
     if a.cloud_count:
         raise SystemExit(cloud_count())
     if a.release_plan:
-        release_plan()
+        release_plan(api=Answers(cloud_api), deal=True)
         raise SystemExit(0)
     if a.release_part:
         raise SystemExit(release_part(*a.release_part))
@@ -42076,13 +42408,13 @@ def only_groups(argv):
     globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real, SLOW=5 if a.worker else 1, FIRST=tuple(a.first.split(",")))
     if a.worker:
         return None
-    parts = (a.quick, a.docs, a.changed is not None, a.near is not None)
+    parts = (a.quick, a.docs, a.fast, a.changed is not None, a.near is not None)
     if any(parts) and sum((bool(a.only), a.install_only, *parts)) > 1:
-        ap.error("--quick, --docs, --changed, --near, --only and --install-only do not go together")
+        ap.error("--quick, --docs, --fast, --changed, --near, --only and --install-only do not go together")
     if a.near is not None:
         return ("near", a.near)
-    if a.docs:
-        return ("docs",)
+    if a.docs or a.fast:
+        return ("docs",) if a.docs else ("fast",)
     if a.quick or a.changed is not None:
         return ("quick",) if a.quick else ("changed", a.changed)
     if a.install_only:
@@ -42825,6 +43157,7 @@ QUICK = ("test_ki_101_tools_compile_without_warnings", "test_py39_newline", "tes
          "test_waiver_230", "test_setup_check", "test_install_300", "test_worktree_300", "test_status_gen",
          "test_completion_230", "test_hash_check_230", "test_pack_check_230", "test_resume_inject_240",
          "test_ran_line_225", "test_ki_045_todo_unknown_blocks_once", "test_ki_001_unowned_fails")
+FAST_SECONDS = 2  # 6.1.0 (KI-513): a group measured at no more than this is one of --fast, and so is one nobody measured yet
 RAN_GROUPS = []  # KI-331: the groups that ran to their end
 NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
 # 6.0.0 (KI-350, KI-362): what to run after a must-read document was edited: under a minute, the size of the chain included
@@ -42846,8 +43179,8 @@ FOUNDATION = ("test_hook_rules", "test_guard_modes", "test_gate", "test_acceptan
               "test_b1_a_change_no_order_covers_stops_once", "test_b2a_one_command_reads_the_whole_order",
               "test_b2a_done_is_read_from_what_was_done", "test_b2a_what_python_does_is_asked_like_the_plain_command")
 FEW = 25  # --near: a file that more groups than this name brings only those that name what changed in it
-RUNNER = {"ended_groups", "project_marks", "in_pieces", "start_of_suite", "STARTER", "git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "pick_groups", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "docs_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level",
-          "main_groups", "git_lines", "suite_files", "suite_source", "suite_joined", "extra_groups"}  # a change here can change every result
+RUNNER = {"ended_groups", "project_marks", "in_pieces", "start_of_suite", "STARTER", "git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "pick_groups", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "docs_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level", "named_in", "words_in",
+          "main_groups", "git_lines", "git_files", "suite_files", "suite_source", "suite_joined", "extra_groups"}  # a change here can change every result
 
 
 def suite_files(tools):
@@ -42891,20 +43224,48 @@ def main_groups(source):
     return re.findall(r"^\s*guarded\((test_\w+)", source, re.M)
 
 
-@functools.lru_cache(maxsize=4)  # 6.0.0 KI-472: 4 million characters, read again and again by the same group. Nobody may change what comes back
-def top_level(source):
-    """{name: its text} of the functions, classes and assignments of a module; "" holds its other statements."""
+@functools.lru_cache(maxsize=2000)
+def named_in(source, loud=False):
+    """[(name, its text)] of a piece of a module, None when it is cut inside a text. Two versions of a suite share most pieces: where one is cut
+    says its own text, not what stands before it (6.1.0, KI-513: the plan read the suite of nine commits)."""
     import ast
-    lines, out = source.splitlines(), {"": ""}  # the trees of the pieces have the line numbers of the whole
-    for node in (node for _, tree in in_pieces(source) for node in tree.body):
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        if loud:
+            raise
+        return None
+    lines, out = source.splitlines(), []
+    for node in tree.body:
         first = min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])])
-        text = "\n".join(lines[first - 1:node.end_lineno])
+        text = "\n".join(lines[first - 1:node.end_lineno]) + "\n"
         targets = getattr(node, "targets", [getattr(node, "target", None)])
         names = [node.name] if hasattr(node, "name") else [n.id for t in targets if t for n in ast.walk(t)
                                                            if isinstance(n, ast.Name)]
-        for name in names or [""]:
-            out[name] = out.get(name, "") + text + "\n"
+        out += [(name, text) for name in names or [""]]
     return out
+
+
+@functools.lru_cache(maxsize=4)  # 6.0.0 KI-472: 4 million characters, read again and again by the same group. Nobody may change what comes back
+def top_level(source):
+    """{name: its text} of the functions, classes and assignments of a module; "" holds its other statements."""
+    lines, cuts, out = source.splitlines(True), [0], {"": ""}
+    if not re.search(r"^from __future__", source, re.M):
+        cuts += [at for at in range(1, len(lines)) if lines[at].startswith(("def ", "class ")) and not lines[at - 1].strip() and zlib.crc32(lines[at].encode()) % 32 == 0]
+    start = 0
+    for end in [*cuts[1:], len(lines)]:
+        found = named_in("".join(lines[start:end]))
+        if found is None and end < len(lines):  # cut inside a text: it goes on to the next cut
+            continue
+        for name, text in found if found is not None else named_in.__wrapped__("".join(lines[start:end]), True):
+            out[name] = out.get(name, "") + text
+        start = end
+    return out
+
+
+@functools.lru_cache(maxsize=30_000)
+def words_in(text):
+    return frozenset(re.findall(r"[A-Za-z_]\w*", text))
 
 
 @functools.lru_cache(maxsize=2)
@@ -42912,7 +43273,7 @@ def group_texts(source):
     """{group: (names, text)}: each test group of main() with every helper and constant it uses, directly or not."""
     parts = top_level(source)
     known = set(parts)
-    uses = {name: (set(re.findall(r"[A-Za-z_]\w*", text)) & known) - RUNNER - {"main", name}
+    uses = {name: (words_in(text) & known) - RUNNER - {"main", name}
             for name, text in parts.items()}
     out = {}
     for group in main_groups(parts.get("main", "")):
@@ -42951,6 +43312,22 @@ def git_lines(root, *args):
     except (OSError, subprocess.TimeoutExpired):
         return None
     return [x for x in done.stdout.split("\0") if x] if done.returncode == 0 else None
+
+
+def git_files(root, sha, names):
+    """The texts of these files in that commit, None for one that is not there: one process of git for all of them (KI-513)."""
+    try:
+        said = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input="".join(f"{sha}:./{name}\n" for name in names).encode(), capture_output=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired):
+        return [None] * len(names)
+    out, data, at = [], said.stdout, 0
+    for _ in names:
+        end = data.find(b"\n", at)
+        size = re.fullmatch(rb"[0-9a-f]{40,64} blob (\d+)", data[at:end]) if end >= 0 else None
+        at = end + 1 if end >= 0 else at
+        out.append(data[at:at + int(size[1])].decode("utf-8", "replace") if size else None)
+        at += int(size[1]) + 1 if size else 0
+    return out
 
 
 def changed_groups(base, root=None):
@@ -43046,13 +43423,22 @@ def near_groups(base, root=None):
     return chosen, why + f". 另外有 {len(texts) - len(chosen)} 組沒跑，雲端會跑"
 
 
+def fast_groups():
+    """6.1.0 (KI-513): what the job `plan` of the cloud runs before it opens the other machines. Of 39 red release rounds these would have stopped 16:
+    an import that is missing, a word nobody registered, a document that is too long is red on every machine alike."""
+    facts = group_facts()
+    names = [name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text]
+    return {name for name in names if name not in facts or facts[name][0] <= FAST_SECONDS or name == "test_py39_newline"}
+
+
 def tier_plan(request):
-    """KI-331: {mode, groups (None: every group), why} of ("quick",) or ("changed", BASE)."""
+    """KI-331: {mode, groups (None: every group), why} of ("quick",), ("fast",) or ("changed", BASE)."""
     if request[0] in ("changed", "near") and not installed_copy():
         groups, why = (changed_groups if request[0] == "changed" else near_groups)(request[1])
         why = why if groups is not None else f"every group runs: {why}"
     else:
         groups, why = (docs_groups(TOOLS), "the groups that read the documents") if request[0] == "docs" else \
+            (fast_groups(), f"the groups of no more than {FAST_SECONDS} s, those nobody measured yet, and what each file imports") if request[0] == "fast" else \
             (set(QUICK), "a fixed list of fast groups")
         if request[0] in ("changed", "near"):
             why = "an installed copy has no repo of its own to compare: this is --quick"
@@ -43189,6 +43575,11 @@ def test_ki_331_partial_runs_say_what_they_leave_out(tmp):
 
     out = case("--quick runs its list", ["--quick"], 1, ["SELECTED mode=quick groups=1", "beta.py"])
     check("ki331 --quick says which tools nothing tested", "lonely.py" in out.split("NOT_TESTED tools", 1)[-1], out[-700:])
+    out = case("--fast runs what nobody measured yet", ["--fast"], 3, ["SELECTED mode=fast groups=3"])
+    (repo / "tools" / GROUP_FACTS.name).write_text(json.dumps({"groups": {"test_zz_alpha": [2, None], "test_zz_beta": [3, None]}}), encoding="utf-8")
+    out = case("--fast leaves the long ones out", ["--fast"], 2, ["SELECTED mode=fast groups=2"])
+    check("ki513 --fast: the one that took 3 s is not run", "ok test_zz_alpha" in out and "ok test_zz_other" in out and "test_zz_beta 1/1" not in out, out[-700:])
+    (repo / "tools" / GROUP_FACTS.name).unlink()
     case("--changed with no change runs every group", ["--changed"], 3, ["nothing changed since HEAD"])
     (repo / "tools" / "beta.py").write_text("B = 2\n", encoding="utf-8")
     case("--changed runs the groups of the changed tool only", ["--changed"], 1, ["groups=1", "tools/beta.py"])
@@ -45017,7 +45408,7 @@ def test_ki_379_many_groups_at_a_time(tmp):
     code, out = f502_tier_run(repo, "--jobs", "2")
     check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])
     # once with this very file, not a small one
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), "--jobs", "2", "--only", "test_table,test_py39_newline"], capture_output=True, encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), "--jobs", "2", "--only", "test_table,test_evidence_log_v220"], capture_output=True, encoding="utf-8")
     check("ki379 the real self-test, two groups at a time", done.returncode == 0 and "GROUPS 2/2 jobs=2" in done.stdout and done.stdout.count(" ok test_") == 2, done.stdout[-500:])
     code, out = f502_tier_run(repo, "--jobs", "0")
     check("ki379 --jobs 0 is an error", code == 2, out[-300:])
@@ -45283,28 +45674,27 @@ def test_ki_383_acceptance_is_a_record(tmp):
 
 
 def test_ki_383_future_time_field(tmp):
-    """6.0.0 KI-383: a time later than now in a record field (UPDATED:, ts:, RAN ...) fails whatever plan words follow it; any
-    other line that begins with a later time is shown, not stopped (6.1.0, KI-515: it may be a plan in words no list knows)."""
+    """6.0.0 KI-383: a time later than now in a record field (UPDATED:, ts:, RAN ...) fails whatever plan words follow it; every
+    other record time later than now fails as in 5.1.0."""
     now = datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
     fields = ("UPDATED: 2026-12-20 10:00", "- ts: 2026-12-20 10:00 done", '{"ts": "2026-12-20T10:00:00+08:00"}', "UPDATED: 2026-12-20 10:00 next: tests", "更新時間：2026-12-20 10:00")
-    others = ("- 2026-12-20 10:00 週額度重置", "UPDATED: 2026-12-20 10:00 (future)", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
+    others = ("- 2026-12-20 10:00 週額度重置", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
               "starts: 2026-12-20 10:00", "日期：2026-12-20 發版")
-    fields += ("2026-12-20 10:00 | DISPATCH WO-3", "2026-12-20 10:00 +08:00 | NOTE done")  # 6.1.0 (KI-515): a row of a log
+    fields += ("2026-12-20 10:00 | DISPATCH WO-3", "2026-12-20 10:00 +08:00 | 預計 done")  # 6.1.0 (KI-515): a row of a log
 
     def wrong(module):
-        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo, where="record"))
+        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo, fields=True))
         return [line for want, lines in ((True, fields), (False, others)) for line in lines if found(line) != want]
     tool = load_tool_240("check_future_time")
     check("ki383 which time is a field", not wrong(tool), wrong(tool))
-    for name, swap in (("any line", ('(_field(line, m) if where == "record"', '(_record(line, m) if where == "record"')),
-                       ("plan words excuse a field", ("if fenced or (MEANT if where else PLAN).search(line):", "if fenced or PLAN.search(line):")),
-                       ("no legal exit", ("if fenced or (MEANT if where else PLAN).search(line):", "if fenced:"))):
+    for name, swap in (("any line", ("_field(line, m) if fields else _record(line, m)", "_record(line, m)")),
+                       ("plan words excuse a field", ("(MEANT if fields else PLAN)", "PLAN")),
+                       ("no legal exit", ("(MEANT if fields else PLAN).search(line)", "(not fields and PLAN.search(line))"))):
         module = mutant(TOOLS / "check_future_time.py", [swap], "ki383" + name.replace(" ", "")[:7])
         if module:
             killed("ki383 " + name, wrong(module))
-    notes = []
-    problems = load_tool_240("gate_check").future_time_problems("\n".join((fields[3], others[0], others[1])), now, notes)
-    check("ki383 the resume gate", len(problems) == 1 and "line 1" in problems[0] and len(notes) == 1 and "line 2" in notes[0], (problems, notes))
+    problems = load_tool_240("gate_check").future_time_problems("\n".join((fields[3], others[0], others[3])), now)
+    check("ki383 the resume gate", len(problems) == 2 and "line 1" in problems[0] and "line 2" in problems[1], problems)
     path = _wt260(tmp / "ki383_time" / "RS.md", fields[3] + "\n")
     expect("ki383 plan words do not excuse a field", "check_future_time.py", 1, "scan", path, "--now", now.isoformat(), says=["RS.md:1", "future=0 fields=1"])
 
@@ -45316,15 +45706,15 @@ def test_ki_383_words_that_stopped_still_stop(tmp):
     d = tmp / "ki383w"
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
     f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "fine.md": head + "| 跑測試 | 等 PO 付款 | — |\n| 打包 | 沒工單 | WO-3 |\n",
-                   "say.md": "LANG = zh-Hant-TW\nTRACES_TO = PO 說可以合併\n請使用者自己跑 setup\n", "ask.md": "這版已修好，8/10\n",
+                   "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nPO 說可以合併。\n", "ask.md": "這版已修好，8/10\n",
                    "score.md": "| ID | item | score | evidence | visibility | phase |\n|---|---|---|---|---|---|\n| A1 | x | 50 | say.md | high | after alpha |\n",
-                   "log.md": "# log\n\n2099-01-01 09:00 | 跑完全套\n"})
+                   "log.md": "# log\n\n- 2099-01-01 09:00 跑完全套\n"})
     for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("✗ PLAN_ORPHAN_ROW", "✗ PLAN_WAIT_OWNER_NO_REASON", "FAIL ")),
                               ("manual_step_scan.py", ["say.md"], ("MANUAL_STEP", "MANUAL_SCAN: FAIL files=1 hits=1")),
                               ("completion.py", ["score.md", "--strict"], ("WARN A1: high player visibility",)),
                               ("dispatch_check.py", ["--order", "say.md", "--strict"], ("WARN PO_UNSOURCED",)),
                               ("dispatch_check.py", ["--review-request", "ask.md", "--strict"], ("WARN REVIEW_REQUEST",)),
-                              ("check_future_time.py", ["scan", "log.md"], ("WARN FUTURE_TIMESTAMP", "fields=1"))):
+                              ("check_future_time.py", ["scan", "log.md"], ("WARN FUTURE_TIMESTAMP", "future=1"))):
         expect(f"ki383 {tool} {args[0]} stops", tool, 1, *[d / a if a.endswith(".md") else a for a in args], says=list(shown))
     expect("ki383 rows with somewhere to go pass", "plan_rows_check.py", 0, d / "fine.md", says="OK ")
     counts = load_tool_240("dispatch_check").counts
@@ -45547,7 +45937,7 @@ def test_ki_391_parts_add_up_to_the_full_run(tmp):
                 listed = re.search(r"^        part: \[([\d, ]+)\]", job, re.M)
                 if part and (part.group(1) != "${{ matrix.part }}" or not listed or [int(x) for x in listed.group(1).split(",")] != list(range(1, int(part.group(2)) + 1))):
                     out.append(f"{name}: not every part")
-                whole[system] += not re.search(r"--(?:without-git|release-\w+|cloud-count)", options)
+                whole[system] += not re.search(r"--(?:without-git|release-\w+|cloud-count|fast)", options)
             out += [f"{name}: always the same order"] * ("tools/selftest.py" in job and "--jobs" in job and "--without-git" not in job and "--shuffle" not in job)
         return out + [f"{system}: no full run" for system, n in whole.items() if not n]
     check("ki391 CI runs every part on both systems", not wrong(flow), wrong(flow))
@@ -45834,7 +46224,7 @@ def test_ki_407_the_old_tests_on_the_new_tools(tmp):
           and "NOT_THE_WHOLE" in out, out[-600:])
     f502_write(repo, {"tools/KEPT.json": json.dumps({"schema": "dw-kept/1", "from": "1.0.0", "rows": [
         {"kind": "old test", "name": "test_zz_alpha", "checks": ["zz alpha is one"], "because": "the user wants two"}]})})
-    code, out = run_old("--only", "test_zz_alpha")
+    code, out = run_old("--dealt", "--only", "test_zz_alpha")
     check("ki407 explained, with its reason", code == 0 and "explained=1" in out, out[-600:])
 
 

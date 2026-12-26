@@ -6028,6 +6028,46 @@
       "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
     },
     {
+      "name": "test_b20_513_an_old_test_starts_ready_made",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the suite of the previous release was read again by each of 1,960 processes; now once, only that very file is used, and a folder that holds one name more counts as different"
+    },
+    {
+      "name": "test_b20_513_a_traced_run_takes_the_next_group",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "four lists made before ended up to a minute and a half apart; a group whose process ends, and a traced run that ends, are failures"
+    },
+    {
+      "name": "test_b20_speed_dealt_to_the_machines",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one machine of three worked 29 minutes while the others were done after 17; the groups are dealt out by the seconds they took, each on exactly one machine, and one that is on none sends the round back to the fixed matrix"
+    },
+    {
+      "name": "test_b20_516_a_call_answered_in_the_process_is_compared",
+      "ki": "KI-516",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool that lets one call through which the earlier version stopped fails the comparison, also when the self-test answered the call in its own process; a group whose calls were not seen is no pass"
+    },
+    {
+      "name": "test_b20_525_nothing_compared_is_no_pass",
+      "ki": "KI-525",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a comparison of the earlier version with this one that compared not one call says so and is no pass; each group without a compared call is named with its reason, and a call is recognized though its folder has a name made up at each run"
+    },
+    {
       "name": "test_610_a_disk_is_no_project",
       "ki": "KI-521",
       "added": "6.1.0",
@@ -6201,7 +6241,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "紀錄時間看位置不看旁邊的字；單位只問效能列；盲審看欄位"
+      "expect": "行首和紀錄欄位的以後時間都不過，（未來）放行，紀錄欄位和紀錄列不看旁邊的字；單位只問效能列；盲審看欄位"
     },
     {
       "name": "test_610_words_rows_and_reasons_of_a_plan",
@@ -6225,7 +6265,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "an order that changes a file of blocking rules is never stopped for how it names its examples; dw.py done and the full self-test of a release run every rule's must-pass examples and fail when one is stopped or there are fewer than 3"
+      "expect": "an order that changes a file of blocking rules has its section of examples (FB_MISSING); dw.py done and the full self-test of a release run every rule's must-pass examples and fail when one is stopped or there are fewer than 3"
     },
     {
       "name": "test_610_words_orders_before_they_go_out",
@@ -6234,6 +6274,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "ROUTINE is doubted by new files in SCOPE, a source is asked for by TRACES_TO, an order is blank when fewer than two lines are filled in; no word of the order is looked for, in any language"
+    },
+    {
+      "name": "test_610_words_a_name_windows_cannot_have",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a value read from an order, a record or a manifest that holds `<`, `>` or `*` is looked up with os.path.realpath, never with Path.resolve(), which stops on Windows with an older Python 3.9 (WinError 123)"
     },
     {
       "name": "test_610_words_an_order_already_sent",

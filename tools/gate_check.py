@@ -484,7 +484,8 @@ def order_roots(path, text, repo=None):
     """Where a name in an order can be looked up: --repo, its WORKTREE, this folder and the folders above the order (never a whole drive)."""
     tree = header_value(text, "WORKTREE")
     found = [pathlib.Path(p) for p in (repo, tree and tree.strip("` ")) if p] + [pathlib.Path.cwd(), *list(pathlib.Path(path).resolve().parents)[:5]]
-    return [p for p in found if p.resolve() != p.resolve().parent]
+    # os.path.realpath here and below: the value is from a file, and Path.resolve() of an older Python 3.9 on Windows stops at `<` or `*` (WinError 123)
+    return [p for p in found if os.path.dirname(os.path.realpath(p)) != os.path.realpath(p)]
 
 
 def filled(name, value, problems):
@@ -1258,7 +1259,7 @@ def acceptance_product(record, root):
         if not (isinstance(name, str) and name.strip()):
             problems.append(f"{key} is not a path")
             continue
-        path = (root / name).resolve()
+        path = pathlib.Path(os.path.realpath(root / name))
         if path != root and root not in path.parents:
             problems.append(f"{key} {name} is outside the product folder {root}")
         elif not path.is_file():
@@ -3856,10 +3857,10 @@ def sibling_tool(name):
     return module
 
 
-def future_time_problems(text, now=None, notes=None):
+def future_time_problems(text, now=None):
     """5.0.0 C3W (KI-179 + WO-60 P-20, lessons 16, 93, 120): a record time in a RESUME_STATE later than now (10 minutes
     slack) fails `FUTURE_TIMESTAMP`: times are read from the clock. What counts as a record time, and the legal exit
-    (（未來）/(future) on the line), are check_future_time.py's; a line that only begins with a later time is a note.
+    (a plan word or （未來）/(future) on the line; in a record field such as UPDATED: only the mark), are check_future_time.py's.
     DW_NOW (ISO, for tests) sets now."""
     now = now or os.environ.get("DW_NOW")
     now = (datetime.datetime.fromisoformat(now) if isinstance(now, str) else now) or datetime.datetime.now()
@@ -3868,9 +3869,7 @@ def future_time_problems(text, now=None, notes=None):
                                 f"{now.isoformat(timespec='minutes')}; read the time from the clock (`date`); a time meant to "
                                 "be later says （未來） on its line")
     checker = sibling_tool("check_future_time")
-    if notes is not None:
-        notes += [f"FUTURE_LINE line {n}: {stamp} is later than now（是紀錄就照時鐘改；是約定的日子不用理）" for n, stamp, _ in checker.future_stamps(text, now, where="line")]
-    return [said(n, stamp) for n, stamp, _ in checker.future_stamps(text, now, where="record")]
+    return [said(*row) for row in sorted({r[:2] for fields in (False, True) for r in checker.future_stamps(text, now, fields=fields)})]
 
 
 # 6.0.0 (KI-420): the papers --final reads, the project rule that names another file (or says it has none), and what is in it
@@ -4473,7 +4472,7 @@ def main():
                     problems.append(size)
                 elif size:
                     notes.append(f"shadow: {size}")
-                problems += future_time_problems(text, notes=notes)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
+                problems += future_time_problems(text)  # 5.0.0 C3W (KI-179 + WO-60 P-20)
             if kind == "order":  # 2.2.2: BASE_REF freshness, WARN unless --strict-base
                 base = base_config(files[0], a.config, notes)
                 base["strict"] = base["strict"] or a.strict_base

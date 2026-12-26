@@ -6,8 +6,8 @@ table whose first header is the item column (WO, 工單, work order, ID, 項目,
 AR (the anti-repeat stance), KI (the known issues it carries), files (可能動到的檔 / files).
 
   ① AR      each item cites at least one anti-repeat entry (AR-<n>). No AR column, an empty cell or no AR-<n>: FAIL
-            PLAN_NO_AR. Where it stands is its field `違反：否|是` (6.1.0, KI-515); only entry IDs, no field and nothing else:
-            FAIL PLAN_AR_NO_STANCE. A clause (split on ； ; 。) `取代 AR-<n>` / `supersedes AR-<n>` with nothing written beside it, in
+            PLAN_NO_AR. Only entry IDs, with or without the field `違反：否|是`, and nothing on where it stands (一致 / 取代): FAIL
+            PLAN_AR_NO_STANCE. A clause (split on ； ; 。) `取代 AR-<n>` / `supersedes AR-<n>` with nothing written beside it, in
             any words, FAIL PLAN_SUPERSEDE_NO_REASON, unless it points at an item that wrote it: `同 WO-10 取代 AR-031` / `same as WO-10`
             (WO-10 matches WO-410-10 when only one item ends in -10). A cell in words of its own,
             with neither 一致 nor 取代: FAIL PLAN_AR_READ until the Director has read it and said so (consent.py READ_AND_GO, plan_words). What
@@ -229,8 +229,8 @@ def check_ar(plan_items, index, decision, problems, warnings, foundation=()):
             continue
         if plain(cell).lower() in NONE_WORDS or not refs:
             problems.append(f"PLAN_NO_AR {where}: the AR cell cites no AR-<n> entry ({plain(cell)[:60] or 'empty'})")
-        elif violation(cell)[0] is None and not FORM.search(cell) and not own_words(cell):
-            problems.append(f"PLAN_AR_NO_STANCE {where}: only entry IDs; write 違反：否 or 違反：是 → <new ruling>")
+        elif not FORM.search(cell) and not own_words(cell):
+            problems.append(f"PLAN_AR_NO_STANCE {where}: only entry IDs; write 一致 AR-<n> (consistent) or 取代 AR-<n>，<why> (supersedes)")
         elif own_words(cell) and not FORM.search(cell):  # 6.1.0 (KI-515): only the Director can tell; it stops until he has read it
             problems.append(f"PLAN_AR_READ {where}: {plain(cell)[:200]}（寫 `一致 AR-<n>` 或 `取代 AR-<n>，<為什麼>`，或總監讀過、記下來）")
         elif any(own_words(c) for c in clauses(cell)):
