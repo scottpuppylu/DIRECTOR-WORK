@@ -5846,11 +5846,41 @@
     },
     {
       "name": "test_b20_speed_a_release_of_a_variant",
-      "ki": "KI-471",
+      "ki": [
+        "KI-471",
+        "KI-499"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "WO-600-40: the release round leaves the other Pythons to the base only when the base finished green with the same files."
+      "expect": "The user: tests of the platform versions must slim down. A release round leaves out what a green round showed on the same files and nothing else; whatever cannot be told runs."
+    },
+    {
+      "name": "test_b20_speed_a_change_of_text_files",
+      "ki": [
+        "KI-495",
+        "KI-499"
+      ],
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "After a change of text files alone only the groups that look at one of them run; any other change of the base runs everything."
+    },
+    {
+      "name": "test_b20_498_an_old_test_that_fails_by_chance",
+      "ki": "KI-498",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A check of the previous release that passes by luck counts as explained only while our own certain test of the same thing passes; when that one fails, it stays red."
+    },
+    {
+      "name": "test_b20_speed_the_parts_of_a_release",
+      "ki": "KI-499",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Every group the plan chose reaches a machine and has ended there; the last job is red otherwise."
     },
     {
       "name": "test_b20_speed_what_a_group_looked_at",
@@ -5866,7 +5896,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "WO-600-40: a release leaves nothing out and an ordinary push says what it leaves out; every push runs exactly one of them."
+      "expect": "WO-600-40: every push runs exactly one of them; a release round runs everything or what its plan chose, and what it chose is counted."
     },
     {
       "name": "test_b20_speed_where_a_merged_check_went",

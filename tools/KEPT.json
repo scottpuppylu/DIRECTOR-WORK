@@ -1465,6 +1465,15 @@
    "because": "KI-471：發版輪縮短（總監決定）：整套那次算新測試的第 1 次，再跑 2 次，一共還是 3 次"
   },
   {
+   "kind": "old test",
+   "name": "test_dwlock_race_400b9b",
+   "checks": [
+    "mutation b9b: without the guard and the second look, threads get both slots: the test still passes"
+   ],
+   "because": "KI-498：舊測試靠執行緒剛好撞在一起，機器忙的時候這個突變不一定現形，和這一版的工具無關。現在的同名測試讓兩邊一起看、每次都撞得到；舊的沒撞到時，當場跑它，過了才算交代清楚",
+   "by": "test_dwlock_race_400b9b"
+  },
+  {
    "kind": "check",
    "name": "regress 5.0.0 new: both CI jobs (Windows, Linux) run the new tests 3 times",
    "now": "regress 5.0.0 new: both CI jobs (Windows, Linux) run the new tests twice more (the full run is the first of 3)",

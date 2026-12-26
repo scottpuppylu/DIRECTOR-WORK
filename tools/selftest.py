@@ -11526,10 +11526,18 @@ def look_run(groups):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-# 6.0.0 KI-471: what an ordinary push runs in the cloud (.github/workflows/try.yml, job `plan`). A release runs selftest.yml: always everything.
+# 6.0.0 KI-471: what an ordinary push runs in the cloud (.github/workflows/try.yml, job `plan`). A release runs selftest.yml (release_plan).
 CLOUD = {"windows": ("win32", "3.12", 700, 9), "linux": ("linux", "3.9", 1000, 4)}  # system, Python, seconds of groups in one part, most parts
 CLOUD_TESTS = re.compile(r"tools/(?:selftest\.py|SELFTEST_GROUPS\.json|selftests/test_\w+\.py)")
 CLOUD_WAIT = 780  # seconds to wait for the run of the base that was pushed together with this copy
+# 6.0.0 KI-499: a release round that leaves to an earlier green round what that one showed (selftest.yml, job `plan`)
+RELEASE_WAIT = 2400  # the same for a release round
+RELEASE_PART = 12  # minutes one machine of it works, about
+RELEASE_SPEED = {"windows": 210, "linux": 420}  # how many of the seconds in SELFTEST_GROUPS.json a machine there does in a minute, four at a time
+RELEASE_TEXT = re.compile(r"(?:[^/]+/)*[^/]+\.md|VERSION|BASE_VERSION")  # a change of these alone does not run everything
+OTHER_PYTHONS = {"windows": ("3.9",), "linux": ("3.11", "3.12")}  # for the groups of a tool the platform has its own copy of
+PHASE_LISTS = {"again": "new", "old": "old"}  # which list of names a phase of a plan is about; the others: the groups
+OLD_JUDGES = re.compile(r"tools/(?:regress_all\.py|KEPT\.json)|adapters/[^/]+/KEPT\.json")  # what says whether a test of the previous release passed
 
 
 def cloud_api(path):
@@ -11541,26 +11549,47 @@ def cloud_api(path):
     return done.stdout if done.returncode == 0 else None
 
 
-def cloud_run(repo, run, api):
-    """{"results": {(system, Python): {group: state}}, "looks": {group: paths}} of one run, from its logs; None for a run that had no job
-    `plan` (somebody's single commands under the same name: they may have run other files than those of the commit)."""
-    import zipfile
-    data = api(f"repos/{repo}/actions/runs/{run}/logs")
-    if not data:
-        return None
-    out, planned = {"results": {}, "looks": {}}, False
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as pack:
-            texts = [pack.read(name).decode("utf-8", "replace") for name in pack.namelist() if "/" not in name]
-    except zipfile.BadZipFile:
-        return None
-    for text in texts:
-        text = re.sub(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", "", text.replace("\r\n", "\n"), flags=re.M)
-        planned = planned or re.search(r"^CLOUD_PLAN ", text, re.M) is not None
-        where = re.search(r"^RUN_ON (\w+) python=(\d+\.\d+)", text, re.M)
+def plain_log(raw):
+    """The lines of a job log without GitHub's time at the start of each."""
+    return re.sub(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", "", (raw or b"").decode("utf-8", "replace").replace("\r\n", "\n"), flags=re.M)
+
+
+def log_runs(text):
+    """[(system, Python, without git, [(state, group)])] of every self-test run in a job log, one after the other."""
+    pieces, out = re.split(r"^(?=RUN_ON )", text, flags=re.M), []
+    for before, piece in zip(pieces, pieces[1:]):
+        where = re.match(r"RUN_ON (\w+) python=(\d+\.\d+)", piece)
         if where:
-            out["results"].setdefault(where.groups(), {}).update((name, state) for state, name, *_ in ended_groups(text))
-            out["looks"].update((name, json.loads(paths)) for name, paths in re.findall(r"^LOOKS (test_\w+) (\[.*\])[ \t]*$", text, re.M))
+            out.append((*where.groups(), re.search(r"^WITHOUT_GIT groups=", before, re.M) is not None, [row[:2] for row in ended_groups(piece)]))
+    return out
+
+
+def log_lines(text, word):
+    """What the JSON lines `WORD {...}` of a job log say."""
+    return [json.loads(line) for line in re.findall(rf"^{word} (\{{.*\}})[ \t]*$", text, re.M)]
+
+
+def cloud_run(repo, run, api):
+    """{"results": {(system, Python): {group: state}}, "looks": {group: paths}, "old": {test of the previous release: its OLD_SEEN line}} of one
+    run, from its logs; None for a run that had no job `plan` (somebody's single commands under the same name: they may have run other files than
+    those of the commit) and when a log is missing. A run whose red jobs were started again has the logs of each attempt by themselves."""
+    import zipfile
+    out, planned, many = {"results": {}, "looks": {}, "old": {}}, False, int(run.get("run_attempt") or 1)
+    for attempt in range(1, many + 1):
+        data = api(f"repos/{repo}/actions/runs/{run['id']}{f'/attempts/{attempt}' if many > 1 else ''}/logs")
+        try:
+            with zipfile.ZipFile(io.BytesIO(data or b"")) as pack:
+                texts = [plain_log(pack.read(name)) for name in pack.namelist() if "/" not in name]
+        except zipfile.BadZipFile:
+            return None
+        for text in texts:
+            planned = planned or re.search(r"^(?:CLOUD|RELEASE)_PLAN ", text, re.M) is not None
+            for system, python, without, ended in log_runs(text):
+                if not without:
+                    out["results"].setdefault((system, python), {}).update((name, state) for state, name in ended)
+            for name, paths in re.findall(r"^LOOKS (test_\w+) (\[.*\])[ \t]*$", text, re.M):
+                out["looks"][name] = sorted({*out["looks"].get(name, ()), *json.loads(paths)})  # with git and without it
+            out["old"].update((row["name"], row) for row in log_lines(text, "OLD_SEEN"))
     return out if planned else None
 
 
@@ -11593,70 +11622,141 @@ def own_files(root):
 
 
 def cloud_count(api=cloud_api, env=os.environ, sleep=time.sleep):
-    """--cloud-count, the last job of try.yml: every group the plan chose has ended in this run, and no other. A plan that chose names which do
-    not exist stopped every part after 16 seconds, and the run looked fast (2026-12-26). Red also when that cannot be read."""
-    known = {name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text}
-    place = f"repos/{env.get('GITHUB_REPOSITORY')}/actions"
-    ended, wrong = {leg: [] for leg in CLOUD}, 0
-    jobs = json.loads(api(f"{place}/runs/{env.get('GITHUB_RUN_ID')}/jobs?per_page=100") or b"{}").get("jobs", [])
-    for job in jobs:
-        leg = next((leg for leg in CLOUD if job["name"].startswith(f"{leg} (")), None)
-        for wait in (0, 10, 20, 40) if leg else ():  # the log of a job is there a moment after its end
-            sleep(wait)
-            text = (api(f"{place}/jobs/{job['id']}/logs") or b"").decode("utf-8", "replace").replace("\r\n", "\n")
-            text = re.sub(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", "", text, flags=re.M)
-            if text:
-                break
-        if leg:
-            ended[leg] += [name for _, name, *_ in ended_groups(text)]
+    """--cloud-count, the last job of try.yml and of a release round that left something out: all the plan chose has ended in this run, and
+    nothing else. A plan that chose names which do not exist stopped every part after 16 seconds, and the run looked fast (2026-12-26). Red
+    also when that cannot be read."""
+    place, want, got, wrong = f"repos/{env.get('GITHUB_REPOSITORY')}/actions", {}, {}, 0
+    plans = {leg: env.get(f"PLAN_{leg.upper()}") for leg in CLOUD}
+    known = release_lists(TOOLS.parent)[0] if any(plans.values()) else {"groups": [name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text]}
     for leg in CLOUD:
         try:
-            chosen = pick_groups(env.get(f"PICK_{leg.upper()}") or "", known)
-        except SystemExit as error:
+            want.update({(leg, phase): chosen_of(marks, known[PHASE_LISTS.get(phase, "groups")]) for phase, marks in json.loads(plans[leg] or "null").items()} if any(plans.values())
+                        else {(leg, "first"): pick_groups(env.get(f"PICK_{leg.upper()}") or "", set(known["groups"]))})
+        except (AttributeError, ValueError, SystemExit) as error:
             print(f"CLOUD_COUNT {leg}: FAIL {error}")
             wrong += 1
-            continue
-        missing, more = sorted(chosen - set(ended[leg])), sorted(set(ended[leg]) - chosen)
-        good = not missing and not more and len(ended[leg]) == len(chosen)
+    for job in json.loads(api(f"{place}/runs/{env.get('GITHUB_RUN_ID')}/jobs?per_page=100") or b"{}").get("jobs", []):
+        leg = re.match(r"(?:chosen-)?(windows|linux) \(", job["name"])
+        text = ""
+        for wait in (0, 10, 20, 40) if leg else ():  # the log of a job is there a moment after its end
+            sleep(wait)
+            text = text or plain_log(api(f"{place}/jobs/{job['id']}/logs"))
+            if text:
+                break
+        for system, python, without, ended in log_runs(text):
+            phase = "without" if without else "first" if (system, python) == CLOUD[leg[1]][:2] else python
+            got.setdefault((leg[1], phase), []).extend(name for _, name in ended)
+        for phase, names in [("again", row["names"]) for row in log_lines(text, "REPEATED") if row["runs"] == 2] + [("old", [row["name"]]) for row in log_lines(text, "OLD_SEEN")]:
+            got.setdefault((leg[1], phase), []).extend(names)
+    for leg, phase in sorted({*want, *got}):
+        chosen, ended = want.get((leg, phase), set()), got.get((leg, phase), [])
+        missing, more = sorted(chosen - set(ended)), sorted(set(ended) - chosen)
+        good = not missing and not more and len(ended) == len(chosen)
         wrong += not good
-        print(f"CLOUD_COUNT {leg}: {'OK' if good else 'FAIL'} planned={len(chosen)} ended={len(ended[leg])}"
+        print(f"CLOUD_COUNT {leg} {phase}: {'OK' if good else 'FAIL'} planned={len(chosen)} ended={len(ended)}"
               + (f" never ended: {', '.join(missing[:20])}" if missing else "") + (f" not planned: {', '.join(more[:20])}" if more else ""))
-    return 1 if wrong else 0
+    return 1 if wrong or not want else 0
 
 
-def base_green_unmet(root, base, names, runs, changes, api, mine):
-    """The groups that are green in the base on these files and look at none of the platform's own (each as a run of the base saw it)."""
-    looks = {}
-    for run in runs[:7]:
-        changed, seen = changes(base, run["head_sha"]), cloud_run(base, run["id"], api)
+def base_green_unmet(root, base, names, runs, changes, api, mine, history=False):
+    """(the groups that are green in the base on these files and look at none of the platform's own, each as a run of the base saw it;
+    {"groups": {name: paths}, "old": {test of the previous release: its line}}: what they looked at there). runs[0] is green with these files."""
+    looks, old = {}, {}
+    for run in runs[:10]:
+        if set(names) <= set(looks):
+            break
+        changed, seen = changes(base, run["head_sha"]), cloud_run(base, run, api)
         if changed is not None and seen:
             left = {name for name in changed if not mine(name) and not name.endswith("/")}
             left |= {name for name in changed if name.endswith("/") and left}
             passed = {name: paths for name, paths in seen["looks"].items() if name not in looks and seen["results"].get(CLOUD["linux"][:2], {}).get(name) == "ok"}
-            looks.update((name, passed[name]) for name in untouched(root, run["head_sha"], left, passed, False, history=False))
+            looks.update((name, passed[name]) for name in untouched(root, run["head_sha"], left, passed, False, history=history))
+            if not any(OLD_JUDGES.fullmatch(name) for name in left):
+                old.update((name, row) for name, row in seen["old"].items() if name not in old and row["looks"] and not left & set(row["looks"]))
     changed = changes(base, runs[0]["head_sha"]) if runs else set()
-    return {name for name in names if name in looks and not any(path in changed or mine(path) for path in looks[name])}
+    clear = lambda paths: not any(path in changed or mine(path) for path in paths)  # noqa: E731
+    return {name for name in names if name in looks and clear(looks[name])}, {"groups": looks, "old": {name: row for name, row in old.items() if clear(row["looks"])}}
 
 
-def release_plan(root=None, api=cloud_api, env=os.environ):
-    """--release-plan: for the job `plan` of selftest.yml. The base, and whatever cannot be told: empty answers, which leave nothing out. A
-    variant whose base finished selftest.yml green with the same files (but for the platform's own) runs the shared groups on Windows 3.12 and
-    Linux 3.9; the other Pythons run only the groups that name a tool the platform has its own copy of, and the new tests that look at no file
-    of the platform are not run again. Returns what was written to GITHUB_OUTPUT."""
-    root = pathlib.Path(root or TOOLS.parent)
-    out = dict.fromkeys(("windows_python", "linux_python", "pick_other", "proven"), "")
+def green_round(run, now=None):
+    """Is this finished run of selftest.yml worth something as proof: started by a push or by hand here (a pull request can bring its own
+    workflow), green, and not older than two weeks (the machines change)."""
+    since = (now or datetime.datetime.now(datetime.timezone.utc)) - datetime.timedelta(days=14)
+    return run.get("conclusion") == "success" and run.get("event") in ("push", "workflow_dispatch") and str(run.get("created_at")) >= since.strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    def done(why):
-        print(f"RELEASE_PLAN {why}")
+
+def marks_of(chosen, known):
+    """Which of the known names, as one short text: how many are known, which ones (a digest), and a bit for each chosen one."""
+    known = sorted(known)
+    return f"{len(known)}:{digest_of(','.join(known))}:{sum(1 << k for k, name in enumerate(known) if name in chosen):x}"
+
+
+def chosen_of(marks, known):
+    """marks_of() read back. A text that was made from other names ends the run."""
+    known = sorted(known)
+    count, digest, bits = (str(marks).split(":") + ["", ""])[:3]
+    if (count, digest) != (str(len(known)), digest_of(",".join(known))) or not re.fullmatch(r"[0-9a-f]+", bits) or int(bits, 16) >> len(known):
+        raise SystemExit(f"selftest: the plan was made from other names than the {len(known)} here: {str(marks)[:60]!r}")
+    return {name for k, name in enumerate(known) if int(bits, 16) >> k & 1}
+
+
+def release_lists(root):
+    """What the names of a plan are chosen from: the groups of this self-test, the new tests, the tests of the previous release; and that release."""
+    regress = load_tool_240("regress_all")
+    was, new = regress.new_here(root)
+    return {"groups": sorted(name for name, (_, text) in group_texts(suite_source(root / "tools")).items() if text), "new": new,
+            "old": regress.old_groups(regress.tree_of(f"v{was}", root))}, was
+
+
+def round_before(root, sha):
+    """(the previous release, the new tests) as that commit had them; None when it cannot be told."""
+    regress = load_tool_240("regress_all")
+    with tempfile.TemporaryDirectory(prefix="dw_round_") as folder:
+        for name in ("VERSION", "CHANGELOG.md", "CHANGELOG-upstream.md", "tools/REGRESSIONS.json"):
+            text = git_lines(root, "show", f"{sha}:./{name}")
+            if text is not None:
+                pathlib.Path(folder, name).parent.mkdir(exist_ok=True)
+                pathlib.Path(folder, name).write_text("\0".join(text), encoding="utf-8")
+        try:
+            was, new = regress.new_here(pathlib.Path(folder), [pathlib.Path(folder, "tools", "REGRESSIONS.json")])
+            return was, set(new)
+        except (OSError, ValueError):
+            return None
+
+
+def release_plan(root=None, api=cloud_api, env=os.environ, sleep=time.sleep):
+    """--release-plan: for the job `plan` of selftest.yml (KI-471, KI-499). What a green round has shown on the same files is not shown again:
+      shown    a green round of this repo had these very files (the push to main after a release): nothing runs, the log names that round
+      chosen   a variant whose base is green with the same files, but for the platform's own: the groups that look at a file of the platform,
+               less those that meet the files they met in an earlier green round of the variant. Any repo after a change of text files
+               alone (KI-495): the groups that look at one of them
+      (empty)  everything on every system and Python: a round started by hand, the base after any other change, a base that is red or has other files, and whatever
+               cannot be told
+    What a group looks at was written down by the system in a finished round (--looks-at). A group nobody saw runs.
+    Returns {"mode", "shown", "need"}; what the jobs read goes to GITHUB_OUTPUT."""
+    root, notes = pathlib.Path(root or TOOLS.parent), []
+
+    def done(mode, why, need=None, shown="", **more):
+        print(f"RELEASE_PLAN {mode or 'everything'}: {why}")
+        print("".join(f"  {note}\n" for note in notes), end="")
         if env.get("GITHUB_OUTPUT"):
             with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as file:
-                file.write("".join(f"{key}={value}\n" for key, value in out.items()))
-        return out
+                file.write("".join(f"{key}={value}\n" for key, value in {"mode": mode, "shown": shown, **more}.items()))
+        return {"mode": mode, "shown": shown, "need": need}
+    try:
+        return release_choice(root, api, env, sleep, notes, done)
+    except (Exception, SystemExit) as error:  # noqa: BLE001 - whatever it is: nothing is left out
+        return done("", f"this could not be told ({type(error).__name__}: {str(error)[:300]}): every group on every system and Python")
 
+
+def release_choice(root, api, env, sleep, notes, done):
+    if env.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        return done("", "started by hand: every group on every system and Python")
+    here, tree, base, mine = env.get("GITHUB_REPOSITORY", ""), git_said(root, "rev-parse", "HEAD^{tree}"), None, own_files(root)
     said = list(root.glob("adapters/*/BASE_SYNC.json"))
-    if not said:
-        return done("the base: every group on every system and Python")
-    base, mine = env.get("GITHUB_REPOSITORY", "").split("/")[0] + "/DIRECTOR-WORK", own_files(root)
+    if said:
+        base = here.split("/")[0] + "/DIRECTOR-WORK"
+    runs_of = lambda repo, flow="selftest.yml": [run for run in json.loads(api(f"repos/{repo}/actions/workflows/{flow}/runs?per_page=30") or b"{}").get("workflow_runs", []) if str(run["id"]) != env.get("GITHUB_RUN_ID")]  # noqa: E731
 
     @functools.lru_cache(maxsize=None)
     def changes(repo, sha):
@@ -11664,30 +11764,180 @@ def release_plan(root=None, api=cloud_api, env=os.environ):
             git_lines(root, "fetch", "-q", "--depth", "1", f"https://github.com/{repo}.git", sha)
         return tree_changes(root, sha)
 
-    def runs_of(flow):
-        return json.loads(api(f"repos/{base}/actions/workflows/{flow}/runs?per_page=30") or b"{}").get("workflow_runs", [])
-    green = None
-    for run in runs_of("selftest.yml"):
-        changed = changes(base, run["head_sha"]) if run["conclusion"] != "cancelled" else None
-        if changed is not None and all(mine(name) for name in changed if not name.endswith("/")):
-            green = run if run["conclusion"] == "success" else None
-            break
-    if not green:
-        return done("no green selftest.yml run of the base with these files: every group on every system and Python")
+    own = [run for run in runs_of(here) if green_round(run)]
+    same = next((run for run in own if tree and (run.get("head_commit") or {}).get("tree_id") == tree), None)
+    if same:
+        return done("shown", f"round {same['id']} was green on these very files (commit {same['head_sha'][:7]}): {same.get('html_url')}", shown=same["id"])
+
+    def twin_of():
+        """The newest round of the base with the same files but for the platform's own."""
+        for run in runs_of(base) if base else ():
+            changed = changes(base, run["head_sha"]) if run["conclusion"] != "cancelled" and run.get("event") != "pull_request" else None
+            if changed is not None and all(mine(name) for name in changed if not name.endswith("/")):
+                return run
+    twin, waited = twin_of(), 0
+    while base and waited < (RELEASE_WAIT if twin and twin["status"] != "completed" else 0 if twin else 60):  # it was pushed together with this copy
+        sleep(30)
+        waited += 30
+        twin = twin_of()
+    notes += [f"waited {waited} s for the round of the base"] if waited else []
+    green, before = bool(twin and green_round(twin)), []
+    for run in own[:6]:  # the rounds of this repo that show something; without the base only those since when text files alone changed
+        changed = changes(here, run["head_sha"])
+        if changed is not None and ".github/workflows/selftest.yml" not in changed and (green or all(RELEASE_TEXT.fullmatch(name) for name in changed if not name.endswith("/"))):
+            before.append((run, changed, round_before(root, run["head_sha"])))
+    if not green and not before:
+        return done("", ("no green round of the base with these files" if base else "more than text files changed since the last green round of the base") + ": every group on every system and Python")
+
+    (names, was), facts = release_lists(root), group_facts()
     texts = {name: text for name, (_, text) in group_texts(suite_source(root / "tools")).items() if text}
-    own = {name for path in said for name in json.loads(path.read_text(encoding="utf-8")).get("overrides", ()) if name.startswith("tools/")}
-    other = {name for name, text in texts.items() if any(pathlib.PurePosixPath(x).name in text or pathlib.PurePosixPath(x).stem in tools_named(text) for x in own)}
-    tried = [run for run in runs_of("try.yml") if run["status"] == "completed"]
-    proven = base_green_unmet(root, base, set(texts), [green, *tried], changes, api, mine)
-    out.update(windows_python=json.dumps(["3.9", "3.12"] if other else ["3.12"]), linux_python=json.dumps(["3.9", "3.11", "3.12"] if other else ["3.9"]),
-               pick_other=pick_text(other, set(texts)) if other else "", proven="--proven=" + ",".join(sorted(proven)) if proven else "")
-    return done(f"the base is green with these files (run {green['id']}, {green['head_sha'][:7]}): the shared groups on Windows 3.12 and Linux 3.9, "
-                f"{len(other)} group(s) of the platform's own tools on every Python, {len(proven)} group(s) need not run again as new tests")
+    need, new, old, looks = {leg: set(texts) for leg in CLOUD}, set(names["new"]), set(names["old"]), {"groups": {}, "old": {}}
+    if green:
+        others = [run for flow in ("selftest.yml", "try.yml") for run in runs_of(base, flow) if run["status"] == "completed" and run["id"] != twin["id"]]
+        shown, looks = base_green_unmet(root, base, set(texts), [twin, *others], changes, api, mine, history=True)
+        # what a group looks at was seen on Linux: one that asks which system it is on, and names a file of the platform, runs on Windows
+        files = {"adapters", *(pathlib.PurePosixPath(name).name for name in changes(base, twin["head_sha"]) if not name.endswith("/") and not name.startswith("adapters"))}
+        asks = {name for name in shown if re.search(r"os\.name|win32|platform\.system", texts[name]) and any(file in texts[name] for file in files)}
+        there = round_before(root, twin["head_sha"])
+        gone = old_shown(root, base, there and there[0], was, looks["old"], mine)
+        need = {"linux": need["linux"] - shown, "windows": need["windows"] - (shown - asks)}
+        new -= (shown - asks) & there[1] if there else set()
+        old -= gone
+        notes.append(f"{len(shown)} group(s) and {len(gone)} test(s) of the previous release look at no file of the platform: shown by round {twin['id']} of the base "
+                     f"({twin['head_sha'][:7]}, the same files but for the platform's own) {twin.get('html_url')}")
+    met, met_old = {}, {}  # what they looked at in a round of this repo, where all of that is still the same
+    tries = [run for run in runs_of(here, "try.yml") if run["status"] == "completed"][:4] if before else []  # what they looked at, not what they showed
+    for run, changed, there in [*before, *((run, changes(here, run["head_sha"]), None) for run in tries)]:
+        if set(texts) <= {*met, *looks["groups"]} and need["linux"] | need["windows"] <= set(met) and old <= set(met_old):
+            break
+        seen = cloud_run(here, run, api) if changed is not None else None
+        if seen:
+            passed = {name: paths for name, paths in seen["looks"].items() if name not in met and seen["results"].get(CLOUD["linux"][:2], {}).get(name) == "ok"}
+            met.update((name, passed[name]) for name in untouched(root, run["head_sha"], changed, passed, False))
+            if there and there[0] == was and not any(OLD_JUDGES.fullmatch(name) for name in changed):
+                met_old.update((name, row["looks"]) for name, row in seen["old"].items() if name not in met_old and row["from"] == f"v{was}" and row["looks"] and not changed & set(row["looks"]))
+    if not met and not looks["groups"]:
+        return done("", "nobody wrote down what the groups looked at in the last green rounds: every group on every system and Python")
+    for run, changed, there in before if met or met_old else ():  # that round was green, so whatever meets the same files as there is shown by it
+        fine = {leg: untouched(root, run["head_sha"], changed, met, leg == "windows") for leg in CLOUD}
+        gone = {name for name in old if name in met_old and not changed & set(met_old[name])} if there and there[0] == was and not any(OLD_JUDGES.fullmatch(name) for name in changed) else set()
+        less = [len(need["windows"] & fine["windows"]), len(need["linux"] & fine["linux"]), len(gone)]
+        need = {leg: need[leg] - fine[leg] for leg in CLOUD}
+        new -= fine["linux"] & fine["windows"] & there[1] if there and there[0] == was else set()
+        old -= gone
+        notes += [f"{less[0]} group(s) on Windows, {less[1]} on Linux and {less[2]} test(s) of the previous release meet what they met in round {run['id']} of this repo ({run['head_sha'][:7]}) {run.get('html_url')}"] if any(less) else []
+
+    tools = {name for path in said for name in json.loads(path.read_text(encoding="utf-8")).get("overrides", ()) if name.startswith("tools/")}
+    seen = {**looks["groups"], **met}
+    looked = {name for name, text in texts.items() if set(seen.get(name, tools)) & tools or any(pathlib.PurePosixPath(x).name in text or pathlib.PurePosixPath(x).stem in tools_named(text) for x in tools)}
+    never, plan, out = never_git(facts), {}, {}
+    took = lambda some, usual=2: sum(facts.get(name, [usual])[0] + 0.2 for name in some)  # noqa: E731
+    for leg in CLOUD:
+        plan[leg] = {"first": need[leg], "again": new, "without": need[leg] - never, "old": old if leg == "linux" else set(), **{python: need[leg] & looked for python in OTHER_PYTHONS[leg]}}
+        minutes = (sum(took(plan[leg][phase]) for phase in ("first", *OTHER_PYTHONS[leg])) * (1.25 if leg == "linux" else 1) + 2 * took(new, 5) + took(plan[leg]["without"]) / 2) / RELEASE_SPEED[leg] + len(plan[leg]["old"]) / 20
+        count = max(1 if leg == "linux" or minutes else 0, min(3, round(minutes / RELEASE_PART)))  # what always runs is in the first part of Linux
+        out[leg] = json.dumps([f"{k}/{count}" for k in range(1, count + 1)])
+        out[f"plan_{leg}"] = json.dumps({phase: marks_of(chosen, names[PHASE_LISTS.get(phase, "groups")]) for phase, chosen in plan[leg].items()})
+        notes.append(f"{leg}: parts={count}, about {minutes + count:.0f} machine minutes; " + ", ".join(f"{phase} {len(chosen)} of {len(names[PHASE_LISTS.get(phase, 'groups')])}" for phase, chosen in plan[leg].items() if chosen))
+        notes += [f"  {leg} {phase}: {', '.join(sorted(name[5:] for name in chosen))}" for phase, chosen in plan[leg].items() if chosen]
+    return done("chosen", f"{len(need['linux'] | need['windows'])} of {len(texts)} groups run, the other {len(texts) - len(need['linux'] | need['windows'])} were shown on the same files", plan, **out)
+
+
+def old_shown(root, base, there, was, rows, mine):
+    """The tests of the previous release that a green round of the base showed: that release of the base and of this platform are the same but for
+    the platform's own files, and the test looks at none of those, nor lists a folder that holds one more here."""
+    place = f"refs/dw-base/v{there}"
+    if not there or git_lines(root, "fetch", "-q", "--depth", "1", f"https://github.com/{base}.git", f"+refs/tags/v{there}:{place}") is None:
+        return set()
+    files, more = (git_lines(root, "diff", "--name-only", "--no-renames", *some, "-z", place, f"v{was}", "--") for some in ((), ("--diff-filter=AD",)))
+    if files is None or more is None or not all(mine(name) for name in files):
+        return set()
+    folders = {(name.rpartition("/")[0] or ".") + "/" for name in more}
+    return {name for name, row in rows.items() if row["from"] == f"v{there}" and not any(path in folders or mine(path) for path in row["looks"])}
+
+
+def git_said(root, *args):
+    return (git_lines(root, *args) or [""])[0].strip()
+
+
+def python_of(version):
+    """The program of that Python on a machine of GitHub (setup-python puts them all there)."""
+    if version == "%d.%d" % sys.version_info[:2]:
+        return sys.executable
+    found = sorted(pathlib.Path(os.environ.get("RUNNER_TOOL_CACHE") or "nowhere").glob(f"Python/{version}.*/*/{'python.exe' if os.name == 'nt' else 'bin/python'}"))
+    if not found:
+        raise SystemExit(f"selftest: no Python {version} on this machine")
+    return str(found[-1])
+
+
+def path_without_git(folder):
+    """PATH with no git on it: a folder that holds git goes, and on Linux, where that one holds nearly everything, links to all else in it."""
+    out = []
+    for place in os.environ.get("PATH", "").split(os.pathsep):
+        if place and shutil.which("git", path=place):
+            for path in pathlib.Path(place).iterdir() if os.name != "nt" else ():
+                if path.name != "git" and not path.name.startswith("git-") and not os.path.lexists(pathlib.Path(folder, path.name)):
+                    os.symlink(path, pathlib.Path(folder, path.name))
+            place = "" if os.name == "nt" or str(folder) in out else str(folder)
+        out += [place] if place else []
+    if shutil.which("git", path=os.pathsep.join(out)):
+        raise SystemExit("selftest: git is still on PATH")
+    return os.pathsep.join(out)
+
+
+def release_phases(leg, part, plan, names, env, folder):
+    """[(phase, command, environment)]: what this machine does. The names go to the commands, so that the log says them."""
+    python, tools = [sys.executable, "-I", "-X", "utf8"], lambda name: str(TOOLS / name)
+    suite = [tools("selftest.py"), "--jobs", "4", "--part", part]
+    pick = lambda phase: "--pick=" + pick_text(chosen[phase], set(names["groups"]))  # noqa: E731
+    looks = ["--looks-at"] if leg == "linux" else []
+    chosen = {phase: chosen_of(marks, names[PHASE_LISTS.get(phase, "groups")]) for phase, marks in plan.items()}
+
+    def with_python(version, *command):
+        """(command, environment): a Python that is not the first on PATH finds its own library."""
+        other = python_of(version)
+        return [other, *python[1:], *command], {} if os.name == "nt" else {"LD_LIBRARY_PATH": os.pathsep.join([str(pathlib.Path(other).parent.parent / "lib"), *filter(None, [env.get("LD_LIBRARY_PATH")])])}
+    out = []
+    if chosen["first"]:
+        out.append(("first", [*python, *suite, *(looks or ["--shuffle", env.get("GITHUB_RUN_ID") or "1"]), pick("first")], {}))
+    if chosen["again"]:
+        out.append(("again", [*python, tools("regress_all.py"), "--new", "--count", "2", "--since", "previous", "--jobs", "4", "--part", part, "--only", *sorted(chosen["again"])], {}))
+    if chosen["without"]:
+        command, libs = with_python("3.9" if leg == "windows" else "3.12", *suite, *looks, "--without-git", pick("without"))  # not the Python of the first
+        out.append(("without", command, {**libs, "PATH": path_without_git(folder)}))
+
+    for version in OTHER_PYTHONS[leg]:
+        if chosen[version]:
+            out.append((version, *with_python(version, *suite, "--shuffle", env.get("GITHUB_RUN_ID") or "1", pick(version))))
+    if leg == "linux":
+        out.append(("old", *with_python("3.12", tools("regress_all.py"), "--kept", "previous", "--old-tests", "--jobs", "4", "--looks-at", "--part", part, "--only", *sorted(chosen["old"]), "orders")))
+        if part.startswith("1/"):  # a minute, and in no group: they run whatever changed
+            out += [("kept", *with_python("3.12", tools("regress_all.py"), "--kept", "previous")), ("registry", [*python, tools("regress_all.py"), "--check"], {}),
+                    ("manual steps", [*python, tools("manual_step_scan.py"), "--summary"], {}),
+                    ("browser", [*python, tools("browser_check.py"), "--chrome", shutil.which("google-chrome") or "google-chrome"], {"DW_REQUIRE_BROWSER": "1"})]
+    return out
+
+
+def release_part(leg, part, env=os.environ, start=subprocess.run):
+    """--release-part SYSTEM K/N: one machine of a round that left something out: one phase after the other, and red when one of them was."""
+    if leg not in CLOUD or not re.fullmatch(r"[1-9]\d*/[1-9]\d*", part):
+        raise SystemExit(f"selftest: --release-part {leg} {part}: windows or linux, and K/N")
+    red = []
+    with tempfile.TemporaryDirectory(prefix="dw_part_") as folder:
+        for phase, command, more in release_phases(leg, part, json.loads(env.get("PLAN") or "null"), release_lists(TOOLS.parent)[0], env, folder):
+            print(f"PHASE {phase} on {leg} {part}", flush=True)
+            begun, code = time.monotonic(), start(command, env={**env, **more}, stdin=subprocess.DEVNULL).returncode
+            print(f"PHASE {phase} on {leg} {part}: exit={code} {time.monotonic() - begun:.0f}s", flush=True)
+            red += [phase] if code else []
+    print(f"RELEASE_PART {leg} {part}: {'FAIL ' + ', '.join(red) if red else 'PASS'}")
+    return 1 if red else 0
 
 
 def untouched(root, sha, changed, looks, by_name, history=True):
     """The groups that meet the same in this copy as in that commit: their own text and all they looked at there are what they were. What they
     looked at was seen on Linux; by_name (Windows) also takes out every group whose text names a changed file."""
+    if not looks:
+        return set()
     tools, texts = pathlib.Path(root) / "tools", group_texts(suite_source(pathlib.Path(root) / "tools"))
     before = texts
     if any(name.startswith("tools/selftest") and name.endswith(".py") for name in changed):
@@ -11749,7 +11999,7 @@ def cloud_plan(root=None, api=cloud_api, env=os.environ, sleep=time.sleep):
         own = [(here, run) for run in runs_of(here) if run["status"] == "completed" and str(run["id"]) != env.get("GITHUB_RUN_ID")]
         read, cases, known = 0, [], {}
         if twin:  # the base passed with these very files: who does not look at a file of the platform meets the same here
-            same = base_green_unmet(root, base, names, [twin] + [run for run in runs_of(base) if run["status"] == "completed" and run["id"] != twin["id"]], changes, api, mine)
+            same = base_green_unmet(root, base, names, [twin] + [run for run in runs_of(base) if run["status"] == "completed" and run["id"] != twin["id"]], changes, api, mine)[0]
             for leg in need:
                 need[leg] -= same
             notes.append(f"{len(same)} group(s): green in the base (run {twin['id']}, {twin['head_sha'][:7]}: the same files but for the platform's own), and they look at none of those")
@@ -11758,7 +12008,7 @@ def cloud_plan(root=None, api=cloud_api, env=os.environ, sleep=time.sleep):
                 break
             if read >= 6:
                 continue
-            seen, sha = cloud_run(repo, run["id"], api), run["head_sha"]
+            seen, sha = cloud_run(repo, run, api), run["head_sha"]
             if seen is None:
                 continue
             read += repo == here
@@ -11801,7 +12051,7 @@ def cloud_plan(root=None, api=cloud_api, env=os.environ, sleep=time.sleep):
             print(f"  runs: {', '.join(sorted(need[leg])) or 'none'}")
         lines += [f"{leg}={json.dumps([f'{k}/{count}' for k in range(1, count + 1)])}", f"pick_{leg}={pick_text(need[leg], names)}"]
     print("\n".join(f"  {note}" for note in notes) or "  no earlier run to go by: every group runs")
-    print(f"{NOT_EVIDENCE}: a release runs every group on every system (selftest.yml)")
+    print(f"{NOT_EVIDENCE}: a release runs selftest.yml")
     if env.get("GITHUB_OUTPUT"):
         with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
             out.write("\n".join(lines) + "\n")
@@ -30717,7 +30967,7 @@ def test_ki_065_ci_timeout_present(tmp):
         windows = [n for n, b in zip(names, blocks) if re.search(r"^    runs-on: *windows", b, re.M)]
         if flow.name == "selftest.yml":
             check("KI-065: selftest.yml has its Windows jobs (and they are covered above)",
-                  windows == ["selftest", "selftest-new", "selftest-without-git"], str(windows))
+                  windows == ["chosen-windows", "selftest", "selftest-new", "selftest-without-git"], str(windows))
 
 
 def test_ki_014_b8g_mutation_detected(tmp):
@@ -41785,8 +42035,9 @@ def only_groups(argv):
     ap.add_argument("--learn", nargs="+", metavar="LOG", help="6.0.0 (KI-391): write SELFTEST_GROUPS.json from the logs of full runs")
     ap.add_argument("--looks-at", action="store_true", help="6.0.0 (KI-472): on Linux with strace: print which files of this checkout "
                     "each group looks at, which is what --cloud-plan goes by")
-    ap.add_argument("--cloud-count", action="store_true", help="6.0.0 (KI-471): for the last job of try.yml: every group the plan chose has ended")
-    ap.add_argument("--release-plan", action="store_true", help="6.0.0 (KI-471): for the job `plan` of selftest.yml: what a variant may leave to its green base")
+    ap.add_argument("--cloud-count", action="store_true", help="6.0.0 (KI-471): for the last job of try.yml and selftest.yml: every group the plan chose has ended")
+    ap.add_argument("--release-plan", action="store_true", help="6.0.0 (KI-471, KI-499): for the job `plan` of selftest.yml: what earlier green rounds showed on the same files")
+    ap.add_argument("--release-part", nargs=2, metavar=("SYSTEM", "K/N"), help="6.0.0 (KI-499): one machine of such a round: all that the plan in PLAN chose for it")
     ap.add_argument("--cloud-plan", action="store_true", help="6.0.0 (KI-471): for the job `plan` of try.yml: which groups this push has to run "
                     "in the cloud, and in how many parts")
     ap.add_argument("--pick", metavar="all|+NAME,..|-NAME,..", help="6.0.0 (KI-471): the groups the job `plan` of the cloud left to this "
@@ -41800,6 +42051,8 @@ def only_groups(argv):
     if a.release_plan:
         release_plan()
         raise SystemExit(0)
+    if a.release_part:
+        raise SystemExit(release_part(*a.release_part))
     if a.cloud_plan:
         raise SystemExit(cloud_plan() is None)
     part = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", a.part) if a.part is not None else None
@@ -45283,7 +45536,7 @@ def test_ki_391_parts_add_up_to_the_full_run(tmp):
                 listed = re.search(r"^        part: \[([\d, ]+)\]", job, re.M)
                 if part and (part.group(1) != "${{ matrix.part }}" or not listed or [int(x) for x in listed.group(1).split(",")] != list(range(1, int(part.group(2)) + 1))):
                     out.append(f"{name}: not every part")
-                whole[system] += "--without-git" not in options and "--release-plan" not in options
+                whole[system] += not re.search(r"--(?:without-git|release-\w+|cloud-count)", options)
             out += [f"{name}: always the same order"] * ("tools/selftest.py" in job and "--jobs" in job and "--without-git" not in job and "--shuffle" not in job)
         return out + [f"{system}: no full run" for system, n in whole.items() if not n]
     check("ki391 CI runs every part on both systems", not wrong(flow), wrong(flow))

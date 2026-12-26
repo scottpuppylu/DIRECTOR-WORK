@@ -843,8 +843,9 @@ class Release:
 
     def cloud_regress(self):
         """6.0.0 (KI-492): what GitHub says of the new tests of this very commit, or None (then they run here, as before). The workflow file of the
-        commit must run every new test 2 more times (its whole self-test is the first), and the newest run of it for this commit must have ended
-        green, with those steps in it. Anything that cannot be read, is still running or is red is no proof."""
+        commit must run every new test 2 more times (its whole self-test is the first), and the newest run of it for this commit that has ended must be
+        green, with those steps in it, or the one that names the green run of these very files (KI-499). A run that has not ended says nothing (KI-502): the
+        push to main starts a second one, and while it waited the tests ran here for hours. Anything that cannot be read or is red is no proof."""
         flow = self.at_head(".github/workflows/selftest.yml") or ""
         counts = [int(n) for n in re.findall(r"^[^#\n]*regress_all\.py --new --count (\d+)", flow, re.M)]
         gh = shutil.which("gh")
@@ -855,11 +856,11 @@ class Release:
             if not name:
                 return None
             asked = run([gh, "run", "list", "-R", name, "-c", self.target, "-w", "selftest.yml", "-L", "20", "--json", "databaseId,status,conclusion,headSha"], self.repo)
-            newest = max((r for r in json.loads(asked.stdout) if r["headSha"] == self.target), key=lambda r: r["databaseId"]) if asked.returncode == 0 else {}
-            if (newest.get("status"), newest.get("conclusion")) != ("completed", "success"):
+            newest = max((r for r in json.loads(asked.stdout) if r["headSha"] == self.target and r["status"] == "completed"), key=lambda r: r["databaseId"]) if asked.returncode == 0 else {}
+            if newest.get("conclusion") != "success":
                 return None
             asked = run([gh, "run", "view", str(newest["databaseId"]), "-R", name, "--json", "jobs"], self.repo)
-            ends = [s["conclusion"] for j in json.loads(asked.stdout)["jobs"] for s in j["steps"] if "new tests" in s["name"]] if asked.returncode == 0 else []
+            ends = [s["conclusion"] for j in json.loads(asked.stdout)["jobs"] for s in j["steps"] if "new tests" in s["name"] and s["conclusion"] != "skipped"] if asked.returncode == 0 else []
         except (KeyError, OSError, RuntimeError, TypeError, ValueError):
             return None
         return f"GitHub run {newest['databaseId']} of this commit is green, new tests run again in {len(ends)} jobs" if ends and set(ends) == {"success"} else None

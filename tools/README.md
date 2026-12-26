@@ -1337,12 +1337,17 @@ python -I -X utf8 selftest.py --learn 紀錄檔...    # 從完整測試的輸出
 python -I -X utf8 selftest.py --pick +組,組         # 只跑這些（-組 是除了這些以外）；雲端的計畫用
 python -I -X utf8 selftest.py --looks-at           # Linux：另外記下每組開過哪些檔
 python -I -X utf8 selftest.py --cloud-plan         # try.yml：這次推送要跑哪些組
-python -I -X utf8 selftest.py --cloud-count        # try.yml 最後：計畫的組是不是都跑完
-python -I -X utf8 selftest.py --release-plan       # selftest.yml：變體哪些可以由基板的綠燈證明
+python -I -X utf8 selftest.py --cloud-count        # 雲端最後一個工作：計畫的組是不是都跑完
+python -I -X utf8 selftest.py --release-plan       # selftest.yml：哪些已經有綠燈證明過，不必再跑
+python -I -X utf8 selftest.py --release-part 系統 K/N   # selftest.yml：一台機器做計畫選的那一份
 ```
 
 6.0.0（KI-391）：GitHub Actions 分工並行。完整測試在 Windows 分兩份、每台同時跑四組；新測試重跑兩次（完整測試那次算第 1 次）、沒有 git 的那一輪各是獨立的工作。
-- 變體的發版輪（KI-471）：同一份檔的基板 `selftest.yml` 是綠的，共用的組只跑 Windows 3.12 和 Linux 3.9；提到平台自己那份工具的組照樣跑全部版本；沒開到平台檔的新測試不重跑。基板不是綠或找不到同一份檔就全跑；基板自己不減。
+- 發版輪不重做綠燈證明過的事（KI-471、KI-499）。工作 `plan` 決定，記錄寫明省了幾組、哪一輪證明的和連結；看不出來的一律全跑，手動開的也全跑：
+  - 同一份檔已經有綠的一輪（發版後推到 main）：不跑，只留綠勾和連結。
+  - 變體：等基板那一輪跑完；基板是綠的、共用檔相同，就只跑會看到平台檔的組，再扣掉自己先前綠燈以後沒變的。新測試、舊版測試、沒有 git 的那一輪都照同一份名單；平台有自己那份的工具，用到它的組跑全部 Python。
+  - 只改文字檔（`*.md`、版號）：只跑看得到那些檔的組（KI-495）。
+  - 每組看過哪些檔由系統記錄（`--looks-at`），不是人寫的名單；最後的 `counted` 核對選到的每一組真的跑完。
 - 分法由程式照 `SELFTEST_GROUPS.json` 的耗時算，並核對各份加起來等於全部；少一組就失敗。設定檔漏了某一份，selftest 自己的測試會失敗。
 - 沒有 git 的那一輪只跑會找 git 的組。名單來自實際紀錄：每組跑完會印 `git=yes` 或 `git=no`，Windows 和 Linux 都看過是 `no` 才省略；沒看過、看不出來，或那一組用到的程式後來改過，一律跑。完整測試發現省略的組其實有找 git，就失敗並請你用 `--learn` 更新。
 - `--shuffle 數字` 打亂各組的先後，印出數字，同一個數字得到同樣的順序；雲端有一個 Python 版本用固定順序，其他版本打亂。
@@ -1660,7 +1665,7 @@ python -I -X utf8 tools/plan_check.py PLAN.md [--ledger KNOWN_ISSUES.md] [--inde
 ```text
 python -I -X utf8 tools/regress_all.py [--repo DIR] [--registry REGRESSIONS.json] [--layer LAYER ...] [--only 名稱 ...]
        [--check] [--ledger KNOWN_ISSUES.md]
-python -I -X utf8 tools/regress_all.py --new [--count 3] [--since 版本] [--timeout 秒] [--proven 名稱,名稱]
+python -I -X utf8 tools/regress_all.py --new [--count 3] [--since 版本] [--timeout 秒]
 python -I -X utf8 tools/regress_all.py --kept previous|標籤|資料夾 [--old-tests]
 python -I -X utf8 tools/regress_all.py --each TESTS.json [--learn] [--part K/N]   # 每個測試檔單獨跑、量時間（任何專案）
 python -I -X utf8 tools/regress_all.py --tests-from 舊提交                        # 舊的每條檢查現在在哪（任何專案）
@@ -1668,7 +1673,7 @@ python -I -X utf8 tools/regress_all.py --tests-from 舊提交                   
 
 - 登記表 `tools/REGRESSIONS.json`（`"schema": "dw-regressions/1"`）：`tests` 每項寫 `name`（selftest 的測試組名）、`ki`（守的已知問題，`KI-<n>`，可多個）、`added`（測試所在的版本；還沒發的版本就是新測試）、`expect`（預期值從哪裡來：規則、規格、量到的結果；不能是被測的程式自己算的），可加 `layer`（預設 base；變體寫 cld、agy…）和 `suite`（預設 `tools/selftest.py`）。變體自己的測試登記在 `adapters/<x>/REGRESSIONS.json`（同一格式），沒給 `--registry` 時和基板的一起讀；同一個名字出現在兩份裡是 `REG_DUPLICATE`（5.0.0 C2W）。
 - 6.0.0（KI-407）`--kept`：整合時不丟功能。程式從舊版（標籤或資料夾；`previous`＝上一個發布版）列出工具、子指令、選項和可填的值、結束碼、會回報的代號、守門規則做什麼、hook 事件、設定鍵、範本和欄位、文件章節、測試和每一個檢查，逐項看這一版還在不在。不在的要在 `tools/KEPT.json` 寫去處：`to`（搬到哪，那個地方要真的存在），或 `now`／`changed` 加 `because`（改成什麼、依據誰的決定）。原本會擋、現在只提醒的寫 `"as": "reminder"` 和 `seen`（代理在哪裡看得到）；還沒證明送得到就寫 `not_proven`，平常會過，`release.py` 會停。沒交代的有一筆就 exit 1。
-  - `--old-tests`：拿舊版自己的自測來跑這一版的工具，抓「名字還在、做的事變了」；雲端每次都跑。過不了的檢查要在 `KEPT.json` 寫一列 `"kind": "old test"`：`name` 是測試組，`checks` 列出那幾項檢查的開頭，`because` 是依據；同一組裡沒列到的照樣算失敗。舊測試要改掉的那行程式在新版已經改寫時，記成 `old_code`，不算功能不見。
+  - `--old-tests`：拿舊版自己的自測來跑這一版的工具，抓「名字還在、做的事變了」；雲端每次都跑。過不了的檢查要在 `KEPT.json` 寫一列 `"kind": "old test"`：`name` 是測試組，`checks` 列出那幾項檢查的開頭，`because` 是依據；同一組裡沒列到的照樣算失敗。靠運氣才過的舊檢查另外寫 `by`：我們自己那個每次都準的測試，當場跑過才算數（KI-498）。舊測試要改掉的那行程式在新版已經改寫時，記成 `old_code`，不算功能不見。
   - `--old-tests` 也逐筆比（6.0.0，KI-419）：舊自測對工具的每一次呼叫，兩版各做一次，看放行、問、擋哪一種；另外把 `tools/samples/orders/` 的真實工單逐欄拿掉、留白、換成空話，兩版各查一次（`--only orders` 只跑這段）。最後一行 `FOUNDATION: PASS|FAIL stopped_by_old= stopped_by_new= let_through= ...`。舊版擋、新版放過的，`KEPT.json` 要有一列 `"kind": "looser"`（`name`、`tool`、`call`），理由只有兩種：`user_words`＋`covers`（使用者原話和它管到哪），或 `false_stop`＋`happened`＋`still_caught`（哪個誤擋、真的發生過的事、證明同類壞例子仍擋的檢查）。
   - 你的專案整合工具或測試時也能用：`--repo 新資料夾 --kept 舊資料夾`。看得懂 Python 的選項和測試、JS／TS 的測試名稱、Markdown 章節；別的語言只看檔案在不在。
 - 修好一個已知問題，就把它的測試登記進去；之後刪掉、改名、不再被 main() 跑到、被跳過，`regress_all` 都判 FAIL：`REG_MISSING`、`REG_NOT_IN_SUITE`、`REG_SKIPPED`（selftest 的具名 SKIP 在這裡算失敗）、`REG_FAILED`、`REG_CRASH`、`REG_NO_CHECKS`（跑了但沒有任何檢查）、`REG_NO_COUNTER`（測試檔沒有計數或失敗清單：認 total／checks／TOTAL／CHECKS 和 failures／FAILURES，數不到就不能算過，KI-208）。登記表本身：`REG_SCHEMA`（exit 2）、`REG_FIELD`、`REG_DUPLICATE`；`--only` 寫了沒登記的名字 `REG_UNKNOWN_ONLY`。
@@ -1679,7 +1684,7 @@ python -I -X utf8 tools/regress_all.py --tests-from 舊提交                   
 - `--since 版本`（5.0.0 C2W，KI-004）：和 `--new` 一起用，「新」改成 `added` 比這個版本新，不看 `VERSION`。`release.py` 發版時帶上一版：那時 `VERSION` 已經是新版，不帶的話這一版加的測試都不算新。
 - `--ledger`：已知問題總表每個這一層、狀態完成的列，都要有登記的測試，否則 `REG_DONE_KI_NO_TEST`；登記了總表沒有的 KI 印 `~ WARN REG_KI_UNKNOWN`。
 - 最後一行 `REGRESS: PASS|FAIL tests= run= failed= skipped= other_layer=`（`--check` 是 `mode=check`）；exit 0／1，登記表讀不到或 suite 載入失敗 exit 2。
-- CI（`.github/workflows/selftest.yml`）的 Windows 和 Linux job 都跑 `--check` 和 `--new --count 3`；發版前跑一次不帶選項的全部回歸。
+- CI（`.github/workflows/selftest.yml`）的 Windows 和 Linux job 都跑 `--check` 和 `--new --count 2`（完整測試那次算第 1 次）；發版前跑一次不帶選項的全部回歸。
 - 測試：`test_ki_003_registered_test_removed_fails`、`test_ki_003_skip_counts_as_fail`、`test_ki_004_new_test_repeat3`、`test_ki_004_release_runs_new_tests_3x`、`test_ki_009_short_path_tmpdir`、`test_ki_011_pid_create_time`、`test_pb2_regress_own_tmp_adapter_registry`（前三項和最後一項有突變測試；後兩項綁 4.0.1 的 runner 修正和 4.0.0 的 PID 建立時間修正，也各有突變測試）。
 
 ## 小幫手工具怎麼用（從使用說明搬來）
