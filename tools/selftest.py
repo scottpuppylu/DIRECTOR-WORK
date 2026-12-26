@@ -11851,8 +11851,8 @@ def group_seconds(leg, phase, name, times, facts):
         known = 60 if name == "orders" else times.get("old", {}).get(name)
         return known if known is not None else 3 + 0.5 * facts[name][0] if name in facts else 12
     python = python_in(leg, phase)
-    if phase.startswith("again"):  # two more runs, each in a process that reads this whole file
-        return 2 * (5 + group_seconds(leg, "first" if python == CLOUD[leg][1] else python, name, times, facts))
+    if phase.startswith("again"):  # two more runs, all of them in four processes
+        return 2 * (0.5 + group_seconds(leg, "first" if python == CLOUD[leg][1] else python, name, times, facts))
     known = times.get((CLOUD[leg][0], python, phase == "without"), {}).get(name)
     if known is None and name in facts:  # the table holds the seconds of Windows
         known = facts[name][0] * (0.2 if phase == "without" else 1.1 if leg == "windows" else 0.5 if phase == "first" else 0.25)
