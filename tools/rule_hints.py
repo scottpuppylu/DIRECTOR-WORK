@@ -42,6 +42,7 @@ state_dir defaults to <repo>/.dw_state.
   H-405   405   an order was handed out this round and dispatch_check.py --order never ran on it                     Stop
   H-455   455   the Director's own conversation changed a file of the project (by an edit or by a command: what changed on the disk) that no
                 open order holds, or whose order was not checked since it was last changed: once for one order      PostToolUse, Stop
+  H-522   522   a report with an ORDER: and a RESULT: line was written: dw.py checks it in the background; the end of the turn says what it found
   H-177   177   (5.0.0 C3W hook #4) an IN_FLIGHT row of resume_file whose process is gone and done file missing
                 (proc_tree.interrupted_hint); once a session for the same text, also from resume_inject       Stop
 
@@ -922,6 +923,16 @@ def round_end(payload, session, repo):
     return kept, own_edits(payload, session, quietly(by_itself, payload, since, instead=[]), since, ended=True)
 
 
+def report_written(tool_input, command, payload, repo, state_dir, session):
+    """6.1.0 (KI-522): a report was just written (by an edit or a command): its check starts in the background (dw.hand_in), so nobody has to remember it."""
+    names = [_path_of(tool_input)] if not command else [w.strip("\"'") for w in MD_NAMED.findall(command)]
+    folder = pathlib.Path(payload.get("cwd") or repo)
+    texts = (pathlib.Path(folder, n) for n in dict.fromkeys(names[:20]))
+    names = [str(p) for p in texts if p.is_file() and p.stat().st_size < 1 << 20 and re.search(rb"(?m)^\W*ORDER[ \t]*:", p.read_bytes())]
+    if names and "H-522" not in (settings(repo)[0].get("off") or []):
+        _load("dw").hand_in(names, folder, pathlib.Path(state_dir).resolve(), session)
+
+
 def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pending=None):
     """The reminder lines for this hook event (empty when nothing triggers). 5.0.0 C4B B4: with pending (a list) the
     once-a-round lines are not marked shown: each goes into pending, and the caller hands them out and then calls
@@ -944,6 +955,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             sent = quietly(orders_sent, payload, session, event == "PreToolUse")
         if event == "PostToolUse" and (command or is_write):  # KI-455
             mine = quietly(touched, tool_input, command, payload.get("cwd"), payload.get("duration_ms"), instead=mine)
+    if event == "PostToolUse" and (is_write and _path_of(tool_input).lower().endswith(".md") or "ORDER:" in command and MD_NAMED.search(command)):
+        quietly(report_written, tool_input, command, payload, repo, state_dir, session)  # 6.1.0 (KI-522)
     box = waiting_notes(event, payload, repo, session, pending, now)  # 6.0.0 (KI-359)
     if event == "PreToolUse" and payload.get("agent_id"):
         try:

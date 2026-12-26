@@ -6474,6 +6474,78 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "C2, C3, C4, C6, C7: the fixed values of a field, open boxes, the ABSENT field and the marks [x] / DONE; what is written in other words stays in sight."
+    },
+    {
+      "name": "test_f610_522_only_talk_is_let_go",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "no to-do file and a conversation that only read: 0 characters in Chinese, English and Japanese; a changed file, an agent, a message, a background job, a writing line, a new commit, a broken to-do file or a conversation that cannot be read whole still stops"
+    },
+    {
+      "name": "test_f610_522_nothing_to_say_is_nothing",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "everything done: the hook prints nothing; asked by hand it answers; a call that hands out work is seen, words about it are not"
+    },
+    {
+      "name": "test_f610_515_changed_and_not_checked_in_any_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a changed file with no run or look since stops in Chinese, English, Japanese and Spanish; the words for done ask the model to judge and never stop twice"
+    },
+    {
+      "name": "test_f610_515_what_is_waited_for_can_be_pointed_at",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WAITING_ON counts for an order, a run, a PID, a file, an address or a time; a person or a bare word in any language stops once with a line to copy"
+    },
+    {
+      "name": "test_f610_515_the_reminders_read_no_words",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "items without a holder are one line; a reset time is compared by its digits; a corrected log line and a cancelled item are read by their brackets"
+    },
+    {
+      "name": "test_f610_522_a_report_is_checked_by_itself",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "writing a report with ORDER: and RESULT: starts its check in the background; the stop says running, what it found once, or that this version is not checked"
+    },
+    {
+      "name": "test_f610_522_what_the_result_is_worth",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a result counts only for the same report, order and commit; clean says nothing; running, cut off and not checked are never a pass"
+    },
+    {
+      "name": "test_f610_522_the_background_check_ends",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool that hangs is named as not looked at, and the program it started is gone"
+    },
+    {
+      "name": "test_f610_522_a_failed_check_is_one_line",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "lines a tool printed inside a failed check are not counted as failed checks of their own; a suite that lists them with a dash is still read"
     }
   ]
 }
