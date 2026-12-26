@@ -6546,7 +6546,8 @@ def consent_action(action, text):
         folder = action["folder"] or os.getcwd()
         return {"kind": "run", "gone": action["gone"], "hard": False, "folder": folder, "repo": common_dir(folder), "remote": None, "url": None,
                 "names": action["names"], "at": action.get("at") or {}, "called": action.get("called") or {}, "text": " ".join(text.split()), "head": action.get("head"),
-                "args": None if action["gone"] or action["names"][0].startswith("edit ") else rule_path(folder, None)}
+                "args": None if action["gone"] or action["names"][0].startswith("edit ") else rule_path(folder, None),
+                **({"facts": {"words": action["words"]}} if action.get("words") else {})}  # facts: of this line, never recorded (KI-535)
     tree = action["kind"] == "worktree"
     remote = action.get("remote")
     return {"kind": "tag" if action["kind"] == "push" and action["tags"] else action["kind"], "gone": bool(action.get("gone")),
@@ -6554,7 +6555,7 @@ def consent_action(action, text):
             "url": action.get("url") if remote else None,
             "names": [action["path"]] if tree else list(action["names"]), "at": action.get("at") or {},
             "called": {action["path"]: [action["names"][0]] + ([action["path"].rsplit("/", 1)[-1]] if action["unique"] else [])} if tree else {},
-            "text": " ".join(text.split())}
+            "text": " ".join(text.split()), **({"facts": {"tags": sorted(action["tags"])}} if action["kind"] == "push" else {})}
 
 
 def load_consent():
@@ -6902,7 +6903,8 @@ def run_action(text, shell, folder, data, profile="worker"):
         return {"kind": "run", "gone": True, "folder": folder, "names": [full for _, full in named],
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
     if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
-        return {"kind": "run", "gone": False, "folder": folder, "names": [line], "head": None if hit[0] == "data" else first_words(hit[1], name, rest)}, ""  # data: never for good
+        return {"kind": "run", "gone": False, "folder": folder, "names": [line], "words": list(map(str, rest)),
+                "head": None if hit[0] == "data" else first_words(hit[1], name, rest)}, ""  # data: never for good
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean"):
         return None, WIPE  # as 5.1.0: no yes lets it through, for nobody can name what is lost
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] == "stash":

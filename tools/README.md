@@ -283,6 +283,11 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
   - 原話放不下時不會切掉就放行：訊息會寫還有幾句沒顯示、用 `consent.py show` 看，全部顯示過才能記「同意」。
   - 一次的同意（6.0.0，KI-418）：綁記錄時的提交編號，之後多了新提交就要先告訴使用者；用一次就結束（同一個指令 10 分鐘內重跑算同一次）；他說完 12 小時後失效。做完（`consent.py done`）、不同意、不確定也結束。
   - 以後都不用問（6.0.0，KI-421）：`consent.py grant --always --message <編號> [--session 舊對話] [--rule AGENTS.md:12] -- git push origin main`。一定要對得到使用者自己說過的訊息；之後的對話、日子、提交都算，他後來說的話仍然先讀。規則檔的字只是線索：沒給 `--message` 時印出要問使用者的那句白話。`consent.py messages --find 字` 在這個專案的舊對話裡找，只列出來，由總監讀過再登記。規則檔只認專案最上層、已提交、不是 DW 範本裝進去的那幾行。能登記的：推送、他點名的分支。花錢的外掛工具要加 `--limit <總額> --field <金額欄位>`，超過就停。強制推送、改歷史、刪整個資料夾不能登記；別的專案各自登記。
+  - 一批版本庫（6.1.0，KI-535）：`consent.py grant --always --message <編號> [--context <清單那則>] --words "他那一句" -- scope --repo 擁有者/名稱 [--repo ...] --do 推送 --do 標籤 --do 發版 --check "python tools/selftest.py"`。
+    - 只收他原話或他回答的那則點得出來的版本庫；只說名字、沒說網址，而且之後有人動過 git 遠端設定，就要先把網址給他看。登記時印一句白話，原樣給他看。比的是網址，不是設定檔的時間。
+    - 放行條件每次都查：在要發的那個資料夾單獨跑檢查（不接 `|`、`;`），過了跑 `consent.py checked <分支或標籤> --to origin --check "python tools/selftest.py"`。它查那次檢查真的跑過、沒失敗、是在換到這個提交之後開始的，再用 `release.py` 的規則查還沒公開的提交。雲端檢查寫 `--check "workflow 名稱"`，先跑 `gh run view <編號> --json conclusion,headSha,workflowName`。多一個提交就要重查。子代理可以跑 `checked`，不能登記。
+    - 發版只收 `gh release create <標籤> --repo 擁有者/名稱 --verify-tag --title ... --notes-file ...`：附檔、`--target`、變數都擋。那一行不能夾別的動作（提交、設變數）；`push.followTags` 這類會多送東西的設定開著也擋。
+    - 指向它的小檔在對話紀錄那個 `projects` 資料夾旁邊的 `dw-scopes`；它不是憑據，憑據是對話裡的「紀錄印」。兩個帳號的設定資料夾分開，各算各的。
   - 做完就發（6.0.0，KI-418）：`consent.py grant --after --message <編號> -- git push origin main`，不受 12 小時限制。做完、提交、跑過檢查後記 `consent.py ready G-1 --ran <檢查指令裡的一段字>`：程式在對話紀錄裡找最後一次提交之後、沒失敗的那一次，綁那個提交。之後又改過就要再跑檢查；他改口就停。用一次。
   - 「做完就發」的那一件不受 12 小時限制，內容變了就失效；長期的同意登記原話、動作和位置，換對話也有效，只限那個專案，他說停就停；花錢沒寫上限、放寬安全、縮小他的決定權、強制推送、改歷史、沒列清單就刪整個資料夾，都不收（使用者 12-22 決定，`docs/06b`「使用者的同意」）。`consent.py status` 列出進行中和做過的；`gate_check.py --final` 也會列。
   - 能記的動作：`git push 遠端 分支`、`git push 遠端 標籤`、`git push 遠端 --delete 分支`、`git branch -d|-D`、`git worktree remove 路徑`。發布（`gh release create` 這類）也能記，一次的只認那一整行指令，長期的認同一個指令和 repo（6.0.0，KI-418、KI-421）。

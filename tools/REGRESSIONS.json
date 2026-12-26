@@ -6554,6 +6554,46 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "seen on 6.0.1 with calls 2.2 s apart: create_api_key stopped, apply_migration ran unasked; each acting tool of a server nobody registered comes back once, a registered server is silent, and a guard that is not done in time stops what acts and lets reading go on"
+    },
+    {
+      "name": "test_f610_535_one_yes_for_several_repositories",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "他說一次長期同意，每個版本庫、每個分支、每個資料夾都要重記，接手的總監查不到"
+    },
+    {
+      "name": "test_f610_535_what_stays_stopped",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "範圍同意不准多放：範圍外的版本庫、強制推送、刪除、公開、檢查沒過、有個資、改口後都要擋"
+    },
+    {
+      "name": "test_f610_535_the_cloud_ran_the_check",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "雲端檢查要是這個提交、這個流程、結果成功才算"
+    },
+    {
+      "name": "test_f610_535_a_yes_nobody_gave",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "用不是他說的話、沒提到的版本庫、手寫的紀錄登記範圍同意，都要擋"
+    },
+    {
+      "name": "test_f610_538_a_message_of_pictures_alone",
+      "ki": "KI-538",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "只有圖片的訊息整則被略過，圖裡寫不要推也不會停"
     }
   ]
 }
