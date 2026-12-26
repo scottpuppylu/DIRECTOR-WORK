@@ -7469,6 +7469,235 @@ def consent_words(name, args):
     return None if at is None else [w for w in words[at + 1:]]
 
 
+# 6.1.0 (KI-517): a line that only reads records nothing, though it names consent.py. Not which words stand in it: every command of the line is taken
+# apart, and each must be a known reading one that writes no file and hands nothing to another program. Whatever is not understood here is no reading.
+READ_ONLY = frozenset("grep egrep fgrep cat ls head tail wc cut tr nl diff cmp date pwd cd echo true false sleep basename dirname stat sha256sum md5sum".split())
+READ_GIT = frozenset("status log show diff rev-parse ls-files ls-tree blame cat-file merge-base rev-list describe".split())
+READ_JOIN = frozenset("do then else elif if while until ! time".split())  # what stands before a command
+READ_ALONE = frozenset("done fi { }".split())
+READ_NAME = r"(?!(?:PATH|IFS|ENV|HOME|XDG\w*|BASH\w*|SHELLOPTS|PS\d|PROMPT_COMMAND|\w*PAGER|\w*EDITOR|GIT\w*|LD_\w*|LESS\w*|PYTHON\w*)(?!\w))[A-Za-z_]\w*"
+READ_SET = re.compile(READ_NAME + "=")
+READ_VALUE = re.compile(r"\$(?:\w+|[?#@*]|\{\w+(?:(?:[#%,^/]|:[-+?])[^{}$`()'\"\\]*|:\d+(?::\d+)?)?\}|\(\([\d\s+*/%-]*\)\))", re.A)
+READ_AWAY = re.compile(r"(?:(?:&>>?|\d?>)[ \t]*/dev/null|\d?>&[12])(?=[\s;|&)]|$)", re.A)
+READ_SED_AT = r"(?:\d+|\$|/(?:\\.|[^/\\\n])+/I?)"
+READ_SED = re.compile(rf"\s*(?:{READ_SED_AT}(?:,(?:{READ_SED_AT}|\+\d+))?)?\s*!?\s*(?:[pdq=]|s(?P<d>[/|#,])(?:\\.|(?!(?P=d))[^\\\n])*(?P=d)(?:\\.|(?!(?P=d))[^\\\n])*"
+                      r"(?P=d)[gIp\d]*)\s*(?:[;\n]|$)", re.A)
+
+READ_COMMIT = re.compile(r"\$\(git (?:-C [\w./$-]+ )?(?:rev-parse|merge-base|rev-list)(?: (?:--short|--verify|-\d+|\w[\w./~^@-]*))+\)")
+
+
+class NotRead(Exception):
+    """Not proved to be reading."""
+
+
+def read_inside(text, i):
+    """The place after the ) that closes the $( or <( whose ( stands at I; what is inside must only read too."""
+    depth, j, quote = 0, i, ""
+    while j < len(text):
+        c = text[j]
+        if quote:
+            j += c == "\\" and quote == '"'
+            quote = "" if c == quote else quote
+        elif c == "\\":
+            j += 1
+        elif c in "'\"":
+            quote = c
+        elif c == "#":  # a comment may hold the ) that seems to close it
+            raise NotRead
+        elif c in "()":
+            depth += 1 if c == "(" else -1
+            if not depth:
+                if not only_reads(text[i + 1:j]):
+                    raise NotRead
+                return j + 1
+        j += 1
+    raise NotRead
+
+
+def read_value(text, i):
+    """The place after the $... at I: a name, ${name}, a sum of numbers, or a $(...) that only reads. A name in a sum may hold a command."""
+    found = READ_VALUE.match(text, i)
+    if found:
+        return found.end()
+    if text.startswith("$(", i) and not text.startswith("$((", i):
+        return read_inside(text, i + 1)
+    if text[i + 1:i + 2] in ("'", '"', "(", "{", "["):
+        raise NotRead
+    return i + 1
+
+
+def read_pieces(text):
+    """[[word, ...], ...]: the simple commands of a bash line. A word is (as written, without its quotes)."""
+    out, words, raw, plain, i = [], [], "", "", 0
+
+    def end():
+        nonlocal raw, plain
+        if raw:
+            words.append((raw, plain))
+        raw = plain = ""
+
+    def stop():
+        nonlocal words
+        end()
+        out.append(words)
+        words = []
+    while i < len(text):
+        c, start = text[i], i
+        if c == "\\":
+            if text[i + 1:i + 2] == "\n":
+                i += 2
+                continue
+            i, add = i + 2, text[i + 1:i + 2]
+        elif c == "'":
+            i = text.index("'", i + 1) + 1
+            add = text[start + 1:i - 1]
+        elif c == '"':
+            i += 1
+            while text[i:i + 1] != '"':
+                if i >= len(text) or text[i] == "`":
+                    raise NotRead
+                i = read_value(text, i) if text[i] == "$" else i + 1 + (text[i] == "\\")
+            i += 1
+            add = text[start + 1:i - 1]
+        elif c == "$":
+            i = read_value(text, i)
+            add = text[start:i]
+        elif c in "`\r":
+            raise NotRead
+        elif c == "#" and not raw:
+            i = text.find("\n", i) if "\n" in text[i:] else len(text)
+            continue
+        elif c == "{" and (raw or not text[i + 1:i + 2].isspace()):  # {a,b} is several words
+            found = re.compile(r"\{(?:(?!\.\.)[\w.@-])*\}").match(text, i)
+            if not found:
+                raise NotRead
+            i, add = found.end(), found.group(0)
+        elif c in "<>&":
+            found = READ_AWAY.match(text, i - (raw in tuple("0123456789")))
+            if found:
+                raw = plain = "" if raw in tuple("0123456789") else raw
+                end()
+                i = found.end()
+                continue
+            if text.startswith("<(", i) and not raw:
+                i, raw, plain = read_inside(text, i + 1), "FILE", "FILE"
+                continue
+            if c == "<" and re.match(r"<[ \t]*[\w\"'$./~]", text[i:]) and not raw.isdigit():
+                end()
+                i += 1
+                continue
+            if c != "&":
+                raise NotRead
+            stop()
+            i += 1
+            continue
+        elif c in ";|\n":
+            stop()
+            i += 1
+            continue
+        elif c in "()":
+            if c == "(" and (raw or words):
+                raise NotRead  # a function, an array, a case
+            stop()
+            i += 1
+            continue
+        elif c in " \t":
+            end()
+            i += 1
+            continue
+        else:
+            i, add = i + 1, c
+        raw, plain = raw + text[start:i], plain + add
+    stop()
+    return [p for p in out if p]
+
+
+def reads_code(name, words):
+    """Is the code of this awk or sed one that only prints? It stands in '...', where bash changes nothing, and no value from elsewhere is a word here."""
+    given, code = words, None
+    if any("$(" in raw or raw == "FILE" and name == "sed" for raw, _ in words):
+        return False
+    if name == "awk":
+        while given and re.match(r"-[Fv]", given[0][1]):
+            given = given[1 + (len(given[0][1]) == 2):]
+        code, given = given[0] if given else None, given[1:]
+        if not code or any(a[:1] == "-" for _, a in given):
+            return False
+        text = code[1]
+        return code[0] == f"'{text}'" and text[:1] != "-" and not re.search(r"system|getline|@|\\\n", text) and not (re.search(r"[|>]", text.replace("||", "")) and "print" in text)
+    options, given = [a for _, a in words if a[:1] == "-"], [w for w in words if w[1][:1] != "-"]
+    if any(not re.fullmatch(r"-[nErsu]+", a) for a in options) or not given:
+        return False
+    raw, text = given[0]
+    if raw != f"'{text}'" and re.search(r"[$\\]", raw):
+        return False
+    at = 0
+    while at < len(text):
+        found = READ_SED.match(text, at)
+        if not found or found.end() == at:
+            return False
+        at = found.end()
+    return bool(text)
+
+
+def values_free(found):
+    """May a name set in this line hold an option, or text from a file or another command (but the number of a commit)?"""
+    for words in found:
+        if any(raw == "for" for raw, _ in words[:2]) and any(plain[:1] == "-" or "$(" in raw for raw, plain in words):
+            return True
+        for raw, plain in words:
+            if raw == "read" or re.match(r"\w+=", raw) and (re.search(r"(?:=|\s)-", plain) or "$(" in READ_COMMIT.sub("", raw)):
+                return True
+    return False
+
+
+def one_reads(words, free):
+    """Does this one command only read? FREE: a value set in this line may be anything, also an option."""
+    while words and words[0][0] in READ_JOIN:
+        words = words[1:]
+    if not words or words[0][0] in READ_ALONE:
+        return len(words) < 2 or one_reads(words[1:], free)
+    if words[0][0] == "for":
+        return bool(re.fullmatch(READ_NAME, words[1][0])) and (len(words) == 2 or words[2][0] == "in")
+    if all(READ_SET.match(raw) for raw, _ in words):
+        return True
+    if re.fullmatch(r"(?:LC_ALL|LANG)=[\w.-]*", words[0][0]):
+        words = words[1:]
+    name, given = words[0][0], [plain for _, plain in words[1:]]
+    loose = any("$" in raw and raw != f"'{plain}'" for raw, plain in words[1:])
+    if name in READ_ONLY:
+        return True
+    if name in ("test", "["):
+        return not any(a in ("-v", "-R") for a in given) and not (loose and free)
+    if name == "read":
+        return all(re.fullmatch(rf"-[rs]+|{READ_NAME}", a) for a in given)
+    if name == "sort":
+        return not loose and not any(re.match(r"-\w*o|--[oc]", a) for a in given)
+    if name == "uniq":
+        return not loose and sum(a[:1] != "-" for a in given) < 2
+    if name == "find":
+        return not loose and not any(re.match(r"-(?:exec|ok|delete|f)", a) and a != "-follow" for a in given)
+    if loose and free:
+        return False
+    if name == "git":
+        while given[:1] == ["-C"]:
+            given = given[2:]
+        return given[:1] != [] and given[0] in READ_GIT and not any(re.match(r"--(?:ou|ext|te|filt|pag)", a) for a in given[1:])
+    return name in ("awk", "sed") and reads_code(name, words[1:])
+
+
+def only_reads(command):
+    """Is it proved that this bash line only reads? False for everything that is not understood."""
+    if not isinstance(command, str) or "<<" in command:
+        return False
+    try:
+        found = read_pieces(command)
+        free = values_free(found)
+        return bool(found) and all(one_reads(words, free) for words in found)
+    except Exception:  # noqa: BLE001 - what cannot be read is not proved
+        return False
+
+
 def consent_run(command, shell):
     """The piece of a line that records a yes with consent.py, or that may (then it says so); None when it surely does not."""
     lines = [(command, shell)]
@@ -7478,7 +7707,7 @@ def consent_run(command, shell):
         pass
     for text, kind in lines:
         flat, own = re.sub(r"[\"'`^\\\r\n]", "", text).lower(), consent_command()
-        if "consent" not in flat and not (own and pathlib.Path(own[0]).name.lower() in flat):
+        if "consent" not in flat and not (own and pathlib.Path(own[0]).name.lower() in flat) or kind == "bash" and only_reads(text):
             continue
         try:
             for name, args in simple_commands((no_comments(text) or (text,))[0] if kind == "bash" else text, kind):

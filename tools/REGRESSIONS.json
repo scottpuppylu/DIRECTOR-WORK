@@ -6098,6 +6098,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a first call to an unregistered MCP server is asked about once whatever its name; check_out_cart and get_rid_of_file wait until registered; a registered one is not asked about again"
+    },
+    {
+      "name": "test_b1_517_only_reading_is_not_told",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A line of reading commands alone that names consent.py is not told; every known way of running it, and a line that is not understood, still is"
     }
   ]
 }

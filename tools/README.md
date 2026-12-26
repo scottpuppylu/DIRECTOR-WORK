@@ -273,7 +273,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 - block 模式下 push 對總監也是 deny：沒加 `--rules` 時 `git push` 本來就對每個人標出，規則檔沿用。PO 核准過的那一次照下一點放行；1.3.1 起預設是 remind。
 - PO 核准後的放行（6.0.0 KI-372 起改成「記錄＋查事實」，三種模式都一樣；PO 照常說話，不用多做任何步驟）：
   - 誰判斷意思：總監讀 PO 的話。程式沒有「同意／不要」的詞庫，也不准加。
-  - 怎麼記：`consent.py messages` 列出 PO 的話和編號，`consent.py grant --message <編號> -- git push origin main` 記一筆。原話由程式從對話紀錄抄，不是 AI 打的。只有總監能記；工作線能用的只有長期同意，只說過一次的由使用者說話的那個對話執行。
+  - 怎麼記：`consent.py messages` 列出 PO 的話和編號，`consent.py grant --message <編號> -- git push origin main` 記一筆。原話由程式從對話紀錄抄，不是 AI 打的。只有總監能記；工作線能用的只有長期同意，只說過一次的由使用者說話的那個對話執行。只是讀檔、查字而提到 `consent.py` 的 bash 指令不提醒（6.1.0，KI-517）：每一段都認得、沒寫檔、沒交給別的程式才算，看不懂的照舊提醒。
   - hook 查什麼（全是事實）：那則真的是 PO 送的、內容沒變；指令、repo、遠端（連網址）、分支都和記錄一樣；要刪的分支之後沒有新提交；記錄之後 PO 說過的話都讀過。
   - PO 後來又說話：hook 停一次，把沒讀的全部列出來；總監讀完跑一次 `consent.py read --upto <編號> --verdict 同意|不同意|不確定`，對所有進行中的核准都算（5.1.0 的 `仍有效|改了|取消` 照樣認得）。
   - 他在別的對話收回（6.0.0，KI-489、KI-496）：他在任何一個對話說話時，`lang_check.py --hook prompt` 列出別的對話記的、還用得出去的同意，每筆每個對話一次；那裡的 `status` 隨時查得到。收回：`consent.py read --session <記同意的對話> --from <他說話的對話> --grant G-1 --verdict 不同意`。程式不看他說了什麼，也不因為他說了話就擋。
