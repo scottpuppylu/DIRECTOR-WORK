@@ -6106,6 +6106,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "after a compaction: how long ago his last words were, steps and files since; not when just said, not to a subagent; 4 breaks"
+    },
+    {
+      "name": "test_i610_512_a_yes_holds_for_the_card_it_was_given_on",
+      "ki": "KI-512",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a change made and put back after his yes does not ask again; another version, an unseen change, an older or taken back yes still does; the program locks the card and puts it back when not approved; 5 breaks"
     }
   ]
 }
