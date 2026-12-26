@@ -216,3 +216,88 @@ def test_610_words_rows_and_reasons_of_a_plan(tmp):
     if wrong is not None:
         plan = wrong
         killed("610 a5 foundation", look("AR-3 をやめる、遅い；違反：是 → DD-5", ["AR-3"])[0] == "")
+
+
+def test_610_words_examples_are_run(tmp):
+    """A8: what an order that changes a file of blocking rules calls its examples stops nothing; at the hand-in the must-pass examples of every rule are run
+    with the changed copy, and one that is missing or stopped fails. The release runs the same check: the whole self-test holds it and a part of it is refused."""
+    root = tmp / "w610_fb"
+    folders = {"zh": "## 不誤擋\n", "ja": "## 止めてはいけない例\n- 目的：秘密を読ませない\n", "none": ""}
+    f502_write(root, {f"{k}.md": f"LANG = {k}\nTRACES_TO = NONE\nSCOPE:\n- tools/guard_rules.json\n{v}1. `git status`\n" for k, v in folders.items()})
+    for name in folders:
+        code, out = run("dispatch_check.py", "--order", root / f"{name}.md", "--strict")
+        check(f"610 a8 {name}: said, not stopped", code == 0 and "NOTE FB_EXAMPLES" in out and "rules" in out, out[-600:])
+    dw = load_tool_240("dw")
+    rows = lambda order: [(what, tool, isinstance(args, dw.Skip)) for what, tool, args in dw.false_block(str(order), TOOLS.parent)]  # noqa: E731
+    check("610 a8 the hand-in runs the examples of the changed copy", rows(root / "ja.md")[0] == ("每條規則一定要放行的例子", None, False) and rows(root / "zh.md")[1][2] is False, rows(root / "ja.md"))
+    _write_text(root / "docs.md", "SCOPE:\n- docs/a.md\n")
+    check("610 a8 an order that changes no rule runs nothing", [r[2] for r in rows(root / "docs.md")] == [True])
+    rules = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+    for name, change, says in (("one example only", {"example_allow": [{"tool_name": "Bash", "tool_input": {"command": "git status"}}]}, "1 example_allow"),
+                               ("an example is stopped", {"example_allow": [{"tool_name": "Bash", "tool_input": {"command": "rm -rf build"}}] * 3}, "is stopped by")):
+        broken = json.loads(json.dumps(rules))
+        next(r for r in broken["rules"] if r["id"] == "G01").update(change)
+        path = _write_text(root / "rules.json", json.dumps(broken, ensure_ascii=False))
+        code, out = run("rules_purpose_check.py", "check", "--rules", path)
+        check(f"610 a8 {name}: the hand-in and the release stop", code == 1 and says in out, out[-400:])
+    release = load_tool_240("release")
+    kind = next(c for c in vars(release).values() if isinstance(c, type) and hasattr(c, "cloud_selftest"))
+    try:
+        said = kind.selftest(types.SimpleNamespace(config={"selftest": "python tools/selftest.py --only test_b1_old_and_new"}))
+    except release.Stop as error:
+        said = str(error)
+    check("610 a8 a part of the self-test releases nothing", "only a part" in str(said), said)
+    wrong = mutant(TOOLS / "dw.py", [('str(tool), "check"]', 'str(tool), "--help"]')], "w610_dw")
+    if wrong is not None:
+        killed("610 a8 the hand-in runs something else", "check" not in wrong.false_block(str(root / "ja.md"), TOOLS.parent)[0][2])
+
+
+def test_610_words_reports_go_by_exit_codes(tmp):
+    """A13, B12: only exit=n is a claim about the result; a run that failed and is not said to have failed stops under RESULT: PASS whatever the line says, and is
+    listed otherwise. Whether an order asks for tests is seen from its lists and AUTO rows."""
+    report = load_tool_240("report_vs_audit")
+    lines = {"none passed": "- `pytest -q`：沒有一項通過", "all green": "- `pytest -q`：綠燈，全過", "ja": "- `pytest -q`：全部通りました", "en": "- `pytest -q` PASS"}
+    runs = [{"kind": "result", "seq": 7, "ts": "2026-01-02T00:00:00Z", "tool": "Bash", "input": json.dumps({"command": "pytest -q"}), "result": {"status": "error"}}]
+    report.prepare(runs)
+    look = lambda line, **more: report.check(dict(report.claim_from(line, "pytest -q", True), **more), runs, datetime.timedelta(0), 5, "s")  # noqa: E731
+    for name, line in lines.items():
+        check(f"610 a13 {name}: no claim is read out of it", report.claim_from(line, "pytest -q", True)["exit"] is None and look(line)[0] == [] and "log says error" in look(line)[2], look(line))
+        check(f"610 a13 {name}: under RESULT: PASS the failed run stops", len(look(line, passed=True)[0]) == 1 and report.fail_classes(look(line, passed=True)[0]) == ["結束碼不符"], look(line, passed=True))
+    check("610 a13 said to have failed: it goes", look("- `pytest -q` exit=1", passed=True)[0] == [] and look("- `pytest -q` exit=0")[0] != [])
+    for text, asks in (("- 跑完行銷測試的那份問卷要放附件", False), ("run the page past the tests team first", False), ("CHECKS:\n- 把 tests/ 全部走過一遍", True), ("| AC-1 | AUTO | x |", True)):
+        check(f"610 b12 {text[:12]}: asks for a run", (report.wants_tests(text) is not None) == asks, report.wants_tests(text))
+    for text, warned in (("TESTS: 綠燈，沒問題\n", True), ("TESTS: 全部通りました\n", True), ("TESTS: NONE\n", False), ("EVIDENCE: evidence/a.png\n", False)):
+        check(f"610 b12 {text[:12].strip()}: filled in with no command", report.no_run_warning(text, [], None).startswith("WARN") == warned, report.no_run_warning(text, [], None))
+    wrong = mutant(TOOLS / "report_vs_audit.py", [('        if claim.get("passed"):', "        if False:")], "w610_rva")
+    if wrong is not None:
+        report = wrong
+        killed("610 a13", look(lines["en"], passed=True)[0] == [])
+
+
+def test_610_words_orders_before_they_go_out(tmp):
+    """B1, B2, B11: new files in SCOPE, the TRACES_TO field and how much is filled in; no word of the order is looked for."""
+    root = tmp / "w610_orders"
+    f502_write(root, {"repo/src/a.py": "x\n", "repo/orders/x": ""})
+    (root / "repo" / ".git").mkdir()
+    prior, sent = load_tool_240("prior_art_check"), load_tool_240("dispatch_check")
+    def look(goal, new=""):  # noqa: E306
+        text = f"DW_RULES = 6.0.0\nRESEARCH_CLASS = ROUTINE\nSCOPE:\n- src/a.py\n{new}\n{goal}\n"
+        return any("RESEARCH_CLASS_SUSPECT" in n for n in prior.check(text, root / "repo/orders/WO-1.md")[1])
+    for goal in ("把『付費』標籤的顏色改成藍色", "修正公式欄位的錯字", "照業界頁的現有樣式改字級", "algorithm ページの誤字"):
+        check(f"610 b1 {goal}: goes", not look(goal))
+    for goal in ("寫一個自動剪影片的程式", "新しい仕組みを作る"):
+        check(f"610 b1 {goal}: something new is made", look(goal, "- src/cut.py\n"))
+    for text, bad in (("TRACES_TO = NONE\nPO 決定頁的標題改成藍色。\n- 欄位名稱：PO 核准日期\n", False), ("TRACES_TO = DD-12, B-3\nThe client okayed the release.\n", False),
+                      ("TRACES_TO = PO 01-02「先做這個」\n", False), ("TRACES_TO = 老闆說這版可以直接上\n", True), ("TRACES_TO = the client okayed it\n", True), ("TRACES_TO = PO 說可以\n", True)):
+        said = sent.source_warnings(_write_text(root / "o.md", text))
+        check(f"610 b2 {text[12:30].strip()}", bool(said[1]) == bad, said)
+    check("610 b2 no TRACES_TO: not looked at, in so many words", "PO_SOURCE: NOT_CHECKED" in run("dispatch_check.py", "--order", _write_text(root / "n.md", "LANG = ja\nx\n"))[1])
+    for text, blank in (("# WO-3\n担当: 田中\n対象: app/login.py のボタン\n合格: 画面で押すと閉じる\n", False), ("# WO-3\nTanaka does it\nthe button closes\n", False), ("# WO-3\n這件事完成之後再說\n", True),
+                        ("# WO-3\nLANG = ja\n担当: <誰>\n対象:\n## 合格\n<ここ>\n", True)):
+        check(f"610 b11 {text[6:20]!r}", bool(sent.blank_order(_write_text(root / "b.md", text))) == blank)
+    for name, tool, swap, bad in (("b1", "prior_art_check.py", ("        if new_files(text, order_path):", "        if False:"), lambda m: not any("SUSPECT" in n for n in m.check(
+                                       "DW_RULES = 6.0.0\nRESEARCH_CLASS = ROUTINE\nSCOPE:\n- src/a.py\n- src/cut.py\n", root / "repo/orders/WO-1.md")[1])),
+                                  ("b2", "dispatch_check.py", ("    if not said or re.search(", "    if True or re.search("), lambda m: not m.source_warnings(_write_text(root / "o.md", "TRACES_TO = PO 說可以\n"))[1])):
+        module = mutant(TOOLS / tool, [swap], "w610_" + name)
+        if module is not None:
+            killed("610 " + name, bad(module))

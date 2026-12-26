@@ -120,6 +120,162 @@
     "mutation b20 471 workflows: a release leaves out what nobody planned:"
    ],
    "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+  },
+  {
+   "kind": "check",
+   "name": "b3a 32 a sentence that does not fit the run is quoted, an exit code is not",
+   "now": "610 a13 {}: no claim is read out of it",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；只有 exit= 算報告寫的結果"
+  },
+  {
+   "kind": "check",
+   "name": "b3a 32 a word is read as a claim and compared with the run, as before",
+   "now": "610 a13 {}: under RESULT: PASS the failed run stops",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；紀錄失敗、沒寫結束碼而 RESULT 是 PASS，照樣不過"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: a closing report is checked too (--report)",
+   "changed": "報告裡的轉述不再用句子找；轉述本來就不算同意，consent.py 只認使用者自己的話，收尾訊息由 stop_gate.py 照查",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；工單的來源看 TRACES_TO"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: an order citing the PO with no source warns",
+   "now": "b8c PO source: an order that serves nothing with a number warns",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；看 TRACES_TO 有沒有編號、檔案或引號裡的原話"
+  },
+  {
+   "kind": "check",
+   "name": "b8c PO source: the next 出處 line is a source",
+   "now": "b8c PO source: a decision number is a source",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；看 TRACES_TO 有沒有編號、檔案或引號裡的原話"
+  },
+  {
+   "kind": "check",
+   "name": "hook #8: the same time marked 預計 passes",
+   "changed": "以後的時間只看它在哪一格；是計畫的寫（未來）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；「預計」換一種說法就擋錯或放過"
+  },
+  {
+   "kind": "check",
+   "name": "ki156 FB_MISSING: {} fails",
+   "now": "ki156 FB_EXAMPLES: {}",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；節名和寫法不再擋派工；交件和發版真的跑每條規則一定要放行的例子（610 a8）"
+  },
+  {
+   "kind": "check",
+   "name": "ki156 FB_MISSING: {} passes",
+   "now": "ki156 FB_EXAMPLES: {}: nothing to say",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；節名和寫法不再擋派工；交件和發版真的跑每條規則一定要放行的例子（610 a8）"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 another order is another entry",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 it fails and says both ways out",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 no reason given",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 read and clear: a note with the reason",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 read and not clear",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 {}",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "ki419 {}: stops",
+   "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；總監讀字的那一步一起拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "order fields 4.0.0: ac_unitless({})",
+   "changed": "改成只看效能列的數字有沒有單位（test_610_words_times_units_and_reviews）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；型號、版本、張數不是單位"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: ROUTINE saying {} gets RESEARCH_CLASS_SUSPECT",
+   "changed": "ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；38 個字的表拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: WORK_ORDER outside C0 holds no trigger word (a ROUTINE order from it is not suspect)",
+   "changed": "ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；38 個字的表拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: a trigger word inside C0 does not make ROUTINE suspect",
+   "changed": "ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；38 個字的表拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: an ASCII trigger needs a whole word",
+   "changed": "ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；38 個字的表拿掉"
+  },
+  {
+   "kind": "check",
+   "name": "prior art 4.0.0: trigger words, classes and fields come from vocabulary.json",
+   "now": "prior art 4.0.0: classes and fields come from vocabulary.json",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；38 個字的表拿掉"
+  },
+  {
+   "kind": "report",
+   "name": "tools/dispatch_check.py FB_MISSING",
+   "changed": "改成 `~ NOTE FB_EXAMPLES`，交件時 dw.py done 跑 rules_purpose_check.py check，不過就不能交",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；節名和寫法不再擋派工"
+  },
+  {
+   "kind": "report",
+   "name": "tools/plan_check.py AR_NO_STANCE",
+   "changed": "改成 `~ READ PLAN_AR` 列出來讓總監讀；沒有 AR 編號、違反沒寫裁定照樣不過（610 a5）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；一致、取代換一種說法就擋錯"
+  },
+  {
+   "kind": "report",
+   "name": "tools/plan_check.py RESEARCH_NO_HANDLING",
+   "changed": "看那一格有沒有寫字，空的照樣不過",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；處理方式換一種說法就擋錯"
+  },
+  {
+   "kind": "report",
+   "name": "tools/plan_check.py SUPERSEDE_NO_REASON",
+   "changed": "看編號旁邊有沒有自己寫的字，沒有的列在 `~ READ PLAN_AR`",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；「因為」換一種說法就擋錯"
+  },
+  {
+   "kind": "report",
+   "name": "tools/plan_rows_check.py ART_PASS",
+   "changed": "這是舊字詞表裡的一個字，不是會印的報告；狀態格只認 DW 自己的狀態值（610 a4）",
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；列裡的字不再用來猜狀態"
   }
  ],
  "calls": []

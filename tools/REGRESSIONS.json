@@ -6082,6 +6082,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "計畫列看格子有沒有填或整格是狀態值；理由有沒有寫、不挑字，內容給總監讀"
+    },
+    {
+      "name": "test_610_words_reports_go_by_exit_codes",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "only exit=n of a report is compared with the log; a failed run whose line gives no exit code stops under RESULT: PASS in any wording and language; what asks for tests is a list or an AUTO row"
+    },
+    {
+      "name": "test_610_words_examples_are_run",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order that changes a file of blocking rules is never stopped for how it names its examples; dw.py done and the full self-test of a release run every rule's must-pass examples and fail when one is stopped or there are fewer than 3"
+    },
+    {
+      "name": "test_610_words_orders_before_they_go_out",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "ROUTINE is doubted by new files in SCOPE, a source is asked for by TRACES_TO, an order is blank when fewer than two lines are filled in; no word of the order is looked for, in any language"
     }
   ]
 }
