@@ -41247,6 +41247,9 @@ def test_ki_255_readme_map(tmp):
         (copy / d).mkdir(exist_ok=True)
     first = start_file(TOOLS.parent).name  # 6.1.0 (KI-527): the map is in START.md
     readme = c3l7_read(first).replace("\r\n", "\n")
+    for named in re.findall(r"(?m)^\| `(adapters/[^`]+\.md)` \|", readme):  # 6.1.0 (KI-527): a platform's map has its own guide too
+        (copy / named).parent.mkdir(parents=True, exist_ok=True)
+        (copy / named).write_text("x", encoding="utf-8")
     row15 = re.search(r"(?m)^\| `docs/15_upgrading\.md` \|.*\n?", readme)
     check("KI-255: the base map has a docs/15 row to mutate", bool(row15), "mutation setup")
     if not row15:

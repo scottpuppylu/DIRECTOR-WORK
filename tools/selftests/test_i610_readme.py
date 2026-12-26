@@ -42,7 +42,7 @@ I610_README_BAD = {  # name: (what is spoiled, a piece of the problem it has to 
     "another block first": (i610_swap("README.md", "```text\n", "```text\nx\n```\n\n```text\n"), "BAD README.md: the first code block is not the start prompt"),
     "a prompt too long": (i610_swap("README.md", "\n2. ", "\n" + "x\n" * 9 + "2. "), "more than 12"),
     "a repo gone": (i610_swap("README.md", "| [cdx-DIRECTOR-WORKER]", "[cdx-DIRECTOR-WORKER]"), "under versions, cdx-DIRECTOR-WORKER has no row"),
-    "a row without its release": (i610_swap("README.en.md", "agy-DIRECTOR-WORKER/releases/latest", "agy-DIRECTOR-WORKER/x"), "under versions, agy-DIRECTOR-WORKER has no row"),
+    "a row without its release": (i610_swap("README.en.md", "agy-DIRECTOR-WORKER/releases/latest", "agy-DIRECTOR-WORKER/x", 9), "under versions, agy-DIRECTOR-WORKER has no row"),
     "no way to start.md": (i610_swap("README.md", "](START.md)", "](docs/14_user_guide.md)", 9), "BAD README.md: no link to START.md"),
     "a picture file gone": (lambda d: (d / "assets/readme/flow-zh-narrow-dark.svg").unlink(), "assets/readme/flow-zh-narrow-dark.svg is not there"),
     "a link to nothing": (i610_swap("README.en.md", "(docs/15_upgrading.md)", "(docs/99.md)"), "docs/99.md is not there"),
