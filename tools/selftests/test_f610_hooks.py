@@ -348,6 +348,42 @@ def test_f610_517_a_reading_name_is_no_proof(tmp):
             killed(f"f610 names: {name}", wrong(module))
 
 
+def test_f610_533_each_tool_is_asked_about(tmp):
+    """KI-533: the question about one tool of a server let every other tool of it go: apply_migration ran unasked after create_api_key. A quick test did
+    not see it, two calls within two seconds count as sent together; on a busy PC they are further apart. Calls here are a minute apart."""
+    top = tmp / "f610_533"
+    top.mkdir()
+    subprocess.run(["git", "init", "-q", str(top)], check=True, capture_output=True)
+    guard, consent = load_tool_240("hook_guard"), load_tool_240("consent")
+    data, clock = guard.load_rules(str(TOOLS / "guard_rules.json")), [0]
+
+    def ask(name, server="shop", talk="s", module=guard, profile="director"):
+        clock[0] += 60
+        got = module.mcp_question({"tool_name": f"mcp__{server}__{name}", "tool_input": {}, "cwd": str(top), "session_id": talk, "tool_use_id": f"t{clock[0]}"}, data, profile,
+                                  now=datetime.datetime.now().astimezone() + datetime.timedelta(seconds=clock[0]))
+        return got and got[0]
+    names = ("get_order", "create_api_key", "apply_migration", "list_orders", "create_api_key", "apply_migration")
+    for profile in ("worker", "director"):
+        got = [ask(n, talk=profile, profile=profile) for n in names]
+        check(f"f610 533 {profile}: the answer about one tool is none about another; what was asked goes on", got == ["MCP"] * 3 + [None] * 3, got)
+    p520_main(consent, ["tool", "mcp__scene", "可還原", "--cwd", str(top)])
+    got = [ask(n, server="scene", talk="r") for n in ("get_view", "set_color", "move_camera")]
+    check("f610 533 a registered server: ordinary work is not asked about", got == [None] * 3, got)
+    module = mutant(TOOLS / "hook_guard.py", [("server if not rule and not alone and (reads or kind) else tool, server", "tool if rule or alone else server, server")], "f610_533")
+    if module is not None:
+        killed("f610 533: one question for the whole server", ask("create_api_key", talk="m", module=module) == "MCP" and ask("apply_migration", talk="m", module=module) is None)
+    # a guard that is not done in its time: what acts stops, in every mode; reading and saving go on
+    slow = tmp / "f610_533_slow"
+    slow.mkdir()
+    shutil.copy(TOOLS / "safe_hook_guard.py", slow)
+    (slow / "hook_guard.py").write_text("import time\n\ndef main():\n    time.sleep(60)\n    return 0\n", encoding="utf-8")
+    for tool, given, code in (("mcp__shop__create_api_key", {}, 2), ("mcp__shop__apply_migration", {}, 2), ("Bash", {"command": "git push origin main"}, 2),
+                              ("Bash", {"command": "git status"}, 0), ("Read", {"file_path": "a.txt"}, 0), ("Write", {"file_path": "RESUME_STATE.md", "content": "x"}, 0)):
+        done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(slow / "safe_hook_guard.py"), "--mode", "remind", "--answer-by", "0.5"], input=json.dumps({"tool_name": tool, "tool_input": given}),
+                        capture_output=True, encoding="utf-8", timeout=50)
+        check(f"f610 533 not done in time: {tool} {given.get('command', '')}: {'stops' if code else 'goes on'}", done.returncode == code and "HOOK_BUSY" in done.stdout + done.stderr, done)
+
+
 class F610Room:
     """A project and its conversation: the hook as it is installed, and consent.py as the Director runs it. Nothing is pushed or deleted."""
 

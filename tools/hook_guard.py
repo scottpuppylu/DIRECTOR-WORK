@@ -4161,7 +4161,8 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
     A tool whose name holds a word of a rule (paying, sending, deleting, settings: MCP_ASKED) waits until somebody has read what it does
     and the Director has registered it, once for the project, in every mode. The first call to a server at all, whatever its name (a payment
     can be called anything; until 6.0.1 a name with get, list or check in front ran unasked), comes back once per conversation and agent, and
-    so does a reading name of a server registered as one that pays, sends or deletes. The Director registers what a tool does (consent.py
+    so does each other tool of it whose name does not begin with a reading word: until 6.0.1 the answer about one tool let every other one of
+    the server go (KI-533: apply_migration after create_api_key), and so does a reading name of a server registered as one that pays, sends or deletes. The Director registers what a tool does (consent.py
     tool, KINDS): one that looks or can be undone is never asked about again; one that pays, sends or deletes needs a consent of
     the user that covers this call, every time. -> (rule id, text). Every platform's guard calls this one; a record that cannot be kept asks nothing."""
     call = mcp_call(call)
@@ -4199,7 +4200,7 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
     if rule is None and server[5:] in data.get("mcp_no_question_servers", []):
         return None
     try:
-        if not held and not load_consent().ask_tool(call, tool if rule or alone else server, server, now=now):
+        if not held and not load_consent().ask_tool(call, server if not rule and not alone and (reads or kind) else tool, server, now=now):
             return None
     except Exception:  # noqa: BLE001 - a question that cannot be remembered would come back for ever
         return None

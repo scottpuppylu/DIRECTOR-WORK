@@ -46402,7 +46402,7 @@ def test_ki_410_a_tool_name_only_asks(tmp):
     check("ki410 the pane tools of the host are not asked about", asked(call("mark_chapter", server="ccd_session", talk="d")) is None
           and guard.mcp_question({"tool_name": "SendMessage", "tool_input": {}}, data) is None)
     got = [asked(call(n, talk="e"), s) for s, n in ((0, "label_thread"), (5, "move_thread"), (10, "send_message"), (20, "send_message"), (30, "label_thread"))]
-    check("ki410 a server is asked about once, a name with such a word for itself", got == ["MCP", None, "G21", "G21", None], got)
+    check("ki410 each tool of a server is asked about once, a name with such a word until it is registered", got == ["MCP", "MCP", "G21", "G21", None], got)  # KI-533
     got = [asked(call("wire_money", talk="f"), 0), asked(call("wire_money", talk="f"), 0.3), asked(call("wire_money", talk="f"), 8)]
     check("ki410 two calls sent together both come back", got == ["MCP", "MCP", None], got)
     script = top / "f.jsonl"

@@ -6546,6 +6546,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "lines a tool printed inside a failed check are not counted as failed checks of their own; a suite that lists them with a dash is still read"
+    },
+    {
+      "name": "test_f610_533_each_tool_is_asked_about",
+      "ki": "KI-533",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "seen on 6.0.1 with calls 2.2 s apart: create_api_key stopped, apply_migration ran unasked; each acting tool of a server nobody registered comes back once, a registered server is silent, and a guard that is not done in time stops what acts and lets reading go on"
     }
   ]
 }
