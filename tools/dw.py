@@ -161,6 +161,8 @@ def plan(what, args, repo, director, config, days, fresh=False):
     conf = ["--config", str(config)] if config else []
     index = own("anti_repeat_file", director) or director / "-"
     issues = ("問題總表", "known_issues_check", [str(ledger), "--root", str(director)] if ledger.is_file() else no_ledger)
+    if what == "have":
+        return []  # one question, answered by have_it.have() itself
     if what == "start":
         return [("接續檔", "resume_inject", ["--file", str(resume), *conf] if resume else Skip("沒有 RESUME_STATE.md")),
                 ("要求和到期的事", "request_ledger", ["waits", "--director", str(director), *conf]),
@@ -303,7 +305,7 @@ def main(argv=None):
         ap.error("--map goes with health")
     if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
         ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
-    if a.what == "have" and not " ".join(a.files).strip():
+    if a.what == "have" and not " ".join(a.files).strip() and not a.dry_run:
         ap.error("have needs what you want to do, or the name of a subject")
     if a.files and a.what not in ("dispatch", "done", "pretest", "have"):
         ap.error(f"{a.what} takes no file")
@@ -317,6 +319,9 @@ def main(argv=None):
     if a.what == "have":
         state = None if director else runtime.project_state(repo)  # a DIRECTOR folder in a folder that is no checkout
         director = director or (state.parent if state else None)
+        if a.dry_run:
+            print(f"已經有的: have_it.py have() {' '.join(a.files)}".rstrip())
+            return 0
         result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
         print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
         return 0

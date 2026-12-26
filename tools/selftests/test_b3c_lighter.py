@@ -114,7 +114,7 @@ def test_b3c_a_new_conversation_hears_of_the_handover(tmp):
     ask = lambda text: subprocess.run(command, input=text, capture_output=True, encoding="utf-8", cwd=top)  # noqa: E731
     talk = lambda who, **more: ask(json.dumps({"hook_event_name": "SessionStart", "source": "startup", "session_id": who, **more}))  # noqa: E731
     first = talk("a")
-    check("b3c B14 no handover: nothing is said", first.returncode == 0 and first.stdout.strip() == "", first.stdout + first.stderr)
+    check("b3c B14 no handover: nothing is said of one", first.returncode == 0 and "換手" not in first.stdout and "換了人" not in first.stdout and first.stdout.startswith("DW "), first.stdout + first.stderr)
     run("handoff.py", "export", "--director", top / "DIRECTOR")
     (top / "DIRECTOR/DIRECTOR_LOG.md").write_text("# changed after the export\n", encoding="utf-8")
     check("b3c B14 a subagent hears nothing", talk("b", agent_id="x").stdout.strip() == "")

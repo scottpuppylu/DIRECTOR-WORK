@@ -159,7 +159,7 @@ def test_610_529_the_opening_says_what_there_is(tmp):
     first = next((n for n, line in enumerate(lines) if line.startswith("DW ") and " 已接 " in line), None)
     check("529: the start says the moments first", code == 0 and first is not None and "已接 3/5 " in lines[first] and "派工前、停下前這一版還沒有" in lines[first], told[-900:])
     text = "\n".join(lines[first or 0:])
-    check("529: then how to ask, and the subjects", "dw.py have" in text and "發想更好的做法" in text and "記教訓" in text, text)
+    check("529: then how to ask, and the subjects", 'dw.py" have "' in text and "發想更好的做法" in text and "記教訓" in text, text)
     check("529: short", len(text) <= load_tool_240("have_it").START_MOST, len(text))
     check("529: once a conversation", " 已接 " not in u610_start(root, "resume")[1], None)
     check("529: again after each compaction", all(u610_start(root, "compact")[1].count(" 已接 3/5 ") == 1 for _ in range(2)), None)

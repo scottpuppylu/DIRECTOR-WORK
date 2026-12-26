@@ -342,7 +342,7 @@ def start_text(director, settings, session="", again=False):
     here = HERE.as_posix()
     base = repo_of(director).as_posix() + "/"
     out = [_load("tool_use").moments_line(settings, version()),
-           f"新做、新加、記下來之前先查有沒有：python -I -X utf8 {here[len(base):] if here.startswith(base) else here}/dw.py have \"想做的事\"；放主題名就列出那一類："]
+           f"新做、新加、記下來之前先查有沒有：python -I -X utf8 \"{here[len(base):] if here.startswith(base) else here}/dw.py\" have \"想做的事\"；放主題名就列出那一類："]
     names = "／".join(f"{g['name']}：{'、'.join(t['name'] for t in g['topics'] if not t.get('quiet'))}" for g in groups)
     return "\n".join([*out, names] if names and len("\n".join([*out, names])) <= START_MOST else out)
 

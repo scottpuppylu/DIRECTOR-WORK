@@ -4074,7 +4074,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "seven words, each runs the tools of its moment, says first what is due, ends the same way and names what it did not look at."
+      "expect": "eight words, each runs the tools of its moment, says first what is due, ends the same way and names what it did not look at."
     },
     {
       "name": "test_b2b2_one_broken_tool_does_not_stop_the_rest",
