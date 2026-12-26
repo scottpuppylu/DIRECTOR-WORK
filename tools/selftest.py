@@ -32618,7 +32618,7 @@ def test_ki_210_words_after_the_spec(tmp):
     source = TOOLS / "spec_gate.py"
     for name, swaps in (
             ("order", [("        if changed:", "        if False:")]),
-            ("time", [("or older(found[2], since)", "or False")]),
+            ("time", [("if older(found[2], since) or index < cut", "if index < cut")]),
             ("every edit", [("changed = spec_core(before) != spec_core(after)", "changed = True")])):
         module = mutant(source, swaps, f"ki210_{name}")
         if module is None:
@@ -37577,7 +37577,7 @@ def test_ki_253_option_pick_scope(tmp):
         killed("ki253 a partial option taken as the whole option",
                [label for label, words, brief, transcript in partial
                 if module.chat_evidence(words, transcript)[0] is not None])
-    module = mutant(source, [("brief, want, tr.path_fields(own)) \\", "brief, want) \\")], "ki253_path_fields")
+    module = mutant(source, [("fields = tr.path_fields(own)", 'fields = ("file_path",)')], "ki253_path_fields")
     if module is not None:
         wrong = []
         for name, brief, transcript, ok_ in platform:

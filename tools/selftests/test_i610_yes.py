@@ -62,13 +62,13 @@ class I610Talk:
         return self.agent({"type": "tool_use", "id": f"t{self.n}", "name": name, "input": dict(args, file_path=str(self.card))})
 
     def write(self, text):
-        self.card.write_text(text, encoding="utf-8", newline="\n")
+        self.card.write_bytes(text.encode("utf-8"))  # write_text has no newline= before Python 3.10
         return self.tool("Write", content=text)
 
     def shell(self, old, new):
         text = self.card.read_text(encoding="utf-8")
         assert old in text, old
-        self.card.write_text(text.replace(old, new, 1), encoding="utf-8", newline="\n")
+        self.card.write_bytes(text.replace(old, new, 1).encode("utf-8"))
         return self
 
     def edit(self, old, new):
