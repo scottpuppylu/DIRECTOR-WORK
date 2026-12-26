@@ -586,7 +586,7 @@ def readme_words(repo):
     """{tool: what tools/README.md says it does}, its first sentences."""
     out = {}
     for line in (repo / "tools" / "README.md").read_text(encoding="utf-8-sig").splitlines():
-        found = re.match(r"\|\s*`(\w+)\.py[^|]*\|\s*([^|]+)\|", line)
+        found = re.match(r"\|\s*`(\w+)\.py[^`]*`(?:[^|`]|`[^`]*`)*\|\s*((?:[^|`]|`[^`]*`)+)\|", line)  # a | inside `code` ends no cell
         if found and found[1] not in out:
             words = plain_words(found[2])
             out[found[1]] = words if len(words) <= 220 else words[:219] + "…"

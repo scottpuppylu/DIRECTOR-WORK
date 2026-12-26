@@ -129,6 +129,12 @@ def test_610_529_every_part_has_a_subject(tmp):
 U610_HAVE = "總監發想制度：每件事都要先發想再動手，沒有發想紀錄不准派工"  # the words of that day
 
 
+def u610_tokens(text):
+    """No fewer than a model counts, by its characters: 1.4 for one of Chinese, a third for another."""
+    wide = sum("\u3000" <= c <= "\uffef" for c in text)
+    return round(wide * 1.4 + (len(text) - wide) / 3)
+
+
 def u610_start(root, source="startup", session="s-1"):
     """What the model gets at the start (or after a compaction) with the base's own hooks."""
     call = {"hook_event_name": "SessionStart", "source": source, "session_id": session, "cwd": str(root), "transcript_path": str(root / "talk" / f"{session}.jsonl")}
@@ -157,10 +163,10 @@ def test_610_529_the_opening_says_what_there_is(tmp):
     code, told, _ = u610_start(root)
     lines = told.splitlines()
     first = next((n for n, line in enumerate(lines) if line.startswith("DW ") and " 已接 " in line), None)
-    check("529: the start says the moments first", code == 0 and first is not None and "已接 3/5 " in lines[first] and "派工前、停下前這一版還沒有" in lines[first], told[-900:])
+    check("529: the start says the moments first", code == 0 and first is not None and "已接 3/5 " in lines[first] and "派工前、停下前還沒有" in lines[first], told[-900:])
     text = "\n".join(lines[first or 0:])
     check("529: then how to ask, and the subjects", 'dw.py" have "' in text and "發想更好的做法" in text and "記教訓" in text, text)
-    check("529: short", len(text) <= load_tool_240("have_it").START_MOST, len(text))
+    check("529: short", len(text) <= load_tool_240("have_it").START_MOST and u610_tokens(text.replace(TOOLS.as_posix(), "DIRECTOR/tools")) <= 430, (len(text), u610_tokens(text)))
     check("529: once a conversation", " 已接 " not in u610_start(root, "resume")[1], None)
     check("529: again after each compaction", all(u610_start(root, "compact")[1].count(" 已接 3/5 ") == 1 for _ in range(2)), None)
     u610_wire(root, "start", "compact", "narrow")
@@ -189,17 +195,43 @@ def test_610_529_a_passage_a_program_wrote(tmp):
             fh.write(text)
         return u610_after(root, "Bash", {"command": "python tmp_edit.py"}, transcript_path=str(root / "talk" / "s-1.jsonl"))[1]
     told = add("DIRECTOR/PLAN.md", f"\n## 發想\n\n- {U610_HAVE}\n")
-    check("529: the plan: the passage, what is like it, the question", "HINT H-529" in told and "總監發想制度" in told and "docs/01_roles_authority.md:12「" in told and "已經有了嗎" in told, told)
+    check("529: the plan: the passage, what is like it, the question", "HINT H-529" in told and "總監發想制度" in told and "docs/01_roles_authority.md:12「" in told and "已有相近的" in told, told)
     check("529: and the subject it belongs to", "發想更好的做法" in told, told)
+    told_all = [told]
     told = u610_after(root, "Bash", {"command": "ls"}, transcript_path=str(root / "talk" / "s-1.jsonl"))[1]
     check("529: once", "H-529" not in told, told)
     told = add("DIRECTOR/DECISION_REGISTER.md", "| PO-02 | 每天收工前把草地的顏色和參考照片對一次，不像就要記下來再改 |\n")
     check("529: the decision: the project's own rule is the nearest", "HINT H-529" in told and "PLAN.md:3" in told, told)
+    told_all.append(told)
     (root / "talk" / "memory").mkdir(parents=True)  # the first note of a project: the folder was not there when the conversation began
     (root / "talk" / "memory" / "ideas-first.md").write_text("做任何事之前先想三個更好的做法，再挑一個去做，不要直接動手\n", encoding="utf-8")
     told = add("talk/memory/MEMORY.md", "- [先發想](ideas-first.md)：動手前先想有沒有更好的做法，使用者十二月說的\n")
+    told_all.append(told)
     check("529: a new memory file and its line in one question", told.count("H-529") == 1 and "ideas-first.md" in told and "MEMORY.md" in told, told)
-    check("529: fits in one reminder", max(map(len, told.splitlines())) <= load_tool_240("hints").SHOWN_LIMIT, told)
+    for text in told_all:
+        check("529: short", u610_tokens(next(line for line in text.splitlines() if "H-529" in line)) <= 220, text)
+    for name in ("DIRECTOR/DECISION_REGISTER.md", "talk/memory/again.md"):
+        with open(root / name, "a", encoding="utf-8") as fh:
+            fh.write(f"| PO-09 | 2026-12-27 | {U610_HAVE} |\n")
+        told = u610_after(root, "Bash", {"command": "python again.py"}, transcript_path=str(root / "talk" / "s-1.jsonl"))[1]
+        check("529: the same passage in another file is not asked about again", "H-529" not in told, told)
+
+
+def test_610_529_nothing_alike_is_not_shown_as_alike(tmp):
+    """The case of 2026-12-27: "a list of the tools nobody uses" had been there for weeks as tool_use.py, in other words; three lines that had nothing to do
+    with it were shown as most like it. Nothing alike: that is said, and the nearest subjects are named for the model to choose from."""
+    root = u610_project(tmp, "u529o", {"DIRECTOR/PLAN.md": "# 計劃\n"})
+    asked = "新做一支程式，把專案裡沒有人在用的工具列成清單"
+    code, out = u610_have(root, asked)
+    lines = out.splitlines()
+    check("529: no line that is not like it", code == 0 and "字面上沒有很像的，不代表沒有" in lines[0] and not any(line.startswith("DW 自己的") for line in lines), out[:900])
+    check("529: the subject and its tool", any(line.startswith("- 做好沒人用：") and "tools/tool_use.py" in line for line in lines[:4]), out[:900])
+    check("529: another wording is asked for", "換兩三種說法再查" in out and "NONE_ALIKE" in out, out[:900])
+    u610_start(root)
+    with open(root / "DIRECTOR" / "PLAN.md", "a", encoding="utf-8") as fh:
+        fh.write(f"\n- {asked}\n")
+    told = u610_after(root, "Bash", {"command": "python x.py"})[1]
+    check("529: the reminder too", "HINT H-529" in told and "做好沒人用" in told and "不代表沒有" in told and "docs/" not in told, told)
 
 
 def test_610_529_what_is_not_asked(tmp):
@@ -234,8 +266,9 @@ def test_610_529_what_is_not_asked(tmp):
     plan.write_text(whole + text, encoding="utf-8")
     check("529: put back: not asked twice", "H-529" not in ask(), None)
     said = []
-    for n in range(6):
-        plan.write_text(plan.read_text(encoding="utf-8") + f"- 第 {n} 條全新的做法：遇到編號 {n} 的情況就先停下來把它記清楚\n", encoding="utf-8")
+    for text in ("外野手接到球之後先看二壘有沒有人再決定傳哪裡", "燈光開到最亮的時候草皮不可以反白或看不到割痕", "售票口的隊伍超過二十人就多開一個窗口賣票",
+                 "錄影檔案每個星期五搬到外接硬碟再清空記憶卡", "雨停以後先用推水器把內野的積水推掉才能開打", "便當訂單最晚前一天下午四點以前送到廚房"):
+        plan.write_text(plan.read_text(encoding="utf-8") + f"- {text}\n", encoding="utf-8")
         said.append(ask())
     check("529: four a round, the last one says so", ["H-529" in t for t in said] == [True, True, True, False, False, False] and "這一輪不再問" in said[2], said)
     (root / "DIRECTOR" / "director_work.json").write_text(json.dumps({"runtime": {"hints": {"off": ["H-529"], "practice_files": ["docs/HOW.md"]}}}), encoding="utf-8")

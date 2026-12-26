@@ -6530,6 +6530,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a ticked box, a state file, what git brought, a text put back and a project that turned it off are not asked about; four a round"
+    },
+    {
+      "name": "test_610_529_nothing_alike_is_not_shown_as_alike",
+      "ki": "KI-529",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "words with nothing alike: said so, with the nearest subjects and their tools to choose from, not three lines that have nothing to do with it"
     }
   ]
 }

@@ -323,7 +323,7 @@ def main(argv=None):
             print(f"已經有的: have_it.py have() {' '.join(a.files)}".rstrip())
             return 0
         result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
-        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
+        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE_ALIKE' if result['topics'] else 'NONE'} found={result['found']}"]))
         return 0
     if director is None:
         print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))

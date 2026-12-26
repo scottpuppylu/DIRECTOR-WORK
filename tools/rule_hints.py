@@ -837,7 +837,7 @@ def practice_added(payload, repo, session, state_dir, audit=None, now=None):
     if times > PRACTICE_ASKS:
         return []
     hints = _load("hints")
-    text = hints.Shown(have.added_text(found, have.like_added(found, director, repo, payload.get("transcript_path")), times == PRACTICE_ASKS))
+    text = hints.Ask(have.added_text(found, *have.like_added(found, director, repo, payload.get("transcript_path")), times == PRACTICE_ASKS))
     return [hints.hint("H-529", text, audit=audit)]
 
 
