@@ -1,7 +1,7 @@
 {
  "schema": "dw-kept/1",
- "about": "6.0.0 KI-407: where each thing 6.0.0 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept v6.0.0",
- "from": "6.0.0",
+ "about": "6.0.0 KI-407: where each thing 6.0.1 offered went, when it is not simply still there. Check: python -I -X utf8 tools/regress_all.py --kept previous",
+ "from": "6.0.1",
  "rows": [
   {
    "kind": "check",
