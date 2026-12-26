@@ -299,13 +299,15 @@ def main(argv=None):
     ap.add_argument("--all", action="store_true", help="everything each tool prints")
     ap.add_argument("--dry-run", action="store_true", help="only name the calls")
     ap.add_argument("--fresh", action="store_true", help="pretest: also run the checks that passed on the same content before")
+    ap.add_argument("--chose", metavar="WHAT", help="have: which way you took when a writing was held back because it is there already, and why")
+    ap.add_argument("--chosen", action="store_true", help="have: how often that was, and what came of it")
     ap.add_argument("--map", action="store_true", help="health: every rule, tool, test, list and document with its kind, purpose and state")
     a = ap.parse_args(argv)
     if a.map and a.what != "health":
         ap.error("--map goes with health")
     if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
         ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
-    if a.what == "have" and not " ".join(a.files).strip() and not a.dry_run:
+    if a.what == "have" and not " ".join(a.files).strip() and not a.dry_run and not a.chosen and not a.chose:
         ap.error("have needs what you want to do, or the name of a subject")
     if a.files and a.what not in ("dispatch", "done", "pretest", "have"):
         ap.error(f"{a.what} takes no file")
@@ -321,6 +323,18 @@ def main(argv=None):
         director = director or (state.parent if state else None)
         if a.dry_run:
             print(f"已經有的: have_it.py have() {' '.join(a.files)}".rstrip())
+            return 0
+        if a.chose or a.chosen:
+            if director is None:
+                print("DW have: NOT_CHECKED 這裡沒有 DIRECTOR 資料夾：用 --repo 指到專案")
+                return 2
+            have, home = _load("have_it"), runtime.project_state(repo) or pathlib.Path(director) / ".dw_state"
+            if a.chose:
+                last = next((r["asked"] for r in reversed(have.chosen_rows(home)) if r.get("asked")), None)
+                have.kept_choice(home, said=" ".join(a.chose.split())[:have.WHY_MOST], **{"for": last})
+                print("DW have: KEPT")
+            else:
+                print("\n".join(have.choices(home)))
             return 0
         result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
         print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE_ALIKE' if result['topics'] else 'NONE'} found={result['found']}"]))

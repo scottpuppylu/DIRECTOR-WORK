@@ -276,3 +276,68 @@ def test_610_529_what_is_not_asked(tmp):
     (root / "DIRECTOR" / "director_work.json").write_text(json.dumps({"runtime": {"hints": {"off": ["H-529"], "practice_files": ["docs/HOW.md"]}}}), encoding="utf-8")
     plan.write_text(plan.read_text(encoding="utf-8") + "- 這個專案說了不要提醒，所以加再長的一段也不會出聲\n", encoding="utf-8")
     check("529: a project that turned it off", "H-529" not in ask(), None)
+
+
+def u610_before(root, tool, tool_input, session="s-1"):
+    """What the hook answers before the call: "" or the reason it is held back."""
+    payload = {"hook_event_name": "PreToolUse", "session_id": session, "cwd": str(root), "tool_name": tool, "tool_input": tool_input,
+               "transcript_path": str(root / "talk" / f"{session}.jsonl")}
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "before"], input=json.dumps(payload).encode("utf-8"),
+                          capture_output=True, cwd=root)
+    out = done.stdout.decode("utf-8").strip()
+    check("540: the hook ends well", done.returncode == 0, done.stderr.decode("utf-8", "replace")[-600:])
+    answer = json.loads(out)["hookSpecificOutput"] if out else {}
+    check("540: a stop is a deny with its reason", not answer or answer["permissionDecision"] == "deny", out)
+    return answer.get("permissionDecisionReason", "")
+
+
+def test_610_540_asked_before_it_is_written(tmp):
+    """The trial of 2026-12-27 with a real model: asked after the writing, it changed one line and kept its own new set of rules. Asked before, with the
+    thing itself in front of it, nothing is written yet. Once: the next writing passes whatever it says, and nothing is asked again afterwards."""
+    root = u610_project(tmp, "u540", {"DIRECTOR/PLAN.md": "# 計劃\n\n1. 第二關的地圖\n", "AGENTS.md": "# 規則\n\n- 用繁體中文\n", "tools/build.py": '"""把遊戲打包成壓縮檔。"""\n'})
+    u610_start(root)
+    write = f"python - <<'EOF'\nimport pathlib\np = pathlib.Path('DIRECTOR/PLAN.md')\np.write_text(p.read_text(encoding='utf-8') + '''\n- {U610_HAVE}\n''', encoding='utf-8')\nEOF"
+    told = u610_before(root, "Bash", {"command": write})
+    check("540: held back, with the words of what is there", "還沒寫" in told and "docs/01_roles_authority.md:" in told and "動手前先想有沒有更" in told, told)
+    check("540: three ways on", all(w in told for w in ("用現成的", "改原來那條", "真的不一樣", "再寫一次就放行")), told)
+    check("540: short", u610_tokens(told) <= 220, (u610_tokens(told), told))
+    check("540: the second time it passes", u610_before(root, "Bash", {"command": write}) == "", "")
+    with open(root / "DIRECTOR" / "PLAN.md", "a", encoding="utf-8") as fh:
+        fh.write(f"\n- {U610_HAVE}\n")
+    after = u610_after(root, "Bash", {"command": write})[1]
+    check("540: not asked again after the writing", "H-529" not in after, after)
+    kept = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "dw.py"), "have", "--repo", str(root), "--chose", "不一樣：這是本專案的派工門檻"], capture_output=True)
+    out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "dw.py"), "have", "--repo", str(root), "--chosen"], capture_output=True).stdout.decode("utf-8")
+    check("540: what came of it is kept", kept.returncode == 0 and "停過 1 次：照寫 1 次" in out and "本專案的派工門檻" in out, out)
+    # the same matter in another file, in another conversation
+    check("540: the same matter once", u610_before(root, "Write", {"file_path": str(root / "DIRECTOR" / "THINK.md"), "content": f"# 制度\n\n{U610_HAVE}\n"}, "s-2") == "", "")
+
+
+def test_610_540_a_tool_that_is_there(tmp):
+    root = u610_project(tmp, "u540t", {"AGENTS.md": "# 規則\n", "tools/build.py": '"""把遊戲打包成壓縮檔，檔名帶版本編號，放進 out 資料夾。"""\n'})
+    told = u610_before(root, "Write", {"file_path": "tools/find_unwired.py", "content": '"""找出蓋好的保護機制哪些沒接上、沒有人用。"""\nimport os\n'})
+    check("540: DW's own tool is named with what it does", "還沒寫" in told and "tools/" in told and "doctor.py" in told, told)
+    check("540: and passes", u610_before(root, "Write", {"file_path": "tools/find_unwired.py", "content": '"""找出蓋好的保護機制哪些沒接上、沒有人用。"""\n'}) == "", "")
+    told = u610_before(root, "Bash", {"command": "cat > tools/pack_game.py <<'EOF'\n# 把遊戲打包成壓縮檔，檔名帶版本編號\nimport zipfile\nEOF"}, "s-3")
+    check("540: the project's own tool too", "tools/build.py" in told, told)
+
+
+def test_610_540_what_is_not_held_back(tmp):
+    root = u610_project(tmp, "u540n", {"DIRECTOR/PLAN.md": f"# 計劃\n\n1. 第二關的地圖\n2. {U610_HAVE}\n", "AGENTS.md": "# 規則\n\n- 用繁體中文\n",
+                                       "DIRECTOR/DECISION_REGISTER.md": "# 決定\n", "DIRECTOR/RESUME_STATE.md": "PROGRESS: x\n", "tools/build.py": "x = 1\n"})
+    calls = {
+        "a rule of the project's own": ("Bash", {"command": "echo '- 所有美術檔名用小寫加底線，每次改地圖要一起改小地圖' >> AGENTS.md"}),
+        "code of the product": ("Write", {"file_path": "src/think.py", "content": f'"""{U610_HAVE}"""\n'}),
+        "a page of the product": ("Write", {"file_path": "docs/story.md", "content": f"{U610_HAVE}\n"}),
+        "how things stand": ("Bash", {"command": f"echo '- {U610_HAVE}' >> DIRECTOR/RESUME_STATE.md"}),
+        "what the user decided": ("Bash", {"command": f"echo '| PO-02 | {U610_HAVE} |' >> DIRECTOR/DECISION_REGISTER.md"}),
+        "the line that is changed": ("Edit", {"file_path": "DIRECTOR/PLAN.md", "old_string": f"2. {U610_HAVE}", "new_string": f"2. {U610_HAVE}，小修正除外"}),
+        "one that points to what is there": ("Bash", {"command": f"echo '- {U610_HAVE}（照 PLAN.md、docs/01_roles_authority.md 和 PURPOSE.md）' >> AGENTS.md"}),
+        "a tool that is changed": ("Edit", {"file_path": "tools/build.py", "old_string": "x = 1", "new_string": "# 找出蓋好的保護機制哪些沒接上、沒有人用\nx = 1"}),
+        "a new tool of the product": ("Write", {"file_path": "tools/map_convert.py", "content": '"""把地圖檔轉成遊戲用的格式，檢查每一格都走得到。"""\n'}),
+        "looking for it": ("Bash", {"command": f"grep -rn '{U610_HAVE}' DIRECTOR/PLAN.md AGENTS.md"}),
+        "the list from DW's own form": ("Write", {"file_path": "DIRECTOR/IDEAS.md", "content": "# IDEAS（還沒變成工單的點子；採用時開工單，在狀態欄寫工單編號）\n"}),
+    }
+    for n, (what, (tool, given)) in enumerate(calls.items()):
+        told = u610_before(root, tool, given, f"n-{n}")
+        check(f"540: {what} is not held back", told == "", told)

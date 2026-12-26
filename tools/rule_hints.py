@@ -39,6 +39,7 @@ state_dir defaults to <repo>/.dw_state.
   H-403   403   a design or decision was just changed (design_files, design_min characters or more, or a new DD row; by an edit or by a
                 command) and nothing was asked outside since the user last spoke (LOOK_HOURS at most): once a day for one file        PostToolUse
   H-420   420   director_work.json was just written and a file its project_rules name gives nothing when read     PostToolUse
+  H-540   540   a rule or a tool is about to be written that is there already in very like words: before_writing(), a stop once   PreToolUse
   H-405   405   an order was handed out this round and dispatch_check.py --order never ran on it                     Stop
   H-455   455   the Director's own conversation changed a file of the project (by an edit or by a command: what changed on the disk) that no
                 open order holds, or whose order was not checked since it was last changed: once for one order      PostToolUse, Stop
@@ -809,6 +810,7 @@ def written_here(top, rel, since):
 
 
 PRACTICE_ASKS = 4  # H-529 a round
+STOPS = 2  # a round: how often a call is held back for one question
 ONLY_READ = re.compile(r"(?:Read|Grep|Glob|LS|WebFetch|WebSearch|ToolSearch|TodoWrite)$")  # the next call looks at what these left
 
 
@@ -831,6 +833,7 @@ def practice_added(payload, repo, session, state_dir, audit=None, now=None):
     director = state.parent
     since = _now(now).timestamp() - (payload.get("duration_ms") or 0) / 1000 - 30
     found = [(name, lines) for name, lines in have.added(director, repo, state, payload.get("transcript_path")) if not brought(name, since)]
+    found = [(name, lines) for name, lines in found if len(have.looked_at(state, lines)) < 0.7 * len(lines)]  # asked about before the writing
     if not found or "H-529" in set(settings(repo)[0].get("off") or []) or have.asked_before(state, found):
         return []
     times = _bump(state_dir, session, practice=1)["counts"]["practice"]
@@ -839,6 +842,53 @@ def practice_added(payload, repo, session, state_dir, audit=None, now=None):
     hints = _load("hints")
     text = hints.Ask(have.added_text(found, *have.like_added(found, director, repo, payload.get("transcript_path")), times == PRACTICE_ASKS))
     return [hints.hint("H-529", text, audit=audit)]
+
+
+def before_writing(payload, repo, *, audit=None, now=None):
+    """6.1.0 (KI-529, KI-540): "" or the text that holds back this one call, because what it is about to write down as a rule, or make as a tool, is there
+    already in very like words: the thing itself, and three ways on. THE CONNECTION POINT for a PreToolUse hook: called last, when every check let the
+    call go; a text means deny with that text. The next writing passes whatever it says, the same matter is not asked about again, at most STOPS a round,
+    and any error lets the call go. What came of it is kept (have_it.choices)."""
+    try:
+        tool, given = str(payload.get("tool_name") or ""), payload.get("tool_input")
+        command = str(given.get("command") or "") if isinstance(given, dict) and tool in ("Bash", "PowerShell") else ""
+        if payload.get("agent_id") or os.environ.get(_load("_runtime").SAMPLE_ENV) or not isinstance(given, dict) or not (command or WRITE_TOOLS.match(tool)):
+            return ""
+        have = _load("have_it")
+        if command and not (have.REDIRECT.search(command) or have.WRITES.search(command)):
+            return ""
+        state = _load("_runtime").project_state(repo)
+        if state is None or "H-540" in set(settings(repo)[0].get("off") or []):
+            return ""
+        talk, director = payload.get("transcript_path"), state.parent
+        found = have.about_to(given, command, payload.get("cwd"), director, repo, talk)
+        if not found:
+            return ""
+        session, lines = str(payload.get("session_id") or "-"), [line for _, _, lines, _ in found for line in lines]
+        have.looked_at(state, lines, keep=True)
+        rounds, entry = _round(state, session)
+        waits = entry.pop("held", None)
+        if waits:  # what was held back comes again, or something else in its place: it passes
+            rounds[session] = entry
+            _write_json(state / ROUNDS, rounds)
+            if have.much_the_same(waits["words"], " ".join(lines)):
+                have.kept_choice(state, again=waits["id"])
+            return ""
+        near = have.there_already(found, director, repo, talk) if entry.get("counts", {}).get("stops", 0) < STOPS else None
+        if not near or have.asked_before(state, [("", [near[0]])]):
+            return ""
+        words, rows = near
+        key = hashlib.sha256(words.encode("utf-8")).hexdigest()[:8]
+        _bump(state, session, stops=1)
+        rounds, entry = _round(state, session)
+        entry["held"] = {"id": key, "words": words[:400]}
+        rounds[session] = entry
+        _write_json(state / ROUNDS, rounds)
+        have.kept_choice(state, asked=key, file=pathlib.Path(found[0][0]).name, words=words[:120], like=[r[0] for r in rows])
+        hints = _load("hints")
+        return hints.hint("H-540", hints.Ask(have.before_text(words, rows)), audit=audit)
+    except Exception:  # noqa: BLE001 - it never costs a call that every check let go
+        return ""
 
 
 def own_hands(payload, roles):
@@ -1325,6 +1375,8 @@ def main(argv=None):
     e.add_argument("--state-dir")
     e.add_argument("--audit")
     e.add_argument("--now")
+    b = sub.add_parser("before", help="6.1.0 (KI-540): a PreToolUse hook of its own: holds back once what is there already; for a project whose guard does not ask")
+    b.add_argument("--repo")
     a_ = sub.add_parser("approve", help="keep the user's approval of one action")
     for name in ("--action", "--words", "--scope", "--source"):
         a_.add_argument(name, required=True)
@@ -1360,6 +1412,13 @@ def main(argv=None):
             return 0  # a reminder never fails the hook
         for line in for_event(a.event, payload, a.repo, state_dir=state_of(a), audit=a.audit, now=now):
             print(line)
+        return 0
+    if a.cmd == "before":
+        with contextlib.suppress(Exception):  # it never costs a call
+            payload = json.loads(_load("_runtime").hook_text())
+            text = before_writing(payload, a.repo or payload.get("cwd") or ".")
+            if text:
+                return _load("_runtime").hook_block(text, _load("_runtime").PRETOOL_JSON)
         return 0
     if a.cmd == "approve":
         entry = record_approval(state_of(a), a.action, a.words, a.scope, a.source, a.audit, a.session_id,

@@ -1678,7 +1678,7 @@
 ["tools/delete_guard.py","工具","","刪除前：候選路徑還有沒有被追蹤檔（`git grep -F`）或 RESUME_STATE／計畫檔（`--refs`）提到；有就 exit 1。從不刪檔"]
 ["tools/delivery.py","工具","","交付合約（C2 硬底線、C4）：`record` 只在候選 commit 就是要交付的 HEAD、也是工單最新裁決（檔名有 VERDICT 和工單 ID）的 `CANDIDATE_HEAD` 時寫 `DIRECTOR/evidence/DELIVERY.json`（`--order` 必填，Direct 工單是唯一不用裁決的例外），記每個交付檔的大小和 SHA-256（commit 裡的檔取 commit 的版本，有沒 commit …"]
 ["tools/dispatch_check.py","工具","","派工紀錄：DISPATCH 行沒寫難度類別和 effort、或 effort 不在 `docs/05` 的表裡，印 WARN；`--dup` 派工前比對各線 NEXT_STEP 和最近 commit，重疊高就 WARN；3.0.0 起 log 有 DISPATCH 行而初衷卡沒過 `spec_gate` 是 FAIL（5.1.0 起使用者關閉了規格閘門就印一行 `SPEC_GATE: OFF`、不算 FAIL，KI-313）；6.0.…"]
-["tools/doctor.py","工具","","2.3.0 `--licenses` 列出快到期的授權和持有的工具。報告一個 worktree 實際生效的防護：claude 版本（生效的那個和 PATH 上每一個）、平台有自己的掛鉤檔時照 `VARIANT.json` 的 `hook_files` 看 hook_guard 和 audit_log（6.0.0，KI-444）、各設定層合併後的 hook、動作紀錄、權限規則、`CLAUDE_CODE_SUBPROCESS_ENV_SC…"]
+["tools/doctor.py","工具","","報告一個 worktree 實際生效的防護：claude 版本（生效的那個和 PATH 上每一個）、平台有自己的掛鉤檔時照 `VARIANT.json` 的 `hook_files` 看 hook_guard 和 audit_log（6.0.0，KI-444）、各設定層合併後的 hook、動作紀錄、權限規則、`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`、隔離、worktree、各 worktree 最近有沒有 …"]
 ["tools/dw.py","工具","","一個入口：開工、派工、看清單、交件、健康檢查、用量、測試前，各一個指令，幫你叫該跑的工具；先說到期的事，最後說哪些沒查（見下面「dw.py」）"]
 ["tools/dwlock.py","工具","","`run --class FUNC｜PERF --purpose 用途 -- 指令`、`acquire` / `release` / `status` / `precheck`。鎖檔記 PID、程式名、啟動時間、用途；主人死了才回收（`RECLAIMED`），活著只警告 `~ WARN LOCK_OLD`。PERF 獨佔；FUNC 只在 PERF 跑時等，最多 `func_max_parallel` 個（預設 `max(1, 核心數 …"]
 ["tools/evidence_record.py","工具","","跑驗收指令，留下 exit code、輸出結尾、產物 SHA-256；之後可重新比對。6.0.0 `run --reuse`（KI-393）：同一個提交、同樣的內容、同樣的指令和環境已經通過過，就指到那份紀錄，不再跑；`--uses 檔`、`--uses-env 名稱` 寫 git 看不到但會用到的，`--fresh` 強制跑。失敗過、別張工單的、產物不見的、每第 10 次，都照跑；量速度和找偶發問題的不要用。6.0.0（KI-477…"]

@@ -49,7 +49,9 @@ Last line HAVE_IT: FOUND|NONE|BROKEN or STOPPED_WORK: WARN|OK. Exit 0; 1 for BRO
 """
 import argparse
 import collections
+import contextlib
 import datetime
+import fnmatch
 import hashlib
 import difflib
 import importlib.util
@@ -668,6 +670,22 @@ def asked_before(state, passages):
     return False
 
 
+def much_the_same(text, other):
+    mine, held = set(pairs(text)), set(pairs(other))
+    return len(mine & held) >= SAME * len(mine)
+
+
+def looked_at(state, lines, keep=False):
+    """Of LINES those a look before the writing covered already (KEEP: put them there): what was asked about beforehand is not asked about again."""
+    book = _seen(state, SEEN) or {}
+    marks = {hashlib.sha256(re.sub(r"\s+", " ", line).strip().encode("utf-8")).hexdigest()[:10]: line for line in lines}
+    held = book.get("looked", [])
+    if keep and set(marks) - set(held):
+        _load("_runtime").ready_state_dir(pathlib.Path(state))
+        _load("_common").write_json_atomic(pathlib.Path(state) / SEEN, {**book, "looked": list(dict.fromkeys([*held, *marks]))[-600:]})
+    return [line for mark, line in marks.items() if mark in held]
+
+
 def added_text(passages, rows, subjects, last=False):
     """One short line for the model: what came in, where something like it stands, one question. The words only sort; the reader decides."""
     new = " ".join(line for _, lines in passages for line in lines)
@@ -677,6 +695,164 @@ def added_text(passages, rows, subjects, last=False):
     choose = f"dw.py have {'／'.join(subjects[:2 if like else 3]) or '<主題>'}"
     return (f"{where} 多了「{short(first.replace('*', ''), 24)}」。" + (f"已有相近的：{like}。是同一件就改原本那條、這裡留一句指過去；不是，看主題：{choose}（挑一個）"
             if like else f"字面沒有相近的，不代表沒有：先挑最接近的主題查（{choose}，都不對就換說法查），有就改原本那條") + ("。這一輪不再問" if last else ""))
+
+
+# ---- 6.1.0 (KI-529): before the writing: a rule, a tool, a check that is there already ----
+
+SCRIPT = re.compile(r"\.(?:py|sh|bash|ps1|bat|cmd|m?js|ts|rb|pl)$", re.I)
+TOOL_FOLDERS = {"tools", "scripts", "bin", "hooks", "checks"}  # where a project keeps its own tools; the code of the product is not asked about
+REDIRECT = re.compile(r"(?<![0-9&>=<-])>{1,2}\s*[\"']?([^\s\"'<>|;&()]+)")
+WRITES = re.compile(r"\btee\b|write_text|write_bytes|\.write(?:lines)?\(|open\([^)\n]*,\s*[\"'][wax]|\bsed\s+(?:-\w+\s+)*-i|(?:Set|Add)-Content|Out-File|"
+                    r"WriteAllText|AppendAllText|(?:write|append)File(?:Sync)?\(", re.I)
+NAMED = re.compile(r"[^\s\"'<>|;&()=,`]+\.\w{1,5}(?![\w.])")
+CHOICES, WHY_MOST = "practice_choices.jsonl", 200
+
+
+def said_first(text, name):
+    """What a program says of itself: its name and the first words of its description or first comment."""
+    found = re.search(r'"""(.+?)(?:\n\s*\n|""")', text, re.S) or re.search(r"(?m)((?:^\s*(?:#(?!!)|//|/?\*+)\s?.*\n?)+)", text)
+    return re.sub(r"\s+", " ", f"{pathlib.PurePath(name).stem.replace('_', ' ').replace('-', ' ')} {re.sub(r'(?m)^[ ]*(?:#|//|/?[*]+)', '', found[1]) if found else ''}")[:300].strip()
+
+
+def here(name):
+    """A path as this system has it: Git Bash writes the letter of a drive as the first folder."""
+    return re.sub(r"^/([A-Za-z])(?=/)", r"\1:", name) if os.name == "nt" else name
+
+
+def about_to(tool_input, command, cwd, director, repo, transcript=None):
+    """[(path, "rule" | "tool", [text], [what goes])]: what this call is about to put into a file that says how the project works, or the new tool it is about
+    to make. By where the file is and what stands in it, never by what the words may mean. A line that is only changed is no new one, and what the
+    user decided (the decision register) is written down unasked."""
+    cwd, places = pathlib.Path(cwd or repo), practice_places(director, repo, transcript)
+    if command:
+        names = [m[1] for m in REDIRECT.finditer(command)] + (NAMED.findall(command) if WRITES.search(command) else [])
+        moved = re.match(r"\s*cd\s+[\"']?([^\s\"';&]+)", command)
+        cwd = cwd / here(moved[1]) if moved else cwd
+        text = "\n".join(command.splitlines()[1:] if "\n" in command.strip() else [a or b for a, b in re.findall(r"\"([^\"]{16,})\"|'([^']{16,})'", command)])
+        gone = []
+    else:
+        names = [next((tool_input[k] for k in ("file_path", "path", "notebook_path", "filename") if isinstance(tool_input.get(k), str)), "")]
+        edits = [e for e in [tool_input, *(tool_input.get("edits") or [])] if isinstance(e, dict)]
+        text = "\n".join(e[k] for e in edits for k in ("content", "new_string", "text") if isinstance(e.get(k), str))
+        gone = [line for e in edits if isinstance(e.get("old_string"), str) for line in e["old_string"].splitlines()]
+    out = []
+    for name in dict.fromkeys(n for n in names if n and not re.search(r"[*?]|://", n)):
+        path = pathlib.Path(os.path.normpath(cwd / here(re.sub(r"^\$\{?\w+\}?/", "", name))))
+        there = path.is_file()
+        held = read(path) if there and path.stat().st_size <= RECORD_LIMIT else ""
+        if path.suffix.lower() == ".md":
+            rule = any(path.parent == (pathlib.Path(folder) / pattern).parent and fnmatch.fnmatch(path.name.lower(), pathlib.PurePath(pattern).name.lower())
+                       and not (kind == "總監的檔" and STATE_FILES.search(path.name)) for kind, folder, pattern in places)
+            if not rule or path.name.upper().startswith("DECISION_REGISTER"):
+                continue
+            was = {re.sub(r"\s+", " ", line).strip() for line in held.splitlines()}
+            lost = gone + ([line for line in was if line and line not in text] if not command and "content" in tool_input else [])
+            changed = [set(pairs(line)) for line in lost if len(line) >= 10]
+            if command:  # a program that puts one text for another holds both; the old one is still in the file
+                changed += [set(pairs(piece)) for piece in re.findall(r"[^\n\"']{10,}", text) if held and piece in held]
+            new = []
+            for line in text.splitlines():
+                words, held_by = re.sub(r"\s+", " ", line.strip(" |#>*-\t")).strip(), set(pairs(line))
+                if len(words) >= LEAST and re.sub(r"\s+", " ", line).strip() not in was and not any(len(held_by & old) >= 0.5 * min(len(held_by), len(old)) for old in changed):
+                    new.append(line.strip())
+            if new:
+                out.append((str(path), "rule", new, lost))
+        elif SCRIPT.search(path.name) and not there and path.parent.name.lower() in TOOL_FOLDERS and pathlib.Path(repo).resolve() in path.resolve().parents:
+            out.append((str(path), "tool", [said_first(text, path.name)], []))
+    return out
+
+
+def tool_rows(repo, folder):
+    """The project's own tools in FOLDER: [where, "工具", "", what each says of itself, []]."""
+    try:
+        files = sorted(p for p in pathlib.Path(folder).iterdir() if p.is_file() and SCRIPT.search(p.name) and p.stat().st_size < 1 << 20)[:400]
+    except OSError:
+        return []
+    return [[pathlib.Path(os.path.relpath(p, repo)).as_posix(), "工具", "", said_first(read(p)[:4000], p.name), []] for p in files]
+
+
+def subject_of(text, rows):
+    """The subject whose name (three characters or more) stands nearly whole in TEXT, one line of at most 60 characters, or None."""
+    for topic in near_topics(text[:60], rows, 8):
+        signs = {c for c in topic["name"] if c > "\u3000" and c.isalnum()}
+        weight = {c: math.log(1 + len(rows) / (1 + sum(c in r[3] for r in rows))) for c in signs}
+        if len(signs) >= 3 and sum(w for c, w in weight.items() if c in text[:60]) >= 0.7 * sum(weight.values()):
+            return topic
+    return None
+
+
+def there_already(found, director, repo, transcript=None):
+    """(the words that are about to be written, [row]) when something very like it is there, else None. A row that the new text points to is no find, nor is the line
+    that this one takes the place of."""
+    dw = dw_rows()
+    files = practice_files(practice_places(director, repo, transcript))
+    own, _ = practice_rows({f: k for f, k in files.items() if not_dw([f], director)})
+    whole = "\n".join(line for _, _, lines, _ in found for line in lines).lower()
+    bare = lambda line: re.sub(r"[*`_\s]+", "", line).strip("|#>-")  # noqa: E731
+    goes = {bare(line) for _, _, _, lost in found for line in lost}
+    pointed = lambda r: pathlib.PurePath(r[0].rpartition(":")[0] or r[0]).stem.lower() in whole or r[2] and r[2].lower() in whole  # noqa: E731
+    best = None
+    for path, kind, lines, _ in found:
+        rows = [r for r in dw + ([r + [[]] for r in own] if kind == "rule" else tool_rows(repo, pathlib.Path(path).parent)) if not pointed(r) and bare(r[3]) not in goes]
+        for line in sorted(lines, key=len, reverse=True)[:12]:
+            words = re.sub(r"\s+", " ", line.strip(" |#>*-\t")).strip()
+            mine, near = pairs(words), closest(words, rows, 2)
+            if any(r[0].startswith("templates/") and words.lower() in r[3].lower() for _, r in near):
+                continue  # the template itself is being used
+            like = [(score, r) for score, r in near if len(mine) >= 8 and
+                    (score >= 3 and sum(p in r[3].lower() for p in mine) >= 0.2 * len(mine) or score >= 2.3 and sum(p in r[3].lower() for p in mine) >= 0.35 * len(mine))]
+            if like and (best is None or like[0][0] > best[0]):
+                topic = near_topics(words, dw, 1)
+                keys = [r for r in key_rows(topic[0], dw)[:1] if topic and named_in(topic[0], words) and not pointed(r)] if topic else []
+                best = like[0][0], words, list({r[0]: r for r in keys + [r for _, r in like]}.values())
+        if best is None:
+            for line in [n for n in lines if kind == "tool" or n.startswith("#") or len(n) <= 60]:
+                topic = subject_of(re.sub(r"\s+", " ", line.strip(" |#>*-\t")), rows)
+                named = [r for r in rows if topic and topic["name"] in r[4]]
+                keys = [r for r in key_rows(topic, rows) if not pointed(r)] if topic else []
+                if named and len(keys) == len(key_rows(topic, rows)):
+                    first = {item: n for n, item in enumerate(topic["items"])}
+                    best = 0, line.strip(" |#>*-\t"), (keys or sorted(named, key=lambda r: (not r[0].startswith("tools/"), first.get(r[0], 999))))[:2]
+                    break
+    return best[1:] if best else None
+
+
+def before_text(words, rows):
+    """What the model reads instead of having it written: the thing itself, and three ways on."""
+    new, two = words, rows[:2]
+    most = 56 if len(two) == 1 else 29
+    like = "；".join(f"{r[0]}「{short(r[3], most) if r[1] == '工具' else part_like(r[3], new, most)}」" for r in two)
+    return (f"還沒寫。「{short(words.replace('*', ''), 20)}」已經有很像的：{like}。先選：用現成的／改原來那條／真的不一樣（說差在哪），"
+            "記一句 dw.py have --chose \"…\"。再寫一次就放行，不再問")
+
+
+def kept_choice(state, **what):
+    """One line more in CHOICES: what was asked, what was said, what was written all the same."""
+    path = pathlib.Path(state) / CHOICES
+    _load("_runtime").ready_state_dir(pathlib.Path(state))
+    with open(path, "a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), **what}, ensure_ascii=False) + "\n")
+
+
+def chosen_rows(state):
+    rows = []
+    for line in read(pathlib.Path(state) / CHOICES).splitlines():
+        with contextlib.suppress(ValueError):
+            rows.append(json.loads(line))
+    return rows
+
+
+def choices(state):
+    """The lines of `dw.py have --chosen`: how often something very like it was there already, and what came of it."""
+    rows = chosen_rows(state)
+    asked = [r for r in rows if r.get("asked")]
+    again = {r["again"] for r in rows if r.get("again")}
+    said = [r for r in rows if r.get("said")]
+    out = [f"動筆前停過 {len(asked)} 次：照寫 {sum(r['asked'] in again for r in asked)} 次，沒有再寫同一段 {sum(r['asked'] not in again for r in asked)} 次；說了怎麼選 {len(said)} 次"]
+    for r in asked[-10:]:
+        why = next((s["said"] for s in said if s.get("for") == r["asked"]), "沒說")
+        out.append(f"- {r['at'][:16]} {r.get('file', '')}「{short(r.get('words', ''), 40)}」像 {'、'.join(r.get('like', []))}：{'照寫' if r['asked'] in again else '沒有照寫'}（{why}）")
+    return out
 
 
 def not_dw(paths, director):

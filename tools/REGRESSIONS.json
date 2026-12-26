@@ -6538,6 +6538,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "words with nothing alike: said so, with the nearest subjects and their tools to choose from, not three lines that have nothing to do with it"
+    },
+    {
+      "name": "test_610_540_asked_before_it_is_written",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a rule very like one that is there is held back once before it is written, with the words of what is there; the next writing passes; nothing is asked twice"
+    },
+    {
+      "name": "test_610_540_a_tool_that_is_there",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a new tool like one of DW or of the project is held back once, by name and purpose"
+    },
+    {
+      "name": "test_610_540_what_is_not_held_back",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "product code, notes of how things stand, decisions of the user, changed lines, what points to the existing one: never held back"
     }
   ]
 }
