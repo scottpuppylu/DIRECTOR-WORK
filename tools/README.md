@@ -114,7 +114,7 @@ python -I -X utf8 setup_project_settings.py --runtime-guard --protect-director <
 - 引號（5.0.0 C2W，從 cld 的 KI-205 拉回基板，和 KI-206 的 `hook_words` 同一套）：hook 指令裡含 `$`、反引號或反斜線的字用單引號寫（`'` 寫成 `'''`），其他字照舊用雙引號（`shell_command`）。hook 是用 sh（Windows 上是 Git Bash）跑的，雙引號裡的 `$` 會被展開，所以專案放在 `a$b` 這種資料夾時，暫停旗標和動作紀錄的路徑會變成別的。兩種寫法都由 `hook_words` 讀；我們的 hook 還是舊的雙引號時回報 `MISSING (hook quoting (KI-205))`，`--apply` 改寫。測試：`test_pb2_hook_quote_shell`。
 - 使用者層設定（家目錄的 `.claude/`）絕不碰。
 - 設定檔欄位見 `../director_work.example.json`；命令列參數優先於設定檔。
-- **設定檔在哪（5.1.0，KI-304）**：沒給 `--config` 時，先用上次 `--apply` 用的那一份（記在 `<git common dir>/director-work-config.json`，所有 worktree 共用，不會被 commit；印一行 `CONFIG ... (remembered ...)`），再找 worktree 根目錄和 `DIRECTOR/`、`DIRECTOR/<名稱>/`、worktree 旁邊的 `DIRECTOR/`，最後找主 checkout 的同樣位置。同一層找到兩份、或 `--config` 指的檔不存在：印 `CONFIG_UNCLEAR` 並停下，exit 1。完全沒有設定檔照舊可以跑。`_runtime.project_config()` 是共用的找法，`guard_check.py`、`doctor.py` 用同一個。
+- **設定檔在哪（5.1.0，KI-304）**：沒給 `--config` 時，先用上次 `--apply` 用的那一份（記在 `<git common dir>/director-work-config.json`，所有 worktree 共用，不會被 commit；印一行 `CONFIG ... (remembered ...)`），再找 worktree 根目錄和 `DIRECTOR/`、`DIRECTOR/<名稱>/`、worktree 旁邊的 `DIRECTOR/`（磁碟根目錄、家目錄的不算），最後找主 checkout 的同樣位置。同一層找到兩份、或 `--config` 指的檔不存在：印 `CONFIG_UNCLEAR` 並停下，exit 1。沒有設定檔照舊可以跑。共用的找法是 `_runtime.project_config()`。
 - **給了選項卻沒作用（5.1.0，KI-304）**：`--guard-mode`、`--guard-review`、`--pause-flag`、`--director-worktree` 沒有對應的 hook 可以放時印 `NO_EFFECT <選項> ... needs ...`，結果不會是 `RESULT OK`（exit 1）。例：只給 `--guard-mode block`、沒給 `--hooks`。
 - **專案自己的 hook 包裝檔（5.1.0，KI-305）**：PreToolUse 跑的是專案自己的程式（裡面再叫 `hook_guard.py`）時，在 `director_work.json` 寫 `"guard_wrapper": "<檔名>.py"`。setup 把它當成已裝好的防護：不再加回原版，旁邊多出來的原版 `hook_guard.py` 會拿掉（`--hook pre-tool` 那一項保留），沒有這個 hook 的 worktree 從別的 worktree 照抄一份。採用前會實際跑一次：`git status` 要安靜放行，`git reset --hard`、`git push --force` 至少對一個有反應；不合格就印 `~ WARN guard_wrapper`，原版留著。doctor 用同樣方法測，並顯示底下那份 DIRECTOR-WORK 的版本，舊了印 WARN。
 - 新開 worktree 後要再跑一次（這個檔案不跟著 git 走）。
@@ -459,7 +459,7 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   | `wake_margin` | 額度重置後隔 2 到 3 分鐘才醒；`use` 寫分鐘數，最少 `1`（stop_gate.py wake、reset_time.py） |
   | `archive_done` | 接續檔只搬標了完成的段落（resume_archive.py） |
 
-- **狀態檔放哪裡（6.0.0，KI-371）**：`_runtime.state_home`。往上找到 `DIRECTOR/`（有 `DIRECTOR_LOG.md` 或 `director_work.json`）就用它的 `.dw_state/`，不然用 git 根目錄的；停在第一個 git 根目錄，所以每個工作資料夾和裡面的小 repo 各自一份。舊位置的紀錄抄過來一次（`adopted.json` 記哪些抄過），原檔留著。
+- **狀態檔放哪裡（6.0.0，KI-371）**：`_runtime.state_home`。往上找 `DIRECTOR/`（有 `DIRECTOR_LOG.md` 或 `director_work.json`）用它的 `.dw_state/`，沒有就用 git 根目錄的；停在第一個 git 根目錄，工作資料夾和小 repo 各自一份。磁碟根目錄、家目錄的 `DIRECTOR/` 只管那一層（KI-521）。舊紀錄抄過來一次（`adopted.json`），原檔留著。
 - **沒寫 `DW_RULES` 的工單（6.0.0，KI-457）**：`dispatch_check.py --order` 用安裝紀錄的 `since`、`UPGRADES.md`、第一張 6.0.0 工單找升級時間，再看 git、派工紀錄和檔案建立時間。升級後才有的照新工單查，少別的欄位就不過；只少這一行、升級前就有、升級前最近 5 張多數沒寫（專案自己的格式，提醒總監一次登記 `order_form`）、已登記 `order_form` 的，只列出來；查不出來印 `NOT_CHECKED ORDER_FIELDS`，不擋。每張都會印「少 N 項」。
 - **自動跑的檢查（6.0.0）**：`gate_check.py --papers DIRECTOR` 試讀登記的總表、索引、計畫（`setup_check.py`、`dw.py list` 和寫設定檔時會跑）；`handoff.py takeover` 對換手清單（開對話和 `dw.py start` 會跑）；`trap_export.py KNOWN_TRAPS.md --order 工單` 掃這張單改過的檔（`gate_check.py --match`、`dw.py done` 會跑）。
 - **看文字判斷的檢查（6.0.0，KI-404）**：下面這些檢查看到某些字就擋，程式分不出真正的意思。照舊擋；擋下時印 `READ_AND_GO` 和一行指令，總監讀過、確定沒有問題，跑 `consent.py judged J-編號 同意 --note "理由"` 就放行。

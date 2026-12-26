@@ -298,7 +298,7 @@ def main(argv=None):
         return 2
     director = runtime.tool_home(repo, config)
     if director is None:
-        print(f"DW {a.what}: NOT_CHECKED 這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案")
+        print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))
         return 2
     director, todo, skipped, ran, failed = pathlib.Path(director).resolve(), [], [], [], 0
     files = [str(pathlib.Path(f).resolve()) if a.what != "pretest" else f for f in a.files]
