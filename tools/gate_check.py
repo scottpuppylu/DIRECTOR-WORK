@@ -3003,7 +3003,7 @@ def check_test_request(text, notes):
 
 CHECKS = {"resume": check_resume, "order": check_order, "report": check_report, "verdict": check_verdict,
           "test-request": check_test_request, "po-acceptance": check_po_acceptance,
-          "po-message": lambda text, notes: sibling_tool("request_ledger").handover_problems(text, notes=notes)}  # 6.0.0 (KI-399, KI-400)
+          "po-message": lambda text, notes: sibling_tool("request_ledger").handover_problems(text)}  # 6.0.0 (KI-399, KI-400)
 
 
 def dated(kind, text):
@@ -4026,14 +4026,13 @@ def unread_blocks(base):
 
 
 def handover_check(folder, notes):
-    """6.0.0 (KI-399, KI-400): the newest message to the user (<!-- dw: po-message -->) has the three parts and every decision taken for him
-    with the words that undo it; a date without a source is a note. In a project whose orders are older than DW 6 it is a note."""
+    """6.0.0 (KI-399, KI-400): the newest message to the user (<!-- dw: po-message -->) has the three parts, every decision taken for him
+    with the words that undo it, and no date without a source. In a project whose orders are older than DW 6 it is a note."""
     base, ledger = director_base(folder), sibling_tool("request_ledger")
     found = ledger.messages_to_po(base)
     if found:
-        since, dates = datetime.date.fromtimestamp(found[-2].stat().st_mtime) if len(found) > 1 else None, []
-        lacks = [f"{found[-1].name}: {p}" for p in ledger.handover_problems(ledger.read(found[-1]), base, since, dates)]
-        notes += [f"{found[-1].name}: {d}" for d in dates]
+        since = datetime.date.fromtimestamp(found[-2].stat().st_mtime) if len(found) > 1 else None
+        lacks = [f"{found[-1].name}: {p}" for p in ledger.handover_problems(ledger.read(found[-1]), base, since)]
     else:
         lacks = ["PO_HANDOVER 找不到給使用者的交件訊息（第一行 <!-- dw: po-message -->）：`request_ledger.py handover` 印草稿，存進 DIRECTOR/ 再改"]
     if unread_blocks(base):

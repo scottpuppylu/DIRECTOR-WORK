@@ -6057,7 +6057,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "交件三段用鍵認得；改回去的那一句在引號裡就好，沒有就擋；日期沒出處只列出"
+      "expect": "交件三段用鍵認得；改回去的那一句在引號裡就好，沒有就擋；日期沒出處、使用者的話和決定紀錄也沒有那一天就擋"
     },
     {
       "name": "test_610_words_who_reviews_the_coordinator",
@@ -6081,7 +6081,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "計畫列看格子有沒有填或整格是狀態值；理由有沒有寫、不挑字，內容給總監讀"
+      "expect": "計畫列看格子有沒有填或整格是狀態值；取代的理由有沒有寫、不挑字；沒寫一致也沒寫取代的格子，總監讀過記下來才放行"
     },
     {
       "name": "test_610_words_reports_go_by_exit_codes",

@@ -137,7 +137,7 @@
    "kind": "check",
    "name": "b8c PO source: a closing report is checked too (--report)",
    "changed": "報告裡的轉述不再用句子找；轉述本來就不算同意，consent.py 只認使用者自己的話，收尾訊息由 stop_gate.py 照查",
-   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；工單的來源看 TRACES_TO"
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；工單的來源看 TRACES_TO；報告裡的轉述本來就不算同意，放不放行只看使用者自己的話，再查一次沒有多擋到什麼"
   },
   {
    "kind": "check",
@@ -155,7 +155,7 @@
    "kind": "check",
    "name": "hook #8: the same time marked 預計 passes",
    "changed": "以後的時間只看它在哪一格；是計畫的寫（未來）",
-   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；「預計」換一種說法就擋錯或放過"
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；「預計」換一種說法就擋錯或放過；沒有欄位的行分不出是紀錄還是活動日期，列出來就好，表頭和紀錄行照樣擋"
   },
   {
    "kind": "check",
@@ -215,7 +215,7 @@
    "kind": "check",
    "name": "order fields 4.0.0: ac_unitless({})",
    "changed": "改成只看效能列的數字有沒有單位（test_610_words_times_units_and_reviews）",
-   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；型號、版本、張數不是單位"
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；型號、版本、張數不是單位；只有效能列的數字少了單位會判不出過不過，其他列的數字是筆數"
   },
   {
    "kind": "check",
@@ -256,7 +256,7 @@
   {
    "kind": "report",
    "name": "tools/plan_check.py AR_NO_STANCE",
-   "changed": "改成 `~ READ PLAN_AR` 列出來讓總監讀；沒有 AR 編號、違反沒寫裁定照樣不過（610 a5）",
+   "changed": "沒寫一致、取代的格子改報 PLAN_AR_READ，總監讀過、記下來才放行；只有編號照樣 PLAN_AR_NO_STANCE（610 a5）",
    "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；一致、取代換一種說法就擋錯"
   },
   {
@@ -286,14 +286,6 @@
     "AR-1 太亮的顏色退過"
    ],
    "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；舊例子靠「適當」這個字；新的同名測試換成 FORBIDDEN 看不出是哪個檔，照樣列出來、不擋"
-  },
-  {
-   "kind": "old test",
-   "name": "test_b2b1_handing_in",
-   "checks": [
-    "b2b1 399 400 what lacks something does not go"
-   ],
-   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；日期旁邊沒寫出處改成列出來（盤點 A12），三段和使用者原話照樣要有"
   },
   {
    "kind": "old test",
@@ -353,7 +345,7 @@
     "plan 5.0.0 ar: templates/PLAN.md has its parts",
     "plan 5.0.0 ar: in process: ['no stance fails"
    ],
-   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；「一致／取代」以外的寫法改成列給總監讀；沒有 AR 編號、違反沒寫裁定照樣不過（610 a5）"
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；「一致／取代」以外的寫法改成總監讀過才放行；沒有 AR 編號、違反沒寫裁定照樣不過（610 a5）"
   },
   {
    "kind": "old test",

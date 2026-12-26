@@ -63,6 +63,12 @@ def test_b3a_words_in_orders_reports_and_plans(tmp):
     page.write_text("| WO | AR | KI |\n|---|---|---|\n| WO-1 | 取代 AR-3；違反：否 | — |\n\n## 研究覆蓋\n| 研究檔 | 狀態 |\n|---|---|\n| `PLAN.md` | READ |\n", encoding="utf-8")
     code, out = run("plan_check.py", page)
     check("b3a 11 no reason at all", code == 1 and "- PLAN_SUPERSEDE_NO_REASON" in out and "judged" not in out, out)  # 6.1.0 (KI-515): in any words it goes by itself
+    say = lambda cell: page.write_text(re.sub(r"(?m)^\| WO-1 \| .*? \|", f"| WO-1 | {cell} |", page.read_text(encoding="utf-8")), encoding="utf-8")  # noqa: E731
+    say("AR-3 と同じ；違反：否")
+    b3a_both("11 610 a stance in words of its own", lambda: run("plan_check.py", page), lambda c, o: c == 1 and "- PLAN_AR_READ WO-1" in o, lambda: say("AR-3 と違う；違反：否"))
+    say("取代 AR-3；違反：否")
+    code, out = run("plan_check.py", page)
+    check("b3a 11 610 what has no reason is not read away", code == 1 and "- PLAN_SUPERSEDE_NO_REASON" in out and "judged" not in out, out)
     page.write_text(page.read_text(encoding="utf-8").replace("取代 AR-3", "取代 AR-3：規格上週改了，舊條文不適用"), encoding="utf-8")
     index = top / "INDEX.md"
     index.write_text("| 編號 | 範圍 |\n|---|---|\n| AR-3 | 地基 |\n", encoding="utf-8")

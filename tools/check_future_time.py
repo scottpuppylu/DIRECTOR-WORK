@@ -105,6 +105,7 @@ def future_stamps(text, now, tz=None, slack_min=10, where=""):
 
 DAY = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?![\d-])|(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日號]")
 SAID_DAY = re.compile(DAY.pattern + r"|(?<![\d/.])(\d{1,2})[/／-](\d{1,2})(?![\d/.])")
+DATED = re.compile(r"\d{4}-")
 SOURCE = re.compile(r"(?:來源|出處|source)\s*[:：]\s*[^\s）)]|(?<![A-Za-z0-9])[A-Z]{2,}-\d+|https?://|重置|\bresets?\b", re.I)
 READ_FIELD = re.compile(r"\b[A-Z][A-Z_]*_(?:AT|BY|UNTIL)\s*[:=：]\s*$|\b(?:EXPIRES|SINCE|UPDATED)\s*[:=：]\s*$")
 NO_SOURCE = "日期沒有來源；真的截止日、額度重置或使用者說的，同一行加（來源：…）；自己估的就拿掉，改寫正在做、卡在什麼或完成"
@@ -125,7 +126,7 @@ def days_in(pattern, text, today):
 
 def unsourced(text, now, said=""):
     today, fenced, out = now.date(), False, []
-    given = {(d.month, d.day) for _, _, d in days_in(SAID_DAY, said or "", today)}
+    given = {(d.month, d.day, d.year if DATED.match(words) else None) for _, words, d in days_in(SAID_DAY, said or "", today)}
     for n, line in enumerate(text.splitlines(), 1):
         if FENCE.match(line):
             fenced = not fenced
@@ -134,7 +135,7 @@ def unsourced(text, now, said=""):
             continue
         quoted = [m.span() for m in re.finditer(r"「[^」]*」|\"[^\"]*\"|`[^`]*`", line)]
         for at, words, when in days_in(DAY, line, today):
-            if when > today and (when.month, when.day) not in given and not any(a <= at < b for a, b in quoted) and not READ_FIELD.search(line[:at]):
+            if when > today and not {(when.month, when.day, year) for year in (None, when.year)} & given and not any(a <= at < b for a, b in quoted) and not READ_FIELD.search(line[:at]):
                 out.append((n, words))
     return out
 

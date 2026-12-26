@@ -196,8 +196,8 @@ def test_610_words_a_verdict_in_another_language(tmp):
 
 
 def test_610_words_handing_in_in_another_language(tmp):
-    """A3, A12 and section 5: the three parts by name or key; the last cell of a decision holds the sentence that undoes it, whatever the words; a date with no
-    source is a note. A part, a sentence or a decision that is missing still stops."""
+    """A3, A12 and section 5: the three parts by name or key; the last cell of a decision holds the sentence that undoes it, whatever the words. A part, a
+    sentence or a decision that is missing stops, and so does a date with no source: none beside it, and not a day he or a decision names."""
     ledger = load_tool_240("request_ledger")
     say = lambda undo, one="## 頼まれたこと <!-- ASKED -->": (  # noqa: E731
         f"<!-- dw: po-message -->\n{one}\nできました。\n## こちらで決めたこと <!-- DECIDED_FOR_YOU -->\n| 決めたこと | 理由 | 戻すとき |\n|---|---|---|\n| 見出しを青に | 「見にくい」と言われた | {undo} |\n"
@@ -208,9 +208,18 @@ def test_610_words_handing_in_in_another_language(tmp):
         check(f"610 a3 no sentence: {name}", any("PO_HANDOVER" in p for p in ledger.handover_problems(say(undo))), ledger.handover_problems(say(undo)))
     found = ledger.handover_problems(say("「戻して」", "## はじめに"))
     check("610 a3 a part is missing: which, and its key", len(found) == 1 and "ASKED" in found[0], found)
-    soon = (datetime.date.today() + datetime.timedelta(days=40)).isoformat()
-    notes = []
-    check("610 a12 a date with no source goes, and is said", ledger.handover_problems(say(f"「戻して」 {soon}"), notes=notes) == [] and any("DATE_NO_SOURCE" in n and soon in n for n in notes), notes)
+    soon, later = (datetime.date.today() + datetime.timedelta(days=n) for n in (40, 41))
+    home = tmp / "w610_dates"
+    f502_write(home, {"REQUESTS.md": f"| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |\n|---|---|---|---|---|---|---|\n| RQ-1 | {soon.month}/{soon.day} 要展示 | 頁面 | 未生效 | | 甲 | {later} |\n",
+                      "DECISION_REGISTER.md": f"| ID | 日期時間 | 決定 |\n|---|---|---|\n| DD-7 | 2026-01-02 | {soon + datetime.timedelta(days=2)} 前交 |\n"})
+    dated = lambda words: [p for p in ledger.handover_problems(say("「戻して」") + words + "\n", home) if "DATE_NO_SOURCE" in p]  # noqa: E731
+    check("610 a12 a date with a source, by facts", [w for w in (f"DD-7 で決めた {later}", f"{soon} に見せる", f"{soon + datetime.timedelta(days=2)} に渡す", f"{later}（來源：公告）") if dated(w)] == [])
+    check("610 a12 a date nobody named, or only the ledger's own deadline: stops", all(len(dated(w)) == 1 for w in (f"{later} に終わる", f"done by {later}")), dated(f"{later} に終わる"))
+    message = _write_text(home / "message.md", say("「戻して」") + f"{soon} に見せる\n")
+    check("610 a12 the command looks in the records beside the message", run("gate_check.py", "--po-message", message)[0] == 0 and run("gate_check.py", "--po-message", _write_text(home / "m2.md", say("「戻して」") + f"{later} に\n"))[0] == 1)
+    times = load_tool_240("check_future_time")
+    far = datetime.datetime.fromisoformat("2026-06-01T00:00:00+08:00")
+    check("610 a12 the same day of another year is another day", times.unsourced("2027-08-01 完成", far, "2026-08-01 前") != [] and times.unsourced("2027-08-01 完成", far, "8/1 前") == [] == times.unsourced("2026-08-01 完成", far, "2026-08-01 前"))
     for user, mark in (("ja", True), ("zh-TW", False)):
         root = tmp / f"w610_hand_{user}"
         f502_write(root, {"DIRECTOR/REQUESTS.md": "# r\n", "DIRECTOR/DECISION_REGISTER.md": "# d\n", "DIRECTOR/director_work.json": json.dumps({"language": {"user": user}})})
@@ -270,19 +279,25 @@ def test_610_words_rows_and_reasons_of_a_plan(tmp):
         problems, notes = [], []
         plan.check_ar([dict(id="WO-1", line=1, ar=cell, has_ar=True)], None, plan.DECISION, problems, notes, set(foundation))
         return " ".join(p.split()[0] for p in problems), " ".join(notes)
-    for cell in ("符合 AR-3；違反：否", "取代 AR-3，舊做法太慢了；違反：否", "取代 AR-3：太慢；違反：否", "AR-3 と同じ；違反：否", "supersedes AR-3, too slow; violates: no", "跟 AR-3 不一致；違反：否", "符合 AR-3"):
+    for cell in ("取代 AR-3，舊做法太慢了；違反：否", "取代 AR-3：太慢；違反：否", "supersedes AR-3, too slow; violates: no", "跟 AR-3 不一致；違反：否", "一致 AR-3，只多一個欄位"):
         problems, notes = look(cell)
-        check(f"610 a5 goes, and the Director reads it: {cell}", problems == "" and "READ PLAN_AR WO-1" in notes and cell[:6] in notes, (problems, notes))
+        check(f"610 a5 goes, and what it adds is shown: {cell}", problems == "" and "READ PLAN_AR WO-1" in notes and cell[:6] in notes, (problems, notes))
+    for cell in ("符合 AR-3；違反：否", "AR-3 と同じ；違反：否", "符合 AR-3", "AR-3 をやめる；違反：是 → DD-5"):
+        check(f"610 a5 neither form: held until the Director has read it: {cell}", look(cell)[0] == "PLAN_AR_READ", look(cell))
     check("610 a5 the plain form is not repeated", "READ" not in look("一致 AR-3、AR-4；違反：否")[1])
     for cell, code in (("AR-3", "PLAN_AR_NO_STANCE"), ("取代 AR-3；違反：否", "PLAN_SUPERSEDE_NO_REASON"), ("取代 AR-3 和 AR-4（部分）；違反：否", "PLAN_SUPERSEDE_NO_REASON"),
-                       ("supersedes AR-3; violates: no", "PLAN_SUPERSEDE_NO_REASON"), ("AR-3 をやめる；違反：是", "PLAN_VIOLATION_NO_RULING"), ("", "PLAN_NO_AR")):
+                       ("supersedes AR-3; violates: no", "PLAN_SUPERSEDE_NO_REASON"), ("取代 AR-3，太慢；違反：是", "PLAN_VIOLATION_NO_RULING"), ("", "PLAN_NO_AR")):
         check(f"610 a5 stops: {cell or 'nothing'}", look(cell)[0] == code, look(cell))
     check("610 a5 a foundation entry, whatever word replaces it", "PLAN_FOUNDATION_NO_WORDS" in look("AR-3 をやめる、遅い；違反：是 → DD-5", ["AR-3"])[0]
-          and look("AR-3 をやめる、使用者：「不要了」；違反：是 → DD-5", ["AR-3"])[0] == "")
+          and look("取代 AR-3、使用者：「不要了」；違反：是 → DD-5", ["AR-3"])[0] == "")
     wrong = mutant(TOOLS / "plan_check.py", [(' or violation(cell)[0] == "yes" else set()', " else set()")], "w610_plan")
     if wrong is not None:
         plan = wrong
-        killed("610 a5 foundation", look("AR-3 をやめる、遅い；違反：是 → DD-5", ["AR-3"])[0] == "")
+        killed("610 a5 foundation", "FOUNDATION" not in look("AR-3 をやめる、遅い；違反：是 → DD-5", ["AR-3"])[0])
+    wrong = mutant(TOOLS / "plan_check.py", [("elif own_words(cell) and not FORM.search(cell):", "elif False:")], "w610_plan_read")
+    if wrong is not None:
+        plan = wrong
+        killed("610 a5 read", look("符合 AR-3；違反：否")[0] == "")
 
 
 def test_610_words_examples_are_run(tmp):

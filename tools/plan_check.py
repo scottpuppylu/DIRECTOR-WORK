@@ -9,8 +9,9 @@ AR (the anti-repeat stance), KI (the known issues it carries), files (可能動�
             PLAN_NO_AR. Where it stands is its field `違反：否|是` (6.1.0, KI-515); only entry IDs, no field and nothing else:
             FAIL PLAN_AR_NO_STANCE. A clause (split on ； ; 。) `取代 AR-<n>` / `supersedes AR-<n>` with nothing written beside it, in
             any words, FAIL PLAN_SUPERSEDE_NO_REASON, unless it points at an item that wrote it: `同 WO-10 取代 AR-031` / `same as WO-10`
-            (WO-10 matches WO-410-10 when only one item ends in -10). What a cell says in words of its own is printed as
-            `~ READ PLAN_AR` for the Director: whether it keeps or replaces, and why, is not judged here. With --index, an AR entry that is not in the index: FAIL
+            (WO-10 matches WO-410-10 when only one item ends in -10). A cell in words of its own,
+            with neither 一致 nor 取代: FAIL PLAN_AR_READ until the Director has read it and said so (consent.py READ_AND_GO, plan_words). What
+            a cell adds to its form is printed as `~ READ PLAN_AR`. With --index, an AR entry that is not in the index: FAIL
             PLAN_AR_UNKNOWN; superseding (or 違反：是) an entry whose 範圍 says 地基 needs the user's own words (使用者：「…」), else FAIL
             PLAN_FOUNDATION_NO_WORDS (6.0.0 KI-420). Without --index or --ledger what was not looked at is a NOT_CHECKED
             line. The violation field `違反：否|是` / `violates: no|yes`: missing `~ WARN
@@ -230,6 +231,8 @@ def check_ar(plan_items, index, decision, problems, warnings, foundation=()):
             problems.append(f"PLAN_NO_AR {where}: the AR cell cites no AR-<n> entry ({plain(cell)[:60] or 'empty'})")
         elif violation(cell)[0] is None and not FORM.search(cell) and not own_words(cell):
             problems.append(f"PLAN_AR_NO_STANCE {where}: only entry IDs; write 違反：否 or 違反：是 → <new ruling>")
+        elif own_words(cell) and not FORM.search(cell):  # 6.1.0 (KI-515): only the Director can tell; it stops until he has read it
+            problems.append(f"PLAN_AR_READ {where}: {plain(cell)[:200]}（寫 `一致 AR-<n>` 或 `取代 AR-<n>，<為什麼>`，或總監讀過、記下來）")
         elif any(own_words(c) for c in clauses(cell)):
             warnings.append(f"READ PLAN_AR {where}: {plain(cell)[:200]}（照舊還是推翻、理由夠不夠，程式沒有判斷）")
         for clause in clauses(cell):
@@ -448,7 +451,21 @@ def check_plan(path, ledger=None, index=None, old_plan=None, roots=(), pattern=I
     counts["research"], _ = check_research(path, text, index_text, roots, problems, warnings)
     if old_plan:
         check_old(pathlib.Path(old_plan).read_text(encoding="utf-8"), plan_items, text, pattern, decision, problems)
-    return problems, warnings, counts
+    left, said = read_by_director(path, text, problems)
+    return left, warnings + said, counts
+
+
+def read_by_director(path, text, problems):
+    """6.1.0 (KI-515): (what still stops, notes): an AR cell in words of its own goes once the Director read it and kept one line why (consent.py
+    READ_AND_GO, plan_words), bound to the lines themselves: a changed cell is read again."""
+    lines, picked = text.splitlines(), [p for p in problems if p.startswith("PLAN_AR_READ ")]
+    at = [int(n) for p in picked for n in re.findall(r"\(line (\d+)\)", p.split("：")[0])[:1]]
+    plain_of = {re.sub(r"\s*\(line \d+\)", "", p, count=1): p for p in picked}
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
+    runtime = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runtime)
+    left, said = runtime.director_read("plan_words", path.resolve().parent, list(plain_of), None, "\n".join(lines[n - 1] for n in at))
+    return [p for p in problems if p not in picked or left], said
 
 
 def main(argv=None):

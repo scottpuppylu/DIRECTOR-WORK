@@ -2201,9 +2201,10 @@ def handover(director, config=None, since=None):
                       *(["| 決定 | 為什麼 | 要改回去，跟我說 |", "|---|---|---|", *chosen] if chosen else ["沒有。"]), "", f"## {HANDOVER[2]}{marks[2]}", "", *(left or ["沒有。"]), ""])
 
 
-def handover_problems(text, director=None, since=None, notes=None):
+def handover_problems(text, director=None, since=None):
     """What a message that hands work in lacks: one of the three parts (by their names or fixed keys), the sentence that undoes a decision, or a
-    decision nobody told him. A date with no source (KI-400) goes to NOTES. Whether the words are right is for the director to read."""
+    decision nobody told him, or a date with no source (KI-400): none beside it, no number of a decision, and not a day of his requests or the
+    decision register either. Whether the words are right is for the director to read."""
     text, parts, name = _load("_common").own_names(text, "handover"), {}, None
     for line in text.splitlines():
         head = re.match(r"##\s+(.*?)\s*$", line)
@@ -2229,7 +2230,8 @@ def handover_problems(text, director=None, since=None, notes=None):
         if since and lost:
             out.append(f"PO_HANDOVER 上次交件之後的決定沒有告訴他：{'、'.join(lost[:8])}{'…' if len(lost) > 8 else ''}")
     dates = _load("check_future_time")
-    (notes if notes is not None else []).extend(f"DATE_NO_SOURCE 第 {n} 行 {stamp}：{dates.NO_SOURCE}" for n, stamp in dates.unsourced(text, datetime.datetime.now().astimezone()))
+    kept = "" if director is None else "\n".join([read(pathlib.Path(director) / REGISTER), *(c[1] for c in request_rows(read(listed(pathlib.Path(director)))) if len(c) > 1)])
+    out += [f"DATE_NO_SOURCE 第 {n} 行 {stamp}：{dates.NO_SOURCE}（旁邊寫決定編號也算，或他的話、決定紀錄裡有這一天）" for n, stamp in dates.unsourced(text, datetime.datetime.now().astimezone(), kept)]
     return out
 
 
