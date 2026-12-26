@@ -805,7 +805,10 @@
    "kind": "old test",
    "name": "test_ki_291_reset_times_local_too",
    "checks": [
-    "ki 291"
+    "ki 291: both windows on record, no window named: set before the nearest reset is named once:",
+    "ki 291: UTC read as local (set hours before the reset) is one merged reminder, not a block:",
+    "ki 291: an item that names the weekly quota and is set before its reset is named:",
+    "ki 291: CHECK_BY is read the same way:"
    ],
    "because": "KI-515：停下時的檢查不再靠字猜，只看事實（使用者 2026-12-26：「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」）；只比時間的數字，提醒換成中文，從來不擋"
   },
