@@ -832,7 +832,7 @@ python -I -X utf8 scope_check.py --order <WO.md> --base <ref>        # 取代工
 - 保護測試（3.0.0 B4，取自 dshdw ds.4 B5）：工單 `TESTS_LOCKED` 的檔和 `director_work.json` 的 `protected_tests` glob，只能新增或在檔尾加內容（加新測試）；改掉或刪掉 merge base 時已有的內容、刪掉整個檔，印 `PROTECTED <檔> (...)`，VIOLATION，最後一行多 ` protected=n`（已經是 FORBIDDEN 的檔不重複算）。換行符號和檔尾空行不算改動。有保護的檔時印 `PROTECTED_CHANGED: a.py, b.py`（或 NONE），照抄進報告；`gate_check.py --match` 拿它和 git 比：寫「無」但 git 看到保護的檔變了、漏列變了的檔、保護的檔舊內容被改，都 FAIL；報告沒有這一行印提示。工單和設定都沒有保護的檔就不查。`director_work.json` 讀不了也是 NOT_RUN。
 - 最後一行貼進 TASK REPORT。exit 0 通過、1 越界或缺必要改動、2 沒辦法檢查（`NOT_RUN`，包括 SCOPE / FORBIDDEN 下一行不是 `- 項目`）。
 - 2.2.5（WO-DW-225 B10，`--shared` 從 DW-DS ds.4 B2 搬回；大小上限和保護測試在 3.0.0 B4 搬回，見上）：
-  - `--shared`（工單 `WORKTREE` 的值開頭是「共用」或 shared 時自動開）：共用 checkout 裡別的工作線也在 commit，不再把 BASE_REF 以來所有 commit 加總。只算這張工單自己的 commit（標題以工單編號開頭），一次一個 commit 比 SCOPE / FORBIDDEN；沒 commit 的改動照舊比。別人改的檔印 `OTHER  <檔>`，不算越界。最後一行多 ` shared=1 others=n`，STATES 改成 `own_commits` / `own_uncommitted`。
+  - `--shared`（工單 `WORKTREE` 的值、或路徑後面的括號，開頭是「共用」或 shared 時自動開）：共用 checkout 裡別的工作線也在 commit，不再把 BASE_REF 以來所有 commit 加總。只算這張工單自己的 commit（標題以工單編號開頭），一次一個 commit 比 SCOPE / FORBIDDEN；沒 commit 的改動照舊比。別人改的檔印 `OTHER  <檔>`，不算越界。最後一行多 ` shared=1 others=n`，STATES 改成 `own_commits` / `own_uncommitted`。
   - 印一行 `WORKTREE: 隔離 worktree <路徑>` 或 `WORKTREE: 共用 checkout（主 checkout） <路徑>`，由 `git worktree list --porcelain` 判斷（第一筆是主 checkout），報告照抄這一行，不由模型手寫。
   - 工單的 `BASE_REF = origin/main @ abc123（v2.2.4）`：全形或半形括號裡的字當註解。
   - 最上層攔下所有例外，印 `NOT_RUN` 一行，不印 Traceback。

@@ -92,7 +92,8 @@ def test_610_words2_scores_records_and_answers(tmp):
     check("610-2 a15 a decision, no phase, or done: quiet", not warns(phase="下一版再做", decision="DD-3") and not warns(phase="") and not warns(phase="下一版再做", visibility="low"))
     inventory = load_tool_240("check_inventory")
     for text, want in (("frozen: frozen_check PASS", True), ("凍結清單：`tools/frozen_check.py` exit 0", True), ("frozen: frozen_check.py 2026-12-01", True), ("凍結清單：未查 2026-12-01", False),
-                       ("frozen: まだ見ていない 2026-12-01", False), ("frozen: frozen_check TODO 2026-12-01", False), ("凍結的蝦子 PASS", False), ("frozen: frozen_check.py", False)):
+                       ("frozen: まだ見ていない 2026-12-01", False), ("frozen: 還沒跑 frozen_check 2026-12-01", False), ("frozen: frozen_check.py 2026-12-01 還沒看完", False),
+                       ("frozen: frozen_check PASS 2026-12-01", True), ("frozen: frozen_check TODO 2026-12-01", False), ("凍結的蝦子 PASS", False), ("frozen: frozen_check.py", False)):
         folder = tmp / "w612_inv"
         f502_write(folder, {"INDEX.md": text + "\n"})
         found = {item: where for item, where, _ in inventory.handoff_inventory([folder / "INDEX.md"])[0]}
@@ -119,7 +120,8 @@ def test_610_words2_notes_that_quote(tmp):
     check("610-2 b16 only a LANG line names the language", hints.language_named("LANG = ja\nx") and not hints.language_named("請用繁體中文回報") and not hints.language_named("Answer in English."))
     shared = load_tool_240("scope_check").shared_mode
     for text, want in (("WORKTREE = 共用 <WS>/a\n", True), ("WORKTREE = `shared` <WS>/a\n", True), ("WORKTREE = <WS>/shared_ui_wt\n", False), ("WORKTREE = shared_ui/wt\n", False),
-                       ("WORKTREE = shared/wt\n", False), ("WORKTREE = 獨立，不共用\n", False)):
+                       ("WORKTREE = shared/wt\n", False), ("WORKTREE = 獨立，不共用\n", False), ("WORKTREE = <WS>/a（共用；另一個人同時在改）\n", True), ("WORKTREE = `<WS>/a` (shared)\n", True),
+                       ("WORKTREE = <WS>/a（獨立，不共用）\n", False)):
         check(f"610-2 b21 {text.strip()}", shared(text, False) == want)
     state = _write_text(tmp / "w612_state.md", "NEXT_STEP: 讓登入頁不要一直轉圈\n")
     code, out = run("dispatch_check.py", "--dup", "fix the endless spinner of the sign-in page", "--resume", state, "--strict")

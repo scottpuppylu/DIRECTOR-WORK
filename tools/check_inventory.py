@@ -59,7 +59,9 @@ ITEMS = (  # the item, the names its field has, how to check
     ("frozen", "frozen(?: list)?|凍結清單", "tools/frozen_check.py; write `frozen: frozen_check PASS`"),
 )
 # a command, file or address that was looked at, then its result or date
-LOOKED = re.compile(r"(?=[^\n]*(?:`[^`\n]+`|(?<![\w-])[A-Za-z][A-Za-z0-9]*[_./:-][\w./:-]*\w))(?:\S+[ \t]+){1,9}?(?:(?:PASS|CLEAN|OK|DONE)\b|exit[ =:]?0\b|\d{4}-\d{2}-\d{2}\b)", re.A)
+# and nothing else but a second result or date: a sentence beside it may say that it was not done, and that is read
+RESULT = r"(?:(?:PASS|CLEAN|OK|DONE)\b|exit[ =:]?0\b|\d{4}-\d{2}-\d{2}\b)"
+LOOKED = re.compile(rf"(?=[^\n]*(?:`[^`\n]+`|(?<![\w-])[A-Za-z][A-Za-z0-9]*[_./:-][\w./:-]*\w))(?:[!-~]+[ \t]+){{1,9}}?{RESULT}(?:[ \t,;，；（(]*{RESULT})*[\s*`.。)）]*$", re.A)
 OPEN = re.compile(r"\b(?:TODO|TBD)\b")
 RECORDS = ("INDEX.md", "RESUME_STATE.md", "HANDOFF_MANIFEST.md", "DECISION_REGISTER.md", "DIRECTOR_LOG.md")
 ENV = re.compile(r"os\.environ\.get\(\s*['\"]([A-Za-z_][A-Za-z0-9_]*)|os\.getenv\(\s*['\"]([A-Za-z_][A-Za-z0-9_]*)|"
