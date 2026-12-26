@@ -1693,7 +1693,8 @@ def canonical(path, cwd=None):
     path = pathlib.Path(path)
     if not path.is_absolute():
         path = pathlib.Path(cwd or os.getcwd()) / path
-    return os.path.normcase(str(long_path(path.resolve())))
+    # 6.1.0 (KI-526): not path.resolve(), which on an older Python 3.9 raises WinError 123 on a name Windows cannot have (<x>.md, *)
+    return os.path.normcase(str(long_path(pathlib.Path(os.path.realpath(path)))))
 
 
 def protected_reason(file_path, cwd, protect):
@@ -7897,6 +7898,9 @@ def now_told(call, what):
 GONE_WORD = re.compile(r"(?:.*:)?(?:delete|destroy|drop|purge|prune|wipe|erase|flush|terminate|rm)(?:-[\w-]+)?")
 
 
+NAMES_NEXT = MCP_READING | {"install", "uninstall", "remove", "add", "upgrade", "update", "run", "exec", "help", "test"}  # after these: a name (apt remove rm)
+
+
 def unseen_delete(command, shell, data):
     """6.1.0 (KI-517): (program, its first words) of a program no rule and no part of this guard knows, with a word that takes away where a
     subcommand stands (tool rm x, tool notes delete 3), or None. What it takes away cannot be told from the word, so nobody is stopped: the
@@ -7908,7 +7912,7 @@ def unseen_delete(command, shell, data):
         if not re.fullmatch(r"[a-z][\w.-]*", name) or name in known or name in made or shell == "powershell" and re.fullmatch(r"[a-z]+-[a-z]+", name):
             continue
         words = positional(name, rest)
-        place = next((k for k, word in enumerate(words[:2]) if GONE_WORD.fullmatch(word) and not (k and words[0] in MCP_READING)), None)
+        place = next((k for k, word in enumerate(words[:2]) if GONE_WORD.fullmatch(word) and not (k and words[0] in NAMES_NEXT)), None)
         if place is None or {"--help", "-h", "--dry-run"} & set(map(str, rest)) or any(re.fullmatch(c, name, re.I) for m in rules for c in m["cmd"]):
             continue
         return name, " ".join([name, *words[:place + 1]])
@@ -8541,7 +8545,7 @@ def project_file(path, config=None):
         tops += [pathlib.Path(found.group(1))] if found else []
     folders = [d for t in tops for d in (t / "DIRECTOR",) if any((d / n).exists() for n in ("director_work.json", "DIRECTOR_LOG.md", "orders"))]
     if config and pathlib.Path(config).is_file():
-        folders.append(pathlib.Path(config).resolve().parent)
+        folders.append(pathlib.Path(os.path.realpath(config)).parent)
     return (rel, top, list(dict.fromkeys(folders))) if folders else None
 
 

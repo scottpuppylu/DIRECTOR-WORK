@@ -6362,6 +6362,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a script that holds a long text of many lines is judged in no time (one such line never ended, so the call was not checked at all), and the same names are found"
+    },
+    {
+      "name": "test_f610_526_a_name_windows_cannot_have",
+      "ki": "KI-526",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a name Windows cannot have (<x>.md, *) is judged as any name on an older Python 3.9 too: protected orders and the log stop, also through .. and a link, other files go on, and the guard does not call itself broken"
     }
   ]
 }

@@ -677,6 +677,52 @@ def test_f610_517_a_long_text_in_code():
     check("f610 517 it finds the same names as before", found(lists) == found(before) and sum(map(len, found(lists))) >= 4, found(lists))
 
 
+def test_f610_526_a_name_windows_cannot_have(tmp):
+    """KI-526: Path.resolve() of an older Python 3.9 on Windows raises WinError 123 on <x>.md, * and the like. The guard then gave no answer of its own: every
+    Write stopped as "the guard is broken". It answers as for any name, on every system: what is protected stops, also through .. and a link, the rest goes on."""
+    repo, real = tmp / "f610_526", pathlib.Path.resolve
+    (repo / "DIRECTOR/orders").mkdir(parents=True)
+    (repo / "DIRECTOR/DIRECTOR_LOG.md").write_text("log\n", encoding="utf-8")
+    (repo / "DIRECTOR/orders/WO-1.md").write_text("order\n", encoding="utf-8")
+    (repo / "docs").mkdir()
+    stops = ["DIRECTOR/orders/<x>.md", "DIRECTOR/orders/*", "DIRECTOR/orders/a?.md", 'DIRECTOR/orders/"x".md', "DIRECTOR/orders/x|y", "docs/../DIRECTOR/orders/<x>.md",
+             "DIRECTOR/orders/new/<x>.md"] + (["DIRECTOR/<a>/../orders/WO-1.md", "<a>/../DIRECTOR/DIRECTOR_LOG.md", "director/ORDERS/<X>.md"] if os.name == "nt" else [])
+    goes = ["docs/<x>.md", "src/*", "DIRECTOR/notes<1>.md", "DIRECTOR/orders<1>/a.md", "<x>/orders/a.md", 'docs/a"b.md']
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(repo / "link"), str(repo / "DIRECTOR/orders")], capture_output=True)
+    else:
+        os.symlink(repo / "DIRECTOR/orders", repo / "link")
+    stops += ["link/<x>.md"] if (repo / "link").is_dir() else []
+
+    def old(self, *args, **more):
+        if re.search(r'[<>*?"|]', str(self)):
+            raise OSError(22, "The filename, directory name, or volume label syntax is incorrect", str(self), 123)
+        return real(self, *args, **more)
+
+    def wrong(guard):
+        """The names it answers wrongly, or raises on; rule_path is what the rules look at."""
+        out = []
+        for name, stop in [(n, True) for n in stops] + [(n, False) for n in goes]:
+            try:
+                fine = bool(guard.protected_reason(name, str(repo), [str(repo / "DIRECTOR")])) == stop
+                fine = fine and ("/director/orders/" in guard.rule_path(name, str(repo)).lower() or name.endswith("DIRECTOR_LOG.md")) == stop
+            except OSError:
+                fine = False
+            out += [] if fine else [name]
+        return out
+    guard = load_tool_240("hook_guard")
+    broken = mutant(TOOLS / "hook_guard.py", [("pathlib.Path(os.path.realpath(path))", "path.resolve()")], "f610_526_resolve")
+    blind = mutant(TOOLS / "hook_guard.py", [("pathlib.Path(os.path.realpath(path))", "pathlib.Path(os.path.abspath(path))")], "f610_526_no_links")
+    check("f610 526: today's Python", not wrong(guard), wrong(guard))
+    pathlib.Path.resolve = old
+    try:
+        check("f610 526: an older 3.9: the same answers", not wrong(guard), wrong(guard))
+        killed("f610 526: asked with Path.resolve()", broken is None or set(goes) <= set(wrong(broken)))
+        killed("f610 526: a link is not followed", blind is None or "link/<x>.md" not in stops or "link/<x>.md" in wrong(blind))
+    finally:
+        pathlib.Path.resolve = real
+
+
 def test_f610_517_asked_first(tmp):
     """What is gone for good is asked about first: the last way back in git, a database, an application or a volume of others. A dangerous line
     written in another way is judged as when it is written plainly. dd into /dev/null writes nowhere."""
@@ -725,7 +771,7 @@ def test_f610_517_asked_first(tmp):
 
 
 UNSEEN_610 = ["vercel rm shop", "eksctl delete cluster x", "heroku apps:destroy x", "uv cache prune", "rclone config delete x", "mytool notes delete 3", "cd src && mytool purge", "mytool --json drop x"]  # not run: text for the guard
-KNOWN_610 = ["mytool list", "mytool show delete", "mytool add a b delete", "mytool delete --help", "mytool delete x --dry-run", "grep delete a.txt", "echo delete", "git rm a.txt --cached -n", "python x.py delete", "bash x.sh delete",
+KNOWN_610 = ["mytool list", "sudo apt remove rm", "brew install purge", "wsl -d Ubuntu -- rm x", "ssh host rm x", "mytool show delete", "mytool add a b delete", "mytool delete --help", "mytool delete x --dry-run", "grep delete a.txt", "echo delete", "git rm a.txt --cached -n", "python x.py delete", "bash x.sh delete",
              "kubectl delete pod web-1", "docker rm -f web", "docker system prune -f", "npm rm left-pad", "x() { echo; }; x delete", "mytool 'please delete it'", "cat <<'E' > a.md\nmytool delete x\nE"]
 
 
