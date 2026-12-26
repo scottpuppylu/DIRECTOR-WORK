@@ -6026,6 +6026,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
+    },
+    {
+      "name": "test_610_a_disk_is_no_project",
+      "ki": "KI-521",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a DIRECTOR at the top of a disk or in the home folder is the project of that folder itself, of what is in the same checkout and of who names it, not of every folder below; projects without git, subfolders and a DIRECTOR beside a worktree are found as before"
+    },
+    {
+      "name": "test_610_nothing_is_written_into_another_project",
+      "ki": "KI-521",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "hooks and tools started in a loose folder or a repo below it write nothing into that DIRECTOR and say that no project is found; started in that folder they do"
+    },
+    {
+      "name": "test_610_a_guard_stops_no_less",
+      "ki": "KI-521",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what was recorded there against a step goes on stopping it below, a yes from there does not count, nothing is written there; a pause and the settings a guard reads count as before"
     }
   ]
 }
