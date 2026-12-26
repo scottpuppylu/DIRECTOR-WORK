@@ -6378,6 +6378,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a tool that hangs is named as not looked at, and the program it started is gone"
+    },
+    {
+      "name": "test_f610_522_a_failed_check_is_one_line",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "lines a tool printed inside a failed check are not counted as failed checks of their own; a suite that lists them with a dash is still read"
     }
   ]
 }

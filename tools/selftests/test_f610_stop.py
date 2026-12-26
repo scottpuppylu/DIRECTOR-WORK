@@ -285,3 +285,15 @@ def _f610_alive(pid):
         return False
     state = pathlib.Path(f"/proc/{pid}/stat")
     return not (state.is_file() and state.read_text().rsplit(")", 1)[1].split()[0] == "Z")
+
+
+def test_f610_522_a_failed_check_is_one_line(tmp):
+    """What a tool printed inside a failed check is no failed check of its own; an older suite that lists them with "- " is still read."""
+    ra = load_tool_240("regress_all")
+    now = "[1/1] FAIL test_a 1/2\n    x-1: listed: LOCK a\n- LOCK a\n- PROC 5\nFAIL x-1: listed: LOCK a\n- LOCK a\n- PROC 5\nselftest: 1/2 passed"
+    check("f610 522 lines of a tool inside a failed check are not checks", ra.failed_checks(now) == ["x-1: listed: LOCK a"], ra.failed_checks(now))
+    check("f610 522 a suite that lists its failed checks with a dash is read", ra.failed_checks("checks 1/2\n  - b was not blocked\n") == ["b was not blocked"])
+    check("f610 522 nothing failed, nothing found", ra.failed_checks("selftest: 2/2 passed") == [])
+    broken = mutant(TOOLS / "regress_all.py", [('for mark in ("FAIL ", "- "):', 'for mark in ("- ", "FAIL "):')], "f610fail")
+    if broken:
+        killed("f610 522 the lines of a tool are taken for checks", broken.failed_checks(now) != ["x-1: listed: LOCK a"])
