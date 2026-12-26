@@ -362,8 +362,8 @@ def closest(text, rows, most=5, words=lambda r: r[3]):
     weigh = []
     for piece in pairs(text)[:400]:
         found = [n for n, body in enumerate(held) if piece in body]
-        if found and len(found) <= max(3, len(held) // 8):  # a word of every eighth row says nothing
-            weigh.append((math.log(len(held) / len(found)), found))
+        if found and len(found) <= max(3, len(held) // 8):  # a word of every eighth row says nothing; 500: among a few rows a word is no less rare
+            weigh.append((math.log(1 + max(len(held), 500) / len(found)), found))
     score = collections.Counter()
     for weight, found in weigh:
         for n in found:
@@ -428,12 +428,12 @@ def practice_places(director, repo, transcript=None, watch=False, memory=None):
 
 
 def practice_files(places):
-    """{path: kind} of the files that are there now."""
+    """{path: kind} of the files that are there now; a name that begins with _ or ~ is a copy put aside."""
     out = {}
     for kind, folder, pattern in places:
         try:
             for path in [pathlib.Path(folder) / pattern] if "*" not in pattern else sorted(pathlib.Path(folder).glob(pattern)):
-                if path.is_file() and not (kind == "總監的檔" and STATE_FILES.search(path.name)):
+                if path.is_file() and path.name[0] not in "_~" and not (kind == "總監的檔" and STATE_FILES.search(path.name)):
                     out.setdefault(str(path), kind)
         except (OSError, ValueError):
             continue
@@ -460,6 +460,15 @@ def practice_rows(files, director=None):
 
 def short(text, most):
     return text if len(text) <= most else text[:most - 1] + "…"
+
+
+def part_like(text, other, most):
+    """The piece of TEXT, at most MOST characters, that shares most with OTHER: a long clause is not shown by its beginning alone."""
+    if len(text) <= most:
+        return text
+    mine = pairs(other)
+    begin = max(range(0, len(text) - most + 1, 4), key=lambda n: (sum(p in text[n:n + most].lower() for p in mine), -n))
+    return ("…" if begin else "") + text[begin:begin + most] + ("…" if begin + most < len(text) else "")
 
 
 def spoken(row, most=200):
@@ -619,12 +628,13 @@ def asked_before(state, passages):
 def added_text(passages, rows, last=False):
     """One line for the model: what came in, what is most like it, one question. The words only sort; the reader decides."""
     quote = _load("hints").quote
-    came = "；".join(f"{pathlib.Path(name).name} 多了「{quote(' ／ '.join(lines), 150 if len(passages) == 1 else 70)}」" for name, lines in passages[:3])
+    came = "；".join(f"{pathlib.Path(name).name} 多了「{quote(' ／ '.join(lines), 90 if len(passages) == 1 else 60)}」" for name, lines in passages[:3])
     more = f"（另外 {len(passages) - 3} 個檔也多了）" if len(passages) > 3 else ""
-    like = "；".join(f"{r[0]}「{short(r[3], 80)}」" for r in rows)
-    subjects = list(dict.fromkeys(name for r in rows for name in r[4]))[:3]
-    return (f"{came}{more}。字面最像的：{like or '沒找到'}。已經有了嗎？有就改原本那一條，這裡只留一句指過去；沒有才照留。"
-            f"意思一樣、字不一樣的在主題裡：dw.py have <主題>{f'（{chr(12289).join(subjects)}…）' if subjects else ''}。{'這一輪不再問。' if last else ''}")
+    new = " ".join(line for _, lines in passages for line in lines)
+    like = "；".join(f"{r[0]}「{part_like(r[3], new, 46)}」" for r in rows)
+    subjects = list(dict.fromkeys(name for r in rows for name in r[4]))[:2]
+    return (f"{came}{more}。字面最像的：{like or '沒找到'}。已經有了嗎？有就改原本那一條，這裡留一句指過去；沒有才照留。"
+            f"字不一樣的看主題：dw.py have {'、'.join(subjects) or '<主題>'}。{'這一輪不再問。' if last else ''}")
 
 
 def not_dw(paths, director):

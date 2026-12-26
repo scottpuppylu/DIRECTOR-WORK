@@ -70,6 +70,13 @@ def test_610_532_one_question_finds_what_dw_itself_has(tmp):
     check("532: says what was and was not looked at", "CHECKED DW_HAVE: " in out and "NOT_CHECKED DW_HAVE: " in out and "條 DW " in out, out[-600:])
     code, out = u610_have(root, "塑膠草地 換一種")
     check("532: what the user stopped", "使用者叫停過的" in out, out[:900])
+    loose = tmp / "loose" / "DIRECTOR"
+    loose.mkdir(parents=True)
+    for name in ("PLAN.md", "_bak_PLAN.md"):
+        (loose / name).write_text("# 計劃\n\n- 草地顏色每天和照片對一次再收工\n", encoding="utf-8")
+    (loose / "DIRECTOR_LOG.md").write_text("", encoding="utf-8")
+    code, out = u610_have(loose.parent, "草地 顏色")
+    check("532: a project folder that is no checkout; a copy put aside is not in use", "- PLAN.md:3" in out and "- _bak_PLAN.md" not in out, out[:900])
     lone = tmp / "lone"
     lone.mkdir()
     for path in [p for p in TOOLS.glob("*.*") if p.is_file() and p.name != "RULES_TEXT.jsonl"]:

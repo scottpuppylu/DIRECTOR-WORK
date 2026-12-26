@@ -315,6 +315,8 @@ def main(argv=None):
         return 2
     director = runtime.tool_home(repo, config)
     if a.what == "have":
+        state = None if director else runtime.project_state(repo)  # a DIRECTOR folder in a folder that is no checkout
+        director = director or (state.parent if state else None)
         result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
         print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
         return 0
