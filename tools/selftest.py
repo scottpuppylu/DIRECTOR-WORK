@@ -12218,8 +12218,12 @@ def release_phases(leg, plan, env, folder):
              "browser": ("browser_check.py", "--chrome", shutil.which("google-chrome") or "google-chrome")}
     chance, out = ["--shuffle", env.get("GITHUB_RUN_ID") or "1"], []
     # 6.1.0 (KI-513): the same groups took a fifth less time with their folders on the second disk of a Windows machine (run 51989595516). The phase of Python 3.9 stays
-    # where a user has them: on another disk than the project, in a folder with a short name (RUNNER~1)
-    faster = {"TEMP": env["RUNNER_TEMP"], "TMP": env["RUNNER_TEMP"]} if leg == "windows" and env.get("RUNNER_TEMP") else {}
+    # where a user has them: on another disk than the project, in a folder with a short name (RUNNER~1). `Temp`: as it is called for a user; the guard goes by it
+    faster = {}
+    if leg == "windows" and env.get("RUNNER_TEMP"):
+        second = pathlib.Path(env["RUNNER_TEMP"], "Temp")
+        second.mkdir(parents=True, exist_ok=True)
+        faster = {"TEMP": str(second), "TMP": str(second)}
     for phase in plan:
         version = python_in(leg, phase)
         if phase.startswith("small"):

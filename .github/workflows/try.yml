@@ -78,9 +78,9 @@ jobs:
       - shell: bash
         env:
           PICK: ${{ needs.plan.outputs.pick_windows }}
-          TEMP: ${{ runner.temp }}  # the second disk: a fifth less time (run 51989595516); Python 3.9 in selftest.yml keeps the usual place
-          TMP: ${{ runner.temp }}
-        run: python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }} "--pick=$PICK"
+          TEMP: ${{ runner.temp }}\Temp  # the second disk: a fifth less time (run 51989595516); Python 3.9 in selftest.yml keeps the usual place
+          TMP: ${{ runner.temp }}\Temp
+        run: mkdir -p "$TEMP" && python -I -X utf8 tools/selftest.py --jobs 4 --part ${{ matrix.part }} "--pick=$PICK"
 
   # --looks-at: the same groups, and the system writes down which files each of them looked at; the next plan goes by that.
   linux:
