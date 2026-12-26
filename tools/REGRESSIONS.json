@@ -6282,6 +6282,62 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an order sent out under older rules and not changed since is not held by the new row rule (the three real orders of 6.0.0 go on and are handed in); one changed after it went out is looked at again"
+    },
+    {
+      "name": "test_610_words2_a_changed_rule",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A6: every changed sentence of a rule file is listed with its words until the CHANGELOG names the file, or the Director read it."
+    },
+    {
+      "name": "test_610_words2_what_a_blind_reviewer_reads",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A7, B14: a score and DW's own verdict values stop by their form; every other sentence, in any language, is shown and stops until the Director read it."
+    },
+    {
+      "name": "test_610_words2_pages_limits_and_rounds",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A9, B22, A11: paged output pasted in a block stops, the same words in a sentence are asked about; a limit is a comparison sign; the rounds are a field."
+    },
+    {
+      "name": "test_610_words2_scores_records_and_answers",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A15, B25, A16, A17: what is high and not done needs a decision whatever the phase says; a record is `field: what was looked at, result`; an answer is right by its letters, wrong by a fact, or read."
+    },
+    {
+      "name": "test_610_words2_notes_that_quote",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B15, B16, B18, B19, B21, B24: a stopped thing is shown with its line; the language is the LANG line; what an agent may do is its tool list; a shared checkout is the first word of the field; likeness only sorts."
+    },
+    {
+      "name": "test_610_words2_versions_and_tables",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "B23, B26, C5: a version is what a field holds; a table is one by its filled rows; work that names the file it makes is redone, the rest is read."
+    },
+    {
+      "name": "test_610_words2_records_and_lists",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "C2, C3, C4, C6, C7: the fixed values of a field, open boxes, the ABSENT field and the marks [x] / DONE; what is written in other words stays in sight."
     }
   ]
 }

@@ -1013,12 +1013,11 @@ def used_yet(to):
 RULE_DOCS = ("DIRECTOR_OPERATING_RULES.md", "INDEX.md", "DIRECTOR_STATE.md", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md",
              "AGENTS.override.md", "GEMINI.md")
 VERSION_WORD = re.compile(r"(?<![\w.])[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")  # 6.0.0 (KI-346): v4.0.0 too
-PACK_WORD = re.compile(r"DIRECTOR-WORK|DW_RULES|\bDW\b|規則包|規則版本|rules? pack|rules version", re.I)
-# 6.0.0 (KI-404): a statement about the pack is its name with the number right behind it; any other line is only a hint
-PACK_VERSION = re.compile(r"(?:DIRECTOR-WORK|DW_RULES|(?<![\w-])DW|規則包|規則版本|rules? pack|rules version)(?:[\s:：=（）()`\"'*|]|版本|版|version|現在|目前|是|用|為)*("
-                          + VERSION_WORD.pattern + ")", re.I)
+# 6.1.0 (KI-515): the pack's own name, never words that may mean it: a field that holds the version says so for certain; the name in a sentence,
+# with the number right behind it, is only a hint
+PACK_FIELD = re.compile(r"(?:\b(?:DW_RULES|DW_VERSION|VERSION)[`*]*\s*[:：=]|[:：=]\s*[`*]*DIRECTOR-WORK)[\s`*]*(" + VERSION_WORD.pattern + ")")
+PACK_NAMED = re.compile(r"\bDIRECTOR-WORK[\s`*]+(" + VERSION_WORD.pattern + ")")
 NOT_SURE = "（照字找到的，不一定是規則包的版本：讀一次再決定）"
-SINCE = re.compile(r"(?:>=|≥|\bsince|\bfrom)\s*[vV]?\d+\.\d+\.\d+\S*|[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?\s*(?:起|以後|之後|以上|前|or later)")
 
 
 def request_lines(to, make=False):
@@ -1047,11 +1046,10 @@ def plain_version(text):
 
 def old_versions(to, version, before=None):
     """5.1.0 (KI-308): lines of the project's rule files that still name another version of the rule pack than `version`:
-    ["~ OLD_VERSION <file>:<line> <what it names>"]. Read: RULE_DOCS beside --to and one folder up. A line counts when it
-    names the version installed before, or names the pack and only versions other than `version`; `5.0.0 起` (since when a
-    rule holds) is no such statement. Facts only: the project's files are the project's to edit. 6.0.0 (KI-404): only a
-    line with the number right behind the pack's name says so for certain, and then only that number is named; the others
-    (`DW needs Python 3.11.0`) end in NOT_SURE and no tool changes them."""
+    ["~ OLD_VERSION <file>:<line> <what it names>"]. Read: RULE_DOCS beside --to and one folder up. A line counts when one of its
+    fields holds another version (PACK_FIELD), when it writes DIRECTOR-WORK with another number behind it, or when it names the very
+    version installed before. Facts only: the project's files are the project's to edit. Only a field says so for certain (6.0.0,
+    KI-404); the others end in NOT_SURE and no tool changes them."""
     folder, found = pathlib.Path(to).resolve().parent, []
     version, before = plain_version(version), plain_version(before)
     for path in [base / name for base in (folder, folder.parent) for name in RULE_DOCS]:
@@ -1060,9 +1058,9 @@ def old_versions(to, version, before=None):
         except OSError:
             continue
         for n, line in enumerate(text.splitlines(), 1):
-            named = [plain_version(v) for v in VERSION_WORD.findall(SINCE.sub(" ", line))]
-            if named and version not in named and (before in named or PACK_WORD.search(line)):
-                sure = [plain_version(v) for v in PACK_VERSION.findall(SINCE.sub(" ", line))]
+            named, sure, near = ([plain_version(v) for v in p.findall(line)] for p in (VERSION_WORD, PACK_FIELD, PACK_NAMED))
+            named = near or [v for v in named if v == before] if version not in named else []
+            if (sure or named) and version not in sure:
                 found.append(f"~ OLD_VERSION {path.as_posix()}:{n} says {', '.join(dict.fromkeys(sure or named))}, the tools are {version}{'' if sure else NOT_SURE}")
     return found[:20] + ([f"~ OLD_VERSION {len(found) - 20} more line(s)"] if len(found) > 20 else [])
 

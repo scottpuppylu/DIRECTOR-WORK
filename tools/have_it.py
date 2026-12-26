@@ -77,7 +77,6 @@ STOP_EN = {"the", "and", "for", "with", "from", "into", "that", "this", "new", "
            "please", "should", "will", "page", "app", "code", "feature", "project", "user", "users", "system", "src", "test", "tests", "docs", "tools", "goal", "one"}
 STOP_ROW = re.compile(r"停做[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
 START_ROW = re.compile(r"(?:重啟|恢復做)[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
-REMOVES = re.compile(r"移除|刪除|刪掉|拿掉|清掉|清除|下架|關閉|停用|停做|不做|不含|不包含|排除|禁止|不用|不要|已停|\b(?:remov\w+|delet\w+|drop\w*|disabl\w+|retir\w+|exclud\w+|without|not? longer|forbidden|stopped)\b", re.I)
 CLOSED = re.compile(r"[\s*`✅]*已?(?:取消|被取代|done\b|完成|SUPERSEDED|closed)", re.I)  # KI-404: how a cell begins; 未完成 is not closed
 RECORD_LIMIT = 4_000_000
 
@@ -400,19 +399,15 @@ def project_lines(director):
 
 
 def stopped_work(director, rows, order=False):
-    """WARN lines: rows [(where, line)] that name something the user stopped."""
+    """WARN lines: rows [(where, line)] that name something the user stopped. Whether the line makes it or takes it out is read, not guessed
+    from its words (6.1.0, KI-515): the line itself is shown."""
     stopped, out = stopped_words(read(pathlib.Path(director) / "DECISION_REGISTER.md")), []
     lines, told = [(where, line, flat(line)) for where, line in rows] if stopped else [], []
-    if order:  # an order that takes the stopped thing out names it in its title, and its files in SCOPE
-        gone = [text for _, line, text in lines if REMOVES.search(line)]
-        stopped = {word: v for word, v in stopped.items() if not any(holds(text, w) for text in gone for w in v[1])}
     for where, line, text in lines:
-        if REMOVES.search(line):
-            continue
         for word, (row, group) in stopped.items():
             if group not in told and holds(text, word):
                 told += [group] if order else []
-                out.append(f"WARN STOPPED_WORK {where}「{line.strip()[:50]}」對到使用者停做的「{word}」（{row}）：不要做；"
+                out.append(f"WARN STOPPED_WORK {where}「{line.strip()[:120]}」對到使用者停做的「{word}」（{row}）：要做它就停下；是拿掉它、或說的是別的事就不用理；"
                            f"使用者改主意了就在 DECISION_REGISTER.md 加一列「重啟：{word}」")
                 break
     return out

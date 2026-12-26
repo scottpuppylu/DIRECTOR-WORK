@@ -46,7 +46,7 @@ state_dir defaults to <repo>/.dw_state.
                 (proc_tree.interrupted_hint); once a session for the same text, also from resume_inject       Stop
 
 Settings: runtime.hints of director_work.json (<repo>/ or <repo>/DIRECTOR/): message_limit, go_board, heavy_patterns,
-approval_patterns, self_decide, director_log, resume_file (RESUME_STATE.md), off (ids turned off: the legal way out of a reminder). Unset go_board,
+approval_patterns, design_files, director_log, resume_file (RESUME_STATE.md), off (ids turned off: the legal way out of a reminder). Unset go_board,
 no language block or no director role: those reminders stay silent.
 
 Approvals (KI-185): record_approval(state_dir, action, words, scope, source, audit=None, session_id=None) keeps the
@@ -67,10 +67,10 @@ hook_guard.py --hook pre-tool (PreToolUse) call it once each; resume_inject.py c
 CLI:
   rule_hints.py event EVENT --repo DIR [--payload FILE|-] [--state-dir DIR] [--audit LOG] [--now ISO]
   rule_hints.py approve --action TEXT --words TEXT --scope TEXT --source TEXT [--state-dir DIR] [--audit LOG]
-  rule_hints.py po-pending FILE [--self-decide JSON]        `~ WARN PO_PENDING_SELF file:line <case>` (status_gen)
   rule_hints.py check-at ITEM [--at ISO]                     the CHECK_AT lines (24h, 7d) for a setting change
 """
 import argparse
+import contextlib
 import datetime
 import hashlib
 import importlib.util
@@ -97,18 +97,9 @@ DEFAULTS = {
     "approval_patterns": [r"^\s*git\s+push\b", r"^\s*gh\s+(?:release|repo\s+(?:create|edit|delete)|pr\s+merge)\b",
                           r"^\s*(?:npm|pnpm|yarn)\s+publish\b", r"^\s*twine\s+upload\b", r"^\s*firebase\s+deploy\b",
                           r"^\s*vercel\b"],
-    # KI-403: what counts as a design or a decision is the kind of file, not its words
-    "design_files": [r"(?:^|/)DECISION_REGISTER[^/]*\.md$", r"(?:^|/)[^/]*(?:DESIGN|PLAN|PROPOSAL|設計|計劃|計畫|方案)[^/]*\.md$", r"(?:^|/)adr/[^/]+\.md$"],
+    # KI-403: a design or a decision is a file that is one by its place; 6.1.0 (KI-515): other files are named here by the project, not guessed from their names
+    "design_files": [r"(?:^|/)DECISION_REGISTER[^/]*\.md$", r"(?:^|/)adr/[^/]+\.md$"],
     "design_min": 300,
-    # docs/06b 總監自決清單: the cases the Director decides alone (reversible); words that send a line to the PO anyway
-    "self_decide": {"cases": {"修正輪數或卡關": r"輪數|卡關|根因研究",
-                              "技術方案選一個": r"方案\s*[ＡＢＣA-Z一二三]?\s*(?:還是|或|選)|選哪個方案|技術方案",
-                              "門檻做不到": r"門檻.*(?:做不到|達不到|改量法|拆)",
-                              "工單改版、拆單、補救單": r"工單.*(?:改版|拆單|補救)|拆單|補救單",
-                              "外部研究範圍": r"外部研究|研究範圍|要不要研究",
-                              "測試不穩、CI 逾時": r"測試不穩|flaky|CI\s*逾時|CI\s*timeout",
-                              "新增自動行為": r"自動行為|預設開啟|預設關閉"},
-                    "po_only": r"刪除|刪檔|公開|發布|付費|購買|使用者層|帳號|密碼|push"},
     "off": [],
 }
 SEND_TOOLS = re.compile(r"^(?:SendMessage|mcp__.*send_message)$")
@@ -123,7 +114,7 @@ DISPATCH = re.compile(r"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]+WO-")
 DISPATCHED = re.compile(r"(?m)^(?:[^|`\n]*\|[ \t]*)?DISPATCH[ \t]+(WO-[\w.-]*\w)")
 LOOK_RUN = re.compile(r"\bhave_it(?:\.py)?\b")
 ORDER_NAMED = re.compile(r"\b[A-Z]{2,}(?:-[A-Za-z]+)*-\d+|orders[\\/]|已有的東西|專案裡已經有的")
-READ_ONLY_AGENTS = re.compile(r"(?i)explore|plan|review|guide|fetch|search")
+READ_ONLY_AGENTS = {"explore", "plan", "claude-code-guide", "web-fetch"}  # the platform's own, by their whole names; others by their agent file
 MD_NAMED = re.compile(r"[^\s\"'<>|;&()=,]+\.md\b")
 # asking how others do it: a search or a page fetched; driving a browser, a health check of a local server and `gh api` are other work
 OUTSIDE = re.compile(r"^(?:WebSearch|WebFetch|web_search|web_fetch)$|^mcp__.*__(?:web_?(?:search|fetch)\w*|search_\w*doc\w*|search_repo|deep_?research\w*)$", re.I)
@@ -135,10 +126,6 @@ CHECKED = re.compile(r"^\s*(?:[-*|]\s*)?(?:CHECKED|REVIEWED)\s+(\S+)")
 GO_LINE = re.compile(r"^\s*GO\s+\S+\s+.*?(\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)\s+(\d+)\s*$")
 SYSTEM_TAG = re.compile(r"^\s*<(?:side-sessions-event|task-notification|system-reminder|ci-monitor-event|"
                         r"command-|local-command|scheduled-task|teammate-message)", re.I)
-LANG_WORDS = {"zh-tw": ["繁體中文", "繁中", "正體中文", "traditional chinese", "zh-tw", "zh_tw"],
-              "zh-hant": ["繁體中文", "繁中", "traditional chinese", "zh-hant"],
-              "zh-cn": ["简体中文", "簡體中文", "simplified chinese", "zh-cn"],
-              "en": ["english", "in english"], "ja": ["日本語", "japanese"], "ko": ["한국어", "korean"]}
 
 
 def agent_tools(problems=None, tools_dir=None):
@@ -428,37 +415,13 @@ def live_go(board, now):
     return False
 
 
-def language_named(prompt, language):
-    """True when PROMPT states the project's language (a LANG line, the tag, or its common names)."""
-    tag = str(language.get("user") or "").strip()
-    if not tag:
-        return True
-    low = prompt.lower()
-    if re.search(r"(?mi)^\s*LANG\s*[:=]", prompt):
-        return True
-    words = {tag.lower(), *LANG_WORDS.get(tag.lower(), []), *[str(w).lower() for w in language.get("names") or []]}
-    if language.get("name"):
-        words.add(str(language["name"]).lower())
-    return any(w and w in low for w in words)
+def language_named(prompt):
+    """True when PROMPT has its LANG line. A language named in a sentence may be about something else (6.1.0, KI-515)."""
+    return bool(re.search(r"(?mi)^[\s>*`-]*LANG[*`]*\s*[:：=]\s*\S", prompt))
 
 
 def ask(*args, **more):
     return _load("hints").ask(*args, **more)
-
-
-def po_pending_self_items(text, table=None):
-    """[(line number, case)] of PO_PENDING lines that match a case the Director decides alone and name nothing that
-    only the PO may decide (delete, publish, pay, user-level settings ...)."""
-    table = table or DEFAULTS["self_decide"]
-    out = []
-    for n, line in enumerate(text.splitlines(), 1):
-        if not line.strip() or re.search(table.get("po_only") or r"$^", line, re.I):
-            continue
-        for case, pattern in (table.get("cases") or {}).items():
-            if re.search(pattern, line, re.I):
-                out.append((n, case))
-                break
-    return out
 
 
 def _mask(text):
@@ -1012,7 +975,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             found += new_words(tool_input, payload, state_dir, session)
         prompt = agent_prompt(tool, tool_input)  # 5.0.0 C4B B2: Agent / Task and the variants' subagent tools
         if prompt is not None and language.get("user"):
-            if not language_named(prompt, language):
+            if not language_named(prompt):
                 found.append(("H-182", f"子代理不會繼承對話語言，提示詞裡也沒寫：加一行 LANG = {language['user']}；它的回覆沒有人要讀就不用"))
         if command:
             if conf.get("go_board") and _kind(command, conf.get("heavy_patterns") or []):
@@ -1159,10 +1122,27 @@ def waiting_notes(event, payload, repo, session, pending=None, now=None):
         return []
 
 
+def only_reads(agent, cwd):
+    """True for an agent that cannot write: one of the platform's own, or one whose file (.<platform>/agents/NAME.md of the project or the user)
+    lists its tools and no writing tool among them. What its name sounds like says nothing (6.1.0, KI-515)."""
+    if agent.lower() in READ_ONLY_AGENTS:
+        return True
+    if not re.fullmatch(r"[\w.-]+", agent):
+        return False
+    for home in (pathlib.Path(cwd or "."), pathlib.Path.home()):
+        for path in sorted(home.glob(f".*/agents/{agent}.md")):
+            with contextlib.suppress(OSError):
+                head = re.match(r"---\s*\n(.*?)\n---", path.read_text(encoding="utf-8-sig", errors="replace"), re.S)
+                tools = re.search(r"(?m)^tools\s*:[ \t]*(.*(?:\n[ \t]+-.*)*)", head[1]) if head else None
+                names = re.findall(r"[\w*.-]+", tools[1]) if tools else []
+                return any(n.strip("-") for n in names) and not any(n == "*" or WRITE_TOOLS.match(n) for n in names)
+    return False
+
+
 def no_order(tool, tool_input, state_dir, session, payload):
     """6.0.0 (KI-344): [(id, text)] when work goes to someone with no order named, and nobody looked this round at what the
     project has already. Said once a round, about any such hand-over: whether it is new work is for the director to see."""
-    if payload.get("agent_id") or READ_ONLY_AGENTS.search(str(tool_input.get("subagent_type") or "")):
+    if payload.get("agent_id") or only_reads(str(tool_input.get("subagent_type") or ""), payload.get("cwd")):
         return []
     text = "\n".join(str(v) for v in tool_input.values() if isinstance(v, str))
     if len(text) < 80 or ORDER_NAMED.search(text) or _round(state_dir, session)[1].get("counts", {}).get("look"):
@@ -1314,9 +1294,6 @@ def main(argv=None):
     v = sub.add_parser("covers", help="5.0.0 R-4: is ITEM named by a kept approval")
     v.add_argument("item")
     v.add_argument("--state-dir", default=".dw_state")
-    p = sub.add_parser("po-pending", help="PO_PENDING lines the Director may decide alone")
-    p.add_argument("files", nargs="+")
-    p.add_argument("--self-decide", help="JSON {cases: {case: regex}, po_only: regex}")
     c = sub.add_parser("check-at", help="the CHECK_AT lines (24h, 7d) of a setting change")
     c.add_argument("item")
     c.add_argument("--at")
@@ -1357,21 +1334,6 @@ def main(argv=None):
             print(f"  APPROVED_BY {e.get('at')} 「{e.get('words')}」 scope={e.get('scope')}")
         print(f"COVERS: {'YES' if found else 'NO'} item={a.item} approvals={len(found)}")
         return 0 if found else 1
-    if a.cmd == "po-pending":
-        table = json.loads(pathlib.Path(a.self_decide).read_text(encoding="utf-8")) if a.self_decide else None
-        warned = 0
-        for name in a.files:
-            path = pathlib.Path(name)
-            try:
-                text = path.read_text(encoding="utf-8")
-            except OSError:
-                print(f"~ SKIP {path.as_posix()}: not found")
-                continue
-            for n, case in po_pending_self_items(text, table):
-                warned += 1
-                print(f"~ WARN PO_PENDING_SELF {path.as_posix()}:{n} {case}")
-        print(f"PO_PENDING_SELF: {'WARN' if warned else 'OK'} warnings={warned}")
-        return 0
     for line in check_at_lines(a.item, _parse_time(a.at) if a.at else None):
         print(line)
     return 0

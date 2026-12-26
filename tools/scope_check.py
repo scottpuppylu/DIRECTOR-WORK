@@ -25,7 +25,7 @@ or, with `--candidate SHA`, the candidate commit's tree against its merge base w
 hand in). A `REQUIRED_BASIS:` line says which. A file staged and then put back as it was is MISSING.
 
 2.2.5 (B10, shared checkout; ported from the DeepSeek port's 2.2.4-ds.4 B2): when several workers share one checkout
-the four states above hold the other workers' files too. With --shared, or when the order's WORKTREE line says 共用 /
+the four states above hold the other workers' files too. With --shared, or when the order's WORKTREE line begins with 共用 /
 shared, only this order's work is counted: the commits in merge-base..HEAD (or ..--candidate) whose message names the
 order ID (`WO-12: ...`; the leading WO-n of the title and of the file name), each commit's own files (one commit at a
 time, not the sum of the branch), plus, without --candidate, uncommitted files inside SCOPE. Anything else changed in
@@ -254,12 +254,11 @@ def order_ids(text, path):
 
 
 def shared_mode(text, flag):
-    """2.2.5 (from ds.4 B2): on with --shared, or when the order's WORKTREE field says the workers share one checkout
-    (共用 / shared)."""
+    """2.2.5 (from ds.4 B2): on with --shared, or when the value of the order's WORKTREE field begins with the fixed word 共用 / shared. The word
+    inside a path or a sentence is no such value (6.1.0, KI-515); same_checkout() finds a shared folder by its path."""
     if flag:
         return True
-    m = re.search(r"^[ \t]*WORKTREE[ \t]*=[ \t]*(.*)$", text, re.M)
-    return bool(m and re.search(r"共用|shared", m.group(1), re.I))
+    return bool(re.search(r"^[ \t]*WORKTREE[ \t]*=[ \t]*[`*]*(?:共用|shared\b(?![\w/\\.-]))", text, re.M | re.I))
 
 
 def same_checkout(order, text):
@@ -662,7 +661,7 @@ def main():
     beside = [] if shared else same_checkout(order, text)
     if beside:
         notes.append(f"the same WORKTREE folder is named by {', '.join(beside[:4])}{' ...' if len(beside) > 4 else ''}; if they still work there, "
-                     "say so with --shared or `共用` in WORKTREE")
+                     "say so with --shared or `WORKTREE = 共用 ...`")
     config, problems = safety.load_config(order, a.config)  # 3.0.0 B4: size limits and protected tests
     problems = [p for p in problems if "cannot be read" in p or "not a JSON object" in p
                 or p.startswith(("SAFETY order_limits", "SAFETY protected_tests"))]

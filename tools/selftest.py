@@ -10554,7 +10554,7 @@ def test_completion_visibility_230(tmp):
     expect("completion visibility: --strict fails it", c, 1, table, "--strict", says="WARN H1")
     expect("completion visibility: a word off the list fails", c, 1,
            _write_text(folder / "w.md", head + "| X | 25 | huge | | |\n"), says="FAIL X: visibility 'huge'")
-    module = mutant(TOOLS / c, [('        if seen_by == "high" and DEFERRED.search(str(item.get("phase") or "")) and blank(item.get("decision")):\n',
+    module = mutant(TOOLS / c, [('        if seen_by == "high" and counted < 100 and not blank(item.get("phase")) and blank(item.get("decision")):\n',
                                  '        if False:\n')], "completion_vis_230_mutant")
     if module is not None:
         _, _, warns = module.score_items([{"id": "H", "score": "0", "visibility": "high", "phase": "after alpha"}], folder)
@@ -14442,7 +14442,7 @@ def test_safety_gate_300(tmp):
         return
     with_lock = typed.replace(none_lock, "TESTS_LOCKED:\n" + lock[0] + "\n")
     no_lock = typed.replace(none_lock, "")
-    one_round = with_lock.replace("stop after 2 rounds", "stop after 1 round")
+    one_round = with_lock.replace("STOP_RULES", "STOP_AFTER_ROUNDS: 1\nSTOP_RULES", 1)
     folders = []
 
     def director(order_text, config=None, po=None, log=None):
@@ -14524,8 +14524,10 @@ def test_safety_gate_300(tmp):
             ("a config that cannot be read", "{", "cannot be read")):
         order_case(f"{name} fails closed", 1, with_lock, config=config, says=says)
     strict = {"strength": "strict"}
-    order_case("strict: STOP_RULES allowing 2 rounds fails", 1, with_lock, config=strict,
+    order_case("strict: STOP_RULES allowing 2 rounds fails", 1, one_round.replace("STOP_AFTER_ROUNDS: 1", "STOP_AFTER_ROUNDS: 2"), config=strict,
                says="STOP_RULES: allows 2 rounds on one root cause; at most 1")
+    order_case("strict: no STOP_AFTER_ROUNDS line fails, and the sentence is shown", 1, with_lock, config=strict,
+               says=["on one root cause is not said", "STOP_AFTER_ROUNDS: 1", "stop after 2 rounds"])
     order_case("strict: 1 round passes --order", 0, one_round, config=strict,
                says="~ SAFETY strength strict (director_work.json): tests_first, plan_gate, spec_review_for_standard")
 
@@ -15157,10 +15159,10 @@ def test_handoff_300(tmp):
            says="HANDOFF_TEST: PASS score=15/15")
     one_wrong = good.replace(f"Q05: {facts.get('Q05')}", "Q05: 給晚班的警衛")
     expect("handoff: 14 of 15 still passes", "handoff.py", 0, "score", "--key", key, "--answers",
-           answers(one_wrong, "a14.md"), says=["HANDOFF_TEST: PASS score=14/15", "WRONG Q05"])
+           answers(one_wrong, "a14.md"), says=["HANDOFF_TEST: PASS score=14/15", "READ Q05", "給晚班的警衛"])
     two_wrong = one_wrong.replace(f"Q10: {facts.get('Q10')}", "Q10: 先問使用者要做什麼")
     expect("handoff: 13 of 15 fails", "handoff.py", 1, "score", "--key", key, "--answers", answers(two_wrong, "a13.md"),
-           says=["HANDOFF_TEST: FAIL score=13/15", "WRONG Q10"])
+           says=["HANDOFF_TEST: FAIL score=13/15", "READ Q10"])
     numbered = "".join(f"{int(q[1:])}. {a}\n" for q, a in facts.items() if q != "Q15")
     expect("handoff: a missing answer counts as wrong; `1.` numbering works", "handoff.py", 0, "score", "--key", key,
            "--answers", answers(numbered, "a_num.md"), says=["HANDOFF_TEST: PASS score=14/15", "NO_ANSWER Q15"])
@@ -16894,7 +16896,7 @@ def test_handoff_names_300(tmp):
                     "p1_7_prefix")
     if module is not None:
         killed("P1-7 the leading ID is ignored", "WO-001-list" in module.drafts(director, module.dispatches(director)))
-    module = mutant(TOOLS / "handoff.py", [("        return said in NONE_WORDS or", "        return said.startswith(NONE_WORDS) or")],
+    module = mutant(TOOLS / "handoff.py", [("        if said in NONE_WORDS or", "        if said.startswith(tuple(NONE_WORDS)) or")],
                     "p2_13_none")
     if module is not None:
         killed("P2-13 startswith again", module.right("無法確定", "NONE"))
@@ -21986,7 +21988,7 @@ def test_safety_400(tmp):
            paged / "report_paged_bad.md", cwd=paged, says="paged content")
     expect("br-11: read to the last page (PAGES: 3/3) passes", "gate_check.py", 0, "--report",
            paged / "report_paged_good.md", cwd=paged)
-    module = mutant(TOOLS / "gate_check.py", [("        paged = unread_pages(text)", "        paged = None")], "br11_no_pages")
+    module = mutant(TOOLS / "gate_check.py", [("        paged, shown = unread_pages(text)", "        paged, shown = None, False")], "br11_no_pages")
     if module is not None:
         text = (paged / "report_paged_bad.md").read_text(encoding="utf-8")
         killed("br-11: a report read part way would pass",
@@ -28019,14 +28021,13 @@ def test_ki_172_blind_text_with_score_fails(tmp):
     pack = ki68_pack(tmp / "ki172a", "pack", "Glove close-up. This version is fixed, score 8/10.\n手套已修好。\n")
     code, out = ki68_run("pack_check.py", "check", pack)
     check("KI-172: score / conclusion in the pack fails", code == 1 and "blind text: notes.md line 1 holds a score"
-          in out and "notes.md line 2 holds a conclusion" in out, out[-300:])
-    check("KI-172: the words themselves are not printed", "8/10" not in out and "已修好" not in out, out[-300:])
+          in out and "盲審的人會讀到 3 句字" in out and "手套已修好" in out, out[-900:])  # 6.1.0 (KI-515): the Director reads the words
     data = json.loads((pack / "manifest.json").read_text(encoding="utf-8"))
     data["note"] = "PASS after the fix"
     _wt260(pack / "manifest.json", json.dumps(data))
     code, out = ki68_run("pack_check.py", "check", pack)
     check("KI-172: a verdict word in a manifest string fails", code == 1 and "manifest.json string" in out
-          and "a verdict word" in out, out[-300:])
+          and "a verdict word" in out, out[-900:])
 
 
 def test_ki_172_pack_over_50mb_fails(tmp):
@@ -28107,7 +28108,10 @@ def test_ki_172_clean_pack_passes(tmp):
     pack = ki68_pack(folder, "pack", "Look at frames 10-12. The camera passes behind the batter.\n"
                                      "Is the scoreboard readable? 3 分鐘內看完，第 2/3 張是側面。\n")
     code, out = ki68_run("pack_check.py", "check", pack)
-    check("KI-172: a clean pack passes", code == 0 and "blind text" not in out, out[-300:])
+    check("KI-172: words nobody has read yet stop the pack", code == 1 and "第 2/3 張是側面" in out, out[-500:])  # 6.1.0 (KI-515)
+    run("consent.py", "judged", re.search(r"J-[0-9a-f]{8}", out).group(0), "同意", "--cwd", pack.parent, "--note", "只說明要看什麼")
+    code, out = ki68_run("pack_check.py", "check", pack)
+    check("KI-172: a clean pack passes", code == 0 and "FAIL blind text" not in out, out[-300:])
     lines = [{"type": "assistant", "cwd": str(pack), "message": {"content": [
         {"type": "tool_use", "id": "t1", "name": "Glob", "input": {"pattern": "**/*.png"}},
         {"type": "tool_use", "id": "t2", "name": "Read", "input": {"file_path": "img/cam_0011.png"}},
@@ -28144,7 +28148,7 @@ def test_ki_172_report_review_fields(tmp):
     _wt260(folder / "ask.md", "請看 frames 40-44，手套有沒有合上？\n這版已修好，分數 8/10。\n")
     code, out = ki68_run("dispatch_check.py", "--review-request", folder / "ask.md")
     check("KI-172: review request with conclusion words is hinted, exit 0", code == 0 and
-          "line 2 holds a score" in out and "REVIEW_REQUEST: WARN files=1 warnings=2" in out and "8/10" not in out,
+          "line 2 holds a score" in out and "REVIEW_REQUEST: WARN files=1 warnings=1" in out and "這版已修好" in out,
           out[-300:])
 
 
@@ -29854,9 +29858,9 @@ def ki308_wrong(module, root, new):
     def put(path, *lines):
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     put(root / "D" / "DIRECTOR_OPERATING_RULES.md", "# rules", "", "規則包：DIRECTOR-WORK 4.0.0+abc.3", f"DW_RULES = {new}",
-        f"規則包 {new}（由 3.0.0 升級）", "規則包 4.0.0 起要寫這一行", "node 20.1.0 and library 1.2.3", "tools 4.9.9-abc.1 here")
-    put(root / "D" / "INDEX.md", "a", "DW 3.1.0")
-    put(root / "D" / "NOTES.md", "DW 3.1.0")
+        f"規則包：DIRECTOR-WORK {new}（由 3.0.0 升級）", "規則包 4.0.0 起要寫這一行", "node 20.1.0 and library 1.2.3", "tools 4.9.9-abc.1 here")
+    put(root / "D" / "INDEX.md", "a", "DW_RULES = 3.1.0")
+    put(root / "D" / "NOTES.md", "DW_RULES = 3.1.0")
     put(root / "CLAUDE.local.md", "this project follows DIRECTOR-WORK 4.1.0 (rules pack)")
     got = [line.split("~ OLD_VERSION ")[1].split(" says ")[0].rsplit("/", 1)[1] for line in module.old_versions(root / "D" / "tools", new, "4.9.9-abc.1")]
     want = ["DIRECTOR_OPERATING_RULES.md:3", "DIRECTOR_OPERATING_RULES.md:8", "INDEX.md:2", "CLAUDE.local.md:1"]
@@ -29871,9 +29875,9 @@ def test_ki_308_old_version_lines(tmp):
     wrong = ki308_wrong(module, root / "a", new)
     check("ki308 the lines that name an old version, and no others", not wrong, "\n".join(wrong))
     for name, what, swaps in [
-        ("ki308_since", "since-when lines count", [("VERSION_WORD.findall(SINCE.sub(\" \", line))", "VERSION_WORD.findall(line)")]),
-        ("ki308_before", "the version installed before is not looked for", [("(before in named or PACK_WORD.search(line))", "PACK_WORD.search(line)")]),
-        ("ki308_any", "a line that names the new version too counts", [("version not in named and", "named != [version] and")]),
+        ("ki308_field", "a field is not looked at", [("if (sure or named) and", "if named and")]),
+        ("ki308_before", "the version installed before is not looked for", [("[v for v in named if v == before]", "[]")]),
+        ("ki308_any", "every number in a line counts", [("[v for v in named if v == before]", "named")]),
     ]:
         mod = mutant(TOOLS / "install.py", swaps, name)
         if mod is not None:
@@ -30225,9 +30229,9 @@ def test_ki_093_handoff_status_base_sync_p2_8(tmp):
     check("ki093: an ID-only DISPATCH does not hide two files of that ID", got == ["WO-003-login", "WO-003-v2"], str(got))
     got = handoff.drafts(director, [{"order": "WO-003-login"}, {"order": "WO-004"}])
     check("ki093: a DISPATCH naming the stem sends that one file only", got == ["WO-003-v2"], str(got))
-    yes = ("沒有任何", "無。目前沒有", "都沒有", "無", "none")
-    no = ("無法確定", "不知道", "沒有看到檔案，可能在別處")
-    check("ki093: 「沒有任何」「無。目前沒有」 answer NONE", all(handoff.right(x, "NONE") for x in yes),
+    yes = ("無。目前沒有", "無", "none")
+    no = ("沒有任何", "都沒有", "無法確定", "不知道", "沒有看到檔案，可能在別處")  # 6.1.0 (KI-515): a sentence is read, not matched
+    check("ki093: 「無」「無。目前沒有」 answer NONE", all(handoff.right(x, "NONE") for x in yes),
           str([x for x in yes if not handoff.right(x, "NONE")]))
     check("ki093: 「無法確定」 and the like still do not", not any(handoff.right(x, "NONE") for x in no))
     bsc = load_tool_240("base_sync_check")
@@ -39833,11 +39837,10 @@ def test_s7_unregistered_rule_sentence(tmp):
         "tools/RULES_REGISTRY.json": c3l5_registry([]),
         "docs/07.md": "# 品質\n\n## 規則登記\n\n舊的一般說明文字。\n\n## 刪檔\n\n刪檔前必須先列清單。\n"}))
     c3l5_write(repo, {"docs/07.md": "# 品質\n\n## 規則登記\n\n舊的一般說明文字。\n每條規範句都必須登記。\n"
-                                    "這段只是舉例，不能直接當規則（說明）\n\n```text\nyou must never do this\n```\n"
-                                    "這是新的一般文字。\n"})
+                                    "這段只是舉例，不能直接當規則（說明）\n\n```text\nyou must never do this\n```\n"})
     expect("s7 a new rule sentence is unregistered", "rules_registry.py", 1, "check", "--repo", repo,
            "--changed-since", base, says="RULE_UNREGISTERED docs/07.md#規則登記",
-           lacks=["舉例", "never", "一般文字", "刪檔前"])
+           lacks=["舉例", "never", "一般說明", "刪檔前"])
     c3l5_write(repo, {"tools/RULES_REGISTRY.json": c3l5_registry([c3l5_row("R-9", source="docs/07.md#規則登記")])})
     expect("s7 a row on the same anchor registers it", "rules_registry.py", 0, "check", "--repo", repo,
            "--changed-since", base, lacks="RULE_")
@@ -39880,7 +39883,7 @@ def test_s6_rule_change_diff(tmp):
              "RULE added docs/08_safety_rules.md#新段: 永遠先備份", "GUARD changed tools/guard_rules.json#G01",
              "GUARD added tools/guard_rules.json#G03", "SETTING changed director_work.json"]
     expect("s6 diff lists rules, guards and settings", "rule_change.py", 0, "diff", "--repo", repo, "--since", base,
-           says=lines, lacks=["app.py", "例子", "must never", "一般說明", "G02"])
+           says=[*lines, "一般說明，改了字"], lacks=["app.py", "例子", "must never", "G02"])  # 6.1.0 (KI-515): no word says which sentence is a rule
     head = c3l5_commit(repo, {})
     expect("s6 diff between two commits", "rule_change.py", 0, "diff", "--repo", repo, "--since", base, "--until", head,
            says=lines, lacks="app.py")
@@ -39891,7 +39894,7 @@ def test_s6_rule_change_diff(tmp):
            says="NOT_RUN")
     rules = [s for _, s in change.normative("# A\n\nNever push.\nUse `must` here only.\nThe word stays（說明）\n"
                                             "必須先看。\n```\n不准\n```\n| 欄 | 一律寫日期 |\n")]
-    check("s6 normative sentences", rules == ["Never push.", "必須先看。", "一律寫日期"], str(rules))
+    check("s6 normative sentences", rules == ["Never push.", "Use `must` here only.", "必須先看。", "欄", "一律寫日期"], str(rules))
     check("s6 setting files", change.is_setting("director_work.json") and change.is_setting(".claude/settings.json")
           and change.is_setting("adapters/cld/VARIANT.json") and not change.is_setting("src/app.py"))
 
@@ -40065,8 +40068,10 @@ def test_ki_161_rule_file_change_without_changelog_fails(tmp):
                             "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"}]}),
                             "src/app.py": "x = 1\n"})
     c3l5_write(repo, {"src/app.py": "x = 2\n", "docs/08_safety_rules.md": C3L5_RULE_DOC.replace("一般說明。", "一般說明改了。")})
-    expect("ki161 only code and plain text changed: in order", "rule_change.py", 0, "changelog", "--repo", repo,
-           "--since", base, lacks="CHANGELOG_")
+    expect("ki161 plain text changed: the sentence is shown to be read", "rule_change.py", 1, "changelog", "--repo", repo,
+           "--since", base, says=["CHANGELOG_MISSING docs/08_safety_rules.md", "一般說明改了"])  # 6.1.0 (KI-515)
+    c3l5_write(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC})
+    expect("ki161 only code changed: in order", "rule_change.py", 0, "changelog", "--repo", repo, "--since", base, lacks="CHANGELOG_")
     c3l5_write(repo, {"docs/08_safety_rules.md": C3L5_RULE_DOC.replace("必須先列出清單", "必須先列出完整清單"),
                       "tools/guard_rules.json": json.dumps({"rules": [{"id": "G01", "message": "a"},
                                                                       {"id": "G03", "message": "c"}]})})
@@ -40285,7 +40290,7 @@ def test_ki_184_inventory_lists_all(tmp):
     with how to check; a line that says 未查 / TODO is not a record. code: the switches of the code (env lookups,
     FEATURE_* / *_ENABLED constants, booleans and *_enabled keys of the config) that the plan never names are listed
     as CODE_ONLY; a switch the plan names (any case, _ as - or space) is not. Both only report: exit 0."""
-    folder = c3l5_inventory_files(tmp, "k184", "- 秘密：privacy_scan CLEAN\n- 凍結清單：未查\n- 可見性：私人 repo\n",
+    folder = c3l5_inventory_files(tmp, "k184", "- 秘密：privacy_scan CLEAN\n- 凍結清單：未查\n- 可見性：example.com/a/b 私人 2026-01-02\n",
                                   plan="# plan\n- night mode switch (night-mode)\n",
                                   code={"src/app.py": "import os\nFEATURE_NIGHT_MODE = True\n"
                                         "beta = os.environ.get('BETA_UI')\nUSE_CACHE = 1\n",
@@ -40318,8 +40323,8 @@ def test_ki_184_inventory_lists_all(tmp):
 def test_ki_184_normal_flow_no_reminder(tmp):
     """5.0.0 KI-184 counter-example: a handover record with all four checks and a plan that names every switch print
     no WARN; no record at all is NOT_RUN (exit 2), never OK."""
-    folder = c3l5_inventory_files(tmp, "k184ok", "- 秘密 privacy_scan CLEAN\n- visibility: private\n"
-                                  "- 部署快取已清（gh-pages）\n- frozen list: frozen_check PASS\n",
+    folder = c3l5_inventory_files(tmp, "k184ok", "- 秘密: privacy_scan CLEAN\n- visibility: example.com/a/b private OK\n"
+                                  "- 部署快取：gh-pages 已清 2026-01-02\n- frozen list: frozen_check PASS\n",
                                   plan="BETA_UI flag; use cache\n",
                                   code={"src/a.py": "import os\nx = os.getenv('BETA_UI')\nUSE_CACHE = True\n"})
     expect("ki184 all four recorded: OK", "check_inventory.py", 0, "handoff", "--director", folder / "DIRECTOR",
@@ -40464,13 +40469,14 @@ def test_ki_181_build_without_go_reminds(tmp):
 
 def test_ki_182_agent_without_language_reminds(tmp):
     """5.0.0 KI-182 (lesson 135: dispatch prompts and subagents carry the language): an Agent / Task prompt that does
-    not state the project's language (language.user) gives HINT H-182, once a round; a prompt with a LANG line or
-    the language's name, or a project with no language block: nothing."""
+    not state the project's language (language.user) gives HINT H-182, once a round; a prompt with a LANG line or a
+    project with no language block: nothing."""
     repo = c3l5_hint_repo(tmp, "k182", language={"user": "zh-TW"})
     agent = lambda prompt: c3l5_hint(repo, "PreToolUse", tool_name="Agent", tool_input={"prompt": prompt})
     c3l5_once("ki182 no language in the prompt", repo, "H-182", lambda: agent("Review the pack in out/ and list defects."))
     check("ki182 a LANG line: quiet", agent("LANG = zh-TW\nReview the pack.") == [])
-    check("ki182 the language named: quiet", agent("請用繁體中文回報，檢查這個資料夾。") == [])
+    c3l5_hint(repo, "Stop")
+    check("ki182 a language in a sentence is not the LANG line", any("H-182" in x for x in agent("請用繁體中文回報，檢查這個資料夾。")))  # 6.1.0 (KI-515)
     plain = c3l5_hint_repo(tmp, "k182none")
     check("ki182 no language block: quiet", c3l5_hint(plain, "PreToolUse", tool_name="Agent",
                                                      tool_input={"prompt": "Review."}) == [])
@@ -40479,8 +40485,7 @@ def test_ki_182_agent_without_language_reminds(tmp):
 def test_ki_183_po_pending_in_self_list_warns(tmp):
     """5.0.0 KI-183 (lesson 137, docs/06b 自決清單): a PO_PENDING line that is one of the Director's own reversible
     decisions (rounds, choosing a technical option, splitting an order, flaky tests ...) gives HINT H-183 when written
-    and `~ WARN PO_PENDING_SELF file:line` from `rule_hints.py po-pending` (for status_gen). A line about deleting,
-    publishing, paying or user-level settings is the PO's and stays quiet."""
+    and the whole line is shown; which kind it is, is read (6.1.0, KI-515: no list of words sorts them any more)."""
     repo = c3l5_hint_repo(tmp, "k183", files={"DIRECTOR/PO_PENDING.md": "- 測試不穩要不要重跑？\n"
                                               "- 要不要刪除舊的證據資料夾？\n- 公開發布 5.0.0？\n"})
     write = lambda text: c3l5_hint(repo, "PostToolUse", tool_name="Edit", tool_input={
@@ -40490,9 +40495,6 @@ def test_ki_183_po_pending_in_self_list_warns(tmp):
     check("ki183 the same words are not asked about again, others are", write("- 方案 A 還是方案 B？") == [] and any("H-183" in x for x in write("- 方案 C 還是方案 D？")))
     out = write("- 要不要刪除舊的證據資料夾？")  # 6.0.0 (KI-485): what kind of matter it is, is read and not guessed from its words
     check("ki183 a PO-only case: asked about with its own words, and told to stay", len(out) == 1 and "舊的證據資料夾" in out[0] and "刪除" in out[0] and "留給他" in out[0], out)
-    expect("ki183 po-pending lists the self-decide line", "rule_hints.py", 0, "po-pending",
-           repo / "DIRECTOR" / "PO_PENDING.md", says=["~ WARN PO_PENDING_SELF", "PO_PENDING.md:1 測試不穩",
-                                                      "PO_PENDING_SELF: WARN warnings=1"])
 
 
 def test_ki_185_approval_scope_logged(tmp):
@@ -41611,9 +41613,8 @@ def test_c3w_hook8_line_requests(tmp):
     expect("hook #8: status_gen writes the Director status script", "status_gen.py", 0, "--out", script, "--config",
            conf, says="WROTE")
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script)], capture_output=True, encoding="utf-8")
-    check("hook #8: status.py shows the round question the Director decides alone, not the delete question",
-          "~ WARN PO_PENDING_SELF" in done.stdout and "PO_PENDING.md:3" in done.stdout
-          and "PO_PENDING.md:6" not in done.stdout, done.stdout[-600:])
+    check("hook #8: status.py counts the user's page and sorts no question by its words",
+          done.returncode == 0 and "PO_PENDING_SELF" not in done.stdout and "open" in done.stdout, done.stdout[-600:])
     if GIT:
         scope_repo = git_fixture(d / "scope")
         base = subprocess.run(["git", "-C", str(scope_repo), "rev-parse", "HEAD"], capture_output=True,
@@ -41729,30 +41730,11 @@ def test_c3w_r2_prejudge_hint(tmp):
     「標註」 and a time limit are not hinted."""
     d = tmp / "c3w_r2"
     d.mkdir(parents=True, exist_ok=True)
-    for n, said in enumerate(("袖子那條線不要標。", "手套的問題最多算 minor。", "鏡頭跳一下，計畫就是這樣。",
-                              "Do not flag the sleeve seam.", "The pause at frame 40 is by design... that's by design.")):
+    for n, said in enumerate(("袖子那條線不要標。", "手套的問題最多算 minor。", "Do not flag the sleeve seam.", "袖口は気にしなくていいです。", "手套在第 44 格有沒有合上？")):
         req = d / f"REQ_{n}.md"
         req.write_text(f"# 審查\n請看第 40～44 格。\n{said}\n", encoding="utf-8")
         code, out = run("dispatch_check.py", "--review-request", req)
-        check(f"R-2: {said!r} is hinted, exit 0", code == 0 and "judges before the review" in out
-              and f"{req} line 3" in out, (code, out))
-    for n, said in enumerate(("手套在第 44 格有沒有合上？", "README 不要標註版本號。", "最多看 3 分鐘。",
-                              "請標出你看到的所有缺點。")):
-        req = d / f"FINE_{n}.md"
-        req.write_text(f"# 審查\n{said}\n", encoding="utf-8")
-        code, out = run("dispatch_check.py", "--review-request", req)
-        check(f"R-2: {said!r} is not hinted", code == 0 and "judges before the review" not in out, (code, out))
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("c3w_r2_pack", TOOLS / "pack_check.py")
-    pack = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(pack)
-    check("R-2: pack_check prejudge_lines names the line; its own BLIND_TEXT negatives stay clean",
-          pack.prejudge_lines("a\n這裡最多算 minor\n") == [2]
-          and not any(pack.prejudge_lines(neg) for rule in pack.BLOCK_RULES if rule["id"] == "BLIND_TEXT"
-                      for neg in rule["negatives"]))
-    source = (TOOLS / "pack_check.py").read_text(encoding="utf-8")
-    check("R-2: pack_check prints PREJUDGE as a ~ WARN after its FAIL lines, outside the findings",
-          "~ WARN PREJUDGE" in source and "findings.append(f\"prejudge" not in source)
+        check(f"R-2: {said!r} is shown and asked about, exit 0", code == 0 and "NOTE REVIEW_REQUEST" in out and said in out and "warnings=0" in out, (code, out))
 
 
 def test_c3w_r4_approval_items(tmp):
@@ -43759,8 +43741,8 @@ def test_ki_333_messages_say_what_to_write(tmp):
            says=[f"looked under {where}", "the table's folder (--root DIR changes it)"])
     expect("ki333 with --root: that folder", "completion.py", 0, root / "t" / "table.md", "--root", root,
            says=f"looked under {root.as_posix()}: a relative path starts at --root")
-    expect("ki333 a wrong visibility: the words it takes, and that P1 is a severity", "completion.py", 1, root / "t" / "bad.md",
-           says=["high / medium / low (高 / 中 / 低", "P1 is a severity (P0 / P1 / P2), not a visibility"], lacks="huge is a severity")
+    expect("ki333 a wrong visibility: the words it takes", "completion.py", 1, root / "t" / "bad.md",
+           says=["high / medium / low (高 / 中 / 低", "'P1'", "'huge'"])
 
 
 F502_LEDGER = """# KNOWN ISSUES
@@ -44069,7 +44051,7 @@ def test_ki_341_stopped_work(tmp):
         for name, want, rows, args in (("the stopped thing", True, stop, ("故事模式第二章", ["src/login.py"])),
                                        ("its other name, in a path", True, stop, ("第二章", ["src/story_mode/ch2.py"])),
                                        ("other work", False, stop, ("登入", ["src/login.py"])),
-                                       ("taking it out", False, stop, ("移除故事模式", ["src/story_mode/**"])),
+                                       ("taking it out: the line is shown, and which it is, is read", True, stop, ("移除故事模式", ["src/story_mode/**"])),
                                        ("started again", False, stop + "| PO-2 | 重啟：故事模式 |\n", ("第二章", ["src/story_mode/ch2.py"])),
                                        ("a register with no such row", False, "", ("故事模式", ["src/login.py"]))):
             register.write_text(rows, encoding="utf-8")
@@ -44313,7 +44295,8 @@ def test_ki_363_orders_that_are_not_there(tmp):
 
     def wrong(module):
         out = []
-        for name, file, title, want in (("another job under the name", "WO-07.md", "改首頁顏色", "ORDER_OVERWRITTEN"), ("the same job reworded", "WO-07.md", "備份資料庫（改版）", ""),
+        for name, file, title, want in (("another job under the name", "WO-07.md", "改首頁顏色", "ORDER_OVERWRITTEN"), ("the same job reworded", "WO-07.md", "備份資料庫（改版）", "NOTE ORDER_RETITLED"),
+                                        ("the same job in other words: both titles are shown", "WO-07.md", "每天把資料庫存一份", "NOTE ORDER_RETITLED"),
                                         ("a number in use", "WO-09-menu.md", "選單", "ORDER_NUMBER_TAKEN"), ("a report of the order", "WO-09_REPORT.md", "登入", ""),
                                         ("a new number", "WO-10.md", "選單", "")):
             path = orders / file
@@ -44325,7 +44308,7 @@ def test_ki_363_orders_that_are_not_there(tmp):
             path.write_bytes(before) if before is not None else path.unlink()
         return out
     check("ki363 numbers", not (left := wrong(load_tool_240("dispatch_check"))), left)
-    module = mutant(TOOLS / "dispatch_check.py", [("    if others and not REVISION_TAIL", "    if False and not REVISION_TAIL")], "ki363")
+    module = mutant(TOOLS / "dispatch_check.py", [("    if others and not FILE_TAIL", "    if False and not FILE_TAIL")], "ki363")
     if module:
         killed("ki363 numbers", wrong(module))
 
@@ -45716,7 +45699,7 @@ def test_ki_383_words_that_stopped_still_stop(tmp):
     _wt260(pack.with_name("pack.blind_allow.json"), json.dumps({"schema": "blind-allow-v1", "allowed": [{"file": "notes.md", "line": 1, "reason": "招牌",
            "line_sha256": hashlib.sha256("The sign reads 新版.".encode("utf-8")).hexdigest()}]}))
     code, out = ki68_run("pack_check.py", "check", pack)
-    check("ki383 no reason of the author's lets a conclusion into the blind text", code == 1 and "notes.md line 1 holds" in out and "ALLOWED" not in out, out[-600:])
+    check("ki383 no reason of the author's lets a conclusion into the blind text", code == 1 and "The sign reads 新版" in out and "ALLOWED" not in out, out[-600:])
 
 
 def test_ki_383_a_busy_pc_changes_no_answer(tmp):
@@ -46454,7 +46437,7 @@ def test_ki_404_nothing_vanishes(tmp):
             got = gate.todo_items(settings, director, now)[0][0][1]
             if got != want:
                 bad.append(f"{item}: {got}")
-        for want, cell in ((True, "不用"), (True, "不用（改用另一套）"), (True, "已放進"), (True, "Dropped: too slow"), (False, "不用急，之後再看"),
+        for want, cell in ((True, "不用"), (True, "不用（改用另一套）"), (True, "已放進"), (False, "Dropped: too slow"), (False, "不用急，之後再看"),
                            (False, "等決定要不要封存"), (False, "還沒取消"), (False, "keep looking"), (False, "")):
             if ledger.settled(cell, director) != want:
                 bad.append(f"cell {cell}")
@@ -46463,12 +46446,12 @@ def test_ki_404_nothing_vanishes(tmp):
                            (False, "| D-3 | topic 不用急，之後再看 |")):
             if ledger.decided_row([line], day, director) != want:
                 bad.append(f"line {line}")
-        text = ("PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: d\n\n## 還沒做的事\n- 2026-01-01 改登入頁\n\n## 紀錄\n- 2026-01-02 完成 登入頁\n"
+        text = ("PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: d\n\n## 還沒做的事\n- 2026-01-01 改登入頁\n\n## 紀錄\n- 2026-01-02 DONE 登入頁\n"
                 "- [x] 2026-01-03 選單\n- 2026-01-04 完成度一半\n- 2026-01-05 DONE: 設定頁\n- 2026-01-06 完成之前先問使用者\n- 2026-12-01 newest\n")
-        for want, done in ((["完成 登入頁", "選單", "設定頁"], ()), (["改登入頁", "完成 登入頁", "選單", "設定頁"], [(7, 7)])):
+        for want, done in ((["DONE 登入頁", "選單", "設定頁"], ()), (["改登入頁", "DONE 登入頁", "選單", "設定頁"], [(7, 7)])):
             result = archive.plan(text.encode(), {"max_bytes": 9, "max_line_bytes": 9, "keep_recent": 1, "protect_headings": []}, day, [], done)
             moved = "".join(u["text"] for u in result["moved"])
-            got = [w for w in ("改登入頁", "完成 登入頁", "選單", "完成度", "設定頁", "先問使用者", "newest") if w in moved]
+            got = [w for w in ("改登入頁", "DONE 登入頁", "選單", "完成度", "設定頁", "先問使用者", "newest") if w in moved]
             if got != want or sum(bool(u.get("ask")) for u in result["units"]) != (2 if done else 3):
                 bad.append(f"archive {done}: {got}")
         return bad

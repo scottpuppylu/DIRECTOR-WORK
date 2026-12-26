@@ -63,9 +63,9 @@ def test_b2a_a_list_nobody_registered_is_not_looked_at(tmp):
     """KI-342, KI-411: a file named like a list and not registered, and a registered one that is gone, are said; a project says why a file is none."""
     module = load_tool_240("request_ledger")
     root, director = b2a_later(tmp, "loose", ("GONE.md",))
-    f502_write(root, {"anim/BACKLOG_P6.md": "- a\n"})
+    f502_write(root, {"anim/BACKLOG_P6.md": "- [ ] a\n", "anim/待辦頁面的設計.md": "- a\n"})
     text = "\n".join(module.look(director)["lines"])
-    check("b2a 342 both are said", "GONE.md（檔案不在）" in text and "BACKLOG_P6.md（沒有登記）" in text, text)
+    check("b2a 342 both are said", "GONE.md（檔案不在）" in text and "BACKLOG_P6.md（有沒打勾的項目，沒有登記）" in text and "設計" not in text, text)
     _write_text(director / "director_work.json", json.dumps({"requests": {"later_lists": [], "later_ok": {"BACKLOG_*.md": "別人的筆記"}}}))
     found = module.look(director)
     check("b2a 342 the project's own words", not any(c.startswith("LATER") for c in found["stops"]) and "之後再做的清單（" not in "\n".join(found["scope"]), found)

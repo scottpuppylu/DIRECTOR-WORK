@@ -40,7 +40,7 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              command output (a block holding the report's own RESULT line does not count). Neither: ERROR
              `RESULT PASS with no real output`. Paged content (L-400-02): a PASS report that shows a page that is not
              the last (`has_more: true`, a non-empty `next_cursor` / `next_offset` / `next_page`, `page 1 of 3`,
-             `第 1 頁／共 3 頁`) and no `PAGES: n/n` line or "last page" / 最後一頁 is an ERROR too.
+             `第 1 頁／共 3 頁`) and no `PAGES: n/n` line is an ERROR too in a ``` block; in a sentence it is asked about.
   --test-request
              every field of templates/TEST_REQUEST.md filled; BUILD_GB, CACHE_GB and WRITE_GB in GiB, not GB;
              CAPTURE `<sets> x <images> x <MiB> = <GiB>` (or NONE) adds up; WRITE_GB covers BUILD_GB + CAPTURE +
@@ -355,22 +355,6 @@ prior_art_table, prior_art_notes, _StrictNotes = PRIOR_ART.prior_art_table, PRIO
 
 def blank(value):
     return value.strip() in ("", "...", "…")
-
-
-def rounds_read(problems, notes, path):
-    """6.0.0 (KI-404): a number of rounds in a sentence that names no root cause may be about something else: the Director reads that very
-    sentence and keeps one line why (consent.py judged --note); then it is a note. Other words fail again."""
-    left, stem = [], pathlib.Path(path).stem
-    for problem in problems:
-        if not (problem.startswith("STOP_RULES: allows ") and problem.endswith(safety_module().UNNAMED_ROUNDS)):
-            left.append(problem)
-            continue
-        still, said = RUNTIME.director_read("rounds", pathlib.Path(path).resolve().parent, [f"{stem} {problem}"])
-        if still:
-            left.append(f"{problem}（說的是別的輪數，總監讀過記一句：{said[0].partition('一句就放行：')[2] or said[0]}）")
-        else:
-            notes.append(said[0].removeprefix(f"{stem} "))
-    problems[:] = left
 
 
 UNFILLED = re.compile(r"(?i)\s*(?:TBD|TODO)\s*")  # the whole cell: a marker for "not written yet", like `...`
@@ -977,19 +961,16 @@ def write_snapshot(data, folder, name):
 # ---- 6.0.0 (KI-477): what a new revision of an order asks less of ----
 # Ideas: OpenSpec src/core/specs-apply.ts @ 4f1cfc7b (MIT, Copyright (c) 2025 FISSION AI INC), a rewrite names the cases it drops; SpecGuard, a
 # requirement that is proven in a weaker way is a finding of its own. The program is our own.
-BOUND = re.compile(r"(?P<le><=|≤|<|不超過|不大於|不多於|最多|小於|低於|at most|no more than|under)[ \t]*(?P<a>\d[\d,]*(?:\.\d+)?)|"
-                   r"(?P<ge>>=|≥|(?<![-=])>|不少於|不低於|不小於|至少|大於|高於|at least|no less than|over)[ \t]*(?P<b>\d[\d,]*(?:\.\d+)?)|"
-                   r"(?P<c>\d[\d,]*(?:\.\d+)?)[ \t]*[^\s\d|，。；、,;]{0,6}?(?P<word>以下|以內|以上)", re.I)
+BOUND = re.compile(r"(?P<le><=|≤|<|＜)[ \t]*(?P<a>\d[\d,]*(?:\.\d+)?)|(?P<ge>>=|≥|(?<![-=])>|＞)[ \t]*(?P<b>\d[\d,]*(?:\.\d+)?)")
 
 
 def looser_bounds(old, new):
-    """[(old words, new words)] of the limits in a cell that let more through now. Only when both have the same limits in the same order; else
-    nothing says which belongs to which, and the cell is only called rewritten."""
+    """[(old limit, new limit)] of the comparisons in a cell (≤ ≥ < >) that let more through now. Only when both have the same limits in the same
+    order; else, and for a limit written in words, the cell is shown old beside new and nothing says which is looser (6.1.0, KI-515)."""
     def read(text):
         rows = []
         for m in BOUND.finditer(text or ""):
-            up = bool(m["le"]) or m["word"] in ("以下", "以內")
-            rows.append((up, float((m["a"] or m["b"] or m["c"]).replace(",", "")), m[0].strip()))
+            rows.append((bool(m["le"]), float((m["a"] or m["b"]).replace(",", "")), m[0].strip()))
         return rows
     before, after = read(old), read(new)
     if [row[0] for row in before] != [row[0] for row in after]:
@@ -998,7 +979,7 @@ def looser_bounds(old, new):
 
 
 def ac_loosened(old, new):
-    """([(AC, what it asks less)], [AC that is only worded differently]) of two revisions of an order. It reads columns, kinds and limits, never
+    """([(AC, what it asks less)], [AC that is only worded differently, with each cell old → new]) of two revisions of an order. It reads columns, kinds and limits, never
     what a sentence means. An AC that only got another number is there."""
     before, after = ac_table(old), ac_table(new)
     checks, now = order_checks(old) or {}, order_checks(new) or {}
@@ -1021,7 +1002,9 @@ def ac_loosened(old, new):
                 less.append((name, f"{word}空掉了（原本：{a[:40]}）"))
             less += [(name, f"{word}放寬：{x} → {y}") for x, y in looser_bounds(a, b)]
         if len(less) == found and (core(got) != core(row) or checks.get(name) != now.get(name) and name in now):
-            words.append(name)
+            cells = [f"「{(row.get(k) or '').strip()[:60]}」→「{(got.get(k) or '').strip()[:60]}」" for k in ("requirement", "how verified", "expected")
+                     if " ".join((row.get(k) or "").split()) != " ".join((got.get(k) or "").split())]
+            words.append(f"{name} {'，'.join(cells)}".strip())
     return less, words
 
 
@@ -1609,13 +1592,20 @@ SHOT = re.compile(r"\.(png|jpe?g|gif|webp|bmp)$", re.I)
 PAGED = re.compile(r"\bhas_more\W{0,3}\s*[:=]\s*true\b|\bnext_(?:cursor|offset|page)\W{0,3}\s*[:=]\s*"
                    r"(?!null\b|none\b|nil\b|\"\"|''|0\b|-\s*$)[\"']?\w|"
                    r"\bpage\s+1\s+of\s+(?:[2-9]|\d{2,})\b|第\s*1\s*頁\s*[／/]\s*共\s*(?:[2-9]|\d{2,})\s*頁", re.I | re.M)
-ALL_PAGES = re.compile(r"\bPAGES:\s*(\d+)\s*/\s*\1\b|\blast page\b|最後一頁", re.I)
+ALL_PAGES = re.compile(r"\bPAGES:\s*(\d+)\s*/\s*\1\b", re.I)
 
 
 def unread_pages(text):
-    """4.0.0 B7 (L-400-02): the first sign of paged content read only part way, or None when every page was read."""
-    hit = PAGED.search(text)
-    return None if hit is None or ALL_PAGES.search(text) else hit.group(0).strip()
+    """4.0.0 B7 (L-400-02): (the first sign of paged content read only part way, or None when `PAGES: n/n` says every page was read; does it stand
+    in a ``` block, where output is pasted). 6.1.0 (KI-515): in a sentence it may be about something else, so there it is only asked about."""
+    if ALL_PAGES.search(text):
+        return None, False
+    for shown, part in ((True, "\n".join(OUTPUT_FENCE.findall(text))), (False, text)):
+        hit = PAGED.search(part)
+        if hit:
+            line = part[part.rfind("\n", 0, hit.start()) + 1:].partition("\n")[0]
+            return (hit.group(0) if shown else line).strip(), shown
+    return None, False
 
 
 def real_output(text, folder=None):
@@ -1675,8 +1665,10 @@ def check_report(text, notes, folder=None):
         if not real_output(text, folder):
             problems.append("RESULT PASS with no real output (4.0.0 N13): name a file that exists (log, evidence "
                             "record, screenshot) or paste the command output in a ``` block")
-        paged = unread_pages(text)
-        if paged:
+        paged, shown = unread_pages(text)
+        if paged and not shown:
+            notes.append("PAGES " + RUNTIME.sibling_ask("RESULT 寫 PASS，報告裡提到分頁：", paged, "這一次是不是只讀了一部分？", "是就讀到最後一頁，寫 `PAGES: n/n`", "說的是別的事就不用理"))
+        elif paged:
             problems.append(f"RESULT PASS on paged content read part way ({paged!r}, L-400-02): read to the last page "
                             "and write `PAGES: n/n`")
     check_head(text, problems, notes)
@@ -4488,8 +4480,9 @@ def main():
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
                                         candidate, notes)
-            if kind == "order":
-                rounds_read(problems, notes, files[0])
+            late = [p for p in problems if kind == "order" and p.startswith(safety_module().NO_ROUNDS)]
+            if late and was_sent(files[0], text, files[0].read_bytes()):  # 6.1.0 (KI-515): it went out before the line was asked for
+                problems, notes = [p for p in problems if p not in late], notes + late
         if text is not None and kind == "match" and (a.candidate or a.repo):
             notes += trap_notes(files[1], a.repo or ".", a.candidate)
         if text is not None and kind == "match":  # 3.0.0 B4: PROTECTED_CHANGED against git

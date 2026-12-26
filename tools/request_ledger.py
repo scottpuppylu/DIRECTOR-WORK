@@ -31,7 +31,7 @@ What the cells may hold besides words, so that a program can look:
   開關 config/flags.json:newMenu=true   已生效: the delivered version of that file says so
   檢查 `python tools/x.py`              run with --run, and by release.py for a version for the user: exit 0 = seen; only where the folder is the
                                         delivered commit with nothing uncommitted
-  不做 with 開關, 檢查 or 沒有 `舊按鈕` 在 src/   in 證據: it is looked for in the delivered version, and must not be there (KI-466)
+  不做 with 開關, 檢查, `ABSENT: 舊按鈕 in src/` or 沒有 `舊按鈕` 在 src/   in 證據: it is looked for in the delivered version, and must not be there (KI-466)
 
 The delivered version: --rev, else "requests": {"delivered": REF} in director_work.json, else the commit of
 evidence/DELIVERY.json, else the newest version tag, else the trunk. The CHECKED line says which one it was.
@@ -64,8 +64,8 @@ evidence/DELIVERY.json, else the newest version tag, else the trunk. The CHECKED
   SWITCH_PATTERN_BROKEN   a switch_patterns row that cannot be read or finds nothing
   WORK_UNCOMMITTED        KI-373: files changed or added in a worktree, not committed and not touched for results_days
   RESULT_UNDECIDED        KI-342: a branch nobody merged, or a row of the register's 成果 table, more than 7 days old
-                          with no decision (保留, 被取代, 不用 ...), or whose date is past
-  LATER_NOT_READ          KI-342: a registered list of what is put off is not there or has no item, or a file named like one is not registered
+                          with no decision (狀態欄寫 不用, 保留, 不做 or 已放進), or whose date is past
+  LATER_NOT_READ          KI-342: a registered list of what is put off is not there or has no item, or a file with open `- [ ]` boxes is not registered
   LATER_NO_END            an item of such a list with no end. Ends, in the table LATER.md (`later` prints the rows to fill in):
                           已修 (what shows it), 不做 (why), 有主 (who, and a wake moment somebody can see: a version, an order or decision ID,
                           a day), 不是項目 (a line that explains)
@@ -119,8 +119,9 @@ SHA = re.compile(r"(?<![\w./#-])(?:(commit|提交|@)\s*[:：]?\s*)?`?([0-9a-f]{7
 SWITCH = re.compile(r"(?:開關|switch|flag)\s*[:：]?\s*`?([^\s`|:]+\.\w+):([\w.-]+)\s*=\s*([\w.+-]+)`?", re.I | re.A)
 COMMAND = re.compile(r"(?:檢查|check)\s*[:：]?\s*`([^`]+)`", re.I)
 DATE = re.compile(r"(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)")
-# 6.0.0 (KI-404): a decision is a cell of a table that says it, not a sentence that holds the word (「不用急，之後再看」)
-DECIDED = r"保留|備援|被取代|不用|不做|不合|取消|作廢|封存|已放進|已併入|已合併|已打開|keep|kept|backup|archived?|dropped|superseded"
+# 6.0.0 (KI-404): a decision is a cell of a table that says it, not a sentence that holds the word (「不用急，之後再看」). 6.1.0 (KI-515): the
+# values of the 狀態 field and nothing that may mean the same; a project adds its own (project_rules decided_state)
+DECIDED = r"保留|不用|不做|已放進"
 SETTLED = re.compile(rf"[\s*`]*(?:{DECIDED})[\s*`]*(?:[（(:：].*)?", re.I | re.S)
 KEPT = re.compile(r"(?:backups?|archived?|archives|keep|attic)[/_-]", re.I)  # a branch whose name says it stays on purpose
 CHERRY_LIMIT = 8
@@ -878,6 +879,7 @@ NO_PROGRAM = re.compile(r"is not recognized as an internal or external command|�
 NO_MODULE = re.compile(r"No module named ['\"]?([\w.]+)|Cannot find (?:module|package) ['\"]([^'\"]+)['\"]")
 TEST_PATH = re.compile(r"(?:^|/)(?:tests?|specs?|__tests__|e2e|selftests?)/|(?:^|/)test_[^/]*$|[._-](?:test|spec)\.[^/]+$", re.I)
 ABSENT = re.compile(r"沒有\s*`([^`]+)`\s*(?:在|於)\s*`?([^\s`|，。；]+)`?")
+ABSENT_FIELD = re.compile(r"\bABSENT\s*[:：]\s*(?:`([^`]+)`|(\S(?:[^`|]*?\S)?))\s+in\s+`?([^\s`|，。；]+)`?")  # 6.1.0 (KI-515): the same as a field, in any language
 
 
 def words_in(command):
@@ -1190,7 +1192,7 @@ def check_requests(rows, repo, today, run=False):
                     seen["unknown"].append(f"{name}（{'開關' if text is not None else '檔案'} {key if text is not None else path} 不在交付版裡）")
                 elif got != want.lower():
                     say("REQUEST_STILL_THERE", f"{name}（{key}={got}，寫的是 {want}）")
-            for text, where in dict.fromkeys(ABSENT.findall(proof)):
+            for text, where in dict.fromkeys([*ABSENT.findall(proof), *((a or b, c) for a, b, c in ABSENT_FIELD.findall(proof))]):
                 got, why = still_there(repo, text, where)
                 seen["gone"] += got == "absent"
                 if got == "unknown":
@@ -1555,7 +1557,9 @@ def check_corrections(director, repo_folder):
 
 # ---- KI-342: the lists of what is put off (「之後再做」) ----
 
-LATER, LATER_NAME = "LATER.md", re.compile(r"backlog|待辦|之後再做|延後清單", re.I)
+LATER = "LATER.md"
+OPEN_BOX = re.compile(r"(?m)^[ \t]*[-*+][ \t]+\[ \][ \t]+\S")
+NO_LIST = re.compile(r"RESUME_(?:STATE|HISTORY)[^/]*$|(?:^|/)(?:orders|reports|reviews|templates|tools)/[^/]*$")  # files and folders of DW: read elsewhere
 LATER_ENDS = ("已修", "不做", "有主", "不是項目")
 LATER_COLUMNS = ("代號", "清單", "內容", "結果", "依據", "負責", "叫醒")
 # a moment somebody can see: a work order, a decision or another numbered thing, a version, a day
@@ -1605,7 +1609,7 @@ def later_table(path):
 
 
 def later_paths(director, conf):
-    """(registered lists, the table of results, files that look like such a list and are not registered)."""
+    """(registered lists, the table of results, files with open boxes nobody registered)."""
     named = conf.get("later_lists")
     named = [named] if isinstance(named, str) else [n for n in named or [] if isinstance(n, str)]
     at = lambda name: next((p for p in (director / name, director.parent / name) if p.is_file()), director / name)  # noqa: E731
@@ -1614,8 +1618,9 @@ def later_paths(director, conf):
     lists, fine = [at(n) for n in named], conf["later_ok"] if isinstance(conf.get("later_ok"), dict) else {}
     known = {p.resolve() for p in [*lists, table]}
     loose = [p for home, pattern in ((director.parent, "*.md"), (director.parent, "*/*.md"), (director, "*/*.md")) for p in sorted(home.glob(pattern))
-             if LATER_NAME.search(p.name) and p.resolve() not in known and not any(fnmatch.fnmatchcase(p.name, str(g)) for g in fine)]
-    return lists, table, [p for p in loose if not p.parent.name.startswith(("_", "."))]
+             if not p.parent.name.startswith(("_", ".")) and p.resolve() not in known and not NO_LIST.search(p.as_posix())
+             and not any(fnmatch.fnmatchcase(p.name, str(g)) for g in fine) and OPEN_BOX.search(read(p))]
+    return lists, table, list(dict.fromkeys(loose))
 
 
 def ended(ident, director, checkout):
@@ -1772,7 +1777,7 @@ def check_later(director, conf, register, rows, checkout):
         if not got:
             say("LATER_NOT_READ", f"{file.name}（{'一項都沒讀到' if file.is_file() else '檔案不在'}）")
     for file in loose:
-        say("LATER_NOT_READ", f"{file.name}（沒有登記）")
+        say("LATER_NOT_READ", f"{file.name}（有沒打勾的項目，沒有登記）")
     for where, key, line, _ in items:
         row = (table or {}).get(key)
         end = row["結果"] if row else ""
