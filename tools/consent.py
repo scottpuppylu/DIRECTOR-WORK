@@ -1762,6 +1762,18 @@ def remote_moved(path, offset, action, record):
         return False
 
 
+def others_lasting(path, folders):
+    """6.0.0 (KI-489): the lasting yeses recorded in other conversations about which he wrote something in this one (PATH) that nobody read, each with
+    the command that ends or keeps it. Without this, a no that is read here alone leaves them open there."""
+    out = []
+    for book in books(folders):
+        told = [why for g in book["grants"] if g["state"] == "open" and g.get("always") for why in [elsewhere(book, g, {"transcript_path": str(path)})] if why]
+        if told:
+            save(book)
+            out += told
+    return "".join(f"\n別的對話登記的長期同意還有效：{why}" for why in out)
+
+
 def mark_read(book, upto, verdict, only=(), now=None, sentence=None, note=""):
     """Read every message up to UPTO. verdict: one of ANSWERS, about the grants there are: 同意 = they still stand; the other two end
     them (or only those named). A grant that goes on needs every sentence of these messages shown first. -> (read, ended)."""
@@ -2430,13 +2442,13 @@ def main(argv=None):
         for one in [g for g in book["grants"] if g["state"] == "open"] if book else []:
             ended_there(book, one, str(path))
         if book is None or book["looked"] is None:
-            print("CONSENT: NONE 這個對話沒有記錄過核准")
+            print("CONSENT: NONE 這個對話沒有記錄過核准" + others_lasting(path, places(a.cwd)))
             return 0 if a.cmd == "status" else 1
         if a.cmd == "read":
             done, ended = mark_read(book, a.upto, a.verdict, a.grant, sentence=a.words, note=a.note)
             print(f"CONSENT: READ {len(done)} 則，{cell_line(book['log'][-1]['cell'])}" + (f"\n  結束的核准：{'、'.join(ended)}。{ASK_AGAIN}" if ended else "")
                   + "".join(end_line(book, g) for g in book["grants"] if g["id"] in ended)
-                  + seal_line(seal(book["session"], "read", book["log"][-1]["read"], book["log"][-1]["cell"])))
+                  + seal_line(seal(book["session"], "read", book["log"][-1]["read"], book["log"][-1]["cell"])) + others_lasting(path, places(a.cwd)))
             return 0
         if a.cmd == "ready":
             got = ready(book, a.grant, a.ran, path, a.cwd)
@@ -2461,7 +2473,7 @@ def main(argv=None):
         if waiting:
             print(unread_text(book, waiting))
             save(book)
-        print(f"CONSENT: STATUS grants={len(book['grants'])} open={sum(g['state'] == 'open' for g in book['grants'])} unread={len(waiting)}")
+        print(f"CONSENT: STATUS grants={len(book['grants'])} open={sum(g['state'] == 'open' for g in book['grants'])} unread={len(waiting)}" + others_lasting(path, places(a.cwd)))
         return 0
     except NoConsent as error:
         print(f"CONSENT: REFUSED {error}")

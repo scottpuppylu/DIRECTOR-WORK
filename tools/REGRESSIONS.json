@@ -4993,6 +4993,14 @@
       "expect": "consent is recorded and withdrawn when .git cannot be written; the stricter of both places wins; no hand-written record counts."
     },
     {
+      "name": "test_b20_489_a_no_in_another_conversation",
+      "ki": "KI-489",
+      "added": "6.0.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a no in another conversation: consent.py there names the lasting yes and the command that ends it."
+    },
+    {
       "name": "test_b20_records_made_together_and_no_room_at_all",
       "ki": "KI-440",
       "added": "6.0.0",

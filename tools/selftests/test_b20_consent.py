@@ -433,3 +433,38 @@ def test_b20_judgements_with_a_closed_git_folder(tmp):
     finally:
         k.open()
         os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)
+
+
+def test_b20_489_a_no_in_another_conversation(tmp):
+    """KI-489: he takes a lasting yes back in another conversation. Asked there, consent.py said that nothing was recorded, so the yes went on."""
+    folder = tmp / "b20_489_two_talks"
+    folder.mkdir()
+    k = type("B20", (ClosedGit, Ki299), {})(folder)
+    old, top = os.environ.get("CLAUDE_CONFIG_DIR"), k.home / "claude"
+    os.environ["CLAUDE_CONFIG_DIR"] = str(top)
+    files = {name: top / "projects" / "p" / f"{name}.jsonl" for name in ("chat", "chat2", "work")}
+    files["chat"].parent.mkdir(parents=True)
+
+    def talk(name, *said):
+        k.session, k.transcript, k.said = name, files[name], []
+        return k.say(*said)
+    try:
+        talk("work", k.agent("做完了"))
+        k.command("grant", "--always", "--message", talk("chat", k.user("main 以後直接推，不用問")), *PUSH_B20)
+        first = k.said
+        no = talk("chat2", k.user("先不要推了", .2))
+        for args in (("status",), ("read", "--upto", no, "--verdict", "不同意")):
+            code, out = k.command(*args, keep=False)
+            check(f"b20 489: {args[0]} there names the lasting yes and what ends it", "G-1" in out and "先不要推了" in out and f"read --session chat --upto {no}" in out, out)
+        code, out = run("consent.py", "read", "--session", "chat", "--upto", no, "--verdict", "不同意", "--cwd", k.repo)
+        check("b20 489: that command ends it", code == 0 and "結束的核准：G-1" in out, out)
+        code, out = k.command("status", keep=False)
+        check("b20 489: then nothing is named any more", code == 0 and "G-1" not in out, out)
+        k.session, k.transcript, k.said = "chat", files["chat"], first
+        went, said = k.push()
+        check("b20 489: the first conversation cannot push any more", not went and "不同意" in said, said)
+        k.session, k.transcript = "work", files["work"]
+        code, out = k.command("status", keep=False)
+        check("b20 489: a conversation he wrote nothing in hears nothing of it", code == 0 and "G-1" not in out, out)
+    finally:
+        os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)
