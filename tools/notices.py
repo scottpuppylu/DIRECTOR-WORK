@@ -18,7 +18,8 @@ in a box in the state folder, and the next hook whose text does reach the agent 
                                      is kept for the next calls (keep_rest) and "另外 n 件" says so. Nothing to say: nothing
   told(state_dir, session, again)    KI-511: what the user decided or corrected, whole: once a conversation, once more after a compaction (AGAIN),
                                      else only the rows that are new or changed. Given by the hook of his message and of the start, never cut to three lines
-  touched(call)                      KI-511: what did not fit then, when a file that its 範圍 names is read or changed (audit_log.py): each once
+                                     Measured on a made-up small project, short conversations, with the text of the hook put in the task (18 runs): 13 of 18
+                                     decisions kept without it, 18 of 18 with it, with 6 or 300 decisions. Not measured: a long conversation
   track(state_dir, lines)            KI-395: counts what the project's lists report. A problem that is still there on another day asks for
                                      who does it or why nobody does; one that went away counts as handled
 
@@ -31,7 +32,6 @@ project, not about its task. Nothing here blocks, and no error leaves it.
 """
 import argparse
 import datetime
-import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -49,7 +49,7 @@ KEEP_SESSIONS = 20
 KEEP_SOURCES = 40
 LINES, REST, KEEP_REST = 3, "notices_rest.json", 60  # KI-388: lines a time; the ones kept for later, for the last 20 conversations
 TOLD = "told.json"  # KI-511: what each conversation has of what the user decided
-TOLD_TALK, TOLD_FULL, TOLD_LEAST, TOLD_ONCE = 4000, 100, 300, 3  # characters of all of it until a compaction; kept for the line that says it is full; no list
+TOLD_TALK, TOLD_FULL, TOLD_LEAST = 4000, 100, 300  # characters of all of it until a compaction; kept for the line that says it is full; no list
 #                                                                  in less room than this; lines at one tool call
 PROBLEMS, IDLE = "problems.json", 5  # KI-395; a check that spoke this often about nothing anybody handled is named in the report
 FIRST = ("heard:", "stop:", "brief")  # what the user said goes before how the last turn ended, then the card, then the project's lists
@@ -221,12 +221,10 @@ def told(state_dir, session, again=False):
         news = [line for line in [back, *(said for name, said in notes.items() if name not in asked)] if line]  # a note once to the project
         room = min(have.TOLD_CHARS, TOLD_TALK - TOLD_FULL - used) - sum(len(line) + 1 for line in news)
         text, over = have.told_pick(his, rest, index, fresh, room) if room >= TOLD_LEAST else (None, [r for r in his if fresh is None or r[0] in fresh])
-        later = {key: row for key, row in (book.get("later") or {}).items() if key in now and key not in (fresh or ())}
-        later.update({r[0]: [have.told_line(r), r[5]] for r in over if r[5]})
         text, full = "\n".join(filter(None, [text, *news])), bool(book.get("full"))
         if over and room < TOLD_LEAST and not full:
             text, full = "\n".join(filter(None, [text, f"~ 使用者定過的事又有 {len(over)} 條新增或改動，這次對話能給的已經滿了：have_it.py told"])), True
-        data[session] = {"mark": file_marks([*base, *more]), "rows": now, "files": more, "used": used + len(text), "later": later, "full": full}
+        data[session] = {"mark": file_marks([*base, *more]), "rows": now, "files": more, "used": used + len(text), "full": full}
         write_json(state, TOLD, {**dict(list(data.items())[-KEEP_SESSIONS:]), "asked": list(notes)})
         return [text] if text else []
     except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
@@ -235,52 +233,6 @@ def told(state_dir, session, again=False):
 
 def file_marks(paths):
     return "|".join(f"{p.name} {p.stat().st_mtime_ns} {p.stat().st_size}" for p in dict.fromkeys(map(pathlib.Path, paths)) if p.is_file())
-
-
-def in_scope(scope, paths, command):
-    """Is the file, folder or pattern SCOPE one of PATHS, around one of them, or named in COMMAND? Paths are compared, no words."""
-    want = scope.replace("\\", "/").lower().strip("/").removeprefix("./")
-    if not want.strip("*. "):
-        return False
-    for path in paths:
-        path = "/" + path.replace("\\", "/").lower().strip("/")
-        if fnmatch.fnmatchcase(path, f"*/{want}") if "*" in want else path.endswith("/" + want) or f"/{want}/" in path:
-            return True
-    return "*" not in want and bool(re.search(rf"(?<![\w.-]){re.escape(want)}(?![\w-]|\.\w)", command.replace("\\", "/").lower()))
-
-
-def touched(call):
-    """[a line] of what he decided about a file this call reads or changes and that did not fit when the conversation started: each once. Only his own
-    conversation, never a subagent; all of it within TOLD_TALK."""
-    try:
-        session, asked, state = str(call.get("session_id") or ""), call.get("tool_input"), home(call.get("cwd") or ".")
-        if call.get("agent_id") or not session or not isinstance(asked, dict) or state is None or not (state / TOLD).is_file():
-            return []
-        data = read_json(state / TOLD)
-        book = data.get(session) or {}
-        later = book.get("later")
-        if not later:
-            return []
-        paths = [asked[k] for k in ("file_path", "notebook_path", "path") if isinstance(asked.get(k), str)]
-        command = asked["command"] if isinstance(asked.get("command"), str) else ""
-        lines, head = [], "使用者定過的，管到這個檔："
-        for key in [key for key, (_, scope) in later.items() if any(in_scope(s, paths, command) for s in scope)]:
-            if len(lines) == TOLD_ONCE:
-                break
-            line = head + later[key][0]
-            if (book.get("used") or 0) + len(line) > TOLD_TALK - TOLD_FULL:
-                if not book.get("full"):
-                    lines.append("~ 這個檔還有使用者定過的事沒給，這次對話能給的已經滿了：have_it.py told")
-                    book["full"] = True
-                break
-            lines.append(line)
-            later.pop(key)
-            book["used"] = (book.get("used") or 0) + len(line)
-        if lines:
-            write_json(state, TOLD, data)
-        return lines
-    except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
-        return []
 
 
 def read_json(path):

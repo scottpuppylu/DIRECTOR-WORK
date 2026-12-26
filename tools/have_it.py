@@ -36,8 +36,8 @@ first; the entries of the foundation are always counted, --foundation shows them
 looked for. decisions puts the line that names a decision and the user's words side by side: whether they agree is for the reader.
 told sorts by who said it, never by what a sentence is about: the rows of the table with his words, the conclusions marked 【使用者】, and in
 DECISION_REGISTER.md the rows of kind 原則 and the rules DECIDED_BY him. Nobody has to run it: a conversation gets the list when it starts and
-after a compaction, later only what is new (notices.told). What does not fit is counted, and comes when a file of its 範圍 is touched.
-A register with other columns: "have_it": {"decided": [{"file", "id", "what", "his", "who", "state", "ended", "scope"}]}, the names of its columns; his: how
+after a compaction, later only what is new (notices.told). What does not fit is counted, with the command that shows it.
+A register with other columns: "have_it": {"decided": [{"file", "id", "what", "his", "who", "state", "ended"}]}, the names of its columns; his: how
 the cells of `who` (without it: the ids) of his rows begin; ended: how the state of one that is over begins.
 
 Last line HAVE_IT: FOUND|NONE|BROKEN or STOPPED_WORK: WARN|OK. Exit 0; 1 for BROKEN; 2 when it cannot run.
@@ -541,11 +541,10 @@ def lesson_lines(found, name="", most=8, foundation=False):
 
 
 TOLD_MARK, TOLD_CHARS, TOLD_ROW = "【使用者】", 2400, 200  # who said it, as the index marks it; characters of the whole text, its last lines too; of one row
-IN_PATH = re.compile(r"[\w*-]\.\w{1,8}$|/")
 
 
 def told_rows(director):
-    """([(id, what he decided, times, "file:line", (from a file the settings describe, how many rows its table has after it), [the files of its 範圍])], [ids of the rest of the index], the index).
+    """([(id, what he decided, times, "file:line", (from a file the settings describe, how many rows its table has after it))], [ids of the rest of the index], the index).
     One a newer decision replaced (SUPERSEDED_BY <id>) is not among them. A file the settings describe (have_it.decided) is read by the columns named there."""
     plan, his, rest, seen, index = _load("plan_check"), [], [], set(), lessons_file(director)
     own = [(place_of(director, spec), spec) for spec in described(director)]
@@ -578,9 +577,7 @@ def told_rows(director):
                 seen.add(key)
                 if mine and what:
                     again = cell("再犯次數")
-                    scope = next((got[n].replace("`", "") for n, name in enumerate(names) if n < len(got) and (name in several(spec.get("scope")) if spec else name.startswith(("範圍", "SCOPE")))), "")  # with its *
-                    his.append((key, " ".join(what.split()), int(again) if again.isdigit() else 1, f"{path.name}:{line}", (spec is not None, after),
-                                [w for w in re.split(r"[\s、，,;；|（）()]+", scope) if IN_PATH.search(w)]))
+                    his.append((key, " ".join(what.split()), int(again) if again.isdigit() else 1, f"{path.name}:{line}", (spec is not None, after)))
     return his, rest, index
 
 
@@ -660,9 +657,7 @@ def told_pick(his, rest, index, only=None, chars=TOLD_CHARS, row=TOLD_ROW):
         run = f'python -I -X utf8 "{pathlib.Path(__file__).resolve().as_posix()}" told'
         kept = fit(room - 80 - len(run))  # the line that says so
         over = [r for r in rows if r[0] not in kept]
-        files = sum(bool(r[5]) for r in over)
-        end.insert(0, f"~ 還有 {len(over)} 條放不下，一樣算數：" + (f"「範圍」寫了檔案的 {files} 條，動到那些檔時會給；" if files else "")
-                   + ("其他的" if files and files < len(over) else "" if files else "") + (f"動手前跑 {run}" if files < len(over) else f"要先看就跑 {run}"))
+        end.insert(0, f"~ 還有 {len(over)} 條放不下，一樣算數：動手前跑 {run}")
     return "\n".join([head, *(told_line(r, row) for r in sorted(rows, key=lambda r: r[2] < 2) if r[0] in kept), *end]), over
 
 

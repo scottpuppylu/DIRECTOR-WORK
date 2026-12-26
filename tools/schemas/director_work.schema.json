@@ -193,8 +193,7 @@
               "his": {"type": ["string", "array"]},
               "who": {"type": ["string", "array"]},
               "state": {"type": ["string", "array"]},
-              "ended": {"type": ["string", "array"]},
-              "scope": {"type": ["string", "array"]}
+              "ended": {"type": ["string", "array"]}
             }
           }
         }

@@ -16,7 +16,8 @@ release.py run it; install.py makes the empty table.
                                                                           --key M-1a2b3c4d --answer 算數|不算 [--note WHY]: read once, not asked again
   python -I -X utf8 tools/request_ledger.py handover --director DIRECTOR   the draft of what the user reads when work is handed in (KI-399):
                                                                           what he asked for, what was decided for him, what is not done;
-                                                                          below it, for the director, the sentences of his that have no place yet
+                                                                          his sentences that were put aside as no request; and
+                                                                          beside it, for the director, the ones that have no place yet
   python -I -X utf8 tools/request_ledger.py placed --mark "7f3a 1=R-3 2,4=-"   where they are written; - is no request (heard.py, KI-511)
   python -I -X utf8 tools/request_ledger.py left --order WO-20 [--report FILE] --director DIRECTOR   the requests and decisions that go to that order;
                                                                           the ones its report does not name are marked (KI-458)
@@ -2481,9 +2482,10 @@ def main(argv=None):
         print(f"REQUESTS: LATER_OPEN items={len(rows)}" + (f" unfinished={len(half)}" if half else ""))
         return 0
     if a.action == "handover":
-        print(handover(director.resolve(), a.config), flush=True)
-        sys.stderr.reconfigure(encoding="utf-8")  # KI-511: for the director, so not in a draft that is written to a file
-        print(_load("heard").not_placed(director), end="", file=sys.stderr)
+        aside, left = _load("heard").at_handover(director)  # KI-511
+        print("\n".join(filter(None, [handover(director.resolve(), a.config), aside])), flush=True)
+        sys.stderr.reconfigure(encoding="utf-8")  # LEFT is for the director, so not in a draft that is written to a file
+        print(left, end="", file=sys.stderr)
         return 0
     if a.action == "left":
         ident, mine = left_of_order(director.resolve(), a.order or "", a.report)

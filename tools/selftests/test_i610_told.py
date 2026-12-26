@@ -91,50 +91,27 @@ def test_i610_511_nothing_is_dropped_in_silence(tmp):
     check("i610 511 told prints every one whole", code == 0 and all(f"第 {n} 件事" in out for n in range(1, 301)) and "字" * 400 in out and "放不下" not in out, out[-400:])
 
 
-def test_i610_511_what_did_not_fit_comes_with_its_file(tmp):
-    """What had no room at the start comes when a file that its 範圍 names is read, changed or named in a command: each once, never to a subagent, again after a
-    compaction; a row whose 範圍 is in words does not come. Everything one conversation gets has a limit, and it says when that is reached."""
-    first = "| AR-901 | 【使用者】選單用藍色 | a.md:1 | src/menu.css、src/pages/ |\n| AR-902 | 【使用者】信裡不放網址 | a.md:1 | *.mjml |\n| AR-903 | 【使用者】照片照順序排 | a.md:1 | 相簿 |\n"
-    root = i610_project(tmp, "i610 later", i610_long(200, "part/{}.txt", first))
-    state = root / "DIRECTOR/.dw_state"
+def test_i610_511_one_conversation_has_a_limit(tmp):
+    """Rows added all day: what one conversation gets stays within its limit, it says once when that is reached, and a compaction begins again."""
+    root = i610_project(tmp, "i610 talk", i610_long(200))
+    index, state = root / "DIRECTOR/ANTI_REPEAT_INDEX.md", root / "DIRECTOR/.dw_state"
+    before = index.read_text(encoding="utf-8")
 
     def wrong(notices):
         shutil.rmtree(state, ignore_errors=True)
-        use = lambda path=None, session="s1", **more: "\n".join(notices.touched({"session_id": session, "cwd": str(root), "tool_input": {"file_path": path} if path else more.pop("say"), **more}))  # noqa: E731
-        start, bad = "".join(notices.told(state, "s1")), []
-        bad += ["at the start already"] if "AR-901" in start else []
-        bad += [f"another file: {got}"] if (got := use(str(root / "src/menu.css.bak")) + use(str(root / "相簿/a.txt")) + use(say={"command": "ls src/menu.css2"})) else []
-        bad += ["to a subagent"] if use(str(root / "src/menu.css"), agent_id="a") else []
-        bad += [f"its file: {got}"] if "AR-901 選單用藍色" not in (got := use(str(root).replace("/", "\\") + "\\src\\menu.css")) else []
-        bad += ["twice"] if use(str(root / "src/pages/a.html")) else []
-        bad += [f"a command: {got}"] if "AR-902" not in (got := use(str(root / "mail/hello.mjml"))) else []
-        notices.told(state, "s2")
-        bad += [f"a folder: {got}"] if "AR-901" not in (got := use(None, "s2", say={"command": "cat src/pages/a.html"})) else []
-        total, said = len(start), []
-        for n in range(1, 61):
-            said += [got] if (got := use(str(root / f"part/{n}.txt"))) else []
-        bad += [f"{total + sum(map(len, said))} letters in one conversation"] if total + sum(map(len, said)) > 4000 else []
-        bad += [f"it does not say that it is full, once: {said[-2:]}"] if sum("已經滿了" in s for s in said) != 1 or "已經滿了" not in said[-1] else []
-        again = "".join(notices.told(state, "s1", again=True))
-        bad += ["not again after a compaction"] if "AR-200" not in again or "AR-901" not in use(str(root / "src/menu.css")) else []
-        return bad
-    check("i610 511 it comes with its file", not (left := wrong(load_tool_240("notices"))), left)
-    for what, old, new in (("each time", "            later.pop(key)\n", ""), ("to a subagent", 'if call.get("agent_id") or not session or', "if not session or"), ("no limit", "> TOLD_TALK - TOLD_FULL:", "> 10 ** 9:"),
-                           ("part of a name", 'path.endswith("/" + want)', "want in path")):
-        module = mutant(TOOLS / "notices.py", [(old, new)], "i610later")
+        index.write_text(before, encoding="utf-8")
+        said = ["".join(notices.told(state, "s1"))]
+        for n in range(12):
+            index.write_text(index.read_text(encoding="utf-8") + "".join(f"| AR-{1000 + n * 40 + k} | 【使用者】後來又說的第 {n} {k} 件 | a.md:1 | x |\n" for k in range(40)), encoding="utf-8")
+            said.append("".join(notices.told(state, "s1")))
+        total = sum(map(len, said))
+        return [w for w in (not 2000 < total <= 4000 and f"{total} letters", sum("已經滿了" in s for s in said) != 1 and f"full: {said}",
+                            "AR-1479" not in "".join(notices.told(state, "s1", again=True)) and "not again after a compaction") if w]
+    check("i610 511 a conversation has a limit", not (left := wrong(load_tool_240("notices"))), left)
+    for what, old, new in (("no limit", "TOLD_TALK - TOLD_FULL - used)", "10 ** 9)"), ("full, at every change", " and not full:", ":")):
+        module = mutant(TOOLS / "notices.py", [(old, new)], "i610talk")
         if module:
             killed(f"i610 511 {what}", wrong(module))
-    notices = load_tool_240("notices")
-    shutil.rmtree(state, ignore_errors=True)
-    notices.told(state, "s1")
-    call = {"hook_event_name": "PostToolUse", "session_id": "s1", "cwd": str(root), "tool_name": "Read", "tool_input": {"file_path": str(root / "src/menu.css")}, "tool_response": "x"}
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(tmp / "i610a.jsonl")], input=json.dumps(call).encode(), capture_output=True, timeout=120)
-    check("i610 511 through the hook after a tool", "AR-901 選單用藍色" in done.stdout.decode("utf-8"), (done.stdout, done.stderr))
-    index, talk = root / "DIRECTOR/ANTI_REPEAT_INDEX.md", 0
-    for n in range(12):  # a file that changes all day
-        index.write_text(index.read_text(encoding="utf-8").replace("字，" if n else "第 ", "字，" if n else "第  ") + "".join(f"| AR-{1000 + n * 40 + k} | 【使用者】後來又說的第 {n} {k} 件 | a.md:1 | x |\n" for k in range(40)), encoding="utf-8")
-        talk += len("".join(notices.told(state, "s9")))
-    check("i610 511 rows added all day stay within the limit too", 2000 < talk <= 4000, talk)
 
 
 def test_i610_511_a_register_with_other_columns(tmp):

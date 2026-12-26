@@ -19,6 +19,8 @@ said later is shown to the director, who reads it and adds a row, or records tha
                                     says nothing about the other two things he asked for in the same message. Which sentence is a request is
                                     said by the model (request_ledger.py placed); here is only looked at whether it said so, and whether the row it
                                     names is there. "" when nothing is left
+  at_handover(director)             (a part for the message to the user: the sentences that were said to be no request, "" for none; not_placed()).
+                                    He sees what was put aside and can say that it was wrong. A record; it stops nothing
   place(director, marks)            what the model said: "7f3a 1=R-3 2,4=-"
 
 Only for the director's conversation (runtime.roles, DW_SESSION_ROLE; without either, a conversation in a linked worktree is
@@ -309,6 +311,7 @@ def seen(director, ident, note=""):
 
 FIRST_DAYS = 1  # no hook ever ran here: no further back than this; else from the first message a hook of 6.1.0 saw (hear)
 LONG, BIT, LISTED = 60, 400, 150  # sentences of one message (more is a text, read as a whole); letters of one that are shown; sentences shown at once
+ASIDE = 1200  # letters of the line with what was said to be no request
 QUOTED = 8  # letters: a shorter sentence stands in any table by chance
 BLOCK = re.compile(r"<(pasted_content|system-reminder|attached_\w+|recent-project-folders)\b[^>]*>.*?(?:</\1[^>]*>|\Z)", re.S)  # put there by the host
 NO_WORDS = re.compile(r"（使用者拒絕了這一步）\Z|\[Request interrupted by user")  # consent.py's own line for a no without words, and the host's
@@ -391,17 +394,21 @@ def open_words(director, rows, marks):
 
 def not_placed(director, brief=False):
     """See the top. BRIEF: one line that counts them, for the end of one order."""
+    return at_handover(director, brief)[1]
+
+
+def at_handover(director, brief=False):
     director = pathlib.Path(director).resolve()
     data, parse = load_state(director), _load("_runtime").parse_iso
     rows, readable = words_of(director, data)
     if not readable:
-        return "" if brief else "NOT_CHECKED WORDS 讀不到對話，使用者說的話有沒有每一句都處理，要自己回頭看"
+        return "", "" if brief else "NOT_CHECKED WORDS 讀不到對話，使用者說的話有沒有每一句都處理，要自己回頭看"
     marks = data["placed"].setdefault("marks", {})
     left = open_words(director, rows, marks)
     total = sum(len(some) for _, some in left)
     ledger = f"python -I -X utf8 \"{(HERE / 'request_ledger.py').as_posix()}\""
     if brief:
-        return f"~ 使用者說的話還有 {total} 句沒寫下落，交件前會列（{ledger} handover）" if total else ""
+        return "", f"~ 使用者說的話還有 {total} 句沒寫下落，交件前會列（{ledger} handover）" if total else ""
     sent = [t for t in (datetime.datetime.fromtimestamp(p.stat().st_mtime, UTC) for p in _load("request_ledger").messages_to_po(director)) if t > parse(data["placed"]["from"])]
     first = min((str(m["at"]) for m, _ in left), default="")
     done = [t for t in sent if not first or t < (parse(first) or t)]
@@ -411,8 +418,9 @@ def not_placed(director, brief=False):
             if (parse(m["at"]) or done[-1]) < done[-1]:
                 marks.pop(m["id"], None)
     save_state(director, data)
+    aside = [f"「{text[:60]}{'…' if len(text) > 60 else ''}」（{m['key']} {n}）" for m in rows for n, text in enumerate(m["parts"], 1) if (marks.get(m["id"]) or {}).get(str(n)) == "-"]
     if not left:
-        return ""
+        return aside_part(aside), ""
     lines, room = [], LISTED
     for m, some in left:
         if room <= 0:
@@ -421,9 +429,18 @@ def not_placed(director, brief=False):
         lines += [f"  {n} {text[:BIT]}{f'…（共 {len(text)} 字）' if len(text) > BIT else ''}{f'（{gone} 找不到了）' if gone else ''}" for n, text, gone in some[:room]]
         room -= len(some)
     key, some = left[0][0]["key"], left[0][1]
-    return "\n".join([f"WORDS_NOT_PLACED 使用者說過的話有 {total} 句沒寫下落（從 {when(data['placed']['from'])} 起，原文在下面，他不用看這段）。一句一句讀：要做的，寫它記在哪一列（沒有就先記一列）；不是要求的寫 -：",
+    return aside_part(aside), "\n".join([f"WORDS_NOT_PLACED 使用者說過的話有 {total} 句沒寫下落（從 {when(data['placed']['from'])} 起，原文在下面，他不用看這段）。一句一句讀：要做的，寫它記在哪一列（沒有就先記一列）；不是要求的寫 -：",
                       *lines, *([f"還有 {total - LISTED} 句，標完再跑一次就會列"] if total > LISTED else []),
                       f"  寫下落：{ledger} placed --director \"{director.as_posix()}\" --mark \"{key} {some[0][0]}=R-1\"（也可以 2,4=-；一句兩件事 3=R-1+R-2；--mark 可重複）"])
+
+
+def aside_part(rows):
+    """The part of the message, one line within ASIDE letters; the rest is counted. A heading of its own, so that no other part looks filled in."""
+    if not rows:
+        return ""
+    shown = [row for n, row in enumerate(rows) if sum(len(r) + 1 for r in rows[:n + 1]) <= ASIDE]
+    return (f"## 我當成不是要求的話\n\n這 {len(rows)} 句沒有另外處理，看錯了跟我說：{'、'.join(shown)}"
+            + (f"，還有 {len(rows) - len(shown)} 句" if len(rows) > len(shown) else "") + "\n")
 
 
 def place(director, given):
