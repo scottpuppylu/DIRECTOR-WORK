@@ -475,6 +475,7 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         check("b20 499 a machine of Linux: it writes down what they look at", code == 0 and "--looks-at" in text[0] and "/py/3.9/" in text[0] and "/py/3.11/" in text[1] and "--old-tests" in text[2] and text[2].endswith(" orders test_old_3 test_old_4"), text)
         check("b20 499 the small checks, each once, and what they say", [sum(tool in command for command in text) for tool in ("--check", "manual_step_scan.py", "browser_check.py")] == [1, 1, 1] and out.count("said by a small one") == 4
               and [env.get("DW_REQUIRE_BROWSER") for command, env in started if "browser_check" in command] == ["1"], (text, out))
+        check("b20 513 it says how busy the processors were", len(re.findall(r"^PHASE .*: exit=0 \d+s processors=\d+%$", out, re.M)) == 4 or processor_time() is None, out)
         part("linux", "2/2", PLAN=said("old"))
         check("b20 499 another machine does not repeat them", len(started) == 1, started)
         code, out = part("windows", "1/1", bad="--new", PLAN=said("first", "again", "without"))

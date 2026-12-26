@@ -12214,6 +12214,19 @@ def release_phases(leg, plan, env, folder):
     return out
 
 
+def processor_time():
+    """(seconds the processors did nothing, all their seconds) since the machine started; None when the system does not say."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            rows = [ctypes.c_ulonglong() for _ in range(3)]  # nothing to do, the system (that is in it too), programs
+            return (rows[0].value, rows[1].value + rows[2].value) if ctypes.windll.kernel32.GetSystemTimes(*map(ctypes.byref, rows)) else None
+        rows = [int(x) for x in pathlib.Path("/proc/stat").read_text(encoding="ascii").split("\n", 1)[0].split()[1:9]]
+        return rows[3] + rows[4], sum(rows)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
 def release_part(leg, part, env=os.environ, start=subprocess.run):
     """--release-part SYSTEM K/N: one machine of a release round does what the plan in PLAN names for it: one phase after the other, the small ones
     all at the same time, and red when one of them was."""
@@ -12233,10 +12246,12 @@ def release_part(leg, part, env=os.environ, start=subprocess.run):
         work = release_phases(leg, plan, env, folder)
         for phase in plan:
             print(f"PHASE {phase} on {leg} {part}", flush=True)
-            begun = time.monotonic()
+            begun, before = time.monotonic(), processor_time()
             with concurrent.futures.ThreadPoolExecutor(4) as pool:
                 codes = list(pool.map(lambda row: one(*row), [row for row in work if row[0] == phase]))
-            print(f"PHASE {phase} on {leg} {part}: exit={max(codes, key=abs)} {time.monotonic() - begun:.0f}s", flush=True)
+            after = processor_time()
+            used = f" processors={1 - (after[0] - before[0]) / max(1, after[1] - before[1]):.0%}" if before and after else ""
+            print(f"PHASE {phase} on {leg} {part}: exit={max(codes, key=abs)} {time.monotonic() - begun:.0f}s{used}", flush=True)
             red += [phase] if any(codes) else []
     print(f"RELEASE_PART {leg} {part}: {'FAIL ' + ', '.join(red) if red else 'PASS'}")
     return 1 if red else 0
