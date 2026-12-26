@@ -6010,6 +6010,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
+    },
+    {
+      "name": "test_b20_513_an_old_test_starts_ready_made",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the suite of the previous release was read again by each of 1,960 processes; now once, only that very file is used, and a folder that holds one name more counts as different"
     }
   ]
 }

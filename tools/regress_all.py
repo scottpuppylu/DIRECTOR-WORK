@@ -741,22 +741,27 @@ def strength(code, out):
 
 
 def suite_program(raw, path, pieces):
-    """6.1.0 (KI-513): the compiled program of a self-test suite, for the many processes that each run one group of it: every one compiled the
-    whole file again, 5 s on Python 3.12. The digest is that of the file it was made from."""
+    """6.1.0 (KI-513): the compiled program of a self-test suite, for the 1,960 processes that each run one group of it: every one compiled the
+    whole file again. The digest is that of the file it was made from."""
     codes = [compile(tree, str(path), "exec") for _, tree in pieces(raw.decode("utf-8-sig"))]
     return marshal.dumps([hashlib.sha256(raw).hexdigest(), codes])
 
 
 def run_suite(suite, program=None):
-    """Run the suite as its own command does. A program that was made from another file is not used."""
+    """Run the suite as its own command does. A program that was made from another file is not used. A run of one group has no use for the list of
+    the groups that never look for git: 6.0.0 read all of itself and every tool for it, 5 of the 8 seconds of most of these processes."""
     import runpy
     digest, codes = marshal.loads(pathlib.Path(program).read_bytes()) if program else ("", [])
     if digest != hashlib.sha256(suite.read_bytes()).hexdigest():
         return runpy.run_path(str(suite), run_name="__main__")
     module = sys.modules["__main__"] = type(sys)("__main__")
     module.__file__ = str(suite)
+    names = module.__dict__
     for code in codes:
-        exec(code, module.__dict__)  # noqa: S102 - the suite under test
+        if code is codes[-1] and callable(names.get("never_git")):  # the last piece starts it
+            real = names["never_git"]
+            names["never_git"] = functools.wraps(real)(lambda facts: set() if sys._getframe(1).f_code.co_name == "run_groups" else real(facts))
+        exec(code, names)  # noqa: S102 - the suite under test
 
 
 def record(log, suite, args, program=None):
@@ -1071,13 +1076,6 @@ def groups_asked(old_tree, names):
         f"old group {n}: that version runs it, and the list of its tests leaves it out" for n in sorted(runs - set(names))], len(every)
 
 
-def not_the_same(one, other):
-    """What two versions differ in, as a test looks at it: the files, and every folder above one that only one of them has (6.1.0, KI-513)."""
-    files = {name for name in {*one, *other} if one.get(name) != other.get(name)}
-    above = {str(folder) for name in files if (name in one) != (name in other) for folder in pathlib.PurePosixPath(name).parents}
-    return files | above | {f"{folder}/" for folder in above} | ({"./"} if above else set())
-
-
 def old_tests(a, repo):
     """6.0.0 KI-407: the earlier version's own self-test, run on the tools of this version: a name that is still there can
     still do something else. A check that no longer passes needs a row of kind "old test" in KEPT.json: `name` the group, `checks`
@@ -1120,7 +1118,8 @@ def old_tests(a, repo):
     tmp.mkdir(0o700)
     try:
         trees = {"a": old_tree, "b": {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}}}
-        differs, programs, met_same = not_the_same(*trees.values()), {}, []
+        differs = {name for name in {*trees["a"], *trees["b"]} if trees["a"].get(name) != trees["b"].get(name)} | tools().folder_changes(*trees.values()) if program else set()
+        programs, met_same, met = {}, [], collections.Counter()
         for side, tree in trees.items():
             for name, raw in tree.items():
                 (tmp / side / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1153,7 +1152,9 @@ def old_tests(a, repo):
             seen, every = looked(trace, side, name) if program else (None, None)
             if side == "a":
                 return calls, seen
-            if every and not every & differs and not any(path.startswith(".git/") for path in every):
+            other = {path for path in every or () if path in differs or path.startswith(".git/")}
+            met.update(other)
+            if every and not other:
                 met_same.append(name)
                 was, seen_old = calls, seen
             else:
@@ -1228,7 +1229,8 @@ def old_tests(a, repo):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if program:
-        print(f"OLD_TOOLS_TOO {len(names) - len(met_same)} of {len(names)}: the others met nothing that differs from {a.kept}, so the old tools do the same")
+        print(f"OLD_TOOLS_TOO {len(names) - len(met_same)} of {len(names)}: the others met nothing that differs from {a.kept}, so the old tools do the same. "
+              f"Met most: {', '.join(f'{path} {n}' for path, n in met.most_common(12))}")
     print(f"KEPT_BEHAVIOUR: {'FAIL' if bad else 'PASS'} from={a.kept} groups={len(names)} checks={whole[0]}/{whole[1]} "
           f"explained={len(explained)} old_code={code_only} not_explained={len(bad)}" + (f" part={a.part} NOT_THE_WHOLE" if a.part or a.only else ""))
     for name in bad:
