@@ -80,7 +80,7 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `known_issues_check.py`（5.0.0） | 已知問題總表（`templates/KNOWN_ISSUES.md`）檢查：每列有負責工單（WO 編號）；標完成要有找得到的證據（commit、測試名、檔案），證據 commit 要改到相關檔；不做、等資料、延後要附決定編號；`--changelog-deferred` 由總表產生 CHANGELOG「延後」段；`--require-clear` 要每列都完成（發版用） | 不寫 | 不花 |
 | `lesson_ids_check.py`（5.0.0） | 教訓 G 編號檢查：`docs/10` 是唯一發號處，一號一條、最大號以下沒用的號碼要寫在 `空號：` 行；`--next` 印下一個號碼；`--inbox <收件記錄>` 對照收件記錄寫的 G 號和 `docs/10` 的 `收件對照：` 是否一致。只讀 |
 | `plan_check.py`（5.0.0） | 計畫（`templates/PLAN.md`）檢查：每項工單寫防重犯條目（`AR-<n>`）和一致／取代，取代要寫因為；總表沒結的問題都有工單帶或在「處置」段附決定編號；研究覆蓋段列的檔都在；換計畫時舊計畫每項都有對應 | 不寫 | 不花 |
-| `regress_all.py`（5.0.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑；`release.py` 發版時也跑，用 `--since <上一版>`） | 只寫暫存資料夾，結束刪除 | 不花 |
+| `regress_all.py`（5.0.0） | 回歸測試一次跑完：`tools/REGRESSIONS.json` 登記的每個測試都要還在、被 selftest 的 main() 跑到、真的跑過且沒失敗；被刪、改名、跳過都算 FAIL；`--new` 把上一版之後加的測試連跑 3 次（CI 每次都跑；`release.py` 發版時看雲端紀錄，`--tests-here` 才在本機跑） | 只寫暫存資料夾，結束刪除 | 不花 |
 | `rules_purpose_check.py`（5.0.0，KI-156、KI-188） | 不誤擋：`check` 驗每條會擋的規則都有目的、為什麼提醒不夠、3 個以上反例，且反例不被任何檢查擋（正常時不印字）；`replay --calls` 把正常工作紀錄丟給所有檢查一起跑（`FALSE_BLOCK`／`MISSED`）；`corpus` 從對話紀錄（檔案或整個資料夾）做不含內容的紀錄（here-doc 內文、密鑰、email、家目錄都遮掉；`--out` 在 git 工作樹裡就拒絕，C1A 裁定 4）；`overrides` 算擋下後照原樣執行的次數；`latency` 量 hook 時間。說明見 docs/07〈不誤擋〉 |
 | `transcript_reader.py`（5.0.0，S4：KI-239、KI-253；6.0.0，KI-427） | 對話紀錄讀取的共用介面，一行一行讀，不整份放進記憶體：`read_messages(來源, reader)` 把宿主紀錄讀成 `{role, content, timestamp, kind, meta}`（role：user／assistant／tool／system；kind：text／question_answer／option_pick／tool_result／system），`tool_calls(來源, reader)` 讀成 `{name, input, timestamp, meta}`，兩者共用 `meta.seq`（紀錄裡的順序）；`is_user(訊息)` 判斷是不是使用者原話：使用者打的字、在平台提問框打的回答、使用者選中的選項算；宿主插入的區塊、`<system-reminder>`、工具輸出、子代理、代理自己寫的選項不算。預設讀 Claude Code 格式；`load_reader(名稱或路徑)` 載入平台 reader 模組（要有 `read_messages`，可另給 `is_user`（只能更嚴）、`tool_calls`、`TOOL_MAP`、`PATH_FIELDS`）。`usage_calls(來源, reader)`（KI-190）讀成每次模型呼叫一筆 `{id, timestamp, model, usage, tools, meta}`（同一個 message id 寫成好幾行時合成一筆）；平台 reader 要給 `usage_calls` 才讀得到額度，沒有就拒絕（不當成 0）。`transcript_audit.py blind --reader`、`spec_gate.py approve --from-chat --reader`、`quota_report.py --reader` 用它 | 不寫檔 | 不花 |
 | `quota_report.py`（5.0.0，KI-190） | 額度花到哪：一段本機日期（`--since`／`--until`，兩端都算，預設最近 7 天）的模型呼叫，依專案、主對話／子代理（各自每次呼叫的上下文、子代理起始上下文）、模型、每次呼叫的上下文大小（中位數、九成、最大）、做了什麼（usage_mix 的五大類，另算跑測試和等待）分開列；額度當量用 usage_mix 的權重。發版前後各跑一次，比 R-01 審查、R-08 CI 花多少（L0 KI-143）；判斷數字是總監的事。其他平台用 `--transcript <檔或資料夾> --reader <模組>`（reader 要有 `usage_calls`）。沒有呼叫是 NO_DATA（exit 1），不是 0；不用 OpenTelemetry gen_ai 欄位（L0 KI-144）。`--json`、`--json-out` | 只有 `--json-out` 寫檔 | 不花；只印數字，不印訊息內容和路徑 |
@@ -659,6 +659,7 @@ python -I -X utf8 safety_gate.py --show [--config director_work.json]    # 印�
 ```text
 python -I -X utf8 tools/release.py                    # dry run：fetch 和所有檢查都跑，列出會做的遠端動作，遠端不變
 python -I -X utf8 tools/release.py --execute          # push → tag → GitHub Release，每步驗證
+python -I -X utf8 tools/release.py --execute --tests-here   # 雲端沒有這個提交的綠燈時，新測試在這台電腦跑三輪（可能幾小時）；不加就停下
 python -I -X utf8 tools/release.py --merge [--execute]   # 和遠端主線分岔時：開 release/<版本> 合併（dry run 只用 merge-tree 預測衝突）
 ```
 

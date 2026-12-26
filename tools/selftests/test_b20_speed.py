@@ -690,6 +690,36 @@ def test_b20_492_a_release_does_not_repeat_what_the_cloud_ran(tmp):
         check(f"b20 492: {label}: the tests run here", asked(module, runs, **more) is None)
 
 
+def test_b20_502_what_can_stop_a_release_stops_it_before_the_push(tmp):
+    """KI-502, KI-500: with no green round on GitHub the release says what would run on this computer and stops, dry run too; and a git without a
+    name, no gh, or a local tag elsewhere stop it before anything outside has changed."""
+    r, old = "release.py", rg410_entry("test_ki_908_old", added="1.0.0")
+    work, cfg = ki004_release_repo(tmp, "b20_502_new", [rg410_entry("test_ki_900_good"), old])
+    main = lambda repo: git_said(repo, "ls-remote", "origin", "refs/heads/main", "refs/tags/v1.1.0")  # noqa: E731
+    before = main(work)
+    for how in ((), ("--execute",)):
+        expect(f"b20 502 no green round{' and --execute' * bool(how)}: it says what would run here, and stops", r, 1, "--repo", work, *cfg, *how,
+               says=["3 runs of 1 new test(s) (added after 1.0.0) would run on this computer", "--tests-here", "RELEASE: FAIL"])
+    check("b20 502 nothing went out", main(work) == before, main(work))
+    work, cfg = ki004_release_repo(tmp, "b20_502_old", [old])
+    expect("b20 502 nothing new: nothing to ask", r, 0, "--repo", work, *cfg, says="RELEASE: DRY_RUN")
+    before, empty = main(work), tmp / "b20_502_gitconfig"
+    empty.write_text("[user]\n\tuseConfigOnly = true\n", encoding="utf-8")
+    nobody = {"GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1"}, ("EMAIL", *(f"GIT_{who}_{what}" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")))
+    module = mutant(TOOLS / r, [("                job.rehearse(version)\n", "                pass\n")], "release_b20_502")
+    for what, prepare, said in (("git has no name", ("config", "--unset", "user.email"), "git has no name and email here"),
+                                ("a local tag elsewhere", ("tag", "v1.1.0", "HEAD~1"), "a local tag v1.1.0 points at")):
+        b20_git(work, *prepare)
+        with env_patch(*nobody):
+            for how in ((), ("--execute",)):
+                expect(f"b20 502 {what}{' and --execute' * bool(how)}: stops", r, 1, "--repo", work, *cfg, *how, says=[said, "RELEASE: FAIL"])
+            check(f"b20 502 {what}: nothing went out", main(work) == before, main(work))
+        b20_git(work, "config", "user.email", "selftest@example.invalid")
+    with env_patch(*nobody):
+        out = ki004_mutant_out(module, ["--repo", work, *cfg, "--execute"])
+    killed("b20 502 without the rehearsal the branch is public before it stops", main(work) != before and "RELEASE: FAIL" in out)
+
+
 def test_b20_494_the_tests_hold_no_line_a_release_stops_at(tmp):
     """6.0.0 KI-494: a made-up password in a test stopped the release at its last steps; every test file is read with the same rule here."""
     release = load_tool_240("release")

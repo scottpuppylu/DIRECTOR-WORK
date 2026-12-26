@@ -402,10 +402,10 @@ def newer(entries, released):
     return [e["name"] for e in entries if version_key(e.get("added")) and version_key(e["added"]) > base]
 
 
-def new_here(repo, paths=None):
-    """6.0.0 (KI-499): (the previous release, the tests of this checkout added after it): what --new --since previous runs."""
+def new_here(repo, paths=None, since=None):
+    """6.0.0 (KI-499): (the previous release, or `since`; the tests of this checkout added after it): what --new --since runs."""
     paths = paths or [repo / "tools" / "REGRESSIONS.json", *adapter_files(repo, "REGRESSIONS.json")]
-    was = previous_release(repo)[0]
+    was = since or previous_release(repo)[0]
     return was, list(dict.fromkeys(name for path in paths for name in newer(load_registry(path)[0], was)))
 
 
