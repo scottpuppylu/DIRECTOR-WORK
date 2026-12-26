@@ -18513,7 +18513,7 @@ def test_coordinator_review_400(tmp):
     with no MANAGED_BY, or by one who answers to the coordinator; also when it has no verdict at all, and when a
     DOMAIN_REVIEW of it has the coordinator as REVIEWER or MANAGED_BY. The PO reviewing is independent. The
     coordinator's names: built-in, ISSUED_BY, runtime.roles.director_names (--config or director_work.json above);
-    ASCII names match whole words only. Each failure prints a next step. An older project (no DW_RULES = 4.0.0
+    a name counts whole. Each failure prints a next step. An older project (no DW_RULES = 4.0.0
     order) gets WARN only; another worker's work is not touched. Mutation tested."""
     global total
     base = tmp / "br15_400"
@@ -18647,12 +18647,12 @@ def test_coordinator_review_400(tmp):
     if real is None or wrong_with(real):
         failures.append(f"br15: in process: {real and wrong_with(real)}")
     for name, swaps in (
-            ("a self-signed verdict allowed", [("            elif is_coordinator(reviewer) or named_as(reviewer, mine):",
+            ("a self-signed verdict allowed", [("            elif is_coordinator(reviewer) or same_name(reviewer, mine):",
                                                 "            elif False:")]),
             ("no PO exemption", [("            elif named_as(reviewer, owners):", "            elif False:")]),
             ("a missing MANAGED_BY allowed", [("            elif managed is None:", "            elif False:")]),
             ("a reviewer managed by the coordinator allowed",
-             [("            elif is_coordinator(managed) or named_as(managed, mine):", "            elif False:")]),
+             [("            elif is_coordinator(managed) or same_name(managed, mine):", "            elif False:")]),
             ("an unnamed reviewer allowed", [("            if reviewer is None:", "            if False:")]),
             ("the signed line not read", [("        reviewer = person(signed.group(1)) if signed else None",
                                            "        reviewer = None")]),
@@ -18660,8 +18660,7 @@ def test_coordinator_review_400(tmp):
             ("AUTHOR: of the verdict not read", [("        mine = [a for a in (author, said_author) if a and is_coordinator(a)]",
                                                   "        mine = [a for a in (author,) if a and is_coordinator(a)]")]),
             ("no verdict allowed", [("        if mine and verdict is None:", "        if False:")]),
-            ("ASCII names match anywhere", [('            if re.search(rf"(?<![a-z0-9_]){re.escape(alias)}(?![a-z0-9_])", name):',
-                                             "            if alias in name:")]),
+            ("a name inside another name", [("name in {whole_name(n) for n in names}", "any(whole_name(n) in name for n in names)")]),  # 6.1.0 (KI-515)
             ("a 4.0.0 project only warned", [('            problems.append(f"✗ {message}; {COORDINATOR_NEXT}")',
                                               "            notes.append(f\"WARN {message}\")")])):
         module = mutant(TOOLS / "gate_check.py", swaps, "gate_check_br15_mutant")
@@ -18703,7 +18702,7 @@ def test_coordinator_review_400(tmp):
     check("br15: in process, coordinator DOMAIN_REVIEWs fail", bool(real) and not review_wrong(real))
     for name, swaps in (
             ("a DOMAIN_REVIEW by the coordinator allowed",
-             [("        if reviewer and (is_coordinator(reviewer) or named_as(reviewer, [author])):", "        if False:")]),
+             [("        if reviewer and (is_coordinator(reviewer) or same_name(reviewer, [author])):", "        if False:")]),
             ("a DOMAIN_REVIEW managed by the coordinator allowed",
              [("        elif reviewer and not named_as(reviewer, owners) and managed and is_coordinator(managed):",
                "        elif False:")]),
@@ -20523,10 +20522,10 @@ def test_order_fields_400(tmp):
     }
     paths = {}
     # Director ruling 2026-12-04 (merge B4, RULING_B4 item 4): AC_UNITLESS stays a WARN under --strict
-    unitless = order("af_unitless", af400_order([("| exit 0 |", "| 回應 200 |")]))
+    unitless = order("af_unitless", af400_order([("| AUTO | 單元 | 功能 |", "| AUTO | 單元 | 效能 |"), ("| exit 0 |", "| 回應 200 |")]))
     for extra_args in ((), ("--strict",)):
         expect(f"order fields 4.0.0: unitless is a warning {' '.join(extra_args) or 'without --strict'}", g, 0,
-               "--order", unitless, *extra_args, says="~ WARN AC_UNITLESS AC-1: 預期 has the number 200", lacks="✗")
+               "--order", unitless, *extra_args, says="~ WARN AC_UNITLESS AC-1: a performance row whose 預期 has the number 200", lacks="✗")
     for name, (swaps, mark) in cases.items():
         paths[name] = order(f"af_{name}", af400_order(swaps))
         expect(f"order fields 4.0.0: {name} is a warning", g, 0, "--order", paths[name], says="~ WARN " + mark,
@@ -20573,9 +20572,13 @@ def test_order_fields_400(tmp):
            "--strict", says="✗ ORACLE_SELF_ONLY")
 
     real = load_tool_240("gate_check")
-    for cell, want in (("200 ms", None), ("200ms", None), ("回應 200", "200"), ("exit 0", None), ("`200`", None),
-                       ("v4.0.0", None), ("2026-12-04 寫入", None), ("5 %", None), ("AC-1 PASS", None), ("3 個檔", None)):
-        check(f"order fields 4.0.0: ac_unitless({cell!r})", real.ac_unitless(cell) == want, repr(real.ac_unitless(cell)))
+    def bare(cell, kind="效能"):  # 6.1.0 (KI-515): only a performance row, and only a number with nothing after it
+        notes = []
+        real.ac_fields_problems(af400_order([("| AUTO | 單元 | 功能 |", f"| AUTO | 單元 | {kind} |"), ("| exit 0 |", f"| {cell} |")]), False, notes)
+        return any("AC_UNITLESS AC-1" in n for n in notes)
+    got = {cell: bare(cell) for cell in ("200 ms", "200ms", "回應 200", "`200`", "v4.0.0", "2026-12-04 寫入", "5 %", "AC-1 PASS", "3 個檔", "200 ミリ秒", "under 200", "≤ 200，三次平均")}
+    check("order fields 4.0.0: a bare number", got == {cell: cell in ("回應 200", "under 200", "≤ 200，三次平均") for cell in got}, repr(got))
+    check("order fields 6.1.0: another kind of row is not asked for a unit", not bare("第 3", "功能") and not bare("exit 0", "功能"))
     vocab = json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8"))
     work_order = (TEMPLATES / "WORK_ORDER.md").read_text(encoding="utf-8")
     check("order fields 4.0.0: WORK_ORDER E table has the four columns and the vocabulary",
@@ -20636,7 +20639,7 @@ def test_order_fields_400(tmp):
             ("PROPERTY reference sample ignored", [("w not in cited and not has_reference", "w not in cited")]),
             ("reference sample ignored", [("(kind == \"視覺\" or {\"REAL_DATA\", \"REFERENCE_IMPL\"} & set(named)) and (",
                                            "False and (")]),
-            ("units ignored", [("if not AC_UNIT.match(text[m.end():].lstrip()):", "if False:")]),
+            ("units ignored", [('if kind == "效能" and (not unit', 'if False and (not unit')]),
             ("AC_UNITLESS fails --strict", [("            notes.append(f\"WARN AC_UNITLESS {ac}",
                                              "            sink.append(f\"WARN AC_UNITLESS {ac}")]),
             ("carry line ignored", [("if value is None or blank(value) or PLACEHOLDER.search(CODE.sub(\"\", value)):",
@@ -25659,7 +25662,7 @@ def pl410_cut(swaps):
 
 def test_ki_002_missing_ar_fails(tmp):
     """5.0.0 (KI-002, WO-410-02): plan_check.py fails a plan item with no AR column, an empty AR cell or one that
-    cites no AR-<n>, no stance (一致 / 取代), an AR entry the index does not have, 違反：是 without the new ruling (同上
+    cites no AR-<n>, only entry IDs, an AR entry the index does not have, 違反：是 without the new ruling (同上
     takes the last ruling above it); a pending ruling and a missing violation field are WARNs; a repeated item fails;
     a file with no item table is exit 2. gate_check --final runs it on DIRECTOR/PLAN.md. Mutation tested."""
     d = tmp / "pl410_ar"
@@ -25672,7 +25675,7 @@ def test_ki_002_missing_ar_fails(tmp):
     cases.append(("no AR column fails", [no_col], 1, ["PLAN_NO_AR WO-1 (line", "the table has no AR column"]))
     for label, ar, mark in (("an empty AR cell", "", "PLAN_NO_AR WO-2 (line"),
                             ("an AR cell with no AR entry", "全部一致；違反：否", "PLAN_NO_AR WO-2 (line"),
-                            ("no stance", "AR-001；違反：否", "PLAN_AR_NO_STANCE WO-2"),
+                            ("only an entry", "AR-001", "PLAN_AR_NO_STANCE WO-2"),
                             ("violates without a ruling", "一致 AR-001；違反：是", "PLAN_VIOLATION_NO_RULING WO-2"),
                             ("同上 with no ruling above", "一致 AR-001；違反：是 → 同上", "PLAN_VIOLATION_NO_RULING WO-2")):
         path = pl410_plan(d, "c" + str(len(cases)), [pl410_item("WO-1"), pl410_item("WO-2", ar)])
@@ -25735,8 +25738,8 @@ def test_ki_002_missing_ar_fails(tmp):
 
 
 def test_ki_002_supersede_needs_reason(tmp):
-    """5.0.0 (KI-002): an AR clause (split on ； ; 。) that supersedes needs its reason in the same clause (因為,
-    because), or points at another item that gave one for the same AR entries (`同 WO-10` finds WO-410-10 when only
+    """5.0.0 (KI-002): an AR clause (split on ； ; 。) that supersedes needs its reason in the same clause, in
+    any words, or points at another item that gave one for the same AR entries (`同 WO-10` finds WO-410-10 when only
     one item ends in -10). A reason in another clause, a pointer to an item without a reason or for other entries, an
     ambiguous pointer: PLAN_SUPERSEDE_NO_REASON. Mutation tested."""
     d = tmp / "pl410_reason"
@@ -25750,7 +25753,7 @@ def test_ki_002_supersede_needs_reason(tmp):
     case("a supersede with because passes",
          [pl410_item("WO-1", "supersedes AR-001 because the data changed; violates: yes → DD-3")], 0, ["PLAN: PASS"])
     case("a supersede without a reason fails", [pl410_item("WO-1", "取代 AR-001；違反：是 → DD-3")], 1,
-         ["PLAN_SUPERSEDE_NO_REASON WO-1", "no reason (因為 / because) in the same clause"])
+         ["PLAN_SUPERSEDE_NO_REASON WO-1", "no reason in the same clause"])
     case("supersedes without because fails", [pl410_item("WO-1", "supersedes AR-001; violates: yes → DD-3")], 1,
          ["PLAN_SUPERSEDE_NO_REASON WO-1"])
     case("a reason in another clause fails", [pl410_item("WO-1", "取代 AR-001；因為新量測；違反：是 → DD-3")], 1,
@@ -25772,7 +25775,7 @@ def test_ki_002_supersede_needs_reason(tmp):
     ki410_cases("plan 5.0.0 reason", f, cases)
     ki410_mutants("plan 5.0.0 reason", TOOLS / f, cases, (
         ("a supersede without a reason accepted",
-         [("            if not has(clause, SUPERSEDE) or has(clause, REASON):", "            if True:")]),
+         [("            if not has(clause, SUPERSEDE) or own_words(clause):", "            if True:")]),
         ("any pointer accepted",
          [("            if target and target != item[\"id\"] and wanted and wanted <= reasoned_supersedes(by_id[target][\"ar\"]):",
            "            if pointer:")]),
@@ -39951,11 +39954,11 @@ def test_ki_179_future_timestamp_reported(tmp):
                              "NEXT: wake at 2026-12-20 10:00\n"
                              "the commit of 2026-12-20 10:00 is in the sentence\n"
                              "```\n2026-12-20 10:00 in code\n```\n"
-                             "- 2026-12-01 08:00 old record\n")
+                             "2026-12-20 10:00 | DONE WO-3\n")
     got, out = run("check_future_time.py", "scan", path, "--now", C3L5_NOW, "--tz", "+08:00")
-    warned = sorted(int(m) for m in re.findall(r"FUTURE_TIMESTAMP \S+:(\d+) ", out))
-    check("ki179 the record times later than now are reported by line", warned == [3, 4, 5], out[-400:])
-    check("ki179 the last line counts them", "FUTURE_TIME: WARN files=1" in out and "future=3" in out, out[-200:])
+    warned, shown = (sorted(int(m) for m in re.findall(rf"{mark} \S+:(\d+) ", out)) for mark in ("FUTURE_TIMESTAMP", "FUTURE_LINE"))
+    check("ki179 the record times later than now are reported by line", warned == [5, 14] and shown == [3, 4, 6, 7], out[-900:])  # 6.1.0 (KI-515)
+    check("ki179 the last line counts them", "FUTURE_TIME: WARN files=1" in out and "future=4 fields=2" in out, out[-200:])
     mod = c3l5_mod("check_future_time")
     now = datetime.datetime.fromisoformat(C3L5_NOW)
     clean = "UPDATED: 2026-12-12 15:40\n- 2026-12-12 15:20 done\n"
@@ -39978,9 +39981,9 @@ def test_ki_179_normal_flow_no_reminder(tmp):
 def test_p20_future_timestamp_fails(tmp):
     """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record time later than now,
     so a gate that runs it can stop on it; a file nobody can read is an input error (2), not a pass."""
-    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\n| 2027-01-01 08:00 | 寫成未來的時間 |\n")
+    path = c3l5_future_files(tmp, "p20", "2026-12-12 10:00 | ok\n2027-01-01 08:00 | 寫成未來的時間\n")
     expect("p20 a future record time fails", "check_future_time.py", 1, "scan", path, "--now", C3L5_NOW,
-           "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
+           "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "fields=1"])
     expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
            pathlib.Path(tmp) / "none.md", says="FUTURE_TIME: NOT_RUN")
 
@@ -40608,7 +40611,7 @@ C3L6_PLAN_HEAD = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
 
 def test_ki_152_plan_orphan_row_fails(tmp):
     """KI-152 (WO-410-05): a plan row that says ❓ / 狀態不明 / 沒工單 / 沒人追 with no work order, decision or evidence
-    on the same row fails PLAN_ORPHAN_ROW. Mutation tested: the stop words or the destination check taken out."""
+    on the same row fails PLAN_ORPHAN_ROW. Mutation tested: the states or the destination check taken out."""
     d = tmp / "ki152_orphan"
     d.mkdir()
     for n, word in enumerate(("❓", "狀態不明", "沒工單", "沒人追")):
@@ -40626,21 +40629,19 @@ def test_ki_152_plan_orphan_row_fails(tmp):
     other.write_text("以 PLAN.md 為準\n\n" + C3L6_PLAN_HEAD + "| a | done | WO-410-01 |\n", encoding="utf-8")
     expect("ki152: a second plan naming its master passes", "plan_rows_check.py", 0, plan, other, lacks="✗")
     source = TOOLS / "plan_rows_check.py"
-    text = C3L6_PLAN_HEAD + "| 暫停路徑統一 | 沒工單 | — |\n| 帳號 | 等 PO | — |\n"
-    stop_line = r'STOP = re.compile(r"❓|狀態不明|沒工單|沒人追|(?<!乾)等待?[ \t]*PO(?![A-Za-z])")'
-    for what, swaps in (("stop words", [(stop_line, 'STOP = re.compile(r"(?!x)x")')]),
-                        ("destination", [("        if other and not WHERE.search(", "        if other and False and WHERE.search(")]),
-                        ("wait owner", [("        if WAIT_OWNER.search(said) and not", "        if False and not")])):
+    for what, swaps in (("stop words", [('STATES = ("❓", "狀態不明", "沒工單", "沒人追")', "STATES = ()")]),
+                        ("destination", [("        elif state and not WHERE.search(", "        elif state and False and WHERE.search(")]),
+                        ("wait owner", [("        if any(WAIT_OWNER.fullmatch(c) for c in cells):", "        if False:")])):
         module = mutant(source, swaps, f"c3l6_plan_{what.replace(' ', '_')}")
         if module is not None:
+            text = C3L6_PLAN_HEAD + "| 暫停路徑統一 | 沒工單 | — |\n"
             probe = {"stop words": text, "destination": text,
                      "wait owner": C3L6_PLAN_HEAD + "| 寫測試 | 等 PO | WO-410-05 |\n"}[what]
             killed(f"ki152 {what}", not module.problems(probe, "plan.md"))
 
 
 def test_ki_152_wait_owner_needs_reason(tmp):
-    """KI-152 (WO-410-05): 等 PO is only for what the user alone can give (identity, account, key, payment, a taste
-    call); any other 等 PO row needs `自驗: <how>`, even with a work order on the row."""
+    """KI-152 (WO-410-05): a cell that is only 等 PO says nothing of what for: it needs that, or `自驗: <how>`, even with a work order on the row."""
     d = tmp / "ki152_owner"
     d.mkdir()
     cases = (("| 跑測試 | 等 PO | WO-410-05 |", 1), ("| 登入帳號 | 等 PO（要 PO 的帳號） | WO-410-05 |", 0),
@@ -41286,11 +41287,11 @@ def test_c3w_hook8_line_requests(tmp):
     saved = os.environ.get("DW_NOW")
     os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
     try:
-        resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        resume.write_text(RESUME_OK + "RAN: 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
                resume, says=["FUTURE_TIMESTAMP line 8", "read the time from the clock"])
-        resume.write_text(RESUME_OK + "- 預計 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
-        expect("hook #8: the same time marked 預計 passes", "gate_check.py", 0, "--resume", resume,
+        resume.write_text(RESUME_OK + "RAN: 2026-11-15 09:00 +08:00 跑完全套（未來）\n", encoding="utf-8")
+        expect("hook #8: the same time marked （未來） passes", "gate_check.py", 0, "--resume", resume,
                lacks="FUTURE_TIMESTAMP")
     finally:
         if saved is None:
@@ -45315,26 +45316,28 @@ def test_ki_383_acceptance_is_a_record(tmp):
 
 
 def test_ki_383_future_time_field(tmp):
-    """6.0.0 KI-383: a time later than now in a record field (UPDATED:, ts:, RAN ...) fails whatever plan words follow it; every
-    other record time later than now fails as in 5.1.0."""
+    """6.0.0 KI-383: a time later than now in a record field (UPDATED:, ts:, RAN ...) fails whatever plan words follow it; any
+    other line that begins with a later time is shown, not stopped (6.1.0, KI-515: it may be a plan in words no list knows)."""
     now = datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
     fields = ("UPDATED: 2026-12-20 10:00", "- ts: 2026-12-20 10:00 done", '{"ts": "2026-12-20T10:00:00+08:00"}', "UPDATED: 2026-12-20 10:00 next: tests", "更新時間：2026-12-20 10:00")
-    others = ("- 2026-12-20 10:00 週額度重置", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
+    others = ("- 2026-12-20 10:00 週額度重置", "UPDATED: 2026-12-20 10:00 (future)", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
               "starts: 2026-12-20 10:00", "日期：2026-12-20 發版")
+    fields += ("2026-12-20 10:00 | DISPATCH WO-3", "2026-12-20 10:00 +08:00 | NOTE done")  # 6.1.0 (KI-515): a row of a log
 
     def wrong(module):
-        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo, fields=True))
+        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo))
         return [line for want, lines in ((True, fields), (False, others)) for line in lines if found(line) != want]
     tool = load_tool_240("check_future_time")
     check("ki383 which time is a field", not wrong(tool), wrong(tool))
-    for name, swap in (("any line", ("FIELD.search(line[:m.start()]) if fields else _record(line, m)", "_record(line, m)")),
-                       ("plan words excuse a field", ("(MEANT if fields else PLAN)", "PLAN")),
-                       ("no legal exit", ("(MEANT if fields else PLAN).search(line)", "(not fields and PLAN.search(line))"))):
+    for name, swap in (("any line", ("if _field(line, m) if lines else not _field(line, m):", "if not _record(line, m):")),
+                       ("plan words excuse a field", ("if fenced or MEANT.search(line):", "if fenced or PLAN.search(line):")),
+                       ("no legal exit", ("if fenced or MEANT.search(line):", "if fenced:"))):
         module = mutant(TOOLS / "check_future_time.py", [swap], "ki383" + name.replace(" ", "")[:7])
         if module:
             killed("ki383 " + name, wrong(module))
-    problems = load_tool_240("gate_check").future_time_problems("\n".join((fields[3], others[0], others[3])), now)
-    check("ki383 the resume gate", len(problems) == 2 and "line 1" in problems[0] and "line 2" in problems[1], problems)
+    notes = []
+    problems = load_tool_240("gate_check").future_time_problems("\n".join((fields[3], others[0], others[1])), now, notes)
+    check("ki383 the resume gate", len(problems) == 1 and "line 1" in problems[0] and len(notes) == 1 and "line 2" in notes[0], (problems, notes))
     path = _wt260(tmp / "ki383_time" / "RS.md", fields[3] + "\n")
     expect("ki383 plan words do not excuse a field", "check_future_time.py", 1, "scan", path, "--now", now.isoformat(), says=["RS.md:1", "future=0 fields=1"])
 
@@ -45348,13 +45351,13 @@ def test_ki_383_words_that_stopped_still_stop(tmp):
     f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "fine.md": head + "| 跑測試 | 等 PO 付款 | — |\n| 打包 | 沒工單 | WO-3 |\n",
                    "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nPO 說可以合併。\n", "ask.md": "這版已修好，8/10\n",
                    "score.md": "| ID | item | score | evidence | visibility | phase |\n|---|---|---|---|---|---|\n| A1 | x | 50 | say.md | high | after alpha |\n",
-                   "log.md": "# log\n\n- 2099-01-01 09:00 跑完全套\n"})
+                   "log.md": "# log\n\n2099-01-01 09:00 | 跑完全套\n"})
     for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("✗ PLAN_ORPHAN_ROW", "✗ PLAN_WAIT_OWNER_NO_REASON", "FAIL ")),
                               ("manual_step_scan.py", ["say.md"], ("MANUAL_STEP", "MANUAL_SCAN: FAIL files=1 hits=1")),
                               ("completion.py", ["score.md", "--strict"], ("WARN A1: high player visibility",)),
                               ("dispatch_check.py", ["--order", "say.md", "--strict"], ("WARN PO_UNSOURCED",)),
                               ("dispatch_check.py", ["--review-request", "ask.md", "--strict"], ("WARN REVIEW_REQUEST",)),
-                              ("check_future_time.py", ["scan", "log.md"], ("WARN FUTURE_TIMESTAMP", "future=1"))):
+                              ("check_future_time.py", ["scan", "log.md"], ("WARN FUTURE_TIMESTAMP", "fields=1"))):
         expect(f"ki383 {tool} {args[0]} stops", tool, 1, *[d / a if a.endswith(".md") else a for a in args], says=list(shown))
     expect("ki383 rows with somewhere to go pass", "plan_rows_check.py", 0, d / "fine.md", says="OK ")
     counts = load_tool_240("dispatch_check").counts

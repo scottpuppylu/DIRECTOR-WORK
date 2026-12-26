@@ -6034,6 +6034,54 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an AUTO acceptance row with nothing to compare and no CHECKS command fails in every language; words such as 等等 on a button fail nothing; REVIEW and PO rows are read by a person"
+    },
+    {
+      "name": "test_610_words_a_card_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "初衷卡用固定英文鍵、旁邊寫別的語言，和中文卡同樣放行、同樣擋"
+    },
+    {
+      "name": "test_610_words_a_verdict_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "裁決三個面向和下一步用英文鍵也算；少一項仍擋"
+    },
+    {
+      "name": "test_610_words_handing_in_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "交件三段用鍵認得；改回去的那一句在引號裡就好，沒有就擋；日期沒出處只列出"
+    },
+    {
+      "name": "test_610_words_who_reviews_the_coordinator",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "總監是誰看工單 ISSUED_BY、設定、整個名字，名字裡有那個字不算"
+    },
+    {
+      "name": "test_610_words_times_units_and_reviews",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "紀錄時間看位置不看旁邊的字；單位只問效能列；盲審看欄位"
+    },
+    {
+      "name": "test_610_words_rows_and_reasons_of_a_plan",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "計畫列看格子有沒有填或整格是狀態值；理由有沒有寫、不挑字，內容給總監讀"
     }
   ]
 }

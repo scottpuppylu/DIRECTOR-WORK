@@ -64,13 +64,12 @@ def test_b3a_words_in_orders_reports_and_plans(tmp):
         return len(problems), "\n".join(problems + notes)
     b3a_both("10 only one place to search", survey, lambda c, o: "✗ C0_NONE_FOUND_NO_LOG" in o and "read by" not in o, lambda: order.update(text=order["text"] + "改過\n"))
     page = top / "PLAN.md"
-    page.write_text("| WO | AR | KI |\n|---|---|---|\n| WO-1 | 取代 AR-3：規格上週改了，舊條文不適用；違反：否 | — |\n\n## 研究覆蓋\n| 研究檔 | 狀態 |\n|---|---|\n| `PLAN.md` | READ |\n", encoding="utf-8")
-    b3a_both("11 a reason without the word 因為", lambda: run("plan_check.py", page), lambda c, o: c == 1 and "- PLAN_SUPERSEDE_NO_REASON" in o,
-             lambda: page.write_text(page.read_text(encoding="utf-8").replace("舊條文不適用", "想換"), encoding="utf-8"))
+    page.write_text("| WO | AR | KI |\n|---|---|---|\n| WO-1 | 取代 AR-3；違反：否 | — |\n\n## 研究覆蓋\n| 研究檔 | 狀態 |\n|---|---|\n| `PLAN.md` | READ |\n", encoding="utf-8")
+    code, out = run("plan_check.py", page)
+    check("b3a 11 no reason at all", code == 1 and "- PLAN_SUPERSEDE_NO_REASON" in out and "judged" not in out, out)  # 6.1.0 (KI-515): in any words it goes by itself
+    page.write_text(page.read_text(encoding="utf-8").replace("取代 AR-3", "取代 AR-3：規格上週改了，舊條文不適用"), encoding="utf-8")
     index = top / "INDEX.md"
     index.write_text("| 編號 | 範圍 |\n|---|---|\n| AR-3 | 地基 |\n", encoding="utf-8")
-    code, out = run("plan_check.py", page, "--index", index)
-    b3a_go(out)
     code, out = run("plan_check.py", page, "--index", index)
     check("b3a 11 a foundation entry still needs the user's own words", code == 1 and "- PLAN_FOUNDATION_NO_WORDS" in out and "- PLAN_SUPERSEDE" not in out, out[-500:])
 

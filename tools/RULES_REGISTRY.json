@@ -422,20 +422,20 @@
    ]
   },
   "plan_check:plan": {
-   "basis": "words",
-   "basis_on": "編號、檔案、違反欄；理由和處理方式由總監讀",
-   "other_languages": "理由和處理方式的字只認得中文、英文；總監讀過就放行",
-   "read_exit": "plan_words",
+   "basis": "fact",
+   "basis_on": "編號、檔案、違反欄、理由和處理方式有沒有寫；寫了什麼列出來給總監讀",
+   "other_languages": "same",
+   "field_words": "PLAN.md 範本的兩種寫法「一致／取代 AR-<n>」（consistent／supersedes）和「違反：否／是」",
    "code": [
     "tools/plan_check.py:check_ar",
     "tools/plan_check.py:violation"
    ]
   },
   "plan_rows_check:rows": {
-   "basis": "words",
-   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
-   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
-   "read_exit": "plan_words",
+   "basis": "fact",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔、整格是不是只有計畫表自己的狀態值",
+   "other_languages": "same",
+   "field_words": "計畫表自己的狀態值 ❓、狀態不明、沒工單、沒人追、等 PO，要整格就是它；別的寫法列出「沒有去處」的列",
    "code": [
     "tools/plan_rows_check.py:problems"
    ]
@@ -522,10 +522,10 @@
    ]
   },
   "check_future_time:future": {
-   "basis": "words",
-   "basis_on": "紀錄的時間晚於現在",
-   "other_languages": "認出「這是計畫」的字只有中文、英文；別的語言在那一行加（未來）或 (future)",
-   "read_exit": "mark:（未來）",
+   "basis": "fact",
+   "basis_on": "紀錄欄位裡、或一列紀錄（時間 | …）開頭的時間晚於現在",
+   "other_languages": "same",
+   "field_words": "欄位名 UPDATED、ts、timestamp、RAN、更新時間、寫於、記錄於，和（未來）／(future) 記號",
    "code": [
     "tools/check_future_time.py:future_stamps"
    ]
@@ -770,16 +770,16 @@
    "other_languages": "same"
   },
   "C-152a": {
-   "basis": "words",
-   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
-   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
-   "read_exit": "plan_words"
+   "basis": "fact",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔、整格是不是只有計畫表自己的狀態值",
+   "other_languages": "same",
+   "field_words": "計畫表自己的狀態值 ❓、狀態不明、沒工單、沒人追、等 PO，要整格就是它；別的寫法列出「沒有去處」的列"
   },
   "C-152b": {
-   "basis": "words",
-   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔；沒有這兩欄的表才看 ❓、等 PO、狀態不明這些字",
-   "other_languages": "兩欄都有的表每種語言一樣；沒有這兩欄時 ❓ 都算，其他字只認得中文，別的語言列出「沒有去處」的列",
-   "read_exit": "plan_words"
+   "basis": "fact",
+   "basis_on": "負責欄和叫醒欄有沒有填、有沒有工單、決定或證據檔、整格是不是只有計畫表自己的狀態值",
+   "other_languages": "same",
+   "field_words": "計畫表自己的狀態值 ❓、狀態不明、沒工單、沒人追、等 PO，要整格就是它；別的寫法列出「沒有去處」的列"
   },
   "C-152c": {
    "basis": "fact",
@@ -1632,7 +1632,7 @@
    "id": "C-152a",
    "layer": "base",
    "source": "docs/10_lessons_learned.md#G-24",
-   "sentence": "計畫表的列寫 ❓／狀態不明／沒工單／沒人追，同一列要有工單編號、決定編號或證據",
+   "sentence": "計畫表的列有一格是 ❓／狀態不明／沒工單／沒人追，同一列要有工單編號、決定編號或證據",
    "form": "check",
    "enforced_by": [
     "tools/plan_rows_check.py:problems",
@@ -1647,7 +1647,7 @@
    "id": "C-152b",
    "layer": "base",
    "source": "docs/10_lessons_learned.md#G-24",
-   "sentence": "「等 PO」只用在使用者身分、帳號、金鑰、付款或品味決定；其餘寫「自驗: <方法>」",
+   "sentence": "「等 PO」要寫等他什麼；代理自己能驗的寫「自驗: <方法>」",
    "form": "check",
    "enforced_by": [
     "tools/plan_rows_check.py:problems",
