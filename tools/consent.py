@@ -2312,7 +2312,7 @@ def ask_to_read(cwd, about, words, context=(), now=None):
 # this one go with one line why. Closed list: a step the user is asked about first (money, publishing, deleting, looser safety, another
 # direction, what he asked for) is never in it; that needs his own words (grant, ask_to_read).
 READ_AND_GO = {
-    "order_words": "工單裡的含糊字", "rounds": "工單那句話裡的輪數", "review_pack": "送審圖包的檔名和文字", "order_examples": "改防護的工單有沒有寫反例",
+    "review_pack": "送審圖包的檔名和文字", "order_examples": "改防護的工單有沒有寫反例",
     "same_work": "看起來像同一件事的工作", "handover_checks": "交接前的四件事有沒有查過", "handover_answers": "交接小考的答案意思對不對",
     "report_words": "交件報告裡的字句", "survey": "找現成做法的候選和搜尋", "plan_words": "計畫表的理由和處理方式", "rule_text": "規則檔改過的句子是不是規則",
     "rule_row": "規則檔的句子要不要登記", "heavy_work": "用量到停止線時，這個指令是不是大工作",

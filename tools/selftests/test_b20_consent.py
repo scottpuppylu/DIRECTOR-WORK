@@ -428,9 +428,9 @@ def test_b20_judgements_with_a_closed_git_folder(tmp):
         check("b20 440 tool: the two places differ: the stricter counts", consent.tool_kind(str(k.repo), tool) == "花錢")
         code, out = run("consent.py", "tool", "mcp__shop__see", "查詢", "--cwd", k.repo)
         check("b20 440 tool: nobody can tell which conversation: it says what to add", code == 1 and "--session" in out, out)
-        key, _ = consent.stopped_at(str(k.repo), "order_words", "看情況處理")
+        key, _ = consent.stopped_at(str(k.repo), "report_words", "看情況處理")
         code, out = k.command("judged", key, "同意", "--note", "這裡只是標題，不是工作內容")
-        check("b20 440 judged: a check that stopped at words", code == 0 and "rule-changes.jsonl" in out and consent.stopped_at(str(k.repo), "order_words", "看情況處理")[1], out)
+        check("b20 440 judged: a check that stopped at words", code == 0 and "rule-changes.jsonl" in out and consent.stopped_at(str(k.repo), "report_words", "看情況處理")[1], out)
     finally:
         k.open()
         os.environ.pop("CLAUDE_CONFIG_DIR", None) if old is None else os.environ.update(CLAUDE_CONFIG_DIR=old)

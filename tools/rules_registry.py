@@ -41,7 +41,7 @@ RULE_WORDS_NO_EXIT: words with no such way out; RULE_BASIS_WORDS: it says fact o
 matches words of a language; name them in `field_words` when they are only DW's own field names, marks or headings (a format, the same in every
 language). Asked of a row added or changed in 6.0.0 or later, and of any row that carries a basis; an older registry is left as it is.
 
---changed-since REV also asks rule_change.py (S6) which normative sentences were added or changed since REV: each
+--changed-since REV also asks rule_change.py (S6) which sentences of the rule files were added or changed since REV: each
 must be registered (a row whose source is that file and whose sentence or id it holds, or a row whose anchor is the
 sentence's anchor), else RULE_UNREGISTERED. The legal exit for a sentence that is not a rule is to end it with
 「（說明）」, which rule_change.py skips. Without --changed-since only the registry itself is checked.
