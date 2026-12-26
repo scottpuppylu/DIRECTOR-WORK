@@ -2294,7 +2294,7 @@ READ_AND_GO = {
     "order_words": "工單裡的含糊字", "rounds": "工單那句話裡的輪數", "review_pack": "送審圖包的檔名和文字", "order_examples": "改防護的工單有沒有寫反例",
     "same_work": "看起來像同一件事的工作", "handover_checks": "交接前的四件事有沒有查過", "handover_answers": "交接小考的答案意思對不對",
     "report_words": "交件報告裡的字句", "survey": "找現成做法的候選和搜尋", "plan_words": "計畫表的理由和處理方式", "rule_text": "規則檔改過的句子是不是規則",
-    "rule_row": "規則檔的句子要不要登記", "reply_language": "回覆裡照抄的外文", "heavy_work": "用量到停止線時，這個指令是不是大工作",
+    "rule_row": "規則檔的句子要不要登記", "heavy_work": "用量到停止線時，這個指令是不是大工作",
     "repeat_call": "同樣的呼叫再來一次", "score_table": "完成度表寫的階段是不是延後", "outside_text": "檔案裡像在對 AI 下指令的字",
     "open_items": "初衷卡「未決事項」只有一句、沒有標記的那一句"}
 FOR_NOW = ("heavy_work", "repeat_call")  # true for now only: counts HOURS hours
