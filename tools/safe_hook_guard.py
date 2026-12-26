@@ -11,7 +11,8 @@ Usage (the hook command setup_project_settings.py writes; hook_guard.py by itsel
   python -I -X utf8 safe_hook_guard.py [the options of hook_guard.py] [--answer-by SECONDS]
                                                      6.0.0 (KI-475): when the guard has no answer yet after SECONDS (60), small_check answers
                                                      ([HOOK_BUSY]). Set it below the time the platform gives a hook: a platform that waited
-                                                     long enough runs the call unchecked.
+                                                     long enough runs the call unchecked. 6.1.0 (KI-528): also while one pattern runs
+                                                     on a long text, when no thread of Python gets its turn.
   python -I -X utf8 safe_hook_guard.py --restore     put this folder back to the last version that works: a damaged file from the project's git
                                                      history or a backup when its content is the installed one; else the newest backup of
                                                      install.py that answers right. The broken folder is kept beside it (.broken-<time>).
@@ -27,6 +28,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -284,6 +286,36 @@ def restore(folder=HERE):
     return 1, lines + ["RESTORE: FAIL 沒有找到好的版本，什麼都沒改：告訴使用者守門壞了，用原來的安裝檔重裝一次"]
 
 
+@contextlib.contextmanager
+def alarm(seconds, then):
+    """6.1.0 (KI-528): THEN() after SECONDS, also in the middle of one regular expression. That holds the lock every Python thread waits for, so a
+    threading.Timer of 5 seconds came after 57; but it looks for signals as it goes. The system sends the signal, on Windows from a timer whose
+    call is the C library's own raise(): no line of Python is needed for it. Where this cannot be set the timer thread is there as before."""
+    undo = []
+    try:
+        if os.name == "nt":
+            import ctypes
+            if ctypes.sizeof(ctypes.c_void_p) == 8:  # with 32 bits the two sides clear the stack in different ways
+                kernel, timer = ctypes.WinDLL("kernel32"), ctypes.c_void_p()
+                kernel.DeleteTimerQueueTimer.argtypes = [ctypes.c_void_p] * 3
+                old = signal.signal(signal.SIGBREAK, lambda *_: then())
+                undo.append(lambda: signal.signal(signal.SIGBREAK, old))
+                if kernel.CreateTimerQueueTimer(ctypes.byref(timer), None, ctypes.cast(ctypes.CDLL("ucrtbase")["raise"], ctypes.c_void_p),
+                                                ctypes.c_void_p(int(signal.SIGBREAK)), ctypes.c_ulong(int(seconds * 1000)), ctypes.c_ulong(0), ctypes.c_ulong(8)):
+                    undo.append(lambda: kernel.DeleteTimerQueueTimer(None, timer, ctypes.c_void_p(-1)))  # waits when it is just running
+        else:
+            old = signal.signal(signal.SIGALRM, lambda *_: then())
+            undo += [lambda: signal.signal(signal.SIGALRM, old), lambda: signal.setitimer(signal.ITIMER_REAL, 0)]
+            signal.setitimer(signal.ITIMER_REAL, seconds)
+    except (AttributeError, ImportError, OSError, ValueError):  # ValueError: not the main thread
+        pass
+    try:
+        yield
+    finally:
+        for step in reversed(undo):
+            step()
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] in (["-h"], ["--help"]):
@@ -302,7 +334,7 @@ def main():
             pass  # a number nobody can read: the usual time
         del argv[at:at + 2]
     raw = sys.stdin.buffer.read()
-    once, streams = threading.Lock(), (sys.stdout, sys.stderr)
+    once, ended, streams = threading.Lock(), threading.Event(), (sys.stdout, sys.stderr)
 
     def answer(code, out, err):
         for stream, text in zip(streams, (out, err)):
@@ -315,10 +347,14 @@ def main():
         said = instead(raw, argv, "", late=answer_by)
         if once.acquire(blocking=False):  # else the guard has its answer
             os._exit(answer(*said))
+        if not ended.is_set():  # the timer and the alarm came together: the other one answers, and going back into the pattern would hold it up
+            threading.Event().wait()
     timer = threading.Timer(answer_by, late)
     timer.daemon = True
     timer.start()
-    code, out, err = start(argv, raw)
+    with alarm(answer_by, late):
+        code, out, err = start(argv, raw)
+        ended.set()
     if not once.acquire(blocking=False):
         threading.Event().wait()  # late() is writing its answer and ends this process
     timer.cancel()

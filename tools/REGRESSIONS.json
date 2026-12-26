@@ -6410,6 +6410,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a name Windows cannot have (<x>.md, *) is judged as any name on an older Python 3.9 too: protected orders and the log stop, also through .. and a link, other files go on, and the guard does not call itself broken"
+    },
+    {
+      "name": "test_f610_528_a_long_text_hides_nothing",
+      "ki": "KI-528",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "measured on 6.0.1: 5,000 characters of text took 57 s with a limit of 5 s, a real line of 15,000 took 251 s, and the platform waits 90; a push before, in and after a long text stops as it does without the text, and a check that never ends is no pass"
     }
   ]
 }

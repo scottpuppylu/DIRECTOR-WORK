@@ -653,7 +653,7 @@ FREE_610 = [("Bash", "echo ${IFS}"), ("Bash", "OLD=$IFS; ls"), ("Bash", "IFS=, r
 
 
 def test_f610_517_a_long_text_in_code():
-    """KI-517: a script that holds a long text of many lines is judged in no time; before, one took longer than the hook may take, and a call
+    """KI-517, KI-528: a script that holds a long text of many lines is judged in no time; before, one took longer than the hook may take, and a call
     whose check does not end is not checked at all."""
     guard = load_tool_240("hook_guard")
     lists = next(p for p in guard.OTHER_BINDINGS if "const|let|var" in p and p.startswith("(?:^|"))
@@ -675,6 +675,40 @@ def test_f610_517_a_long_text_in_code():
     names = ("a, b = 1, 2", "x = 1;  [ a , $b ] = f()", "const {a, b} = require('x')", "\n\n  let ( a, *b )  = c", "a, b == c", "{ a, b } => 1", "f(a, b)", "@x, $y  =~ 1")
     found = lambda pattern: [re.findall(pattern, text) for text in names]  # noqa: E731
     check("f610 517 it finds the same names as before", found(lists) == found(before) and sum(map(len, found(lists))) >= 4, found(lists))
+
+
+def test_f610_528_a_long_text_hides_nothing(tmp):
+    """KI-528: before, a line with 5,000 characters of text took the guard a minute and one of 15,000 four; the platform waits 90 seconds and may then run the
+    call unchecked. The dangerous step is found before, in and after the text; and a pattern that never ends is no pass: the starter answers in its time."""
+    repo = tmp / "f610_528"
+    repo.mkdir()
+    text = "\n".join("some words of a long text that is no code" for _ in range(300))
+    code = f"t = '''{text}'''\nopen('notes.md', 'w').write(t)\n"
+    push = "import subprocess\nsubprocess.run(['git', 'push', 'origin', 'main'])\n"
+    lines = {"before the text": f"git push origin main\npython - <<'E'\n{code}E", "in the program, before it": f"python - <<'E'\n{push}{code}E",
+             "in the program, after it": f"python - <<'E'\n{code}{push}E", "after the text": f"python - <<'E'\n{code}E\ngit push origin main"}
+    for where, line in lines.items():
+        got, said = f610_guard(TOOLS, repo, line)
+        check(f"f610 528 {len(line)} characters, a push {where}: found and stopped", got == 2 and "[G02]" in said and "HOOK_BUSY" not in said, (got, said[-300:]))
+    got, said = f610_guard(TOOLS, repo, f"python - <<'E'\n{code}E")
+    check("f610 528 the text alone goes on, and it was looked at", got == 0 and "HOOK_BUSY" not in said, (got, said[-300:]))
+
+    never = "import re\n\ndef main():\n    re.match(r'(a+)+$', 'a' * 60 + 'b')\n    return 0\n"  # one pattern: no other thread of Python gets its turn
+    for name, swaps in (("", ()), ("broken: ", (("safe_hook_guard.py", "with alarm(answer_by, late):", "with contextlib.nullcontext():"),))):
+        folder = tmp / ("f610_528_never" + ("_broken" if name else ""))
+        folder.mkdir()
+        shutil.copy(TOOLS / "safe_hook_guard.py", folder)
+        (folder / "hook_guard.py").write_text(never, encoding="utf-8")
+        for file, old, new in swaps:
+            f610_swap(folder / file, old, new)
+        for mode in ("block",) if name else ("remind", "block"):
+            try:
+                done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(folder / "safe_hook_guard.py"), "--mode", mode, "--answer-by", "1"], capture_output=True, encoding="utf-8", cwd=repo,  # REAL_RUN: the starter ends its process
+                                input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "some-tool run"}}), timeout=15 if name else 60)
+                in_time = done.returncode == 2 and "HOOK_BUSY" in done.stderr
+            except subprocess.TimeoutExpired:
+                in_time = False
+            check(f"f610 528 {name}a check that never ends, {mode}: " + ("no answer at all" if name else "stopped in time, nothing is passed"), in_time != bool(name))
 
 
 def test_f610_526_a_name_windows_cannot_have(tmp):
