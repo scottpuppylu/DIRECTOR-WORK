@@ -12217,6 +12217,9 @@ def release_phases(leg, plan, env, folder):
     small = {"kept": ("regress_all.py", "--kept", "previous"), "registry": ("regress_all.py", "--check"), "manual steps": ("manual_step_scan.py", "--summary"),
              "browser": ("browser_check.py", "--chrome", shutil.which("google-chrome") or "google-chrome")}
     chance, out = ["--shuffle", env.get("GITHUB_RUN_ID") or "1"], []
+    # 6.1.0 (KI-513): the same groups took a fifth less time with their folders on the second disk of a Windows machine (run 51989595516). The phase of Python 3.9 stays
+    # where a user has them: on another disk than the project, in a folder with a short name (RUNNER~1)
+    faster = {"TEMP": env["RUNNER_TEMP"], "TMP": env["RUNNER_TEMP"]} if leg == "windows" and env.get("RUNNER_TEMP") else {}
     for phase in plan:
         version = python_in(leg, phase)
         if phase.startswith("small"):
@@ -12233,7 +12236,7 @@ def release_phases(leg, plan, env, folder):
                                              path=path_without_git(folder) if phase == "without" else None)))
         else:
             raise SystemExit(f"selftest: nobody knows the phase {phase!r} of this plan")
-    return out
+    return [(phase, name, command, more if phase == "3.9" else {**more, **faster}) for phase, name, command, more in out]
 
 
 def processor_time():

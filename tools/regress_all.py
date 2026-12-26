@@ -1163,6 +1163,17 @@ def trace_readers(count):
     return ask
 
 
+def own_folder():
+    """A new folder. KI-505: an old test reads what a tool says, and a tool names folders: no words in this path, and no longer than the self-test's own.
+    KI-513: two that began in the same tick of the clock of Windows took the same name, and the second one failed."""
+    while True:
+        tmp = pathlib.Path(tempfile.gettempdir(), f"dw_{time.time_ns()}").resolve()
+        with contextlib.suppress(FileExistsError):
+            tmp.mkdir(0o700)
+            return tmp
+        time.sleep(0.02)
+
+
 def old_tests(a, repo):
     """6.0.0 KI-407: the earlier version's own self-test, run on the tools of this version: a name that is still there can
     still do something else. A check that no longer passes needs a row of kind "old test" in KEPT.json: `name` the group, `checks`
@@ -1200,9 +1211,7 @@ def old_tests(a, repo):
     names = list(dict.fromkeys(names))
     if n > 1:  # parts that take about as long as each other
         names = tools().split_groups(names, n, tools().group_facts())[k - 1]
-    # KI-505: an old test reads what a tool says, and a tool names folders: no words in this path, and no longer than the self-test's own
-    tmp = pathlib.Path(tempfile.gettempdir(), f"dw_{time.time_ns()}").resolve()
-    tmp.mkdir(0o700)
+    tmp = own_folder()
     readers = None
     try:
         trees = {"a": old_tree, "b": {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}}}

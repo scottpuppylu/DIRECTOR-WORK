@@ -496,6 +496,8 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         folder.mkdir()
         command = release_phases("windows", {"first": many}, env, str(folder))[0][2]
         check("b20 513 names that no command of Windows holds go by a file", command[-1].startswith("--pick=@") and pick_groups(command[-1][len("--pick="):], many) == many, command[-1][:80])
+        where = {phase: more.get("TEMP") for phase, _, _, more in release_phases("windows", {"first": {"test_gate"}, "3.9": {"test_gate"}, "without": {"test_gate"}}, {**env, "RUNNER_TEMP": "D:/fast"}, str(folder))}
+        check("b20 513 Windows: the second disk, but for Python 3.9, which stays where a user has it", where == {"first": "D:/fast", "3.9": None, "without": "D:/fast"}, where)
         # the last job
         logs = {"windows": [("first", some["first"]), ("again", some["again"]), ("without", some["without"]), ("again 3.9", some["again"])], "linux": [("first", some["first"]), ("3.11", some["3.11"]), ("old", some["old"]), ("small", some["small"])]}
         plans = {f"PLAN_{leg.upper()}": packed(dict(phases)) for leg, phases in logs.items()}
@@ -775,6 +777,10 @@ def test_b20_513_an_old_test_starts_ready_made(tmp):
     check("b20 513 the program made before is what runs", said(ready) == "READY", said(ready))
     ready.write_bytes(marshal.dumps(["0" * 64, [compile("print('READY')", str(suite), "exec")]]))
     check("b20 513 one made from another file is not used", said(ready) == want, said(ready))
+    ticks = iter([5, 5, 5, 6])
+    regress.time = types.SimpleNamespace(time_ns=lambda: next(ticks), sleep=lambda seconds: None)
+    regress.tempfile = types.SimpleNamespace(gettempdir=lambda: str(tmp / "b20_513"))
+    check("b20 513 two that begin at the same moment have a folder each", [regress.own_folder().name, regress.own_folder().name] == ["dw_5", "dw_6"])
     loose = tmp / "b20_513" / "regress_all.py"
     loose.write_text((TOOLS / "regress_all.py").read_text(encoding="utf-8").replace("    if digest != hashlib.sha256(suite.read_bytes()).hexdigest():", "    if not program:", 1), encoding="utf-8")
     killed("b20 513 the digest is not compared", said(ready, loose) != want)
