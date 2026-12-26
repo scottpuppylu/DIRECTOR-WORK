@@ -6026,6 +6026,38 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
+    },
+    {
+      "name": "test_i610_511_who_said_it_decides_what_is_told",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "his rows by their table, mark, kind or DECIDED_BY; not what was found out, holds once, was replaced or is blank"
+    },
+    {
+      "name": "test_i610_511_nothing_is_dropped_in_silence",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "120 rows: those that do not fit are named, a cut one says where the whole stands, `told` prints all"
+    },
+    {
+      "name": "test_i610_511_told_once_and_after_a_compaction",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "first message whole, second nothing, a changed row alone, whole again after a compaction, none for a subagent"
+    },
+    {
+      "name": "test_i610_511_other_indexes",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the index the settings name; one in which nobody wrote who said it, told once to the project; the templates as they come"
     }
   ]
 }

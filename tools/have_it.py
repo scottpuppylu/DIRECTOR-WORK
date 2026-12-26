@@ -28,11 +28,15 @@ background of an order and records that only name it.
   python -I -X utf8 tools/have_it.py siblings ORDER.md     the three files most like the ones an order changes (KI-392)
   python -I -X utf8 tools/have_it.py lessons [ORDER.md ...] [--files PATH ...] [--about WORDS] [--foundation]     what was found out before (KI-420)
   python -I -X utf8 tools/have_it.py decisions FILE ...     each decision a file names, with what was said then
+  python -I -X utf8 tools/have_it.py told [--director DIRECTOR]     all the user decided or corrected, whole (6.1.0, KI-511)
 
 lessons reads ANTI_REPEAT_INDEX.md of the DIRECTOR folder ("have_it": {"lessons": "path"} in director_work.json names another file). With files: the
 entries that name one of them or its folder; else, and also, those that share a word with the work. An entry that happened twice comes
 first; the entries of the foundation are always counted, --foundation shows them all. Nothing found says how many there are and what was
 looked for. decisions puts the line that names a decision and the user's words side by side: whether they agree is for the reader.
+told sorts by who said it, never by what a sentence is about: the rows of the table with his words, the conclusions marked 【使用者】, and in
+DECISION_REGISTER.md the rows of kind 原則 and the rules DECIDED_BY him. Nobody has to run it: a conversation gets the list when it starts and
+after a compaction, later only what is new (notices.told). What does not fit is named by its number, never left out in silence.
 
 Last line HAVE_IT: FOUND|NONE|BROKEN or STOPPED_WORK: WARN|OK. Exit 0; 1 for BROKEN; 2 when it cannot run.
 """
@@ -533,6 +537,59 @@ def lesson_lines(found, name="", most=8, foundation=False):
     return out
 
 
+TOLD_MARK, TOLD_CHARS, TOLD_ROW = "【使用者】", 2400, 200  # who said it, as the index marks it; characters of the whole list; of one row
+
+
+def told_rows(director):
+    """([(id, what he decided, times, "file:line")], [ids of the rest of the index], the index). One a newer decision replaced (SUPERSEDED_BY <id>) is not among them."""
+    plan, his, rest, seen, index = _load("plan_check"), [], [], set(), lessons_file(director)
+    for path in filter(None, (index, pathlib.Path(director) / "DECISION_REGISTER.md")):
+        for head, body in plan.KI.tables(read(path)):
+            names = [plan.plain(c) for c in head]
+            for line, got in body:
+                cells = [plan.plain(c) for c in got]
+                cell = lambda *words: next((cells[n] for w in words for n, name in enumerate(names) if name.startswith(w) and n < len(cells) and not cells[n].startswith("<")), "")  # noqa: B023, E731
+                key = cells[0] if cells else ""
+                if not re.fullmatch(r"[A-Z]+-\d+", key) or key in seen or re.search(r"SUPERSEDED_BY\s+[A-Z]+-\d", " ".join(cells)):
+                    continue
+                if path == index:
+                    said, words = cell("規則", "結論"), cell("使用者原話")
+                    if not (said or words):
+                        continue
+                    mine = words or TOLD_MARK in said
+                    what = said if words and said else words or "；".join(part.split("【")[0].strip() for part in said.split(TOLD_MARK)[1:])
+                    if not mine:
+                        rest.append(key)
+                else:
+                    mine = cell("種類") == "原則" or re.match(r"PO|使用者", cell("DECIDED_BY"))
+                    what = cell("規則", "PO 原話", "使用者原話", "總監解讀")
+                seen.add(key)
+                if mine and what:
+                    again = cell("再犯次數")
+                    his.append((key, " ".join(what.split()), int(again) if again.isdigit() else 1, f"{path.name}:{line}"))
+    return his, rest, index
+
+
+def told_text(his, rest, index, only=None, chars=TOLD_CHARS, row=TOLD_ROW):
+    """The list as the model gets it, or None. ONLY: the ids that are new or changed since. The wording is the one that was measured (KI-511)."""
+    rows = sorted((r for r in his if only is None or r[0] in only), key=lambda r: r[2] < 2)
+    if not rows:
+        return None
+    out, left, over = ["使用者定過、糾正過的事" + ("" if only is None else "（這幾條剛加或剛改）") + "，動手前對一次；有關就照做，要改就引他後來說的哪一句："], chars, []
+    for key, what, times, where in rows:
+        line = f"{key}{f'（犯過 {times} 次）' if times >= 2 else ''} {what if len(what) <= row else what[:row] + f'…（沒寫完，全文在 {where}）'}"
+        if len(line) < left:
+            out.append(line)
+            left -= len(line) + 1
+        else:
+            over.append(key)
+    if over:
+        out.append(f"~ 還有 {len(over)} 條放不下，一樣算數，動手前跑 have_it.py told 看全文：{'、'.join(over)}")
+    if rest and only is None:
+        out.append(f"另有 {len(rest)} 條查明過的（不是使用者說的），動到哪一塊就先看 {index.name} 的「範圍」欄")
+    return "\n".join(out)
+
+
 def about_of(text):
     """What an order is about: its title, the bold line under it and what its first part says."""
     why = re.search(r"(?ms)^\*\*1\.[^\n]*\n(.*?)(?=^\*\*\d\.|^---|^#|\Z)", text)
@@ -598,7 +655,7 @@ def order_decisions(order):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions"))
+    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions", "told"))
     ap.add_argument("what", nargs="*", help="words (find) or order files (order, stopped)")
     ap.add_argument("--director", help="the DIRECTOR folder (default: DIRECTOR/ here, when there is one)")
     ap.add_argument("--repo", help="the project folder (default: the folder above DIRECTOR, else the current one)")
@@ -611,6 +668,10 @@ def main(argv=None):
     if a.director and not director.is_dir():
         print(f"HAVE_IT: NOT_RUN no folder {director}")
         return 2
+    if a.action == "told":
+        his, rest, index = told_rows(director) if director else ([], [], None)
+        print(told_text(his, rest, index, chars=10 ** 9, row=10 ** 9) or f"沒有標明使用者定過的事：索引裡 {len(rest)} 條都沒標是誰說的，他定的在結論前面寫 {TOLD_MARK}")
+        return 0
     if a.action in ("siblings", "decisions", "lessons"):
         home = director or next((d for d in map(director_of, a.what) if d), None)
         index = lessons_file(home) if home and a.action == "lessons" else None
