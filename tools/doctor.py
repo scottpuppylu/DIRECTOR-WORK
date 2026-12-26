@@ -843,9 +843,9 @@ def health_rows(repo, memory_index=None, audit=None, time_files=(), now=None):
             rows.append(("WARN", "rule override", f"not read ({type(error).__name__}: {str(error)[:200]})"))
     if time_files:
         try:
-            lines, future, read, _ = load("check_future_time").scan(list(time_files), now=now)
+            lines, future, read, _, wrong = load("check_future_time").scan(list(time_files), now=now)
             rows += [("WARN", "future time", line.split(" ", 3)[3]) for line in lines if line.startswith("~ WARN")]
-            rows.append(("INFO", "future time", f"{read} file(s) read, {future} time(s) later than now"))
+            rows.append(("INFO", "future time", f"{read} file(s) read, {wrong} time(s) later than now; {future} line(s) begin with a later time (a plan, or a wrong record: check_future_time.py scan)"))
         except Exception as error:  # noqa: BLE001
             rows.append(("WARN", "future time", f"not checked ({type(error).__name__}: {str(error)[:200]})"))
     return rows

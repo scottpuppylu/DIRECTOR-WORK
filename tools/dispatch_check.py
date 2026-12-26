@@ -68,13 +68,10 @@ prints `OVERDUE <WO-ID> ack_by=<time>` per record past its ACK_BY with no ACK / 
 `ACK_CHECK: OK|OVERDUE n records_with_ack_by=n` (6.0.0: hours of a project pause or a usage stop do not count); exit 1 when any is overdue. The effort and spec gate checks do not
 run in this mode. stop_gate.py lists the same records when the turn ends (runtime.stop_gate.dispatch_log).
 
-PO source (4.0.0 B8c, lesson: a PO instruction relayed in an order or a report was taken as an authorisation). An
-order (`--order`, and with --log each DISPATCH record's orders/<WO-ID>.md) or a closing report (`--report FILE ...`)
-that cites a PO instruction (PO 說 / PO 12-05：「...」 / 依 PO 指示 / per the PO / the PO said ...) with no source on
-that line or the next `出處:` line (出處 / 來源 / source: <PO 原話檔 or record line>, a decision-record id DD- / PO- /
-OD- / CH- / ACT-n, or a file that exists) prints `~ WARN PO_UNSOURCED <file> line <n>: ...`; with --log these
-count in DISPATCH_CHECK's warnings, for --order / --report a line `PO_SOURCE: OK|WARN files=n warnings=n` follows.
-Asking the PO (由 / 請 / 待 PO 決定, ask the PO) is not a citation.
+PO source (4.0.0 B8c, lesson: a relayed PO instruction was taken as an authorisation). The TRACES_TO line of an order (`--order`, and with
+--log each DISPATCH record's orders/<WO-ID>.md) names a decision or requirement number, a file, his words in quotes, or NONE; else
+`~ WARN PO_UNSOURCED <file>: ...`, and for --order a line `PO_SOURCE: OK|WARN|NOT_CHECKED files=n ...` follows. 6.1.0 (KI-515): the sentences
+of an order or a report are not searched for "the PO said": relayed words never count as his yes (consent.py takes only his own).
 
 Borrow table (5.0.0 C3W, KI-155, WO-410-06: "worker 交件附抄誰表"). A closing report (`--report`) whose `RESEARCH:`
 line points at a C0 survey (anything but N/A / ROUTINE / NONE) needs a `BORROWED:` line: a table under it (one row per
@@ -251,24 +248,19 @@ def po_unsourced(text, bases=()):
     return out
 
 
-def said_anything(path):
-    """Is there any text in the file?"""
+def source_warnings(path, where=None):
+    """(whether the order has a TRACES_TO line, its `~ WARN PO_UNSOURCED` lines): what the order serves is a record with a number, a file, his own
+    words in quotes, or NONE (6.1.0, KI-515: seen from the field; whether a sentence relays what he said is not guessed)."""
     try:
-        return bool(pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace").strip())
-    except OSError:
-        return False
-
-
-def po_warnings(path, where=None, bases=()):
-    """`~ WARN PO_UNSOURCED` lines for one order or report file."""
-    path = pathlib.Path(path)
-    try:
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
+        text = pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace")
     except OSError as error:
-        return [f"~ WARN PO_UNSOURCED {where or path}: cannot read ({type(error).__name__})"]
-    found = po_unsourced(text, list(bases) + [path.parent])
-    return [f"~ WARN PO_UNSOURCED {where or path} line {n}: cites a PO instruction with no source (add 出處: <PO 原話檔 "
-            f"or record line>; a relayed PO instruction is not an authorisation): {snippet}" for n, snippet in found]
+        return True, [f"~ WARN PO_UNSOURCED {where or path}: cannot read ({type(error).__name__})"]
+    line = re.search(r"(?m)^[ \t]*TRACES_TO[ \t]*[:：=][ \t]*(.*)$", text)
+    said = line[1].strip() if line else ""
+    if not said or re.search(r"[A-Z]-\w*\d|「[^」]+」|『[^』]+』|“[^”]+”|\"[^\"]+\"", said) or re.match(r"(?i)NONE\b|N/A\b|無|—|<", said) or PO_FILE.search(said):
+        return bool(said), []
+    return True, [f"~ WARN PO_UNSOURCED {where or path}: TRACES_TO names no decision number, file or words of his ({said[:80]}); write the DD- / PO- / B- "
+                  "number, or record it first (a relayed instruction is not an authorisation)"]
 
 
 RESEARCH_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]*)?RESEARCH[ \t]*[:：][ \t]*(.*)$", re.M)
@@ -284,7 +276,7 @@ def borrow_warning(path):
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
-        return None  # po_warnings already names an unreadable file
+        return None  # an unreadable file is named by others
     text = re.sub(r"(?ms)^[ \t]*```.*?^[ \t]*```[^\n]*$", "", text)
     research = RESEARCH_LINE.search(text)
     value = research.group(1).strip() if research else ""
@@ -305,14 +297,14 @@ def borrow_warning(path):
             "written here, which candidates were looked at and why not), or `BORROWED: NONE <reason>`")
 
 
-def log_po_warnings(records, log):
-    """4.0.0 B8c: PO_UNSOURCED lines for the order files of the DISPATCH records (orders/<WO-ID>.md beside the log)."""
+def log_source_warnings(records, log):
+    """4.0.0 B8c: source_warnings of the order files of the DISPATCH records (orders/<WO-ID>.md beside the log)."""
     warns, orders, seen = [], pathlib.Path(log).parent / "orders", set()
     for _, wo, _ in records:
         order = orders / f"{pathlib.Path(wo).name}.md"
         if order.is_file() and order.name not in seen:
             seen.add(order.name)
-            warns += po_warnings(order, f"{wo} {order.name}", [pathlib.Path(log).parent])
+            warns += source_warnings(order, f"{wo} {order.name}")[1]
     return warns
 
 
@@ -420,22 +412,17 @@ def project_says(log, config=None):
     return rows, note
 
 
-# 6.0.0 (KI-384): the names an order gives these three things, anywhere on a line: a project may have its own form
-ORDER_PARTS = (r"\bWORKER|OWNER|ASSIGNEE|負責|執行|工作線|分工", r"\bSCOPE\b|MUST HAVE|\bGOALS?\b|範圍|目標|可以改|要做|做法",
-               r"ACCEPTANCE|\bAC-?\d+|DONE WHEN|驗收|完成|交件|交付|怎麼算")
-
-
 def blank_order(path):
-    """[WARN ORDER_BLANK] when the order says nothing about any of the three (who, what may change, how it is accepted): no
-    such name with words beside it or below it. A <placeholder> is no content. One is enough: this is not a form check."""
+    """[WARN ORDER_BLANK] when fewer than two lines are filled in besides the title and the LANG line, in any language (6.0.0 KI-384, 6.1.0
+    KI-515). A <placeholder>, a name with nothing after it and a heading with nothing under it are no content. This is not a form check."""
     text = re.sub(r"<!--.*?-->|<[^<>\n]*>", "", pathlib.Path(path).read_text(encoding="utf-8-sig", errors="replace"), flags=re.S)
-    rows = [row.strip() for row in text.splitlines() if row.strip()]
-    for n, row in enumerate(rows):
-        named = re.search("(?i)" + "|".join(ORDER_PARTS), row)
-        if named and (re.search(r"\w", row[:named.start()] + row[named.end():]) and not row.startswith("#")
-                      or n + 1 < len(rows) and not rows[n + 1].startswith("#") and re.search(r"\w", rows[n + 1])):
-            return []
-    return [f"WARN ORDER_BLANK {pathlib.Path(path).name}: 沒看到負責人、範圍、驗收的任何內容；派出前先補，或確認這份就是工單"]
+    filled, heading = 0, False
+    for row in map(str.strip, text.splitlines()):
+        if row.startswith("#"):
+            heading = row.startswith("##")
+        elif re.search(r"\w", row) and not re.match(r"```|LANG\s*[:：=]", row) and not re.search(r"[:：=][\W_]*$", row):
+            filled, heading = filled + 1 + heading, False
+    return [] if filled > 1 else [f"WARN ORDER_BLANK {pathlib.Path(path).name}: 除了標題幾乎沒有內容（填了 {filled} 行）；派出前先補，或確認這份就是工單"]
 
 
 def about_order(path):
@@ -926,8 +913,8 @@ def overdue_main(a):
     return 1 if due else 0
 
 
-# 5.0.0 (KI-156): an order that changes a file holding blocking rules carries a no-false-block section: the purpose,
-# at least 3 calls or texts that must still pass, and why a reminder is not enough; or `誤擋: N/A <reason>`.
+# 5.0.0 (KI-156): the files that hold blocking rules. 6.1.0 (KI-515): whether a rule still lets normal work through is run, not read out of the
+# order: dw.py done runs the must-pass examples of every rule (rules_purpose_check.py check) and those of the order's own 不誤擋 section.
 BLOCK_RULE_FILE = re.compile(r"(?:^|[/\\])(?:hook_guard\.py|guard_rules\.json|stop_gate\.py|safety_gate\.py|"
                              r"delete_guard\.py|dispatch_check\.py|_runtime\.py)$", re.I)
 FB_HEADING = re.compile(r"^#{1,6}[ \t].*(?:不誤擋|no false block)", re.I | re.M)
@@ -935,15 +922,7 @@ FB_NA = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:誤擋|false[ _-]?block)[ \t]*[:�
 FB_PURPOSE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:目的|purpose)[ \t]*[:：][ \t]*\S", re.I | re.M)
 FB_WHY = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(?:為什麼|why)", re.I | re.M)
 FB_ITEM = re.compile(r"^[ \t]*(?:\d+[.)、]|[-*])[ \t]+\S", re.M)
-BLOCK_RULES = [
-    {"id": "FB_MISSING", "purpose": "an order that changes a blocking rule says what the rule is for and what it must "
-     "still let through", "why_not_remind": "a block that nobody wrote counter-examples for is how normal work got "
-     "stopped; the order is cheap to fix before dispatch", "negatives": [
-         "SCOPE:\n- docs/README.md\n", "SCOPE:\n- tools/**\n",
-         "SCOPE:\n- tools/hook_guard.py\n誤擋: N/A 只改說明文字，不動判斷\n",
-         "SCOPE:\n- tools/guard_rules.json\n## 不誤擋\n- 目的：不讀金鑰\n1. grep -rn credentials.json docs\n"
-         "2. env | cut -d= -f1\n3. cat .env.example\n- 為什麼提醒不夠：讀了就進紀錄\n"]},
-]
+BLOCK_RULES = []  # what stops an order here is seen from files and fields, not from a rule with examples
 
 
 def scope_paths(text):
@@ -960,29 +939,9 @@ def scope_paths(text):
     return out
 
 
-def fb_missing(text):
-    """5.0.0 (KI-156): why the order lacks its no-false-block section, or None. Only a blocking-rule file named in
-    SCOPE / REQUIRED_CHANGES counts (a glob such as tools/** does not)."""
-    named = [p for p in scope_paths(text) if BLOCK_RULE_FILE.search(p)]
-    if not named or FB_NA.search(text):
-        return None
-    head = FB_HEADING.search(text)
-    if not head:
-        return (f"it changes {', '.join(named)} and has no 不誤擋 / No false block section (purpose, 3 or more calls "
-                "that must still pass, why a reminder is not enough) and no `誤擋: N/A <reason>` line")
-    nxt = re.search(r"^#{1,6}[ \t]", text[head.end():], re.M)
-    body = text[head.end():head.end() + nxt.start()] if nxt else text[head.end():]
-    items = len(FB_ITEM.findall(body)) - len(FB_PURPOSE.findall(body)) - len(FB_WHY.findall(body))
-    lacks = ([] if FB_PURPOSE.search(body) else ["a purpose line (目的：...)"]) + (
-        [] if items >= 3 else ["3 or more items that must pass"])
-    return f"its 不誤擋 section lacks {' and '.join(lacks)}" if lacks else None
-
-
-def false_block_probe(rule_id, negative):
-    """True when the check RULE_ID would stop NEGATIVE (an order text)."""
-    if rule_id == "FB_MISSING":
-        return fb_missing(negative) is not None
-    raise KeyError(rule_id)
+def block_rule_files(text):
+    """The files holding blocking rules that an order names in SCOPE / REQUIRED_CHANGES (a glob such as tools/** does not)."""
+    return [p for p in scope_paths(text) if BLOCK_RULE_FILE.search(p)]
 
 
 def review_request_warnings(paths):
@@ -1042,8 +1001,8 @@ def main(argv=None):
     ap.add_argument("--overdue", action="store_true", help="4.0.0: list DISPATCH records past ACK_BY with no ACK / "
                     "DONE line (needs --log)")
     ap.add_argument("--now", help="--overdue: ISO time instead of the clock (tests)")
-    ap.add_argument("--report", nargs="+", default=[], metavar="FILE", help="4.0.0 B8c: closing reports checked for "
-                    "PO instructions cited with no source")
+    ap.add_argument("--report", nargs="+", default=[], metavar="FILE", help="closing reports checked for their "
+                    "BORROWED table (KI-155)")
     ap.add_argument("--review-request", nargs="+", default=[], metavar="FILE", help="5.0.0: dispatch / review-request "
                     "messages scanned for conclusion words (hint only)")
     a = ap.parse_args(argv)
@@ -1054,9 +1013,9 @@ def main(argv=None):
         return overdue_main(a)
     if not a.log and a.dup is None and not a.order and not a.report and not a.review_request:
         print("FAIL input: give --log (effort check), --dup (duplicate check), --order (LANG line) and/or --report "
-              "(PO source)")
+              "(BORROWED table)")
         return 2
-    warned = fb_failed = False
+    warned = failed = False
     if a.log:
         try:
             own = None if a.table else adapter_table()  # 3.0.0 B11
@@ -1083,7 +1042,7 @@ def main(argv=None):
             print(f"~ NOTE language not read ({type(error).__name__}); LANG_MISSING not checked")
         if language:  # 4.0.0 (P-LANG)
             warns += lang_warnings(records, language, a.log)
-        warns += log_po_warnings(records, a.log)  # 4.0.0 B8c
+        warns += log_source_warnings(records, a.log)  # 4.0.0 B8c
         warns += silent_lines(text, a.log, [path for path in a.order if pathlib.Path(path).is_file()])  # 6.0.0 (KI-477)
         own, note = project_says(a.log, a.config)  # 5.1.0 (KI-303, KI-319)
         warns += [f"WARN LOCAL_CHECK {text}" for level, text in own if level != "BLOCK"]
@@ -1110,7 +1069,7 @@ def main(argv=None):
             print(f"~ NOTE NOT_CHECKED 專案紀錄的空表（{type(error).__name__}）")
         for path in absent:
             print(f"FAIL ORDER_MISSING {path}: 沒有這個工單檔，先不要派出；把檔案寫好、確認打得開，再跑一次")
-            fb_failed = True
+            failed = True
         for path in a.order:  # 6.0.0 (KI-340, KI-341, KI-363)
             about = [] if path in absent else about_order(path)
             same = [line for line in about if SAME_WORK.search(line)]
@@ -1121,7 +1080,7 @@ def main(argv=None):
             if path not in absent:  # KI-384: one command looks at all of it
                 said, stops = order_fields(path)
                 print("\n".join(said))
-                fb_failed = fb_failed or stops
+                failed = failed or stops
                 note_checked(path)
     if a.order:  # 4.0.0 (P-LANG): order files given by hand
         said = [w for w in (order_lang_warning(path) for path in a.order) if w]
@@ -1129,26 +1088,23 @@ def main(argv=None):
             print(w)
         print(f"ORDER_LANG: {'WARN' if said else 'OK'} orders={len(a.order)} warnings={len(said)}")
         warned = warned or bool(said)
-        for path in a.order:  # 5.0.0 (KI-156): a hard line, exit 1 with or without --strict
+        for path in a.order:
             try:
-                whole = pathlib.Path(path).read_text(encoding="utf-8-sig")
-                why = fb_missing(whole)
+                named = block_rule_files(pathlib.Path(path).read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeError):
-                why = None  # order_lang_warning already names an unreadable order
-            if why:
-                left, said = read_by_director("order_examples", pathlib.Path(path).resolve().parent, [f"FB_MISSING {pathlib.Path(path).name}: {why}"], whole)
-                print("\n".join(([f"FAIL FB_MISSING {pathlib.Path(path).as_posix()}: {why}"] if left else []) + said))
-                fb_failed = fb_failed or bool(left)
-    files = list(a.order) + list(a.report)
-    if files:  # 4.0.0 B8c: a PO instruction an order or a report relays needs its source
-        po_said = [w for path in files for w in po_warnings(path, None, [pathlib.Path.cwd()])]
+                named = []  # order_lang_warning already names an unreadable order
+            if named:
+                print(f"~ NOTE FB_EXAMPLES {pathlib.Path(path).name}: 會改到 {'、'.join(named)}；交件時 dw.py done 會把每條規則一定要放行的例子真的跑一遍，"
+                      "被擋就不過。這張單自己的例子寫在「不誤擋」一節，指令放反引號裡，會一起跑")
+    if a.order:  # 4.0.0 B8c: what an order serves needs its source
+        looked = [source_warnings(path) for path in a.order]
+        po_said = [w for _, rows in looked for w in rows]
         for w in po_said:
             print(w)
-        empty = [path for path in files if not said_anything(path)]
-        if len(empty) == len(files):
-            print(f"PO_SOURCE: NOT_CHECKED files={len(files)}: nothing is written in them")
+        if not any(there for there, _ in looked):
+            print(f"PO_SOURCE: NOT_CHECKED files={len(a.order)}: no TRACES_TO line with anything on it")
         else:
-            print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(files)} warnings={len(po_said)}")
+            print(f"PO_SOURCE: {'WARN' if po_said else 'OK'} files={len(a.order)} warnings={len(po_said)}")
         warned = warned or bool(po_said)
     if a.report:  # 5.0.0 C3W (KI-155): the delivery names whose work it borrows; a warning, never a block
         borrow = []
@@ -1181,9 +1137,9 @@ def main(argv=None):
         print(f"DUP_CHECK: {'WARN' if dups else 'OK' if pool else 'NOT_CHECKED'} compared={len(pool)} matches={len(dups)} threshold={a.threshold:g}")
         warned = warned or bool(dups)
     if a.order:  # 6.0.0 (KI-384): the name of this check made people think the order itself had been read
-        print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、最像的同類、以前的結論、引用的決定、欄位和驗收內容、LANG 行、轉述的話有沒有出處、改防護時的誤擋說明")
+        print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、最像的同類、以前的結論、引用的決定、欄位和驗收內容、LANG 行、TRACES_TO 有沒有出處、改到擋人的檔時提醒會跑哪些例子")
         print("ORDER_NOT_LOOKED_AT: 寫的內容好不好、對不對：總監自己讀")
-    return 1 if fb_failed or (warned and a.strict) else 0
+    return 1 if failed or (warned and a.strict) else 0
 
 
 if __name__ == "__main__":
