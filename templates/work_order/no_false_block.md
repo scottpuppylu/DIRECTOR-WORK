@@ -1,8 +1,8 @@
 # 不誤擋
 
-- **什麼時候要**：SCOPE 列到會擋下動作的檔：`hook_guard.py`、`guard_rules.json`、`stop_gate.py`、`safety_gate.py`、`delete_guard.py`、`dispatch_check.py`、`_runtime.py`。`dispatch_check.py --order` 會查。
-- **不用時**：不動判斷的，寫一行 `誤擋: N/A <理由>`。
-- **缺了會怎樣**：`dispatch_check.py --order` 是 `FAIL FB_MISSING`。
+- **什麼時候要**：SCOPE 列到會擋下動作的檔：`hook_guard.py`、`guard_rules.json`、`stop_gate.py`、`safety_gate.py`、`delete_guard.py`、`dispatch_check.py`、`_runtime.py`。`dispatch_check.py --order` 會提醒。
+- **不用時**：不動判斷的不用寫。
+- **缺了會怎樣**：派工不擋；交件的 `dw.py done` 照跑每條規則一定要放行的例子，被擋就不過。
 
 ```text
 ## 不誤擋
