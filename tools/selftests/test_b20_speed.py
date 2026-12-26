@@ -386,6 +386,8 @@ def test_b20_speed_dealt_to_the_machines(tmp):
         short = [sum(units["first"][name] < 5 for name in one["first"]) for one in machines]
         check(f"b20 513 {leg}: they end at about the same time, and share the short groups alike", len(loads) == 5 and max(loads) - min(loads) < 0.15 * max(loads) and max(short) <= 3 * min(short), (seconds, loads, short))
         check(f"b20 513 {leg}: nothing to do, no machine", dealt({"first": {}}, 3, leg) == (0, []))
+        none = {"old": dict.fromkeys(names, 0), "first": {"test_a": 0}}  # a log rounds to whole seconds
+        check(f"b20 513 {leg}: groups of 0 seconds are dealt out too", not any(lost(dealt(none, k, leg)[1], none) for k in (1, 3, 20)))
     # how long a group takes
     facts, times = {"test_a": [40, None]}, {("win32", "3.12", False): {"test_a": 9}, "old": {"test_a": 7}}
     check("b20 513 the seconds of the newest log, then the table, then a guess", group_seconds("windows", "first", "test_a", times, facts) == 9 + EACH and group_seconds("windows", "3.9", "test_a", times, facts) > 40

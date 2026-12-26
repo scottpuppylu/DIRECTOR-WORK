@@ -11864,6 +11864,7 @@ def dealt(units, count, leg):
     one machine. A machine is filled before the next one is opened, and the time they all get is made as short as it goes; so a machine has one phase
     or two and starts little twice. Then the machines of a phase share its long and its short groups alike: one that got all the short ones ended two
     minutes after the others, because short ones were taken for shorter than they are."""
+    units = {phase: {name: max(seconds, EACH) for name, seconds in names.items()} for phase, names in units.items()}  # a log says 0 for what is short
     rows = [(phase, sorted(names.items(), key=lambda x: (-x[1], x[0]))) for phase, names in units.items() if names]
 
     def filled(limit):
