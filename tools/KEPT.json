@@ -329,42 +329,6 @@
   },
   {
    "kind": "check",
-   "name": "b8c PO source: a closing report is checked too (--report)",
-   "changed": "報告裡的轉述不再用句子找；轉述本來就不算同意，consent.py 只認使用者自己的話，收尾訊息由 stop_gate.py 照查",
-   "because": "KI-515：見 DD-4129；工單的來源看 TRACES_TO；報告裡的轉述本來就不算同意，放不放行只看使用者自己的話，再查一次沒有多擋到什麼"
-  },
-  {
-   "kind": "check",
-   "name": "b8c PO source: an order citing the PO with no source warns",
-   "now": "b8c PO source: an order that serves nothing with a number warns",
-   "because": "KI-515：見 DD-4129；看 TRACES_TO 有沒有編號、檔案或引號裡的原話"
-  },
-  {
-   "kind": "check",
-   "name": "b8c PO source: the next 出處 line is a source",
-   "now": "b8c PO source: a decision number is a source",
-   "because": "KI-515：見 DD-4129；看 TRACES_TO 有沒有編號、檔案或引號裡的原話"
-  },
-  {
-   "kind": "check",
-   "name": "hook #8: the same time marked 預計 passes",
-   "changed": "以後的時間只看它在哪一格；是計畫的寫（未來）",
-   "because": "KI-515：見 DD-4129；「預計」換一種說法就擋錯或放過；沒有欄位的行分不出是紀錄還是活動日期，列出來就好，表頭和紀錄行照樣擋"
-  },
-  {
-   "kind": "check",
-   "name": "ki156 FB_MISSING: {} fails",
-   "now": "ki156 FB_EXAMPLES: {}",
-   "because": "KI-515：見 DD-4129；節名和寫法不再擋派工；交件和發版真的跑每條規則一定要放行的例子（610 a8）"
-  },
-  {
-   "kind": "check",
-   "name": "ki156 FB_MISSING: {} passes",
-   "now": "ki156 FB_EXAMPLES: {}: nothing to say",
-   "because": "KI-515：見 DD-4129；節名和寫法不再擋派工；交件和發版真的跑每條規則一定要放行的例子（610 a8）"
-  },
-  {
-   "kind": "check",
    "name": "ki419 another order is another entry",
    "changed": "沒有籠統字詞的檢查了，所以不用總監讀過放行；SCOPE 看不出是哪個檔、AC 沒有東西可以對照的照樣不過（610 a1）",
    "because": "KI-515：見 DD-4129；總監讀字的那一步一起拿掉"
@@ -443,12 +407,6 @@
   },
   {
    "kind": "report",
-   "name": "tools/dispatch_check.py FB_MISSING",
-   "changed": "改成 `~ NOTE FB_EXAMPLES`，交件時 dw.py done 跑 rules_purpose_check.py check，不過就不能交",
-   "because": "KI-515：見 DD-4129；節名和寫法不再擋派工"
-  },
-  {
-   "kind": "report",
    "name": "tools/plan_check.py AR_NO_STANCE",
    "changed": "沒寫一致、取代的格子改報 PLAN_AR_READ，總監讀過、記下來才放行；只有編號照樣 PLAN_AR_NO_STANCE（610 a5）",
    "because": "KI-515：見 DD-4129；一致、取代換一種說法就擋錯"
@@ -492,36 +450,11 @@
   },
   {
    "kind": "old test",
-   "name": "test_b3a_word_lists_that_only_remind",
-   "checks": [
-    "b3a 26 a later date is asked about"
-   ],
-   "because": "KI-515：見 DD-4129；行首的日期一律列成 NOTE，不看旁邊有沒有「預計」"
-  },
-  {
-   "kind": "old test",
    "name": "test_b3a_words_in_orders_reports_and_plans",
    "checks": [
-    "b3a 5 examples under another heading",
     "test_b3a_words_in_orders_reports_and_plans DIED"
    ],
-   "because": "KI-515：見 DD-4129；反例的節名和含糊字不再擋，讀字放行的那一步一起拿掉；發版和交件真的跑每條規則的例子（610 a8）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_c3w_hook3_doctor_health",
-   "checks": [
-    "hook #3: doctor --health shows every limit over"
-   ],
-   "because": "KI-515：見 DD-4129；doctor 只把紀錄欄位和 `時間 | 事情` 的以後時間當警告，其他行首時間列數量；新的同名測試用紀錄列照驗"
-  },
-  {
-   "kind": "old test",
-   "name": "test_c3w_hook8_line_requests",
-   "checks": [
-    "hook #8: a record time a day ahead of now fails"
-   ],
-   "because": "KI-515：見 DD-4129；舊例子是行首的時間，可能是約定的日子，改成列出來；新的同名測試用 RAN: 欄位照驗會不過"
+   "because": "KI-515：見 DD-4129；含糊字不再擋，讀字放行的那一步一起拿掉"
   },
   {
    "kind": "old test",
@@ -535,11 +468,9 @@
    "kind": "old test",
    "name": "test_ki_002_missing_ar_fails",
    "checks": [
-    "plan 5.0.0 ar: no stance fails",
-    "plan 5.0.0 ar: templates/PLAN.md has its parts",
-    "plan 5.0.0 ar: in process: ['no stance fails"
+    "plan 5.0.0 ar: templates/PLAN.md has its parts"
    ],
-   "because": "KI-515：見 DD-4129；「一致／取代」以外的寫法改成總監讀過才放行；沒有 AR 編號、違反沒寫裁定照樣不過（610 a5）"
+   "because": "KI-515：見 DD-4129；取代的理由可以用任何寫法，範本的例子跟著改成「取代 AR-<n>，<理由>」"
   },
   {
    "kind": "old test",
@@ -549,31 +480,6 @@
     "plan 5.0.0 reason: in process: ['a supersede without a reason fails"
    ],
    "because": "KI-515：見 DD-4129；沒寫理由照樣不過，只是說明不再要求「因為」這個字"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_156_fb_missing_blocks_dispatch",
-   "checks": [
-    "ki156 FB_MISSING:"
-   ],
-   "because": "KI-515：見 DD-4129；節名和寫法不再擋派工；交件和發版真的跑每條規則一定要放行的例子（610 a8）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_179_future_timestamp_reported",
-   "checks": [
-    "ki179 the record times later than now are reported by line",
-    "ki179 the last line counts them"
-   ],
-   "because": "KI-515：見 DD-4129；行首的時間改成 NOTE FUTURE_LINE，另外算數量；紀錄欄位照樣是警告"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_293_po_status_is_not_an_instruction",
-   "checks": [
-    "ki 293 counter: an order still names the source"
-   ],
-   "because": "KI-515：見 DD-4129；工單的來源看 TRACES_TO，不在句子裡找「PO 指示」"
   },
   {
    "kind": "old test",
@@ -590,23 +496,6 @@
     "ki419 a vague entry fails: docs/適當/**"
    ],
    "because": "KI-515：見 DD-4129；資料夾名字裡有「適當」是誤擋；看不出是哪個檔的照樣不過（610 a1）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_383_future_time_field",
-   "checks": [
-    "test_ki_383_future_time_field DIED"
-   ],
-   "because": "KI-515：見 DD-4129；函式的參數 fields 改名 where；新的同名測試照驗"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_383_words_that_stopped_still_stop",
-   "checks": [
-    "ki383 dispatch_check.py --order stops",
-    "ki383 check_future_time.py scan stops"
-   ],
-   "because": "KI-515：見 DD-4129；來源看 TRACES_TO；行首的時間改成列出來，紀錄欄位照樣擋"
   },
   {
    "kind": "old test",
@@ -629,30 +518,12 @@
   },
   {
    "kind": "old test",
-   "name": "test_p20_future_timestamp_fails",
-   "checks": [
-    "p20 a future record time fails"
-   ],
-   "because": "KI-515：見 DD-4129；行首的時間改成列出來；新的同名測試用紀錄欄位照驗會不過"
-  },
-  {
-   "kind": "old test",
    "name": "test_prior_art_gate_400",
    "checks": [
     "prior art 4.0.0: ROUTINE saying",
     "test_prior_art_gate_400 DIED"
    ],
    "because": "KI-515：見 DD-4129；ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_runtime_known_400",
-   "checks": [
-    "b8c PO source:",
-    "SPEC_GATE: the log has DISPATCH lines",
-    "NO_BRIEF: 讀不到初衷卡"
-   ],
-   "because": "KI-515：見 DD-4129；工單的來源看 TRACES_TO；收尾訊息由 stop_gate.py 照查"
   },
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「要求」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：試接單第三輪「只有要求含糊、有 CHECKS」退回 4/4；獨立再驗「幾格都含糊、有 CHECKS」退回 6/6。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「怎麼驗」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：試接單第三輪「只有怎麼驗含糊、有 CHECKS」退回 3/4，漏 1 張；獨立再驗「幾格都含糊、有 CHECKS」退回 6/6。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},

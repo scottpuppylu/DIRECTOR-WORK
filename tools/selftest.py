@@ -22286,13 +22286,15 @@ def test_runtime_known_400(tmp):
     wrong_cases = [t for t, want in cases if bool(dc.po_unsourced(t, [d])) != want]
     check("b8c PO source: cited without a source is found, sourced / asking / fenced text is not", not wrong_cases,
           str(wrong_cases))
-    (d / "order_po.md").write_text("LANG = zh-Hant-TW\nTRACES_TO = PO 說先做這個\n", encoding="utf-8")
-    (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nTRACES_TO = DD-016\nPO 12-05 說：先做 B8c。\n", encoding="utf-8")
-    expect("b8c PO source: an order that serves nothing with a number warns", "dispatch_check.py", 0, "--order",
-           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "PO_SOURCE: WARN files=1 warnings=1"])
+    (d / "order_po.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n", encoding="utf-8")
+    (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
+    expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
+           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
     expect("b8c PO source: --strict blocks it", "dispatch_check.py", 1, "--order", d / "order_po.md", "--strict")
-    expect("b8c PO source: a decision number is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
+    expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
            "--strict", says="PO_SOURCE: OK files=1 warnings=0")
+    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 1, "--report",
+           d / "order_po.md", "--strict", says="~ WARN PO_UNSOURCED")
     logdir = d / "polog"
     (logdir / "orders").mkdir(parents=True)
     (logdir / "DIRECTOR_LOG.md").write_text(f"DISPATCH WO-7 rev=1 sha={'0' * 64} | class=dev effort=high\n",
@@ -22300,7 +22302,7 @@ def test_runtime_known_400(tmp):
     shutil.copy(d / "order_po.md", logdir / "orders" / "WO-7.md")
     code, out = run("dispatch_check.py", "--log", logdir / "DIRECTOR_LOG.md")
     check("b8c PO source: --log checks the dispatched order and counts it as a warning",
-          "~ WARN PO_UNSOURCED WO-7 WO-7.md: TRACES_TO" in out and "warnings=1" in out, out)
+          "~ WARN PO_UNSOURCED WO-7 WO-7.md line 2" in out and "warnings=1" in out, out)
     gate_dir = d / "po_gate"
     gate_dir.mkdir()
     (gate_dir / "RESUME_STATE.md").write_text("## TODO\n- [x] done\n", encoding="utf-8")
@@ -25636,7 +25638,7 @@ def pl410_cut(swaps):
 
 def test_ki_002_missing_ar_fails(tmp):
     """5.0.0 (KI-002, WO-410-02): plan_check.py fails a plan item with no AR column, an empty AR cell or one that
-    cites no AR-<n>, only entry IDs, an AR entry the index does not have, 違反：是 without the new ruling (同上
+    cites no AR-<n>, no stance (一致 / 取代), an AR entry the index does not have, 違反：是 without the new ruling (同上
     takes the last ruling above it); a pending ruling and a missing violation field are WARNs; a repeated item fails;
     a file with no item table is exit 2. gate_check --final runs it on DIRECTOR/PLAN.md. Mutation tested."""
     d = tmp / "pl410_ar"
@@ -25649,7 +25651,7 @@ def test_ki_002_missing_ar_fails(tmp):
     cases.append(("no AR column fails", [no_col], 1, ["PLAN_NO_AR WO-1 (line", "the table has no AR column"]))
     for label, ar, mark in (("an empty AR cell", "", "PLAN_NO_AR WO-2 (line"),
                             ("an AR cell with no AR entry", "全部一致；違反：否", "PLAN_NO_AR WO-2 (line"),
-                            ("only an entry", "AR-001", "PLAN_AR_NO_STANCE WO-2"),
+                            ("no stance", "AR-001；違反：否", "PLAN_AR_NO_STANCE WO-2"),
                             ("violates without a ruling", "一致 AR-001；違反：是", "PLAN_VIOLATION_NO_RULING WO-2"),
                             ("同上 with no ruling above", "一致 AR-001；違反：是 → 同上", "PLAN_VIOLATION_NO_RULING WO-2")):
         path = pl410_plan(d, "c" + str(len(cases)), [pl410_item("WO-1"), pl410_item("WO-2", ar)])
@@ -26535,8 +26537,8 @@ def test_ki_156_public_url_named_token_not_blocked(tmp):
 
 
 def test_ki_156_fb_missing_blocks_dispatch(tmp):
-    """5.0.0 (KI-156), 6.1.0 (KI-515): dispatch_check --order names the files of blocking rules an order changes and says that their must-pass
-    examples will be run; what the order's section is called or says never stops it (test_610_words_examples_are_run)."""
+    """5.0.0 (KI-156): dispatch_check --order fails (exit 1, with or without --strict) an order whose SCOPE names a file
+    holding blocking rules and that has no 不誤擋 section, or a section with fewer than 3 items or no purpose."""
     d = tmp / "ki156_fb"
     d.mkdir(parents=True)
     f = "dispatch_check.py"
@@ -26548,20 +26550,25 @@ def test_ki_156_fb_missing_blocks_dispatch(tmp):
     for name, text in cases:
         path = d / f"{name.replace(' ', '_').replace('/', '')}.md"
         path.write_text(text, encoding="utf-8")
-        expect(f"ki156 FB_EXAMPLES: {name}", f, 0, "--order", path, says="NOTE FB_EXAMPLES", lacks="FAIL")
+        expect(f"ki156 FB_MISSING: {name} fails", f, 1, "--order", path, says="FAIL FB_MISSING")
 
 
 def test_ki_156_fb_na_with_reason_passes(tmp):
-    """5.0.0 (KI-156): a docs-only order and a tools/** glob name no file of blocking rules."""
+    """5.0.0 (KI-156): the orders FB_MISSING must let through: N/A with a reason, a full section, a docs-only order and a
+    tools/** glob (only an explicit blocking-rule file name counts)."""
     d = tmp / "ki156_fb_ok"
     d.mkdir(parents=True)
     f = "dispatch_check.py"
-    cases = [("docs only", "LANG = zh-TW\nSCOPE:\n- docs/README.md\n"),
+    head = "LANG = zh-TW\nSCOPE:\n- tools/guard_rules.json\n"
+    cases = [("N/A with reason", head + "誤擋: N/A 只改說明文字，不動判斷\n"),
+             ("full section", head + "## 不誤擋\n- 目的：不讀金鑰\n1. grep -rn credentials.json docs\n2. env | cut -d= -f1\n"
+              "3. cat .env.example\n- 為什麼提醒不夠：讀了就進紀錄\n"),
+             ("docs only", "LANG = zh-TW\nSCOPE:\n- docs/README.md\n"),
              ("glob", "LANG = zh-TW\nSCOPE:\n- tools/**\n")]
     for name, text in cases:
         path = d / f"{name.replace(' ', '_').replace('/', '')}.md"
         path.write_text(text, encoding="utf-8")
-        expect(f"ki156 FB_EXAMPLES: {name}: nothing to say", f, 0, "--order", path, lacks="FB_")
+        expect(f"ki156 FB_MISSING: {name} passes", f, 0, "--order", path, lacks="FB_MISSING")
 
 
 def test_ki_188_replay_normal_work_zero_blocks(tmp):
@@ -28465,7 +28472,7 @@ def test_ki_293_po_status_is_not_an_instruction(tmp):
     expect("ki 293 counter: --strict still blocks a new instruction", "stop_gate.py", 1, "check", "--config", cfg,
            "--message", loud[1], "--strict", says=["STOP_GATE: BLOCK", "PO: 回覆第"])
     order = d / "order.md"
-    order.write_text("LANG = zh-Hant-TW\nTRACES_TO = 依 PO 指示\n", encoding="utf-8")
+    order.write_text("LANG = zh-Hant-TW\n依 PO 指示暫停中。\n", encoding="utf-8")
     expect("ki 293 counter: an order still names the source", "dispatch_check.py", 0, "--order", order,
            says="~ WARN PO_UNSOURCED")
     for name, swap, wrong in (
@@ -39926,11 +39933,11 @@ def test_ki_179_future_timestamp_reported(tmp):
                              "NEXT: wake at 2026-12-20 10:00\n"
                              "the commit of 2026-12-20 10:00 is in the sentence\n"
                              "```\n2026-12-20 10:00 in code\n```\n"
-                             "2026-12-20 10:00 | DONE WO-3\n")
+                             "- 2026-12-01 08:00 old record\n")
     got, out = run("check_future_time.py", "scan", path, "--now", C3L5_NOW, "--tz", "+08:00")
-    warned, shown = (sorted(int(m) for m in re.findall(rf"{mark} \S+:(\d+) ", out)) for mark in ("FUTURE_TIMESTAMP", "FUTURE_LINE"))
-    check("ki179 the record times later than now are reported by line", warned == [5, 14] and shown == [3, 4, 6, 7], out[-900:])  # 6.1.0 (KI-515)
-    check("ki179 the last line counts them", "FUTURE_TIME: WARN files=1" in out and "future=4 fields=2" in out, out[-200:])
+    warned = sorted(int(m) for m in re.findall(r"FUTURE_TIMESTAMP \S+:(\d+) ", out))
+    check("ki179 the record times later than now are reported by line", warned == [3, 4, 5], out[-400:])
+    check("ki179 the last line counts them", "FUTURE_TIME: WARN files=1" in out and "future=3" in out, out[-200:])
     mod = c3l5_mod("check_future_time")
     now = datetime.datetime.fromisoformat(C3L5_NOW)
     clean = "UPDATED: 2026-12-12 15:40\n- 2026-12-12 15:20 done\n"
@@ -39953,9 +39960,9 @@ def test_ki_179_normal_flow_no_reminder(tmp):
 def test_p20_future_timestamp_fails(tmp):
     """WO-60 P-20 (one item with KI-179): the FUTURE_TIMESTAMP check fails (exit 1) on a record time later than now,
     so a gate that runs it can stop on it; a file nobody can read is an input error (2), not a pass."""
-    path = c3l5_future_files(tmp, "p20", "2026-12-12 10:00 | ok\n2027-01-01 08:00 | 寫成未來的時間\n")
+    path = c3l5_future_files(tmp, "p20", "| 2026-12-12 | ok |\n| 2027-01-01 08:00 | 寫成未來的時間 |\n")
     expect("p20 a future record time fails", "check_future_time.py", 1, "scan", path, "--now", C3L5_NOW,
-           "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "fields=1"])
+           "--tz", "+08:00", says=["~ WARN FUTURE_TIMESTAMP", ":2 2027-01-01 08:00", "future=1"])
     expect("p20 no readable file is NOT_RUN, exit 2", "check_future_time.py", 2, "scan",
            pathlib.Path(tmp) / "none.md", says="FUTURE_TIME: NOT_RUN")
 
@@ -41159,7 +41166,7 @@ def test_c3w_hook3_doctor_health(tmp):
     resume = d / "RESUME_STATE.md"
     now = "2026-12-12T12:00:00+08:00"
     late = local_stamp(now, 390)  # 5.0.1 (KI-279): the same instants on a machine in any zone
-    rel_write(resume, f"# RESUME\n\n- {local_stamp(now, -120)} merged\n- {late} | wrote the report\n")
+    rel_write(resume, f"# RESUME\n\n- {local_stamp(now, -120)} merged\n- {late} wrote the report\n")
     expect("hook #3: doctor --health shows every limit over, the safety override and the future time, and exits 0",
            "doctor.py", 0, "--health", "--repo", d / "over", "--memory-index", memory, "--audit-log", audit,
            "--time-file", resume, "--now", now,
@@ -41259,11 +41266,11 @@ def test_c3w_hook8_line_requests(tmp):
     saved = os.environ.get("DW_NOW")
     os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
     try:
-        resume.write_text(RESUME_OK + "RAN: 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
                resume, says=["FUTURE_TIMESTAMP line 8", "read the time from the clock"])
-        resume.write_text(RESUME_OK + "RAN: 2026-11-15 09:00 +08:00 跑完全套（未來）\n", encoding="utf-8")
-        expect("hook #8: the same time marked （未來） passes", "gate_check.py", 0, "--resume", resume,
+        resume.write_text(RESUME_OK + "- 預計 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
+        expect("hook #8: the same time marked 預計 passes", "gate_check.py", 0, "--resume", resume,
                lacks="FUTURE_TIMESTAMP")
     finally:
         if saved is None:
@@ -45287,28 +45294,27 @@ def test_ki_383_acceptance_is_a_record(tmp):
 
 
 def test_ki_383_future_time_field(tmp):
-    """6.0.0 KI-383: a time later than now in a record field (UPDATED:, ts:, RAN ...) fails whatever plan words follow it; any
-    other line that begins with a later time is shown, not stopped (6.1.0, KI-515: it may be a plan in words no list knows)."""
+    """6.0.0 KI-383: a time later than now in a record field (UPDATED:, ts:, RAN ...) fails whatever plan words follow it; every
+    other record time later than now fails as in 5.1.0."""
     now = datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
     fields = ("UPDATED: 2026-12-20 10:00", "- ts: 2026-12-20 10:00 done", '{"ts": "2026-12-20T10:00:00+08:00"}', "UPDATED: 2026-12-20 10:00 next: tests", "更新時間：2026-12-20 10:00")
-    others = ("- 2026-12-20 10:00 週額度重置", "UPDATED: 2026-12-20 10:00 (future)", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
+    others = ("- 2026-12-20 10:00 週額度重置", "| 2026-12-20 10:00 | 開會 |", "## 2026-12-20", "UPDATED: 2026-12-20 10:00 （未來）", "UPDATED: 2026-12-12 15:50",
               "starts: 2026-12-20 10:00", "日期：2026-12-20 發版")
-    fields += ("2026-12-20 10:00 | DISPATCH WO-3", "2026-12-20 10:00 +08:00 | NOTE done")  # 6.1.0 (KI-515): a row of a log
+    fields += ("2026-12-20 10:00 | DISPATCH WO-3", "2026-12-20 10:00 +08:00 | 預計 done")  # 6.1.0 (KI-515): a row of a log
 
     def wrong(module):
-        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo, where="record"))
+        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo, fields=True))
         return [line for want, lines in ((True, fields), (False, others)) for line in lines if found(line) != want]
     tool = load_tool_240("check_future_time")
     check("ki383 which time is a field", not wrong(tool), wrong(tool))
-    for name, swap in (("any line", ('(_field(line, m) if where == "record"', '(_record(line, m) if where == "record"')),
-                       ("plan words excuse a field", ("if fenced or (MEANT if where else PLAN).search(line):", "if fenced or PLAN.search(line):")),
-                       ("no legal exit", ("if fenced or (MEANT if where else PLAN).search(line):", "if fenced:"))):
+    for name, swap in (("any line", ("_field(line, m) if fields else _record(line, m)", "_record(line, m)")),
+                       ("plan words excuse a field", ("(MEANT if fields else PLAN)", "PLAN")),
+                       ("no legal exit", ("(MEANT if fields else PLAN).search(line)", "(not fields and PLAN.search(line))"))):
         module = mutant(TOOLS / "check_future_time.py", [swap], "ki383" + name.replace(" ", "")[:7])
         if module:
             killed("ki383 " + name, wrong(module))
-    notes = []
-    problems = load_tool_240("gate_check").future_time_problems("\n".join((fields[3], others[0], others[1])), now, notes)
-    check("ki383 the resume gate", len(problems) == 1 and "line 1" in problems[0] and len(notes) == 1 and "line 2" in notes[0], (problems, notes))
+    problems = load_tool_240("gate_check").future_time_problems("\n".join((fields[3], others[0], others[3])), now)
+    check("ki383 the resume gate", len(problems) == 2 and "line 1" in problems[0] and "line 2" in problems[1], problems)
     path = _wt260(tmp / "ki383_time" / "RS.md", fields[3] + "\n")
     expect("ki383 plan words do not excuse a field", "check_future_time.py", 1, "scan", path, "--now", now.isoformat(), says=["RS.md:1", "future=0 fields=1"])
 
@@ -45320,15 +45326,15 @@ def test_ki_383_words_that_stopped_still_stop(tmp):
     d = tmp / "ki383w"
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
     f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "fine.md": head + "| 跑測試 | 等 PO 付款 | — |\n| 打包 | 沒工單 | WO-3 |\n",
-                   "say.md": "LANG = zh-Hant-TW\nTRACES_TO = PO 說可以合併\n請使用者自己跑 setup\n", "ask.md": "這版已修好，8/10\n",
+                   "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nPO 說可以合併。\n", "ask.md": "這版已修好，8/10\n",
                    "score.md": "| ID | item | score | evidence | visibility | phase |\n|---|---|---|---|---|---|\n| A1 | x | 50 | say.md | high | after alpha |\n",
-                   "log.md": "# log\n\n2099-01-01 09:00 | 跑完全套\n"})
+                   "log.md": "# log\n\n- 2099-01-01 09:00 跑完全套\n"})
     for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("✗ PLAN_ORPHAN_ROW", "✗ PLAN_WAIT_OWNER_NO_REASON", "FAIL ")),
                               ("manual_step_scan.py", ["say.md"], ("MANUAL_STEP", "MANUAL_SCAN: FAIL files=1 hits=1")),
                               ("completion.py", ["score.md", "--strict"], ("WARN A1: high player visibility",)),
                               ("dispatch_check.py", ["--order", "say.md", "--strict"], ("WARN PO_UNSOURCED",)),
                               ("dispatch_check.py", ["--review-request", "ask.md", "--strict"], ("WARN REVIEW_REQUEST",)),
-                              ("check_future_time.py", ["scan", "log.md"], ("WARN FUTURE_TIMESTAMP", "fields=1"))):
+                              ("check_future_time.py", ["scan", "log.md"], ("WARN FUTURE_TIMESTAMP", "future=1"))):
         expect(f"ki383 {tool} {args[0]} stops", tool, 1, *[d / a if a.endswith(".md") else a for a in args], says=list(shown))
     expect("ki383 rows with somewhere to go pass", "plan_rows_check.py", 0, d / "fine.md", says="OK ")
     counts = load_tool_240("dispatch_check").counts

@@ -1050,7 +1050,7 @@ def not_dw(paths, director):
             return None
 
     for path in paths:
-        full = pathlib.Path(path).resolve()
+        full = pathlib.Path(os.path.realpath(path))
         for folder in full.parents:
             if folder == director or director not in folder.parents:
                 out.append(path)
