@@ -11782,10 +11782,10 @@ def green_round(run, now=None):
 # 6.1.0 KI-513: how the groups of a release round are dealt out. Only the time until the last machine ends counts; what the machines cost does not.
 ROOM = 20  # jobs GitHub runs at the same moment for one free account, all its repos together (docs.github.com/en/actions/reference/limits)
 OTHERS_LEFT = 240  # seconds a job of another workflow that is running or waiting now still takes, about
-BEFORE = {"windows": 50, "linux": 25}  # seconds from the end of the plan until a machine runs its first phase and from its last to the end of the job
-BEGIN = {"windows": 8, "linux": 6}  # seconds a phase takes beside its groups
+BEFORE = {"windows": 30, "linux": 20}  # seconds from the end of the plan until a machine runs its first phase and from its last to the end of the job
+BEGIN = {"windows": 10, "linux": 8}  # seconds a phase takes beside its groups; measured in round 51985673759, as the next line
 OLD_PYTHON = 30  # more on a Windows machine that has to install Python 3.9
-WORKED = {"first": 0.85, "without": 0.85, "old": 0.85}  # how much of four processors the groups of a phase keep busy; the others 0.92
+EACH = 0.15  # seconds of one processor beside what a group says it took; so the four are busy all the time
 UNKNOWN = {"windows": 12, "linux": 6}  # seconds for a group nobody measured
 SMALL = {"kept": 18, "registry": 9, "manual steps": 1, "browser": 3}  # one process each, side by side: what they check is in no group
 
@@ -11855,22 +11855,22 @@ def group_seconds(leg, phase, name, times, facts):
     known = times.get((CLOUD[leg][0], python, phase == "without"), {}).get(name)
     if known is None and name in facts:  # the table holds the seconds of Windows
         known = facts[name][0] * (0.2 if phase == "without" else 1.1 if leg == "windows" else 0.5 if phase == "first" else 0.25)
-    return known + 0.3 if known is not None else UNKNOWN[leg]
+    return known + EACH if known is not None else UNKNOWN[leg]
 
 
 def dealt(units, count, leg):
     """(seconds until the last one ends, [{phase: names}] for count machines): each name of units = {phase: {name: seconds of one of four processors}} on
-    one machine. A machine is filled before the next one is opened, the longest first, and the time they all get is made as short as it goes; so a
-    machine has one phase or two and starts little twice. None: nothing for that many."""
+    one machine. A machine is filled before the next one is opened, and the time they all get is made as short as it goes; so a machine has one phase
+    or two and starts little twice. Then the machines of a phase share its long and its short groups alike: one that got all the short ones ended two
+    minutes after the others, because short ones were taken for shorter than they are."""
     rows = [(phase, sorted(names.items(), key=lambda x: (-x[1], x[0]))) for phase, names in units.items() if names]
 
     def filled(limit):
         machines, used, at = [{} for _ in range(count)], [0.0] * count, 0
         for phase, names in rows:
-            four = 4 * WORKED.get(phase, 0.92)
             begin = [BEGIN[leg] + OLD_PYTHON * (leg == "windows" and python_in(leg, phase) == "3.9" and not any(python_in(leg, x) == "3.9" for x in one)) for one in machines]
-            left = [(limit - seconds - more) * four for seconds, more in zip(used, begin)]
-            most = [seconds / four for seconds in left]
+            left = [(limit - seconds - more) * 4 for seconds, more in zip(used, begin)]
+            most = [seconds / 4 for seconds in left]
             put, last = [0.0] * count, at
             for name, seconds in names:
                 k = next((k for k in range(at, count) if left[k] >= seconds and most[k] >= seconds), None)
@@ -11880,7 +11880,7 @@ def dealt(units, count, leg):
                 put[k] += seconds
                 machines[k].setdefault(phase, []).append(name)
                 last = max(last, k)
-            used = [seconds + (more + max(took / four, max(units[phase][name] for name in one[phase])) if took else 0) for seconds, more, took, one in zip(used, begin, put, machines)]
+            used = [seconds + (more + max(took / 4, max(units[phase][name] for name in one[phase])) if took else 0) for seconds, more, took, one in zip(used, begin, put, machines)]
             at = next((k for k in range(at, last) if limit - used[k] > 2 * BEGIN[leg] + 10), last)
         return max(used), machines
     if not rows:
@@ -11891,7 +11891,22 @@ def dealt(units, count, leg):
         middle = (low + high) / 2
         got = filled(middle)
         low, high, best = (low, middle, got) if got else (middle, high, best)
-    return best[0], [one for one in best[1] if one]
+    machines = [one for one in best[1] if one]
+    for phase, names in rows:
+        room = {k: sum(units[phase][name] for name in one[phase]) for k, one in enumerate(machines) if phase in one}
+        load = dict.fromkeys(room, 0)
+        for k in room:
+            machines[k][phase] = []
+        for name, seconds in names:
+            k = min(room, key=lambda k: ((load[k] + seconds) / room[k], k))
+            machines[k][phase].append(name)
+            load[k] += seconds
+    machines = [{phase: names for phase, names in one.items() if names} for one in machines]
+
+    def takes(one):
+        return OLD_PYTHON * (leg == "windows" and any(python_in(leg, phase) == "3.9" for phase in one)) \
+            + sum(BEGIN[leg] + max(sum(units[phase][name] for name in names) / 4, max(units[phase][name] for name in names)) for phase, names in one.items())
+    return max(map(takes, machines)), [one for one in machines if one]
 
 
 def when_done(count, work, rounds, busy):
@@ -11911,15 +11926,15 @@ def rounds_now(api, here, me):
     names = [row["full_name"] for row in json.loads(api(f"users/{owner}/repos?sort=pushed&per_page=10") or b"[]")]
     lists = [f"repos/{name}/actions/runs?per_page=10" for name in {here, *names}]
     api.ahead(lists)
-    runs = [(path.split("/actions/")[0], run) for path in lists for run in json.loads(api(path) or b"{}").get("workflow_runs", []) if run["status"] != "completed" and str(run["id"]) != me]
+    runs = [(path.split("/actions/")[0], run) for path in lists for run in json.loads(api(path) or b"{}").get("workflow_runs", []) if run["status"] != "completed"]
     jobs = [f"{repo}/actions/runs/{run['id']}/jobs?per_page=100" for repo, run in runs]
     api.ahead(jobs)
     rounds, busy = 1, 0
     for path, (_, run) in zip(jobs, runs):
         rows = json.loads(api(path) or b"{}").get("jobs", [])
         early = str(run.get("path", "")).endswith("/selftest.yml") and not any(re.match(r"(?:chosen-|selftest)", job["name"]) for job in rows)
-        rounds += early
-        busy += 0 if early else sum(job["status"] != "completed" for job in rows)
+        rounds += early and str(run["id"]) != me
+        busy += sum(job["status"] != "completed" and not (early and job["name"] in ("plan", "gitleaks")) for job in rows)  # `fast` has its machine for a minute yet
     return rounds, busy
 
 
@@ -11937,7 +11952,7 @@ def release_machines(plan, api, env, notes):
     except Exception as error:  # noqa: BLE001 - it only says how many share the machines
         rounds, busy = 1, 0
         notes.append(f"nobody could tell who else needs machines now ({type(error).__name__})")
-    work = {leg: sum(BEGIN[leg] + sum(names.values()) / 4 / WORKED.get(phase, 0.92) for phase, names in units[leg].items() if names) for leg in units}
+    work = {leg: sum(BEGIN[leg] + sum(names.values()) / 4 for phase, names in units[leg].items() if names) for leg in units}
     least = sum(bool(seconds) for seconds in work.values())
     ends = {count: when_done(count, sum(work.values()), rounds, busy) for count in range(max(1, least), ROOM + 1)}
     count = min(ends, key=lambda n: (ends[n], n))

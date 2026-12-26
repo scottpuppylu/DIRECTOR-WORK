@@ -383,11 +383,12 @@ def test_b20_speed_dealt_to_the_machines(tmp):
         check(f"b20 513 {leg}: more machines end sooner, never sooner than the longest group", [a >= b for (a, _), (b, _) in zip(ends, ends[1:])] == [True] * 4 and 230 <= ends[-1][0] < 260 and ends[0][0] > 5 * ends[2][0] * 0.8, [x for x, _ in ends])
         seconds, machines = dealt({"first": units["first"]}, 5, leg)
         loads = [sum(units["first"][name] for name in one["first"]) for one in machines]
-        check(f"b20 513 {leg}: they end at about the same time", len(loads) == 5 and max(loads) - min(loads) < 0.15 * max(loads), (seconds, loads))
+        short = [sum(units["first"][name] < 5 for name in one["first"]) for one in machines]
+        check(f"b20 513 {leg}: they end at about the same time, and share the short groups alike", len(loads) == 5 and max(loads) - min(loads) < 0.15 * max(loads) and max(short) <= 3 * min(short), (seconds, loads, short))
         check(f"b20 513 {leg}: nothing to do, no machine", dealt({"first": {}}, 3, leg) == (0, []))
     # how long a group takes
     facts, times = {"test_a": [40, None]}, {("win32", "3.12", False): {"test_a": 9}, "old": {"test_a": 7}}
-    check("b20 513 the seconds of the newest log, then the table, then a guess", group_seconds("windows", "first", "test_a", times, facts) == 9.3 and group_seconds("windows", "3.9", "test_a", times, facts) > 40
+    check("b20 513 the seconds of the newest log, then the table, then a guess", group_seconds("windows", "first", "test_a", times, facts) == 9 + EACH and group_seconds("windows", "3.9", "test_a", times, facts) > 40
           and group_seconds("linux", "old", "test_a", times, facts) == 7 and group_seconds("linux", "first", "test_b", times, facts) == UNKNOWN["linux"])
     # how many machines
     count = lambda work, rounds, busy: min(range(1, ROOM + 1), key=lambda n: (when_done(n, work, rounds, busy), n))  # noqa: E731
@@ -396,14 +397,14 @@ def test_b20_speed_dealt_to_the_machines(tmp):
     check("b20 513 others are at work: only the free ones", count(1200, 1, 12) == ROOM - 12, count(1200, 1, 12))
     runs = {"me/DIRECTOR-WORK": [{"id": 1, "status": "in_progress", "path": ".github/workflows/selftest.yml"}, {"id": 2, "status": "queued", "path": ".github/workflows/x-adapter.yml"}, {"id": 3, "status": "completed", "path": "x"}],
             "me/a-DIRECTOR-WORKER": [{"id": 4, "status": "in_progress", "path": ".github/workflows/selftest.yml"}, {"id": 5, "status": "in_progress", "path": ".github/workflows/selftest.yml"}]}
-    jobs = {2: [("queued", "x"), ("completed", "y")], 4: [("completed", "plan"), ("in_progress", "chosen-linux (1/2)"), ("queued", "chosen-linux (2/2)")], 5: [("in_progress", "plan")]}
+    jobs = {1: [("in_progress", "plan"), ("in_progress", "fast"), ("completed", "gitleaks")], 2: [("queued", "x"), ("completed", "y")], 4: [("completed", "plan"), ("in_progress", "chosen-linux (1/2)"), ("queued", "chosen-linux (2/2)")], 5: [("in_progress", "plan")]}
 
     def github(path):
         if path.startswith("users/me/repos"):
             return json.dumps([{"full_name": name} for name in runs]).encode()
         number = re.search(r"/runs/(\d+)/jobs", path)
         return json.dumps({"jobs": [{"status": state, "name": name} for state, name in jobs[int(number[1])]]} if number else {"workflow_runs": runs[re.match(r"repos/(\S+?)/actions", path)[1]]}).encode()
-    check("b20 513 who else needs machines now: a round that only plans yet, and the jobs of the others", rounds_now(Answers(github), "me/DIRECTOR-WORK", "1") == (2, 3), rounds_now(Answers(github), "me/DIRECTOR-WORK", "1"))
+    check("b20 513 who else needs machines now: a round that only plans yet, and the jobs of the others and of its own", rounds_now(Answers(github), "me/DIRECTOR-WORK", "1") == (2, 4), rounds_now(Answers(github), "me/DIRECTOR-WORK", "1"))
     # the whole way: the plan of a round, as the machines read it
     keep = {name: release_plan.__globals__[name] for name in ("release_lists", "never_git", "release_machines", "dealt")}
     lists = {"groups": names, "new": names[:4], "old": [f"test_old{n}" for n in range(50)]}
