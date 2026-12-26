@@ -5884,6 +5884,14 @@
       "expect": "Everything that can stop a release is asked before the first step that changes something outside; hours of tests on the user's computer need a flag."
     },
     {
+      "name": "test_b20_508_a_release_takes_the_whole_self_test_from_the_cloud",
+      "ki": "KI-508",
+      "added": "6.0.1",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "The self-test step of a release takes the newest finished round of the same commit when it is green and whole; red, part, another commit or no answer stops; a project's own command runs here."
+    },
+    {
       "name": "test_b20_498_an_old_test_that_fails_by_chance",
       "ki": "KI-498",
       "added": "6.0.1",
