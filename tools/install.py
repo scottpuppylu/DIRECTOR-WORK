@@ -537,7 +537,9 @@ def scripts_in(command, to, tree):
 
 
 def script_in(command, to, tree):
-    return next(iter(scripts_in(command, to, tree)), None)
+    """The one it runs; fast_start.py (6.1.0, KI-517) only starts the one after it."""
+    found = scripts_in(command, to, tree)
+    return next((n for n in found if n != "fast_start.py"), found[0] if found else None)
 
 
 def hooks_left(to, trees, has):
@@ -769,6 +771,10 @@ def settings_back(to, tree, has, execute):
     for path, text, data in settings_of(tree):
         after, swaps, gone = json.loads(json.dumps(data)), [], []
         for event, entry, hook, name in hooks_on(after, to, tree):
+            if "fast_start.py" in scripts_in(hook["command"], to, tree) and not has("fast_start.py"):  # the old version starts it directly
+                old = hook["command"]
+                hook["command"] = re.sub(r"""(?:"[^"]*fast_start\.py"|'[^']*fast_start\.py'|\S*fast_start\.py)\s+""", "", old, count=1)
+                swaps.append((old, hook["command"]))
             if has(name):
                 continue
             if name == "safe_hook_guard.py":
@@ -791,7 +797,8 @@ def settings_back(to, tree, has, execute):
         except ValueError:
             same = False
         new = new if same else json.dumps(after, ensure_ascii=False, indent=2) + "\n"
-        lines += [f"SETTINGS {path.as_posix()} safe_hook_guard.py -> hook_guard.py" for _ in swaps[:1]]
+        lines += [f"SETTINGS {path.as_posix()} {what}" for what in dict.fromkeys("safe_hook_guard.py -> hook_guard.py" if "safe_hook_guard.py" in old
+                                                                                 else "fast_start.py taken out" for old, _ in swaps)]
         lines += [f"~ HOOK_OUT {path.as_posix()} {what}: the old version has no such file, so this hook would stop every call" for what in gone]
         if execute:
             stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")

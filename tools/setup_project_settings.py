@@ -147,6 +147,7 @@ SAFE = GUARD.parent / "safe_hook_guard.py"  # 6.0.0 (KI-419): starts hook_guard.
 RULES = GUARD.parent / "guard_rules.json"
 AUDIT = GUARD.parent / "audit_log.py"
 POST_EVENTS = ("PostToolUse", "PostToolUseFailure")
+FAST = GUARD.parent / "fast_start.py"  # 6.1.0 (KI-517): runs one of our programs sooner; the command names both
 RESUME = GUARD.parent / "resume_inject.py"
 INJECT = GUARD.parent / "inject_scan.py"
 LANG = GUARD.parent / "lang_check.py"
@@ -226,10 +227,15 @@ def hook_entry(protect, profile=None, pause=None, audit=None, review=False, sess
     return {"matcher": "*", "hooks": [{"type": "command", "command": command + log, "onFailure": "block"}]}
 
 
+def quick(script):
+    """6.1.0 (KI-517): the start of a hook command that runs SCRIPT. The guard has its own starter, which needs no other file."""
+    return f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{FAST.as_posix()}" "{script.as_posix()}"'
+
+
 def post_entry(audit):
     """The PostToolUse / PostToolUseFailure entry that adds every call to the action log."""
     return {"matcher": "*", "hooks": [{"type": "command", "command":
-            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{AUDIT.as_posix()}" append --log "{audit.as_posix()}"'}]}
+            f'{quick(AUDIT)} append --log "{audit.as_posix()}"'}]}
 
 
 def script_entries(data, event, script):
@@ -243,7 +249,7 @@ def runs_more(hook, script):
     """6.0.0 (KI-358): a hook command that runs script inside another program (one entry for the action log, the scan and
     the poll hint): it names a second .py file. Such an entry is in place for each of them and is never taken out."""
     command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
-    return script in command and bool(set(re.findall(r"[\w.-]+\.py(?![\w.])", command)) - {script})
+    return script in command and bool(set(re.findall(r"[\w.-]+\.py(?![\w.])", command)) - {script, FAST.name})
 
 
 def together(data, event, script):
@@ -275,7 +281,7 @@ def hook_scripts(data):
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
     return {(event, name) for event, entries in hooks.items() if event != "PreToolUse" for e in entries or [] if isinstance(e, dict)
             for h in e.get("hooks") or [] if isinstance(h, dict)
-            for name in re.findall(r"[\w.-]+\.py(?![\w.])", str(h.get("command", "")))}
+            for name in re.findall(r"[\w.-]+\.py(?![\w.])", str(h.get("command", ""))) if name != FAST.name}
 
 
 POLL_MATCHER = "Bash|PowerShell|Read|TaskOutput"  # 6.0.0 (KI-426): what poll_hint.py looks at
@@ -371,7 +377,7 @@ def install_post(data, event, want):
 def resume_entry(state, cap):
     """2.4.0 (L2): the SessionStart entry (matcher resume|compact) that prints the RESUME_STATE header and open items."""
     return {"matcher": "resume|compact", "hooks": [{"type": "command", "command":
-            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{RESUME.as_posix()}" --file "{state.as_posix()}"'
+            f'{quick(RESUME)} --file "{state.as_posix()}"'
             + (f" --max-bytes {cap}" if cap else "")}]}
 
 
@@ -390,7 +396,7 @@ def compact_entry(state):
 def takeover_entry(director):
     """6.0.0 (B14, KI-394): the SessionStart entry of a new conversation (resume_inject.py has the others): what the handover leaves open."""
     return {"matcher": "startup|clear", "hooks": [{"type": "command", "command":
-            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{GUARD.with_name("handoff.py").as_posix()}" takeover --hook --director "{pathlib.Path(director).as_posix()}"'}]}
+            f'{quick(GUARD.with_name("handoff.py"))} takeover --hook --director "{pathlib.Path(director).as_posix()}"'}]}
 
 
 def scan_entry(audit=None):
@@ -398,21 +404,21 @@ def scan_entry(audit=None):
     5.0.0 (KI-168): with an audit log each finding is also a line in it (--audit)."""
     tail = f' --audit "{pathlib.Path(audit).as_posix()}"' if audit else ""
     return {"matcher": INJECT_MATCHER, "hooks": [{"type": "command", "command":
-            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{INJECT.as_posix()}" hook{tail}'}]}
+            f'{quick(INJECT)} hook{tail}'}]}
 
 
 def lang_entry(kind, config):
     """4.0.0 (P-LANG): the Stop (kind stop) or UserPromptSubmit (kind prompt) entry running lang_check.py. These two
     events take no matcher (official hooks reference), so the entry has none."""
     return {"hooks": [{"type": "command", "command":
-            f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{LANG.as_posix()}" --hook {kind}'
+            f'{quick(LANG)} --hook {kind}'
             f' --config "{pathlib.Path(config).resolve().as_posix()}"'}]}
 
 
 def stop_entry(config=None):
     """6.0.0 (KI-405): the Stop entry running stop_gate.py."""
     more = f' --config "{pathlib.Path(config).resolve().as_posix()}"' if config else ""
-    return {"hooks": [{"type": "command", "command": f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{STOP.as_posix()}" --hook stop{more}'}]}
+    return {"hooks": [{"type": "command", "command": f'{quick(STOP)} --hook stop{more}'}]}
 
 
 def stop_wired(data):
@@ -577,7 +583,9 @@ def merge_user_lang_hook(cfg_path, apply, repo="."):
         want = lang_entry(kind, cfg_path)
         entries = hooks.get(event) if isinstance(hooks.get(event), list) else []
         ours = [e for e in entries if "lang_check.py" in json.dumps(e)]
-        if len(ours) == 1 and same_entry(ours[0], want) and ours[0]["hooks"][0]["command"] == want["hooks"][0]["command"]:
+        # the command of 6.0.1 does the same, only slower: nobody has to write his own settings file again for it
+        slower = dict(want, hooks=[dict(want["hooks"][0], command=want["hooks"][0]["command"].replace(f'"{FAST.as_posix()}" ', ""))])
+        if len(ours) == 1 and any(same_entry(ours[0], w) and ours[0]["hooks"][0]["command"] == w["hooks"][0]["command"] for w in (want, slower)):
             continue
         hooks[event] = [e for e in entries if "lang_check.py" not in json.dumps(e)] + [keep_timeout(want, [h for e in ours for h in e.get("hooks") or []], "lang_check.py")]
         changed.append(event)
@@ -830,7 +838,7 @@ def plain_settings(data):
 
 def seconds_of(command):
     """6.0.0 (KI-476): how long a hook that runs one of our programs from this folder may take; None for every other hook."""
-    file = next((pathlib.Path(w) for w in hook_words(command) or [] if w.endswith(".py")), None)
+    file = next((pathlib.Path(w) for w in hook_words(command) or [] if w.endswith(".py") and not w.endswith(FAST.name)), None)
     real = lambda folder: os.path.normcase(os.path.realpath(folder))  # noqa: E731
     return SECONDS.get(file.name) if file is not None and file.name in SECONDS and real(file.parent) == real(GUARD.parent) else None
 

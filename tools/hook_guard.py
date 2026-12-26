@@ -6871,7 +6871,12 @@ def looser_settings(old, new):
         found = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
         rows = [(event, str(h.get("command"))) for event, groups in found.items() for g in groups or () if isinstance(g, dict)
                 for h in g.get("hooks") or () if isinstance(h, dict)]
-        return {(event, *(sorted(set(re.findall(r"[\w.-]+\.(?:py|js|mjs|sh|ps1|exe)\b", line))) or [line])) for event, line in rows}
+        out = set()
+        for event, line in rows:
+            names = sorted(n for n in set(re.findall(r"[\w.-]+\.(?:py|js|mjs|sh|ps1|exe)\b", line)) if n != "fast_start.py" and not re.fullmatch(r"python[\w.]*\.exe", n))
+            # 6.1.0 (KI-517): each program fast_start.py runs counts as one hook, as when it had a command of its own
+            out |= {(event, name) for name in names} if "fast_start.py" in line else {(event, *(names or [line]))}
+        return out
     try:
         before = read(old)
     except ValueError:

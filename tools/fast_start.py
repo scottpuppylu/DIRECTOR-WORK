@@ -11,15 +11,21 @@ What was seen in order is kept in __pycache__/dw_ready.<python>.json beside the 
 Python: nothing is known, all is prepared. If a pattern kept back turns out broken all the same, the hook ends with an error and
 safe_hook_guard.py stops the call: it is never taken for "no rule applies".
 
-This is a library: safe_hook_guard.py uses it, and works without it."""
+Usage (the hook commands setup_project_settings.py writes; every tool still works by itself, only slower):
+  python -I -X utf8 fast_start.py TOOL.py [the options of the tool]
+runs TOOL.py exactly as `python TOOL.py` does, from the form Python keeps of a program it has read before: a program named on the
+command line is translated anew at every start, 3 to 22 ms for these. A tool that changed is translated anew, as for every import.
+Input, output and exit code are those of the tool. safe_hook_guard.py takes class Ready from here, and works without it."""
 import contextlib
 import hashlib
+import importlib.machinery
 import importlib.util
 import json
 import os
 import pathlib
 import re
 import sys
+import types
 
 HERE = pathlib.Path(__file__).resolve().parent
 OFTEN = ("match", "search", "sub", "fullmatch", "finditer", "findall", "split", "subn")
@@ -123,3 +129,28 @@ class Ready:
         except OSError:
             with contextlib.suppress(OSError):
                 beside.unlink()
+
+
+def run(argv):
+    """Run a tool as the program: argv is its file and its options. It ends as the tool does (SystemExit, or the error it dies of)."""
+    file = os.path.abspath(argv[0])
+    module = types.ModuleType("__main__")
+    module.__file__, module.__loader__ = file, importlib.machinery.SourceFileLoader("__main__", file)
+    sys.argv, sys.modules["__main__"] = [file, *argv[1:]], module
+    ready = Ready(os.path.dirname(file))
+    try:
+        with ready.later():
+            exec(module.__loader__.get_code("__main__"), module.__dict__)
+    except SystemExit as end:
+        if not isinstance(end.code, str):  # text: it died of something
+            ready.keep()
+        raise
+    ready.keep()
+
+
+if __name__ == "__main__":
+    if not sys.argv[1:] or sys.argv[1] in ("-h", "--help"):
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(__doc__)
+        sys.exit(0 if sys.argv[1:] else 2)
+    run(sys.argv[1:])

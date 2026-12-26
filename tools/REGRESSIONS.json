@@ -6034,6 +6034,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the guard leaves its patterns for later only when this Python prepared them all once and the file has not changed; a pattern or a rule written wrong is reported at the start; a damaged, old or made-up note lets nothing through"
+    },
+    {
+      "name": "test_f610_517_started_the_short_way",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "fast_start.py TOOL.py gives the same exit code, output and errors as python TOOL.py; a tool that changed or is written wrong shows it at once"
+    },
+    {
+      "name": "test_f610_517_setup_writes_the_short_way",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "setup starts every hook but the guard through fast_start.py in the place of the 6.0.1 command, and the way back to 6.0.1 starts the tools directly"
     }
   ]
 }
