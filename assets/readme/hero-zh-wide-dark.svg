@@ -8,6 +8,7 @@
 <path class="z s-bg" d="M44 508H434"/>
 <text class="bg" x="44" y="536" font-size="16">數字和「先停」來自實際執行，畫面是示意圖</text>
 <path class="z s-ac" d="M536 116V176M610 412V456M726 490H752" stroke-width="3"/>
+<circle class="ac go" r="7"><animateMotion dur="7s" repeatCount="indefinite" path="M536 116V176V440H610V490H752"/></circle>
 <text class="n mu" x="506" y="38" font-size="13">你說</text>
 <rect class="ink" x="506" y="48" width="318" height="74" rx="14"/>
 <text class="bg" x="524" y="80" font-size="17">幫我做一個記帳小工具，<tspan x="524" dy="25.5">我想知道錢花到哪裡去。</tspan></text>
@@ -17,5 +18,4 @@
 <text class="n mu" x="506" y="554" font-size="13">程式檢查</text>
 <text class="n mu" x="752" y="222" font-size="13">你驗收</text>
 <g transform="translate(752 232)"><rect class="sf s-ink" x="0" y="0" width="222" height="300" rx="10"/><path class="z s-ln" d="M0 32H222"/><circle class="ac" cx="18" cy="16" r="4"/><circle class="ln" cx="32" cy="16" r="4"/><circle class="ln" cx="46" cy="16" r="4"/><text class="mu" x="20" y="62" font-size="15">這個月</text><text class="ink x" x="20" y="100" font-size="36">215 元</text><text class="ink" x="20" y="140" font-size="16">飲食</text><text class="ink w" x="202" y="140" font-size="16" text-anchor="end">185</text><rect class="so" x="20" y="150" width="182" height="12" rx="6"/><rect class="ac" x="20" y="150" width="157" height="12" rx="6"/><text class="ink" x="20" y="192" font-size="16">交通</text><text class="ink w" x="202" y="192" font-size="16" text-anchor="end">30</text><rect class="so" x="20" y="202" width="182" height="12" rx="6"/><rect class="ink" x="20" y="202" width="25" height="12" rx="6"/><path class="z s-ln" d="M20 236H202"/><path class="z s-cdx" d="M22 260l5 5l9 -11" stroke-width="3"/><text class="cdx w" x="48" y="266" font-size="16">2 項測試通過</text></g>
-<circle class="ac go" r="7"><animateMotion dur="7s" repeatCount="indefinite" path="M536 116V176V440H610V490H752"/></circle>
 </svg>

@@ -13,5 +13,5 @@
 <text class="ink" x="116" y="352" font-size="16">另一個 AI，只動工單准的檔案</text>
 <text class="ink" x="116" y="482" font-size="16">沒跑過、沒看過的不算完成</text>
 <text class="ink" x="116" y="612" font-size="16">看真的成品，說好才算好</text>
-<text class="ac w" x="388" y="456" font-size="15" text-anchor="end">沒過就退回重做</text>
+<text class="ac w" x="376" y="456" font-size="15" text-anchor="end">沒過就退回重做</text>
 </svg>

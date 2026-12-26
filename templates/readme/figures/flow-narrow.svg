@@ -13,5 +13,5 @@
 <text class="ink" x="116" y="352" font-size="16">{{m3}}</text>
 <text class="ink" x="116" y="482" font-size="16">{{m4}}</text>
 <text class="ink" x="116" y="612" font-size="16">{{m5}}</text>
-<text class="ac w" x="388" y="456" font-size="15" text-anchor="end">{{back}}</text>
+<text class="ac w" x="376" y="456" font-size="15" text-anchor="end">{{back}}</text>
 </svg>

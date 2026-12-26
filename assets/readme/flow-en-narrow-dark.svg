@@ -13,5 +13,5 @@
 <text class="ink" x="116" y="352" font-size="16">Another AI, only in allowed files</text>
 <text class="ink" x="116" y="482" font-size="16">Not run or looked at: not done</text>
 <text class="ink" x="116" y="612" font-size="16">Your word closes it</text>
-<text class="ac w" x="388" y="456" font-size="15" text-anchor="end">What fails goes back</text>
+<text class="ac w" x="376" y="456" font-size="15" text-anchor="end">What fails goes back</text>
 </svg>

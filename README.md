@@ -22,12 +22,14 @@
 
 貼上之後：它先看自己在哪個工具裡，選好對應的版本並告訴你，再問你要哪種模式。**沒寫過程式就選小白模式。**
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/hero-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/hero-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-zh-wide-dark.svg">
   <img src="assets/readme/hero-zh-wide-light.svg" alt="一張工單走完全程：你說「幫我做一個記帳小工具」，總監寫成工單，程式發現改完還沒跑過就先停，補跑測試後交出能看每一類花費的成品。" width="100%">
 </picture>
+</p>
 
 <p>
 <a href="https://github.com/scottpuppylu/DIRECTOR-WORK/releases/latest"><img alt="最新版本" src="https://img.shields.io/badge/release-latest-c2410c"></a>
@@ -39,12 +41,14 @@
 
 ## 少了它，會差在哪裡
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/proof-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/proof-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/proof-zh-wide-dark.svg">
   <img src="assets/readme/proof-zh-wide-light.svg" alt="左邊：AI 說做好了，沒有人跑過，你打開才發現壞掉。右邊：同一句話被程式停下，補跑測試通過後才交給你。" width="100%">
 </picture>
+</p>
 
 | 常見的情況 | 沒有它 | 有它 |
 |---|---|---|
@@ -60,12 +64,14 @@
 
 你只在頭尾出現：說要什麼、看成品。中間由總監安排。
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/flow-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/flow-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/flow-zh-wide-dark.svg">
   <img src="assets/readme/flow-zh-wide-light.svg" alt="流程：你說要什麼，總監寫工單，工人照單做，程式和總監檢查證據，沒過就退回工人，過了才請你驗收。" width="100%">
 </picture>
+</p>
 
 小事不走這一套。改錯字、換顏色、調一個數字，總監直接修好，看過再用一句話告訴你。
 
@@ -73,12 +79,14 @@
 
 ## 這六件事，一定先問你
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/ask-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/ask-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/ask-zh-wide-dark.svg">
   <img src="assets/readme/ask-zh-wide-light.svg" alt="六件一定先問你的事：花錢、公開、刪除、放寬安全、換大方向、動到你明說要的東西。" width="100%">
 </picture>
+</p>
 
 前四件由程式在動手那一刻攔下來，查得到你的同意才放行。後兩件程式看不出來，由總監停下來問。你同意過的事不會重問。
 
@@ -88,20 +96,22 @@
 
 不用自己選。貼上面那段，AI 會看自己在哪個工具裡再選；它看不出來就用基板。
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/pick-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/pick-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/pick-zh-wide-dark.svg">
   <img src="assets/readme/pick-zh-wide-light.svg" alt="看你在哪個工具裡，不看哪個模型：Claude Code 用 cld，Codex 用 cdx，DeepSeek Harness 用 dsh，Antigravity 用 agy，其他或看不出來用基板。" width="100%">
 </picture>
+</p>
 
-| 版本 | 給誰用 | 下載和更新紀錄 |
-|---|---|---|
-| [基板 DIRECTOR-WORK](https://github.com/scottpuppylu/DIRECTOR-WORK) | 不知道選哪個、用別的 AI 工具，或想替新平台做一版 | [最新版](https://github.com/scottpuppylu/DIRECTOR-WORK/releases/latest) |
-| [cld-DIRECTOR-WORKER](https://github.com/scottpuppylu/cld-DIRECTOR-WORKER) | Claude Code，包含 Claude Desktop 的 Code 分頁 | [最新版](https://github.com/scottpuppylu/cld-DIRECTOR-WORKER/releases/latest) |
-| [cdx-DIRECTOR-WORKER](https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER) | OpenAI Codex | [最新版](https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER/releases/latest) |
-| [dsh-DIRECTOR-WORKER](https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER) | DeepSeek Harness（`dsh`） | [最新版](https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER/releases/latest) |
-| [agy-DIRECTOR-WORKER](https://github.com/scottpuppylu/agy-DIRECTOR-WORKER) | Google Antigravity | [最新版](https://github.com/scottpuppylu/agy-DIRECTOR-WORKER/releases/latest) |
+| 版本 | 給誰用 |
+|---|---|
+| [基板 DIRECTOR-WORK](https://github.com/scottpuppylu/DIRECTOR-WORK)<br>[最新版](https://github.com/scottpuppylu/DIRECTOR-WORK/releases/latest) | 不知道選哪個、用別的 AI 工具，或想替新平台做一版 |
+| [cld-DIRECTOR-WORKER](https://github.com/scottpuppylu/cld-DIRECTOR-WORKER)<br>[最新版](https://github.com/scottpuppylu/cld-DIRECTOR-WORKER/releases/latest) | Claude Code，包含 Claude Desktop 的 Code 分頁 |
+| [cdx-DIRECTOR-WORKER](https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER)<br>[最新版](https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER/releases/latest) | OpenAI Codex |
+| [dsh-DIRECTOR-WORKER](https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER)<br>[最新版](https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER/releases/latest) | DeepSeek Harness（`dsh`） |
+| [agy-DIRECTOR-WORKER](https://github.com/scottpuppylu/agy-DIRECTOR-WORKER)<br>[最新版](https://github.com/scottpuppylu/agy-DIRECTOR-WORKER/releases/latest) | Google Antigravity |
 
 基板寫規則和工具，不綁平台；四個平台版本再接上各自工具的設定和守門方式。
 
@@ -113,12 +123,14 @@
 2. 貼上[最上面那一段](#start)。
 3. 選模式，然後用自己的話說你想做什麼。
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/modes-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/modes-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/modes-zh-wide-dark.svg">
   <img src="assets/readme/modes-zh-wide-light.svg" alt="兩種模式：一般模式的技術設定由你決定，建好才開始談；小白模式由總監代選，同一則回覆就開始談。需求卡、六件先問的事和驗收兩種都一樣。" width="100%">
 </picture>
+</p>
 
 <a id="real"></a>
 
@@ -126,12 +138,14 @@
 
 下面都是工具實際印出來的字（太長的有節錄、換行），來自一個示範專案：記帳小工具，要加上每一類的小計。
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/real-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/real-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/real-zh-wide-dark.svg">
   <img src="assets/readme/real-zh-wide-light.svg" alt="示範專案真的跑過的三個時刻：04:37 改了 ledger.py；說做好了，被程式停下；04:42 補跑 2 項測試通過，飲食 185 元、交通 30 元。" width="100%">
 </picture>
+</p>
 
 **1. 工單先寫清楚**（節錄）
 
@@ -179,12 +193,14 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 
 先談，談到能寫成一張需求卡。之後每張工單都寫明在做哪一條，驗收也對回同一條。
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/brief-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/brief-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/brief-zh-wide-dark.svg">
   <img src="assets/readme/brief-zh-wide-light.svg" alt="一張需求卡：給誰、一定要有、絕對不要、做完長怎樣，每一條有編號。工單寫明自己在做哪一條，驗收也對回同一條。" width="100%">
 </picture>
+</p>
 
 <details>
 <summary>需求卡、選擇題和待決頁</summary>
@@ -199,12 +215,14 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 
 對話會變長、會斷，也會換人。做到哪、決定過什麼，都寫在你專案的 `DIRECTOR/` 資料夾，不會進 git。
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/handover-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/handover-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/handover-zh-wide-dark.svg">
   <img src="assets/readme/handover-zh-wide-light.svg" alt="進度寫在專案的 DIRECTOR 資料夾裡。對話斷掉、換帳號或換工具時，新的總監讀同一個資料夾接著做。" width="100%">
 </picture>
+</p>
 
 <a id="handover"></a>
 
@@ -218,23 +236,27 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 
 每次開工都要讀的規則越長，花的額度越多，AI 也越容易漏看。所以固定要讀的有上限，其他做到那件事才讀。
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/reading-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/reading-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/reading-zh-wide-dark.svg">
   <img src="assets/readme/reading-zh-wide-light.svg" alt="AI 每次開工只讀固定的幾份短文件，上限 24 KB，由工具量；其他文件做到那件事才讀。" width="100%">
 </picture>
+</p>
 
 <a id="limits"></a>
 
 ## 它做不到的事
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/guard-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/guard-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/guard-zh-wide-dark.svg">
   <img src="assets/readme/guard-zh-wide-light.svg" alt="防護分三種：真的會停的、只提醒一行照跑的、擋不到的。它是安全帶，不是保險箱。" width="100%">
 </picture>
+</p>
 
 > [!IMPORTANT]
 > 它是安全帶，不是保險箱。它防手滑，不防故意繞過。
@@ -250,12 +272,14 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 
 ## 常見問題
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/faq-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/faq-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/faq-zh-wide-dark.svg">
   <img src="assets/readme/faq-zh-wide-light.svg" alt="四個最常問的：不會寫程式可以用；流程本身免費；原本的檔案不改內容，只多一段設定；程式碼不會自己公開。" width="100%">
 </picture>
+</p>
 
 <details>
 <summary>我不會寫程式，可以用嗎？</summary>
@@ -300,11 +324,13 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 
 想看更多：[使用說明](docs/14_user_guide.md) · [為什麼做這個](PURPOSE.md) · [每一版改了什麼](CHANGELOG.md)
 
+<p>
 <picture>
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/end-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/end-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/end-zh-wide-dark.svg">
   <img src="assets/readme/end-zh-wide-light.svg" alt="貼一段話，就開始。MIT 授權，免費使用。" width="100%">
 </picture>
+</p>
 
 [回到最上面，複製那一段](#start)

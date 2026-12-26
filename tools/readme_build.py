@@ -56,12 +56,14 @@ def draw(source, words, lang, theme):
 def picture(name, lang, alt):
     at = f"assets/readme/{name}-{lang}"
     return "\n".join([
+        "<p>",
         "<picture>",
         f'  <source media="{PHONE} and (prefers-color-scheme:dark)" srcset="{at}-narrow-dark.svg">',
         f'  <source media="{PHONE}" srcset="{at}-narrow-light.svg">',
         f'  <source media="(prefers-color-scheme: dark)" srcset="{at}-wide-dark.svg">',
         f'  <img src="{at}-wide-light.svg" alt="{html.escape(alt)}" width="100%">',
-        "</picture>"])
+        "</picture>",
+        "</p>"])
 
 
 def page(source, values, words, lang):
