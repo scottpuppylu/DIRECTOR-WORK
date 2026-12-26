@@ -17931,7 +17931,7 @@ def pa400_order(rules="4.0.0", kind="NEEDS_RESEARCH", rows=3, extra="", verdicts
 def test_prior_art_gate_400(tmp):
     """4.0.0 (P-RESEARCH, R-04 merged): gate_check --order wants a C0 survey (>= 3 candidates) on a NEEDS_RESEARCH
     order: NO_PRIOR_ART / PRIOR_ART_TOO_THIN fail an order with DW_RULES = 4.0.0 and, with --strict, any order; an older
-    order only gets WARN. A ROUTINE order passes, and gets RESEARCH_CLASS_SUSPECT when it says a trigger word.
+    order only gets WARN. A ROUTINE order passes, whatever words it uses (6.1.0, KI-515).
     With --strict the C0 field notes (empty field, unknown 判定, no BORROWED_FROM) block too.
     Mutation tested: the check taken out, 3 turned into 2, the grace period dropped or --strict ignored."""
     d = tmp / "prior_art_400"
@@ -17969,16 +17969,6 @@ def test_prior_art_gate_400(tmp):
            order("pa_no_class", pa400_order(kind=None)), says="RESEARCH_CLASS: missing")
     expect("prior art 4.0.0: an unknown RESEARCH_CLASS fails a 4.0.0 order", g, 1, "--order",
            order("pa_bad_class", pa400_order(kind="EASY")), says="RESEARCH_CLASS: must be one of")
-    for word in ("第一次", "algorithm", "業界"):
-        expect(f"prior art 4.0.0: ROUTINE saying {word} gets RESEARCH_CLASS_SUSPECT", g, 0, "--order",
-               order(f"pa_suspect_{len(word)}", pa400_order(kind="ROUTINE", c0=False) + f"- CONTEXT: {word} parser\n"),
-               says=["~ WARN RESEARCH_CLASS_SUSPECT", word], lacks="✗")
-    expect("prior art 4.0.0: a trigger word inside C0 does not make ROUTINE suspect", g, 0, "--order",
-           order("pa_routine_c0", pa400_order(kind="ROUTINE").replace("fits the need", "業界 standard")),
-           lacks="SUSPECT")
-    expect("prior art 4.0.0: an ASCII trigger needs a whole word", g, 0, "--order",
-           order("pa_word", pa400_order(kind="ROUTINE", c0=False) + "- CONTEXT: algorithms_v2 parser\n"),
-           lacks="SUSPECT")
     built = order("pa_built", pa400_order(verdicts=("觀察", "不採用")))
     expect("prior art 4.0.0: building here without BORROWED_FROM is a warning", g, 0, "--order", built,
            says="~ WARN PRIOR_ART_NO_BORROW")
@@ -18008,9 +17998,8 @@ def test_prior_art_gate_400(tmp):
 
     vocab = json.loads((TOOLS / "vocabulary.json").read_text(encoding="utf-8"))
     real = mutant(TOOLS / "gate_check.py", [], "gate_check_pa400_real")
-    check("prior art 4.0.0: trigger words, classes and fields come from vocabulary.json",
-          real is not None and [w for w, _ in real.RESEARCH_TRIGGERS] == vocab["research_triggers"]
-          and list(real.RESEARCH_CLASSES) == vocab["research_classes"] and len(vocab["research_triggers"]) >= 20
+    check("prior art 4.0.0: classes and fields come from vocabulary.json",
+          real is not None and list(real.RESEARCH_CLASSES) == vocab["research_classes"]
           and list(real.PRIOR_ART_FIELDS) == vocab["prior_art_fields"], "vocabulary.json research_* keys")
 
     cases = [(no_c0, (), 1), (thin, (), 1), (ok, (), 0), (routine, (), 0), (legacy, (), 0), (legacy, ("--strict",), 1),
@@ -18055,10 +18044,6 @@ def test_prior_art_gate_400(tmp):
               all(any(f in h for h in head) for f in vocab["prior_art_fields"]), str(head))
         check(f"prior art 4.0.0: {name} spells the verdicts and BORROWED_FROM",
               " / ".join(vocab["prior_art_verdicts"]) in text and "BORROWED_FROM：" in text and "未找到" in text)
-    outside = work_order
-    hits = [w for w, pattern in (real.RESEARCH_TRIGGERS if real is not None else []) if pattern.search(outside)]
-    check("prior art 4.0.0: WORK_ORDER outside C0 holds no trigger word (a ROUTINE order from it is not suspect)",
-          real is not None and not hits, str(hits))
     check("prior art 4.0.0: PRIOR_ART.md has 3 candidate rows to fill",
           prior_art.count("| <名稱> |") == 3 and prior_art.count("<網址>") == 3)
     filled = prior_art.replace("| <名稱> |", "| tool |").replace("<判定>", "推薦")

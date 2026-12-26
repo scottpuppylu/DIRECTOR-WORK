@@ -31,8 +31,7 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              candidate at least has an outside http(s) link (`✗ C0_NO_EXTERNAL`), or the C0 says `C0: NONE_FOUND` with
              its search log or `C0: N/A <reason>`; 授權 is needed only for an adopted / recommended candidate. Empty fields, a 判定 outside
              the vocabulary and a C0 that adopts nothing without `BORROWED_FROM:` are notes (with --strict: problems).
-             A ROUTINE order whose text outside C0 holds a word of vocabulary.json research_triggers gets
-             `~ WARN RESEARCH_CLASS_SUSPECT`.
+             A ROUTINE order whose SCOPE names files that are not there yet gets `~ WARN RESEARCH_CLASS_SUSPECT`.
              4.0.0 G-21 (a warning only): when DECISION_REGISTER.md (in the order's folder or one of the two above
              it) has rows marked 原則, `PRINCIPLE_CHECK = ...` must name each: `~ WARN PRINCIPLE_CHECK_MISSING`.
   --report   required fields filled in; RESULT in the vocabulary; PASS is refused with NOT_RUN tests or a scope violation.
@@ -349,7 +348,7 @@ RESEARCH_CLASSES, PRIOR_ART_FIELDS = PRIOR_ART.RESEARCH_CLASSES, PRIOR_ART.PRIOR
 PRIOR_ART_VERDICTS, PRIOR_ART_ADOPTED = PRIOR_ART.PRIOR_ART_VERDICTS, PRIOR_ART.PRIOR_ART_ADOPTED
 PRIOR_ART_MIN = 3  # candidates a C0 lists at least
 RULES_FROM = (4, 0, 0)  # an order with DW_RULES at or above this is held to the C0 rule; an older one only warned
-RESEARCH_TRIGGERS, C0_HEAD = PRIOR_ART.RESEARCH_TRIGGERS, PRIOR_ART.C0_HEAD
+C0_HEAD = PRIOR_ART.C0_HEAD
 header_value, rules_version, c0_section = PRIOR_ART.header_value, PRIOR_ART.rules_version, PRIOR_ART.c0_section
 prior_art_table, prior_art_notes, _StrictNotes = PRIOR_ART.prior_art_table, PRIOR_ART.prior_art_notes, PRIOR_ART.StrictNotes
 
