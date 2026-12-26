@@ -15,7 +15,9 @@ release.py run it; install.py makes the empty table.
   python -I -X utf8 tools/request_ledger.py mentions --director DIRECTOR           decisions that name something others wait for, with a key each;
                                                                           --key M-1a2b3c4d --answer 算數|不算 [--note WHY]: read once, not asked again
   python -I -X utf8 tools/request_ledger.py handover --director DIRECTOR   the draft of what the user reads when work is handed in (KI-399):
-                                                                          what he asked for, what was decided for him, what is not done
+                                                                          what he asked for, what was decided for him, what is not done;
+                                                                          below it, for the director, the sentences of his that have no place yet
+  python -I -X utf8 tools/request_ledger.py placed --mark "7f3a 1=R-3 2,4=-"   where they are written; - is no request (heard.py, KI-511)
   python -I -X utf8 tools/request_ledger.py left --order WO-20 [--report FILE] --director DIRECTOR   the requests and decisions that go to that order;
                                                                           the ones its report does not name are marked (KI-458)
   python -I -X utf8 tools/request_ledger.py seen --upto ID [--note 無新要求]      the director has read what the user said up to ID
@@ -2436,7 +2438,7 @@ def old_copy(tools_dir):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("check", "init", "seen", "later", "waits", "mentions", "handover", "left"), nargs="?", default="check")
+    ap.add_argument("action", choices=("check", "init", "seen", "later", "waits", "mentions", "handover", "left", "placed"), nargs="?", default="check")
     ap.add_argument("--order", metavar="FILE", help="left: the order (WO-20 or its file)")
     ap.add_argument("--report", metavar="FILE", help="left: the report of that order")
     ap.add_argument("--on", metavar="NAME", help="waits: a decision, an order, a version, or a word such as 試玩")
@@ -2448,6 +2450,7 @@ def main(argv=None):
     ap.add_argument("--rev", help="the version the user gets: a tag, a branch or a commit")
     ap.add_argument("--today", help="a date instead of the clock (tests)")
     ap.add_argument("--upto", metavar="ID", help="seen: the last message of the user that is read")
+    ap.add_argument("--mark", action="append", default=[], metavar="WORDS", help="placed: where his sentences are written, \"7f3a 1=R-3 2,4=-\" (repeatable)")
     ap.add_argument("--note", default="", help="seen: what it came to, for example 無新要求")
     ap.add_argument("--run", action="store_true", help="also run the commands written after 檢查")
     ap.add_argument("--strict", action="store_true", help="exit 1 when there is a warning")
@@ -2466,6 +2469,10 @@ def main(argv=None):
         except LookupError as error:
             print(f"REQUESTS: NOT_SEEN {error.args[0]}")
             return 1
+    if a.action == "placed":
+        said, wrong = _load("heard").place(director, a.mark)
+        print("\n".join([*(f"NOT_PLACED {w}" for w in wrong), f"REQUESTS: {said}"]))
+        return 1 if wrong else 0
     if a.action == "later":
         rows, path = later_open(director, a.config)
         print("\n".join([f"把下面的列貼進 {path.name}，後四欄填好：", "| " + " | ".join(LATER_COLUMNS) + " |", "|---" * len(LATER_COLUMNS) + "|", *rows] if rows else []))
@@ -2474,7 +2481,9 @@ def main(argv=None):
         print(f"REQUESTS: LATER_OPEN items={len(rows)}" + (f" unfinished={len(half)}" if half else ""))
         return 0
     if a.action == "handover":
-        print(handover(director.resolve(), a.config))
+        print(handover(director.resolve(), a.config), flush=True)
+        sys.stderr.reconfigure(encoding="utf-8")  # KI-511: for the director, so not in a draft that is written to a file
+        print(_load("heard").not_placed(director), end="", file=sys.stderr)
         return 0
     if a.action == "left":
         ident, mine = left_of_order(director.resolve(), a.order or "", a.report)
@@ -2484,6 +2493,7 @@ def main(argv=None):
             print("NOT_CHECKED REQUESTS: 這張單沒有 WO-… 編號，看不出哪些要求和決定指派給它")
             return 0
         print("\n".join([f"~ {i} {what[:60]}（{state}）" if told else f"~ WARN ORDER_ITEM_OPEN {i} {what[:60]}（{state}；回報沒交代做到沒）" for i, what, state, told in mine]
+                        + list(filter(None, [_load("heard").not_placed(director, brief=True)]))  # KI-511
                         + [f"REQUESTS: LEFT order={ident} items={len(mine)} not_named={sum(not told for *_, told in mine)}"]))
         return 0
     if a.action == "mentions":

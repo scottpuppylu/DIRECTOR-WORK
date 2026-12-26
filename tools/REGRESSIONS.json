@@ -6058,6 +6058,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the index the settings name; one in which nobody wrote who said it, told once to the project; the templates as they come"
+    },
+    {
+      "name": "test_i610_511_each_sentence_has_a_place",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "three things in one message and one row: the other two are listed until each is placed; a row that is gone or never was; nothing forgotten by handing in; 8 breaks"
+    },
+    {
+      "name": "test_i610_511_sentences",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "cut at marks in three languages, not in 2.5, 10:30, a.py; a long text is one"
+    },
+    {
+      "name": "test_i610_511_handed_in_with_the_list",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "beside the draft and never in it, one line at the end of an order, the line it gives runs, no word when none is left"
     }
   ]
 }
