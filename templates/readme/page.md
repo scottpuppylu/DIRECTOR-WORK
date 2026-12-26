@@ -21,7 +21,7 @@
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：{{address}}
 1. 先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
 2. 先問我要一般模式還是小白模式，我選了再開始其餘建置。小白模式同一輪就開始問我想做什麼。
-3. 我同意你先發布一頁只有我看得到的「待決頁」並置頂，也同意先在專案的 DIRECTOR/ 寫最少的狀態檔。
+{{decisions}}
 4. 開工前先跟我談需求，寫成專案初衷卡給我確認。
 5. 會影響其他專案、付費、帳號、推送、公開、刪除、放寬安全的事，一律先列清單問我，不要自己做。
 6. 本專案已有的規則永遠優先；和這套流程衝突時照本專案的做，並告訴我。
@@ -36,8 +36,7 @@ Be the director of this project. Use this process: {{address}}
 1. Read START.md there first; it picks the version. If you cannot, tell me; never install from memory.
 2. Ask me first: general mode (一般模式) or beginner mode (小白模式). Set up the rest after I choose.
    In beginner mode, start asking what I want to make in the same reply.
-3. You may publish and pin one private "decisions page" that only I can see, and write the minimum
-   state files in this project's DIRECTOR/ folder.
+{{decisions}}
 4. Before any work, talk with me about what I want, write it as a one-page brief, and let me confirm it.
 5. Anything that affects other projects, costs money, touches accounts, pushes, publishes,
    deletes or loosens safety: list it and ask me first.
@@ -70,18 +69,18 @@ After you paste it, the AI checks which tool it is running in, picks the matchin
 @zh
 | 常見的情況 | 沒有它 | 有它 |
 |---|---|---|
-| AI 說「做好了」 | 有沒有跑過，只能信它 | 改完沒跑過也沒看過，程式先停一次 |
+| AI 說「做好了」 | 有沒有跑過，只能信它 | {{row_done}} |
 | 你說過的要求 | 聊久了就忘 | 寫進需求卡，工單和驗收都對回編號 |
 | 額度用完、對話斷掉 | 從頭解釋一遍 | 讀專案裡的紀錄接著做 |
-| 要推送、付費、刪除 | 可能順手就做了 | 動手那一刻先問你 |
+| 要推送、付費、刪除 | 可能順手就做了 | {{row_ask}} |
 | 同時開好幾個 AI | 改到同一個檔 | 每張工單寫明能動哪些檔 |
 @en
 | It often happens that | Without it | With it |
 |---|---|---|
-| The AI says "done" | You can only trust it | If it changed something and neither ran nor looked at it, a program stops it once |
+| The AI says "done" | You can only trust it | {{row_done}} |
 | You said what you wanted | It is forgotten as the chat grows | It is a numbered line in the brief; orders and checks point back to it |
 | Quota runs out or the chat ends | You explain everything again | The next chat reads the project's own records and goes on |
-| Something is about to be pushed, paid or deleted | It may just happen | It asks you at that moment |
+| Something is about to be pushed, paid or deleted | It may just happen | {{row_ask}} |
 | Several AIs work at once | They edit the same file | Each order says which files it may touch |
 @@
 
@@ -116,9 +115,9 @@ Small things skip all this. For a typo, a colour or one number, the director fix
 ![ask]
 
 @zh
-前四件由程式在動手那一刻攔下來，查得到你的同意才放行。後兩件程式看不出來，由總監停下來問。你同意過的事不會重問。
+{{ask_note}}
 @en
-A program stops the first four at the moment of action and lets them through only when your yes is on record. A program cannot recognise the last two, so the director stops and asks. It does not ask again about something you already approved.
+{{ask_note}}
 @@
 
 <a id="versions"></a>
@@ -162,15 +161,19 @@ The base holds the rules and tools and is tied to no platform. The four platform
 @zh
 ## 三步開始
 
-1. 用你的 AI 工具打開專案資料夾，開一個新對話。資料夾要是 git repo；還不是的話，請它先幫你建。
+1. 用{{tool}}打開專案資料夾，開一個新對話。資料夾要是 git repo；還不是的話，請它先幫你建。
 2. 貼上[最上面那一段](#start)。
 3. 選模式，然後用自己的話說你想做什麼。
+
+{{install}}
 @en
 ## Start in three steps
 
-1. Open your project folder in your AI tool and start a new chat. The folder has to be a git repository; if it is not one yet, ask the AI to set it up.
+1. Open your project folder in {{tool}} and start a new chat. The folder has to be a git repository; if it is not one yet, ask the AI to set it up.
 2. Paste [the prompt at the top](#start).
 3. Choose a mode, then say in your own words what you want to make.
+
+{{install}}
 @@
 
 ![modes]
@@ -180,7 +183,7 @@ The base holds the rules and tools and is tied to no platform. The four platform
 @zh
 ## 真的跑一次看看
 
-下面都是工具實際印出來的字（太長的有節錄、換行），來自一個示範專案：記帳小工具，要加上每一類的小計。
+下面都是工具實際印出來的字（太長的有節錄、換行），來自一個示範專案：記帳小工具，要加上每一類的小計。{{real_note}}
 
 ![real]
 
@@ -224,7 +227,7 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 @en
 ## One real run
 
-The text below was printed by the tools (long lines are cut or wrapped) in a demo project: a small budget tool that needed a total for each category. The tools print Traditional Chinese, so a translation follows each block.
+The text below was printed by the tools (long lines are cut or wrapped) in a demo project: a small budget tool that needed a total for each category. The tools print Traditional Chinese, so a translation follows each block.{{real_note}}
 
 ![real]
 
@@ -360,22 +363,22 @@ The longer the rules an AI must read every time, the more quota they cost and th
 > [!IMPORTANT]
 > 它是安全帶，不是保險箱。它防手滑，不防故意繞過。
 
-- 攔截要靠平台的掛鉤。基板只有規則和工具；平台版本各自能攔到什麼程度，看那一版的說明。
+{{limits}}
 - 它不能保證成品合你的意，所以最後一定請你看。
 - 多個 AI 一起做，用的額度比一個對話多。小事不用派工。
 - 6.0.0 和 5.1.0 的對照沒有得出結論，我們不宣稱它讓成品好多少。
 
-完整的防護表和已知限制在[使用說明](docs/14_user_guide.md)。
+{{guide}}
 @en
 > [!IMPORTANT]
 > It is a seat belt, not a safe. It catches slips, not someone who means to get around it.
 
-- Stopping an action depends on the hooks of your platform. The base has only rules and tools; each platform version says how much it can stop.
+{{limits}}
 - It cannot promise that you will like the result, which is why you always look at it last.
 - Several AIs use more quota than one chat. Small things are not sent out as orders.
 - Our comparison of 6.0.0 with 5.1.0 was inconclusive, so we make no claim about how much better the results get.
 
-The full table of guards and known limits is in the [user guide](docs/14_user_guide.md) (Traditional Chinese).
+{{guide}}
 @@
 
 <a id="faq"></a>
@@ -402,7 +405,7 @@ The full table of guards and known limits is in the [user guide](docs/14_user_gu
 <details>
 <summary>會動到我原本的檔案嗎？</summary>
 
-它會在專案裡建一個 `DIRECTOR/` 資料夾，並在你的 AI 工具每次會讀的規則檔（例如 `CLAUDE.md`）最上面加一段，原內容不動。小白模式在開工前只寫 `DIRECTOR/`。
+{{files}}
 
 </details>
 
@@ -441,7 +444,7 @@ The process is free, under the MIT licence. It uses the quota of the AI plan you
 <details>
 <summary>Will it change my files?</summary>
 
-It makes a `DIRECTOR/` folder in the project and adds a section at the top of the rule file your AI tool reads (for example `CLAUDE.md`), leaving the rest as it is. In beginner mode it writes only in `DIRECTOR/` until work starts.
+{{files}}
 
 </details>
 

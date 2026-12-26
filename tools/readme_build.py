@@ -5,7 +5,8 @@
   python -I -X utf8 tools/readme_build.py [--repo DIR] --write    # write them
 
 Sources, all in templates/readme/ :
-  repo.json      what differs between the repos; a repo's own README_REPO.json in its top folder goes over it
+  repo.json      what differs between the repos; a repo's own README_REPO.json in its top folder goes over it, and its `words`
+                 {picture: {key: [中文, English]}} goes over text.json: a platform changes a few words, never a drawing
   page.md        the page: a line `@zh` / `@en` starts text of one language, `@@` goes back to both; `{{name}}` is a value of
                  repo.json; `![name]` is one picture (its alternative text is `alt` in text.json)
   text.json      {picture: {key: [中文, English]}}
@@ -83,7 +84,12 @@ def render(read, names):
     """{path: text} of everything that is made. read(path) gives the text of a file or None; names are the file names in figures/."""
     here = "templates/readme/"
     words = json.loads(read(here + "text.json"))
-    values = {**json.loads(read(here + "repo.json")), **json.loads(read("README_REPO.json") or "{}")}
+    own = json.loads(read("README_REPO.json") or "{}")
+    values = {**json.loads(read(here + "repo.json")), **own}
+    for name, changed in own.get("words", {}).items():
+        if not set(changed) <= set(words[name]):  # a misspelt key would change nothing and nobody would see it
+            raise ValueError(f"README_REPO.json words {name}: text.json has no {sorted(set(changed) - set(words[name]))}")
+        words[name] = {**words[name], **changed}
     made = {LANGS[lang]: page(read(here + "page.md"), values, words, lang) for lang in LANGS}
     for name in sorted(names):
         figure, size = name[:-len(".svg")].rsplit("-", 1)

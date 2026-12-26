@@ -6308,6 +6308,14 @@
       "expect": "README.md, README.en.md and the pictures are what templates/readme gives, compared by default and written with --write; a phone gets the narrow picture and a desktop never does, also with a fixed GitHub theme"
     },
     {
+      "name": "test_610_a_platform_changes_words_only",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a platform changes the title, texts and words in a picture through README_REPO.json, never the template; a misspelt word is INVALID; base_sync_check takes a page that is made from the template and stops one edited by hand"
+    },
+    {
       "name": "test_610_start_is_read_first",
       "ki": "KI-527",
       "added": "6.1.0",

@@ -14,6 +14,9 @@ def i610_readme_copy(tmp, name, change=None, variant=False):
     (folder / "VERSION").write_text("6.1.0\n", encoding="utf-8")
     if (root / "README_REPO.json").is_file():
         shutil.copy2(root / "README_REPO.json", folder / "README_REPO.json")
+        for guide in root.glob("adapters/*/README.md"):  # a platform's page sends the reader to its own guide
+            (folder / guide.relative_to(root)).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(guide, folder / guide.relative_to(root))
     if variant:
         (folder / "BASE_VERSION").write_text("6.1.0\n", encoding="utf-8")
         (folder / "VARIANT_SYNC.md").write_text("# x\n\n## 所屬系列\n\n基板 `6.1.0`，`e93b51d`。\n\n" + "".join(
@@ -121,9 +124,9 @@ def test_610_readme_is_made(tmp):
     a desktop keeps the wide one also when the GitHub account has a fixed theme (its script switches on every source it reads as dark)."""
     folder = i610_readme_copy(tmp, "made")
     expect("readme build: the files in the repo are what the template gives", "readme_build.py", 0, "--repo", folder, says="README_BUILD: PASS")
-    i610_swap("templates/readme/text.json", "一張工單走完全程", "換過的字", 9)(folder)
+    i610_swap("templates/readme/text.json", "貼一段話，就開始", "換過的字", 9)(folder)
     expect("readme build: a changed text shows as STALE and nothing is written", "readme_build.py", 1, "--repo", folder,
-           says=["STALE README.md", "STALE assets/readme/hero-zh-wide-dark.svg", "README_BUILD: FAIL"])
+           says=["STALE README.md", "STALE assets/readme/end-zh-wide-dark.svg", "README_BUILD: FAIL"])
     expect("readme build: --write writes them", "readme_build.py", 0, "--repo", folder, "--write", says="written=")
     expect("readme build: and then they are the same", "readme_build.py", 0, "--repo", folder, says="stale=0")
     (folder / "templates/readme/text.json").write_text("{", encoding="utf-8")
@@ -137,6 +140,28 @@ def test_610_readme_is_made(tmp):
     svg = build.draw('<svg viewBox="0 0 9 9"><text class="ink" x="4" y="9" font-size="10">{{k}}</text></svg>', {"k": ["甲\n乙", "a & b"]}, "zh", "dark")
     check("readme build: a line break is a new line of the same column", '甲<tspan x="4" dy="15.0">乙</tspan>' in svg, svg[-200:])
     check("readme build: text is escaped", "a &amp; b" in build.draw('<svg><text x="4" y="9" font-size="10">{{k}}</text></svg>', {"k": ["甲", "a & b"]}, "en", "light"))
+
+
+def test_610_a_platform_changes_words_only(tmp):
+    """KI-527: a platform's README_REPO.json changes values of the page and words in a picture, never the template; a word that is not
+    there is an error; base_sync_check takes the pages that are made this way without an entry, and still stops one that was edited."""
+    folder = i610_readme_copy(tmp, "platform")
+    (folder / "README_REPO.json").write_text(json.dumps({"title": "Tool-X", "words": {"end": {"h": ["甲平台開始", "Start on X"]}}}), encoding="utf-8")
+    expect("readme platform: its own words make other files", "readme_build.py", 0, "--repo", folder, "--write", says=["WROTE README.md", "WROTE assets/readme/end-zh-wide-dark.svg"])
+    page, drawn = (folder / "README.md").read_text(encoding="utf-8"), (folder / "assets/readme/end-zh-wide-dark.svg").read_text(encoding="utf-8")
+    check("readme platform: the title and the word are there, the rest of the picture stays", page.startswith("# Tool-X\n") and "甲平台開始" in drawn and "MIT 授權" in drawn, drawn[-300:])
+    sync = load_tool_240("base_sync_check")
+    files = {p.relative_to(folder).as_posix(): p.read_bytes().replace(b"\r\n", b"\n") for p in folder.rglob("*") if p.is_file()}
+    made = sync.made_pages(files)
+    check("readme platform: base_sync_check knows what is made", {"README.md", "README.en.md", "assets/readme/end-zh-wide-dark.svg"} <= made, sorted(made)[:5])
+    files["README.md"] += b"x\n"
+    check("readme platform: a page edited by hand is not", "README.md" not in sync.made_pages(files) and "README.en.md" in sync.made_pages(files))
+    check("readme platform: without README_REPO.json nothing is taken as made", not sync.made_pages({k: v for k, v in files.items() if k != "README_REPO.json"}))
+    spoiled = mutant(TOOLS / "base_sync_check.py", [("if files.get(path) == text.encode(\"utf-8\")}", "}")], "i610_made_any")
+    if spoiled is not None:
+        killed("readme platform: taken as made without looking at the bytes", "README.md" in spoiled.made_pages(files))
+    (folder / "README_REPO.json").write_text(json.dumps({"words": {"end": {"hh": ["x", "x"]}}}), encoding="utf-8")
+    expect("readme platform: a word that is not in the picture is an error", "readme_build.py", 2, "--repo", folder, says="README_BUILD: INVALID ValueError")
 
 
 def test_610_start_is_read_first(tmp):
