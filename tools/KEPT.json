@@ -420,9 +420,10 @@
    "checks": [
     "ki419 it fails and says both ways out",
     "test_ki_419_a_vague_word_fails_an_order DIED",
-    "SCOPE: vague entry: 相關檔案"
+    "SCOPE: vague entry: 相關檔案",
+    "ki419 禁止"
    ],
-   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；看不出是哪個檔照樣不過，總監讀字放行的那一步不需要了（610 a1）"
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；看不出是哪個檔照樣不過，總監讀字放行的那一步不需要了（610 a1）；FORBIDDEN 旁邊有指得出位置的就只提醒：沒寫進 SCOPE 的檔 scope_check.py 本來就擋"
   },
   {
    "kind": "old test",

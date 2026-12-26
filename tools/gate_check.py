@@ -379,41 +379,34 @@ NAMED = r"[\w-]+\.[A-Za-z]\w*|[\w.-]+(?:[/\\][\w.-]+){2,}|[\w.-]+[/\\](?![\w.-])
 SEEN = re.compile(r"""\d|`[^`]+`|「[^」]+」|『[^』]+』|«[^»]+»|"[^"]+"|“[^”]+”|(?<!\S)--?[A-Za-z]|[<>=≤≥＜＞＝]|""" + NAMED)
 RUNS = re.compile(r"(?<!\S)--?[A-Za-z]|`[^`\s]+[ \t][^`]*`|`[\w-]+`|[\w-]+\.(?:py|sh|ps1|bat|cmd|exe|js|mjs|cjs|ts|rb|pl)\b")  # a command: its exit code can be compared
 WAY = re.compile(RUNS.pattern + r"|`[^`]+`|" + NAMED)
-ROWS_FROM = (6, 1, 0)  # an order written for these rules: a row with no type is AUTO, and the DISPATCH line names the rows of READ_AC
+ROWS_FROM = (6, 1, 0)  # an order written for these rules: a row with no type is AUTO
 PLACE_WAYS = "寫檔名、資料夾（後面加 `/`）或 glob；說明寫在 ` #` 後面；名字真的長這樣就用反引號包起來，沒有就寫 `- NONE`"
 
 
 def row_lacks(ac, row, checks, file=None):
-    """6.1.0 (KI-515): (what an AUTO row lacks to be told passed or not, what a person reads before it goes out). 怎麼驗 or CHECKS holds a command or a file, 預期
-    something to compare with; PASS and OK are the exit code of a command. Each cell stands by itself; which words are vague is not guessed. FILE: what the
-    order makes, for the example."""
-    how, wanted = row.get("how verified", ""), row.get("expected", "")
-    way, lacks = ac in checks or WAY.search(how), []
-    if how.strip() and not way:
+    """6.1.0 (KI-515): what an AUTO row lacks to be told passed or not. A command in CHECKS (its own, or the one it names) settles it, whatever the cells say; the one who takes the order reads
+    what they mean (work_rules.md). Without one 怎麼驗 holds a command or a file, and 預期 something to compare with; PASS and OK are the exit code of a
+    command. Which words are vague is not guessed. FILE: what the order makes, for the example."""
+    if ac in checks or any(other in checks for other in re.findall(r"CHECKS[ \t]+(AC-[\w-]+)", row.get("how verified", ""))):
+        return []
+    how, wanted, lacks = row.get("how verified", ""), row.get("expected", ""), []
+    if how.strip() and not WAY.search(how):
         named = re.search(NAMED, row.get("requirement", ""))
         named = named[0] if named else file
         lacks.append(f"「怎麼驗」沒有指令也沒有檔案，寫「看 `{named}`」" if named and not RUNS.search(named) else f"「怎麼驗」沒有指令也沒有檔案，在 CHECKS: 下加一行 `- {ac}: [\"python\", \"-I\", \"-m\", \"unittest\"]`")
-    if wanted.strip() and not SEEN.search(re.sub(r"\bAC-[\w-]+", "", wanted)) and not (wanted.strip(" `") in ("PASS", "OK") and (ac in checks or RUNS.search(how))):
-        lacks.append("「預期」沒有可對照的東西，" + ("改成 `exit 0`" if ac in checks or RUNS.search(how) else "寫數字或原字，例如 `缺 0 項`"))
-    vague = [f"{name}「{said.strip()[:60]}」" for name, said, found in (("要求", row.get("requirement", ""), SEEN), ("怎麼驗", how, WAY)) if not (found.search(said) or said is how and ac in checks and "CHECKS" in said)]
-    return lacks, "、".join(vague)
+    if wanted.strip() and not SEEN.search(re.sub(r"\bAC-[\w-]+", "", wanted)) and not (wanted.strip(" `") in ("PASS", "OK") and RUNS.search(how)):
+        lacks.append("「預期」沒有可對照的東西，" + ("改成 `exit 0`" if RUNS.search(how) else "寫數字或原字，例如 `缺 0 項`"))
+    return lacks
 
 
-def approved_line(path, text, data):
-    """The log line that approved this very order, or "": its latest DISPATCH line in the DIRECTOR_LOG.md beside its folder has its hash as it is now."""
+def was_sent(path, text, data):
+    """Was this very order sent out: its latest DISPATCH line in the DIRECTOR_LOG.md beside its folder has its hash as it is now."""
     ids = order_ids(text, path)
     for folder in list(pathlib.Path(path).resolve().parents)[:2]:
-        lines = [(line, m) for line in log_lines(read_or_none(folder / "DIRECTOR_LOG.md") or "") for m in [DISPATCH.fullmatch(line)] if m and m.group(1) in ids]
-        if lines:
-            return lines[-1][0] if lines[-1][1].group(3).lower() == order_hash(data) else ""
-    return ""
-
-
-def rows_to_read(text, checks=None):
-    """{AC: which cells} of the AUTO rows that can be told passed or not, but say in 要求 or 怎麼驗 nothing that can be looked up."""
-    checks, new = order_checks(text, []) or {} if checks is None else checks, (rules_version(text) or (0,)) >= ROWS_FROM
-    said = {ac: row_lacks(ac, row, checks) for ac, row in ac_table(text).items() if row.get("type", "AUTO" if new else "") == "AUTO"}
-    return {ac: vague for ac, (lacks, vague) in said.items() if vague and not lacks}
+        sent = [m.group(3).lower() for m in map(DISPATCH.fullmatch, log_lines(read_or_none(folder / "DIRECTOR_LOG.md") or "")) if m and m.group(1) in ids]
+        if sent:
+            return sent[-1] == order_hash(data)
+    return False
 
 
 def names_place(item, text, roots):
@@ -495,11 +488,13 @@ def check_paths(key, text, problems, notes, roots=()):
     elif not items:
         problems.append(f"{key}: no entries (write `- NONE` when nothing applies)")
     else:
+        held = key == "FORBIDDEN" and any(not unset(item) and names_place(item, text, roots) for item in items)  # what is not in SCOPE is outside anyway (scope_check.py)
         for item in items:
             if not filled(key, item, problems):
                 continue
             if not names_place(item, text, roots):
-                notes.append(f"NOT_CHECKED {key}: {item}: 這台電腦沒有這張單的專案，查不到是不是資料夾") if not_looked_up(item, text, roots) else problems.append(f"{key}: vague entry: {item}（看不出是哪個檔或資料夾；{PLACE_WAYS}）")
+                notes.append(f"NOT_CHECKED {key}: {item}: 這台電腦沒有這張單的專案，查不到是不是資料夾") if not_looked_up(item, text, roots) else notes.append(
+                    f"{key}: {item}: 指不出是哪個檔，程式不照這一項擋；沒列在 SCOPE 的檔照樣算越界") if held else problems.append(f"{key}: vague entry: {item}（看不出是哪個檔或資料夾；{PLACE_WAYS}）")
             if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
@@ -1421,7 +1416,7 @@ def resume_limits_for(path, config, notes):
     return size_tool().config_limits(found, notes)
 
 
-def check_order(text, notes, roots=(), sent=""):
+def check_order(text, notes, roots=(), sent=False):
     problems = []
     for key in ORDER_FIELDS:
         m = re.search(rf"^\s*{re.escape(key)}\s*=\s*(.*)$", text, re.M)
@@ -1462,20 +1457,13 @@ def check_order(text, notes, roots=(), sent=""):
             problems.append(f"CHECKS: {ac} is {kind}; only an AUTO criterion has a check to rerun")
     if new or not sent:
         made = re.search(r"(?m)^REQUIRED_CHANGES:[ \t]*\n-[ \t]+`?([^\s`]+\.\w+)", text)
-        short = {ac: row_lacks(ac, row, checks or {}, made and made[1])[0] for ac, row in rows.items() if row.get("type", "AUTO" if new else "") == "AUTO"}
+        short = {ac: row_lacks(ac, row, checks or {}, made and made[1]) for ac, row in rows.items() if row.get("type", "AUTO" if new else "") == "AUTO"}
         for ac, lacks in short.items():
             if lacks:
                 problems.append(f"{ac}: 判不出過不過：{'；'.join(lacks)}；要人看的，類型改成 REVIEW")
         for ac, row in rows.items():  # an older form without types: the three cells together
             if "type" not in row and not new and ac not in (checks or {}) and not SEEN.search(" ".join(row.get(name, "") for name in ("requirement", "how verified", "expected"))):
                 problems.append(f"{ac}: 判不出過不過：三格都沒有查得到的東西；加「類型」欄，或在 CHECKS: 下加一行 `- {ac}: [\"python\", \"-I\", \"-m\", \"unittest\"]`")
-        read = rows_to_read(text, checks or {})
-        if read:
-            notes.append("READ_AC 判得出過不過，但這幾格寫得含糊，發出去的人自己讀過：" + "；".join(f"{ac} {what}" for ac, what in read.items()))
-        known = re.search(r"\bREAD_AC=([\w,-]+)", sent)
-        unread = [ac for ac in read if sent and ac not in (known.group(1).split(",") if known else [])]
-        if unread:
-            problems.append(f"READ_AC: 派工行沒寫讀過 {'、'.join(unread)}；讀完，把 `gate_check.py --hash` 印的派工行整行貼進 DIRECTOR_LOG.md")
     if RUNTIME.order_level(text)[0] == "Strict":
         unchecked = [ac for ac, row in rows.items() if (row.get("type") or "AUTO") == "AUTO" and ac not in (checks or {})]
         if unchecked:
@@ -4234,9 +4222,7 @@ def main():
         if is_order(text, path) and spec_gate_failed(path, a.brief):  # 3.0.0 (R6): no DISPATCH line before the spec passes
             missing.append(path)
         else:
-            read = rows_to_read(text)  # 6.1.0 (KI-515): shown to who approves, and kept in the line he logs
-            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest} | ACK_BY={ack_by(path)}" + (f" READ_AC={','.join(read)}" if read else ""))
-            print("".join(f"  ~ READ_AC {ac} {what}：寫得含糊，讀過再發\n" for ac, what in read.items()), end="")
+            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest} | ACK_BY={ack_by(path)}")
         if identity:
             print(f"  - {identity}")
         if is_order(text, path):  # 6.0.0 (KI-477)
@@ -4423,7 +4409,7 @@ def main():
         else:
             problems = (check_verdict(text, notes, self_check_level(files[0], a.config, notes)) if kind == "verdict"
                         else check_report(text, notes, files[0].resolve().parent) if kind == "report"
-                        else check_order(text, notes, order_roots(files[0], text, a.repo), approved_line(files[0], text, files[0].read_bytes())) if kind == "order"
+                        else check_order(text, notes, order_roots(files[0], text, a.repo), was_sent(files[0], text, files[0].read_bytes())) if kind == "order"
                         else sibling_tool("request_ledger").handover_problems(text, files[0].resolve().parent) if kind == "po-message"
                         else CHECKS[kind](text, notes))
             if kind == "verdict" and (a.match or candidate):

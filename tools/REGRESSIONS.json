@@ -6025,7 +6025,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "an entry of SCOPE / FORBIDDEN that names no file, folder or glob fails an order in every language; a word like etc. or 適當 inside a real name fails nothing"
+      "expect": "an entry of SCOPE that names no file, folder or glob fails an order in every language, and so does a FORBIDDEN list where no entry names one (beside one that does it is said, not stopped: what is not in SCOPE is outside anyway); a word like etc. or 適當 inside a real name fails nothing"
     },
     {
       "name": "test_610_words_what_a_row_is_checked_by",
@@ -6033,7 +6033,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "an AUTO acceptance row needs a command or a file in how it is checked (or CHECKS) and something to compare with in what is expected, each cell by itself, in every language; all rows that lack it are listed at once with a line to copy; REVIEW and PO rows are read by a person"
+      "expect": "an AUTO acceptance row with a command in CHECKS is never stopped for its words; without one it needs a command or a file in how it is checked and something to compare with in what is expected, each cell by itself, in every language; all rows that lack it are listed at once with a line to copy; REVIEW and PO rows are read by a person"
     },
     {
       "name": "test_610_words_a_card_in_another_language",
@@ -6108,12 +6108,12 @@
       "expect": "ROUTINE is doubted by new files in SCOPE, a source is asked for by TRACES_TO, an order is blank when fewer than two lines are filled in; no word of the order is looked for, in any language"
     },
     {
-      "name": "test_610_words_what_who_approves_has_read",
+      "name": "test_610_words_an_order_already_sent",
       "ki": "KI-515",
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "an order sent out under older rules and not changed since is not held by the new row rule (the three real orders of 6.0.0 go on and are handed in); vague cells of rows a command settles are printed with the DISPATCH line and named in it"
+      "expect": "an order sent out under older rules and not changed since is not held by the new row rule (the three real orders of 6.0.0 go on and are handed in); one changed after it went out is looked at again"
     }
   ]
 }

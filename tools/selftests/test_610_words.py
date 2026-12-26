@@ -24,12 +24,21 @@ def test_610_words_what_an_order_names(tmp):
                         "a note": "src/**（新）", "spaces": "docs/my notes.md", "a comment": "src/**  # 等等", "nothing": "NONE"}.items():
         code, out = code_of(scope=scope)
         check(f"610 a1 {name}: fine", code == 0 and "vague" not in out, out[-600:])
-    code, out = code_of(scope="samples")
-    check("610 a1 a bare name, and nothing of the project is here: said, not stopped", code == 0 and "NOT_CHECKED SCOPE: samples" in out, out[-600:])
-    code, out = code_of(scope="assets\n- samples")
-    check("610 a1 a bare name that is not there, in a project that is", code == 1 and "vague entry: samples" in out, out[-600:])
+    code, out = code_of(scope="w610samples")
+    check("610 a1 a bare name, and nothing of the project is here: said, not stopped", code == 0 and "NOT_CHECKED SCOPE: w610samples" in out, out[-600:])
+    code, out = code_of(scope="assets\n- w610samples")
+    check("610 a1 a bare name that is not there, in a project that is", code == 1 and "vague entry: w610samples" in out, out[-600:])
     code, out = code_of(extra="\nThe samples are read from `parts/a.csv`.\n", scope="parts")
     check("610 a1 a folder the order names elsewhere: fine", code == 0, out[-600:])
+    forbid = lambda *items: run("gate_check.py", "--order", _write_text(root / "WO-001-a.md", re.sub(r"(FORBIDDEN:\n)(- .*\n)+", lambda m: m[1] + "".join(f"- {i}\n" for i in items), ORDER.format(base="abc123"))), cwd=root)  # noqa: E731
+    for words in ("其他所有專案檔案", "anything else", "その他すべて"):
+        code, out = forbid("docs/**", words)
+        check(f"610 a1 FORBIDDEN, {words} beside a place: said, not stopped", code == 0 and f"FORBIDDEN: {words}: 指不出是哪個檔" in out, out[-600:])
+        code, out = forbid(words, words + " 2")
+        check(f"610 a1 FORBIDDEN, {words}: no entry names a place", code == 1 and f"FORBIDDEN: vague entry: {words}" in out, out[-600:])
+    loose = mutant(TOOLS / "gate_check.py", [('held = key == "FORBIDDEN" and any(', 'held = key == "FORBIDDEN" or any(')], "w610_forbid")
+    if loose is not None:
+        killed("610 a1 FORBIDDEN", not any("vague" in p for p in loose.check_order(re.sub(r"(FORBIDDEN:\n)(- .*\n)+", r"\1- anything else\n", ORDER.format(base="abc123")), [])))
     gate = mutant(TOOLS / "gate_check.py", [("            if not names_place(item, text, roots):", "            if False:")], "w610_place")
     if gate is not None:
         killed("610 a1 the entry", not any("vague entry" in p for p in gate.check_order(w610_order(root, scope="関連ファイル").read_text(encoding="utf-8"), [])))
@@ -63,10 +72,10 @@ def test_610_words_what_a_row_is_checked_by(tmp):
         check(f"610 a1 row, how: {words}: which cell, and what to write", code == 1 and "AC-1: 判不出過不過：「怎麼驗」" in out and "「預期」" not in out and "看 `a.csv`" in out and "REVIEW" in out, out[-600:])
         code, out = look((good[0], good[1], words))
         check(f"610 a1 row, expected: {words}: the file in another cell does not help", code == 1 and "AC-1: 判不出過不過：「預期」" in out and "`exit 0`" in out and "「怎麼驗」" not in out, out[-600:])
-        check(f"610 a1 row, expected: {words}: nor does a command in CHECKS", look((good[0], good[1], words), extra=checks)[0] == 1)
-        code, out = look((words, words, "exit 0"), extra=checks)
-        check(f"610 a1 row, {words}: a command settles it, and who sends it out is told", code == 0 and f"READ_AC 判得出過不過" in out and f"AC-1 要求「{words}」、怎麼驗「{words}」" in out, out[-600:])
+        check(f"610 a1 row, {words}: a command in CHECKS settles it, whatever the cells say", look((words, words, words), extra=checks)[0] == 0)
         check(f"610 a1 row, a person looks: {words}", look((words, words, words), kind="REVIEW")[0] == 0 == look((words, words, words), kind="PO")[0])
+    code, out = look(good, ("26 張帳單", "跑CHECKS AC-1", "全過"), ("26 張帳單", "和 CHECKS AC-9 一起跑", "全過"), extra=checks)
+    check("610 a1 row, the command of another row it names settles it, when it is there", code == 1 and "AC-2: 判不出" not in out and "AC-3: 判不出過不過" in out, out[-600:])
     code, out = look((good[0], "看 a.csv", "PASS"))
     check("610 a1 row, a state with no command says nothing", code == 1 and "「預期」" in out, out[-600:])
     code, out = look(("x", "看一下", "很好"), good, ("y", "看一下", "很好"), ("z", "看一下", "3 筆"))
@@ -82,36 +91,25 @@ def test_610_words_what_a_row_is_checked_by(tmp):
     code, out = code_of("\nDW_RULES = 6.1.0\n", "順一順", "看一下", "3 筆")
     check("610 a1 row, no types in an order for these rules is AUTO", "「怎麼驗」" in out, out[-600:])
     vague = made.replace("{}", head + f"| AC-1 | AUTO | {good[0]} | 適當處理輸入 | 適當處理輸入 |\n")
-    for name, old, instead, gone in (("how", "if how.strip() and not way:", "if False:", "「怎麼驗」"), ("expected", 'if wanted.strip() and not SEEN.search(', 'if False and not SEEN.search(', "「預期」")):
+    for name, old, instead, gone in (("how", "if how.strip() and not WAY.search(how):", "if False:", "「怎麼驗」"), ("expected", 'if wanted.strip() and not SEEN.search(', 'if False and not SEEN.search(', "「預期」")):
         without = mutant(TOOLS / "gate_check.py", [(old, instead)], f"w610_{name}")
         if without is not None:
             killed(f"610 a1 row, {name}", gone not in "".join(without.check_order(vague, [])))
+    without = mutant(TOOLS / "gate_check.py", [("    if ac in checks or any(", "    if any(")], "w610_checks")
+    if without is not None:
+        killed("610 a1 row, CHECKS", any("判不出" in p for p in without.check_order(vague + checks, [])) and not any("判不出" in p for p in load_tool_240("gate_check").check_order(vague + checks, [])))
 
 
-def test_610_words_what_who_approves_has_read(tmp):
-    """A1: the vague cells of rows that can be told passed or not are printed with the DISPATCH line, their numbers stand in that line, and an order that went
-    out without them is held. An order approved under older rules and not changed since goes on: the three real orders of 6.0.0, in work and handed in."""
-    gate, root = load_tool_240("gate_check"), tmp / "w610_sent"
-    log = root / "DIRECTOR_LOG.md"
-    text = ORDER.format(base="abc123").replace("GOVERNANCE     = Standard", "GOVERNANCE     = Direct\nDW_RULES       = 6.1.0").replace(
-        "| AC-1 | parser accepts empty input | run test_parser | exit 0 | | | |", "| AC-1 | 順一順 | 看一下 | exit 0 | | | |\n| AC-2 | a.csv 有 3 筆 | `python t.py` | exit 0 | | | |") + '\nCHECKS:\n- AC-1: ["python", "t.py"]\n'
-    f502_write(root, {"orders/WO-001.md": text})
-    order = root / "orders/WO-001.md"
-    spec_brief_300(root)
-    _, out = run("gate_check.py", "--hash", order)
-    line = next((l.strip() for l in out.splitlines() if l.strip().startswith("DISPATCH ")), "")
-    check("610 read: the line he logs has the rows, and he sees them", line.endswith(" READ_AC=AC-1") and "~ READ_AC AC-1 要求「順一順」、怎麼驗「看一下」" in out, out)
-    held = lambda l: (log.write_text(l + "\n", encoding="utf-8"), [p for p in gate.check_order(text, [], (), gate.approved_line(order, text, order.read_bytes())) if p.startswith("READ_AC")])[1]  # noqa: E731
-    check("610 read: logged as printed, it goes", held(line) == [], held(line))
-    check("610 read: logged without the rows, it is held", len(held(line.replace(" READ_AC=AC-1", ""))) == 1 == len(held(line.replace("READ_AC=AC-1", "READ_AC=AC-11"))))
-    check("610 read: the tools that read the line still do", gate.dispatch_records(line).get("WO-001", ("",))[0] == "1" and len(load_tool_240("dispatch_check").dispatch_records(line)) == 1, line)
+def test_610_words_an_order_already_sent(tmp):
+    """A1: an order approved under older rules and not changed since goes on: the three real orders of 6.0.0, in work and handed in."""
+    gate = load_tool_240("gate_check")
     for file in sorted((TOOLS / "samples/orders").glob("*.md")):
         home = tmp / f"w610_{file.stem}"
         old = file.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
         f502_write(home, {f"orders/{file.name}": old, "DIRECTOR_LOG.md": "# log\n"})
         path = home / "orders" / file.name
-        rows = lambda: [p for p in gate.check_order(old, [], [home], gate.approved_line(path, old, path.read_bytes())) if "判不出" in p]  # noqa: E731
-        want = {"build": [], "review": ["AC-2", "AC-3", "AC-4", "AC-6"], "tests": ["AC-5"]}[file.stem]
+        rows = lambda: [p for p in gate.check_order(old, [], [home], gate.was_sent(path, old, path.read_bytes())) if "判不出" in p]  # noqa: E731
+        want = {"build": [], "review": ["AC-2", "AC-3", "AC-4", "AC-6"], "tests": []}[file.stem]
         check(f"610 sent: {file.stem} not sent yet: the rows nobody can judge", [p.split(":")[0] for p in rows()] == want, rows())
         name = gate.order_key(gate.order_identity(old, path)[0])
         _write_text(home / "DIRECTOR_LOG.md", f"2026-12-20 10:00 +08:00 | DISPATCH {name} rev=1 sha={gate.order_hash(path.read_bytes())} | ACK_BY=2026-12-21T10:00+08:00\n")
@@ -120,13 +118,14 @@ def test_610_words_what_who_approves_has_read(tmp):
         lines = "\n".join(f"| {ac} | exit 0 | e.json | {'PASS' if row['type'] == 'AUTO' else 'READY_FOR_REVIEW'} |" for ac, row in gate.ac_table(old).items())
         report = _write_text(home / "report.md", match_report(lines.splitlines(), "PASS", gate.order_hash(path.read_bytes())).replace("WO-001", name))
         code, said = run("gate_check.py", "--match", report, path, "--dispatch-log", home / "DIRECTOR_LOG.md", cwd=home)
-        check(f"610 sent: {file.stem} is handed in", not re.search("判不出|READ_AC|vague", said) and (code == 0 or gate.RUNTIME.order_level(old)[0] == "Strict"), said[-900:])  # a Strict one needs a commit and its evidence too
+        check(f"610 sent: {file.stem} is handed in", not re.search("判不出|vague", said) and (code == 0 or gate.RUNTIME.order_level(old)[0] == "Strict"), said[-900:])  # a Strict one needs a commit and its evidence too
         old = old.replace("| AC-1 |", "| AC-1  |", 1)
         _write_text(path, old)
         check(f"610 sent: {file.stem} changed after it went out: looked at again", [p.split(":")[0] for p in rows()] == want, rows())
-    wrong = mutant(TOOLS / "gate_check.py", [("        if unread:\n", "        if False:\n")], "w610_read")
+    wrong = mutant(TOOLS / "gate_check.py", [("            return sent[-1] == order_hash(data)", "            return False")], "w610_sent")
     if wrong is not None:
-        killed("610 read", not any(p.startswith("READ_AC") for p in wrong.check_order(text, [], (), line.replace(" READ_AC=AC-1", ""))))
+        _write_text(home / "DIRECTOR_LOG.md", f"2026-12-20 10:00 +08:00 | DISPATCH {name} rev=1 sha={gate.order_hash(path.read_bytes())} | ACK_BY=2026-12-21T10:00+08:00\n")
+        killed("610 sent", gate.was_sent(path, old, path.read_bytes()) and not wrong.was_sent(path, old, path.read_bytes()))
 
 
 W610_CARD = """# Card

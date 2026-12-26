@@ -46981,14 +46981,16 @@ def test_ki_419_a_vague_word_fails_an_order(tmp):
     subprocess.run(["git", "init", "-q"], cwd=top, check=True, capture_output=True)
     base = ORDER.format(base="abc123")
     f502_write(top, {"WO-001-a.md": base.replace("- src/**", "- 相關檔案"), "WO-002-b.md": base.replace("- src/**", "- `相關檔案`"), "WO-003-c.md": base,
-                     "WO-004-d.md": base.replace("FORBIDDEN:\n- ", "FORBIDDEN:\n- 其他相關檔案\n- ")})
+                     "WO-004-d.md": base.replace("FORBIDDEN:\n- src/frozen/**", "FORBIDDEN:\n- 其他相關檔案"), "WO-005-e.md": base.replace("FORBIDDEN:\n- ", "FORBIDDEN:\n- 其他相關檔案\n- ")})
     look = lambda name: run("gate_check.py", "--order", top / name)  # noqa: E731
     code, out = look("WO-001-a.md")
     check("ki419 it fails and says the way out", code == 1 and "SCOPE: vague entry: 相關檔案" in out and "反引號" in out, out)
     check("ki419 a clear order is not asked anything", look("WO-003-c.md")[0] == 0)
     check("ki419 it is really called that", look("WO-002-b.md")[0] == 0, look("WO-002-b.md")[1])
     code, out = look("WO-004-d.md")
-    check("ki419 禁止", code == 1 and "FORBIDDEN: vague entry" in out, out)
+    check("ki419 禁止: nothing in the list names a place", code == 1 and "FORBIDDEN: vague entry" in out, out)
+    code, out = look("WO-005-e.md")
+    check("ki419 禁止: one beside a place is said, not stopped (scope_check.py holds what is not in SCOPE)", code == 0 and "FORBIDDEN: 其他相關檔案: 指不出是哪個檔" in out, out)
     module = mutant(TOOLS / "gate_check.py", [("            if not names_place(item, text, roots):", "            if False:")], "ki419v_the")
     if module is not None:
         killed("ki419 the entry", not any("vague" in p for p in module.check_order((top / "WO-001-a.md").read_text(encoding="utf-8"), [])))
