@@ -220,6 +220,8 @@ def test_610_529_a_passage_a_program_wrote(tmp):
 def test_610_529_nothing_alike_is_not_shown_as_alike(tmp):
     """The case of 2026-12-27: "a list of the tools nobody uses" had been there for weeks as tool_use.py, in other words; three lines that had nothing to do
     with it were shown as most like it. Nothing alike: that is said, and the nearest subjects are named for the model to choose from."""
+    dw = [line for line in u610_have(u610_project(tmp, "u529i", {}), "點子清單")[1].splitlines() if "IDEAS.md" in line]
+    check("529: a file kept with others in one template is found", dw and "templates/DIRECTOR_FILES.md:" in dw[0], dw)
     root = u610_project(tmp, "u529o", {"DIRECTOR/PLAN.md": "# 計劃\n"})
     asked = "新做一支程式，把專案裡沒有人在用的工具列成清單"
     code, out = u610_have(root, asked)

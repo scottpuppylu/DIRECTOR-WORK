@@ -478,6 +478,11 @@ def spoken(row, most=200):
 LIKE = 2.0  # closest(): with less than this in common the words are not alike, and a line shown as like it only misleads
 
 
+def words_alike(text, score):
+    """Whether SCORE of closest() says anything for TEXT; a few words have less to share."""
+    return score >= min(LIKE, 0.3 * len(pairs(text)))
+
+
 def near_topics(text, rows, most=3):
     """The subjects whose names stand nearest to TEXT, for a reader to choose from: a name is two to eight characters long, so the characters it shares
     count too, the rare ones more, and the best clause under it. It only sorts: about four in five times the right one is among three."""
@@ -535,8 +540,8 @@ def have(asked, director=None, repo=None, most=6, transcript=None):
     names = {t["name"]: t for t in topics()}
     exact = [names[asked.strip()]] if asked.strip() in names else []
     by_name = [] if exact else near_topics(asked, rows)
-    keys = [r for t in by_name[:1] if named_in(t, asked) for r in key_rows(t, rows)][:2]
-    near = keys + [r for s, r in closest(asked, rows, most) if r not in keys and s >= LIKE][:most - len(keys)] if not exact else []
+    keys = [r for t in by_name[:1] if named_in(t, asked) for r in key_rows(t, rows)][:3]
+    near = keys + [r for s, r in closest(asked, rows, most) if r not in keys and words_alike(asked, s)][:most - len(keys)] if not exact else []
     if rows:
         looked.append((len(rows), f"條 DW {version()} 自己的規則、文件、工具、範本"))
     else:
@@ -645,7 +650,7 @@ def like_added(passages, director, repo, transcript=None, most=2):
     best = {}
     for line in lines:
         for score, row in closest(line, rows, most):
-            if score >= LIKE:
+            if words_alike(line, score):
                 best[row[0]] = max(best.get(row[0], (0, row)), (score, row), key=lambda x: x[0])
     subjects = near_topics(" ".join(lines), dw)
     keys = key_rows(subjects[0], dw)[:1] if subjects and named_in(subjects[0], " ".join(lines)) else []
@@ -670,7 +675,7 @@ def added_text(passages, rows, subjects, last=False):
     where = "、".join(pathlib.Path(name).name for name, _ in passages[:3])
     like = "、".join(f"{r[0]}「{part_like(r[3], new, 22)}」" for r in rows)
     choose = f"dw.py have {'／'.join(subjects[:2 if like else 3]) or '<主題>'}"
-    return (f"{where} 多了「{short(first, 24)}」。" + (f"已有相近的：{like}。是同一件就改原本那條、這裡留一句指過去；不是，看主題：{choose}（挑一個）"
+    return (f"{where} 多了「{short(first.replace('*', ''), 24)}」。" + (f"已有相近的：{like}。是同一件就改原本那條、這裡留一句指過去；不是，看主題：{choose}（挑一個）"
             if like else f"字面沒有相近的，不代表沒有：先挑最接近的主題查（{choose}，都不對就換說法查），有就改原本那條") + ("。這一輪不再問" if last else ""))
 
 

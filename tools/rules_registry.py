@@ -618,11 +618,23 @@ def text_rows(repo):
         if not words and path.is_file():
             words = plain_words(((ast.get_docstring(ast.parse(path.read_text(encoding="utf-8-sig"))) or "").strip().splitlines() or [name])[0])
         rows.append([f"tools/{name}.py", "工具", "", words or name])
-    for rel in parts(repo)["templates"]:
+    for rel in (name for name in parts(repo)["templates"] if "#" not in name):
         text = (repo / rel).read_text(encoding="utf-8-sig", errors="replace")
         heads = [plain_words(h) for h in re.findall(r"(?m)^#{1,3}\s+(.+)$", text)][:4] if rel.endswith(".md") else [plain_words(text[:160])]
         rows.append([rel, "範本", "", "；".join(h for h in heads if h)[:200] or rel])
+        rows += [[f"{rel}:{n}", title, "", words] for n, title, words in files_within(repo / rel)]
     return rows
+
+
+def files_within(path):
+    """[(line, file name, words)] of a template that holds several files, each under a heading with its name (KI-529: the list of ideas was there and no
+    question found it)."""
+    lines, out = path.read_text(encoding="utf-8-sig", errors="replace").splitlines() if path.suffix == ".md" else [], []
+    at = [(n, m) for n, line in enumerate(lines) for m in [re.match(r"##\s+([\w.-]+\.(?:md|jsonl?|html|txt|ya?ml)\b.*)", line)] if m]
+    for n, m in at:
+        body = " ".join(line.strip(" |#") for line in lines[n + 1:n + 9] if line.strip(" |#`-") and not line.startswith(("```", "## ")))
+        out.append((n + 1, re.match(r"[\w.-]+", m[1])[0], plain_words(f"範本 {m[1]}：{body}")[:220]))
+    return out
 
 
 def parts(repo):
@@ -634,7 +646,8 @@ def parts(repo):
         "sections": [f"{p.relative_to(repo).as_posix()}#{title}" for p in text_files(repo) for title in dict.fromkeys(t for _, t, words in sections(p) if words)],
         "rules": [r["id"] for r in json.loads((repo / REGISTRY).read_text(encoding="utf-8-sig"))["rules"]],
         "tools": [f"tools/{name}.py" for name in sorted(json.loads((repo / "tools" / "TOOL_WHEN.json").read_text(encoding="utf-8-sig"))["tools"])],
-        "templates": sorted(p.relative_to(repo).as_posix() for p in (repo / "templates").rglob("*") if p.is_file()),
+        "templates": [name for p in sorted((repo / "templates").rglob("*")) if p.is_file() for rel in [p.relative_to(repo).as_posix()]
+                      for name in [rel, *(f"{rel}#{title}" for _, title, _ in files_within(p))]],
         "guards": [g["id"] for g in json.loads(guard.read_text(encoding="utf-8-sig"))["rules"]] if guard.is_file() else [],
         "hints": sorted(set(re.findall(r"(?m)^  (H-\w+)\s+\d+\s", hints.split('"""')[1] if '"""' in hints else ""))),
     }
