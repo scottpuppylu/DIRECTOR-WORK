@@ -53,3 +53,17 @@ def test_b20_tests_running_work_is_still_seen(tmp):
     say("python first.py > run.log", "grows", "a\n")
     says = [say("tail -5 run.log", "grows", "from somebody else\n") for _ in range(3)]
     check("b20 482 a file that goes on growing is running work, whoever began it", "第 3 次" in says[2], says)
+
+
+def test_b20_490_a_platform_version_counts_its_own_modules(tmp):
+    """KI-490: a group whose tool loads the modules of a platform version was seen here without them. In that version its mark is another one,
+    so it runs without git too; the groups that have nothing to do with it stay as they were seen."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "b20_490")
+    (repo / "tools" / "alpha.py").write_text("A = 'block_rule_modules'\n", encoding="utf-8")
+    code = "import runpy, json, sys; print(json.dumps(runpy.run_path(sys.argv[1], run_name='x')['group_marks']()))"
+    marks = lambda: json.loads(subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code, str(repo / "tools" / "selftest.py")],
+                                              capture_output=True, encoding="utf-8").stdout.splitlines()[-1])
+    before = marks()
+    f502_write(repo, {"adapters/x/VARIANT.json": json.dumps({"block_rule_modules": ["adapters/x/hook.py"]})})
+    after = marks()
+    check("b20 490 only the group whose tool loads them has to run again", {name for name in before if before[name] != after[name]} == {"test_zz_alpha"}, (before, after))

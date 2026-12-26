@@ -48,6 +48,8 @@ import types
 import uuid
 
 TOOLS = pathlib.Path(__file__).resolve().parent
+# doctor.py for a test of Claude Code's settings files: in a platform version its own VARIANT.json would send doctor to that platform's hook files (KI-444)
+AS_CLAUDE_CODE = ("--variant-tools", str(TOOLS / "no-variant"))  # no such folder, so no adapter beside it
 TEMPLATES = TOOLS.parent / "templates"
 # 2.2.4: under a long TMP, git on Windows stops at 260 characters ("Filename too long"). core.longpaths=true for every
 # git that selftest starts, also inside the tools it runs.
@@ -5631,13 +5633,13 @@ def test_audit_names(tmp):
     check("setup refuses an unknown placeholder", done.returncode == 1 and "{user}" in done.stderr, done.stdout[-200:] + done.stderr)
 
     # doctor fills them in the same way before it looks for the file
-    done = tool(TOOLS / "doctor.py", "--repo", wt)
+    done = tool(TOOLS / "doctor.py", "--repo", wt, *AS_CLAUDE_CODE)
     line = next((x for x in done.stdout.splitlines() if " audit_log: " in x), "")
     check("doctor: the filled-in file has no entries yet", line.startswith("CONFIGURED_NOT_VERIFIED")
           and line.endswith(f"wt-{here}.jsonl has no entries yet"), done.stdout[-600:])
     target = pathlib.Path(wanted.replace("{container}", here))
     audit.append_entry(target, audit.hook_entry({"tool_name": "Read", "tool_input": {}}))
-    done = tool(TOOLS / "doctor.py", "--repo", wt)
+    done = tool(TOOLS / "doctor.py", "--repo", wt, *AS_CLAUDE_CODE)
     line = next((x for x in done.stdout.splitlines() if " audit_log: " in x), "")
     check("doctor verifies the filled-in file", line.startswith("ENFORCED") and f"file={target.resolve().as_posix()}" in line,
           done.stdout[-600:])
@@ -6034,7 +6036,7 @@ def test_doctor(tmp):
         env.update(env_change or {})
         env = {k: v for k, v in env.items() if v is not None}
         argv = [sys.executable, "-I", "-X", "utf8", str(TOOLS / "doctor.py"), "--repo", str(repo), "--home", str(home),
-                "--managed", str(folder / "managed.json"), "--fs-root", str(fs_root)]
+                "--managed", str(folder / "managed.json"), "--fs-root", str(fs_root), *AS_CLAUDE_CODE]
         argv += [x for p in path_claude for x in ("--path-claude", str(p))] + [str(x) for x in args]
         done = subprocess.run(argv, capture_output=True, encoding="utf-8", env=env)
         outputs.append(done.stdout + done.stderr)
@@ -6265,7 +6267,7 @@ def test_doctor_launch(tmp):
     def doc(*args):
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "doctor.py"), "--repo", str(main_repo),
                                "--home", str(home), "--managed", str(folder / "managed.json"), "--path-claude",
-                               str(folder / "none.py"), *[str(x) for x in args]], capture_output=True, encoding="utf-8")
+                               str(folder / "none.py"), *AS_CLAUDE_CODE, *[str(x) for x in args]], capture_output=True, encoding="utf-8")
         return done.stdout + done.stderr
 
     def check(name, ok, detail):
@@ -11289,8 +11291,11 @@ def group_facts():
 
 def group_marks():
     """{group: mark}: its text, that of the helpers it uses and of the tools it names. What was seen of a group is only true
-    as long as these stay the same."""
-    tools = {p.stem: digest_of(p.read_text(encoding="utf-8", errors="replace")) for p in TOOLS.glob("*.py")}
+    as long as these stay the same. A tool that loads the modules of a platform version (block_rule_modules) is not the tool that was
+    seen here: there it counts with them, so its groups run without git too."""
+    texts = {p.stem: p.read_text(encoding="utf-8", errors="replace") for p in TOOLS.glob("*.py")}
+    platform = "".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted((TOOLS.parent / "adapters").glob("*/VARIANT.json")))
+    tools = {name: digest_of(text + (platform if "block_rule_modules" in text else "")) for name, text in texts.items()}
     return {name: digest_of(text + "".join(tools.get(tool, "") for tool in sorted(tools_named(text)) if tool != "selftest"))
             for name, (_, text) in group_texts(suite_source(TOOLS)).items()}
 
@@ -15613,7 +15618,7 @@ def test_doctor_pre_tool_400(tmp):
         settings.write_text(json.dumps(data), encoding="utf-8")
 
     argv = ["--repo", str(repo), "--home", str(home), "--managed", str(folder / "managed.json"), "--fs-root",
-            str(folder), "--path-claude", str(fake)]
+            str(folder), "--path-claude", str(fake), *AS_CLAUDE_CODE]
     env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PID", "DW_GIT_MODE")}
     env["CLAUDE_CODE_EXECPATH"] = str(fake)
 
@@ -29117,7 +29122,7 @@ def test_ki_305_guard_wrapper(tmp):
     text = (root / "w" / "my_guard.py").read_text(encoding="utf-8")
     (root / "w" / "my_guard.py").write_text("OLD = 'hook_guard.py'\n" + text, encoding="utf-8")
     def doctor():
-        return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json")[1]
+        return run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json", *AS_CLAUDE_CODE)[1]
     out = doctor()
     check("ki305 doctor tests the wrapper, counts it, and says how old the tools under it are",
           "ENFORCED                 hook_guard: my_guard.py stands in" in out and "MISSING                  hook_guard:" not in out
@@ -29174,7 +29179,7 @@ def test_ki_312_mcp_terminals(tmp):
         local.write_text(json.dumps({"hooks": {"PreToolUse": entries, "PostToolUse": [setup.post_entry(audit)]},
                                      "permissions": {"allow": ["mcp__term__run_command", "mcp__docs__search", "mcp__term__*"]}}), encoding="utf-8")
     def seen():
-        return [x for x in run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json")[1].splitlines() if "MCP terminals" in x]
+        return [x for x in run("doctor.py", "--repo", repo, "--home", home, "--managed", root / "m.json", *AS_CLAUDE_CODE)[1].splitlines() if "MCP terminals" in x]
     write([other, old])
     rows = seen()
     check("ki312 doctor names the uncovered terminal tools, not the other MCP tools", len(rows) == 1 and rows[0].startswith("WARN")
@@ -32002,7 +32007,7 @@ def ki206_doctor_line(module, wt):
     import io
     saved, out = sys.argv, io.StringIO()
     try:
-        sys.argv = ["doctor.py", "--repo", str(wt)]
+        sys.argv = ["doctor.py", "--repo", str(wt), *AS_CLAUDE_CODE]
         with contextlib.redirect_stdout(out):
             module.main()
     except SystemExit:
@@ -32069,7 +32074,7 @@ def test_ki_206_hook_args_any_quoting(tmp):
             event: [{"matcher": "*", "hooks": [{"type": "command", "command": command}]}] for event in setup.POST_EVENTS}},
             indent=2), encoding="utf-8")
         repos[label] = (wt, log)
-        code, out = run("doctor.py", "--repo", wt)
+        code, out = run("doctor.py", "--repo", wt, *AS_CLAUDE_CODE)
         line = next((x for x in out.splitlines() if " audit_log: " in x), "")
         check(f"ki206 doctor reads the {label} --log path", line.startswith("CONFIGURED_NOT_VERIFIED")
               and line.endswith(f"{log.as_posix()} has no entries yet"), (command, line or out[-600:]))
