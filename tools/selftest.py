@@ -29759,7 +29759,7 @@ def test_ki_317_report_is_not_its_own_proof(tmp):
     check("ki 317: tests ordered, no RAN line: a WARN, exit unchanged", code == 0 and "WARN no_ran: the order asks for tests"
           in out and "REPORT_VS_AUDIT: NONE" in out, out)
     code, out = run(tool, sub_agent, "TESTS: 12/12 PASS\n", "--order", folder / "orders" / "WO-2-x.md")
-    check("ki 317: a pass with no command is a WARN too", code == 0 and "WARN no_ran: TESTS: says a pass" in out, out)
+    check("ki 317: a pass with no command is a WARN too", code == 0 and "WARN no_ran: TESTS: is filled in" in out, out)
     code, out = run(tool, sub_agent, "ORDER: WO-2-x.md REVISION 1\nDONE: the plan\n")
     check("ki 317 counter: no tests asked: a note, no WARN", code == 0 and "WARN" not in out and "nothing was checked" in out, out)
     code, out = run(tool, sub_agent, asked + claim)

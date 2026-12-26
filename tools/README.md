@@ -1131,7 +1131,7 @@ python -I -X utf8 report_vs_audit.py --report <報告.md> --log <動作紀錄.js
 - 5.1.0（KI-317）：寫報告的那一步不能替報告作證。
   - 比對前去掉「只是寫出去的文字」：`cat`／`tee` 這類指令的 heredoc 內文、寫進檔案的 PowerShell here-string、腳本裡的報告行（`RAN:`、`TESTS:`、`` - `指令` ``）的反引號內容，和 `ran_line.py --cmd` 的文字。交給 bash、ssh、python 執行的 heredoc 照樣比；同一個呼叫裡真的跑過的指令也照樣算。
   - 動作紀錄有 agent 編號時，OK 行多印 `agent=<編號>`（主 session 是 `agent=main`），看得出是誰跑的；舊紀錄沒有編號就不印。
-  - 報告沒有 `RAN:` 行時不再安靜：工單要求跑測試，或 `TESTS:`／`EVIDENCE:` 寫了通過卻沒有指令，印 `WARN no_ran`；都沒有就印一行註記，說明 NONE 是「沒東西可查」，不是通過。exit code 都不變。工單用 `--order 檔` 指定；不給就照報告的 `ORDER:` 找報告旁邊或上層的 `orders/`。
+  - 報告沒有 `RAN:` 行時不再安靜：工單有鎖定測試、CHECKS 或 AUTO 驗收列，或 `TESTS:` 填了卻沒有指令，印 `WARN no_ran`；寫了指令但沒寫 `exit=`，列「這行沒寫結束碼」，紀錄裡它失敗而 `RESULT` 是 PASS 就不過；都沒有就印一行註記，說明 NONE 是「沒東西可查」，不是通過。exit code 都不變。工單用 `--order 檔` 指定；不給就照報告的 `ORDER:` 找報告旁邊或上層的 `orders/`。
 
 ## ran_line.py（2.2.5）
 

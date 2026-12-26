@@ -565,10 +565,9 @@
    ]
   },
   "report_vs_audit:runs": {
-   "basis": "words",
-   "basis_on": "執行紀錄裡的結束碼，對報告寫的 exit=n",
-   "other_languages": "沒寫 exit= 時才看 PASS／OK／通過；別的語言寫 exit=0 就會比對",
-   "read_exit": "mark:exit",
+   "basis": "fact",
+   "basis_on": "執行紀錄裡的結束碼，對報告寫的 exit=n；沒寫的，紀錄失敗而 RESULT 是 PASS",
+   "other_languages": "same",
    "code": [
     "tools/report_vs_audit.py:claim_from"
    ]
