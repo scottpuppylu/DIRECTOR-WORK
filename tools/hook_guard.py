@@ -7415,6 +7415,10 @@ def not_text(command, shell_name, plain=lambda name, args: False, depth=0):
                 targets[i] = given[0] if len(given) == 1 else target
             if any("$" in t or not t.endswith(TEXT_FILES) for t in targets):
                 return command
+            for _, given in parse_seps(text, shell_name, {}) if shell_name == "bash" else ():
+                # NAME='some words' before a program (env, time and ! too) is given to it, and it may run them: searched, whatever the program is
+                before = given[:len(given) - len(strip_wrappers(given, shell_name)[0])]
+                parts += [" ".join([w, *(t for k, t in held.items() if k in w)]) for w in map(str, before) if re.search(r"=.*[\s$`\\]", w, re.S)]
             written += [re.split(r"[\\/]", t)[-1] for t in targets]
             if not commands:
                 parts.append(whole)  # NAME=value: kept, and searched
@@ -7475,8 +7479,7 @@ READ_ONLY = frozenset("grep egrep fgrep cat ls head tail wc cut tr nl diff cmp d
 READ_GIT = frozenset("status log show diff rev-parse ls-files ls-tree blame cat-file merge-base rev-list describe".split())
 READ_JOIN = frozenset("do then else elif if while until ! time".split())  # what stands before a command
 READ_ALONE = frozenset("done fi { }".split())
-READ_NAME = r"(?!(?:PATH|IFS|ENV|HOME|XDG\w*|BASH\w*|SHELLOPTS|PS\d|PROMPT_COMMAND|\w*PAGER|\w*EDITOR|GIT\w*|LD_\w*|LESS\w*|PYTHON\w*)(?!\w))[A-Za-z_]\w*"
-READ_SET = re.compile(READ_NAME + "=")
+READ_SET = re.compile(r"([A-Za-z_]\w*)=(.*)", re.S)
 READ_VALUE = re.compile(r"\$(?:\w+|[?#@*]|\{\w+(?:(?:[#%,^/]|:[-+?])[^{}$`()'\"\\]*|:\d+(?::\d+)?)?\}|\(\([\d\s+*/%-]*\)\))", re.A)
 READ_AWAY = re.compile(r"(?:(?:&>>?|\d?>)[ \t]*/dev/null|\d?>&[12])(?=[\s;|&)]|$)", re.A)
 READ_SED_AT = r"(?:\d+|\$|/(?:\\.|[^/\\\n])+/I?)"
@@ -7640,6 +7643,11 @@ def reads_code(name, words):
     return bool(text)
 
 
+def own_name(name):
+    """Is this a name of the line alone? One the environment already has goes to every program the line starts, and may be a command for it."""
+    return re.fullmatch(r"[A-Za-z_]\w*", name) and name not in ("IFS", "HOME") and name.upper() not in map(str.upper, os.environ)
+
+
 def values_free(found):
     """May a name set in this line hold an option, or text from a file or another command (but the number of a commit)?"""
     for words in found:
@@ -7658,9 +7666,9 @@ def one_reads(words, free):
     if not words or words[0][0] in READ_ALONE:
         return len(words) < 2 or one_reads(words[1:], free)
     if words[0][0] == "for":
-        return bool(re.fullmatch(READ_NAME, words[1][0])) and (len(words) == 2 or words[2][0] == "in")
-    if all(READ_SET.match(raw) for raw, _ in words):
-        return True
+        return bool(own_name(words[1][0])) and (len(words) == 2 or words[2][0] == "in")
+    if all(READ_SET.fullmatch(raw) for raw, _ in words):  # several words in one value may be a command for later
+        return all(own_name(set_name) and ("$(" in raw or not re.search(r"\s", value)) for raw, plain in words for set_name, value in [READ_SET.fullmatch(plain).groups()])
     if re.fullmatch(r"(?:LC_ALL|LANG)=[\w.-]*", words[0][0]):
         words = words[1:]
     name, given = words[0][0], [plain for _, plain in words[1:]]
@@ -7670,14 +7678,14 @@ def one_reads(words, free):
     if name in ("test", "["):
         return not any(a in ("-v", "-R") for a in given) and not (loose and free)
     if name == "read":
-        return all(re.fullmatch(rf"-[rs]+|{READ_NAME}", a) for a in given)
+        return all(re.fullmatch("-[rs]+", a) or own_name(a) for a in given)
     if name == "sort":
         return not loose and not any(re.match(r"-\w*o|--[oc]", a) for a in given)
     if name == "uniq":
         return not loose and sum(a[:1] != "-" for a in given) < 2
     if name == "find":
         return not loose and not any(re.match(r"-(?:exec|ok|delete|f)", a) and a != "-follow" for a in given)
-    if loose and free:
+    if name == "git" and any("$(" in READ_COMMIT.sub("", raw) for raw, _ in words) or free and (loose or name == "git"):
         return False
     if name == "git":
         while given[:1] == ["-C"]:
@@ -7696,6 +7704,11 @@ def only_reads(command):
         return bool(found) and all(one_reads(words, free) for words in found)
     except Exception:  # noqa: BLE001 - what cannot be read is not proved
         return False
+
+
+def escapes_read(text):
+    """The text with \\t, \\x20 and \\040 as echo, printf, sed and $'...' read them: python\\tconsent.py\\tgrant is three words."""
+    return re.sub(r"\\(?:x([0-9a-fA-F]{1,2})|0?([0-7]{2,3})|[abefnrtv])", lambda m: chr(int(m[1], 16) if m[1] else int(m[2], 8) % 256 if m[2] else 32), text)
 
 
 def consent_run(command, shell):
@@ -7718,6 +7731,8 @@ def consent_run(command, shell):
             pass
         looks = lambda name, args: (consent_words(name, args) or [""])[0] in ("messages", "show", "status", "--help", "-h")  # noqa: E731
         left = not_text(text, kind, looks)
+        if kind == "bash" and "\\" in left:
+            left += "\n" + escapes_read(left)
         named = CONSENT_NAMED.search(left) or own and re.search(re.escape(pathlib.Path(own[0]).name), left, re.I)
         if named and (re.search(rf"\b{CONSENT_VERBS}\b", left) or re.search(r"consent\.py[\"']?[\s,]+[\"']?[$({]", left)):
             line = next((x for x in left.splitlines() if named.group(0) in x), left)
