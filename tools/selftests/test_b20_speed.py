@@ -679,7 +679,7 @@ exec "$@"
     check("b20 513 every group once, and what it looked at", code == 0 and "selftest: 3/3 passed" in out and 'LOOKS test_zz_other ["tools/alpha.py"]' in out, out[-900:])
     code, out = ran("os._exit(3)")
     check("b20 513 a group whose process ends", code == 1 and "test_zz_beta DIED" in out and "selftest: 2/3 passed" in out, out[-900:])
-    code, out = ran("os.kill(os.getppid(), 9)", "1")
+    code, out = ran("os.kill(os.getppid(), 9); os._exit(0)", "1")
     check("b20 513 the traced run ends: what is left is a failure too", code == 1 and "test_zz_beta DIED: its process ended" in out and "test_zz_other DIED: never ran" in out and "selftest: 1/3 passed" in out, out[-900:])
 
 

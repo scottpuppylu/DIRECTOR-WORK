@@ -12326,7 +12326,7 @@ def run_groups(groups):
     if len(times) > 1:
         print(f"GROUPS {len(times)}/{len(names)} jobs={JOBS} minutes={(time.monotonic() - start) / 60:.1f}; slowest: "
               + ", ".join(f"{name} {seconds:.0f}s" for seconds, name in sorted(times, reverse=True)[:5]))
-    old = times_old(names, facts_of_times, times) if len(names) > 40 else None  # a few picked by hand say nothing of the parts
+    old = times_old(names, facts_of_times, times) if len(names) > 40 and ONLY is None else None  # a few picked by hand, or the fast ones, say nothing of the parts
     if old:
         print(old)
 
