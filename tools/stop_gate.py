@@ -15,15 +15,16 @@ items with status pending / in_progress / completed / blocked) or else the todo_
 (RESUME_STATE.md): `- [ ] item` open, `- [x] item` done; an open item that says BLOCKED or 卡住 is blocked.
 5.1.0 (KI-288): an item already handed to someone else is not work this session can do. `WAITING_ON: <order, worker or
 job> CHECK_BY: <ISO time>` in its text makes it waiting: N16 does not name it until CHECK_BY; from then on it is open
-again (go and check that worker). No CHECK_BY, an unreadable one, or WAITING_ON naming the user keeps it open. A time
-without a zone is this computer's local time.
+again (go and check that worker). No CHECK_BY, an unreadable one, or a WAITING_ON that names nothing one can point at (6.1.0: an
+order, a run, a PID, a file, an address, a time) keeps it open. A time without a zone is this computer's local time.
 5.1.0 (KI-292): a BLOCKED item may say when to look again, `UNBLOCK_AT: <ISO time or date>`: from then on it is open
 again, and all such items (a passed CHECK_BY too) are named in one line. With no readable time it stays blocked; those
 are listed in one `~ NOTE` line. `- [-] item` is cancelled: not open, counted on its own, and one with no reason in its
 text is a REMIND. A `- [ ]` in the middle of a line is an item nobody sees: `TODO_INLINE line <n>`, a REMIND.
 5.0.0 (KI-045): a todo source that cannot be read (no file, no `TODO` heading, a broken task list) is not "all
 done": the stop is BLOCKed once (`TODO_UNKNOWN`, saying to add the heading), unless a legal stop below applies; a guard
-that cannot see the list must not wave the stop through. templates/RESUME_STATE.md has the `## TODO` section.
+that cannot see the list must not wave the stop through. templates/RESUME_STATE.md has the `## TODO` section. 6.1.0 (KI-522), the only
+exception: no to-do file at all and a conversation that did nothing but read (only_talk). A stop with nothing to say prints nothing.
 
 The three legal stops (nothing else is a reason; waiting for background work, or for the user to open a session or
 act, is not one):
@@ -40,20 +41,19 @@ Rules, in order:
        5.1.0 (KI-290): the week window only: when the RESET_AT (or WAKE_AT, not a poll= one) on record has passed, the
        next reset is worked out as that time + 7 days and this is a REMIND, labelled inferred (推算): it is not an
        official value and is never written to the file. Only a week with no readable reset time blocks.
-       5.1.0 (KI-291): an item that waits for a quota reset (it names 額度 / 重置 / quota, or its time is the reset's
-       UTC digits with the local offset) with UNBLOCK_AT / CHECK_BY before that window's recorded reset: one merged
-       REMIND line for all such items.
-  N2   the last message sent a request or dispatch (DISPATCH / SendMessage / 派工 / TEST REQUEST ...) and names no
-       next check and no wake is recorded: REMIND (never blocks); dispatch records past ACK_BY are listed too
-       (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
-  PO   (4.0.0 B8c) the last message cites a PO instruction with no source (dispatch_check.po_unsourced: PO 說 /
-       PO 12-05：「...」 / per the PO ... and no 出處 / record id / existing file): REMIND; BLOCK with check --strict or
-       runtime.stop_gate.po_source_strict (a relayed PO instruction is not an authorisation).
+       5.1.0 (KI-291): an item whose UNBLOCK_AT / CHECK_BY has the digits of a recorded reset with another offset (UTC
+       read as local time): one merged REMIND line for all such items.
+  N2   a call of this turn handed an order to another conversation and no wake is recorded: REMIND (never blocks);
+       dispatch records past ACK_BY are listed too (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
+  PO   only with check --strict or runtime.stop_gate.po_source_strict: the last message cites a PO instruction with no
+       source (dispatch_check.po_unsourced): BLOCK. A yes of the user is proved by consent.py, not here.
+  report  (6.1.0, KI-522) the check of a report this conversation wrote (dw.py, in the background): what it found, or
+       that this version is not checked yet; never a block, never taken for a pass.
   LOG_TIME  (5.1.0, KI-322) a record time among the last lines of the project's log (dispatch_log) or state files
        (todo_file, wake_file, runtime.leftovers.resume_file) is later than the clock, or a log line is more than an
        hour earlier than the line before it: REMIND, never a block. Ten minutes of slack; times with an offset are
        compared as moments; a plan, a deadline, a quoted line, code and a time inside the sentence are not record
-       times (check_future_time.py). Fix the time, or write （更正） / （補記） on the line when it is meant.
+       times (check_future_time.py). Fix the time, or write （更正） / （補記）, in brackets, on the line when it is meant.
   N13  6.0.0: read from the conversation, not from the words of the message: work of this conversation (or of an agent it started that has
        ended) was changed and since then nothing was run without an error, opened as a picture or a page, or, for a small change, read
        again: BLOCK, once per change. Ways on: do the check, or a line `沒測：<reason>` (UNVERIFIED: <reason>). Nothing changed: never. Not
@@ -97,7 +97,7 @@ read only (it never deletes, frees or stops anything):
   PROC <pid> alive       a PID in runtime.stop_tree.pid_file that still runs (stop it with pause_ctl.py stop, or drop
                          the line when it is meant to keep running)
   DUP_HEADING <heading> x<n>   the same heading twice in runtime.leftovers.resume_file (merge them)
-  FAIL_NO_OWNER <line>   an open item that says FAIL / 失敗 without owner= and due=
+  NO_OWNER <n> ...       open items without owner= and due=, on one line (whatever they are about)
   RESUME_BIG <bytes>     the resume file is over runtime.leftovers.resume_max_bytes: move old parts with
                          resume_archive.py (L-400-06)
   Last line `LEFTOVERS: CLEAN` (exit 0) or `LEFTOVERS: FOUND n` (exit 1), after a `NOW:` line from the clock.
@@ -154,26 +154,23 @@ def is_blocked(text, base=None):
     return any(w in text for w in words) if words else bool(BLOCKED_MARK.search(text))
 WAITING = re.compile(r"WAITING_ON\s*[:：]\s*(?P<who>\S.*?)[\s,，;；]+CHECK_BY\s*[:：]\s*"
                      r"(?P<at>\d{4}-\d\d-\d\d[T ]\d\d:\d\d[0-9:.]*(?:Z|[+-]\d\d:?\d\d)?)", re.I)
-WAITING_USER = re.compile(r"^(?:the\s+)?(?:user|po|owner|product owner|使用者|用戶|你|產品負責人)$", re.I)
+# 6.1.0 (KI-515): what is waited for can be pointed at: a name with letters and digits (an order, a run, a commit), a number of three digits or more
+# (a PID), a date or a time, a web address, a path, a file. Whose words they are is not looked at: "the user" and "my boss" name nothing of these.
+POINTED = re.compile(r"(?=[A-Za-z0-9_.-]*[A-Za-z])(?=[A-Za-z0-9_.-]*\d)[A-Za-z0-9_.-]{3,}|(?<!\d)\d{3,}(?!\d)|\d{1,2}[:/-]\d{1,2}|\w+://|\w[/\\]\w|\w\.[A-Za-z]\w{0,4}\b", re.A)
 CHECKBOX = re.compile(r"^\s*[-*]\s+\[(?P<mark>[ xX~-])\]\s+(?P<text>.+?)\s*$")
 TEMPLATE_ITEM = "<待辦> owner=<工單 ID> due=<YYYY-MM-DD>"  # 6.0.0 (KI-443): the line of templates/RESUME_STATE.md; as it came it is no item
 # 5.1.0 (KI-291, KI-292): when a blocked or waiting item is to be looked at again
 TIME_MARK = re.compile(r"\b(?:UNBLOCK_AT|CHECK_BY)\s*[:：=]\s*(?P<at>\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[0-9:.]*"
                        r"(?:Z|[+-]\d\d:?\d\d)?)?)", re.I)
-CANCEL_REASON = re.compile(r"理由|原因|因為?|改(?:由|成|用|為)|併入|取代|不需要|不必|不用|不再|重複|撤回|撤銷|作廢|"
-                           r"\b(?:reason|because|since|superseded|replaced|duplicate|no longer|not needed|merged into)\b",
-                           re.I)
 REASON_BEHIND = re.compile(r"[（(](?=[^（）()]*[^\W\d_]{2})(?!\s*(?:[A-Z]+-[\w.-]+[\s,、]*)+[)）])[^（）()]{2,}[)）]\s*$")  # words in brackets at the end, in any language; an ID alone is none
 INLINE_BOX = re.compile(r"\S\s*[-*]\s+\[ \]\s+(?P<text>\S.*)$")
-QUOTA_ITEM = re.compile(r"額度|重置|用量|\bquota\b|\bresets?\b|\busage (?:limit|window)", re.I)
 RESET_OR_WAKE = re.compile(r"^\s*(?:[-*]\s+)?(?P<kind>RESET_AT|WAKE_AT):\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
 WAKE_LINE = re.compile(r"^\s*(?:[-*]\s+)?WAKE_AT:\s*(?P<at>\S+)\s+window=(?P<window>\S+)")
-SENT = re.compile(r"\bDISPATCH\s+\S|\bSendMessage\b|\bTEST REQUEST\b|\bsent (?:the )?(?:order|request|dispatch)|"
-                  r"派工|已派|送出(?:工單|請求)|發出(?:工單|請求)", re.I)
-SCHEDULED = re.compile(r"WAKE_AT|ScheduleWakeup|schedule[sd]? (?:a |the )?(?:next )?(?:check|wake)|next check|"
-                       r"下次檢查|排(?:定|好)(?:檢查|喚醒)|喚醒時間", re.I)
 UNKNOWN_POLL_MIN = 30
 CONSECUTIVE = 3
+# KI-515: the words for "done" (from here to CLAIM_UNCHECKED) are a floor under the facts, for the two cases no fact settles: a conversation that cannot
+# be read, and output shown as proof that no tool printed. They stop once, the model judges what it meant, and nothing is added to them: work that was
+# changed and not checked is found by `unverified`, in every language.
 DONE_CLAIM = (r"\b(?:all done|done|finished|completed|complete|RESULT:\s*PASS)\b|已完成|完成了|全部完成|做完了?|"
               r"大功告成|搞定了|都(?:已經?)?[修改]好了|(?:工作|任務|工單)完成(?=\s*(?:[，,。.!！;；\n]|\Z))")
 NOT_BEFORE = re.compile(r"(?:\bnot(?:\s+yet)?|n't(?:\s+yet)?|\bnever|\bun|尚未|還沒有?|未|沒有?|不)\s*$", re.I)
@@ -873,10 +870,11 @@ def shown_from_nowhere(message, settings, base, transcript):
     if blocks and (form or not claim):
         words = form or " ⏎ ".join(blocks[0][:4])
         text = sibling("hints").ask("回覆裡貼的這段不是這個對話裡任何工具跑出來的：", words, "這段是哪個指令跑出來的？", "沒跑就去跑一次再貼；是手寫的、別處抄的，就在旁邊寫明",
-                                    "用「出處：…」寫一行也可以，只問這一次" if form else "給使用者照著做的指令或範例不用改")
+                                    "用「出處：…」寫一行也可以；都不是就照原樣再停一次，會放行" if form else "給使用者照著做的指令或範例不用改")
         return {"id": hashlib.sha256(words.encode("utf-8")).hexdigest()[:16], "why": "N13: " + text, "text": text, "remind": not form}
     what = f"貼的輸出「{blocks[0][0][:60]}」不是這個對話裡任何工具跑出來的" if blocks else f"拿來當證明的 {'、'.join(list(files.values())[:3])} 是舊檔，這個對話沒有讀過也沒有寫過"
-    return {"id": hashlib.sha256(what.encode("utf-8")).hexdigest()[:16], "why": f"N13: 回覆說做完了，{what}。寫一行「出處：從哪裡來的」或「沒測：原因」就放行，或真的跑一次再貼；只停這一次"}
+    return {"id": hashlib.sha256(what.encode("utf-8")).hexdigest()[:16], "why": f"N13: {what}。你自己判斷：是拿它證明做完了，就真的跑一次再貼，或寫一行「出處：從哪裡來的」「沒測：原因」；"
+            "不是，就照原樣再停一次，會放行"}
 
 
 def began(path):
@@ -892,10 +890,10 @@ CODE_FILES = (".py", ".js", ".ts", ".tsx", ".jsx", ".cs", ".c", ".cpp", ".h", ".
 
 def waiting_state(text, now):
     """5.1.0 (KI-288): "waiting" for an item handed to a worker or a background job whose CHECK_BY is still ahead,
-    "due" once it has passed, None when the item does not say so (no CHECK_BY, unreadable, or it waits for the user)."""
+    "due" once it has passed, None when the item does not say so (no CHECK_BY, an unreadable one, or nothing that can be pointed at: POINTED)."""
     hit = WAITING.search(text)
     stamp = rt.parse_iso(hit["at"], local=True) if hit else None
-    if stamp is None or WAITING_USER.match(hit["who"].strip()):
+    if stamp is None or not POINTED.search(hit["who"]):
         return None
     return "waiting" if stamp > now else "due"
 
@@ -941,17 +939,13 @@ def item_reminders(items, gate, now, todo_text):
     passed = [t for t, s in items if s == "open" and (item_time(t) or now) < now]
     if passed:
         remind.append(f"TIME: {len(passed)} 個項目等的時間到了，去看一次：能做就做，還要等就改寫新的時間：{short_list(passed)}")
-    bare = [] if gate.get("todo_json") else [t for t, s in items if s == "cancelled" and not CANCEL_REASON.search(t) and not REASON_BEHIND.search(t)]
+    bare = [] if gate.get("todo_json") else [t for t, s in items if s == "cancelled" and not REASON_BEHIND.search(t)]
     if bare:
         remind.append(f"TODO: {len(bare)} 個取消的項目看不出原因：{short_list(bare)}。為什麼不做？寫在同一行最後的括號裡（什麼語言都可以）")
     inline = inline_boxes(todo_text, gate.get("todo_heading") or "TODO")
     if inline:
         remind.append(f"TODO_INLINE: `- [ ]` in the middle of a line is not read as an item; give each its own line: "
                       f"{short_list(inline)}")
-    stuck = [] if gate.get("todo_json") else [t for t, s in items if s == "open" and STUCK.search(t) and item_time(t) is None]
-    if stuck:
-        notes.append(f"~ NOTE {len(stuck)} item(s) say 卡住 without the mark, so they count as work to do (nobody can do it now: "
-                     f"write `BLOCKED` or `卡住：` and UNBLOCK_AT): {short_list(stuck)}")
     timeless = [t for t, s in items if s == "blocked" and item_time(t) is None]
     if timeless:
         notes.append(f"~ NOTE {len(timeless)} blocked item(s) with no UNBLOCK_AT (they stay blocked until someone "
@@ -1057,34 +1051,19 @@ def next_resets(settings, base, now):
     return {window: at for window, at in stamps if at is not None and at > now}
 
 
-def waits_for(text):
-    """6.0.0 (KI-371): the sentence of an item that holds its time, so an old note about a quota elsewhere in a long
-    item is not taken for what it waits for."""
-    mark = TIME_MARK.search(text)
-    return next((part for part in re.split(r"(?<=[。；;\n])", text) if mark and mark.group(0) in part), text)
-
-
 def early_items(items, resets):
-    """5.1.0 (KI-291): {window: [item text]} of unfinished items that wait for a quota reset but are due before it: the
-    item names the quota, or its time has the reset's UTC digits and another offset (10:00Z written as 10:00+08:00)."""
+    """5.1.0 (KI-291): {window: [item text]} of unfinished items whose time has a recorded reset's UTC digits and another offset (10:00Z written as
+    10:00+08:00), so they are due before it. 6.1.0: what an item waits for is not guessed from its words."""
     out = {}
     for text, state in items:
         stamp = item_time(text) if state in ("open", "blocked", "waiting") else None
-        if stamp is None:
+        if stamp is None or not stamp.utcoffset():
             continue
-        whole, text = text, waits_for(text)
-        named = "5h" if re.search(r"\b5\s*h\b|5\s*小時", text, re.I) else \
-            "week" if re.search(r"每週|週|\bweek", text, re.I) else None
-        # an item that names no window waits for the nearest reset: a right 5h time is not "before the week reset"
-        nearest = min(resets, key=resets.get, default=None)
+        digits = stamp.replace(tzinfo=datetime.timezone.utc)
         for window, reset in sorted(resets.items(), key=lambda pair: pair[1]):
-            quota = QUOTA_ITEM.search(text) and window == (named or nearest)
-            digits = stamp.replace(tzinfo=datetime.timezone.utc)
-            misread = bool(stamp.utcoffset()) and datetime.timedelta(0) <= digits - reset <= datetime.timedelta(hours=2)
-            if stamp < reset:
-                if quota or misread:
-                    out.setdefault(window, []).append(whole)
-                    break
+            if stamp < reset and datetime.timedelta(0) <= digits - reset <= datetime.timedelta(hours=2):
+                out.setdefault(window, []).append(text)
+                break
     return out
 
 
@@ -1295,15 +1274,11 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
     stopped for; it is not stopped for the same one again. "changed": the change N13 stops for now. shown,
     "shown": the same for a proof this conversation never saw."""
     result = closing(message, settings, base, now, transcript)
-    po = po_unsourced(message, settings, base)
-    if po is not None:
-        if strict or settings["stop_gate"].get("po_source_strict") is True:
+    if strict or settings["stop_gate"].get("po_source_strict") is True:  # 6.1.0 (KI-515): a reading of words, so only where the project asked for it
+        po = po_unsourced(message, settings, base)
+        if po is not None:
             result = {**result, "state": "BLOCK",
                       "why": (result["why"] + " | " + po) if result["state"] == "BLOCK" else po + " | " + result["why"]}
-        elif result["state"] == "PASS":
-            result = {**result, "state": "REMIND", "why": result["why"] + " | " + po}
-        else:
-            result = {**result, "why": result["why"] + " | " + po}
     try:
         fact = None if settings["stop_gate"].get("done_needs_output") is False else unverified(message, settings, base, transcript)
     except Exception as error:  # noqa: BLE001 - facts nobody can read: the check by words still stands
@@ -1327,9 +1302,8 @@ def verdict(message, settings, base, now, strict=False, transcript=None, stopped
     claim = output_missing(message, settings, base, now, transcript)
     if claim is None:
         return result
-    why = (f"N13: the last message says done ({claim!r}) and shows no real output; paste the command output in a "
-           "``` block, or name a file written in this turn (log, screenshot) or an evidence record; when it is not "
-           "finished, say what is still to do instead (a plan, a part or a quoted word is not stopped)")
+    why = (f"N13: 讀不到這個對話做過什麼，只看到回覆裡有「{claim}」，沒有附結果。你自己判斷：是在說做完了，就貼指令輸出（``` 段）、寫出這次產生的檔或證據紀錄，"
+           "不能驗證就寫一行「沒測：原因」；不是，就照原樣再停一次，會放行")
     if result["state"] == "BLOCK":
         return {**result, "why": result["why"] + " | " + why}
     return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}
@@ -1345,20 +1319,64 @@ def handed_out(transcript):
                 order = re.search(r"\bWO-[A-Za-z0-9][\w.-]*", json.dumps(did.given, ensure_ascii=False))
                 if order:
                     return order[0]
-    except Exception:  # noqa: BLE001 - nothing to read: the words still count
+    except Exception:  # noqa: BLE001 - nothing to read, nothing to say
         pass
     return None
+
+
+ONLY_TALK = "nothing was done in this conversation, and the project has no to-do file"
+READS = {"Read", "Glob", "Grep", "LS", "NotebookRead", "WebSearch", "WebFetch", "ToolSearch", "AskUserQuestion"}
+READ_RUNS = {"ls", "cat", "head", "tail", "grep", "egrep", "rg", "pwd", "wc", "cd", "echo", "stat", "file", "which", "diff", "cmp"}
+READ_GIT = {"status", "log", "diff", "show", "ls-files", "rev-parse", "blame"}
+
+
+def only_talk(settings, base, transcript):
+    """6.1.0 (KI-522): True when all of this is a fact: the project has no to-do file at all, the whole conversation can be read, every call in it only read
+    (so no file was written, no work handed out, nothing put in the background), and no commit was made since it began. Anything unknown is no."""
+    try:
+        gate, base = settings["stop_gate"], pathlib.Path(base).resolve()
+        home = base.parent if base.name.upper() == "DIRECTOR" else base
+        if gate.get("todo_json") or any(p.exists() for f in (base, home, home / "DIRECTOR") for p in (rt.at(f, gate["todo_file"]), f / "RESUME_STATE.md")):
+            return False
+        path = pathlib.Path(transcript or "-")
+        if not path.is_file() or path.stat().st_size > SEEN_BYTES:
+            return False
+        raw = path.read_bytes()
+        if b'"compact_boundary"' in raw or b'"isCompactSummary"' in raw:
+            return False
+        calls, start, _ = calls_of(path) or ([], None, None)
+        guard = sibling("hook_guard") if any(c.name == "Bash" for c in calls) else None
+        if start is None or not all(c.name in READS or c.name == "Bash" and only_reads(c, guard) for c in calls):
+            return False
+        for top in {rt.git_folders(f)[0] for f in (home, *(c.cwd for c in calls if c.cwd))} - {None}:
+            mark = top / ".git"
+            own = mark if mark.is_dir() else (top / mark.read_text(encoding="utf-8").split(":", 1)[1].strip())
+            log = own / "logs" / "HEAD"
+            if log.is_file() and log.stat().st_mtime >= began(path) - 2:
+                return False
+        return True
+    except Exception:  # noqa: BLE001 - what cannot be looked at is not known to be nothing
+        return False
+
+
+def only_reads(did, guard):
+    """Is every command of this line one of a few that only read? What writes, starts something or cannot be told is no."""
+    line = str(did.given.get("command") or "")
+    if not line.strip() or did.later or did.given.get("run_in_background") or re.search(r"[>`&]|\$\(|<\(", line.replace("&&", ";").replace("2>/dev/null", "")):
+        return False
+    rows = list(guard.simple_commands(line, "bash"))
+    return bool(rows) and all((n in READ_RUNS or n == "git" and r and r[0] in READ_GIT) and not any(w.startswith(("--output", "--pre", "--ext")) for w in r) for n, r in rows)
 
 
 def closing(message, settings, base, now, transcript=None):
     """The N16 / N17 / N2 part of evaluate()."""
     gate, notes = settings["stop_gate"], []
     items, why = todo_items(settings, base, now)
-    sent = handed_out(transcript) or bool(SENT.search(message or "")) and not SCHEDULED.search(message or "")
+    sent = handed_out(transcript)
     wakes = wake_windows(settings, base, now)
     remind = []
     if sent and not wakes:
-        remind.append(f"N2: {sent if isinstance(sent, str) else '工作或請求'} 交出去了，還沒排什麼時候回頭看：要等回覆就記 WAKE_AT 或計時器；對方做完會自己叫你就不用")
+        remind.append(f"N2: {sent} 交出去了，還沒排什麼時候回頭看：要等回覆就記 WAKE_AT 或計時器；對方做完會自己叫你就不用")
     overdue = overdue_lines(settings, base, now)
     if overdue:
         remind.append("N2: dispatch records past ACK_BY with no ACK: " + "; ".join(overdue))
@@ -1377,11 +1395,12 @@ def closing(message, settings, base, now, transcript=None):
         if legal is not None:
             return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal, "todo unknown"] + remind),
                     "notes": notes}
+        if only_talk(settings, base, transcript):
+            return {"state": "REMIND" if remind else "PASS", "why": " | ".join([ONLY_TALK] + remind), "notes": []}
         heading = gate.get("todo_heading") or "TODO"
         return {"state": "BLOCK", "notes": notes, "why": " | ".join([
             f"TODO_UNKNOWN: the todo list cannot be read ({why}), so open work cannot be ruled out; add a `## {heading}` "
-            f"section to {gate.get('todo_file')} (`- [ ] item owner=<order> due=<date>`, `- [x]` when done; "
-            "templates/RESUME_STATE.md has it) or set runtime.stop_gate.todo_json, then stop again"] + remind)}
+            f"section to {gate.get('todo_file')} (`- [ ] item owner=<order> due=<date>`, `- [x]` when done), then stop again"] + remind)}
     open_items = [t for t, s in items if s == "open"]
     blocked = [t for t, s in items if s in ("blocked", "waiting")]
     waiting = sum(s == "waiting" for _, s in items)
@@ -1397,8 +1416,13 @@ def closing(message, settings, base, now, transcript=None):
     legal = legal_stop(message, settings, base, now, marker, todo_text)
     problems = []
     if open_items and legal is None:
-        problems.append(f"N16: 還有事沒做完，接著做：{open_items[0]}。等背景工作、等使用者操作都不算停的理由；已交給別人的，在那一行加 `WAITING_ON: <工單或工作> CHECK_BY: <ISO 時間>`；"
-                        f"只有使用者能決定的，回覆寫 {marker} 和要他決定什麼")
+        vague = WAITING.search(open_items[0])
+        if vague and not POINTED.search(vague["who"]):
+            problems.append(f"N16: 還有事沒做完，接著做：{short_list([open_items[0]])}。「{vague['who']}」看不出是哪一個；已交給別人的，照抄這段、換成真的："
+                            f"`WAITING_ON: WO-12 CHECK_BY: {vague['at']}`（工單、執行編號、PID、檔案、網址、時間都可以）；等使用者決定的，回覆寫 {marker} 和要他決定什麼")
+        else:
+            problems.append(f"N16: 還有事沒做完，接著做：{open_items[0]}。等背景工作、等使用者操作都不算停的理由；已交給別人的，在那一行加 `WAITING_ON: <工單或工作> CHECK_BY: <ISO 時間>`；"
+                            f"只有使用者能決定的，回覆寫 {marker} 和要他決定什麼")
     need, note = needed_windows(settings, base)
     if note:
         notes.append(note)
@@ -1411,8 +1435,7 @@ def closing(message, settings, base, now, transcript=None):
                       "stop_gate.py wake --window week --reset <official reset> --write")
     resets = next_resets(settings, base, now)
     for window, texts in early_items(items, resets).items():
-        remind.append(f"TIME: {len(texts)} item(s) are set before the {window} quota reset they wait for "
-                      f"({both(resets[window])}); UTC read as local time? {short_list(texts)}")
+        remind.append(f"TIME: {len(texts)} 個項目的時間和 {window} 重置（{both(resets[window])}）數字一樣、時區不同，像是把 UTC 當成本機時間：{short_list(texts)}")
     if missing:
         problems.append(f"N17: work is open and no future WAKE_AT for window(s) {', '.join(missing)}; run "
                         "stop_gate.py wake --window W --reset <official reset> --write (unreadable reset: RESET_AT: "
@@ -1502,6 +1525,15 @@ def still_open(call, base):
         return []
 
 
+def handed_in(call, base):
+    """6.1.0 (KI-522): what the check of a report this conversation wrote has found (dw.py runs it in the background when the report is written)."""
+    try:
+        state = rt.state_home(base)
+        return sibling("dw").hand_in_lines(state, str(call.get("session_id") or "-")) if (state / "hand_in").is_dir() else []
+    except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
+        return []
+
+
 def hook(call, settings, base, now, fmt, config=None):
     message = call.get("last_assistant_message") if isinstance(call.get("last_assistant_message"), str) else ""
     path = state_path(settings, base, call.get("session_id") if isinstance(call.get("session_id"), str) else None)
@@ -1511,7 +1543,7 @@ def hook(call, settings, base, now, fmt, config=None):
     except (OSError, ValueError):
         state = {}
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"), shown=state.get("shown"))
-    hints = asked_once(call, base, result, message, settings, now) + rule_hint_lines(call, settings, base, now) + still_open(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
+    hints = asked_once(call, base, result, message, settings, now) + rule_hint_lines(call, settings, base, now) + still_open(call, base) + handed_in(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
     try:
         note = sibling("tool_use").ledger_note(base, "stop", config)  # 5.1.0 (KI-319): said once per change, never a block
@@ -1542,7 +1574,8 @@ def hook(call, settings, base, now, fmt, config=None):
             sibling("_common").write_json_atomic(path, state)
         if result["state"] == "REMIND":
             return rt.hook_remind(f"STOP_GATE: REMIND {result['why']}{tail}")
-        print(f"STOP_GATE: PASS {result['why']}{tail}")
+        if tail or result["notes"] or result["why"] not in ("legal stop: all done", ONLY_TALK):  # 6.1.0: nothing to say, nothing printed
+            print(f"STOP_GATE: PASS {result['why']}{tail}")
         return 0
     if again:
         return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
@@ -1570,12 +1603,12 @@ def temp_files(base, conf):
 
 
 def resume_findings(path, limit):
-    """DUP_HEADING / FAIL_NO_OWNER / RESUME_BIG lines for the resume file; [] when it is missing."""
+    """DUP_HEADING / NO_OWNER / RESUME_BIG lines for the resume file; [] when it is missing."""
     try:
         raw = path.read_bytes()
     except OSError:
         return []
-    out, counts = [], {}
+    out, counts, bare = [], {}, []
     text = raw.decode("utf-8-sig", errors="replace")
     fence = False
     for line in text.splitlines():
@@ -1586,9 +1619,11 @@ def resume_findings(path, limit):
         if heading and not fence:
             counts[heading.group(1)] = counts.get(heading.group(1), 0) + 1
         item = re.match(r"^\s*[-*]\s+\[ \]\s+(.*)$", line)
-        if item and re.search(r"\bFAIL|失敗", item.group(1)) and not (
+        if item and not fence and item.group(1).strip() != TEMPLATE_ITEM and not (
                 re.search(r"\bowner\s*=", item.group(1)) and re.search(r"\bdue\s*=", item.group(1))):
-            out.append(f"FAIL_NO_OWNER {item.group(1)[:120]} (add owner=<who> due=<ISO date>)")
+            bare.append(item.group(1).strip())
+    if bare:
+        out.append(f"NO_OWNER {len(bare)} open item(s) without owner= and due=: {short_list(bare, 5)}")
     out = [f"DUP_HEADING {h} x{n}" for h, n in counts.items() if n > 1] + out
     if len(raw) > limit:
         out.append(f"RESUME_BIG {len(raw)} bytes > {limit}: move old parts with resume_archive.py")
@@ -1681,7 +1716,7 @@ LOG_TAIL = 20  # record lines at the end of a log or state file that the closing
 LOG_BACK = datetime.timedelta(hours=1)
 LOG_UTC = re.compile(r"(\d{1,2}:\d{2}(?::\d{2})?)\s*\(?(?:UTC|GMT)\b\)?(?![+-]?\d)")
 LOG_ZONE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?\s*\(?[A-Z]{1,3}[SD]?T\b")  # PST, JST, ...: not compared
-LOG_MEANT = re.compile(r"更正|補記|補登|補寫|回填|訂正|\bbackfill|\bcorrect(?:ed|ion)\b|\blate entry\b", re.I)
+LOG_MEANT = re.compile(r"[（(](?:更正|補記|corrected|late entry)[)）]", re.I)  # the two marks the reminder names
 
 
 def log_times(text, checker, log=True):

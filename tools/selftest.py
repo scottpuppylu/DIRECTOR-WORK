@@ -20125,7 +20125,7 @@ def test_runtime_guards_400(tmp):
     usage.write_text(json.dumps({"rate_limits": {"five_hour": {"used_percentage": 50}}}), encoding="utf-8")
     code, out, err = gate("## TODO\n- [x] a\n- [x] b\n", {"session_id": "s5", "last_assistant_message":
                                                          "all done\n```\nunit 12/12 passed\n```"})
-    check("n16 legal stop 3: all done passes with no wake record", code == 0 and "all done" in out, out + err)
+    check("n16 legal stop 3: all done passes with no wake record", code == 0 and out + err == "", out + err)
     code, out, err = gate(todo, {"session_id": "s6", "last_assistant_message": "BLOCKED_ON_PO: need a choice"})
     check("n17: open work without a wake record blocks even at a legal stop", code == 2 and "N17" in err
           and "N16" not in err, err)
@@ -20134,10 +20134,16 @@ def test_runtime_guards_400(tmp):
     check("n17: a wake time in the past is no record", code == 2 and "window(s) 5h" in err, err)
     config(usage={"file": "usage.json"}, stop_gate={"todo_file": "RS.md", "wake_file": "RS.md", "state_dir": "state",
                                                   "dispatch_log": "ack_log.md"})
-    code, out, err = gate("## TODO\n- [x] a\n", {"session_id": "s8",
-                                                 "last_assistant_message": "DISPATCH WO-9 sent to the worker"})
+    talk = rs.parent / "n2.jsonl"  # 6.1.0 (KI-515): the call that sent it, not the words of the message
+    talk.write_text("\n".join(json.dumps(row) for row in (
+        {"type": "user", "timestamp": "2026-12-04T11:00:00Z", "message": {"role": "user", "content": "go"}},
+        {"type": "assistant", "timestamp": "2026-12-04T11:01:00Z", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "t1", "name": "SendMessage", "input": {"to": "w", "message": "WO-9"}}]}},
+        {"type": "user", "timestamp": "2026-12-04T11:01:01Z", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}})) + "\n", encoding="utf-8")
+    code, out, err = gate("## TODO\n- [x] a\n", {"session_id": "s8", "last_assistant_message": "x", "transcript_path": str(talk)})
     check("n2 stop: a dispatch with no next check reminds (never blocks) and lists overdue ACKs",
-          code == 0 and "STOP_GATE: REMIND" in out and "N2: 工作或請求 交出去了" in out and "OVERDUE WO-1" in out,
+          code == 0 and "STOP_GATE: REMIND" in out and "N2: WO-9 交出去了" in out and "OVERDUE WO-1" in out,
           out + err)
     code, out, err = gate("no heading here\n", {"session_id": "s9", "last_assistant_message": "x"})
     check("n16: an unreadable todo list blocks once (5.0.0 KI-045; was: warns and passes)",
@@ -20223,7 +20229,7 @@ def test_runtime_guards_400(tmp):
         rs.write_text("## TODO\n- [x] a\n", encoding="utf-8")
         cfg2 = rt.merge(settings, {"stop_gate": {"dispatch_log": None}})
         killed("n2: a dispatch with no next check would not be reminded",
-               module.evaluate("DISPATCH WO-9 sent", cfg2, base, at)["state"] == "PASS")
+               module.evaluate("x", cfg2, base, at, transcript=str(talk))["state"] == "PASS")
 
 
 def argparse_ns(**values):
@@ -21589,7 +21595,7 @@ def test_safety_400(tmp):
     check("n13 stop: stop_hook_active only reminds", code == 0 and "STOP_GATE: BLOCK" not in out, out)
     code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s4", "last_assistant_message":
                                                    "all done\n```\nunit 12/12 passed\n```"}, st)
-    check("n13 stop: done with the output pasted passes", code == 0 and "STOP_GATE: PASS" in out, out)
+    check("n13 stop: done with the output pasted passes", code == 0 and out == "", out)
     code, out = sf_hook_400("stop_gate.py", args, {"session_id": "s5", "last_assistant_message": "not done yet"}, st)
     check("n13 stop: 'not done' is no done claim", code == 0 and "N13" not in out, out)
     settings, base = rt.load_runtime(str(st / "stop_done.json"))
@@ -21682,8 +21688,8 @@ def test_safety_400(tmp):
         sleeper.wait(timeout=10)
     check("xl-15 / xh-15: the closing check lists a heading written twice in the resume file",
           code == 1 and "DUP_HEADING TODO x2" in out, out)
-    check("xl-15: a FAIL item with no owner and due date is listed; one with both is not",
-          "FAIL_NO_OWNER gate FAIL on parser" in out and "on docs" not in out, out)
+    check("xl-15: an open item with no owner and due date is listed; one with both is not",
+          "NO_OWNER 1 open item(s)" in out and "gate FAIL on parser" in out and "on docs" not in out, out)
     check("sb-14: a resume file over the limit is listed with the tool that archives it",
           "RESUME_BIG" in out and "resume_archive.py" in out, out)
     check("br-07: a process the work started and still runs, and a lock file, are listed before the end",
@@ -22319,8 +22325,8 @@ def test_runtime_known_400(tmp):
     gcfg = gate_dir / "director_work.json"
     gcfg.write_text(json.dumps({"runtime": {"stop_gate": {"done_needs_output": False}}}), encoding="utf-8")
     msg = "PO 說今天先停。"
-    expect("b8c PO source: the closing check reminds", "stop_gate.py", 0, "check", "--config", gcfg, "--message", msg,
-           says=["STOP_GATE: REMIND", "PO: 回覆第", "轉述使用者的指示，沒有寫出處"])
+    expect("b8c PO source: the closing check looks at it only where the project asked (6.1.0)", "stop_gate.py", 0, "check", "--config", gcfg, "--message", msg,
+           says="STOP_GATE: PASS", lacks="PO:")
     expect("b8c PO source: the closing check blocks with --strict", "stop_gate.py", 1, "check", "--config", gcfg,
            "--message", msg, "--strict", says="STOP_GATE: BLOCK")
     expect("b8c PO source: a sourced citation passes", "stop_gate.py", 0, "check", "--config", gcfg, "--message",
@@ -22341,10 +22347,10 @@ def test_runtime_known_400(tmp):
             ("b8c_po_never_found", "dispatch_check.py", [("        if not cited:\n            continue",
                                                           "        if True:\n            continue")],
              lambda m: not m.po_unsourced("PO 說可以合併。", [d])),
-            ("b8c_po_not_strict", "stop_gate.py", [('        if strict or settings["stop_gate"].get("po_source_strict") '
-                                                    'is True:', "        if False:")],
+            ("b8c_po_not_strict", "stop_gate.py", [('    if strict or settings["stop_gate"].get("po_source_strict") '
+                                                    'is True:', "    if False:")],
              lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK"),
-            ("b8c_po_not_checked", "stop_gate.py", [("    po = po_unsourced(message, settings, base)", "    po = None")],
+            ("b8c_po_not_checked", "stop_gate.py", [("        po = po_unsourced(message, settings, base)", "        po = None")],
              lambda m: m.evaluate(msg, settings_g, base_g, at)["state"] != "BLOCK")):
         module = mutant(TOOLS / path, swaps, name)
         if module is not None:
@@ -27958,8 +27964,7 @@ def test_ki_045_todo_unknown_blocks_once(tmp):
           and "FileNotFoundError" in err, out + err)
     # counter-examples: must not block
     code, out, err = hook("## TODO\n- [x] a\n- [x] b\n", {"session_id": "a4", "last_assistant_message": "x"})
-    check("ki 045 counter: a readable list that is all done passes", code == 0 and "STOP_GATE: PASS legal stop: all done"
-          in out and "TODO_UNKNOWN" not in out + err, out + err)
+    check("ki 045 counter: a readable list that is all done passes", code == 0 and out + err == "", out + err)
     code, out, err = hook(no_heading, {"session_id": "a5", "last_assistant_message": "BLOCKED_ON_PO: need a choice"})
     check("ki 045 counter: an unreadable list with BLOCKED_ON_PO passes with the warning",
           code == 0 and "STOP_GATE: PASS legal stop: BLOCKED_ON_PO | todo unknown" in out and "~ WARN TODO_UNKNOWN" in out,
@@ -27976,7 +27981,7 @@ def test_ki_045_todo_unknown_blocks_once(tmp):
     _write_text(jd / "tasks.json", json.dumps({"todos": [{"content": "t", "status": "completed"}]}))
     code, out, err = jhook("no heading needed here\n", {"session_id": "a7", "last_assistant_message": "x"})
     check("ki 045 counter: a readable platform task list (todo_json) passes with no heading in the file",
-          code == 0 and "STOP_GATE: PASS" in out and "TODO_UNKNOWN" not in out + err, out + err)
+          code == 0 and out + err == "", out + err)
     _write_text(jd / "tasks.json", "{broken")
     code, out, err = jhook(None, {"session_id": "a8", "last_assistant_message": "x"})
     check("ki 045: a task list that is not JSON blocks", code == 2 and "TODO_UNKNOWN" in err and "todo_json" in err,
@@ -28108,7 +28113,7 @@ def test_ki_045_wait_for_user_not_valid_stop(tmp):
     code, out, err = hook(todo, {"session_id": "w8", "last_assistant_message": "BLOCKED_ON_PO: 等使用者選方案"})
     check("ki 045 wait counter: BLOCKED_ON_PO is still a legal stop", code == 0 and "STOP_GATE: PASS" in out, out + err)
     code, out, err = hook("## TODO\n- [x] all of it\n", {"session_id": "w9", "last_assistant_message": "等使用者開 session"})
-    check("ki 045 wait counter: all done passes whatever the message says", code == 0 and "all done" in out, out + err)
+    check("ki 045 wait counter: all done passes whatever the message says", code == 0 and out + err == "", out + err)
     source = (TOOLS / "stop_gate.py").read_text(encoding="utf-8")
     procedures = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
     check("ki 045 wait: stop_gate's docstring and docs/06b list it as not a reason",
@@ -28167,7 +28172,7 @@ def test_ki_288_dispatched_items_are_waiting(tmp):
     for name, swap, line in (
             ("a passed CHECK_BY would stay waiting", ('    return "waiting" if stamp > now else "due"',
                                                       '    return "waiting"'), held.replace("13:00", "11:59")),
-            ("waiting for the user would count", (' or WAITING_USER.match(hit["who"].strip())', ""),
+            ("waiting for the user would count", (' or not POINTED.search(hit["who"])', ""),
              "- [ ] fix A WAITING_ON: user CHECK_BY: 2026-12-04T13:00:00Z\n")):
         module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki288_" + name.split()[1])
         killed("ki 288: " + name, module is None or evaluate(module, todo(line), "x")["state"] == "PASS")
@@ -28223,7 +28228,7 @@ def test_ki_289_done_claim_means_now(tmp):
     check("ki 289: the stop hook lets a plan go", code == 0 and "N13" not in out + err, out + err)
     code, out, err = hook(todo, {"session_id": "b", "last_assistant_message": KI289_BLOCK[0][1]})
     check("ki 289: the stop hook blocks a claim with no output and says the ways out", code == 2 and "N13" in err
-          and "``` block" in err and "still to do" in err, out + err)
+          and "``` 段" in err and "沒測：" in err and "照原樣再停一次" in err, out + err)
     code, out, err = hook(todo, {"session_id": "c", "last_assistant_message":
                                  KI289_BLOCK[0][1] + "\n```\n12 findings, 3 open\n```\n"})
     check("ki 289: the same claim with its output goes", code == 0, out + err)
@@ -28326,10 +28331,10 @@ def test_ki_291_reset_times_local_too(tmp):
            says="RESET_AT: UNKNOWN poll_every=1800s", lacks="local=")
     early, utc = load_tool_240("stop_gate").early_items, datetime.timezone.utc
     two = {"5h": datetime.datetime(2026, 12, 4, 15, tzinfo=utc), "week": at}
-    after = "rerun BLOCKED 等額度重置 UNBLOCK_AT: 2026-12-04T15:02:00Z"
+    after = "rerun BLOCKED 等額度重置 UNBLOCK_AT: 2026-12-04T17:02:00+02:00"
     check("ki 291: both windows on record, no window named: set after the nearest reset is right",
           early([(after, "blocked")], two) == {}, str(early([(after, "blocked")], two)))
-    before = after.replace("15:02", "14:00")
+    before = after.replace("17:02", "15:02")
     check("ki 291: both windows on record, no window named: set before the nearest reset is named once",
           early([(before, "blocked")], two) == {"5h": [before]}, str(early([(before, "blocked")], two)))
     timer = load_tool_240("stop_gate").both(at)
@@ -28344,29 +28349,23 @@ def test_ki_291_reset_times_local_too(tmp):
     code, out, err = stop("a", [wrong.format("one"), wrong.format("two")])
     said = out + err
     check("ki 291: UTC read as local (set hours before the reset) is one merged reminder, not a block", code == 0
-          and "REMIND" in said and "before the week quota reset" in said and said.count("before the week quota reset") == 1
+          and "REMIND" in said and said.count("時區不同") == 1
           and "part one" in said and "part two" in said and "2026-12-08T09:00:00Z (local " in said, said)
-    code, out, err = stop("b", ["rerun BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z"])
-    check("ki 291: an item that names the weekly quota and is set before its reset is named", code == 0
-          and "before the week quota reset" in out + err, out + err)
-    code, out, err = stop("c", ["rerun WAITING_ON: WO-7 (quota reset) CHECK_BY: 2026-12-06T09:00:00Z"])
-    check("ki 291: CHECK_BY is read the same way", code == 0 and "before the week quota reset" in out + err, out + err)
+    code, out, err = stop("c", ["rerun WAITING_ON: WO-7 CHECK_BY: 2026-12-08T09:00:00+08:00"])
+    check("ki 291: CHECK_BY is read the same way", code == 0 and "時區不同" in out + err, out + err)
     for name, item in (("set after the reset", "x BLOCKED 等額度重置 UNBLOCK_AT: 2026-12-08T17:30:00+08:00"),
                        ("blocked on something else", "x BLOCKED waiting for the vendor UNBLOCK_AT: 2026-12-06T09:00:00Z"),
+                       ("an item that speaks of the quota (its words are not read, 6.1.0)", "x BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z"),
                        ("a worker's check time", "x WAITING_ON: WO-7 CHECK_BY: 2026-12-05T09:00:00Z"),
                        ("an old note about the quota in another sentence", "x；12-01 記過每週額度重置。 BLOCKED 等廠商回信 "
                         "UNBLOCK_AT: 2026-12-06T09:00:00Z"),
                        ("the 5h window, not on record", "x BLOCKED 等 5h 額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z")):
         code, out, err = stop("d" + name, [item])
-        check(f"ki 291 counter: {name} is not named", code == 0 and "quota reset" not in out + err, out + err)
+        check(f"ki 291 counter: {name} is not named", code == 0 and "時區不同" not in out + err, out + err)
     for name, swap, item in (
-            ("the misread time would pass", ("if quota or misread:", "if quota:"), wrong.format("one")),
-            ("the sentence of the time would be lost", ("if mark and mark.group(0) in part), text)", "if mark and False), '')"),
-             "x；BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z"),
-            ("the quota item would pass", ("if quota or misread:", "if misread:"),
-             "x BLOCKED 等每週額度重置 UNBLOCK_AT: 2026-12-06T09:00:00Z")):
+            ("the misread time would pass", ("if stamp < reset and datetime", "if False and datetime"), wrong.format("one")),):
         module = mutant(TOOLS / "stop_gate.py", [swap], "stop_gate_ki291_" + name.split()[1])
-        killed("ki 291: " + name, module is None or "before the week quota reset" not in evaluate(
+        killed("ki 291: " + name, module is None or "時區不同" not in evaluate(
             module, f"## TODO\n- [ ] {item}\n" + wake, "x")["why"])
 
 
@@ -28413,7 +28412,7 @@ def test_ki_292_blocked_expires_cancelled_inline(tmp):
             listed, base, at + datetime.timedelta(hours=2))[0][0][1] == "open", str(sg.todo_items(listed, base, at)))
     check("ki 292: a platform task list is not asked for reasons", "no reason" not in sg.evaluate(
         "x", listed, base, at + datetime.timedelta(hours=0))["why"], "")
-    code, out, err = stop("g", "- [x] a", "- [-] old export", "- [-] old import 取消：改由 WO-9 做", wake="")
+    code, out, err = stop("g", "- [x] a", "- [-] old export", "- [-] old import（改由 WO-9 做）", wake="")
     said = out + err
     check("ki 292: [-] is counted as cancelled and one with no reason is reminded of, not blocked", code == 0
           and "REMIND" in said and "2 cancelled" in said and "old export" in said and "old import" not in said, said)
@@ -28427,7 +28426,7 @@ def test_ki_292_blocked_expires_cancelled_inline(tmp):
     code, out, err = stop("j", "- [x] explain that `- [ ]` opens an item", "<!-- each line: `x`", "use - [ ] item here -->",
                           "```", "x - [ ] sample", "```", wake="")
     check("ki 292 counter: inline code, a comment and a ``` block are not second checkboxes", code == 0
-          and "TODO_INLINE" not in out + err and "STOP_GATE: PASS" in out, out + err)
+          and out + err == "", out + err)
     root = TOOLS.parent
     check("ki 292: the template and docs/06b give the form", all("UNBLOCK_AT:" in (root / f).read_text(encoding="utf-8")
           for f in ("templates/RESUME_STATE.md", "docs/06b_on_demand_procedures.md")))
@@ -41087,8 +41086,7 @@ def test_c3w_hook5_plan_rows_at_stop(tmp):
           (code, out, err))
     (proj / "PLAN.md").write_text(good, encoding="utf-8")
     code, out, err = stop("s-2")
-    check("c3w #5 the row names its work order: PASS", code == 0 and "STOP_GATE: PASS" in out
-          and "PLAN_" not in out, (code, out, err))
+    check("c3w #5 the row names its work order: PASS", code == 0 and out + err == "", (code, out, err))
     plain, cfg2 = c3w_project(tmp, "c3w5none", runtime, None, {"RESUME_STATE.md": C3W_DONE, "PLAN.md": bad})
     code, out, err = rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg2],
                                  {"session_id": "s-3", "last_assistant_message": "ok"}, plain)
@@ -45350,7 +45348,7 @@ def test_ki_383_words_that_stopped_still_stop(tmp):
     settings, base = load_tool_240("_runtime").load_runtime(str(d / "director_work.json"))
     now = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
     states = lambda m: [m.verdict(text, settings, base, now, strict=strict)["state"] for text, strict in (("全部做完了", False), ("PO 說可以合併。", True), ("PO 說可以合併。", False))]
-    check("ki383 the closing check stops both", states(gate) == ["BLOCK", "BLOCK", "REMIND"], states(gate))
+    check("ki383 the closing check stops both", states(gate) == ["BLOCK", "BLOCK", "PASS"], states(gate))
     module = mutant(TOOLS / "stop_gate.py", [('return {**result, "state": "BLOCK", "why": why + " | " + result["why"]}', 'return {**result, "state": "REMIND", "why": why}')], "ki383n13")
     if module:
         killed("ki383 a done claim only reminds", states(module)[0] != "BLOCK")
@@ -46130,8 +46128,8 @@ def test_ki_404_nothing_vanishes(tmp):
     expect("ki404 a wrong --done is said", "resume_archive.py", 2, state, "--done", "abc")
     sg = real[0]
     settings, _ = sg.rt.load_runtime()
-    notes = sg.item_reminders([("修好一直卡住的選單", "open")], settings["stop_gate"], now, "")[1]
-    check("ki404 it says how to mark", any("BLOCKED" in n and "選單" in n for n in notes), notes)
+    said = sg.item_reminders([("修好一直卡住的選單", "open")], settings["stop_gate"], now, "")
+    check("ki404 an open item that only speaks of being stuck is an open item, with no word about it (6.1.0)", said == ([], []), said)
 
 
 def test_ki_161_new_defaults_give_way(tmp):

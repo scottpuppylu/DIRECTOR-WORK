@@ -376,7 +376,7 @@
    "basis": "fact",
    "basis_on": "待辦的核取方塊、WAITING_ON／CHECK_BY／UNBLOCK_AT 的時間、喚醒檔",
    "other_languages": "same",
-   "field_words": "卡住： 是 BLOCKED 的中文寫法，專案可以用 blocked_mark 換成自己的；SENT／SCHEDULED 只用在提醒",
+   "field_words": "卡住： 是 BLOCKED 的中文寫法，專案可以用 blocked_mark 換成自己的；等的東西看有沒有編號、檔案、網址或時間，不看字",
    "code": [
     "tools/stop_gate.py:closing",
     "tools/stop_gate.py:item_state",

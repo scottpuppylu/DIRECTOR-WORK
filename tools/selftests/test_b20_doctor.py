@@ -235,7 +235,7 @@ def test_b20_481_the_stop_check_only_reminds(tmp):
     for command in ("git push origin main", "rm -rf sub"):
         code, out = k.hook(said, command)
         check(f"b20 481 it covers nothing else: {command}", code == 2, out[-300:])
-    other = f502_write(k.home / "other", {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"}) / "DIRECTOR"
+    other = f502_write(k.home / "other", {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/RESUME_STATE.md": "## TODO\n- [ ] a\n"}) / "DIRECTOR"
     check("b20 481 another project blocks", blocks(*end(said, at=other)))
     record = k.repo / ".git" / "dw-consents" / "chat.json"
     kept = record.read_bytes()
