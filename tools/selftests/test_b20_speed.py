@@ -503,6 +503,10 @@ def test_b20_speed_the_two_workflows(tmp):
             out += [] if f"PLAN: ${{{{ needs.plan.outputs.plan_{system} }}}}" in job and f"fromJSON(needs.plan.outputs.{system} " in job and f"--release-part {system} ${{{{ matrix.part }}}}" in job \
                 and "new tests" in job and f"PLAN_{system.upper()}: ${{{{ needs.plan.outputs.plan_{system} }}}}" in jobs[whole].get("counted", "") else [f"a release does not run or count what its plan chose for {system}"]
         out += [] if re.search(r"^    needs: \[plan, chosen-windows, chosen-linux\]", jobs[whole].get("counted", ""), re.M) else ["the count does not wait"]
+        for text, stops in ((flow, ""), (whole, 'echo "mode=stopped" >> "$GITHUB_OUTPUT"')):  # KI-513
+            fast, found, _ = jobs[text].get("plan", "").partition("- id: plan\n")
+            out += [] if found and "regress_all.py --check && " in fast and "selftest.py --fast --jobs 4 && exit 0\n" in fast and stops in fast and fast.rstrip().endswith("\n          exit 1") else ["the other machines are opened for nothing"]
+        out += [] if "mode: ${{ steps.fast.outputs.mode || steps.plan.outputs.mode }}" in whole and "      - id: fast\n" in whole else ["a red fast group stops nothing"]
         out += [] if re.search(r"- name: new tests, [^\n]*\n +if: [^\n]*outputs\.shown != ''", jobs[whole].get("plan", "")) else ["release.py finds no proof on main"]
         out += [] if re.findall(r"--looks-at", whole) and "'2') || '--looks-at'" in whole and "--old-tests --jobs 4 --looks-at" in whole else ["nobody writes down what the groups look at"]
         for system in ("windows", "linux"):
@@ -514,7 +518,8 @@ def test_b20_speed_the_two_workflows(tmp):
                                ("a branch nobody tests", 0, '"candidate/**", ', '"candidate/**", "try/**", '), ("both on main", 0, "[main, ", "["), ("a part of the plan is lost", 0, "$PICK\"", "all\""),
                                ("a release leaves out what nobody planned", 1, "--jobs 4 --without-git", "--jobs 4 --without-git --pick=+gate"),
                                ("the whole suite beside the chosen part", 1, "&& needs.plan.outputs.mode == '' }}", "}}"), ("nothing runs when the plan gave no answer", 1, "needs.plan.outputs.mode == '' }}", "needs.plan.outputs.mode == 'whole' }}"),
-                               ("the count reads another plan", 1, "PLAN_LINUX: ${{ needs.plan.outputs.plan_linux }}", "PLAN_LINUX: ${{ needs.plan.outputs.plan_windows }}"), ("a green check without its proof", 1, "- name: new tests, shown", "- name: shown")):
+                               ("the count reads another plan", 1, "PLAN_LINUX: ${{ needs.plan.outputs.plan_linux }}", "PLAN_LINUX: ${{ needs.plan.outputs.plan_windows }}"), ("the fast groups are not looked at first", 0, "--fast --jobs 4 && exit 0", "--fast --jobs 4"), ("a red one opens the machines", 1, 'echo "mode=stopped"', 'echo "mode="'),
+                               ("nobody reads that it stopped", 1, "steps.fast.outputs.mode || ", ""), ("a green check without its proof", 1, "- name: new tests, shown", "- name: shown")):
         texts = [flow, whole]
         changed = texts[at].replace(old, new, 1)
         was = texts[at] != changed
@@ -562,6 +567,19 @@ exec "$@"
         code, said = ask("--looks-at")
     rows = log_lines(said, "OLD_SEEN")
     check("b20 499 what an old test looked at stands beside its result", code == 0 and [(r["name"], r["state"], r["from"], r["looks"]) for r in rows] == [("test_zz_alpha", "EXPLAINED", "v1.0.0", ["tools/alpha.py"])], (rows, said[-900:]))
+    check("b20 513 it met nothing that differs: the old tools are not run", "OLD_TOOLS_TOO 0 of 1" in said, said[-900:])
+    (place / "strace").write_text((place / "strace").read_text(encoding="utf-8").replace("adapters", "tools/unlucky.txt"), encoding="utf-8")  # before the mark of the group
+
+    def both(module):
+        out = io.StringIO()
+        with env_patch({"PATH": f"{place}{os.pathsep}{os.environ.get('PATH', '')}"}), contextlib.redirect_stdout(out):
+            module.main(["--kept", "v1.0.0", "--repo", str(repo), "--old-tests", "--only", "test_zz_alpha", "--looks-at"])
+        return "OLD_TOOLS_TOO 1 of 1" in out.getvalue() and "tools/unlucky.txt 1" in out.getvalue()
+    check("b20 513 it met a file only one of them has: both are run", both(load_tool_240("regress_all")))
+    for what, old, new in (("whatever it met", "if every and not other:", "if every:"), ("only since the mark", "for paths in found.values() for path in paths}, found.get(name)", "for path in found.get(name, ())}, found.get(name)")):
+        module = mutant(TOOLS / "regress_all.py", [(old, new)], "b20_513")
+        if module is not None:
+            killed(f"b20 513 the old tools are left out: {what}", not both(module))
 
 
 def test_b20_505_the_old_tests_are_those_that_version_runs(tmp):
@@ -603,6 +621,32 @@ def test_b20_505_the_old_tests_are_those_that_version_runs(tmp):
             with contextlib.redirect_stdout(out):
                 code = module.main(["--kept", "v1.0.0", "--repo", str(repo)])
             killed(f"b20 505 the list: {what}", code == 1 and word in out.getvalue())
+
+
+def test_b20_513_an_old_test_starts_ready_made(tmp):
+    """KI-513: the suite of the previous release is compiled once for all the processes that run it, and only that very file; the old tools are left out
+    for a test that met nothing else than there."""
+    regress = load_tool_240("regress_all")
+    suite = f502_write(tmp / "b20_513", {"tools/selftest.py": "import sys\nif __name__ == '__main__':\n    print('RAN', sys.argv[1:], __file__ == sys.argv[0], sys.modules['__main__'].__file__ == __file__)\n"}) / "tools" / "selftest.py"
+    raw, ready = suite.read_bytes(), tmp / "b20_513" / "program"
+
+    def said(program, tool=TOOLS / "regress_all.py"):
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), "--record", str(tmp / "calls.txt"), str(suite), *(["--program", str(program)] if program else []), "--only", "x"],
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8").stdout.strip()
+    ready.write_bytes(regress.suite_program(raw, suite, in_pieces))
+    want = "RAN ['--only', 'x'] True True"
+    check("b20 513 the same start either way", said(None) == said(ready) == want, (said(None), said(ready)))
+    import marshal
+    other = marshal.loads(ready.read_bytes())
+    ready.write_bytes(marshal.dumps([other[0], [compile("print('READY')", str(suite), "exec")]]))
+    check("b20 513 the program made before is what runs", said(ready) == "READY", said(ready))
+    ready.write_bytes(marshal.dumps(["0" * 64, [compile("print('READY')", str(suite), "exec")]]))
+    check("b20 513 one made from another file is not used", said(ready) == want, said(ready))
+    loose = tmp / "b20_513" / "regress_all.py"
+    loose.write_text((TOOLS / "regress_all.py").read_text(encoding="utf-8").replace("    if digest != hashlib.sha256(suite.read_bytes()).hexdigest():", "    if not program:", 1), encoding="utf-8")
+    killed("b20 513 the digest is not compared", said(ready, loose) != want)
+    for what, was, now, want_ in (("a file more", ["a/x.py"], ["a/x.py", "a/y.py"], {"a/"}), ("a folder more", ["a/x.py"], ["a/x.py", "b/c/y.py"], {"./", "b", "b/", "b/c", "b/c/"}), ("the same names", ["a/x.py"], ["a/x.py"], set())):
+        check(f"b20 513 what a test sees of the folders: {what}", folder_changes(was, now) == want_, folder_changes(was, now))
 
 
 def b20_regress(*args):

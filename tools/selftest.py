@@ -11518,7 +11518,7 @@ def look_run(groups):
 
     def one(k, share):
         process = subprocess.Popen([program, "-f", "-qq", "--seccomp-bpf", "-y", "-s", "4096", "-e", "trace=%file,clone,clone3,fork,vfork", "-o", str(folder / f"{k}.trace"),
-                                    sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).resolve()), "--looks-at", "--only", ",".join(share)],
+                                    *start_of_suite(), "--looks-at", "--only", ",".join(share)],
                                    env=dict(os.environ, DW_SELFTEST_TRACED="1"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
         got, left = None, list(share)
         for line in process.stdout:
@@ -11624,13 +11624,8 @@ def cloud_run(repo, run, api):
     return out if planned else None
 
 
-def tree_changes(root, sha):
-    """What differs between that commit and this copy: the files, the folders (`path/`) that hold other names, and the folders that came
-    or went. None: git cannot tell."""
-    files, was, now = git_lines(root, "diff", "--name-only", "--no-renames", "-z", sha, "--"), git_lines(root, "ls-tree", "-r", "-z", "--name-only", sha), git_lines(root, "ls-files", "-z")
-    if files is None or was is None or now is None:
-        return None
-
+def folder_changes(was, now):
+    """The folders (`path/`) that hold other names in one list of files than in the other, and (`path`) those that came or went."""
     def folders(names):
         out = {"./": set()}
         for name in names:
@@ -11640,7 +11635,17 @@ def tree_changes(root, sha):
         return out
     old, new = folders(was), folders(now)
     other = {name for name in {*old, *new} if old.get(name) != new.get(name)}
-    return set(files) | other | {name[:-1] for name in other if (name in old) != (name in new)}
+    return other | {name[:-1] for name in other if (name in old) != (name in new)}
+
+
+def tree_changes(root, sha):
+    """What differs between that commit and this copy: the files, the folders (`path/`) that hold other names, and the folders that came
+    or went. None: git cannot tell."""
+    files, was, now = git_lines(root, "diff", "--name-only", "--no-renames", "-z", sha, "--"), git_lines(root, "ls-tree", "-r", "-z", "--name-only", sha), git_lines(root, "ls-files", "-z")
+    if files is None or was is None or now is None:
+        return None
+
+    return set(files) | folder_changes(was, now)
 
 
 def own_files(root):
@@ -42059,6 +42064,8 @@ def only_groups(argv):
                     "release evidence")
     ap.add_argument("--docs", action="store_true", help="6.0.0 (KI-350, KI-362): the groups that read the must-read documents, "
                     "and the size of the chain, under a minute; not release evidence")
+    ap.add_argument("--fast", action="store_true", help="6.1.0 (KI-513): every group of no more than 2 s, about a minute with --jobs 4: what "
+                    "the cloud runs before it opens the other machines; not release evidence")
     ap.add_argument("--changed", nargs="?", const="HEAD", metavar="BASE", help="5.1.0 (KI-331): the groups that name what "
                     "changed since BASE (default HEAD: the uncommitted work), every group when that cannot be told; not "
                     "release evidence")
@@ -42107,13 +42114,13 @@ def only_groups(argv):
     globals().update(JOBS=a.jobs, WORKER=a.worker, REAL=a.real, SLOW=5 if a.worker else 1, FIRST=tuple(a.first.split(",")))
     if a.worker:
         return None
-    parts = (a.quick, a.docs, a.changed is not None, a.near is not None)
+    parts = (a.quick, a.docs, a.fast, a.changed is not None, a.near is not None)
     if any(parts) and sum((bool(a.only), a.install_only, *parts)) > 1:
-        ap.error("--quick, --docs, --changed, --near, --only and --install-only do not go together")
+        ap.error("--quick, --docs, --fast, --changed, --near, --only and --install-only do not go together")
     if a.near is not None:
         return ("near", a.near)
-    if a.docs:
-        return ("docs",)
+    if a.docs or a.fast:
+        return ("docs",) if a.docs else ("fast",)
     if a.quick or a.changed is not None:
         return ("quick",) if a.quick else ("changed", a.changed)
     if a.install_only:
@@ -42856,6 +42863,7 @@ QUICK = ("test_ki_101_tools_compile_without_warnings", "test_py39_newline", "tes
          "test_waiver_230", "test_setup_check", "test_install_300", "test_worktree_300", "test_status_gen",
          "test_completion_230", "test_hash_check_230", "test_pack_check_230", "test_resume_inject_240",
          "test_ran_line_225", "test_ki_045_todo_unknown_blocks_once", "test_ki_001_unowned_fails")
+FAST_SECONDS = 2  # 6.1.0 (KI-513): a group measured at no more than this is one of --fast, and so is one nobody measured yet
 RAN_GROUPS = []  # KI-331: the groups that ran to their end
 NOT_EVIDENCE = "NOT_RELEASE_EVIDENCE"
 # 6.0.0 (KI-350, KI-362): what to run after a must-read document was edited: under a minute, the size of the chain included
@@ -43077,13 +43085,22 @@ def near_groups(base, root=None):
     return chosen, why + f". 另外有 {len(texts) - len(chosen)} 組沒跑，雲端會跑"
 
 
+def fast_groups():
+    """6.1.0 (KI-513): what the job `plan` of the cloud runs before it opens the other machines. Of 39 red release rounds these would have stopped 16:
+    an import that is missing, a word nobody registered, a document that is too long is red on every machine alike."""
+    facts = group_facts()
+    names = [name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text]
+    return {name for name in names if name not in facts or facts[name][0] <= FAST_SECONDS or name == "test_py39_newline"}
+
+
 def tier_plan(request):
-    """KI-331: {mode, groups (None: every group), why} of ("quick",) or ("changed", BASE)."""
+    """KI-331: {mode, groups (None: every group), why} of ("quick",), ("fast",) or ("changed", BASE)."""
     if request[0] in ("changed", "near") and not installed_copy():
         groups, why = (changed_groups if request[0] == "changed" else near_groups)(request[1])
         why = why if groups is not None else f"every group runs: {why}"
     else:
         groups, why = (docs_groups(TOOLS), "the groups that read the documents") if request[0] == "docs" else \
+            (fast_groups(), f"the groups of no more than {FAST_SECONDS} s, those nobody measured yet, and what each file imports") if request[0] == "fast" else \
             (set(QUICK), "a fixed list of fast groups")
         if request[0] in ("changed", "near"):
             why = "an installed copy has no repo of its own to compare: this is --quick"
@@ -43220,6 +43237,11 @@ def test_ki_331_partial_runs_say_what_they_leave_out(tmp):
 
     out = case("--quick runs its list", ["--quick"], 1, ["SELECTED mode=quick groups=1", "beta.py"])
     check("ki331 --quick says which tools nothing tested", "lonely.py" in out.split("NOT_TESTED tools", 1)[-1], out[-700:])
+    out = case("--fast runs what nobody measured yet", ["--fast"], 3, ["SELECTED mode=fast groups=3"])
+    (repo / "tools" / GROUP_FACTS.name).write_text(json.dumps({"groups": {"test_zz_alpha": [2, None], "test_zz_beta": [3, None]}}), encoding="utf-8")
+    out = case("--fast leaves the long ones out", ["--fast"], 2, ["SELECTED mode=fast groups=2"])
+    check("ki513 --fast: the one that took 3 s is not run", "ok test_zz_alpha" in out and "ok test_zz_other" in out and "test_zz_beta 1/1" not in out, out[-700:])
+    (repo / "tools" / GROUP_FACTS.name).unlink()
     case("--changed with no change runs every group", ["--changed"], 3, ["nothing changed since HEAD"])
     (repo / "tools" / "beta.py").write_text("B = 2\n", encoding="utf-8")
     case("--changed runs the groups of the changed tool only", ["--changed"], 1, ["groups=1", "tools/beta.py"])
@@ -45049,7 +45071,7 @@ def test_ki_379_many_groups_at_a_time(tmp):
     code, out = f502_tier_run(repo, "--jobs", "2")
     check("ki379 a group with no result fails the run", code == 1 and "none from ['test_zz_beta']" in out, out[-600:])
     # once with this very file, not a small one
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), "--jobs", "2", "--only", "test_table,test_py39_newline"], capture_output=True, encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), "--jobs", "2", "--only", "test_table,test_evidence_log_v220"], capture_output=True, encoding="utf-8")
     check("ki379 the real self-test, two groups at a time", done.returncode == 0 and "GROUPS 2/2 jobs=2" in done.stdout and done.stdout.count(" ok test_") == 2, done.stdout[-500:])
     code, out = f502_tier_run(repo, "--jobs", "0")
     check("ki379 --jobs 0 is an error", code == 2, out[-300:])

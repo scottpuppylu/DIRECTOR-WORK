@@ -1330,6 +1330,7 @@ python -I -X utf8 flag_check.py --flags 開關.json --log 執行.log [--before "
 python -I -X utf8 selftest.py                     # 完整測試，一組一組跑；發版只認完整測試
 python -I -X utf8 selftest.py --jobs 6            # 一樣是完整測試，同時跑 6 組
 python -I -X utf8 selftest.py --quick             # 基本檢查，一兩分鐘
+python -I -X utf8 selftest.py --fast --jobs 4     # 2 秒內跑得完的組全跑，約一分鐘；雲端先跑這個，紅了就不開其他機器
 python -I -X utf8 selftest.py --changed [基準]    # 只跑和這次改動有關的測試組；基準預設 HEAD（還沒 commit 的改動）
 python -I -X utf8 selftest.py --near [基準]       # 地基的組，加上直接用到改動的組；會寫另外有幾組沒跑
 python -I -X utf8 selftest.py --part 1/2          # 完整測試平均分成兩份的第一份；全部份數都過才等於完整測試

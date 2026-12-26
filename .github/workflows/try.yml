@@ -37,6 +37,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
+      # 6.1.0 (KI-513): what is red on every machine alike is found on one, before the others are opened
+      - run: |
+          python -I -X utf8 tools/regress_all.py --check && python -I -X utf8 tools/selftest.py --fast --jobs 4 && exit 0
+          echo "::error::red in the fast groups: no other machine is opened"
+          exit 1
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}

@@ -128,6 +128,7 @@ import inspect
 import io
 import itertools
 import json
+import marshal
 import os
 import pathlib
 import re
@@ -739,12 +740,30 @@ def strength(code, out):
     return max([{"deny": 2, "block": 2, "ask": 1}.get(s, 0) for s in said] or [0])
 
 
-def record(log, suite, args):
+def suite_program(raw, path, pieces):
+    """6.1.0 (KI-513): the compiled program of a self-test suite, for the many processes that each run one group of it: every one compiled the
+    whole file again, 5 s on Python 3.12. The digest is that of the file it was made from."""
+    codes = [compile(tree, str(path), "exec") for _, tree in pieces(raw.decode("utf-8-sig"))]
+    return marshal.dumps([hashlib.sha256(raw).hexdigest(), codes])
+
+
+def run_suite(suite, program=None):
+    """Run the suite as its own command does. A program that was made from another file is not used."""
+    import runpy
+    digest, codes = marshal.loads(pathlib.Path(program).read_bytes()) if program else ("", [])
+    if digest != hashlib.sha256(suite.read_bytes()).hexdigest():
+        return runpy.run_path(str(suite), run_name="__main__")
+    module = sys.modules["__main__"] = type(sys)("__main__")
+    module.__file__ = str(suite)
+    for code in codes:
+        exec(code, module.__dict__)  # noqa: S102 - the suite under test
+
+
+def record(log, suite, args, program=None):
     """Run a self-test suite as its own command would, and write one JSON line for each call it makes of a tool of its version:
     [group, tool, arguments and hook input, strength]. Calls of a changed copy (a mutation) and calls a tool makes itself are not
     taken. The bad and the good examples of that version are these calls: nobody has to list them by hand."""
     import importlib.machinery
-    import runpy
     suite = pathlib.Path(suite).resolve()
     tools, here, lock, own = suite.parent, threading.local(), threading.Lock(), {}
     group = args[args.index("--only") + 1] if "--only" in args else ""
@@ -828,7 +847,7 @@ def record(log, suite, args):
         return make(suffix, prefix, dir)
     subprocess.run, importlib.machinery.SourceFileLoader.exec_module, tempfile.mkdtemp = run_, load_, make_
     sys.argv = [str(suite), *args]
-    runpy.run_path(str(suite), run_name="__main__")
+    run_suite(suite, program)
 
 
 def same_calls(old, new):
@@ -1058,7 +1077,8 @@ def old_tests(a, repo):
     how each failed check begins, `because`. One failed check that no row names fails the group. A mutation that looks for a line
     of the old code finds none in the new code: that says nothing about what the tool does, and is counted as old_code. A check that passes
     or fails by chance names our own test of the same thing in `by`: it counts as explained only when that test passes here and now (KI-498).
-    With --looks-at a line `OLD_SEEN {name, state, from, looks}` says which files of both versions the group looked at."""
+    With --looks-at a line `OLD_SEEN {name, state, from, looks}` says which files of both versions the group looked at. A group that looked at
+    nothing that differs between the versions, and not into git, makes the same calls of the old tools: they are not run a second time (KI-513)."""
     try:
         old_tree, new_tree = tree_of(a.kept, repo), tree_of(repo, repo)
         rows = explained_rows(old_tree, new_tree)[0]
@@ -1075,7 +1095,7 @@ def old_tests(a, repo):
     if a.looks_at and (not program or os.name == "nt"):
         print("KEPT_BEHAVIOUR: NOT_CHECKED --looks-at needs Linux and strace")
         return 2
-    trace_looks = load_suite(HERE / "selftest.py").trace_looks if program else None
+    tools = functools.lru_cache(maxsize=None)(lambda: load_suite(HERE / "selftest.py"))  # reading it takes seconds
 
     def left_of(name, fails):
         """(the failed checks nothing explains, how many mutations look for old code)."""
@@ -1087,19 +1107,24 @@ def old_tests(a, repo):
     k, n = (int(x) for x in (a.part or "1/1").split("/"))
     names = list(dict.fromkeys(names))
     if n > 1:  # parts that take about as long as each other
-        suite = load_suite(HERE / "selftest.py")
-        names = suite.split_groups(names, n, suite.group_facts())[k - 1]
+        names = tools().split_groups(names, n, tools().group_facts())[k - 1]
     # KI-505: an old test reads what a tool says, and a tool names folders: no words in this path, and no longer than the self-test's own
     tmp = pathlib.Path(tempfile.gettempdir(), f"dw_{time.time_ns()}").resolve()
     tmp.mkdir(0o700)
     try:
-        for side, tree in (("a", old_tree), ("b", {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}})):
+        trees = {"a": old_tree, "b": {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}}}
+        differs = {name for name in {*trees["a"], *trees["b"]} if trees["a"].get(name) != trees["b"].get(name)} | tools().folder_changes(*trees.values()) if program else set()
+        programs, met_same, met = {}, [], collections.Counter()
+        for side, tree in trees.items():
             for name, raw in tree.items():
                 (tmp / side / name).parent.mkdir(parents=True, exist_ok=True)
                 (tmp / side / name).write_bytes(raw)
             for argv in (["init", "-q"], ["add", "-A"], ["-c", "user.name=selftest", "-c", "user.email=selftest@example.invalid",
                                                          "-c", "commit.gpgsign=false", "commit", "-q", "-m", "the new tools, the old self-test"]):
                 subprocess.run(["git", *argv], cwd=tmp / side, check=True, capture_output=True)
+            if len(old_tree[DEFAULT_SUITE]) > 200_000:  # a small one is read faster than this one here
+                programs[side] = ["--program", str(tmp / f"{side}.program")]
+                pathlib.Path(programs[side][1]).write_bytes(suite_program(old_tree[DEFAULT_SUITE], tmp / side / DEFAULT_SUITE, tools().in_pieces))
 
         def one(name, side="b"):
             home = tmp / f"{side}{names.index(name)}"
@@ -1111,7 +1136,7 @@ def old_tests(a, repo):
                 env.pop(name_, None)
             trace = home.with_suffix(".trace")
             done = subprocess.run([*([program, "-f", "-qq", "--seccomp-bpf", "-y", "-s", "4096", "-e", "trace=%file,clone,clone3,fork,vfork", "-o", str(trace)] if program else []),
-                                   sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--record", str(log), str(tmp / side / DEFAULT_SUITE), "--only", name], cwd=tmp / side,
+                                   sys.executable, "-I", "-X", "utf8", str(HERE / "regress_all.py"), "--record", str(log), str(tmp / side / DEFAULT_SUITE), *programs.get(side, ()), "--only", name], cwd=tmp / side,
                                   env=env, timeout=a.timeout,
                                   stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
             last = re.search(r"selftest: (\d+)/(\d+) passed", done.stdout or "")
@@ -1119,10 +1144,16 @@ def old_tests(a, repo):
             if not last:
                 fails.append("no result: " + ((done.stderr or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][:300])
             calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-            seen = looked(trace, side, name) if program else None
+            seen, every = looked(trace, side, name) if program else (None, None)
             if side == "a":
                 return calls, seen
-            was, seen_old = one(name, "a")
+            other = {path for path in every or () if path in differs or path.startswith(".git/")}
+            met.update(other)
+            if every and not other:
+                met_same.append(name)
+                was, seen_old = calls, seen
+            else:
+                was, seen_old = one(name, "a")
             seen = sorted(seen | seen_old) if seen and seen_old else None
             pairs, lost = same_calls(was, calls)
             again = {c[2]: replayed(c, (tmp / "a", tmp / "b"), home, env, a.timeout) for c in lost if c[3]}
@@ -1131,15 +1162,15 @@ def old_tests(a, repo):
             return name, last and (int(last[1]), int(last[2])), fails, (pairs, lost), seen
 
         def looked(trace, side, name):
-            """The files of that version its process, and all below it, looked at since the mark record() made; without a mark all since the
-            start, where every suite looks for adapters/ (KI-505). None when nothing was written down."""
+            """(the files of that version its process, and all below it, looked at since the mark record() made; without a mark all since the
+            start, where every suite looks for adapters/ (KI-505); all since the start, git's own too). None when nothing was written down."""
             with open(trace, encoding="utf-8", errors="replace") as lines:
                 first = next(lines, "")
                 mark = f'{first.split(" ", 1)[0]} access("/dw-selftest-group/loading", F_OK) = -1\n'
-                found = trace_looks(itertools.chain([mark, first], lines), tmp / side, str(tmp / side)) if first else {}
-                found = found.get(name) or found.get("loading")
+                found = tools().trace_looks(itertools.chain([mark, first], lines), tmp / side, str(tmp / side)) if first else {}
             trace.unlink()
-            return {path for path in found if not path.startswith(".git/") and path != ".git"} if found else None
+            every, found = {path for paths in found.values() for path in paths}, found.get(name) or found.get("loading")
+            return {path for path in found if not path.startswith(".git/") and path != ".git"} if found else None, every
 
         def ours(name):
             """Our own test of what that old check only meets by luck, on these tools, now."""
@@ -1192,6 +1223,9 @@ def old_tests(a, repo):
         return 2
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    if program:
+        print(f"OLD_TOOLS_TOO {len(names) - len(met_same)} of {len(names)}: the others met nothing that differs from {a.kept}, so the old tools do the same. "
+              f"Met most: {', '.join(f'{path} {n}' for path, n in met.most_common(12))}")
     print(f"KEPT_BEHAVIOUR: {'FAIL' if bad else 'PASS'} from={a.kept} groups={len(names)} checks={whole[0]}/{whole[1]} "
           f"explained={len(explained)} old_code={code_only} not_explained={len(bad)}" + (f" part={a.part} NOT_THE_WHOLE" if a.part or a.only else ""))
     for name in bad:
@@ -1488,7 +1522,8 @@ def main(argv=None):
     ap.add_argument("--part", metavar="K/N", help="with --old-tests or --new: only the K-th of N shares")
     ap.add_argument("--jobs", type=int, help="with --old-tests: groups at a time (default 2); with --new: runs at a time (default 1)")
     if argv is None and sys.argv[1:2] == ["--record"]:
-        return record(sys.argv[2], sys.argv[3], sys.argv[4:])
+        program = sys.argv[4:6][1:] if sys.argv[4:5] == ["--program"] else []
+        return record(sys.argv[2], sys.argv[3], sys.argv[6 if program else 4:], *program)
     ap.add_argument("--tests-from", metavar="OLD", help="6.0.0 (KI-472): where is every check of the test files of this commit now?")
     ap.add_argument("--to", metavar="REV", help="with --tests-from: compare with this commit, not with the files as they are")
     ap.add_argument("--moved", metavar="JSON", help="with --tests-from: {old line: where it is now and why it is the same}")
