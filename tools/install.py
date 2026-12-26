@@ -1013,9 +1013,9 @@ def used_yet(to):
 RULE_DOCS = ("DIRECTOR_OPERATING_RULES.md", "INDEX.md", "DIRECTOR_STATE.md", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md",
              "AGENTS.override.md", "GEMINI.md")
 VERSION_WORD = re.compile(r"(?<![\w.])[vV]?\d+\.\d+\.\d+(?:[+-][a-z]+\.\d+)?(?![\w.]*\d)")  # 6.0.0 (KI-346): v4.0.0 too
-# 6.1.0 (KI-515): the pack's own name, never words that may mean it: a field that holds the version says so for certain; the name in a sentence,
+# 6.1.0 (KI-515): the pack's own name, never words that may mean it: a field that holds the version, or a line that is only the name and the version, says so for certain; the name in a sentence,
 # with the number right behind it, is only a hint
-PACK_FIELD = re.compile(r"(?:\b(?:DW_RULES|DW_VERSION|VERSION)[`*]*\s*[:：=]|[:：=]\s*[`*]*DIRECTOR-WORK)[\s`*]*(" + VERSION_WORD.pattern + ")")
+PACK_FIELD = re.compile(r"(?:\b(?:DW_RULES|DW_VERSION|VERSION)[`*]*\s*[:：=]|[:：=]\s*[`*]*DIRECTOR-WORK|^[\s#>`*-]*DIRECTOR-WORK(?=[\s`*]+[\w.+-]+[\s`*]*$))[\s`*]*(" + VERSION_WORD.pattern + ")")
 PACK_NAMED = re.compile(r"\bDIRECTOR-WORK[\s`*]+(" + VERSION_WORD.pattern + ")")
 NOT_SURE = "（照字找到的，不一定是規則包的版本：讀一次再決定）"
 

@@ -285,7 +285,7 @@
    "basis": "fact",
    "basis_on": "欄位、結束碼、證據檔在不在、雜湊、測試數字；整格只有空白記號只提醒",
    "other_languages": "same",
-   "field_words": "DW 自己訂的欄位名、標題和狀態值；頁數看輸出區塊裡的 has_more、next_cursor、page 1 of 3 和 PAGES: n/n；寫在句子裡的只提醒",
+   "field_words": "DW 自己訂的欄位名、標題和狀態值；頁數看程式會印的 has_more、next_cursor、page 1 of 3 和 PAGES: n/n；寫在句子裡、說的是別的事，總監讀過放行",
    "code": [
     "tools/gate_check.py:check_match",
     "tools/gate_check.py:unread_pages"

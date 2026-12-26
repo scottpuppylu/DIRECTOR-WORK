@@ -57,12 +57,12 @@ def test_610_words2_what_a_blind_reviewer_reads(tmp):
 
 
 def test_610_words2_pages_limits_and_rounds(tmp):
-    """A9, B22, A11: paged output pasted in a block stops, the same words in a sentence are asked about; a limit is a comparison sign; the rounds are a field."""
+    """A9, B22, A11: what a program prints about its pages stops until every page is read, or the Director read the line; a limit is a comparison sign; the rounds are a field."""
     gate, safety = load_tool_240("gate_check"), load_tool_240("safety_gate")
-    for text, want in (("```\n{\"items\": [], \"has_more\": true}\n```\n", True), ("```\npage 1 of 3\n```\n", True), ("API 範例裡寫著 has_more: true，這次不處理。\n", False),
-                       ("```\npage 1 of 3\n```\nPAGES: 3/3\n", None), ("```\npage 1 of 3\n```\n最後一頁\n", True), ("全部讀完了\n", None)):
-        sign, shown = gate.unread_pages(text)
-        check(f"610-2 a9 {text!r}", (sign is None) if want is None else (sign is not None and shown is want), (sign, shown))
+    for text, want in (("```\n{\"items\": [], \"has_more\": true}\n```\n", True), ("```\npage 1 of 3\n```\n", True), ("API 範例裡寫著 has_more: true，這次不處理。\n", True),
+                       ("```\npage 1 of 3\n```\nPAGES: 3/3\n", False), ("```\npage 1 of 3\n```\n最後一頁\n", True), ("全部讀完了\n", False)):
+        sign = gate.unread_pages(text)
+        check(f"610-2 a9 {text!r}", bool(sign) == want and (not sign or sign in text), sign)
     head = "| ID | type | requirement | how verified | expected |\n|---|---|---|---|---|\n"
     row = lambda expected: head + f"| AC-1 | AUTO | 夠快 | `python t.py` | {expected} |\n"  # noqa: E731
     less, words = gate.ac_loosened(row("≤ 200 ms"), row("≤ 300 ms"))
@@ -140,7 +140,7 @@ def test_610_words2_notes_that_quote(tmp):
 def test_610_words2_versions_and_tables(tmp):
     """B23, B26, C5: a version is what a field holds; a table is one by its filled rows; work that names the file it makes is redone, the rest is read."""
     install, folder = load_tool_240("install"), tmp / "w612_ver" / "DIRECTOR"
-    for line, want in (("DW_RULES = 5.1.0", "sure"), ("VERSION: 5.1.0", "sure"), ("規則包：DIRECTOR-WORK 5.1.0", "sure"), ("we follow DIRECTOR-WORK 5.1.0", "maybe"), ("DW needs Python 3.11.0", ""),
+    for line, want in (("DW_RULES = 5.1.0", "sure"), ("VERSION: 5.1.0", "sure"), ("規則包：DIRECTOR-WORK 5.1.0", "sure"), ("# DIRECTOR-WORK v5.1.0", "sure"), ("we follow DIRECTOR-WORK 5.1.0", "maybe"), ("DW needs Python 3.11.0", ""),
                        ("規則包 5.1.0 起要寫這一行", ""), ("DW_RULES = 6.0.0", ""), ("sort order 5.1.0", "")):
         f502_write(folder, {"INDEX.md": line + "\n"})
         said = " ".join(install.old_versions(folder / "tools", "6.0.0"))

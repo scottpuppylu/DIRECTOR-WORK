@@ -6313,7 +6313,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "A9, B22, A11: paged output pasted in a block stops, the same words in a sentence are asked about; a limit is a comparison sign; the rounds are a field."
+      "expect": "A9, B22, A11: what a program prints about its pages stops until every page is read, or the Director read the line; a limit is a comparison sign; the rounds are a field."
     },
     {
       "name": "test_610_words2_scores_records_and_answers",

@@ -597,7 +597,7 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
 - `dispatch_check.py --order` 一次查完（6.0.0 KI-384、KI-398、KI-392、KI-420、KI-425）：也跑 `gate_check.py --order`，欄位、驗收、六欄、「想過」和索引的重點空白就 exit 1。`DW_RULES` 是 6.0.0 以前的，或專案自己的格式，只列出來不擋。「想過」合法的寫法：比過什麼和理由、`照他說的：<原話>`、`不用，只跑驗證`；小東西不用開工單。另外列出（都不擋）最像的三個同類檔、以前的結論、引用的決定和當時的原話、沒寫「這次只做」「交接寫在」。結尾印 `ORDER_LOOKED_AT`、`ORDER_NOT_LOOKED_AT`。
 - 沒裝 hook 的專案（6.0.0 KI-385）：`doctor.py` 會說沒有使用紀錄是因為沒裝 hook，並列出派工前、收工前要由總監自己跑的工具。
 - RESULT 寫 PASS 但有 `NOT_RUN` 的測試、越界或沒查範圍，都不過。
-- 4.0.0 B7（N13，BREAKING）：RESULT 寫 PASS 還要附實際輸出：報告寫到的檔案真的存在（從報告所在資料夾或目前資料夾找：log、證據紀錄、截圖），或貼一段 ``` 指令輸出（裡面有報告自己 RESULT 行的那段不算）。兩樣都沒有：`RESULT PASS with no real output`，不過。分頁內容（L-400-02）：報告寫著還有下一頁（`has_more: true`、`next_cursor` / `next_offset` / `next_page` 有值、`page 1 of 3`、`第 1 頁／共 3 頁`），又沒寫 `PAGES: n/n`，在 ``` 輸出裡就不過，寫在句子裡只提醒。
+- 4.0.0 B7（N13，BREAKING）：RESULT 寫 PASS 還要附實際輸出：報告寫到的檔案真的存在（從報告所在資料夾或目前資料夾找：log、證據紀錄、截圖），或貼一段 ``` 指令輸出（裡面有報告自己 RESULT 行的那段不算）。兩樣都沒有：`RESULT PASS with no real output`，不過。分頁內容（L-400-02）：報告寫著還有下一頁（`has_more: true`、`next_cursor` / `next_offset` / `next_page` 有值、`page 1 of 3`、`第 1 頁／共 3 頁`），又沒寫 `PAGES: n/n`，就不過；句子說的是別的事，總監讀過記一句才放行。
 - 只查格式和用詞，內容對不對要看證據。
 - `  ~ ` 開頭的是提示，不會讓檔案失敗：舊格式工單沒有「類型」欄、沒有 REVISION 或 TRACES_TO、驗收表還有結果欄，報告沒有 ACCEPTANCE 表。照新範本補上就不會再出現。
 - 工單有 `REVISION` 就要是數字；大於 1 時變更紀錄（`templates/work_order/change_log.md`）要有 2 到 n 每一版的列。「類型」只能是 `AUTO / REVIEW / PO`。

@@ -40,7 +40,7 @@ evidence and the product is still the Director's job (docs/02, docs/07).
              command output (a block holding the report's own RESULT line does not count). Neither: ERROR
              `RESULT PASS with no real output`. Paged content (L-400-02): a PASS report that shows a page that is not
              the last (`has_more: true`, a non-empty `next_cursor` / `next_offset` / `next_page`, `page 1 of 3`,
-             `第 1 頁／共 3 頁`) and no `PAGES: n/n` line is an ERROR too in a ``` block; in a sentence it is asked about.
+             `第 1 頁／共 3 頁`) and no `PAGES: n/n` line is an ERROR too.
   --test-request
              every field of templates/TEST_REQUEST.md filled; BUILD_GB, CACHE_GB and WRITE_GB in GiB, not GB;
              CAPTURE `<sets> x <images> x <MiB> = <GiB>` (or NONE) adds up; WRITE_GB covers BUILD_GB + CAPTURE +
@@ -1596,16 +1596,10 @@ ALL_PAGES = re.compile(r"\bPAGES:\s*(\d+)\s*/\s*\1\b", re.I)
 
 
 def unread_pages(text):
-    """4.0.0 B7 (L-400-02): (the first sign of paged content read only part way, or None when `PAGES: n/n` says every page was read; does it stand
-    in a ``` block, where output is pasted). 6.1.0 (KI-515): in a sentence it may be about something else, so there it is only asked about."""
-    if ALL_PAGES.search(text):
-        return None, False
-    for shown, part in ((True, "\n".join(OUTPUT_FENCE.findall(text))), (False, text)):
-        hit = PAGED.search(part)
-        if hit:
-            line = part[part.rfind("\n", 0, hit.start()) + 1:].partition("\n")[0]
-            return (hit.group(0) if shown else line).strip(), shown
-    return None, False
+    """4.0.0 B7 (L-400-02): the line with the first sign of paged content read only part way, or None when `PAGES: n/n` says every page was read.
+    The signs are what programs print; a sentence about something else that holds one goes once the Director read it (`report_words`)."""
+    hit = None if ALL_PAGES.search(text) else PAGED.search(text)
+    return hit and text[text.rfind("\n", 0, hit.start()) + 1:].partition("\n")[0].strip()
 
 
 def real_output(text, folder=None):
@@ -1665,10 +1659,8 @@ def check_report(text, notes, folder=None):
         if not real_output(text, folder):
             problems.append("RESULT PASS with no real output (4.0.0 N13): name a file that exists (log, evidence "
                             "record, screenshot) or paste the command output in a ``` block")
-        paged, shown = unread_pages(text)
-        if paged and not shown:
-            notes.append("PAGES " + RUNTIME.sibling_ask("RESULT 寫 PASS，報告裡提到分頁：", paged, "這一次是不是只讀了一部分？", "是就讀到最後一頁，寫 `PAGES: n/n`", "說的是別的事就不用理"))
-        elif paged:
+        paged = unread_pages(text)
+        if paged:
             problems.append(f"RESULT PASS on paged content read part way ({paged!r}, L-400-02): read to the last page "
                             "and write `PAGES: n/n`")
     check_head(text, problems, notes)

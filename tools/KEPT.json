@@ -598,7 +598,10 @@
   {"kind": "report", "name": "tools/rule_hints.py PO_PENDING_SELF", "changed": "由 H-183 當場問", "because": "KI-515：見 DD-4129；整檔挑字的提醒，從來不擋"},
   {"kind": "report", "name": "tools/status_gen.py PO_PENDING", "changed": "狀態頁不再跑那個挑字的指令；待決頁的計數照舊", "because": "KI-515：見 DD-4129；這個字原本只在它的說明裡"},
   {"kind": "report", "name": "tools/status_gen.py PO_PENDING_SELF", "changed": "由 H-183 當場問", "because": "KI-515：見 DD-4129；整檔挑字的提醒，從來不擋"},
-  {"kind": "rule", "name": "tools/RULES_REGISTRY.json PO_PENDING_SELF", "changed": "由 H-183 當場問", "because": "KI-515：見 DD-4129；這條只提醒，和 H-183 是同一件事"}
+  {"kind": "rule", "name": "tools/RULES_REGISTRY.json PO_PENDING_SELF", "changed": "由 H-183 當場問", "because": "KI-515：見 DD-4129；這條只提醒，和 H-183 是同一件事"},
+  {"kind": "check", "name": "c4b b2 spawn_agent message naming the language: quiet", "now": "c4b b2 spawn_agent message, a language in a sentence is not the LANG line", "because": "KI-515：見 DD-4129；只看 LANG 行，句子裡提到語言名可能是在說別的事；只提醒一次，不擋"},
+  {"kind": "check", "name": "ki404 ten rounds of measuring are not ten rounds without progress", "now": "ki404 rounds in a sentence are not read as a limit: the sentence is shown, the line asked for", "because": "KI-515：見 DD-4129；輪數只看 STOP_AFTER_ROUNDS 欄，最嚴格的設定下沒寫就不過，附上原句"},
+  {"kind": "check", "name": "ki419 without the line the sentence still counts", "now": "ki419 without the line it is not decided, whatever the sentence says", "because": "KI-515：見 DD-4129；四句都擋，以前只擋三句"}
  ],
  "calls": []
 }
