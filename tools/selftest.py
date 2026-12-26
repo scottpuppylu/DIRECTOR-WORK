@@ -25700,7 +25700,7 @@ def test_ki_002_missing_ar_fails(tmp):
     cases.append(("no item table is exit 2", [_write_text(d / "prose.md", "# 計畫\n\n只有文字\n")], 2,
                   ["no plan item table", "PLAN: FAIL items=0"]))
     ki410_cases("plan 5.0.0 ar", f, cases)
-    for name, words in (("PLAN.md", ("| WO |", "| AR |", "## 研究覆蓋", "## 處置", "## 舊承諾對照", "取代 AR-<n>，因為",
+    for name, words in (("PLAN.md", ("| WO |", "| AR |", "## 研究覆蓋", "## 處置", "## 舊承諾對照", "取代 AR-<n>，<理由>",
                                      "違反：是 →", "plan_check.py")),
                         ("ANTI_REPEAT_INDEX.md", ("| AR-001 |", "## 研究檔", "plan_check.py --index"))):
         text = (TEMPLATES / name).read_text(encoding="utf-8")
@@ -41187,7 +41187,7 @@ def test_c3w_hook3_doctor_health(tmp):
     resume = d / "RESUME_STATE.md"
     now = "2026-12-12T12:00:00+08:00"
     late = local_stamp(now, 390)  # 5.0.1 (KI-279): the same instants on a machine in any zone
-    rel_write(resume, f"# RESUME\n\n- {local_stamp(now, -120)} merged\n- {late} wrote the report\n")
+    rel_write(resume, f"# RESUME\n\n- {local_stamp(now, -120)} merged\n- {late} | wrote the report\n")
     expect("hook #3: doctor --health shows every limit over, the safety override and the future time, and exits 0",
            "doctor.py", 0, "--health", "--repo", d / "over", "--memory-index", memory, "--audit-log", audit,
            "--time-file", resume, "--now", now,
@@ -45325,7 +45325,7 @@ def test_ki_383_future_time_field(tmp):
     fields += ("2026-12-20 10:00 | DISPATCH WO-3", "2026-12-20 10:00 +08:00 | NOTE done")  # 6.1.0 (KI-515): a row of a log
 
     def wrong(module):
-        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo))
+        found = lambda line: bool(module.future_stamps(line, now, tz=now.tzinfo, where="record"))
         return [line for want, lines in ((True, fields), (False, others)) for line in lines if found(line) != want]
     tool = load_tool_240("check_future_time")
     check("ki383 which time is a field", not wrong(tool), wrong(tool))

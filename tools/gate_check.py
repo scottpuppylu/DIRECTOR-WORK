@@ -395,7 +395,7 @@ def names_place(item, text, roots):
 def order_roots(path, text, repo=None):
     """Where a name in an order can be looked up: --repo, its WORKTREE, this folder and the folders above the order (never a whole drive)."""
     tree = header_value(text, "WORKTREE")
-    found = [pathlib.Path(p) for p in (repo, tree and tree.strip("` ")) if p] + [pathlib.Path.cwd(), *pathlib.Path(path).resolve().parents[:5]]
+    found = [pathlib.Path(p) for p in (repo, tree and tree.strip("` ")) if p] + [pathlib.Path.cwd(), *list(pathlib.Path(path).resolve().parents)[:5]]
     return [p for p in found if p.resolve() != p.resolve().parent]
 
 
@@ -3768,8 +3768,8 @@ def future_time_problems(text, now=None, notes=None):
                                 "be later says （未來） on its line")
     checker = sibling_tool("check_future_time")
     if notes is not None:
-        notes += [f"FUTURE_LINE line {n}: {stamp} is later than now（是紀錄就照時鐘改；是約定的日子不用理）" for n, stamp, _ in checker.future_stamps(text, now, lines=True)]
-    return [said(n, stamp) for n, stamp, _ in checker.future_stamps(text, now)]
+        notes += [f"FUTURE_LINE line {n}: {stamp} is later than now（是紀錄就照時鐘改；是約定的日子不用理）" for n, stamp, _ in checker.future_stamps(text, now, where="line")]
+    return [said(n, stamp) for n, stamp, _ in checker.future_stamps(text, now, where="record")]
 
 
 # 6.0.0 (KI-420): the papers --final reads, the project rule that names another file (or says it has none), and what is in it

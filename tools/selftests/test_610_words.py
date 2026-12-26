@@ -174,7 +174,7 @@ def test_610_words_who_reviews_the_coordinator(tmp):
 def test_610_words_times_units_and_reviews(tmp):
     """A12, B4, B13: which time is a record is seen from its place; a unit is asked for in a performance row only; a review that ran is seen from its fields."""
     times, now = load_tool_240("check_future_time"), datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
-    is_record = lambda line: bool(times.future_stamps(line, now, tz=now.tzinfo))  # noqa: E731
+    is_record = lambda line: bool(times.future_stamps(line, now, tz=now.tzinfo, where="record"))  # noqa: E731
     stop = ("UPDATED: 2027-01-25 10:00 下次再補細節", "UPDATED: 2027-01-25 10:00 次は試験", "ts: 2027-01-25 10:00 until tests", "2027-01-25 10:00 | DISPATCH WO-3", "RAN: 2027-01-25 10:00")
     go = ("- 2027-01-25 10:00 店慶活動", "- 2027-01-25 10:00 記念イベント", "| 2027-01-25 10:00 | open day |", "UPDATED: 2027-01-25 10:00（未來）", "UPDATED: 2026-12-12 15:40")
     check("610 a12 a record later than now, whatever words follow", [x for x in stop if not is_record(x)] == [] and [x for x in go if is_record(x)] == [], [x for x in stop + go if is_record(x)])
