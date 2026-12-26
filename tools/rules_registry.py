@@ -646,7 +646,7 @@ def parts(repo):
         "sections": [f"{p.relative_to(repo).as_posix()}#{title}" for p in text_files(repo) for title in dict.fromkeys(t for _, t, words in sections(p) if words)],
         "rules": [r["id"] for r in json.loads((repo / REGISTRY).read_text(encoding="utf-8-sig"))["rules"]],
         "tools": [f"tools/{name}.py" for name in sorted(json.loads((repo / "tools" / "TOOL_WHEN.json").read_text(encoding="utf-8-sig"))["tools"])],
-        "templates": [name for p in sorted((repo / "templates").rglob("*")) if p.is_file() for rel in [p.relative_to(repo).as_posix()]
+        "templates": [name for p in sorted((repo / "templates").rglob("*"), key=lambda p: p.relative_to(repo).as_posix()) if p.is_file() for rel in [p.relative_to(repo).as_posix()]
                       for name in [rel, *(f"{rel}#{title}" for _, title, _ in files_within(p))]],
         "guards": [g["id"] for g in json.loads(guard.read_text(encoding="utf-8-sig"))["rules"]] if guard.is_file() else [],
         "hints": sorted(set(re.findall(r"(?m)^  (H-\w+)\s+\d+\s", hints.split('"""')[1] if '"""' in hints else ""))),
