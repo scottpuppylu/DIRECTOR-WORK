@@ -453,6 +453,7 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
                 notices.forget(state, str(call.get("session_id") or "-"))
             out += notices.told(state, str(call.get("session_id") or "-"), call.get("source") == "compact")  # KI-511
             out += notices.take(state, str(call.get("session_id") or "-"))
+            out += what_is_there(path.resolve().parent, str(call.get("session_id") or ""), call.get("source") == "compact", call.get("transcript_path"))
         if isinstance(call, dict) and state is not None and call.get("source") != "compact" and not call.get("agent_id"):  # KI-394: another one takes over
             out += taken_over(path.resolve().parent, str(call.get("session_id") or ""))
         if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
@@ -464,6 +465,23 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
     except Exception:  # noqa: BLE001 - a hook never fails, and the state itself is printed already
         pass
     return out
+
+
+def what_is_there(director, session, again=False, transcript=None):
+    """6.1.0 (KI-529): [the subjects under which what DW and the project have can be looked up], once a conversation and after each compaction."""
+    try:
+        def load(name):
+            spec = importlib.util.spec_from_file_location(f"dw_resume_{name}", pathlib.Path(__file__).with_name(name + ".py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        have, director = load("have_it"), pathlib.Path(director)
+        if not again:  # what others wrote before this conversation is not asked about in it
+            have.added(director, have.repo_of(director), load("_runtime").project_state(director) or director / ".dw_state", transcript, quiet=True)
+        line = have.start_text(director, load("dw").settings_of(have.repo_of(director)), session, again)
+        return [line] if line else []
+    except Exception:  # noqa: BLE001 - a hook never fails
+        return []
 
 
 def taken_over(director, session, seconds=8):

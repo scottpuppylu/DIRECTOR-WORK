@@ -50,6 +50,7 @@ Last line HAVE_IT: FOUND|NONE|BROKEN or STOPPED_WORK: WARN|OK. Exit 0; 1 for BRO
 import argparse
 import collections
 import datetime
+import hashlib
 import difflib
 import importlib.util
 import json
@@ -289,6 +290,7 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
 
 TEXTS, TOPICS = HERE / "RULES_TEXT.jsonl", HERE / "TOPICS.json"
 RULE_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "GEMINI.md", ".claude/rules/*.md", ".agents/rules/*.md")
+WATCHED = ("PLAN*.md", "DECISION_REGISTER*.md", "ANTI_REPEAT*.md", "*LESSON*.md", "*RULES*.md")
 # files of the DIRECTOR folder that say how things stand, not how they are done: they grow all day
 STATE_FILES = re.compile(r"(?:^|_)(?:LOG|STATE|PENDING|REQUESTS|KNOWN_ISSUES|HANDOFF|COMPLETION|STATUS|BOARD|GUARDS|BASELINE\w*)(?:_|\.|\d|$)", re.I)
 
@@ -322,6 +324,28 @@ def topics():
         return [topic for group in json.loads(read(TOPICS))["groups"] for topic in group["topics"]]
     except (ValueError, KeyError, TypeError):
         return []
+
+
+START_MOST = 560  # characters of the opening text
+
+
+def start_text(director, settings, session="", again=False):
+    """What a conversation gets at its start and after a compaction (AGAIN): the moments that are wired, and the subjects under which what is there
+    can be looked up. Once a conversation else. "" when there is nothing to say; over START_MOST the subjects go, never the first line."""
+    director = pathlib.Path(director)
+    if session and not _load("hints").first_in_round("DW_START", f"{session}:start", _load("_runtime").project_state(director) or director / ".dw_state") and not again:
+        return ""
+    try:
+        groups = json.loads(read(TOPICS))["groups"]
+    except (ValueError, KeyError, TypeError):
+        groups = []
+    here = HERE.as_posix()
+    base = repo_of(director).as_posix() + "/"
+    out = [_load("tool_use").moments_line(settings, version()),
+           f"要新做、新加一條或記下來之前，先查有沒有：python -I -X utf8 {here[len(base):] if here.startswith(base) else here}/dw.py have \"想做的事\"（DW 的、專案的、使用者說過的一次查完）。"
+           "放主題名就列出那一類："]
+    names = "／".join(f"{g['name']}：{'、'.join(t['name'] for t in g['topics'] if not t.get('quiet'))}" for g in groups)
+    return "\n".join([*out, names] if names and len("\n".join([*out, names])) <= START_MOST else out)
 
 
 def pairs(text):
@@ -387,11 +411,12 @@ def memory_folders(repo, transcript=None):
     return list(dict.fromkeys(p for p in out if p.is_dir()))
 
 
-def practice_places(director, repo, transcript=None):
+def practice_places(director, repo, transcript=None, watch=False, memory=None):
     """[(kind, folder, pattern)] of the files where this project writes down how it works: its rules, plan, decisions, lessons and memory.
+    WATCH: only the ones in which something new is asked about (WATCHED), not every note of the DIRECTOR folder.
     runtime.hints.practice_files of director_work.json adds more (["docs/HOW_WE_WORK.md", ...], from the project folder or the DIRECTOR folder)."""
     director, repo = pathlib.Path(director), pathlib.Path(repo)
-    out = [("專案規則", repo, name) for name in RULE_FILES] + [("總監的檔", director, "*.md")]
+    out = [("專案規則", repo, name) for name in RULE_FILES] + [("總監的檔", director, name) for name in (WATCHED if watch else ("*.md",))]
     conf = settings(director)[1]
     named = [v.get("file") if isinstance(v, dict) else None for v in (conf.get("project_rules") or {}).values()] if isinstance(conf.get("project_rules"), dict) else []
     hints = ((conf.get("runtime") or {}).get("hints") or {}) if isinstance(conf.get("runtime"), dict) else {}
@@ -400,7 +425,7 @@ def practice_places(director, repo, transcript=None):
     for name in (n for n in named if isinstance(n, str) and n.lower().endswith(".md")):
         path = pathlib.Path(name)
         out += [("專案指定的檔", path.parent, path.name)] if path.is_absolute() else [("專案指定的檔", home, name) for home in dict.fromkeys((director, repo))]
-    return out + [("記憶", folder, "*.md") for folder in memory_folders(repo, transcript)]
+    return out + [("記憶", folder, "*.md") for folder in (memory_folders(repo, transcript) if memory is None else memory)]
 
 
 def practice_files(places):
@@ -508,6 +533,99 @@ def have(asked, director=None, repo=None, most=6, transcript=None):
     else:
         outside.append("專案的檔案和紀錄（這裡沒有 DIRECTOR 資料夾：用 --repo 指到專案）")
     return {"lines": out + scope.lines("DW_HAVE", looked, outside), "found": found}
+
+
+# ---- 6.1.0 (KI-529): a passage was added to one of these files, by whatever tool ----
+
+SEEN, SEEN_LINES = "practice_seen.json", "practice_lines.json"  # how each file was at the last look: time and size; the marks of its lines
+LEAST = 24  # characters more than before: a ticked box or a date is no new passage
+LAST_ASKED = 60
+NEAR = 1.0
+
+
+def line_marks(text):
+    """({mark of a line: the line}, characters) of a file, without space at the ends."""
+    rows = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines()]
+    return {hashlib.sha256(r.encode("utf-8")).hexdigest()[:10]: r for r in rows if r}, sum(map(len, rows))
+
+
+def _seen(state, name):
+    try:
+        data = json.loads((pathlib.Path(state) / name).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def added(director, repo, state, transcript=None, quiet=False):
+    """[(path, [the new lines])] of the watched files that hold LEAST characters more than at the last look; the look is kept. The first look, or
+    QUIET (a conversation begins: what others wrote meanwhile), only keeps. Most calls cost one look at each file's time."""
+    book = _seen(state, SEEN)
+    first = quiet or book is None
+    book = book or {}
+    folder = str(pathlib.Path(transcript).parent) if transcript else ""
+    if first or folder not in book.get("memory", {}):
+        book.setdefault("memory", {})[folder] = [str(p) for p in memory_folders(repo, transcript)]
+    places = practice_places(director, repo, watch=True, memory=book["memory"][folder])
+    now, before, out = {}, book.get("files", {}), []
+    for name in practice_files(places):
+        stat = pathlib.Path(name).stat()
+        now[name] = [stat.st_mtime_ns, stat.st_size]
+    changed = [name for name in now if before.get(name) != now[name] and now[name][1] <= RECORD_LIMIT]
+    if not changed and not first:
+        return []
+    marks = _seen(state, SEEN_LINES) or {}
+    for name in changed:
+        lines, size = line_marks(read(name))
+        old = marks.get(name) or {"size": 0, "lines": ""}
+        held = {old["lines"][n:n + 10] for n in range(0, len(old["lines"]), 10)}
+        new = [line for mark, line in lines.items() if mark not in held]
+        if not first and new and size - old["size"] >= LEAST:
+            out.append((name, new))
+        marks[name] = {"size": size, "lines": "".join(lines)}
+    _load("_runtime").ready_state_dir(pathlib.Path(state))
+    common = _load("_common")
+    common.write_json_atomic(pathlib.Path(state) / SEEN_LINES, marks)
+    common.write_json_atomic(pathlib.Path(state) / SEEN, {**book, "files": {**before, **now}})
+    return out
+
+
+def like_added(passages, director, repo, transcript=None, most=3):
+    """[row] of DW and of the project that share most with what was added, the added lines themselves left out; before them the sentence to read first of
+    the subject whose name is in the added words (NEAR: less than that in common is not like it)."""
+    new = {(pathlib.Path(name).name, re.sub(r"\s+", " ", line.strip(" |#>*-\t")).strip()) for name, lines in passages for line in lines}
+    files = practice_files(practice_places(director, repo, transcript))
+    own, _ = practice_rows({f: k for f, k in files.items() if not_dw([f], director)})
+    rows = dw_rows() + [r + [[]] for r in own if (r[0].rpartition(":")[0], r[3]) not in new]
+    best, keys = {}, []
+    for line in sorted({text for _, text in new if len(text) >= 10}, key=len, reverse=True)[:12]:
+        for score, row in closest(line, rows, most):
+            if score >= NEAR:
+                best[row[0]] = max(best.get(row[0], (0, row)), (score, row), key=lambda x: x[0])
+        keys += [row for _, topic in closest(line, topics(), 3, lambda t: t["name"]) for row in key_rows(topic, rows)[:1]]
+    return list({r[0]: r for r in keys[:1] + [row for _, row in sorted(best.values(), key=lambda x: -x[0])]}.values())[:most]
+
+
+def asked_before(state, passages):
+    """Whether just this text was asked about already (taken out and put back); it is kept as asked."""
+    book = _seen(state, SEEN) or {}
+    mark = hashlib.sha256("\n".join(sorted(line for _, lines in passages for line in lines)).encode("utf-8")).hexdigest()[:16]
+    if mark in book.get("asked", []):
+        return True
+    book["asked"] = [*book.get("asked", []), mark][-LAST_ASKED:]
+    _load("_common").write_json_atomic(pathlib.Path(state) / SEEN, book)
+    return False
+
+
+def added_text(passages, rows, last=False):
+    """One line for the model: what came in, what is most like it, one question. The words only sort; the reader decides."""
+    quote = _load("hints").quote
+    came = "；".join(f"{pathlib.Path(name).name} 多了「{quote(' ／ '.join(lines), 150 if len(passages) == 1 else 70)}」" for name, lines in passages[:3])
+    more = f"（另外 {len(passages) - 3} 個檔也多了）" if len(passages) > 3 else ""
+    like = "；".join(f"{r[0]}「{short(r[3], 80)}」" for r in rows)
+    subjects = list(dict.fromkeys(name for r in rows for name in r[4]))[:3]
+    return (f"{came}{more}。字面最像的：{like or '沒找到'}。已經有了嗎？有就改原本那一條、把新的這段拿掉；沒有才留。"
+            f"意思一樣、字不一樣的在主題裡：dw.py have <主題>{f'（{chr(12289).join(subjects)}…）' if subjects else ''}。{'這一輪不再問。' if last else ''}")
 
 
 def not_dw(paths, director):

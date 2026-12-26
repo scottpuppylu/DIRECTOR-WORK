@@ -117,3 +117,119 @@ def test_610_529_every_part_has_a_subject(tmp):
     check("529: and the text file is old", any(p.startswith("RULES_TEXT_OLD") and "--write" in p for p in found), found)
     (copy / "docs" / "09_memory.md").unlink()
     check("529: a subject that names what is gone", any(p.startswith("TOPIC_GONE") and "09_memory" in p for p in reg.topic_problems(copy)), None)
+
+
+U610_HAVE = "總監發想制度：每件事都要先發想再動手，沒有發想紀錄不准派工"  # the words of that day
+
+
+def u610_start(root, source="startup", session="s-1"):
+    """What the model gets at the start (or after a compaction) with the base's own hooks."""
+    call = {"hook_event_name": "SessionStart", "source": source, "session_id": session, "cwd": str(root), "transcript_path": str(root / "talk" / f"{session}.jsonl")}
+    if source in ("startup", "clear"):
+        return u610_hook("handoff.py", ["takeover", "--hook", "--director", root / "DIRECTOR"], call, root)
+    return u610_hook("resume_inject.py", ["--file", root / "DIRECTOR" / "RESUME_STATE.md"], call, root)
+
+
+def u610_wire(root, *events):
+    """The settings a base installation writes, of the EVENTS named."""
+    rows = {"start": ("SessionStart", "startup|clear", "handoff.py\" takeover --hook"), "compact": ("SessionStart", "resume|compact", "resume_inject.py\" --file x"),
+            "add": ("PostToolUse", "*", "audit_log.py\" append --log x"), "narrow": ("PostToolUse", "Edit", "audit_log.py\" append --log x")}
+    hooks = {}
+    for name in events:
+        event, matcher, tail = rows[name]
+        hooks.setdefault(event, []).append({"matcher": matcher, "hooks": [{"type": "command", "command": f"python \"{TOOLS.as_posix()}/{tail}"}]})
+    path = root / ".claude" / "settings.local.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps({"hooks": hooks}), encoding="utf-8")
+
+
+def test_610_529_the_opening_says_what_there_is(tmp):
+    """KI-529: at the start and after a compaction the model gets the subjects, short, and first how many moments are wired."""
+    root = u610_project(tmp, "u529s", {"DIRECTOR/RESUME_STATE.md": "PROGRESS: 1\nDOING: a\nNEXT_STEP: b\nCOMMS: none\n"})
+    u610_wire(root, "start", "compact", "add")
+    code, told, _ = u610_start(root)
+    lines = told.splitlines()
+    first = next((n for n, line in enumerate(lines) if line.startswith("DW ") and " 已接 " in line), None)
+    check("529: the start says the moments first", code == 0 and first is not None and "已接 3/5 " in lines[first] and "派工前、停下前這一版還沒有" in lines[first], told[-900:])
+    text = "\n".join(lines[first or 0:])
+    check("529: then how to ask, and the subjects", "dw.py have" in text and "發想更好的做法" in text and "記教訓" in text, text)
+    check("529: short", len(text) <= load_tool_240("have_it").START_MOST, len(text))
+    check("529: once a conversation", " 已接 " not in u610_start(root, "resume")[1], None)
+    check("529: again after each compaction", all(u610_start(root, "compact")[1].count(" 已接 3/5 ") == 1 for _ in range(2)), None)
+    u610_wire(root, "start", "compact", "narrow")
+    told = u610_start(root, session="s-2")[1]
+    check("529: a hook that sees only one tool does not serve the moment", "已接 2/5 " in told and "沒接上：新增時（" in told and "不會有人提醒" in told, told[-900:])
+    u610_wire(root, "start")
+    told = u610_start(root, session="s-3")[1]
+    check("529: what is missing and what is missed by it", "已接 1/5 " in told and "壓縮後（" in told and "setup_project_settings.py" in told, told[-900:])
+    lines = load_tool_240("tool_use").lines(root / "DIRECTOR", settings=[])
+    check("529: doctor and setup say it where nothing is wired", any("已接 0/5 " in line for line in lines), lines)
+
+
+def test_610_529_a_passage_a_program_wrote(tmp):
+    """The case of 2026-12-27: python added a section to PLAN.md, a row to the decisions and one to the memory; nobody asked whether it was there already
+    (it was, in docs/01). No writing tool was used, so nothing that looks at Write or Edit saw it."""
+    root = u610_project(tmp, "u529a", {
+        "DIRECTOR/PLAN.md": "# 計劃\n\n- 每天收工前把草地的顏色和參考照片對一次，不像就記下來\n",
+        "DIRECTOR/DECISION_REGISTER.md": "# 決定\n\n| 編號 | 決定 |\n| --- | --- |\n| PO-01 | 草地顏色以參考照片為準 |\n",
+        "talk/memory/MEMORY.md": "- 一行一件\n", ".gitignore": "talk/\n.dw_state/\n"})
+    u610_start(root)
+    code, told, _ = u610_after(root, "Bash", {"command": "git status"}, transcript_path=str(root / "talk" / "s-1.jsonl"))
+    check("529: nothing new, nothing said", code == 0 and "H-529" not in told, told)
+
+    def add(rel, text):
+        with open(root / rel, "a", encoding="utf-8") as fh:
+            fh.write(text)
+        return u610_after(root, "Bash", {"command": "python tmp_edit.py"}, transcript_path=str(root / "talk" / "s-1.jsonl"))[1]
+    told = add("DIRECTOR/PLAN.md", f"\n## 發想\n\n- {U610_HAVE}\n")
+    check("529: the plan: the passage, what is like it, the question", "HINT H-529" in told and "總監發想制度" in told and "docs/01_roles_authority.md:12「" in told and "已經有了嗎" in told, told)
+    check("529: and the subject it belongs to", "發想更好的做法" in told, told)
+    told = u610_after(root, "Bash", {"command": "ls"}, transcript_path=str(root / "talk" / "s-1.jsonl"))[1]
+    check("529: once", "H-529" not in told, told)
+    told = add("DIRECTOR/DECISION_REGISTER.md", "| PO-02 | 每天收工前把草地的顏色和參考照片對一次，不像就要記下來再改 |\n")
+    check("529: the decision: the project's own rule is the nearest", "HINT H-529" in told and "PLAN.md:3" in told, told)
+    (root / "talk" / "memory" / "ideas-first.md").write_text("做任何事之前先想三個更好的做法，再挑一個去做，不要直接動手\n", encoding="utf-8")
+    told = add("talk/memory/MEMORY.md", "- [先發想](ideas-first.md)：動手前先想有沒有更好的做法，使用者十二月說的\n")
+    check("529: a new memory file and its line in one question", told.count("H-529") == 1 and "ideas-first.md" in told and "MEMORY.md" in told, told)
+    check("529: fits in one reminder", max(map(len, told.splitlines())) <= load_tool_240("hints").SHOWN_LIMIT, told)
+
+
+def test_610_529_what_is_not_asked(tmp):
+    """KI-529: a ticked box, a state file, what git brought, a text put back, another project's file, and no more than four a round."""
+    root = u610_project(tmp, "u529n", {"DIRECTOR/PLAN.md": "# 計劃\n\n- [ ] 第一件要做的事情在這裡\n", ".gitignore": ".dw_state/\n"})
+    u610_start(root)
+    plan = root / "DIRECTOR" / "PLAN.md"
+
+    def ask(command="python x.py"):
+        return u610_after(root, "Bash", {"command": command})[1]
+    plan.write_text(plan.read_text(encoding="utf-8").replace("[ ]", "[x]").replace("這裡", "這裡（12-27 完成）"), encoding="utf-8")
+    check("529: a ticked box", "H-529" not in ask(), None)
+    (root / "DIRECTOR" / "RESUME_STATE.md").write_text("PROGRESS: 做到第三步，接下來要把所有的檔案整理好再交出去給下一個人\n", encoding="utf-8")
+    check("529: a state file", "H-529" not in ask(), None)
+    git225(root, "add", "-A")
+    git225(root, "commit", "-q", "-m", "tick")
+    git225(root, "checkout", "-q", "-b", "side")
+    whole = plan.read_text(encoding="utf-8")
+    plan.write_text(whole + "- 分支上早就寫好的一條規則，不是這一次新加的東西\n", encoding="utf-8")
+    git225(root, "commit", "-q", "-am", "side")
+    git225(root, "commit", "-q", "--amend", "--no-edit", "--date", "2026-01-01T00:00:00")
+    git225(root, "checkout", "-q", "-")
+    ask()
+    git225(root, "merge", "-q", "--ff-only", "side")
+    check("529: what git brought", "H-529" not in ask("git merge side"), None)
+    whole = plan.read_text(encoding="utf-8")
+    text = "- 每次交件前先把畫面從頭到尾看一次，看完才寫報告\n"
+    plan.write_text(whole + text, encoding="utf-8")
+    check("529: a new one", "H-529" in ask(), None)
+    plan.write_text(whole, encoding="utf-8")
+    ask()
+    plan.write_text(whole + text, encoding="utf-8")
+    check("529: put back: not asked twice", "H-529" not in ask(), None)
+    said = []
+    for n in range(6):
+        plan.write_text(plan.read_text(encoding="utf-8") + f"- 第 {n} 條全新的做法：遇到編號 {n} 的情況就先停下來把它記清楚\n", encoding="utf-8")
+        said.append(ask())
+    check("529: four a round, the last one says so", ["H-529" in t for t in said] == [True, True, True, False, False, False] and "這一輪不再問" in said[2], said)
+    (root / "DIRECTOR" / "director_work.json").write_text(json.dumps({"runtime": {"hints": {"off": ["H-529"], "practice_files": ["docs/HOW.md"]}}}), encoding="utf-8")
+    plan.write_text(plan.read_text(encoding="utf-8") + "- 這個專案說了不要提醒，所以加再長的一段也不會出聲\n", encoding="utf-8")
+    check("529: a project that turned it off", "H-529" not in ask(), None)

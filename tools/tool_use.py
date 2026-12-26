@@ -20,6 +20,8 @@ two sessions never overwrite each other's line; a tool noted less than an hour a
   unused(...) / lines(...)            what doctor.py, setup and install print. A note: nothing here is a failure.
   ledger_note(director, step)         run known_issues_check on the project's ledger, read only: one note, or None
   wired(settings)                     the tools the hooks of a settings file run; doctor names the ones with no run noted
+  moments(settings)                   6.1.0 (KI-529): at which of the five MOMENTS something that is already there is put before the model here
+  moments_line(settings, version)     the same as one sentence, with what is missing and what is missed by that
 
 A project that does not want a tool says so once, with a reason, in director_work.json:
   "tools_not_used": {"plan_check": "the plan is kept in the issue tracker"}
@@ -368,6 +370,52 @@ def wired(settings, rows=None):
     return out
 
 
+# 6.1.0 (KI-529): the moments at which what DW and the project already have is put before the model: name, the event and what its matcher must
+# take, what is missed without it. None: this version has nothing for that moment yet, whatever the settings say. Which tool does it is in the
+# table ("moments"), so a platform names its own there.
+MOMENTS = {
+    "start": ("開場", ("SessionStart", ("startup",)), "開新對話時不知道有哪些現成的"),
+    "compact": ("壓縮後", ("SessionStart", ("compact",)), "壓縮後忘了有哪些現成的"),
+    "add": ("新增時", ("PostToolUse", ("Bash", "Write", "Edit")), "新寫的規則、計劃、教訓和舊的重複，不會有人提醒"),
+    "order": ("派工前", None, ""),
+    "stop": ("停下前", None, ""),
+}
+
+
+def takes(matcher, word):
+    """Whether a hook's matcher takes this source or tool, as the host reads it."""
+    if matcher in (None, "", "*"):
+        return True
+    try:
+        return re.fullmatch(str(matcher), word) is not None
+    except re.error:
+        return False
+
+
+def moments(settings, rows=None):
+    """[moment] that the hooks of these settings (a list of the data of each file) really serve, in the order of MOMENTS."""
+    rows, out = table() if rows is None else rows, set()
+    for data in settings:
+        events = data.get("hooks") if isinstance(data, dict) and data.get("disableAllHooks") is not True else None
+        for event, entries in (events if isinstance(events, dict) else {}).items():
+            for entry in (e for e in entries if isinstance(e, dict)) if isinstance(entries, list) else []:
+                commands = " ".join(str(h.get("command", "")) for h in entry.get("hooks") or [] if isinstance(h, dict))
+                serves = {m for name in re.findall(r"(\w+)\.py\b", commands) for m in (rows.get(name) or {}).get("moments", ())}
+                out |= {key for key, (_, when, _) in MOMENTS.items() if when and key in serves and when[0] == event
+                        and all(takes(entry.get("matcher"), word) for word in when[1])}
+    return [key for key in MOMENTS if key in out]
+
+
+def moments_line(settings, version="", rows=None):
+    here = moments(settings, rows)
+    lack = [key for key in MOMENTS if key not in here and MOMENTS[key][1]]
+    later = [MOMENTS[key][0] for key in MOMENTS if not MOMENTS[key][1]]
+    return (f"DW{f' {version}' if version else ''} 已接 {len(here)}/{len(MOMENTS)} 個會把現成的送到你眼前的時機"
+            + (f"（{'、'.join(MOMENTS[k][0] for k in here)}）" if here else "") + "。"
+            + (f"沒接上：{'；'.join(f'{MOMENTS[k][0]}（{MOMENTS[k][2]}）' for k in lack)}；跑 setup_project_settings.py 看怎麼接。" if lack else "")
+            + (f"{'、'.join(later)}這一版還沒有，要自己查。" if later else ""))
+
+
 # ---- what is printed ----
 
 def decided(config):
@@ -458,6 +506,8 @@ def lines(director, config=None, tools_dir=None, audit=None, settings=None):
             out.append("NOTE                     tool use: wired as a hook, no run noted so far: "
                        + ", ".join(f"{name} ({', '.join(events)})" for name, events in sorted(quiet.items()))
                        + "; its event may not have come yet (a fact, no error)")
+        if settings is not None and moments(settings, rows) != [k for k, (_, when, _) in MOMENTS.items() if when]:  # 6.1.0 (KI-529)
+            out.append("NOTE                     " + moments_line(settings, rows=rows))
         absent = sum(len(v[1]) for v in left.values())
         if absent:
             out.append(f"NOTE                     tool use: {absent} tool(s) that belong to a step are not installed")

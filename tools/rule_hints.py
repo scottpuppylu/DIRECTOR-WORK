@@ -42,6 +42,8 @@ state_dir defaults to <repo>/.dw_state.
   H-405   405   an order was handed out this round and dispatch_check.py --order never ran on it                     Stop
   H-455   455   the Director's own conversation changed a file of the project (by an edit or by a command: what changed on the disk) that no
                 open order holds, or whose order was not checked since it was last changed: once for one order      PostToolUse, Stop
+  H-529   529   a passage was added to a plan, a decision or lesson table, a memory file or the project's rules, by whatever tool: what is there
+                already and is most like it (have_it.py); PRACTICE_ASKS a round at most                                    PostToolUse
   H-177   177   (5.0.0 C3W hook #4) an IN_FLIGHT row of resume_file whose process is gone and done file missing
                 (proc_tree.interrupted_hint); once a session for the same text, also from resume_inject       Stop
 
@@ -806,6 +808,39 @@ def written_here(top, rel, since):
     return bool(blob) and not set(git_out(top, "log", "--all", f"--find-object={blob}", "--format=%H", "-3").split()) - {last[0]}
 
 
+PRACTICE_ASKS = 4  # H-529 a round
+ONLY_READ = re.compile(r"(?:Read|Grep|Glob|LS|WebFetch|WebSearch|ToolSearch|TodoWrite)$")  # the next call looks at what these left
+
+
+def brought(name, since):
+    """Whether git put the file there as it is now (checkout, merge, pull)."""
+    path = pathlib.Path(name)
+    top = git_out(path.parent, "rev-parse", "--show-toplevel").strip()
+    if not top:
+        return False
+    rel = path.resolve().relative_to(pathlib.Path(top).resolve()).as_posix()
+    return not git_out(top, "status", "--porcelain", "-z", "--ignored", "--untracked-files=all", "--", f":(top,icase,literal){rel}") and not written_here(top, rel, since)
+
+
+def practice_added(payload, repo, session, state_dir, audit=None, now=None):
+    """H-529 (6.1.0, KI-529): [one line] when a file that says how this project works got a passage more: the words, what is most like them, one question."""
+    runtime, have = _load("_runtime"), _load("have_it")
+    state = runtime.project_state(repo)
+    if state is None:
+        return []
+    director = state.parent
+    since = _now(now).timestamp() - (payload.get("duration_ms") or 0) / 1000 - 30
+    found = [(name, lines) for name, lines in have.added(director, repo, state, payload.get("transcript_path")) if not brought(name, since)]
+    if not found or "H-529" in set(settings(repo)[0].get("off") or []) or have.asked_before(state, found):
+        return []
+    times = _bump(state_dir, session, practice=1)["counts"]["practice"]
+    if times > PRACTICE_ASKS:
+        return []
+    hints = _load("hints")
+    text = hints.Shown(have.added_text(found, have.like_added(found, director, repo, payload.get("transcript_path")), times == PRACTICE_ASKS))
+    return [hints.hint("H-529", text, audit=audit)]
+
+
 def own_hands(payload, roles):
     """Is this the Director's own conversation? As the project registered it; where it did not (or wrote a name, which is no conversation), the
     one the user writes in."""
@@ -953,6 +988,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
     if event == "PostToolUse" and not payload.get("agent_id"):
         box += middle_language(payload, repo, session, state_dir, audit, pending)  # 6.0.0 (KI-355)
         box += date_line(None, payload, session, state_dir, audit, pending)  # 6.0.0 (KI-400)
+    if event == "PostToolUse" and not ONLY_READ.match(tool):  # 6.1.0 (KI-529): also a file a program wrote, so not only for the writing tools
+        box += quietly(practice_added, payload, repo, session, state_dir, audit, now)
     # cheap gate: most calls trigger nothing and must not even read the settings
     if event == "PreToolUse" and not (START_TOOLS.match(tool) or SEND_TOOLS.match(tool) or tool in agent_tools() or command):
         return box

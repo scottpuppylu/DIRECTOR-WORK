@@ -6506,6 +6506,30 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a tool, template, chapter or rule without a subject in TOPICS.json, a subject naming what is gone and an old RULES_TEXT.jsonl fail"
+    },
+    {
+      "name": "test_610_529_the_opening_says_what_there_is",
+      "ki": "KI-529",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a new conversation and each compaction get the subjects in few words, first how many moments are wired, what is missing and what is missed by it"
+    },
+    {
+      "name": "test_610_529_a_passage_a_program_wrote",
+      "ki": "KI-529",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "python adds a section to PLAN.md, a row to the decisions, a memory file: the model gets the passage, what is most like it and one question"
+    },
+    {
+      "name": "test_610_529_what_is_not_asked",
+      "ki": "KI-529",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a ticked box, a state file, what git brought, a text put back and a project that turned it off are not asked about; four a round"
     }
   ]
 }

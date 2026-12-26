@@ -31,6 +31,7 @@ import sys
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 LINE_LIMIT = 200
+SHOWN_LIMIT = 760
 ASK_LIMIT = 420  # a line made by ask(): the words it is about are of no use when they are cut off
 QUOTE = 160
 KEEP_ROUNDS = 50
@@ -65,6 +66,10 @@ class Ask(str):
     """A reminder made by ask(); it may be longer than another one."""
 
 
+class Shown(Ask):
+    """6.1.0 (KI-529): a reminder that puts the thing itself before the reader, not only its name: SHOWN_LIMIT."""
+
+
 def quote(text, most=QUOTE):
     """The words themselves on one line, never translated. Too long: the beginning and the end, and how much is left out."""
     text = re.sub(r"\s+", " ", str(text or "")).strip()
@@ -87,7 +92,7 @@ def line_of(rule_id, text):
     """`HINT <rule_id>: <first line of text>`, at most LINE_LIMIT characters (ASK_LIMIT for one made by ask())."""
     first = str(text or "").strip().splitlines()[0].strip() if str(text or "").strip() else ""
     line = f"HINT {rule_id}: {first}"
-    most = ASK_LIMIT if isinstance(text, Ask) else LINE_LIMIT
+    most = SHOWN_LIMIT if isinstance(text, Shown) else ASK_LIMIT if isinstance(text, Ask) else LINE_LIMIT
     return line if len(line) <= most else line[:most - 1] + "…"
 
 
