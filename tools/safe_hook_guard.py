@@ -17,6 +17,7 @@ Usage (the hook command setup_project_settings.py writes; hook_guard.py by itsel
                                                      install.py that answers right. The broken folder is kept beside it (.broken-<time>).
 Exit: as hook_guard.py (0 / 2); --restore: 0 it works now, 1 nothing that works was found (nothing changed).
 """
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -156,17 +157,31 @@ def stand_in(raw, argv, why):
     return code
 
 
+def sooner(folder):
+    """6.1.0 (KI-517): what fast_start.py knows to be in order in this folder, or None: then all is prepared, as before."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_fast_start", folder / "fast_start.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.Ready(folder)
+    except Exception:  # noqa: BLE001 - it only saves time
+        return None
+
+
 def start(argv, raw, folder=HERE):
     """(exit, stdout, stderr) of hook_guard.py in this process; (None, why, "") when it is broken."""
     old = sys.argv, sys.stdin, sys.stdout, sys.stderr
     out, err = (io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="replace", newline="\n") for _ in range(2))
-    path = folder / "hook_guard.py"
+    path, ready = folder / "hook_guard.py", None
     try:
         sys.argv, sys.stdin, sys.stdout, sys.stderr = [str(path), *argv], io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8"), out, err
         spec = importlib.util.spec_from_file_location("dw_hook_guard_main", path)
         module = sys.modules["dw_hook_guard_main"] = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        code = module.main()
+        ready = sooner(folder)
+        with ready.later() if ready else contextlib.nullcontext():
+            spec.loader.exec_module(module)
+            module.READY = ready
+            code = module.main()
         why = f"結束碼 {code}"
     except SystemExit as error:
         code, why = (0 if error.code in (0, None) else None), " ".join(str(error.code).split())[:200]
@@ -177,6 +192,8 @@ def start(argv, raw, folder=HERE):
             stream.flush()
         sys.argv, sys.stdin, sys.stdout, sys.stderr = old
     said = [s.buffer.getvalue().decode("utf-8", "replace") for s in (out, err)]
+    if code is not None and ready:
+        ready.keep()
     if code not in (0, 2):
         return None, why if why != "2" else " ".join(said[1].split())[-200:], ""
     return code, said[0], said[1]

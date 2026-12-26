@@ -23,6 +23,7 @@
     "dw": {"when": "on_demand"},
     "dwlock": {"when": "on_demand"},
     "evidence_record": {"when": "stop"},
+    "fast_start": {"when": "library"},
     "flag_check": {"when": "on_demand"},
     "format_check": {"when": "maintainer"},
     "frozen_check": {"when": "on_demand"},

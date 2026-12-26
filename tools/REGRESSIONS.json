@@ -6026,6 +6026,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
+    },
+    {
+      "name": "test_f610_517_patterns_wait_until_used",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the guard leaves its patterns for later only when this Python prepared them all once and the file has not changed; a pattern or a rule written wrong is reported at the start; a damaged, old or made-up note lets nothing through"
     }
   ]
 }

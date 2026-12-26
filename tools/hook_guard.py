@@ -3319,13 +3319,31 @@ def quote_blank(word):
     return "'" + word + "'" if "'" not in word else word
 
 
+READY = None  # 6.1.0 (KI-517): safe_hook_guard.py puts here what fast_start.py knows; without it every rule is checked each time
+
+
 def load_rules(path):
     try:
-        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8-sig"))
+        raw = pathlib.Path(path).read_bytes()
+        data = json.loads(raw.decode("utf-8-sig"))
     except (OSError, ValueError) as error:
         raise RulesError(f"cannot read {path}: {error}")
     if not isinstance(data, dict) or data.get("schema_version") != 1 or not isinstance(data.get("rules"), list) or not data["rules"]:
         raise RulesError(f"{path}: needs schema_version 1 and a non-empty rules list")
+    key = READY.rules_key(raw) if READY else None
+    if key is None or key not in READY.rules:  # the same text was looked at by the same program and had no problem
+        problems = rules_problems(data)
+        if problems:
+            raise RulesError(f"{path}: " + "; ".join(problems))
+        if key:
+            READY.keep(key)
+    for rule in data["rules"] if consent_command() else ():
+        rule.update({key: ours(rule[key]) for key in ("reason", "allowed") if isinstance(rule.get(key), str)})
+    return data
+
+
+def rules_problems(data):
+    """What is wrong with a rules file, as a list of strings."""
     seen, problems = set(), []
     for rule in data["rules"]:
         problems += rule_problems(rule, seen)
@@ -3338,11 +3356,7 @@ def load_rules(path):
         problems += auto_pause_problems(data["auto_pause"])
     if "review" in data:
         problems += review_problems(data["review"])
-    if problems:
-        raise RulesError(f"{path}: " + "; ".join(problems))
-    for rule in data["rules"] if consent_command() else ():
-        rule.update({key: ours(rule[key]) for key in ("reason", "allowed") if isinstance(rule.get(key), str)})
-    return data
+    return problems
 
 
 def as_list(value):
@@ -5965,7 +5979,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     hits = []
     own = pathlib.Path(__file__)
     guarded = {rule_path(str(rules_path), None), rule_path(str(own), None), rule_path(str(own.with_name("guard_rules.json")), None),
-               rule_path(str(own.with_name("safe_hook_guard.py")), None)}
+               rule_path(str(own.with_name("safe_hook_guard.py")), None), rule_path(str(own.with_name("fast_start.py")), None)}
     names = {pathlib.Path(str(rules_path)).name.lower(), "guard_rules.json", own.name.lower()}
     # 5.0.0 KI-219: what code written in the command writes is a write of the line; a computed path is a guess
     source = resolve_names(full, shell)[0] if shell_call and isinstance(full, str) else command
