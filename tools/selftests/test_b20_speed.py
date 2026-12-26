@@ -641,7 +641,7 @@ def test_b20_498_an_old_test_that_fails_by_chance(tmp):
     b20_git(repo, "commit", "-qm", "old")
     b20_git(repo, "tag", "v1.0.0")
     f502_write(repo, {"tools/selftest.py": text, "tools/unlucky.txt": "x", "tools/KEPT.json": json.dumps({"schema": "dw-kept/1", "from": "1.0.0", "rows": [row]})})
-    ask = lambda *more: b20_regress("--kept", "v1.0.0", "--repo", repo, "--old-tests", "--only", "test_zz_alpha", *more)  # noqa: E731
+    ask = lambda *more: b20_regress("--kept", "v1.0.0", "--repo", repo, "--old-tests", "--dealt", "--only", "test_zz_alpha", *more)  # noqa: E731
     code, said = ask()
     check("b20 498 our own test passes: explained, and it says so", code == 0 and "instead: test_zz_beta exit=0" in said and "explained=1" in said, said[-900:])
     suite.write_text(text.replace('    check("zz beta"', '    check("zz beta is broken", False)\n    check("zz beta"'), encoding="utf-8")
@@ -707,7 +707,7 @@ def test_b20_516_a_call_answered_in_the_process_is_compared(tmp):
     f502_write(repo, {"tools/door.py": door})
     text = (TOOLS / "regress_all.py").read_text(encoding="utf-8")
     for what, old, new, bad in (("nobody listens", 'if callable(suite_names.get("answer")):', "if False:", lambda code, said: code == 1 and "FAIL NOT_SEEN test_zz_alpha" in said and "3 calls in its own process, 0 written down" in said),
-                                ("nobody listens and nobody counts", 'if callable(suite_names.get("answer")):', "if False:", lambda code, said: code == 0 and "stopped_by_old=0" in said)):
+                                ("nobody listens and nobody counts", 'if callable(suite_names.get("answer")):', "if False:", lambda code, said: code == 2 and "stopped_by_old=0" in said and "FOUNDATION: NOT_COMPARED" in said)):
         changed = text.replace(old, new)
         if "counts" in what:
             changed = changed.replace("if answered and noted < int(answered[1]):", "if False:")
@@ -717,6 +717,54 @@ def test_b20_516_a_call_answered_in_the_process_is_compared(tmp):
             shutil.copy2(TOOLS / path, loose.parent / path)
         code, said = ask(loose)
         check(f"b20 516 {what}", changed != text and text.count(old) == 1 and bad(code, said), (code, said[-900:]))
+
+
+def test_b20_525_nothing_compared_is_no_pass(tmp):
+    """KI-525: one group of the previous release, run by hand, said FOUNDATION: PASS after a comparison of nothing. Some groups call no tool; of others
+    the calls were not recognized, for their folder has a name made up at each run."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "b20_525")
+    suite = repo / "tools" / "selftest.py"
+    door = "import sys\nprint('{\"decision\": \"block\"}' if 'open' in sys.argv else 'fine')\n"
+    ask_ = """    import uuid
+    place = tempfile.mkdtemp(prefix="g_", dir=tempfile.mkdtemp())
+    for word in ("open", "shut"):
+        subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "door.py"), word, place + "/a", str(uuid.uuid4())], capture_output=True, encoding="utf-8")
+"""
+    f502_write(repo, {"VERSION": "1.0.0\n", "tools/door.py": door, "tools/gate_check.py": P419_GATE, "tools/samples/orders/a.md": P419_ORDER,
+                      "tools/selftest.py": suite.read_text(encoding="utf-8").replace('    check("zz alpha"', ask_ + '    check("zz alpha"')
+                      .replace('    check("zz beta"', """    check("zz beta quotes a run", not (TOOLS / "other.txt").is_file(), "selftest: 1/1 passed; skipped=0")\n    check("zz beta\"""")})
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True)
+    b20_git(repo, "commit", "-qm", "old")
+    b20_git(repo, "tag", "v1.0.0")
+
+    def ask(*more, module=load_tool_240("regress_all")):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = module.main(["--kept", "v1.0.0", "--repo", str(repo), "--old-tests", "--only", *more])
+        return code, out.getvalue()
+    why = "NOTHING_TO_COMPARE it calls no tool of that version: test_zz_beta"
+    code, said = ask("test_zz_beta")
+    check("b20 525 nothing compared: it says so, and it is no pass", code == 2 and "FOUNDATION: NOT_COMPARED 沒有比到" in said and why in said and "FOUNDATION: PASS" not in said, (code, said[-900:]))
+    code, said = ask("test_zz_beta", "--dealt")
+    check("b20 525 a machine that got only such groups: the reason stands in the log, and it is not red", code == 0 and "FOUNDATION: NOT_COMPARED 沒有比到" in said and why in said, (code, said[-900:]))
+    code, said = ask("test_zz_alpha", "test_zz_beta")
+    check("b20 525 the calls of a made-up folder are compared, and a group without any is named", code == 0 and "FOUNDATION: PASS from=v1.0.0 stopped_by_old=1 stopped_by_new=1" in said
+          and "not_compared=0; passed_by_old=1" in said and why in said, (code, said[-900:]))
+    module = mutant(TOOLS / "regress_all.py", [("nothing_at_all = not failed and not caught[0] + passed[0]", "nothing_at_all = False")], "b20_525")
+    if module is not None:
+        killed("b20 525 the verdict", ask("test_zz_beta", module=module)[0] == 0)
+    loose, text = tmp / "regress_525" / "regress_all.py", (TOOLS / "regress_all.py").read_text(encoding="utf-8")  # a process of its own writes the calls down
+    pattern = r"(?:[\\/]+(?:g|next_day)_[a-z0-9_]{8}(?![\w.-]))*"
+    f502_write(loose.parent, {loose.name: text.replace(pattern, "")})
+    for path in ("selftest.py", "_runtime.py", "variant_info.py"):
+        shutil.copy2(TOOLS / path, loose.parent / path)
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(loose), "--kept", "v1.0.0", "--repo", str(repo), "--old-tests", "--only", "test_zz_alpha"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8")
+    killed("b20 525 a made-up folder", text.count(pattern) == 1 and done.returncode == 2 and "and none of the calls is one of this version: test_zz_alpha" in done.stdout)
+    f502_write(repo, {"tools/other.txt": "x"})
+    code, said = ask("test_zz_beta")
+    check("b20 525 an old test that fails and quotes a run that passed has failed", code == 1 and "FAIL test_zz_beta" in said, (code, said[-900:]))
+    f502_write(repo, {"tools/door.py": door.replace("'open'", "'closed'")})
+    code, said = ask("test_zz_alpha")
+    check("b20 525 one of them that is let through now is named", code == 1 and "FAIL LOOSER test_zz_alpha door.py" in said, (code, said[-900:]))
 
 
 def test_b20_505_the_old_tests_are_those_that_version_runs(tmp):
