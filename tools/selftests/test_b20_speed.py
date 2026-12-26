@@ -657,9 +657,10 @@ def test_b20_513_an_old_test_starts_ready_made(tmp):
 def test_b20_513_a_traced_run_takes_the_next_group(tmp):
     """KI-513: --looks-at gives each traced process the next group nobody has taken; a group whose process ends, and a traced run that ends, cost their
     group and no other."""
-    if os.name == "nt":
-        return skip("test_b20_513_a_traced_run_takes_the_next_group", "--looks-at needs Linux")
     repo = f502_tier_repo(pathlib.Path(tmp) / "b20_513_looks")
+    if os.name == "nt":
+        code, out = f502_tier_run(repo, "--looks-at")
+        return check("b20 513 Windows has nothing to trace with: it says so and runs no group", code == 1 and "--looks-at needs Linux and strace" in out and "[1/" not in out, (code, out[-500:]))
     suite = repo / "tools" / "selftest.py"
     text = suite.read_text(encoding="utf-8")
     f502_write(tmp / "b20_513_bin", {"strace": """#!/bin/sh
