@@ -391,10 +391,12 @@ def test_b20_speed_dealt_to_the_machines(tmp):
     check("b20 513 the seconds of the newest log, then the table, then a guess", group_seconds("windows", "first", "test_a", times, facts) == 9 + EACH and group_seconds("windows", "3.9", "test_a", times, facts) > 40
           and group_seconds("linux", "old", "test_a", times, facts) == 7 and group_seconds("linux", "first", "test_b", times, facts) == UNKNOWN["linux"])
     # how many machines
-    count = lambda work, rounds, busy: min(range(1, ROOM + 1), key=lambda n: (when_done(n, work, rounds, busy), n))  # noqa: E731
+    count = lambda work, rounds, busy: min(range(1, 2 * ROOM + 1), key=lambda n: (when_done(n, work, rounds, busy), n))  # noqa: E731
     check("b20 513 alone and much to do: all the machines there are", count(6000, 1, 0) == ROOM, count(6000, 1, 0))
     check("b20 513 four at a time share them", when_done(count(2700, 4, 0), 2700, 4, 0) < min(when_done(1, 2700, 4, 0), when_done(ROOM, 2700, 4, 0)) and count(2700, 4, 0) < ROOM, count(2700, 4, 0))
     check("b20 513 others are at work: only the free ones", count(1200, 1, 12) == ROOM - 12, count(1200, 1, 12))
+    check("b20 513 others are at work and there is very much to do: some wait for the others to end", count(6000, 1, 10) > ROOM - 10, count(6000, 1, 10))
+    check("b20 513 four versions together, no place is free: no machine is much longer than the others wait", count(3000, 4, 35) > 10 and count(1300, 4, 35) > 6, (count(3000, 4, 35), count(1300, 4, 35)))
     runs = {"me/DIRECTOR-WORK": [{"id": 1, "status": "in_progress", "path": ".github/workflows/selftest.yml"}, {"id": 2, "status": "queued", "path": ".github/workflows/x-adapter.yml"}, {"id": 3, "status": "completed", "path": "x"}],
             "me/a-DIRECTOR-WORKER": [{"id": 4, "status": "in_progress", "path": ".github/workflows/selftest.yml"}, {"id": 5, "status": "in_progress", "path": ".github/workflows/selftest.yml"}]}
     jobs = {1: [("in_progress", "plan"), ("in_progress", "fast"), ("completed", "gitleaks")], 2: [("queued", "x"), ("completed", "y")], 4: [("completed", "plan"), ("in_progress", "chosen-linux (1/2)"), ("queued", "chosen-linux (2/2)")], 5: [("in_progress", "plan")]}

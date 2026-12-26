@@ -11784,6 +11784,7 @@ ROOM = 20  # jobs GitHub runs at the same moment for one free account, all its r
 OTHERS_LEFT = 240  # seconds a job of another workflow that is running or waiting now still takes, about
 BEFORE = {"windows": 30, "linux": 20}  # seconds from the end of the plan until a machine runs its first phase and from its last to the end of the job
 BEGIN = {"windows": 10, "linux": 8}  # seconds a phase takes beside its groups; measured in round 51985673759, as the next line
+SLOWEST = 1.3  # the same groups took 0.86 to 1.54 times as long on another machine (rounds 51985673759 and 51987945636), and a round ends with its last one
 OLD_PYTHON = 30  # more on a Windows machine that has to install Python 3.9
 EACH = 0.15  # seconds of one processor beside what a group says it took; so the four are busy all the time
 UNKNOWN = {"windows": 12, "linux": 6}  # seconds for a group nobody measured
@@ -11911,10 +11912,16 @@ def dealt(units, count, leg):
 
 def when_done(count, work, rounds, busy):
     """Seconds until the last machine of this round ends when it opens count of them for that much work (seconds of machines), beside as many other rounds
-    that do the same and `busy` jobs that run or wait already: GitHub starts ROOM at a time, the others wait."""
+    that do the same and `busy` jobs that run or wait already. GitHub starts ROOM at a time, the others wait: alone, for the jobs that end; that can be
+    sooner than all at once on less places, and a slow machine then gets less to do. With other
+    rounds it is the latest it can be, all the work shared by ROOM and then one machine more, for how much they have to do is not known: four versions
+    together, each sure that the others do as it does, once opened five machines of thirteen minutes each."""
     before = sum(BEFORE.values()) / 2
+    one = before + SLOWEST * work / count
+    if rounds > 1 and count * rounds + busy > ROOM:
+        return (rounds * (work + before * count) + busy * OTHERS_LEFT) / ROOM + one
     free, last = [0.0] * ROOM, 0
-    for seconds in [OTHERS_LEFT] * busy + [before + work / count] * (count * rounds):
+    for seconds in [OTHERS_LEFT] * busy + [one] * (count * rounds):
         last = free[0] + seconds
         heapq.heapreplace(free, last)
     return last  # the free ones are taken in the order of time, so the last one that starts ends last
@@ -11954,7 +11961,7 @@ def release_machines(plan, api, env, notes):
         notes.append(f"nobody could tell who else needs machines now ({type(error).__name__})")
     work = {leg: sum(BEGIN[leg] + sum(names.values()) / 4 for phase, names in units[leg].items() if names) for leg in units}
     least = sum(bool(seconds) for seconds in work.values())
-    ends = {count: when_done(count, sum(work.values()), rounds, busy) for count in range(max(1, least), ROOM + 1)}
+    ends = {count: when_done(count, sum(work.values()), rounds, busy) for count in range(max(1, least), 2 * ROOM + 1)}
     count = min(ends, key=lambda n: (ends[n], n))
 
     def shared(windows):
