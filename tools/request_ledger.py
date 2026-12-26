@@ -1936,6 +1936,7 @@ class Papers:
         for path in _load("_runtime").not_dw(found, director):
             text, name = read(path), path.name
             if re.search(r"VERDICT", name, re.I):
+                text = _load("_common").own_names(text, "verdict")
                 line = re.search(r"^[ \t]*ORDER[ \t]*[:：](.*)$", text, re.M)
                 turn = re.search(r"^[ \t]*VERDICT_ROUND[ \t]*[:：=][ \t]*(\d+)", text, re.M)
                 verdicts.append((int(turn[1]) if turn else 0, (DATE.search(text) or [""])[0], name, order_ids(name) or order_ids(line[1] if line else ""), line[1] if line else "", text))
@@ -2136,6 +2137,8 @@ def left_of_order(director, order, report=None):
 # ---- KI-399: what the user reads when work is handed in ----
 
 HANDOVER = ("你要的做到沒", "我替你決定了什麼", "還有什麼沒做")
+HEADINGS = json.loads((HERE / "vocabulary.json").read_text(encoding="utf-8"))["own_names"]["handover"]  # their fixed keys, for a user who reads another language
+IN_QUOTES = re.compile(r"「[^」]+」|『[^』]+』|“[^”]+”|«[^»]+»|„[^“”]+[“”]|\"[^\"]+\"")
 PO_MARK = re.compile(r"\s*<!--\s*dw\s*:\s*po-message\s*-->", re.I)
 
 
@@ -2182,7 +2185,8 @@ def handover(director, config=None, since=None):
     """The draft: three parts from the project's own records; nothing in them is judged or left out."""
     conf, _ = settings(director, config)
     register, rows = read(director / REGISTER), request_rows(read(listed(director)))
-    done = messages_to_po(director)
+    done, user = messages_to_po(director), (settings(director, config)[1].get("language") or {}).get("user")
+    marks = [f" <!-- {key} -->" if isinstance(user, str) and not user.lower().startswith("zh") else "" for key in HEADINGS]  # stays when the heading is translated
     since = since or (datetime.date.fromtimestamp(done[-1].stat().st_mtime) if done else None)
     line = lambda *cells: "| " + " | ".join((c or "？").replace("|", "/") for c in cells) + " |"  # noqa: E731
     asked = [line(c[1], c[3], c[2] if c[3] != STATES[2] else c[4]) for c in rows if len(c) > 4]
@@ -2192,15 +2196,15 @@ def handover(director, config=None, since=None):
     left += loose_ends(director, rows, register, datetime.date.today())[1]  # KI-458
     later = later_open(director, config)[0] + later_unfinished(director, config)
     left += [f"- 之後再做的事還有 {len(later)} 項沒有結果（request_ledger.py later）"] if later else []
-    return "\n".join(["<!-- dw: po-message -->", "# 交件", "", f"## {HANDOVER[0]}", "",
-                      *(["| 你要的 | 做到沒 | 在哪裡看得到 |", "|---|---|---|", *asked] if asked else ["？（REQUESTS.md 沒有任何一列）"]), "", f"## {HANDOVER[1]}", "",
-                      *(["| 決定 | 為什麼 | 要改回去，跟我說 |", "|---|---|---|", *chosen] if chosen else ["沒有。"]), "", f"## {HANDOVER[2]}", "", *(left or ["沒有。"]), ""])
+    return "\n".join(["<!-- dw: po-message -->", "# 交件", "", f"## {HANDOVER[0]}{marks[0]}", "",
+                      *(["| 你要的 | 做到沒 | 在哪裡看得到 |", "|---|---|---|", *asked] if asked else ["？（REQUESTS.md 沒有任何一列）"]), "", f"## {HANDOVER[1]}{marks[1]}", "",
+                      *(["| 決定 | 為什麼 | 要改回去，跟我說 |", "|---|---|---|", *chosen] if chosen else ["沒有。"]), "", f"## {HANDOVER[2]}{marks[2]}", "", *(left or ["沒有。"]), ""])
 
 
-def handover_problems(text, director=None, since=None):
-    """What a message that hands work in lacks: one of the three parts, or how to undo a decision, a decision nobody told him, or a date
-    with no source (KI-400). Whether the words are right is for the director to read."""
-    parts, name = {}, None
+def handover_problems(text, director=None, since=None, notes=None):
+    """What a message that hands work in lacks: one of the three parts (by their names or fixed keys), the sentence that undoes a decision, or a
+    decision nobody told him. A date with no source (KI-400) goes to NOTES. Whether the words are right is for the director to read."""
+    text, parts, name = _load("_common").own_names(text, "handover"), {}, None
     for line in text.splitlines():
         head = re.match(r"##\s+(.*?)\s*$", line)
         if head:
@@ -2211,21 +2215,21 @@ def handover_problems(text, director=None, since=None):
     for name in HANDOVER:
         body = [row for row in parts.get(name, []) if not re.fullmatch(r"[|\s:-]+", row)]
         if not body or all(re.fullmatch(r"<.*>", row) for row in body):
-            out.append(f"PO_HANDOVER 缺「{name}」這一段：真的沒有就寫「沒有」（`request_ledger.py handover` 會從紀錄帶出草稿）")
+            out.append(f"PO_HANDOVER 缺「{name}」這一段（別的語言：標題後面加 `<!-- {[k for k in HEADINGS if HEADINGS[k] == name][0]} -->`）：真的沒有就寫「沒有」（`request_ledger.py handover` 會從紀錄帶出草稿）")
         elif any("？" == cell_.strip() for row in body if row.startswith("|") for cell_ in row.strip("|").split("|")) or body == ["？（REQUESTS.md 沒有任何一列）"]:
             out.append(f"PO_HANDOVER 「{name}」還有「？」沒填")
     rows = [r for r in parts.get(HANDOVER[1], []) if r.startswith(("|", "-", "*")) and not re.fullmatch(r"[|\s:-]+", r)]
     rows = rows[1:] if rows and rows[0].startswith("|") else rows
-    mute = [r[:40] for r in rows if "改回" not in r]
+    mute = [r[:40] for r in rows if not IN_QUOTES.search(re.sub(r"\|\s*$", "", r).rsplit("|", 1)[-1])]  # 6.1.0 (KI-515): the sentence is there, in any words
     if mute:
-        out.append(f"PO_HANDOVER 替他決定的事沒寫怎麼改回去：{'、'.join(mute[:3])}（每一項寫一句他可以說的話）")
+        out.append(f"PO_HANDOVER 替他決定的事沒寫怎麼改回去：{'、'.join(mute[:3])}（最後一格寫一句他可以說的話，放在引號裡）")
     if director is not None:
         told = "\n".join(parts.get(HANDOVER[1], []))
         lost = [i for i, *_ in decided_for_him(read(pathlib.Path(director) / REGISTER), since) if not names(told, i)]
         if since and lost:
             out.append(f"PO_HANDOVER 上次交件之後的決定沒有告訴他：{'、'.join(lost[:8])}{'…' if len(lost) > 8 else ''}")
     dates = _load("check_future_time")
-    out += [f"DATE_NO_SOURCE 第 {n} 行 {stamp}：{dates.NO_SOURCE}" for n, stamp in dates.unsourced(text, datetime.datetime.now().astimezone())]
+    (notes if notes is not None else []).extend(f"DATE_NO_SOURCE 第 {n} 行 {stamp}：{dates.NO_SOURCE}" for n, stamp in dates.unsourced(text, datetime.datetime.now().astimezone()))
     return out
 
 
@@ -2280,7 +2284,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     if not quick and still:
         kept_at = max([p.stat().st_mtime for p in (listed(director), director / REGISTER) if p.is_file()] or [0])
         for path in messages_to_po(director)[-1:]:
-            part = re.search(rf"(?ms)^##\s+{HANDOVER[2]}[^\n]*\n(.*?)(?=^##\s|\Z)", read(path))
+            part = re.search(rf"(?ms)^##\s+{HANDOVER[2]}[^\n]*\n(.*?)(?=^##\s|\Z)", _load("_common").own_names(read(path), "handover"))
             if part and path.stat().st_mtime >= kept_at and says_nothing(part[1], still):  # what was written down later is not its fault
                 found["HANDOVER_NOT_EMPTY"] = [f"{path.name}（還有 {len(still)} 件，例如 {still[0][2:42]}）"]
     corrections, said = check_corrections(director, folder)

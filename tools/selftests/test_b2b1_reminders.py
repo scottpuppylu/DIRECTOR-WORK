@@ -109,8 +109,8 @@ def test_b2b1_dates_have_a_source(tmp):
 
 
 def test_b2b1_handing_in(tmp):
-    """KI-399: the draft carries the three parts from the records; a part that is missing, a decision with no way back, one not told, or a day
-    with no source does not go; a full one does."""
+    """KI-399: the draft carries the three parts from the records; a part that is missing, a decision with no way back, or one not
+    told does not go; a full one does, and a day with no source is a note."""
     register = "## B. 總監決定（可回退）\n| ID | 日期時間 | 決定 | 理由 | 影響範圍 | 回退方式 |\n|---|---|---|---|---|---|\n| DD-1 | 2026-01-02 | 影子改淡 | 他說光影很硬 | 球場 | 調回 0.8 |\n| DD-2 | 2026-01-02 | 舊的 | x | y | SUPERSEDED_BY DD-1 |\n"
     asks = "| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |\n|---|---|---|---|---|---|---|\n| RQ-1 | 光影很硬 | 近拍 | 已生效 | v1 | 甲 | |\n| RQ-2 | 草像地毯 | 近拍 | 未生效 | | 乙 | 2099-01-01 |\n"
     root = b2b1_project(tmp, "b2b1_hand", {"DIRECTOR/REQUESTS.md": asks, "DIRECTOR/DECISION_REGISTER.md": register})
@@ -121,7 +121,9 @@ def test_b2b1_handing_in(tmp):
     gate = lambda text: (file.write_text(text, encoding="utf-8"), run("gate_check.py", "--po-message", file))[1]  # noqa: E731
     check("b2b1 399 a draft filled from the records passes", gate(draft)[0] == 0, gate(draft))
     bad = {"a part missing": draft.replace("## 還有什麼沒做", "## 其他"), "a part left empty": draft.split("## 還有什麼沒做")[0] + "## 還有什麼沒做\n",
-           "no way back": draft.replace("「DD-1 改回去」（調回 0.8）", "很難說"), "a day with no source": draft + f"\n{b2b1_day(5)} 補完\n"}
+           "no way back": draft.replace("「DD-1 改回去」（調回 0.8）", "很難說")}
+    code, out = gate(draft + f"\n{b2b1_day(5)} 補完\n")
+    check("b2b1 400 a day with no source is said, and goes", code == 0 and "DATE_NO_SOURCE" in out, out)  # 6.1.0 (KI-515): it may be a date he knows
     check("b2b1 399 400 what lacks something does not go", {n: gate(t)[0] for n, t in bad.items()} == dict.fromkeys(bad, 1))
     check("b2b1 399 nothing decided, said so, is fine", gate("<!-- dw: po-message -->\n## 你要的做到沒\n影子改好了。\n## 我替你決定了什麼\n沒有。\n## 還有什麼沒做\n沒有。\n")[0] == 0)
     ledger = load_tool_240("request_ledger")
