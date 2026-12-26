@@ -85,8 +85,9 @@ def b20_as_510(settings, change=lambda data: None):
 
 
 def b20_hooks(settings):
-    """{(event, program): hook}. hook_json.py (the Claude Code version) only gives the answer of the program after it another form."""
-    return {(event, next((n for n in re.findall(r"[\w-]+\.py", h["command"]) if n != "hook_json.py"), "")): h for event, entries in json.loads(settings.read_text(encoding="utf-8"))["hooks"].items()
+    """{(event, program): hook}. hook_json.py (the Claude Code version) only gives the answer of the program after it another form;
+    fast_start.py (KI-517) only starts the program after it."""
+    return {(event, next((n for n in re.findall(r"[\w-]+\.py", h["command"]) if n not in ("hook_json.py", "fast_start.py")), "")): h for event, entries in json.loads(settings.read_text(encoding="utf-8"))["hooks"].items()
             for e in entries for h in e["hooks"]}
 
 

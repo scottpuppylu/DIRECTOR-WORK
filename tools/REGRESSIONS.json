@@ -6028,6 +6028,86 @@
       "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
     },
     {
+      "name": "test_f610_517_patterns_wait_until_used",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the guard leaves its patterns for later only when this Python prepared them all once and the file has not changed; a pattern or a rule written wrong is reported at the start; a damaged, old or made-up note lets nothing through"
+    },
+    {
+      "name": "test_f610_517_started_the_short_way",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "fast_start.py TOOL.py gives the same exit code, output and errors as python TOOL.py; a tool that changed or is written wrong shows it at once"
+    },
+    {
+      "name": "test_f610_517_setup_writes_the_short_way",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "setup starts every hook but the guard through fast_start.py in the place of the 6.0.1 command, and the way back to 6.0.1 starts the tools directly"
+    },
+    {
+      "name": "test_f610_517_git_is_asked_once",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one call of the guard asks git no question twice; the next call asks anew; no answer is not remembered"
+    },
+    {
+      "name": "test_f610_517_the_stop_asks_once",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the stop check and the reminders after it ask git once for what changed, with the same words"
+    },
+    {
+      "name": "test_f610_517_one_stop_gives_everything",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop that waits for the user's yes brings his last words with numbers, the row to record and the line to run; nothing uncertain is offered, no words go to a subagent or the log"
+    },
+    {
+      "name": "test_f610_517_after_a_tool_one_start",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "record and injection scan in one start: the same log and the same words as two hooks; one that breaks does not take the other with it"
+    },
+    {
+      "name": "test_f610_517_setup_joins_the_two",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "setup --apply puts one entry in the place of the two of 6.0.1, keeps a time limit and a program of the project; the way back makes two of it"
+    },
+    {
+      "name": "test_f610_517_a_reading_name_is_no_proof",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a first call to an unregistered MCP server is asked about once whatever its name; check_out_cart and get_rid_of_file wait until registered; a registered one is not asked about again"
+    },
+    {
+      "name": "test_b1_517_only_reading_is_not_told",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "A line of reading commands alone that names consent.py is not told; every known way of running it, and a line that is not understood, still is"
+    },
+    {
       "name": "test_b20_513_an_old_test_starts_ready_made",
       "ki": "KI-513",
       "added": "6.1.0",
@@ -6290,6 +6370,54 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an order sent out under older rules and not changed since is not held by the new row rule (the three real orders of 6.0.0 go on and are handed in); one changed after it went out is looked at again"
+    },
+    {
+      "name": "test_f610_517_said_once",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in the reminding mode a line nobody can judge is told once in a conversation and once more after a compaction, each agent for itself; a line that surely records a yes is told every time, and the stopping mode stops every time"
+    },
+    {
+      "name": "test_f610_517_asked_first",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what is gone for good is asked first (git's last way back, bfg, a database, an application, a volume, all kubectl deletes but one pod); $IFS, [IO.Directory]::Delete and Start-Process are judged as the plain line; dd into /dev/null goes on"
+    },
+    {
+      "name": "test_f610_517_an_unseen_program",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a program no rule knows with a delete word as its subcommand: the model is told to look first, once for each program in a conversation, and nobody is stopped"
+    },
+    {
+      "name": "test_f610_517_a_long_text_in_code",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a script that holds a long text of many lines is judged in no time (one such line never ended, so the call was not checked at all), and the same names are found"
+    },
+    {
+      "name": "test_f610_526_a_name_windows_cannot_have",
+      "ki": "KI-526",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a name Windows cannot have (<x>.md, *) is judged as any name on an older Python 3.9 too: protected orders and the log stop, also through .. and a link, other files go on, and the guard does not call itself broken"
+    },
+    {
+      "name": "test_f610_528_a_long_text_hides_nothing",
+      "ki": "KI-528",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "measured on 6.0.1: 5,000 characters of text took 57 s with a limit of 5 s, a real line of 15,000 took 251 s, and the platform waits 90; a push before, in and after a long text stops as it does without the text, and a check that never ends is no pass"
     }
   ]
 }

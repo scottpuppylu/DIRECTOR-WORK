@@ -139,6 +139,7 @@ def sibling(name):
 
 
 rt = sibling("_runtime")
+ASKED = {}  # 6.1.0 (KI-517), while the hook runs: {folder: what git says is changed there}, for the check of the work and the reminders after it
 # 6.0.0 (KI-404): only what is written AS a mark (`item 卡住 等廠商`, as 5.1.0 took it, is one); a to-do about something that gets
 # 卡住 stays a to-do
 BLOCKED_MARK = re.compile(r"\bBLOCKED\b|卡住.*\bUNBLOCK_AT\s*[:：=]|^[\s*_`\[【（(]*卡住(?=[\s:：*_`\]】）)]|$)|卡住[*_`]*[:：]|(?<=\s)卡住(?=\s+等)")
@@ -555,10 +556,20 @@ class Work:
 
     def git(self, top, *args):
         try:
-            out = subprocess.run(["git", "-c", "core.quotepath=off", "-C", str(top), *args], capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
+            out = subprocess.run(["git", "--no-optional-locks", "-c", "core.quotepath=off", "-C", str(top), *args], capture_output=True, timeout=15, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             return None
         return out.stdout.decode("utf-8", "replace") if out.returncode in (0, 1) else None
+
+    def changed(self, top):
+        """What git says is changed in TOP. The hook asks once: its own checks change nothing git would tell differently for the work."""
+        kept, key = ASKED.get("changed", {}), os.path.normcase(str(top))
+        if key not in kept:
+            said = self.git(top, "status", "--porcelain", "-z", "--untracked-files=all")
+            if said is None:  # no answer is not kept
+                return None
+            kept[key] = said
+        return kept[key]
 
     def has(self, path):
         path = pathlib.Path(path)
@@ -665,7 +676,7 @@ class Work:
         wrote outside git is not seen; that it ran is all that is known."""
         first, last, out, rows = did.at.timestamp() - 0.5, (did.end or did.at).timestamp() + 0.5, [], []
         for top in dict.fromkeys(self.top(pathlib.Path(f) / "x") for f in folders):
-            text = self.git(top, "status", "--porcelain", "-z", "--untracked-files=all") if top and (top / ".git").exists() else None
+            text = self.changed(top) if top and (top / ".git").exists() else None
             rows += [top / row[3:] for row in (text or "").split("\0") if len(row) > 3]
         for path in rows:
             try:
@@ -1272,8 +1283,9 @@ def rule_hint_lines(call, settings, base, now):
     """5.0.0 C3W hook #1: the rule_hints reminders of this Stop (HINT lines); any failure gives none, so the
     verdict never depends on them."""
     try:
-        return sibling("rule_hints").hook_lines("Stop", call, base, now=now,
-                                                state_dir=rt.at(base, settings["stop_gate"]["state_dir"]))
+        hints = sibling("rule_hints")
+        hints.SAID.update(ASKED.get("changed", {}))
+        return hints.hook_lines("Stop", call, base, now=now, state_dir=rt.at(base, settings["stop_gate"]["state_dir"]))
     except Exception:  # noqa: BLE001
         return []
 
@@ -1947,7 +1959,11 @@ def main(argv=None):
         print(f"STOP_GATE: INVALID {error}")
         return 2
     if a.hook:
-        return hook(rt.read_hook_input(), settings, base, now, a.hook_format, a.config)
+        ASKED["changed"] = {}
+        try:
+            return hook(rt.read_hook_input(), settings, base, now, a.hook_format, a.config)
+        finally:
+            ASKED.clear()
     if a.action in ("timer-add", "timer-done", "timers"):
         return timers_main(a, settings, base, now)
     if a.action == "leftovers":

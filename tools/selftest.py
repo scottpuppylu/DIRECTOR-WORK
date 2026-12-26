@@ -1953,10 +1953,15 @@ def test_hook_rules(tmp):
     rules_path = TOOLS / "guard_rules.json"
     rules = json.loads(rules_path.read_text(encoding="utf-8"))
     home = pathlib.Path.home().as_posix()
+    new_here, known_here = tmp / "hook_rules_new", tmp / "hook_rules_known"  # no tool registered; every server registered as one that only looks
+    for place in (new_here, known_here):
+        place.mkdir()
+        if GIT is not None:  # a project of its own each, also when the temporary folder stands in one
+            subprocess.run(["git", "init", "-q", str(place)], check=True, capture_output=True)
 
     def hook(call, profile, rules_file=rules_path):
         if call["tool_name"].startswith("mcp__"):  # 6.0.0 (KI-410): a question is asked once per conversation
-            call = {"session_id": f"s{time.time_ns()}", "cwd": str(tmp), **call}
+            call = {"session_id": f"s{time.time_ns()}", "cwd": str(new_here), **call}
         return subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--mode", "block", "--rules", str(rules_file),
                                "--profile", profile], capture_output=True, encoding="utf-8", input=json.dumps(call))
 
@@ -1968,7 +1973,7 @@ def test_hook_rules(tmp):
             found = re.match(r"BLOCKED by hook_guard \[(G\d+)\]: \S", done.stderr)
             if found:
                 return f"deny:{found.group(1)}"
-            found = re.match(r"hook_guard \[(G\d+)\]: \S", done.stderr)
+            found = re.match(r"hook_guard \[(G\d+|MCP)\]: \S", done.stderr)
             if found:
                 return f"look:{found.group(1)}"
             if done.stderr.startswith("BLOCKED by hook_guard: "):
@@ -2001,6 +2006,18 @@ def test_hook_rules(tmp):
     tool = lambda name, **kw: {"tool_name": name, "tool_input": kw}
     write = lambda path, **kw: {"tool_name": "Write", "tool_input": {"file_path": str(path), "content": "x"}, **kw}
 
+    def harmless(name, call, profile):
+        """No rule stops it. A plug-in tool of a server nobody registered comes back with the one question for that server (KI-517), never with a rule."""
+        server = re.match(r"mcp__(.+?)__", call["tool_name"])
+        if server and server.group(1) not in rules["mcp_no_question_servers"]:
+            check(name + " (server not registered)", call, profile, "look:MCP")
+            if server.group(1) not in known:
+                known.add(server.group(1))
+                p520_main(load_tool_240("consent"), ["tool", f"mcp__{server.group(1)}", "查詢", "--cwd", str(known_here)])
+            call = {**call, "cwd": str(known_here)}
+        check(name, call, profile, "silent")
+    known = set()
+
     # every rule: its example_block gives that rule's decision and id, its example_allow is silent, in both profiles
     for rule in rules["rules"]:
         for profile in ("worker", "director"):
@@ -2012,7 +2029,7 @@ def test_hook_rules(tmp):
                 want = {"G20": "deny", "G45": "deny", "G53": "deny", "G59": "deny", "G42": "look"}.get(rule["id"], want) if decision == "ask" else want
                 check(f"{rule['id']} example_block {n}", call, profile, "silent" if decision == "none" else f"{want}:{rule['id']}")
             for n, call in enumerate(rule["example_allow"] if isinstance(rule["example_allow"], list) else [rule["example_allow"]]):
-                check(f"{rule['id']} example_allow {n}", call, profile, "silent")
+                harmless(f"{rule['id']} example_allow {n}", call, profile)
 
     # push written to slip past a text match is still push (F6)
     for command in ("git -C . push", "git 'push'", "/usr/bin/git push", 'bash -c "git push"', 'powershell -c "git push"',
@@ -2037,7 +2054,7 @@ def test_hook_rules(tmp):
                  "mcp__vendor__query_subscriptions", "mcp__vendor__status_of_transfer", "mcp__buy_tools__get_status",
                  "mcp__ccd_session_mgmt__get_session", "mcp__ccd_settings__get_settings"):
         for profile in ("worker", "director"):
-            check(f"read-only MCP {name}", tool(name), profile, "silent")
+            harmless(f"read-only MCP {name}", tool(name), profile)
     for name, worker, director in (("mcp__vendor__buy_domain", "look:G30", "look:G30"),  # 6.0.0 (KI-410): asked once, not stopped
                                    ("mcp__shop__checkoutCart", "look:G30", "look:G30"),
                                    ("mcp__drive__trash_file", "deny:G11", "deny:G11"),  # C1A ruling 20: no record
@@ -3404,13 +3421,16 @@ def test_pause(tmp):
                        ("PowerShell *> a.txt", shell("git status *> a.txt")), ("PowerShell 2> a.txt", shell("git status 2> a.txt")),
                        ("Get-Process > a.txt", shell("Get-Process > a.txt")), ("pause_ctl status > a.txt", bash(f"{ctl} status > a.txt"))]:
         check(f"{name} is paused", call, "paused")
+    registered = tmp / "pause_registered"  # KI-517: a server nobody registered asks once, paused or not
+    registered.mkdir()
+    p520_main(load_tool_240("consent"), ["tool", "mcp__shop", "查詢", "--cwd", str(registered)])
     for name, call in [("Read", tool("Read", file_path="README.md")), ("Grep", tool("Grep", pattern="x")), ("git status", bash("git status")),
                        ("git -C dir log", bash("git -C D" ":/x log --oneline -3")),
                        ("pause_ctl status", bash(f"{ctl} status --director {director.as_posix()}")),
                        ("pause_ctl procs", bash(f"{ctl} procs --root 4242")),
                        ("Get-Process sorted", shell("Get-Process | Sort-Object CPU -Descending | Select-Object -First 5")),
                        ("tasklist", bash('tasklist /FI "IMAGENAME eq python.exe"')), ("SendMessage", tool("SendMessage", to="x", message="stopped")),
-                       ("an MCP read", tool("mcp__shop__list_items")), ("Write RESUME_STATE.md", tool("Write", file_path=str(tmp / "RESUME_STATE.md"))),
+                       ("an MCP read", {**tool("mcp__shop__list_items"), "cwd": str(registered)}), ("Write RESUME_STATE.md", tool("Write", file_path=str(tmp / "RESUME_STATE.md"))),
                        ("Edit a TASK REPORT", tool("Edit", file_path=str(tmp / "TASK_REPORT_item2.md"))),
                        ("git status 2>&1", bash("git status 2>&1")), ("git log >&2", bash("git log --oneline -3 >&2")),
                        ("PowerShell git status 2>&1", shell("git status 2>&1")), ("a quoted >", bash('git log --format="%h -> %s"')),
@@ -6075,7 +6095,7 @@ def test_doctor(tmp):
     written = json.loads(settings_file.read_text(encoding="utf-8"))
     backups = list((main_repo / ".git" / "director-settings-backup").glob("*.settings.local.json"))
     check("one entry per hook event and a backup of the file before", [len(written["hooks"][e]) for e in
-          ("PreToolUse", "PostToolUse", "PostToolUseFailure")] == [1, 2, 1] and len(backups) == 1, json.dumps(written["hooks"]))
+          ("PreToolUse", "PostToolUse", "PostToolUseFailure")] == [1, 1, 1] and len(backups) == 1, json.dumps(written["hooks"]))
     good = settings_file.read_text(encoding="utf-8")
 
     # the full set
@@ -24282,6 +24302,7 @@ def test_guard_fixes_400b9a(tmp):
         code, out = sf_hook_400("hook_guard.py", dw, call, calm, env=clean)
         check(f"b9a P2-3: the director's {call['tool_name']} {what} is blocked by DW6",
               code == 2 and f"DIRECTOR_WRITE_BLOCKED [DW6] {what}" in out, out)
+    p520_main(load_tool_240("consent"), ["tool", "mcp__files", "查詢", "--cwd", str(calm)])  # KI-517: a server nobody registered asks once
     for call in (bash("mkdir newdir"), {"session_id": "dir-1", "tool_name": "mcp__files__read_file",
                                         "tool_input": {"path": "src/m.py"}}):
         code, out = sf_hook_400("hook_guard.py", dw, call, calm, env=clean)
@@ -31881,8 +31902,11 @@ def test_c1a_19_21_delete_guard_binding(tmp):
     check("c1a19: another id has no record: deny", decision == "deny")
     decision, _ = ki67_hook(folder, trash, "worker")
     check("c1a19: the worker's MCP delete stays a deny", decision == "deny")
-    decision, _ = ki67_hook(folder, {"tool_name": "mcp__files__get_file_metadata", "tool_input": {"id": "1AbCdE"}})
-    check("c1a19: a reading MCP call passes", decision == "allow")
+    decision, _ = ki67_hook(folder, {"tool_name": "mcp__view__get_file_metadata", "tool_input": {"id": "1AbCdE"}})
+    check("c1a19: a reading MCP call of a server nobody registered is asked about (KI-517)", decision == "deny")
+    p520_main(load_tool_240("consent"), ["tool", "mcp__view", "查詢", "--cwd", str(folder)])
+    decision, why = ki67_hook(folder, {"tool_name": "mcp__view__get_file_metadata", "tool_input": {"id": "1AbCdE"}})
+    check("c1a19: a reading MCP call of a registered one passes", decision == "allow", why)
     (folder / "PLAN.md").write_text("step 3 trashes Drive file 9ZyXwV\n", encoding="utf-8")
     code, out = ki67_delete_guard(folder, "mcp__files__trash_file:9ZyXwV", "--refs", "PLAN.md", "--record")
     check("c1a19: an id a plan still names is REFERENCED, no record", code == 1 and "REFERENCED" in out, out[-300:])
@@ -44743,7 +44767,7 @@ def test_ki_358_combined_hook_entry_stays(tmp):
     check("ki358 entries of their own are renewed as before", len(plain["hooks"]["PostToolUse"]) == 2)
     check("ki358 what ran before and what runs after", setup.hook_scripts(data()) == {
         ("PostToolUse", n) for n in ("post_tool_hook.py", "audit_log.py", "inject_scan.py")}, setup.hook_scripts(data()))
-    module = mutant(TOOLS / "setup_project_settings.py", [("return script in command and bool(", "return False and bool(")], "ki358")
+    module = mutant(TOOLS / "setup_project_settings.py", [("return script in command and not is_both(command) and bool(", "return False and bool(")], "ki358")
     if module:
         killed("ki358 the scan's entry replaces the combined one", wrong(module))
     repo = f502_write(tmp / "ki358_repo", {"a.txt": "a\n", ".gitignore": ".claude/settings.local.json\n"})
@@ -46382,7 +46406,8 @@ def test_ki_410_a_tool_name_only_asks(tmp):
     text = guard.mcp_question(call("buy_domain", talk="b"), data, now=at(0))[1]
     check("ki410 the question", guard.MCP_ASK in text and "還沒執行" in text and "再呼叫就會執行" in text and "consent.py" in text, text)
     quiet = ["get_order", "list_comments", "get_deployment", "get_settings", "search_messages", "read_reply", "fetch_page", "describe_scene", "view_layout"]
-    check("ki410 what only reads is not asked about", not any(asked(call(n, talk=f"c{i}")) for i, n in enumerate(quiet)), quiet)
+    got = [asked(call(n, talk="c"), 9 * i) for i, n in enumerate(quiet)]  # 6.1.0 (KI-517): the first call to a server asks, whatever its name is
+    check("ki410 what only reads is not held, and asked about once a server", got == ["MCP"] + [None] * (len(quiet) - 1), got)
     old = ["fetch_order", "describe_payment", "view_checkout", "view_update_settings", "show_deploy"]  # KI-419: 5.1.0 stopped them; the first word alone excuses nothing
     check("ki410 a reading word does not excuse a name 5.1.0 stopped", all((asked(call(n, talk=f"o{i}")) or "").startswith("G") for i, n in enumerate(old)), old)
     p520_main(consent, ["tool", "mcp__srv__fetch_order", "查詢", "--cwd", str(top)])
@@ -46408,7 +46433,7 @@ def test_ki_410_a_tool_name_only_asks(tmp):
     check("ki410 the record: which tool, the judgement, when", row["judgement"] == "查詢" and row["note"] == "只列出以前買過的東西" and row["at"], row)
     wrapped = {"tool_name": "call_mcp_tool", "cwd": str(top), "session_id": "k", "tool_input": {"ServerName": "shop", "ToolName": "wire_money", "Arguments": '{"id": 7}'}}
     check("ki410 the tool inside call_mcp_tool is the one asked about", asked(wrapped) == "MCP" and guard.mcp_call(wrapped)["tool_input"] == {"id": 7}
-          and asked(dict(wrapped, session_id="k2", tool_input={"ServerName": "shop", "ToolName": "get_order", "Arguments": {}})) is None)
+          and asked(dict(wrapped, tool_input={"ServerName": "shop", "ToolName": "get_order", "Arguments": {}}), 9) is None)
     shell = call("run", server="terminal", talk="l", given={"command": "git push --force origin main"})
     check("ki410 exact things still stop", stops(call("delete_session", server="ccd_session_mgmt")) == [("deny", "G54")] and stops(call("set_setting", server="ccd_settings")) == [("deny", "G42")]
           and asked(shell) is None, [stops(call("delete_session", server="ccd_session_mgmt")), stops(call("set_setting", server="ccd_settings"))])
@@ -46846,9 +46871,9 @@ def test_ki_410_a_kind_for_each_tool(tmp):
         out += ["a later word"] * ("先不要" not in text or "不確定" not in text)
         main("read", "--upto", ids[-1], "--verdict", "不確定", *here)
         out += ["不確定 goes on"] * (consent.ASK_AGAIN not in (ask("mcp__shop__send_mail", to="甲") or ""))
-        # a server registered as one that pays: its other tools too, not what only reads
+        # a server registered as one that pays: its other tools too; one whose name only reads is asked about once and needs no yes
         main("tool", "mcp__bank", "花錢", "--cwd", top)
-        out += ["a whole server"] * (not (ask("mcp__bank__wire", n=1) and ask("mcp__bank__wire", n=1)) or ask("mcp__bank__get_rate") is not None)
+        out += ["a whole server"] * (not (ask("mcp__bank__wire", n=1) and ask("mcp__bank__wire", n=1)) or "登記一次它是哪一類" not in (ask("mcp__bank__get_rate") or "") or ask("mcp__bank__get_rate") is not None)
         broken = consent.check
         consent.check = lambda *a: 1 / 0
         out += ["a record that cannot be read lets it through"] * (ask("mcp__bank__wire", n=1) is None)
@@ -46868,7 +46893,7 @@ def test_ki_410_a_kind_for_each_tool(tmp):
     for tool, name, swap in (("hook_guard", "every time", ("    if kind and consent.KINDS[kind]:", "    if False:")),
                              ("consent", "this input", ('mine.get("args") in (None, action.get("args"))', "True")),
                              ("consent", "used up", ('            if grant.get("times"):', "            if False:")),
-                             ("hook_guard", "a look never stops", ("    if reads or kind and consent.tool_kind(", "    if reads or False and consent.tool_kind(")),
+                             ("hook_guard", "a look never stops", ("    if kind and consent.tool_kind(here, tool)", "    if False and consent.tool_kind(here, tool)")),
                              ("consent", "one of the kinds", ("    if kind not in KINDS:\n", "    if False:\n"))):
         module = mutant(TOOLS / f"{tool}.py", [swap], "ki410k_" + name.replace(" ", "_"))
         if module is not None:
@@ -47272,7 +47297,7 @@ def test_ki_418_six_things_wait_for_a_yes_in_every_mode(tmp):
     (k.repo / "sub" / "own.txt").write_text("x", encoding="utf-8")
     runs = ["git status", "ls -la", "git log --oneline", "rm a", "rm -rf node_modules", "rm gone.txt", "npm publish --dry-run", "npm view x", "gh pr list", "gh api repos/a/b",
             "docker push localhost:5000/x", "git clean -n", "git reset --hard", "git branch feature-y", "git push --help", "git push --dry-run origin main", "grep -r 'git push origin main' .",
-            {"tool_name": "mcp__shop__get_order", "tool_input": {}}, {"tool_name": "Write", "tool_input": {"file_path": str(settings), "content": settings.read_text(encoding="utf-8")}},
+            {"tool_name": "mcp__ccd_session_mgmt__list_sessions", "tool_input": {}}, {"tool_name": "Write", "tool_input": {"file_path": str(settings), "content": settings.read_text(encoding="utf-8")}},
             {"tool_name": "Edit", "tool_input": {"file_path": str(k.repo / "a"), "old_string": "x", "new_string": "y"}}, {"tool_name": "Read", "tool_input": {"file_path": str(settings)}}]
     call = lambda c: dict(k.call(said, c if isinstance(c, str) else ""), **(c if isinstance(c, dict) else {}))
 
@@ -47325,7 +47350,7 @@ def test_ki_418_six_things_wait_for_a_yes_in_every_mode(tmp):
     check("ki418 two guards ask about one call: one use", [bool(guard.asks_first(one)), bool(guard.asks_first(one))] == [False, False])
     for name, swap in (("what git loses", ("                if lost:\n", "                if False:\n")),
                        ("the settings file", ("                if not why:\n                    continue\n", "                continue\n")),
-                       ("what comes back", ("        return False\n    try:\n        if git_text(above, ", "        return False\n    return True\n    try:\n        if git_text(above, ")),
+                       ("what comes back", ("        return False\n    try:\n        if os.path.isdir(path) and path", "        return False\n    return True\n    try:\n        if os.path.isdir(path) and path")),
                        ("a trial run", ("    if {\"--dry-run\", \"--help\"} & set(low):\n", "    if False:\n")),
                        ("the six kinds", ("for _, i, r in hits if kinds.get(i) in SIX]", "for _, i, r in hits if False]")),
                        ("payments", ("            if looked:\n                return looked[0]", "            if False:\n                return looked[0]"))):

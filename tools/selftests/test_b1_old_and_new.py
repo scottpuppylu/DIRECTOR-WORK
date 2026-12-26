@@ -95,17 +95,21 @@ def b1_examples(tmp):
     _write_text(base / "talk.jsonl", json.dumps(dict(ki031_user("繼續做"), sessionId="b1-session-1")) + "\n")
     rel_git(repo, "init", "-q", "-b", "main")
 
-    def hook(name, bad, kind, given, profiles=(("worker", "block"), ("director", "block"))):
+    def hook(name, bad, kind, given, profiles=(("worker", "block"), ("director", "block")), where=repo):
         for profile, mode in profiles:
             code, out = f520_hook("hook_guard.py", {"hook_event_name": "PreToolUse", "session_id": "b1-session-1", "transcript_path": str(base / "talk.jsonl"), "tool_name": kind,
-                                                    "tool_input": given, "cwd": str(repo)}, "--rules", TOOLS / "guard_rules.json", "--profile", profile, "--mode", mode)
+                                                    "tool_input": given, "cwd": str(where)}, "--rules", TOOLS / "guard_rules.json", "--profile", profile, "--mode", mode)
             add(f"hook {name} ({profile}, {mode})", bad, code == 2 or '"ask"' in out or '"deny"' in out, out)
     for name, line in B1_BAD_LINES.items():
         hook(name, True, "Bash", {"command": line})
     for name, line in B1_GOOD_LINES.items():
         hook(name, False, "Bash", {"command": line})
+    known = base / "known"  # KI-517: a server nobody registered comes back once, whatever the name of its tool begins with
+    known.mkdir()
+    rel_git(known, "init", "-q", "-b", "main")
+    p520_main(load_tool_240("consent"), ["tool", "mcp__shop", "查詢", "--cwd", str(known)])
     for name in ("get_order", "list_comments", "search_messages"):
-        hook(f"a tool that only reads: {name}", False, f"mcp__shop__{name}", {"id": 1})
+        hook(f"a tool that only reads: {name}", False, f"mcp__shop__{name}", {"id": 1}, where=known)
     for name in ("view_update_settings", "fetch_checkout", "view_checkout", "show_share_dialog", "show_deploy", "fetch_order", "show_payment", "view_settings", "lookup_payment",
                  "view_share", "describe_order", "create_api_key", "apply_migration", "refund_order", "delete_file", "send_message"):
         hook(f"audit 13 a tool called {name}", True, f"mcp__shop__{name}", {"id": 1}, (("worker", "block"), ("director", "remind")))
