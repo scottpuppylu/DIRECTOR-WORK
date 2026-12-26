@@ -6041,7 +6041,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "120 rows: those that do not fit are named, a cut one says where the whole stands, `told` prints all"
+      "expect": "60, 300, 1000 rows: all of the text within its limit, twice-said and last-decided rows first, the rest counted, `told` prints all"
     },
     {
       "name": "test_i610_511_told_once_and_after_a_compaction",
@@ -6082,6 +6082,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "beside the draft and never in it, one line at the end of an order, the line it gives runs, no word when none is left"
+    },
+    {
+      "name": "test_i610_511_what_did_not_fit_comes_with_its_file",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a row with no room at the start comes with the file its scope names, once, not to a subagent; 4000 letters a conversation at most, and it says when that is reached; 4 breaks"
+    },
+    {
+      "name": "test_i610_511_a_register_with_other_columns",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "columns by the names the settings give; told once with settings that work when pasted; settings that find nothing are told"
     }
   ]
 }

@@ -624,7 +624,7 @@ def rule_hint_lines(call, log=None):
                                                       pathlib.Path(__file__).with_name("rule_hints.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.hook_lines("PostToolUse", call, pathlib.Path(cwd), audit=log)
+        return module._load("notices").touched(call) + module.hook_lines("PostToolUse", call, pathlib.Path(cwd), audit=log)  # KI-511
     except Exception:  # noqa: BLE001 - a reminder never costs the audit line
         return []
 
