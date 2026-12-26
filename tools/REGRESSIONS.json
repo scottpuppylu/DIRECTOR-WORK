@@ -6018,6 +6018,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the suite of the previous release was read again by each of 1,960 processes; now once, only that very file is used, and a folder that holds one name more counts as different"
+    },
+    {
+      "name": "test_b20_513_a_traced_run_takes_the_next_group",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "four lists made before ended up to a minute and a half apart; a group whose process ends, and a traced run that ends, are failures"
     }
   ]
 }

@@ -506,6 +506,8 @@ def test_b20_speed_the_two_workflows(tmp):
         for text, stops in ((flow, ""), (whole, 'echo "mode=stopped" >> "$GITHUB_OUTPUT"')):  # KI-513
             fast, found, _ = jobs[text].get("plan", "").partition("- id: plan\n")
             out += [] if found and "selftest.py --fast --jobs 4 --shuffle ${{ github.run_id }} && exit 0\n" in fast and stops in fast and fast.rstrip().endswith("\n          exit 1") else ["the other machines are opened for nothing"]
+        parts, of = re.search(r"^        part: \[([\d, ]+)\]", jobs[whole].get("kept", ""), re.M), re.search(r"--old-tests .*--part \$\{\{ matrix\.part \}\}/(\d+)", jobs[whole].get("kept", ""))
+        out += [] if parts and of and [int(x) for x in parts[1].split(",")] == list(range(1, int(of[1]) + 1)) else ["old tests that no machine runs"]
         out += [] if "mode: ${{ steps.fast.outputs.mode || steps.plan.outputs.mode }}" in whole and "      - id: fast\n" in whole else ["a red fast group stops nothing"]
         out += [] if re.search(r"- name: new tests, [^\n]*\n +if: [^\n]*outputs\.shown != ''", jobs[whole].get("plan", "")) else ["release.py finds no proof on main"]
         out += [] if re.findall(r"--looks-at", whole) and "'2') || '--looks-at'" in whole and "--old-tests --jobs 4 --looks-at" in whole else ["nobody writes down what the groups look at"]
@@ -518,7 +520,7 @@ def test_b20_speed_the_two_workflows(tmp):
                                ("a branch nobody tests", 0, '"candidate/**", ', '"candidate/**", "try/**", '), ("both on main", 0, "[main, ", "["), ("a part of the plan is lost", 0, "$PICK\"", "all\""),
                                ("a release leaves out what nobody planned", 1, "--jobs 4 --without-git", "--jobs 4 --without-git --pick=+gate"),
                                ("the whole suite beside the chosen part", 1, "&& needs.plan.outputs.mode == '' }}", "}}"), ("nothing runs when the plan gave no answer", 1, "needs.plan.outputs.mode == '' }}", "needs.plan.outputs.mode == 'whole' }}"),
-                               ("the count reads another plan", 1, "PLAN_LINUX: ${{ needs.plan.outputs.plan_linux }}", "PLAN_LINUX: ${{ needs.plan.outputs.plan_windows }}"), ("the fast groups are not looked at first", 0, "run_id }} && exit 0", "run_id }}"), ("a red one opens the machines", 1, 'echo "mode=stopped"', 'echo "mode="'),
+                               ("the count reads another plan", 1, "PLAN_LINUX: ${{ needs.plan.outputs.plan_linux }}", "PLAN_LINUX: ${{ needs.plan.outputs.plan_windows }}"), ("a part of the old tests is on no machine", 1, "part: [1, 2, 3]", "part: [1, 2]"), ("the fast groups are not looked at first", 0, "run_id }} && exit 0", "run_id }}"), ("a red one opens the machines", 1, 'echo "mode=stopped"', 'echo "mode="'),
                                ("nobody reads that it stopped", 1, "steps.fast.outputs.mode || ", ""), ("a green check without its proof", 1, "- name: new tests, shown", "- name: shown")):
         texts = [flow, whole]
         changed = texts[at].replace(old, new, 1)
@@ -650,6 +652,35 @@ def test_b20_513_an_old_test_starts_ready_made(tmp):
     check("b20 513 only the runner does without the list of the groups that never look for git", said(tmp / "b20_513" / "many") == "set() {'real'}", said(tmp / "b20_513" / "many"))
     for what, was, now, want_ in (("a file more", ["a/x.py"], ["a/x.py", "a/y.py"], {"a/"}), ("a folder more", ["a/x.py"], ["a/x.py", "b/c/y.py"], {"./", "b", "b/", "b/c", "b/c/"}), ("the same names", ["a/x.py"], ["a/x.py"], set())):
         check(f"b20 513 what a test sees of the folders: {what}", folder_changes(was, now) == want_, folder_changes(was, now))
+
+
+def test_b20_513_a_traced_run_takes_the_next_group(tmp):
+    """KI-513: --looks-at gives each traced process the next group nobody has taken; a group whose process ends, and a traced run that ends, cost their
+    group and no other."""
+    if os.name == "nt":
+        return skip("test_b20_513_a_traced_run_takes_the_next_group", "--looks-at needs Linux")
+    repo = f502_tier_repo(pathlib.Path(tmp) / "b20_513_looks")
+    suite = repo / "tools" / "selftest.py"
+    text = suite.read_text(encoding="utf-8")
+    f502_write(tmp / "b20_513_bin", {"strace": """#!/bin/sh
+while [ "$1" != "-o" ]; do shift; done
+echo '7 access("/dw-selftest-group/test_zz_other", F_OK) = -1 ENOENT' > "$2"
+echo "7 openat(AT_FDCWD<$PWD>, \\"tools/alpha.py\\", O_RDONLY) = 3<$PWD/tools/alpha.py>" >> "$2"
+shift 2
+exec "$@"
+"""})
+    (tmp / "b20_513_bin" / "strace").chmod(0o755)
+
+    def ran(beta, jobs="2"):
+        suite.write_text(text.replace('    check("zz beta"', f"    {beta}\n" + '    check("zz beta"'), encoding="utf-8")
+        with env_patch({"PATH": f"{tmp / 'b20_513_bin'}{os.pathsep}{os.environ.get('PATH', '')}"}):
+            return f502_tier_run(repo, "--looks-at", "--jobs", jobs)
+    code, out = ran("pass")
+    check("b20 513 every group once, and what it looked at", code == 0 and "selftest: 3/3 passed" in out and 'LOOKS test_zz_other ["tools/alpha.py"]' in out, out[-900:])
+    code, out = ran("os._exit(3)")
+    check("b20 513 a group whose process ends", code == 1 and "test_zz_beta DIED" in out and "selftest: 2/3 passed" in out, out[-900:])
+    code, out = ran("os.kill(os.getppid(), 9)", "1")
+    check("b20 513 the traced run ends: what is left is a failure too", code == 1 and "test_zz_beta DIED: its process ended" in out and "test_zz_other DIED: never ran" in out and "selftest: 1/3 passed" in out, out[-900:])
 
 
 def b20_regress(*args):

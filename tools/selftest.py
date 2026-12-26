@@ -21,6 +21,8 @@ group there; one that needs a file of the rule pack's own repo is a named SKIP. 
 """
 import atexit
 import base64
+import collections
+import contextlib
 import datetime
 import functools
 import gc
@@ -11493,6 +11495,12 @@ def trace_looks(trace, root, start):
     return out
 
 
+def looks_of(trace):
+    """What the groups of one traced process looked at."""
+    with open(trace, encoding="utf-8", errors="replace") as lines:
+        return trace_looks(lines, TOOLS.parent.resolve(), os.getcwd())
+
+
 def look_run(groups):
     """--looks-at (Linux with strace): the results of the groups, each run in a process of its own so that nothing an earlier one read is
     still in memory; then a line `LOOKS name [paths]` for each that passed. The system writes down what a group looked at, not the
@@ -11500,7 +11508,10 @@ def look_run(groups):
     global LOOKING
     if os.environ.get("DW_SELFTEST_TRACED") == "1":
         LOOKING = lambda name: os.access(f"/dw-selftest-group/{name}", 0)  # noqa: E731
-        for test, args in groups:
+        by_name, given = {test.__name__: (test, args) for test, args in groups}, os.fdopen(os.dup(0), encoding="utf-8")
+        os.dup2(os.open(os.devnull, os.O_RDONLY), 0)  # the groups get no input
+        for line in given:
+            test, args = by_name[line.strip()]
             sys.stdout.flush()
             pid = os.fork()
             if not pid:
@@ -11511,31 +11522,42 @@ def look_run(groups):
             code = os.waitpid(pid, 0)[1]
             print(f"ENDED {test.__name__} {code}", flush=True)
         return
+    import multiprocessing
     program = shutil.which("strace")
     if not program or os.name == "nt":
         raise SystemExit("selftest: --looks-at needs Linux and strace")
-    folder, answers = pathlib.Path(tempfile.mkdtemp(prefix="director_work_looks_")), queue.Queue()
-    shares, passed = [share for share in split_groups([test.__name__ for test, _ in groups], JOBS, group_facts()) if share], []
+    folder, answers, names = pathlib.Path(tempfile.mkdtemp(prefix="director_work_looks_")), queue.Queue(), [test.__name__ for test, _ in groups]
+    todo, shares, passed = collections.deque(split_groups(names, 1, group_facts())[0]), [[] for _ in range(min(JOBS, len(names)))], []  # the longest first
+    empty = {"total": 1, "skipped": [], "ran": [], "seconds": 0}
 
     def one(k, share):
+        """One traced process: a name goes in, its result comes out, and then the next name nobody has taken (6.1.0, KI-513: four lists made
+        before, by the times of Windows, ended up to a minute and a half apart)."""
         process = subprocess.Popen([program, "-f", "-qq", "--seccomp-bpf", "-y", "-s", "4096", "-e", "trace=%file,clone,clone3,fork,vfork", "-o", str(folder / f"{k}.trace"),
-                                    *start_of_suite(), "--looks-at", "--only", ",".join(share)],
-                                   env=dict(os.environ, DW_SELFTEST_TRACED="1"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
-        got, left = None, list(share)
-        for line in process.stdout:
-            if line.startswith("GOT "):
-                try:
-                    got = json.loads(line[4:])
-                except ValueError:
-                    got = None
-            elif line.startswith("ENDED ") and line.split()[1] in left:
-                name = line.split()[1]
-                left.remove(name)
-                answers.put(got if got and got["name"] == name else {"name": name, "total": 1, "failures": [f"{name} DIED: its process ended without a result"], "skipped": [], "ran": [], "seconds": 0})
-                got = None
+                                    *start_of_suite(), "--looks-at", "--only", ",".join(names)],
+                                   env=dict(os.environ, DW_SELFTEST_TRACED="1"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8", errors="replace")
+        while process.poll() is None:
+            try:
+                name = todo.popleft()
+            except IndexError:
+                break
+            got = None
+            with contextlib.suppress(OSError):  # it ended before it got the name
+                process.stdin.write(name + "\n")
+                process.stdin.flush()
+            for line in process.stdout:
+                if line.startswith("GOT "):
+                    with contextlib.suppress(ValueError):
+                        got = json.loads(line[4:])
+                elif line.startswith("ENDED "):
+                    break
+            else:  # no more lines: the traced run itself is gone
+                process.wait()
+            share.append(name)
+            answers.put(got if got and got["name"] == name else {**empty, "name": name, "failures": [f"{name} DIED: its process ended without a result"]})
+        with contextlib.suppress(OSError):
+            process.stdin.close()
         process.wait()
-        for name in left:
-            answers.put({"name": name, "total": 1, "failures": [f"{name} DIED: never ran, the traced run ended with {process.returncode}"], "skipped": [], "ran": [], "seconds": 0})
         answers.put(None)
     try:
         threads = [threading.Thread(target=one, args=pair, daemon=True) for pair in enumerate(shares)]
@@ -11548,9 +11570,11 @@ def look_run(groups):
             if got is not None:
                 passed += [got["name"]] if got["total"] and not got["failures"] and not got["skipped"] else []
                 yield got
-        for k, share in enumerate(shares):
-            with open(folder / f"{k}.trace", encoding="utf-8", errors="replace") as lines:
-                found = trace_looks(lines, TOOLS.parent.resolve(), os.getcwd())
+        for name in todo:
+            yield {**empty, "name": name, "failures": [f"{name} DIED: never ran, every traced run had ended"]}
+        with multiprocessing.get_context("fork").Pool(len(shares) or 1) as pool:  # reading them took a minute, one after the other
+            seen = pool.map(looks_of, [folder / f"{k}.trace" for k in range(len(shares))])
+        for share, found in zip(shares, seen):
             for name in share:
                 if name in passed and found.get(name):  # one that failed, or of which nothing was seen, has shown nothing
                     print(f"LOOKS {name} {json.dumps(sorted(found[name]), ensure_ascii=False)}", flush=True)
@@ -11564,7 +11588,7 @@ CLOUD_TESTS = re.compile(r"tools/(?:selftest\.py|SELFTEST_GROUPS\.json|selftests
 CLOUD_WAIT = 780  # seconds to wait for the run of the base that was pushed together with this copy
 # 6.0.0 KI-499: a release round that leaves to an earlier green round what that one showed (selftest.yml, job `plan`)
 RELEASE_WAIT = 2400  # the same for a release round
-RELEASE_PART = 12  # minutes one machine of it works, about
+RELEASE_PART, RELEASE_PARTS = 7, 4  # minutes one machine of it works, about; most machines of one system (three platforms that are pushed together share 20)
 RELEASE_SPEED = {"windows": 210, "linux": 420}  # how many of the seconds in SELFTEST_GROUPS.json a machine there does in a minute, four at a time
 RELEASE_TEXT = re.compile(r"(?:[^/]+/)*[^/]+\.md|VERSION|BASE_VERSION")  # a change of these alone does not run everything
 OTHER_PYTHONS = {"windows": ("3.9",), "linux": ("3.11", "3.12")}  # for the groups of a tool the platform has its own copy of
@@ -11871,8 +11895,8 @@ def release_choice(root, api, env, sleep, notes, done):
     took = lambda some, usual=2: sum(facts.get(name, [usual])[0] + 0.2 for name in some)  # noqa: E731
     for leg in CLOUD:
         plan[leg] = {"first": need[leg], "again": new, "without": need[leg] - never, "old": old if leg == "linux" else set(), **{python: need[leg] & looked for python in OTHER_PYTHONS[leg]}}
-        minutes = (sum(took(plan[leg][phase]) for phase in ("first", *OTHER_PYTHONS[leg])) * (1.25 if leg == "linux" else 1) + 2 * took(new, 5) + took(plan[leg]["without"]) / 2) / RELEASE_SPEED[leg] + len(plan[leg]["old"]) / 20
-        count = max(1 if leg == "linux" or minutes else 0, min(3, round(minutes / RELEASE_PART)))  # what always runs is in the first part of Linux
+        minutes = (sum(took(plan[leg][phase]) for phase in ("first", *OTHER_PYTHONS[leg])) * (1.25 if leg == "linux" else 1) + 2 * took(new, 5) + took(plan[leg]["without"]) / 2) / RELEASE_SPEED[leg] + len(plan[leg]["old"]) / 45  # 977 of them took 19.5 minutes
+        count = max(1 if leg == "linux" or minutes else 0, min(RELEASE_PARTS, round(minutes / RELEASE_PART)))  # what always runs is in the first part of Linux
         out[leg] = json.dumps([f"{k}/{count}" for k in range(1, count + 1)])
         out[f"plan_{leg}"] = json.dumps({phase: marks_of(chosen, names[PHASE_LISTS.get(phase, "groups")]) for phase, chosen in plan[leg].items()})
         notes.append(f"{leg}: parts={count}, about {minutes + count:.0f} machine minutes; " + ", ".join(f"{phase} {len(chosen)} of {len(names[PHASE_LISTS.get(phase, 'groups')])}" for phase, chosen in plan[leg].items() if chosen))

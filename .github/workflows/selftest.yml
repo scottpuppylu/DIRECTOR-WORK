@@ -308,7 +308,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5]
+        part: [1, 2, 3]
     env:
       LANG: C.UTF-8
     steps:
@@ -326,7 +326,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           command -v strace > /dev/null || sudo apt-get install -y -q strace
-          python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --looks-at --part ${{ matrix.part }}/5
+          python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --looks-at --part ${{ matrix.part }}/3
 
   # 6.0.0 (KI-391): beside the full run; see selftest-without-git.
   selftest-linux-without-git:
