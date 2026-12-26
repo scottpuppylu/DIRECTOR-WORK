@@ -26,14 +26,10 @@ def b3a_both(name, look, stops, fix=None):
 
 
 def test_b3a_words_in_orders_reports_and_plans(tmp):
-    """Items 3, 5, 6, 9, 10, 11: orders, duplicates, reports, surveys, plans."""
+    """Items 3, 6, 9, 10, 11: orders, duplicates, reports, surveys, plans."""
     top, safety = tmp / "b3a_orders", load_tool_240("safety_gate")
     runtime, gate = load_tool_240("_runtime"), load_tool_240("gate_check")
-    f502_write(top, {"fb.md": "SCOPE:\n- tools/hook_guard.py\n\n## 誤擋反例\n- 目的：不亂推\n1. a\n2. b\n3. c\n- 為什麼提醒不夠：收不回\n",
-                     "R/RESUME_STATE.md": "NEXT_STEP: 做選單的設定頁\n"})
-    fb = top / "fb.md"
-    b3a_both("5 examples under another heading", lambda: run("dispatch_check.py", "--order", fb), lambda c, o: "FAIL FB_MISSING" in o,
-             lambda: fb.write_text(fb.read_text(encoding="utf-8").replace("3. c\n", ""), encoding="utf-8"))
+    f502_write(top, {"R/RESUME_STATE.md": "NEXT_STEP: 做選單的設定頁\n"})
     b3a_both("6 a task that reads like another", lambda: run("dispatch_check.py", "--dup", "做選單的設定頁", "--strict", "--resume", top / "R/RESUME_STATE.md"),
              lambda c, o: c == 1 and "WARN DUP" in o)
     config = {**safety.STRENGTHS["standard"], "strength": "standard", "stop_after_rounds": 3, "_set": []}
@@ -41,13 +37,13 @@ def test_b3a_words_in_orders_reports_and_plans(tmp):
         problems = safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, [])
         problems = [p for p in problems if p.startswith("STOP_RULES")]
         notes = []
-        gate.vague_read(problems, notes, top / "WO-1.md")
+        gate.rounds_read(problems, notes, top / "WO-1.md")
         said = " ".join(problems)
         check(f"b3a 3 rounds stopped: {text}", "allows 10 rounds" in said and ("judged J-" in said) == go, said)
         if go:
             b3a_go(said)
             problems = [p for p in safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, []) if p.startswith("STOP_RULES")]
-            gate.vague_read(problems, notes, top / "WO-1.md")
+            gate.rounds_read(problems, notes, top / "WO-1.md")
             check("b3a 3 rounds of measuring, read by the Director", problems == [] and "read by the Director" in " ".join(notes), f"{problems} {notes}")
 
     def sift(name, problems, which, bind):
@@ -64,13 +60,18 @@ def test_b3a_words_in_orders_reports_and_plans(tmp):
         return len(problems), "\n".join(problems + notes)
     b3a_both("10 only one place to search", survey, lambda c, o: "✗ C0_NONE_FOUND_NO_LOG" in o and "read by" not in o, lambda: order.update(text=order["text"] + "改過\n"))
     page = top / "PLAN.md"
-    page.write_text("| WO | AR | KI |\n|---|---|---|\n| WO-1 | 取代 AR-3：規格上週改了，舊條文不適用；違反：否 | — |\n\n## 研究覆蓋\n| 研究檔 | 狀態 |\n|---|---|\n| `PLAN.md` | READ |\n", encoding="utf-8")
-    b3a_both("11 a reason without the word 因為", lambda: run("plan_check.py", page), lambda c, o: c == 1 and "- PLAN_SUPERSEDE_NO_REASON" in o,
-             lambda: page.write_text(page.read_text(encoding="utf-8").replace("舊條文不適用", "想換"), encoding="utf-8"))
+    page.write_text("| WO | AR | KI |\n|---|---|---|\n| WO-1 | 取代 AR-3；違反：否 | — |\n\n## 研究覆蓋\n| 研究檔 | 狀態 |\n|---|---|\n| `PLAN.md` | READ |\n", encoding="utf-8")
+    code, out = run("plan_check.py", page)
+    check("b3a 11 no reason at all", code == 1 and "- PLAN_SUPERSEDE_NO_REASON" in out and "judged" not in out, out)  # 6.1.0 (KI-515): in any words it goes by itself
+    say = lambda cell: page.write_text(re.sub(r"(?m)^\| WO-1 \| .*? \|", f"| WO-1 | {cell} |", page.read_text(encoding="utf-8")), encoding="utf-8")  # noqa: E731
+    say("AR-3 と同じ；違反：否")
+    b3a_both("11 610 a stance in words of its own", lambda: run("plan_check.py", page), lambda c, o: c == 1 and "- PLAN_AR_READ WO-1" in o, lambda: say("AR-3 と違う；違反：否"))
+    say("取代 AR-3；違反：否")
+    code, out = run("plan_check.py", page)
+    check("b3a 11 610 what has no reason is not read away", code == 1 and "- PLAN_SUPERSEDE_NO_REASON" in out and "judged" not in out, out)
+    page.write_text(page.read_text(encoding="utf-8").replace("取代 AR-3", "取代 AR-3：規格上週改了，舊條文不適用"), encoding="utf-8")
     index = top / "INDEX.md"
     index.write_text("| 編號 | 範圍 |\n|---|---|\n| AR-3 | 地基 |\n", encoding="utf-8")
-    code, out = run("plan_check.py", page, "--index", index)
-    b3a_go(out)
     code, out = run("plan_check.py", page, "--index", index)
     check("b3a 11 a foundation entry still needs the user's own words", code == 1 and "- PLAN_FOUNDATION_NO_WORDS" in out and "- PLAN_SUPERSEDE" not in out, out[-500:])
 

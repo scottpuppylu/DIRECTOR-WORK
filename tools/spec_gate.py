@@ -162,12 +162,16 @@ def load_common():
     return common
 
 
+COMMON = load_common()
+
+
 def brief_hash(data):
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def strip_comments(text):
-    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    """The card as it counts: no comments, and its English keys read as DW's own names (6.1.0, KI-515: the same card in any language)."""
+    return re.sub(r"<!--.*?-->", "", COMMON.own_names(text, "brief"), flags=re.S)
 
 
 def field(text, name):
@@ -332,7 +336,7 @@ def content_problems(text):
             if item.lower() in EMPTY[1:]:
                 continue
             settled = re.match(r"已解決[:：][ \t]*\S", item) or (  # review P2-1: the item starts with it
-                re.match(r"暫緩[:：]", item) and re.search(r"「[^」]+」", item))
+                re.match(r"暫緩[:：]", item) and re.search(r"「[^」]+」|『[^』]+』|“[^”]+”|«[^»]+»|\"[^\"]+\"", item))
             if PLACEHOLDER.search(item) or not settled:
                 found.append(("OPEN_ITEMS", f"未決事項還沒清掉：「{item[:200]}」（寫「已解決：…」，或「暫緩：使用者原話「…」」；意思是沒有未決事項，就寫「- 無」或「- —」）"))
     found += spec_problems(text)
@@ -542,7 +546,7 @@ def spec_written_at(calls, brief, want, fields=("file_path",)):
             changed = squash(field(strip_comments(after), "使用者確認原話")) != want
             locked = -1 if changed else index
         else:  # an edit with no known card around it: judged by its own text, lock lines left out
-            changed = any(squash(LOCK_LINE.sub("", old)) != squash(LOCK_LINE.sub("", new)) for old, new, _ in edits)
+            changed = any(squash(LOCK_LINE.sub("", COMMON.own_names(old, "brief"))) != squash(LOCK_LINE.sub("", COMMON.own_names(new, "brief"))) for old, new, _ in edits)
         if changed:
             cut = index
         state = after

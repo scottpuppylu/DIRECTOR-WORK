@@ -1060,7 +1060,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             if dispatch and not entry["counts"].get("dup"):
                 found.append(("H-180D", "寫了 DISPATCH，這一輪還沒查過有沒有人做過：跑 dispatch_check.py --dup；剛在別的對話查過就不用"))
             if RECORD_FILE.search(path) and text:
-                stamps = _load("check_future_time").future_stamps(text, now)
+                stamps = _load("check_future_time").future_stamps(text, now, where="record")
                 if stamps:
                     found.append(("H-179", f"剛寫進 {path.rsplit('/', 1)[-1]} 的時間 {stamps[0][1]} 晚於現在：記錯就讀時鐘（date）重寫；是預定的時間，"
                                            f"同一行加（未來）"))

@@ -6138,6 +6138,110 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a change made and put back after his yes does not ask again; another version, an unseen change, an older or taken back yes still does; the program locks the card and puts it back when not approved; 5 breaks"
+    },
+    {
+      "name": "test_610_words_what_an_order_names",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an entry of SCOPE or FORBIDDEN that names no file, folder or glob fails an order in every language; a word like etc. or 適當 inside a real name fails nothing"
+    },
+    {
+      "name": "test_610_words_what_forbidden_protects",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "where SCOPE has a folder or a wildcard, or the checkout is shared, FORBIDDEN entries that name no place stop the order, all at once, with the forms to copy and paths that are there; where SCOPE is single files one is said only, and a change of any other file is outside; `ACTION: ...` and `OUTSIDE_SCOPE` hold no path and stop nothing"
+    },
+    {
+      "name": "test_610_words_what_a_row_is_checked_by",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an AUTO acceptance row with a command in CHECKS is never stopped for its words; without one it needs a command or a file in how it is checked and something to compare with in what is expected, each cell by itself, in every language; all rows that lack it are listed at once with a line to copy; REVIEW and PO rows are read by a person"
+    },
+    {
+      "name": "test_610_words_a_card_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "初衷卡用固定英文鍵、旁邊寫別的語言，和中文卡同樣放行、同樣擋"
+    },
+    {
+      "name": "test_610_words_a_verdict_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "裁決三個面向和下一步用英文鍵也算；少一項仍擋"
+    },
+    {
+      "name": "test_610_words_handing_in_in_another_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "交件三段用鍵認得；改回去的那一句在引號裡就好，沒有就擋；日期沒出處、使用者的話和決定紀錄也沒有那一天就擋"
+    },
+    {
+      "name": "test_610_words_who_reviews_the_coordinator",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "總監是誰看工單 ISSUED_BY、設定、整個名字，名字裡有那個字不算"
+    },
+    {
+      "name": "test_610_words_times_units_and_reviews",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "紀錄時間看位置不看旁邊的字；單位只問效能列；盲審看欄位"
+    },
+    {
+      "name": "test_610_words_rows_and_reasons_of_a_plan",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "計畫列看格子有沒有填或整格是狀態值；取代的理由有沒有寫、不挑字；沒寫一致也沒寫取代的格子，總監讀過記下來才放行"
+    },
+    {
+      "name": "test_610_words_reports_go_by_exit_codes",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "only exit=n of a report is compared with the log; a failed run whose line gives no exit code stops under RESULT: PASS in any wording and language; what asks for tests is a list or an AUTO row"
+    },
+    {
+      "name": "test_610_words_examples_are_run",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order that changes a file of blocking rules is never stopped for how it names its examples; dw.py done and the full self-test of a release run every rule's must-pass examples and fail when one is stopped or there are fewer than 3"
+    },
+    {
+      "name": "test_610_words_orders_before_they_go_out",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "ROUTINE is doubted by new files in SCOPE, a source is asked for by TRACES_TO, an order is blank when fewer than two lines are filled in; no word of the order is looked for, in any language"
+    },
+    {
+      "name": "test_610_words_an_order_already_sent",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an order sent out under older rules and not changed since is not held by the new row rule (the three real orders of 6.0.0 go on and are handed in); one changed after it went out is looked at again"
     }
   ]
 }
