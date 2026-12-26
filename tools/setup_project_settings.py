@@ -238,6 +238,26 @@ def post_entry(audit):
             f'{quick(AUDIT)} append --log "{audit.as_posix()}"'}]}
 
 
+def both_entry(audit):
+    """6.1.0 (KI-517): the PostToolUse entry of the action log and the injection scan in one start; the scan looks at the tools INJECT_MATCHER names."""
+    log = pathlib.Path(audit).as_posix()
+    return {"matcher": "*", "hooks": [{"type": "command", "command":
+            f'{quick(AUDIT)} append --log "{log}" + "{INJECT.as_posix()}" hook --audit "{log}"'}]}
+
+
+def is_both(command):
+    """Is this the command of both_entry (and not a program of the project that runs the two)?"""
+    return set(re.findall(r"[\w.-]+\.py(?![\w.])", str(command))) == {FAST.name, AUDIT.name, INJECT.name}
+
+
+def log_of_both(data, scan, audit):
+    """The log for both_entry, or None: the scan and the record are both wanted or there, and no program of the project runs one of them."""
+    hooks = [str(h.get("command", "")) for e in script_entries(data, "PostToolUse", AUDIT.name) for h in e["hooks"] if isinstance(h, dict)]
+    if not (scan or any(map(is_both, hooks))) or together(data, "PostToolUse", AUDIT.name) or together(data, "PostToolUse", INJECT.name):
+        return None
+    return audit or next((log for h in hooks if AUDIT.name in h for log in [hook_option(h, "--log")] if log), None)
+
+
 def script_entries(data, event, script):
     """The entries of event whose hooks run script (audit_log.py, resume_inject.py, inject_scan.py)."""
     entries = (data.get("hooks") or {}).get(event) or []
@@ -249,7 +269,7 @@ def runs_more(hook, script):
     """6.0.0 (KI-358): a hook command that runs script inside another program (one entry for the action log, the scan and
     the poll hint): it names a second .py file. Such an entry is in place for each of them and is never taken out."""
     command = str(hook.get("command", "")) if isinstance(hook, dict) else ""
-    return script in command and bool(set(re.findall(r"[\w.-]+\.py(?![\w.])", command)) - {script, FAST.name})
+    return script in command and not is_both(command) and bool(set(re.findall(r"[\w.-]+\.py(?![\w.])", command)) - {script, FAST.name})
 
 
 def together(data, event, script):
@@ -1129,9 +1149,12 @@ def extra_works(extra):
                                     "prompt": "test"}}
     for event, entry, script in extra:
         try:
-            done = subprocess.run(shlex.split(entry["hooks"][0]["command"]), input=json.dumps(samples[event]),
-                                  capture_output=True, text=True, encoding="utf-8", timeout=60,
-                                  env=dict(os.environ, DW_HOOK_SAMPLE="1"))
+            with tempfile.TemporaryDirectory() as spare:  # a sample is no work of the project: its log gets no line of it
+                words = shlex.split(entry["hooks"][0]["command"])
+                words = [str(pathlib.Path(spare) / "log.jsonl") if before == "--log" else w for before, w in zip(["", *words], words)]
+                done = subprocess.run(words, input=json.dumps(samples[event]),
+                                      capture_output=True, text=True, encoding="utf-8", timeout=60,
+                                      env=dict(os.environ, DW_HOOK_SAMPLE="1"))
             got = done.returncode
             if event == "PreCompact" and not got and not done.stdout.strip():
                 got = "no text"  # it always ends in 0
@@ -1183,7 +1206,7 @@ def wanted_missing(data, window, plugins_off, hooks=False, want=None, perms=None
         miss.append("hooks.PreToolUse command")
     if audit:
         miss += [f"hooks.{event}" for event in POST_EVENTS
-                 if not any(same_entry(e, post_entry(audit)) for e in audit_entries(data, event))
+                 if not any(same_entry(e, w) for e in audit_entries(data, event) for w in (post_entry(audit), both_entry(audit)))
                  and not together(data, event, "audit_log.py")]
     if perms:
         miss += permission_problems(data, perms, ours)
@@ -1440,8 +1463,9 @@ def main():
             director = load_tool("_runtime").tool_home(wt, cfg_path)
             if director is not None and pathlib.Path(director).is_dir():
                 extra.append(("SessionStart", takeover_entry(pathlib.Path(director).resolve()), "handoff.py"))
-        if scan:
-            extra.append(("PostToolUse", scan_entry(wt_audit_arg), "inject_scan.py"))
+        both = log_of_both(data, scan, wt_audit)
+        if both or scan:
+            extra.append(("PostToolUse", both_entry(both) if both else scan_entry(wt_audit_arg), "inject_scan.py"))
         if lang:
             extra += [(event, lang_entry(kind, cfg_path), "lang_check.py") for event, kind in LANG_EVENTS]
         if stop:
@@ -1509,10 +1533,12 @@ def main():
         if wider is not None:
             data["hooks"]["PostToolUse"] = wider
         for event in POST_EVENTS:
-            if f"hooks.{event}" in miss:
+            if f"hooks.{event}" in miss and not (both and event == "PostToolUse"):
                 install_post(data, event, post_entry(wt_audit))
         for event, entry, script in extra:
             if f"hooks.{event} {script}" in miss:
+                if both and script == INJECT.name:  # in the place of the record, with its time limit; the next line takes the scan's own entry out
+                    install_post(data, event, entry)
                 install_script(data, event, entry, script)
         if perms and any(m.startswith("permissions.") for m in miss):
             install_permissions(data, perms, ours)

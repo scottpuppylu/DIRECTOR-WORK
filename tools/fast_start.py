@@ -15,11 +15,16 @@ Usage (the hook commands setup_project_settings.py writes; every tool still work
   python -I -X utf8 fast_start.py TOOL.py [the options of the tool]
 runs TOOL.py exactly as `python TOOL.py` does, from the form Python keeps of a program it has read before: a program named on the
 command line is translated anew at every start, 3 to 22 ms for these. A tool that changed is translated anew, as for every import.
-Input, output and exit code are those of the tool. safe_hook_guard.py takes class Ready from here, and works without it."""
+Input, output and exit code are those of the tool. safe_hook_guard.py takes class Ready from here, and works without it.
+  python -I -X utf8 fast_start.py TOOL.py [its options] + OTHER.py [its options]
+runs both on the same input in one start: after a tool ran, its record (audit_log.py) and the look for planted instructions
+(inject_scan.py). Neither sees the other, one that breaks does not take the other with it, and what both say comes back as one answer.
+A tool named in ONLY is run for those tools of the host alone, as its own hook entry would be."""
 import contextlib
 import hashlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -31,6 +36,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 OFTEN = ("match", "search", "sub", "fullmatch", "finditer", "findall", "split", "subn")
 INLINE = ("<listcomp>", "<genexpr>", "<dictcomp>", "<setcomp>")  # before Python 3.12 these have a frame of their own
 MOST = 40  # rules files remembered
+ONLY = {"inject_scan.py": r"Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*"}  # INJECT_MATCHER of setup_project_settings.py
 
 
 class Later:
@@ -148,9 +154,87 @@ def run(argv):
     ready.keep()
 
 
+def part(argv, raw):
+    """(exit code, what it printed, what it said on stderr) of one tool that is given RAW as its input."""
+    kept = sys.stdin, sys.stdout, sys.stderr, sys.argv, sys.modules["__main__"]
+    out, err = (io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="backslashreplace", newline="\n") for _ in range(2))
+    code, said = 0, ""
+    sys.stdin, sys.stdout, sys.stderr = io.TextIOWrapper(io.BytesIO(raw), encoding="utf-8", errors="replace"), out, err
+    try:
+        run(argv)
+    except SystemExit as end:
+        code, said = (end.code or 0, "") if isinstance(end.code, (int, type(None))) else (1, f"{end.code}\n")
+    except Exception as error:  # noqa: BLE001 - it is reported, and the other one still runs
+        code, said = 1, f"{os.path.basename(argv[0])}: {type(error).__name__}: {error}\n"
+    finally:
+        sys.stdin, sys.stdout, sys.stderr, sys.argv, sys.modules["__main__"] = kept
+    texts = []
+    for stream in (out, err):
+        stream.flush()
+        texts.append(stream.buffer.getvalue().decode("utf-8", "replace"))
+    return code, texts[0], texts[1] + said
+
+
+def joined(texts):
+    """One answer of what several hooks printed: their words for the agent and for the user one after the other, every other field as it was."""
+    texts = [t for t in texts if t.strip()]
+    if len(texts) < 2:
+        return "".join(texts)
+    whole, inner, words = {}, {"hookEventName": "PostToolUse"}, []
+    for text in texts:
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            words.append(text.strip())
+            continue
+        own = data.pop("hookSpecificOutput", None)
+        own = dict(own) if isinstance(own, dict) else {}
+        words.append(str(own.pop("additionalContext", "") or ""))
+        inner.update(own)
+        for key, value in data.items():
+            whole[key] = f"{whole[key]}\n{value}" if isinstance(value, str) and isinstance(whole.get(key), str) and whole[key] != value else value
+    if any(words):
+        inner["additionalContext"] = "\n".join(w for w in words if w)
+    return json.dumps({**whole, "hookSpecificOutput": inner}) + "\n"
+
+
+def run_each(tools):
+    """Every tool of TOOLS ([[file, its options...], ...]) on this input; the exit code of the whole."""
+    raw = sys.stdin.buffer.read()
+    try:
+        name = str(json.loads(raw.decode("utf-8-sig")).get("tool_name") or "")
+    except (ValueError, AttributeError):
+        name = None  # not readable: each says so itself
+    done = [part(argv, raw) for argv in tools if name is None or re.fullmatch(ONLY.get(os.path.basename(argv[0]), ".*"), name, re.S)]
+    text, said, code = joined([out for _, out, _ in done]), "".join(err for *_, err in done), max((code for code, *_ in done), default=0)
+    if code == 2:  # the host reads stderr alone then
+        said, text = said + text, ""
+    elif code and text:  # and nothing but stderr after another error: the words of the one that went well must arrive
+        text, said, code = joined([text, json.dumps({"systemMessage": said.strip()})]), "", 0
+    for stream, words in ((sys.stdout, text), (sys.stderr, said)):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        stream.write(words)
+    return code
+
+
+def split(argv):
+    """The tools of a command line, one after each +."""
+    out = [[]]
+    for word in argv:
+        if word == "+":
+            out.append([])
+        else:
+            out[-1].append(word)
+    return [one for one in out if one]
+
+
 if __name__ == "__main__":
     if not sys.argv[1:] or sys.argv[1] in ("-h", "--help"):
         sys.stdout.reconfigure(encoding="utf-8")
         print(__doc__)
         sys.exit(0 if sys.argv[1:] else 2)
+    if "+" in sys.argv:
+        sys.exit(run_each(split(sys.argv[1:])))
     run(sys.argv[1:])

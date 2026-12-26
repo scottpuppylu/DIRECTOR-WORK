@@ -775,6 +775,11 @@ def settings_back(to, tree, has, execute):
                 old = hook["command"]
                 hook["command"] = re.sub(r"""(?:"[^"]*fast_start\.py"|'[^']*fast_start\.py'|\S*fast_start\.py)\s+""", "", old, count=1)
                 swaps.append((old, hook["command"]))
+                first, plus, second = hook["command"].partition(" + ")
+                if plus:  # two tools in one start: each gets its own hook again, the scan for the tools it looks at
+                    hook["command"] = first
+                    after["hooks"][event].append({"matcher": neighbour("setup_project_settings").INJECT_MATCHER, "hooks": [
+                        dict(hook, command=first[:re.search(r"""(?:"[^"]*|'[^']*|\S*)audit_log\.py""", first).start()] + second)]})
             if has(name):
                 continue
             if name == "safe_hook_guard.py":

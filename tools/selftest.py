@@ -6070,7 +6070,7 @@ def test_doctor(tmp):
     written = json.loads(settings_file.read_text(encoding="utf-8"))
     backups = list((main_repo / ".git" / "director-settings-backup").glob("*.settings.local.json"))
     check("one entry per hook event and a backup of the file before", [len(written["hooks"][e]) for e in
-          ("PreToolUse", "PostToolUse", "PostToolUseFailure")] == [1, 2, 1] and len(backups) == 1, json.dumps(written["hooks"]))
+          ("PreToolUse", "PostToolUse", "PostToolUseFailure")] == [1, 1, 1] and len(backups) == 1, json.dumps(written["hooks"]))
     good = settings_file.read_text(encoding="utf-8")
 
     # the full set
@@ -44364,7 +44364,7 @@ def test_ki_358_combined_hook_entry_stays(tmp):
     check("ki358 entries of their own are renewed as before", len(plain["hooks"]["PostToolUse"]) == 2)
     check("ki358 what ran before and what runs after", setup.hook_scripts(data()) == {
         ("PostToolUse", n) for n in ("post_tool_hook.py", "audit_log.py", "inject_scan.py")}, setup.hook_scripts(data()))
-    module = mutant(TOOLS / "setup_project_settings.py", [("return script in command and bool(", "return False and bool(")], "ki358")
+    module = mutant(TOOLS / "setup_project_settings.py", [("return script in command and not is_both(command) and bool(", "return False and bool(")], "ki358")
     if module:
         killed("ki358 the scan's entry replaces the combined one", wrong(module))
     repo = f502_write(tmp / "ki358_repo", {"a.txt": "a\n", ".gitignore": ".claude/settings.local.json\n"})
