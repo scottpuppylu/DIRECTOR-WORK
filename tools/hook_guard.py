@@ -7008,7 +7008,7 @@ def python_asks(call, command, shell, data, profile, config, now):
     except Exception:  # noqa: BLE001 - not readable: the other checks still look at the line
         return None
     for line in dict.fromkeys(line for code in codes for line in python_lines(code, quote)):
-        found = asks_first(dict(call, tool_name="PowerShell" if shell == "powershell" else "Bash", tool_input={"command": line}, python_line=True),
+        found = asked_about(dict(call, tool_name="PowerShell" if shell == "powershell" else "Bash", tool_input={"command": line}, python_line=True),
                            data, profile, config=config, now=now)
         if found:
             return found[0], found[1], "這一行的 Python 真的會做：" + line + "。" + found[2]
@@ -7016,6 +7016,17 @@ def python_asks(call, command, shell, data, profile, config, now):
 
 
 def asks_first(call, data=None, profile="worker", hits=None, notes=(), config=None, now=None):
+    """asked_about(), and where the line stops the text brings all that is needed to go on (6.1.0, KI-517): all_at_once."""
+    found = asked_about(call, data, profile, hits, notes, config, now)
+    if not found:
+        return found
+    try:
+        return (*found[:2], all_at_once(call, found[2], data, profile, config, now))
+    except Exception:  # noqa: BLE001 - the stop stands as it was
+        return found
+
+
+def asked_about(call, data=None, profile="worker", hits=None, notes=(), config=None, now=None):
     """What the user is asked about first and has not agreed to: (rule id, what it is, the reason and what to do), or None. The same answer
     in every mode of the guard and whether the host asks or not. call: the hook input; hits: what decide() gave for the line WITHOUT the
     parts he agreed to (released); without hits all of it is done here, so another platform's guard only calls asks_first(call).
@@ -7126,6 +7137,9 @@ def needs_yes(command, shell, cwd, data, profile, match=(), home=None):
     return out
 
 
+NO_ROW, ROW = "這一行的寫法記不了同意。", "他同意過：總監"  # where the two texts of ask_text part
+
+
 def ask_text(category, why, pieces):
     """The reason, and how his yes lets it through. PIECES: needs_yes(); empty: a yes cannot be recorded for a line written this way, so the text says
     which way can (5.1.0 asked him on the spot; a way that leads nowhere would be stricter than that for no gain)."""
@@ -7137,10 +7151,108 @@ def ask_text(category, why, pieces):
         rows.append(f"{tool} grant --message 編號{f' --cwd {there}' if there else ''} {words.shell_words(piece, '--')}")
     return (f"這一步還沒執行：{SIX.get(category, SIX['delete'])}要先有使用者的同意，現在查不到紀錄。{why}。"
             + ("這種動作同意了也不由 AI 做，要做請使用者自己執行。" if never else
-               f"這一行的寫法記不了同意。他同意過：{WRITTEN.get(category, '一行只寫這一個指令')}，再做一次；那時擋下的說明會印出總監要登記的那一行。"
+               f"{NO_ROW}他同意過：{WRITTEN.get(category, '一行只寫這一個指令')}，再做一次；那時擋下的說明會印出總監要登記的那一行。"
                "還沒問：先問他一次（工作線和子代理回報總監），沒同意就不要做。" if not rows else
-               f"他同意過：總監用 {tool} messages 找那則的編號，記 " + "\n另外記 ".join(rows) + "，再照原樣做一次。"
+               f"{ROW}用 {tool} messages 找那則的編號，記 " + "\n另外記 ".join(rows) + "，再照原樣做一次。"
                "還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。"))
+
+
+# ---- 6.1.0 (KI-517): one stop, everything needed. It took a stop, another way to write the line, a second stop with the row to record, a search
+# for the number of his message, the record and the call. Nothing is looser: whether he agreed is read by the Director, and consent.py checks the
+# record as before. What is not certain is not offered: then the text is the usual one. ----
+LAST_SAID, SAID_CUT, MOST_FILES = 3, 160, 12
+SET_ONCE = re.compile(r"""\s*([A-Za-z_]\w*)=(?:"([\w@%+=:,./ -]+)"|'([\w@%+=:,./ -]+)'|([\w@%+=:,./-]+))\s*""")
+A_NAME = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+
+
+def set_once(line):
+    """{name: value} of `P=some/folder` where the line begins: a plain value, given once in the whole line."""
+    out = {}
+    for sep, text in top_segments(line, "bash"):
+        found = SET_ONCE.fullmatch(text)
+        if not found or sep not in ("", ";", "&&", "\n"):
+            break
+        out[found[1]] = found[2] or found[3] or found[4]
+    return {k: v for k, v in out.items() if len(re.findall(rf"(?<![\w$]){k}\+?=|\b(?:read|for|export|unset|local|declare)\b[^;\n]*\b{k}\b", line)) == 1}
+
+
+def files_of(pattern, folder):
+    """The names a Bash wildcard stands for, as Bash would write them; [] when it stands for none or that is not certain."""
+    if re.search(r"[\[\]{}\\]|\*\*|^~", pattern):
+        return []
+    base = "" if os.path.isabs(pattern) else glob.escape(folder) + "/"
+    found = [x.replace("\\", "/")[0 if not base else len(folder) + 1:] for x in glob.glob(base + pattern)]
+    parts = pattern.split("/")  # glob takes A.TMP for *.tmp on Windows, Bash does not
+    return sorted(x for x in found if len(x.split("/")) == len(parts) and all(fnmatch.fnmatchcase(a, b) for a, b in zip(x.split("/"), parts)))
+
+
+def written_out(text, folder):
+    """The piece TEXT with nothing left to work out, doing the same; None when that is not certain."""
+    text = text.strip()
+    if not text or folder is None or re.search(r"[$`]", text):
+        return None
+    words = [str(w) for w in next((w for _, w in parse_seps(text, "bash")), [])]
+    if words[:1] == ["rm"] and re.search(r"[*?]", text):
+        if re.search(r"['\"]", text):  # a quoted * is a name
+            return None
+        names = [files_of(w, folder) if re.search(r"[*?]", w) else [w] for w in words]
+        whole = [load_common().shell_word(w) for each in names for w in each]
+        return " ".join(whole) if all(names) and None not in whole and len(whole) <= MOST_FILES else None
+    push = re.fullmatch(r"(git(?: -C (\S+))? push(?: -u)? \S+) HEAD:(?:refs/heads/)?([\w./-]+)", text)
+    if push:  # the same only while the branch of that name stands at HEAD
+        at = arg_path(push[2].strip("\"'"), folder) if push[2] else folder
+        both = (git_text(at, "rev-parse", "HEAD", f"refs/heads/{push[3]}") or "").split()
+        return f"{push[1]} {push[3]}" if len(both) == 2 and both[0] == both[1] else None
+    return text
+
+
+def lines_to_run(call, line, data, profile, config, now):
+    """[(a line that does one part of LINE, the rows that record his yes to it)], every part that waits for him; [] when one of them is not certain."""
+    values = {} if "'" in line and "$" in line else set_once(line)
+    plain, cwd = A_NAME.sub(lambda m: values.get(m[1] or m[2], m[0]), line), call.get("cwd")
+    stop = lambda text: asked_about(dict(call, tool_input=dict(call["tool_input"], command=text)), data, profile, config=config, now=now)  # noqa: E731
+    out, rest = [], ""
+    for sep, text, _, _, length, folder in release_pieces(plain, "bash", cwd):
+        one = written_out(text[:length], folder)
+        there = f"cd {load_common().shell_word(folder)} && " if folder and folder != cwd else ""
+        found = stop(there + one) if one else None
+        rows = found[2].partition(ROW)[2] if found else ""
+        rows = re.findall(r"grant --message 編號 [^\n]*?(?=，再照原樣做一次|\n|$)", rows)
+        note = found[2].partition("(not released: ")[2] if rows else ""
+        if note and not note.startswith(load_consent().NOTHING):  # there is a record, and something speaks against it: that is what must be read
+            return []
+        rest += sep + (" git version " + text[length:] if rows else text)
+        out += [(there + one, rows)] if rows else []
+    return out if out and not stop(rest) else []
+
+
+def all_at_once(call, text, data, profile, config, now):
+    """TEXT of ask_text with his last messages and their numbers, and the line and the row to record where the line as it is has none. The words of
+    the user go to the conversation he said them in, never to a subagent."""
+    if NO_ROW not in text and ROW not in text or call.get("agent_id"):
+        return text
+    consent = load_consent()
+    said = [m for m in consent.said_back(call["transcript_path"], LAST_SAID)[0] if m["sure"]]
+    if not said or said[-1]["id"] in text:
+        return text
+    flat = [(m["id"], " ".join(m["text"].split())) for m in said]
+    words = "他最近說的（要不要算同意由總監讀了判斷）：" + "".join(
+        f"\n  [{i}] " + (t if len(t) <= SAID_CUT else f"{t[:SAID_CUT]}…（還有 {len(t) - SAID_CUT} 字：consent.py show {i}）") for i, t in flat) + "\n"
+    if NO_ROW not in text:
+        return text.replace(ROW, words + ROW, 1)
+    found, tool = [], consent.run_line()
+    if call.get("tool_name") == "Bash":  # the other shells: the usual text
+        found = lines_to_run(call, strip_heredocs(call["tool_input"]["command"]), data, profile, config, now)
+    if not found:
+        return text.replace(NO_ROW, NO_ROW + words, 1)
+    return (text.partition(NO_ROW)[0] + words + "他同意過這件事才登記，再單獨做印出來的這一行" + ("（每一行各登記、各做一次）" if len(found) > 1 else "") + "：\n"
+            + "\n".join("\n".join(f"  {tool} {row}" for row in rows) + f"\n  {line}" for line, rows in found)
+            + f"\n更早說的用 {tool} messages 找。還沒問：先問他一次（工作線和子代理回報總監），不要換別的寫法做同一件事。")
+
+
+def without_his_words(text):
+    """The text for the log: his messages stay in the conversation."""
+    return re.sub(r"\n  \[[\w-]{8,}\] [^\n]*", "", text)
 
 
 # ---- 6.0.0 KI-417: may a name in this line stand for something that is run, or is it only text? (from the Claude edition) ----
@@ -8427,7 +8539,7 @@ def judged(a, seen):
     if stop and not (a.mode == "block" and (deny or why)):  # 6.0.0 (KI-418): in every mode, asked or not
         text = with_allowed(data, stop[0], stop[2]) if stop[1] else stop[2]  # "": a question about an MCP tool (KI-410), no verdict
         print(f"{'BLOCKED by hook_guard' if stop[1] else 'hook_guard'} [{stop[0]}]: {text}", file=sys.stderr)
-        record(a, data, original, "deny" if stop[1] else "look", stop[0], text)
+        record(a, data, original, "deny" if stop[1] else "look", stop[0], without_his_words(text))
         return 2
     if a.mode != "block" and data is not None:
         kinds = {r.get("id"): r.get("category") for r in data["rules"]}

@@ -293,3 +293,104 @@ def test_f610_517_the_stop_asks_once(tmp):
     killed("f610 stop: the answer is handed on", len(states(twice)) > 1)
     same = lambda d: (d.returncode, re.sub(r"\S*[\\/]tools[\\/]?", "", d.stdout + d.stderr))  # noqa: E731
     check("f610 stop: the same words either way", same(done) == same(other) and "app.py" in done.stdout + done.stderr, (same(done), same(other)))
+
+
+class F610Room:
+    """A project and its conversation: the hook as it is installed, and consent.py as the Director runs it. Nothing is pushed or deleted."""
+
+    def __init__(self, folder, *said):
+        self.repo, self.log, self.rows = f610_repo(folder / "repo"), folder / "chat.jsonl", []
+        subprocess.run(["git", "-C", str(self.repo), "remote", "add", "origin", "https://example.invalid/x.git"], check=True, capture_output=True)
+        f502_write(self.repo, {"old1.tmp": "y", "old2.tmp": "y", "OLD3.TMP": "y", "list.txt": "old1.tmp"})
+        self.ids = [self.add({"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": text}}) for text in said]
+
+    def add(self, row):
+        row = {**row, "uuid": str(uuid.uuid4()), "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"}
+        self.rows.append(row)
+        self.log.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in self.rows), encoding="utf-8", newline="\n")
+        return row["uuid"]
+
+    def heard(self, command, out):  # what the agent ran and saw stands in the conversation, consent.py looks there
+        ident = f"toolu_{uuid.uuid4().hex}"
+        self.add({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": ident, "name": "Bash", "input": {"command": command}}]}})
+        self.add({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": out}]}})
+
+    def env(self):
+        return dict(os.environ, CLAUDE_PROJECT_DIR=str(self.repo), CLAUDE_CODE_SESSION_ID="chat")
+
+    def hook(self, command, tools=TOOLS, tool="Bash", audit=None, **more):
+        call = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": command}, "cwd": str(self.repo), "session_id": "chat", "transcript_path": str(self.log), **more}
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "safe_hook_guard.py"), "--rules", str(tools / "guard_rules.json"), "--mode", "remind", "--profile", "director",
+                               *(["--audit", str(audit)] if audit else [])], cwd=str(self.repo), input=json.dumps(call), capture_output=True, encoding="utf-8", errors="replace", timeout=180, env=self.env())
+        self.heard(command, done.stdout + done.stderr)
+        return done.returncode, done.stdout + done.stderr
+
+    def grant(self, row, ident):
+        opts, _, words = row.replace("grant --message 編號", "").strip().partition("-- ")
+        argv = ["grant", "--message", ident, "--session", "chat", "--transcript", str(self.log), *(shlex.split(opts) or ["--cwd", str(self.repo)]), "--", *shlex.split(words)]
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "consent.py"), *argv], cwd=str(self.repo), capture_output=True, encoding="utf-8", errors="replace", timeout=180, env=self.env())
+        self.heard("consent.py grant", done.stdout + done.stderr)
+        return done.returncode, done.stdout + done.stderr
+
+
+F610_ROW = r"  python [^\n]*?(grant --message 編號 [^\n]*)\n  ([^\n]+)"
+
+
+def test_f610_517_one_stop_gives_everything(tmp):
+    """Where a line waits for the user's yes, the one text brings his last words with their numbers, the row to record and the line to run: recorded
+    and run as printed, it goes. Whether he agreed is still for the Director to read, and nothing uncertain is offered."""
+    count = iter(range(1000))
+    room = lambda *said: F610Room(tmp / f"f610_room{next(count)}", *said)  # noqa: E731
+    for title, said, line in (("a push behind a name, with more after it", "做完可以推上去 main", "B={repo}; git -C $B push origin main 2>&1 | tail -1; sleep 1"),
+                              ("a push of HEAD to the branch that stands there", "做完可以推上去 main", "cd {repo}; git push origin HEAD:refs/heads/main 2>&1 | tail -1"),
+                              ("a file behind a name", "old1.tmp 可以刪", "P=.; rm $P/old1.tmp && echo done"),
+                              ("a wildcard", "old1.tmp 和 old2.tmp 都可以刪", "rm *.tmp")):
+        r = room("先看一下", said)
+        code, out = r.hook(line.format(repo=r.repo.as_posix()))
+        pairs = re.findall(F610_ROW, out)
+        check(f"f610 one stop: {title}: his words, the row and the line", code == 2 and len(pairs) == 1 and r.ids[1] in out and said in out, out)
+        if pairs:
+            made, went = r.grant(pairs[0][0], r.ids[1]), r.hook(pairs[0][1])
+            check(f"f610 one stop: {title}: recorded and run as printed", made[0] == 0 and went[0] == 0, (pairs, made, went))
+    check("f610 one stop: only what Bash would take", pairs and pairs[0][1] == "rm old1.tmp old2.tmp", pairs)
+    r = room("先不要推")
+    code, out = r.hook("git push origin main")
+    check("f610 one stop: a line that can be recorded as it is: his words are there too", code == 2 and "先不要推" in out and "-- git push origin main，再照原樣做一次" in out, out)
+    check("f610 one stop: without a record it stays stopped", r.hook("git push origin main")[0] == 2)
+    two = r.hook("P=.; rm $P/old1.tmp; rm $P/old2.tmp")[1]
+    check("f610 one stop: two parts: each has its row and line", [x[1].rsplit("/", 1)[-1] for x in re.findall(F610_ROW, two)] == ["old1.tmp", "old2.tmp"] and "各做一次" in two, two)
+    unsure = {"what a program prints": "rm $(cat list.txt)", "a name given twice": "P=old1.tmp; P=old2.tmp; rm $P", "one part of the line unknown": "B=old1.tmp; rm $B; rm $(cat list.txt)",
+              "another kind of part": "B=old1.tmp; rm $B; find . -name *.tmp -delete", "no such branch here": "git push origin HEAD:refs/heads/other", "a quoted star": 'rm "*.tmp"',
+              "a name nobody gave": "rm $P/old1.tmp", "a value from elsewhere": "read P; rm $P", "force": "git push --force origin main"}
+    for title, line in unsure.items():
+        code, out = r.hook(line)
+        check(f"f610 one stop: {title}: nothing is offered", code == 2 and not re.search(F610_ROW, out), out)
+    code, out = r.hook("git push origin main", agent_id="w1")
+    check("f610 one stop: a subagent does not get his words", code == 2 and "先不要推" not in out, out)
+    check("f610 one stop: a line that goes has no text", r.hook("ls") == (0, ""))
+    log = r.repo / ".dw_state" / "actions.jsonl"
+    log.parent.mkdir(exist_ok=True)
+    code, out = r.hook("git push origin main", audit=log)
+    kept = log.read_text(encoding="utf-8") if log.exists() else ""
+    check("f610 one stop: his words stay out of the log", code == 2 and "先不要推" in out and "git push" in kept and "先不要推" not in kept, kept)
+    long = room("可以推 main。" + "再說明一次" * 60)
+    out = long.hook("git push origin main")[1]
+    check("f610 one stop: a long one is cut and says so", f"consent.py show {long.ids[0]}" in out and "再說明一次" * 40 not in out, out)
+    # a yes on record and a later word nobody read: that is named, not a fresh row
+    later = room("old1.tmp 可以刪")
+    row = re.findall(F610_ROW, later.hook("P=old1.tmp; rm $P")[1])
+    later.grant(row[0][0], later.ids[0])
+    later.ids.append(later.add({"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": "等一下，先別刪"}}))
+    code, out = later.hook("P=old1.tmp; rm $P")
+    check("f610 one stop: he said more since the record", code == 2 and "先別刪" in out and not re.search(F610_ROW, out), out)
+    out = later.hook("rm old1.tmp")[1]
+    check("f610 one stop: and what he said is there once", out.count("先別刪") == 1 and "--verdict" in out, out)
+    for title, old, new, wrong in (
+            ("the rest of the line is looked at", "    return out if out and not stop(rest) else []", "    return out", lambda t: re.search(F610_ROW, r.hook(unsure["another kind of part"], t)[1])),
+            ("a name given twice", "    return {k: v for k, v in out.items() if len(", "    return {k: v for k, v in out.items() if 1 or len(", lambda t: re.search(F610_ROW, r.hook(unsure["a name given twice"], t)[1])),
+            ("the branch stands at HEAD", 'if len(both) == 2 and both[0] == both[1] else None', 'or "x"', lambda t: re.search(F610_ROW, r.hook(unsure["no such branch here"], t)[1])),
+            ("a quoted star is a name", '''        if re.search(r"['\\"]", text):  # a quoted * is a name''', "        if False:", lambda t: re.search(F610_ROW, r.hook(unsure["a quoted star"], t)[1])),
+            ("not to a subagent", ' or call.get("agent_id"):\n        return text\n    consent', ':\n        return text\n    consent', lambda t: "先不要推" in r.hook("git push origin main", t, agent_id="w1")[1]),
+            ("nothing breaks the stop", "    if not found:\n        return found\n    try:", "    if not found:\n        return found\n    return None\n    try:", lambda t: r.hook("git push origin main", t)[0] != 2)):
+        out = f610_tools(tmp / f"f610_stop_out{next(count)}" / "tools", ("hook_guard.py", old, new))
+        killed(f"f610 one stop: {title}", bool(wrong(out)))

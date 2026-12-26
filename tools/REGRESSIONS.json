@@ -6066,6 +6066,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "the stop check and the reminders after it ask git once for what changed, with the same words"
+    },
+    {
+      "name": "test_f610_517_one_stop_gives_everything",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a stop that waits for the user's yes brings his last words with numbers, the row to record and the line to run; nothing uncertain is offered, no words go to a subagent or the log"
     }
   ]
 }
