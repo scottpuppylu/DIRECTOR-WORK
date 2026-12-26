@@ -496,8 +496,8 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         folder.mkdir()
         command = release_phases("windows", {"first": many}, env, str(folder))[0][2]
         check("b20 513 names that no command of Windows holds go by a file", command[-1].startswith("--pick=@") and pick_groups(command[-1][len("--pick="):], many) == many, command[-1][:80])
-        where = {phase: more.get("TEMP") for phase, _, _, more in release_phases("windows", {"first": {"test_gate"}, "3.9": {"test_gate"}, "without": {"test_gate"}}, {**env, "RUNNER_TEMP": "D:/fast"}, str(folder))}
-        check("b20 513 Windows: the second disk, but for Python 3.9, which stays where a user has it", where == {"first": "D:/fast", "3.9": None, "without": "D:/fast"}, where)
+        where = {phase: more.get("TEMP") for phase, _, _, more in release_phases("windows", {"first": {"test_gate"}, "3.9": {"test_gate"}, "without": {"test_gate"}}, {**env, "RUNNER_TEMP": "second"}, str(folder))}
+        check("b20 513 Windows: the second disk, but for Python 3.9, which stays where a user has it", where == {"first": "second", "3.9": None, "without": "second"}, where)
         # the last job
         logs = {"windows": [("first", some["first"]), ("again", some["again"]), ("without", some["without"]), ("again 3.9", some["again"])], "linux": [("first", some["first"]), ("3.11", some["3.11"]), ("old", some["old"]), ("small", some["small"])]}
         plans = {f"PLAN_{leg.upper()}": packed(dict(phases)) for leg, phases in logs.items()}
