@@ -375,20 +375,64 @@ def rounds_read(problems, notes, path):
 
 UNFILLED = re.compile(r"(?i)\s*(?:TBD|TODO)\s*")  # the whole cell: a marker for "not written yet", like `...`
 # 6.1.0 (KI-515): what somebody else can look up or compare, in any language: a number, `code`, quoted words, a file or path, an option, a comparison
-SEEN = re.compile(r"""\d|`[^`]+`|「[^」]+」|『[^』]+』|«[^»]+»|"[^"]+"|“[^”]+”|[\w-]+\.[A-Za-z]\w*|[\w-]+[/\\][\w-]|(?<!\S)--?[A-Za-z]|[<>=≤≥]""")
+NAMED = r"[\w-]+\.[A-Za-z]\w*|[\w.-]+(?:[/\\][\w.-]+){2,}|[\w.-]+[/\\](?![\w.-])|[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+"  # a name with an extension, two separators or one at its end; a name in code
+SEEN = re.compile(r"""\d|`[^`]+`|「[^」]+」|『[^』]+』|«[^»]+»|"[^"]+"|“[^”]+”|(?<!\S)--?[A-Za-z]|[<>=≤≥＜＞＝]|""" + NAMED)
+RUNS = re.compile(r"(?<!\S)--?[A-Za-z]|`[^`\s]+[ \t][^`]*`|`[\w-]+`|[\w-]+\.(?:py|sh|ps1|bat|cmd|exe|js|mjs|cjs|ts|rb|pl)\b")  # a command: its exit code can be compared
+WAY = re.compile(RUNS.pattern + r"|`[^`]+`|" + NAMED)
+ROWS_FROM = (6, 1, 0)  # an order written for these rules: a row with no type is AUTO, and the DISPATCH line names the rows of READ_AC
 PLACE_WAYS = "寫檔名、資料夾（後面加 `/`）或 glob；說明寫在 ` #` 後面；名字真的長這樣就用反引號包起來，沒有就寫 `- NONE`"
-ROW_WAYS = "要求、怎麼驗、預期三格都沒有查得到的東西（數字、「」裡的原字、檔名、指令），也沒有 CHECKS 指令：補一樣，或類型寫 REVIEW、由總監看"
+
+
+def row_lacks(ac, row, checks, file=None):
+    """6.1.0 (KI-515): (what an AUTO row lacks to be told passed or not, what a person reads before it goes out). 怎麼驗 or CHECKS holds a command or a file, 預期
+    something to compare with; PASS and OK are the exit code of a command. Each cell stands by itself; which words are vague is not guessed. FILE: what the
+    order makes, for the example."""
+    how, wanted = row.get("how verified", ""), row.get("expected", "")
+    way, lacks = ac in checks or WAY.search(how), []
+    if how.strip() and not way:
+        named = re.search(NAMED, row.get("requirement", ""))
+        named = named[0] if named else file
+        lacks.append(f"「怎麼驗」沒有指令也沒有檔案，寫「看 `{named}`」" if named and not RUNS.search(named) else f"「怎麼驗」沒有指令也沒有檔案，在 CHECKS: 下加一行 `- {ac}: [\"python\", \"-I\", \"-m\", \"unittest\"]`")
+    if wanted.strip() and not SEEN.search(re.sub(r"\bAC-[\w-]+", "", wanted)) and not (wanted.strip(" `") in ("PASS", "OK") and (ac in checks or RUNS.search(how))):
+        lacks.append("「預期」沒有可對照的東西，" + ("改成 `exit 0`" if ac in checks or RUNS.search(how) else "寫數字或原字，例如 `缺 0 項`"))
+    vague = [f"{name}「{said.strip()[:60]}」" for name, said, found in (("要求", row.get("requirement", ""), SEEN), ("怎麼驗", how, WAY)) if not (found.search(said) or said is how and ac in checks and "CHECKS" in said)]
+    return lacks, "、".join(vague)
+
+
+def approved_line(path, text, data):
+    """The log line that approved this very order, or "": its latest DISPATCH line in the DIRECTOR_LOG.md beside its folder has its hash as it is now."""
+    ids = order_ids(text, path)
+    for folder in list(pathlib.Path(path).resolve().parents)[:2]:
+        lines = [(line, m) for line in log_lines(read_or_none(folder / "DIRECTOR_LOG.md") or "") for m in [DISPATCH.fullmatch(line)] if m and m.group(1) in ids]
+        if lines:
+            return lines[-1][0] if lines[-1][1].group(3).lower() == order_hash(data) else ""
+    return ""
+
+
+def rows_to_read(text, checks=None):
+    """{AC: which cells} of the AUTO rows that can be told passed or not, but say in 要求 or 怎麼驗 nothing that can be looked up."""
+    checks, new = order_checks(text, []) or {} if checks is None else checks, (rules_version(text) or (0,)) >= ROWS_FROM
+    said = {ac: row_lacks(ac, row, checks) for ac, row in ac_table(text).items() if row.get("type", "AUTO" if new else "") == "AUTO"}
+    return {ac: vague for ac, (lacks, vague) in said.items() if vague and not lacks}
 
 
 def names_place(item, text, roots):
     """6.1.0 (KI-515): whether a list entry names a file, a folder or a glob. Seen from its shape and the disk, never from its words: written in
-    backticks, with a separator, a wildcard or an extension, there on the disk, or used as a folder elsewhere in the order."""
+    backticks, with a separator, a wildcard or an extension, there on the disk (the code may be one folder down), or used as a folder elsewhere in the order."""
     if unset(item) or re.search(rf"(?m)^[ \t]*-[ \t]+`{re.escape(item)}`", text):
         return True
     bare = sibling_tool("scope_check").without_note(item).strip()
     if re.search(r"(?:\.\w+|[/*])$" if re.search(r"\s", bare) else r"[/*?]|\.\w", bare):
         return True
-    return any((root / bare).exists() for root in roots) or re.search(rf"(?<![\w./\\-]){re.escape(bare)}[/\\]\w", text) is not None
+    return any(on_disk(root, bare) for root in roots) or re.search(rf"(?<![\w./\\-]){re.escape(bare)}[/\\]\w", text) is not None
+
+
+def on_disk(root, bare):
+    """BARE is there in ROOT; one name also in a folder of it: the code often has a folder of its own beside DIRECTOR."""
+    try:
+        return (root / bare).exists() or re.fullmatch(r"[\w.-]+", bare) is not None and any((child / bare).exists() for child in root.iterdir() if child.is_dir())
+    except OSError:  # a folder that may not be read says nothing
+        return False
 
 
 def not_looked_up(item, text, roots):
@@ -1377,7 +1421,7 @@ def resume_limits_for(path, config, notes):
     return size_tool().config_limits(found, notes)
 
 
-def check_order(text, notes, roots=()):
+def check_order(text, notes, roots=(), sent=""):
     problems = []
     for key in ORDER_FIELDS:
         m = re.search(rf"^\s*{re.escape(key)}\s*=\s*(.*)$", text, re.M)
@@ -1404,6 +1448,11 @@ def check_order(text, notes, roots=()):
         notes.append(f"acceptance: no 類型 column; give each AC one of {' / '.join(AC_STATUSES)}")
     if {"actual", "evidence", "status"} & sample.keys():
         notes.append("acceptance: 實際 / 證據 / 狀態 belong in the TASK REPORT's ACCEPTANCE table, not in the order")
+    new = (rules_version(text) or (0,)) >= ROWS_FROM
+    if sent and not new:  # 6.1.0 (KI-515): approved under older rules and not changed since: work that is under way does not stop at an upgrade
+        vague = [p for p in problems if ": vague entry: " in p]
+        problems = [p for p in problems if p not in vague]
+        notes += ["這張在舊版已經派出、內容沒變，照當時的規則，不重驗驗收列和檔名"] + vague
     checks = order_checks(text, problems)
     for ac in sorted(checks or {}):
         kind = rows.get(ac, {}).get("type") or "AUTO"
@@ -1411,10 +1460,22 @@ def check_order(text, notes, roots=()):
             problems.append(f"CHECKS: {ac} is not an acceptance criterion of this order")
         elif kind != "AUTO" and kind in AC_STATUSES:  # a type outside the vocabulary is reported above
             problems.append(f"CHECKS: {ac} is {kind}; only an AUTO criterion has a check to rerun")
-    for ac, row in rows.items():  # 6.1.0 (KI-515): nothing to compare the result with; REVIEW and PO are read by a person
-        said = " ".join(row.get(name, "") for name in ("requirement", "how verified", "expected"))
-        if (row.get("type") or "AUTO") == "AUTO" and ac not in (checks or {}) and not SEEN.search(said):
-            problems.append(f"{ac}: nothing to check it by: {said.strip()[:80]}（{ROW_WAYS}）")
+    if new or not sent:
+        made = re.search(r"(?m)^REQUIRED_CHANGES:[ \t]*\n-[ \t]+`?([^\s`]+\.\w+)", text)
+        short = {ac: row_lacks(ac, row, checks or {}, made and made[1])[0] for ac, row in rows.items() if row.get("type", "AUTO" if new else "") == "AUTO"}
+        for ac, lacks in short.items():
+            if lacks:
+                problems.append(f"{ac}: 判不出過不過：{'；'.join(lacks)}；要人看的，類型改成 REVIEW")
+        for ac, row in rows.items():  # an older form without types: the three cells together
+            if "type" not in row and not new and ac not in (checks or {}) and not SEEN.search(" ".join(row.get(name, "") for name in ("requirement", "how verified", "expected"))):
+                problems.append(f"{ac}: 判不出過不過：三格都沒有查得到的東西；加「類型」欄，或在 CHECKS: 下加一行 `- {ac}: [\"python\", \"-I\", \"-m\", \"unittest\"]`")
+        read = rows_to_read(text, checks or {})
+        if read:
+            notes.append("READ_AC 判得出過不過，但這幾格寫得含糊，發出去的人自己讀過：" + "；".join(f"{ac} {what}" for ac, what in read.items()))
+        known = re.search(r"\bREAD_AC=([\w,-]+)", sent)
+        unread = [ac for ac in read if sent and ac not in (known.group(1).split(",") if known else [])]
+        if unread:
+            problems.append(f"READ_AC: 派工行沒寫讀過 {'、'.join(unread)}；讀完，把 `gate_check.py --hash` 印的派工行整行貼進 DIRECTOR_LOG.md")
     if RUNTIME.order_level(text)[0] == "Strict":
         unchecked = [ac for ac, row in rows.items() if (row.get("type") or "AUTO") == "AUTO" and ac not in (checks or {})]
         if unchecked:
@@ -4174,7 +4235,9 @@ def main():
         if is_order(text, path) and spec_gate_failed(path, a.brief):  # 3.0.0 (R6): no DISPATCH line before the spec passes
             missing.append(path)
         else:
-            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest} | ACK_BY={ack_by(path)}")
+            read = rows_to_read(text)  # 6.1.0 (KI-515): shown to who approves, and kept in the line he logs
+            print(f"  DISPATCH {order_key(ids) or pathlib.Path(path).stem} rev={order_revision(text)} sha={digest} | ACK_BY={ack_by(path)}" + (f" READ_AC={','.join(read)}" if read else ""))
+            print("".join(f"  ~ READ_AC {ac} {what}：寫得含糊，讀過再發\n" for ac, what in read.items()), end="")
         if identity:
             print(f"  - {identity}")
         if is_order(text, path):  # 6.0.0 (KI-477)
@@ -4361,7 +4424,8 @@ def main():
         else:
             problems = (check_verdict(text, notes, self_check_level(files[0], a.config, notes)) if kind == "verdict"
                         else check_report(text, notes, files[0].resolve().parent) if kind == "report"
-                        else check_order(text, notes, order_roots(files[0], text, a.repo)) if kind == "order"
+                        else check_order(text, notes, order_roots(files[0], text, a.repo), approved_line(files[0], text, files[0].read_bytes())) if kind == "order"
+                        else sibling_tool("request_ledger").handover_problems(text, files[0].resolve().parent) if kind == "po-message"
                         else CHECKS[kind](text, notes))
             if kind == "verdict" and (a.match or candidate):
                 problems += verdict_binding(text, matched, candidate, notes, pairs)

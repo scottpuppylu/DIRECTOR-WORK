@@ -14,12 +14,13 @@ def test_610_words_what_an_order_names(tmp):
     root.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
     (root / "assets").mkdir()
+    (root / "game/levels").mkdir(parents=True)
     code_of = lambda **more: run("gate_check.py", "--order", w610_order(root, **more), cwd=root)  # noqa: E731
     for name, scope in {"zh": "相關檔案", "zh sentence": "其他必要的檔案", "en": "whatever is needed", "en word": "tbd", "ja": "関連ファイル", "es": "los archivos necesarios",
                         "after a glob": "src/** etc.", "after a folder": "app/ 等等", "case": "視情況"}.items():
         code, out = code_of(scope=scope)
         check(f"610 a1 {name}: names no file, told how to write it", code == 1 and f"SCOPE: vague entry: {scope}" in out and "反引號" in out, out[-600:])
-    for name, scope in {"a folder that is there": "assets", "a new folder": "新功能/", "a name with a word of the old list": "docs/適當/**", "exactly this name": "`相關檔案`",
+    for name, scope in {"a folder that is there": "assets", "one beside DIRECTOR, in the folder of the code": "levels", "a new folder": "新功能/", "a name with a word of the old list": "docs/適當/**", "exactly this name": "`相關檔案`",
                         "a note": "src/**（新）", "spaces": "docs/my notes.md", "a comment": "src/**  # 等等", "nothing": "NONE"}.items():
         code, out = code_of(scope=scope)
         check(f"610 a1 {name}: fine", code == 0 and "vague" not in out, out[-600:])
@@ -32,39 +33,100 @@ def test_610_words_what_an_order_names(tmp):
     gate = mutant(TOOLS / "gate_check.py", [("            if not names_place(item, text, roots):", "            if False:")], "w610_place")
     if gate is not None:
         killed("610 a1 the entry", not any("vague entry" in p for p in gate.check_order(w610_order(root, scope="関連ファイル").read_text(encoding="utf-8"), [])))
-    wrong_disk = mutant(TOOLS / "gate_check.py", [("    return any((root / bare).exists() for root in roots) or", "    return")], "w610_disk")
+    wrong_disk = mutant(TOOLS / "gate_check.py", [("    return any(on_disk(root, bare) for root in roots) or", "    return")], "w610_disk")
     if wrong_disk is not None:
         killed("610 a1 the disk", any("vague entry" in p for p in wrong_disk.check_order(w610_order(root, scope="assets").read_text(encoding="utf-8"), [], [root])))
 
 
 def test_610_words_what_a_row_is_checked_by(tmp):
-    """A1: an AUTO row with nothing anybody could compare fails; words of the old list in a row with something to compare do not. A row a person looks at is
-    never stopped for its words."""
+    """A1: an AUTO row can be told passed or not by somebody else: how it is checked (or CHECKS) holds a command or a file, and what is expected something to
+    compare with. Each cell stands by itself, in any language; which words are vague is not guessed. A row a person looks at is never stopped for its words."""
     root = tmp / "w610_rows"
     root.mkdir()
-    row = lambda *cells: "| AC-1 | " + " | ".join(cells) + " | | | |"  # noqa: E731
-    look = lambda ac, extra="": run("gate_check.py", "--order", w610_order(root, ac=ac, extra=extra), cwd=root)  # noqa: E731
-    for name, cells in {"the words on the button": ("最後一項的文字改成「其他等等」", "打開選單看", "看到「其他等等」"), "in Japanese": ("最後の項目を『その他など』にする", "メニューを開く", "『その他など』が見える"),
-                        "in English": ('the last item reads "Other etc."', "open the menu", 'it reads "Other etc."'), "a number": ("適當的留白", "量左右", "左右各 24 px"),
-                        "a command as it is typed": ("全套仍全綠", "python -m unittest", "全過")}.items():
-        code, out = look(row(*cells))
+    head = "| ID | 類型 | 要求 | 驗證方法 | 預期 |\n|---|---|---|---|---|\n"
+    made = ORDER.format(base="abc123")
+    made = made[:made.index("| ID |")] + "{}\n" + made[made.index("- DELIVERABLES"):]
+
+    def look(*rows, extra="", kind="AUTO"):
+        body = head + "".join(f"| AC-{n} | {kind} | " + " | ".join(cells) + " |\n" for n, cells in enumerate(rows, 1))
+        return run("gate_check.py", "--order", _write_text(root / "WO-001-a.md", made.replace("{}", body) + extra), cwd=root)
+
+    checks = '\nCHECKS:\n- AC-1: ["python", "-m", "unittest"]\n'
+    for name, cells in {"the words on the button": ("最後一項的文字改成「其他等等」", "開 `app.html` 看選單", "看到「其他等等」"), "in Japanese": ("最後の項目を『その他など』にする", "app.html を開く", "『その他など』が見える"),
+                        "a number": ("適當的留白", "量 shots/home.png 左右", "左右各 24 px"), "a command as it is typed": ("全套仍全綠", "python -m unittest", "exit 0"),
+                        "a state is the exit code of a command": ("全套仍全綠", "python -m unittest", "PASS"), "a program": ("the table is right", "run tools/table.py", "OK")}.items():
+        code, out = look(cells)
         check(f"610 a1 row, {name}: fine", code == 0, out[-600:])
-    vague = {"zh": ("適當處理輸入", "看一下", "品質要好"), "other words": ("看起來怪的地方順一順", "看一下", "順了"), "en": ("handle errors properly", "look at it", "works well"),
-             "ja": ("変なところを直す", "見てみる", "きれいになる"), "a mark for a result says nothing": ("handle errors properly", "look at it", "PASS")}
-    for name, cells in vague.items():
-        code, out = look(row(*cells))
-        check(f"610 a1 row, {name}: nothing to check it by", code == 1 and "AC-1: nothing to check it by" in out and "REVIEW" in out, out[-600:])
-        check(f"610 a1 row, {name}: a command of its own settles it", look(row(*cells), '\nCHECKS:\n- AC-1: ["python", "-m", "unittest"]\n')[0] == 0)
+    good = ("空白檔 a.csv 不會當掉", "`python -m unittest tests.test_a`", "exit 0")
+    for words in ("適當處理輸入", "順一順", "handle errors properly", "うまく動く", "合理/清楚"):
+        code, out = look((good[0], words, good[2]))
+        check(f"610 a1 row, how: {words}: which cell, and what to write", code == 1 and "AC-1: 判不出過不過：「怎麼驗」" in out and "「預期」" not in out and "看 `a.csv`" in out and "REVIEW" in out, out[-600:])
+        code, out = look((good[0], good[1], words))
+        check(f"610 a1 row, expected: {words}: the file in another cell does not help", code == 1 and "AC-1: 判不出過不過：「預期」" in out and "`exit 0`" in out and "「怎麼驗」" not in out, out[-600:])
+        check(f"610 a1 row, expected: {words}: nor does a command in CHECKS", look((good[0], good[1], words), extra=checks)[0] == 1)
+        code, out = look((words, words, "exit 0"), extra=checks)
+        check(f"610 a1 row, {words}: a command settles it, and who sends it out is told", code == 0 and f"READ_AC 判得出過不過" in out and f"AC-1 要求「{words}」、怎麼驗「{words}」" in out, out[-600:])
+        check(f"610 a1 row, a person looks: {words}", look((words, words, words), kind="REVIEW")[0] == 0 == look((words, words, words), kind="PO")[0])
+    code, out = look((good[0], "看 a.csv", "PASS"))
+    check("610 a1 row, a state with no command says nothing", code == 1 and "「預期」" in out, out[-600:])
+    code, out = look(("x", "看一下", "很好"), good, ("y", "看一下", "很好"), ("z", "看一下", "3 筆"))
+    check("610 a1 row, every row that lacks something at once, with a line to copy", [out.count(f"AC-{n}: 判不出過不過") for n in (1, 2, 3, 4)] == [1, 0, 1, 1] and '- AC-3: ["python"' in out, out[-900:])
+    code, out = look((good[0], good[1], "見 AC-2"))
+    check("610 a1 row, the number of a row is nothing to compare with", code == 1 and "「預期」" in out, out[-600:])
     for cell in ("TBD", "todo"):
-        code, out = look(row("最後一項改成「其他」", "打開選單看", cell))
+        code, out = look((good[0], good[1], cell))
         check(f"610 a1 row, only {cell}: not written yet", code == 1 and f"AC-1 expected: not written yet: {cell}" in out, out[-600:])
-    gate = load_tool_240("gate_check")
-    typed = "| ID | 類型 | 要求 | 驗證方法 | 預期 |\n|---|---|---|---|---|\n| AC-1 | {} | 看起來舒服 | 總監看 | 舒服 |\n"
-    said = {kind: any("nothing to check it by" in p for p in gate.check_order(typed.format(kind), [])) for kind in ("AUTO", "REVIEW", "PO")}
-    check("610 a1 row, a person looks: not stopped", said == {"AUTO": True, "REVIEW": False, "PO": False}, said)
-    without = mutant(TOOLS / "gate_check.py", [("and not SEEN.search(said):", "and False:")], "w610_seen")
-    if without is not None:
-        killed("610 a1 row", not any("nothing to check it by" in p for p in without.check_order(typed.format("AUTO"), [])))
+    plain = "| AC-1 | {} | {} | {} | | | |"  # an older form, with no types: the three cells together, unless it is written for these rules
+    code_of = lambda extra, *cells: run("gate_check.py", "--order", w610_order(root, ac=plain.format(*cells), extra=extra), cwd=root)  # noqa: E731
+    check("610 a1 row, no types", [code_of("", "順一順", "看一下", "順了")[0], code_of("", "順一順", "看一下", "3 筆")[0]] == [1, 0])
+    code, out = code_of("\nDW_RULES = 6.1.0\n", "順一順", "看一下", "3 筆")
+    check("610 a1 row, no types in an order for these rules is AUTO", "「怎麼驗」" in out, out[-600:])
+    vague = made.replace("{}", head + f"| AC-1 | AUTO | {good[0]} | 適當處理輸入 | 適當處理輸入 |\n")
+    for name, old, instead, gone in (("how", "if how.strip() and not way:", "if False:", "「怎麼驗」"), ("expected", 'if wanted.strip() and not SEEN.search(', 'if False and not SEEN.search(', "「預期」")):
+        without = mutant(TOOLS / "gate_check.py", [(old, instead)], f"w610_{name}")
+        if without is not None:
+            killed(f"610 a1 row, {name}", gone not in "".join(without.check_order(vague, [])))
+
+
+def test_610_words_what_who_approves_has_read(tmp):
+    """A1: the vague cells of rows that can be told passed or not are printed with the DISPATCH line, their numbers stand in that line, and an order that went
+    out without them is held. An order approved under older rules and not changed since goes on: the three real orders of 6.0.0, in work and handed in."""
+    gate, root = load_tool_240("gate_check"), tmp / "w610_sent"
+    log = root / "DIRECTOR_LOG.md"
+    text = ORDER.format(base="abc123").replace("GOVERNANCE     = Standard", "GOVERNANCE     = Direct\nDW_RULES       = 6.1.0").replace(
+        "| AC-1 | parser accepts empty input | run test_parser | exit 0 | | | |", "| AC-1 | 順一順 | 看一下 | exit 0 | | | |\n| AC-2 | a.csv 有 3 筆 | `python t.py` | exit 0 | | | |") + '\nCHECKS:\n- AC-1: ["python", "t.py"]\n'
+    f502_write(root, {"orders/WO-001.md": text})
+    order = root / "orders/WO-001.md"
+    spec_brief_300(root)
+    _, out = run("gate_check.py", "--hash", order)
+    line = next((l.strip() for l in out.splitlines() if l.strip().startswith("DISPATCH ")), "")
+    check("610 read: the line he logs has the rows, and he sees them", line.endswith(" READ_AC=AC-1") and "~ READ_AC AC-1 要求「順一順」、怎麼驗「看一下」" in out, out)
+    held = lambda l: (log.write_text(l + "\n", encoding="utf-8"), [p for p in gate.check_order(text, [], (), gate.approved_line(order, text, order.read_bytes())) if p.startswith("READ_AC")])[1]  # noqa: E731
+    check("610 read: logged as printed, it goes", held(line) == [], held(line))
+    check("610 read: logged without the rows, it is held", len(held(line.replace(" READ_AC=AC-1", ""))) == 1 == len(held(line.replace("READ_AC=AC-1", "READ_AC=AC-11"))))
+    check("610 read: the tools that read the line still do", gate.dispatch_records(line).get("WO-001", ("",))[0] == "1" and len(load_tool_240("dispatch_check").dispatch_records(line)) == 1, line)
+    for file in sorted((TOOLS / "samples/orders").glob("*.md")):
+        home = tmp / f"w610_{file.stem}"
+        old = file.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+        f502_write(home, {f"orders/{file.name}": old, "DIRECTOR_LOG.md": "# log\n"})
+        path = home / "orders" / file.name
+        rows = lambda: [p for p in gate.check_order(old, [], [home], gate.approved_line(path, old, path.read_bytes())) if "判不出" in p]  # noqa: E731
+        want = {"build": [], "review": ["AC-2", "AC-3", "AC-4", "AC-6"], "tests": ["AC-5"]}[file.stem]
+        check(f"610 sent: {file.stem} not sent yet: the rows nobody can judge", [p.split(":")[0] for p in rows()] == want, rows())
+        name = gate.order_key(gate.order_identity(old, path)[0])
+        _write_text(home / "DIRECTOR_LOG.md", f"2026-12-20 10:00 +08:00 | DISPATCH {name} rev=1 sha={gate.order_hash(path.read_bytes())} | ACK_BY=2026-12-21T10:00+08:00\n")
+        code, said = run("gate_check.py", "--order", path, cwd=home)
+        check(f"610 sent: {file.stem}, approved under 6.0.0, goes on", code == 0 and "不重驗" in said, said[-900:])
+        lines = "\n".join(f"| {ac} | exit 0 | e.json | {'PASS' if row['type'] == 'AUTO' else 'READY_FOR_REVIEW'} |" for ac, row in gate.ac_table(old).items())
+        report = _write_text(home / "report.md", match_report(lines.splitlines(), "PASS", gate.order_hash(path.read_bytes())).replace("WO-001", name))
+        code, said = run("gate_check.py", "--match", report, path, "--dispatch-log", home / "DIRECTOR_LOG.md", cwd=home)
+        check(f"610 sent: {file.stem} is handed in", not re.search("判不出|READ_AC|vague", said) and (code == 0 or gate.RUNTIME.order_level(old)[0] == "Strict"), said[-900:])  # a Strict one needs a commit and its evidence too
+        old = old.replace("| AC-1 |", "| AC-1  |", 1)
+        _write_text(path, old)
+        check(f"610 sent: {file.stem} changed after it went out: looked at again", [p.split(":")[0] for p in rows()] == want, rows())
+    wrong = mutant(TOOLS / "gate_check.py", [("        if unread:\n", "        if False:\n")], "w610_read")
+    if wrong is not None:
+        killed("610 read", not any(p.startswith("READ_AC") for p in wrong.check_order(text, [], (), line.replace(" READ_AC=AC-1", ""))))
 
 
 W610_CARD = """# Card
