@@ -264,6 +264,9 @@ BLOCK_RULES = [
      "negatives": [["Bash", "git status"], ["Bash", "cd sub && git log -S push --oneline"], ["Read", "README.md"],
                    ["WebFetch", "https://example.invalid/"], ["WebSearch", "pause rules"],
                    ["Bash", "python tools/pause_ctl.py stop"]]},
+    {"id": "NEW_PROGRAM", "purpose": "6.1.0 KI-517: remind (never block): a program no rule knows, with a word that takes away as its subcommand",
+     "why_not_remind": "it only reminds, once for each program in a conversation: what a word takes away cannot be told from the word",
+     "negatives": [["Bash", "mytool list"], ["Bash", "git commit -m 'mytool delete x'"], ["Bash", "docker rm -f web"]]},
     {"id": "LOOP", "purpose": "remind (never block) when the same call or error repeats",
      "why_not_remind": "it is only a reminder; it never blocks", "negatives": []},
     {"id": "DANGER", "purpose": "runtime.danger D01-D06: force push, reset --hard, git clean, recursive delete, disk "
@@ -339,7 +342,7 @@ def ps_comment_end(command, i):
 def ps_text(command):
     """5.1.0 (KI-296): a PowerShell line with its here-strings written as ordinary strings and its comments taken out,
     so every reader of the line sees the quotes PowerShell sees. Reading its own output again changes nothing."""
-    if "@'" not in command and '@"' not in command and "#" not in command:
+    if "@'" not in command and '@"' not in command and "#" not in command and "::" not in command and "@(" not in command:
         return command
     out, quote, i = [], None, 0
     while i < len(command):
@@ -360,10 +363,48 @@ def ps_text(command):
         if end is not None:
             i = end
             continue
+        gone = net_delete(command, i) if c == "[" else started_with(command, i, "".join(out[-20:])) if c == "@" else None
+        if gone:
+            out.append(gone[0])
+            i = gone[1]
+            continue
         quote = c if c in "'\"" else None
         out.append(c)
         i += 1
     return "".join(out)
+
+
+NET_DELETE = re.compile(r"\[\s*(?:system\.)?io\.(file|directory)\s*\]\s*::\s*delete\s*\(", re.I)
+
+
+def net_delete(command, i):
+    """6.1.0 (KI-517): (the Remove-Item it amounts to, index after it) of an [IO.Directory]::Delete(...) that starts at i, else None."""
+    found = NET_DELETE.match(command, i)
+    if not found:
+        return None
+    depth, quote, k = 1, None, found.end()
+    while k < len(command) and depth:
+        c = command[k]
+        if c == "`" and quote != "'":
+            k += 1
+        elif quote:
+            quote = None if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        else:
+            depth += {"(": 1, ")": -1}.get(c, 0)
+        k += 1
+    given = command[found.end():k - (not depth)].strip()
+    whole = re.fullmatch(r"(.*),\s*\$?(?:true|false|0|1)", given, re.S | re.I)
+    given = whole.group(1).strip() if whole else given
+    simple = re.fullmatch(r"'[^']*'|\"[^\"]*\"|\$[\w:]+", given)
+    return f"; Remove-Item {given if simple else f'({given})'}{' -Recurse' if found.group(1).lower() == 'directory' else ''}", k
+
+
+def started_with(command, i, before):
+    """-ArgumentList @('a', 'b') is -ArgumentList 'a','b': (the list alone, index after it), or None."""
+    found = PS_LIST.match(command, i) if re.search(r"(?i)\s-a[a-z]*[\s:]\s*$", before) else None
+    return (re.sub(r"(['\"])\s*,\s*(?=['\"])", r"\1,", found.group(1).strip()), found.end()) if found else None
 
 
 def matching_end(command, i):
@@ -707,6 +748,9 @@ def ansi_c(command, i):
     return "".join(ch for ch in "".join(out) if ch not in MARKS), j + 1
 
 
+IFS_HERE = re.compile(r"\$(?:IFS(?!\w)|\{IFS(?:(?:[%#/]|:(?![-+=?]))[^{}]*)?\})", re.A)
+
+
 def parse_seps(command, shell="bash", values=None, top=None):
     """5.0.0 KI-212: (separator before, words) of each simple command of a shell line, cut the way the shell cuts it:
     quotes and escapes; ${HOME} and stash@{0} are one word and a bash {a,b} list gives a word per item, while { and }
@@ -827,6 +871,12 @@ def parse_seps(command, shell="bash", values=None, top=None):
             continue
         elif shell == "bash" and c == "$" and nxt == '"':  # $"..." is "..." (a translated string)
             i += 1
+            continue
+        elif shell == "bash" and c == "$" and IFS_HERE.match(command, i) and not re.match(r"\w+\+?=", st["word"] or ""):
+            end_word()  # 6.1.0 (KI-517): rm${IFS}-rf is two words; in NAME=$IFS nothing is split
+            i = IFS_HERE.match(command, i).end()
+            nothing = re.compile(r"\$(?:([1-9@*])|\{([1-9@*])\})").match(command, i)
+            i = nothing.end() if nothing and (nothing.group(1) or nothing.group(2)) not in values else i
             continue
         elif c == "$" and not command.startswith("$(", i) and ref_at(command, i, shell, False):
             text, i, scripts = ref_at(command, i, shell, False)
@@ -1057,6 +1107,48 @@ def kills_by_name(name, args):
     return False
 
 
+def started(args):
+    """6.1.0 (KI-517): (what Start-Process FILE -ArgumentList 'a','b' runs, its shell), or None: no program is named. PowerShell joins the list
+    with blanks and hands it on, so the text of powershell -Command, cmd /c and bash -c is read as when it is written alone."""
+    named, loose, i = {}, [], 0
+
+    def value_at(k):
+        """([each text of a list that starts at word k], the last word of it): 'a','b' is one word, 'a', 'b' are two."""
+        parts, more = [], True
+        while more and k < len(args):
+            one = [str(t) for t in getattr(args[k], "alts", ()) or [args[k]]]
+            more = str(args[k]).endswith(",") or k + 1 < len(args) and str(args[k + 1]).startswith(",")
+            parts += [t.strip(",") if t.strip(",") else "" for t in one]
+            k += 1
+        return [p for p in parts if p], k - 1
+    while i < len(args):
+        option = re.fullmatch(r"-([A-Za-z]+)(?::(.*))?", args[i], re.S) if not getattr(args[i], "quoted", False) else None
+        if option:
+            key = option.group(1).lower()
+            if len(key) > 1 and any(o.startswith(key) for o in ("wait", "passthru", "nonewwindow", "usenewenvironment", "loaduserprofile")):
+                i += 1
+                continue
+            kind = "file" if "filepath".startswith(key) or key == "literalpath" else "args" if "argumentlist".startswith(key) or key == "args" else "other"
+            value, i = ([option.group(2)], i) if option.group(2) is not None else value_at(i + 1)
+            named.setdefault(kind, value)
+        else:
+            value, i = value_at(i)
+            loose.append(value)
+        i += 1
+    file = " ".join(named["file"] if "file" in named else loose.pop(0) if loose else [])
+    text = " ".join(named["args"] if "args" in named else loose[0] if loose else [])
+    if not file:
+        return None
+    program = command_name(file)
+    if program in ("powershell", "pwsh"):
+        found = powershell_run(text.split())
+        return None if found is None else (f"powershell {text}", "cmd") if found[1] is None else (found[1], "powershell")
+    if program == "cmd" or program in SHELL_NAMES:
+        words = [w for ws in parse(text, "cmd") for w in ws] if program != "cmd" else text.split()
+        return string_run(program, words)
+    return f"{quote_blank(file)} {text}".strip(), "cmd"
+
+
 def string_run(name, args):
     """The command string a wrapper executes and its shell, or None."""
     low = [a.lower() for a in args]
@@ -1071,6 +1163,8 @@ def string_run(name, args):
         return None if found is None or found[1] is None else (found[1], "powershell")
     if name == "eval":
         return " ".join(args), "bash"
+    if name in ("start-process", "saps") or name == "start" and getattr(args, "ps", False):
+        return started(args)
     if name in ("invoke-expression", "iex"):
         return " ".join(a for a in args if not (len(a) > 1 and "-command".startswith(a.lower()))), "powershell"
     return None
@@ -2467,11 +2561,12 @@ PATH_RECEIVER = re.compile(r"\(*\s*(?:pathlib\.)?(?:Pure(?:Posix|Windows)?)?Path
 PATH_STEPS = {"Path", "PurePath", "PosixPath", "WindowsPath", "PurePosixPath", "PureWindowsPath", "home", "cwd", "parent",
               "with_name", "with_suffix", "with_stem", "joinpath", "resolve", "absolute", "expanduser"}
 # a name the code also binds some other way than one plain name = value: its value is not known from the text
-OTHER_BINDINGS = (r"\bfor\s*\(?\s*(?:(?:const|let|var|my|our)\s+)?([^;\n]*?)\s+(?:in|of)\b", r"\bforeach\s*\(?\s*(?:my\s+)?([^;\n{]*)",
+# 6.1.0 (KI-517): two \s* never stand side by side: the inside of a string is blanked, and a long one took minutes, or never ended
+OTHER_BINDINGS = (r"\bfor\s*(?:\(\s*)?(?:(?:const|let|var|my|our)\s+)?([^;\n]*?)\s+(?:in|of)\b", r"\bforeach\s*(?:\(\s*)?(?:my\s+)?([^;\n{]*)",
                   r"\bas\s+([^:;\n)]*)", r"\b(?:def|function|sub)\b[^(\n]*\(([^)]*)\)", r"\blambda\b([^:\n]*):",
                   r"\(([^()]*)\)\s*=>", r"([A-Za-z_$][\w$]*)\s*=>", r"\|([^|\n]*)\|", r"\bimport\b([^;\n]*)",
                   r"\bcatch\s*\(([^)]*)\)", r"\b(?:my|our|local|list)\s*\(([^)]*)\)",
-                  r"(?:^|[;\n{])\s*(?:(?:const|let|var)\s*)?[\[{(]?\s*([$@]?[A-Za-z_$][\w$]*(?:\s*,\s*[*$@]?[A-Za-z_$][\w$]*)+)\s*[\]})]?\s*=(?![=~>])",
+                  r"(?:^|[;\n{])\s*(?:(?:const|let|var)\s*)?(?:[\[{(]\s*)?([$@]?[A-Za-z_$][\w$]*(?:\s*,\s*[*$@]?[A-Za-z_$][\w$]*)+)\s*(?:[\]})]\s*)?=(?![=~>])",
                   r"(?:const|let|var)\s*[\[{]([^=]*?)[\]}]\s*=",
                   r"([$@]?[A-Za-z_$][\w$]*)\s*(?:\*\*|//|<<|>>|\|\||&&|\?\?|[-+*/%|&^.@])=(?!=)",
                   r"([$@]?[A-Za-z_$][\w$]*)\s*(?::=|\+\+|--)", r"(?:\+\+|--)\s*([$@]?[A-Za-z_$][\w$]*)")
@@ -7736,7 +7831,87 @@ def consent_run(command, shell):
         named = CONSENT_NAMED.search(left) or own and re.search(re.escape(pathlib.Path(own[0]).name), left, re.I)
         if named and (re.search(rf"\b{CONSENT_VERBS}\b", left) or re.search(r"consent\.py[\"']?[\s,]+[\"']?[$({]", left)):
             line = next((x for x in left.splitlines() if named.group(0) in x), left)
-            return f"{' '.join(line.split())[:80]}（看不出這一段會不會執行；只是要寫文字就改用 Write、Edit 寫檔）"
+            return f"{' '.join(line.split())[:80]}{UNSURE}"
+    return None
+
+
+UNSURE = "（看不出這一段會不會執行；只是要寫文字就改用 Write、Edit 寫檔）"
+TOLD_ONCE, KEEP_TALKS = "dw_told_once.json", 60  # {conversation/agent: {what was told: how long its transcript was then}}
+
+
+def talk_of(call):
+    """6.1.0 (KI-517): (the file of what was told, conversation/agent, its transcript) of a call, or None when one of them is not known."""
+    path, session, agent = call.get("transcript_path"), call.get("session_id"), call.get("agent_id")
+    if not (isinstance(path, str) and path and isinstance(session, str) and session.strip()):
+        return None
+    talk = pathlib.Path(path)
+    if agent and talk.name != f"agent-{agent}.jsonl":
+        talk = talk.with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
+    runtime, cwd = load_runtime(), call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    state = runtime.project_state(cwd)
+    git = None if state else runtime.git_folders(cwd)[1]
+    return ((state or git) / TOLD_ONCE, f"{session}/{agent or ''}", talk) if (state or git) and talk.is_file() else None
+
+
+def squeezed_since(path, at):
+    """Was the conversation compacted after byte AT of its transcript? A file that is shorter now is another one."""
+    mark, end = b'"compact_boundary"', b""
+    if os.path.getsize(path) < at:
+        return True
+    with open(path, "rb") as handle:
+        handle.seek(at)
+        while True:
+            part = handle.read(1 << 22)
+            if not part:
+                return False
+            if mark in end + part:
+                return True
+            end = part[-len(mark):]
+
+
+def told_already(call, what):
+    """6.1.0 (KI-517): does this conversation (each agent for itself) still have the reminder WHAT? Not after a compaction, and never when that
+    cannot be told: then it is said again."""
+    try:
+        book, key, talk = talk_of(call)
+        at = json.loads(book.read_text(encoding="utf-8"))[key][what]
+        return isinstance(at, int) and not squeezed_since(talk, at)
+    except Exception:  # noqa: BLE001 - see above
+        return False
+
+
+def now_told(call, what):
+    try:
+        book, key, talk = talk_of(call)
+        try:
+            data = json.loads(book.read_text(encoding="utf-8"))
+            row = dict(data.pop(key, {}))
+        except (OSError, ValueError, TypeError, AttributeError):
+            data, row = {}, {}
+        load_runtime().ready_state_dir(book.parent)
+        load_common().write_json_atomic(book, {**dict(list(data.items())[1 - KEEP_TALKS:]), key: {**row, what: talk.stat().st_size}})
+    except Exception:  # noqa: BLE001 - what cannot be kept is said again
+        pass
+
+
+GONE_WORD = re.compile(r"(?:.*:)?(?:delete|destroy|drop|purge|prune|wipe|erase|flush|terminate|rm)(?:-[\w-]+)?")
+
+
+def unseen_delete(command, shell, data):
+    """6.1.0 (KI-517): (program, its first words) of a program no rule and no part of this guard knows, with a word that takes away where a
+    subcommand stands (tool rm x, tool notes delete 3), or None. What it takes away cannot be told from the word, so nobody is stopped: the
+    model is told to look first."""
+    known = TEXT_COMMANDS | READ_ONLY | READ_JOIN | WRAPPERS | set(SHELL_NAMES) | set(READS_CODE) | PATTERN_FIRST | {"git", "find", "powershell", "pwsh", "cmd", "wsl", "ssh"}
+    rules = [m for r in data["rules"] for m in as_list(r["match"]) if m["kind"] == "shell"]
+    made = set(re.findall(r"(?:^|[\s;&|(){}])(?:function\s+)?([\w.-]+)\s*\(\s*\)", command)) if shell == "bash" else set()
+    for name, rest in simple_commands(FD_DUP.sub(" ", command), shell):
+        if not re.fullmatch(r"[a-z][\w.-]*", name) or name in known or name in made or shell == "powershell" and re.fullmatch(r"[a-z]+-[a-z]+", name):
+            continue
+        words = positional(name, rest)
+        place = next((k for k, word in enumerate(words[:2]) if GONE_WORD.fullmatch(word) and not (k and words[0] in MCP_READING)), None)
+        if place is None or {"--help", "-h", "--dry-run"} & set(map(str, rest)) or any(re.fullmatch(c, name, re.I) for m in rules for c in m["cmd"]):
+            continue
+        return name, " ".join([name, *words[:place + 1]])
     return None
 
 
@@ -8756,6 +8931,8 @@ def judged(a, seen):
             call = dict(call, tool_input=dict(call["tool_input"], command=command))
             release_log(a, original, approved)
     held_back = consent_writer(original, command, sessions, a.profile) if call.get("tool_name") in SHELL_TOOLS else None
+    if held_back and a.mode == "remind" and held_back.endswith(f"{UNSURE}]") and told_already(original, "consent"):
+        held_back = None  # 6.1.0 (KI-517): a line that surely records, and every other mode: said each time
     if a.protect and call.get("tool_name") in ("Write", "Edit") and isinstance(file_path, str) and file_path:
         cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else None
         why = protected_reason(file_path, cwd, a.protect)
@@ -8810,6 +8987,8 @@ def judged(a, seen):
             line = f"hook_guard reminder [{rule}]: {text}"
             print(json.dumps({"systemMessage": line, "hookSpecificOutput": {
                 "hookEventName": "PreToolUse", "additionalContext": line + REMIND_NOTE}}))
+            if held_back and not deny and why.startswith(held_back) and held_back.endswith(f"{UNSURE}]"):
+                now_told(original, "consent")
         record(a, data, original, a.mode, rule, f"[{rule}] {text}")
         return 0
     if ask and not deny and not why and a.review and not os.environ.get("DW_HOOK_REVIEW"):
@@ -8846,6 +9025,17 @@ def judged(a, seen):
         text = f"hook_guard [{told[1]}]: {told[2]}"
         print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
         record(a, data, original, "remind", told[1], text)
+        return 0
+    try:
+        unseen = unseen_delete(command, shell, data) if data is not None and not a.only and isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS else None
+    except Exception:  # noqa: BLE001 - only a reminder
+        unseen = None
+    if unseen and not told_already(original, f"unseen:{unseen[0]}"):
+        text = (f"hook_guard [NEW_PROGRAM]: `{unseen[1]}`：這是沒看過的程式，先看它會刪什麼、救不救得回來（它的說明、--help、列出來的指令）。"
+                "會刪掉使用者的資料或別人也在用的東西、而且救不回來：先問使用者。不是：照做。同一個程式在這個對話只講這一次")
+        print(json.dumps({"systemMessage": text, "hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}))
+        now_told(original, f"unseen:{unseen[0]}")
+        record(a, data, original, "remind", "NEW_PROGRAM", text)
         return 0
     if loop is not None:
         try:  # 5.0.0 KI-228: every rule passed this call already; a loop-reminder error only loses the reminder

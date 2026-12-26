@@ -147,6 +147,11 @@
    "basis_on": "指令要執行時才知道內容，或檢查本身讀不懂、出錯",
    "other_languages": "same"
   },
+  "NEW_PROGRAM": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
   "ASK_FIRST": {
    "basis": "read",
    "basis_on": "指令語法決定要先問；同意要有使用者原話的紀錄，意思由總監讀了記下",
@@ -3564,7 +3569,7 @@
    "id": "G59",
    "layer": "base",
    "source": "tools/hook_guard.py#guard",
-   "sentence": "刪資料庫、磁碟區、叢集或雲端資料前先問使用者，同意只算那一行指令。",
+   "sentence": "刪資料庫、磁碟區、叢集、雲端資料或 git 的救回紀錄前先問使用者，同意只算那一行指令。",
    "form": "ask",
    "purpose": "這些資料刪了救不回來（KI-475）。",
    "enforced_by": [

@@ -6322,6 +6322,38 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an order sent out under older rules and not changed since is not held by the new row rule (the three real orders of 6.0.0 go on and are handed in); one changed after it went out is looked at again"
+    },
+    {
+      "name": "test_f610_517_said_once",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in the reminding mode a line nobody can judge is told once in a conversation and once more after a compaction, each agent for itself; a line that surely records a yes is told every time, and the stopping mode stops every time"
+    },
+    {
+      "name": "test_f610_517_asked_first",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what is gone for good is asked first (git's last way back, bfg, a database, an application, a volume, all kubectl deletes but one pod); $IFS, [IO.Directory]::Delete and Start-Process are judged as the plain line; dd into /dev/null goes on"
+    },
+    {
+      "name": "test_f610_517_an_unseen_program",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a program no rule knows with a delete word as its subcommand: the model is told to look first, once for each program in a conversation, and nobody is stopped"
+    },
+    {
+      "name": "test_f610_517_a_long_text_in_code",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a script that holds a long text of many lines is judged in no time (one such line never ended, so the call was not checked at all), and the same names are found"
     }
   ]
 }

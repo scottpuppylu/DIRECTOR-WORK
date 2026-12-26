@@ -569,3 +569,198 @@ def test_f610_517_setup_joins_the_two(tmp):
         f502_write(tree, {settings: json.dumps(joined)})
         module.settings_back(TOOLS, tree, lambda name: name != "fast_start.py", True)
         killed("f610 join: the way back", json.loads((tree / settings).read_text(encoding="utf-8")) != plain)
+
+UNSURE_610 = "python - <<'E'\nrow = ['consent.py', 'grant', '--message', 'x']\nkeep(row)\nE"  # nobody can tell whether it records a yes
+SURE_610 = "python tools/consent.py grant --message x -- git push origin main"
+
+
+def test_f610_517_said_once(tmp):
+    """The reminder about a line nobody can judge comes once in a conversation, and again after a compaction; each agent has its own. A line that
+    surely records a yes is told every time, and where the guard stops nothing changes."""
+    guard, good = load_tool_240("hook_guard"), f610_tools(tmp / "f610_once" / "tools")
+    check("f610 once: the two lines are what they are for", guard.UNSURE in (guard.consent_run(UNSURE_610, "bash") or "") and guard.UNSURE not in (guard.consent_run(SURE_610, "bash") or guard.UNSURE))
+    repo = tmp / "f610_once_repo"
+    f502_write(repo, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n", "src/app.py": "x=1\n"})
+    if GIT is not None:
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
+    talk = tmp / "f610_talks" / "main.jsonl"
+    said = [{"type": "user", "uuid": "u1", "message": {"role": "user", "content": "do it"}}]
+    f502_write(talk.parent, {"main.jsonl": "".join(json.dumps(x) + "\n" for x in said), "main/subagents/agent-a1.jsonl": "{}\n", "main/subagents/agent-a2.jsonl": "{}\n"})
+
+    def told(line, agent="a1", mode="remind", tools=good, **more):
+        call = {"hook_event_name": "PreToolUse", "session_id": "main", "transcript_path": str(talk), "cwd": str(repo), "tool_name": "Bash", "tool_input": {"command": line}, "agent_id": agent, **more}
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "safe_hook_guard.py"), "--rules", str(tools / "guard_rules.json"), "--mode", mode],
+                              input=json.dumps(call), capture_output=True, encoding="utf-8", errors="replace", cwd=repo, timeout=180)
+        return done.returncode, "KI-372" in done.stdout + done.stderr
+    check("f610 once: said the first time, not the second", [told(UNSURE_610), told(UNSURE_610), told(UNSURE_610.replace("row", "other"))] == [(0, True), (0, False), (0, False)])
+    check("f610 once: another agent hears it too", [told(UNSURE_610, "a2"), told(UNSURE_610, "a2")] == [(0, True), (0, False)])
+    check("f610 once: what surely records is told every time", [told(SURE_610), told(SURE_610)] == [(0, True)] * 2)
+    check("f610 once: where the guard stops, it stops every time", [told(UNSURE_610, mode="block"), told(UNSURE_610, mode="block"), told(SURE_610, mode="block")] == [(2, True)] * 3)
+    check("f610 once: no transcript to look at: every time", [told(UNSURE_610, "a3"), told(UNSURE_610, "a3")] == [(0, True)] * 2)
+    with open(talk.parent / "main/subagents/agent-a1.jsonl", "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"type": "user", "message": {"content": 'he wrote "compact_boundary"'}}) + "\n")
+    check("f610 once: the word in a message is no compaction", told(UNSURE_610) == (0, False))
+    with open(talk.parent / "main/subagents/agent-a1.jsonl", "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"type": "system", "subtype": "compact_boundary"}) + "\n")
+    check("f610 once: compacted: once more", [told(UNSURE_610), told(UNSURE_610), told(UNSURE_610, "a2")] == [(0, True), (0, False), (0, False)])
+    book = next(repo.rglob("dw_told_once.json"), None)
+    check("f610 once: kept in the project's state folder", book is not None and book.parent.name == ".dw_state", book)
+    if book:
+        book.write_text("{ damaged", encoding="utf-8")
+        check("f610 once: a damaged note is said again and written anew", [told(UNSURE_610), told(UNSURE_610)] == [(0, True), (0, False)])
+    for name, old, new, look in (
+            ("what surely records only once", "and held_back.endswith(f\"{UNSURE}]\") and told_already(", "and told_already(", lambda t: not told(SURE_610, tools=t)[1]),
+            ("the stopping mode goes quiet", 'if held_back and a.mode == "remind" and', "if held_back and", lambda t: told(UNSURE_610, mode="block", tools=t) != (2, True)),
+            ("a compaction is not seen", "            if mark in end + part:\n                return True\n", "", lambda t: compacted(t) == [False, False]),
+            ("all agents share it", 'f"{session}/{agent or \'\'}"', 'f"{session}/"', lambda t: not fresh(t))):
+        wrong = f610_tools(tmp / f"f610_once_{name.split()[0]}_{len(name)}" / "tools", ("hook_guard.py", old, new))
+
+        def compacted(tools):
+            with open(talk.parent / "main/subagents/agent-a1.jsonl", "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"type": "system", "subtype": "compact_boundary"}) + "\n")
+            return [told(UNSURE_610, tools=tools)[1], told(UNSURE_610, tools=tools)[1]]
+
+        def fresh(tools):
+            f502_write(talk.parent, {"main/subagents/agent-a9.jsonl": "{}\n" * 500})
+            told(UNSURE_610, tools=tools)
+            return told(UNSURE_610, "a9", tools=tools)[1]
+        killed(f"f610 once: {name}", look(wrong))
+
+
+GONE_610 = [  # gone for good: the user is asked first
+    "git reflog expire --expire=now --all", "git -C sub reflog expire --all", "git gc --prune=now", "git gc --aggressive --prune=all", "git -c gc.pruneExpire=now gc", "git prune", "git prune -v",
+    "bfg --delete-files secret.txt", "java -jar tools/bfg-1.14.0.jar --strip-blobs-bigger-than 1M", "rails db:drop", "bin/rails db:reset", "bundle exec rake db:drop", "rake db:drop:all", "rails db:migrate:reset",
+    "python manage.py flush --noinput", "python -X utf8 app/manage.py flush", "./manage.py flush", "django-admin flush", "fly apps destroy shop", "flyctl apps destroy shop --yes", "fly volumes destroy vol_1",
+    "kubectl delete job x", "kubectl delete configmap x", "kubectl -n shop delete svc web", "kubectl delete pod,svc web", "kubectl delete svc/web", "kubectl delete pods web-1 web-2", "kubectl delete pod -l app=web",
+    "kubectl delete pod/web-1 svc/web", "oc delete route x", "docker system prune --volumes -f", "docker volume rm db", "docker volume prune -f"]
+KEPT_610 = [  # looks, a trial run, comes back by itself, or decided so
+    "git reflog", "git reflog show main", "git reflog expire -n --all", "git gc", "git gc --auto", "git gc --prune=2.weeks.ago", "git prune -n", "git remote prune origin", "git log --grep 'git prune'", "bfg --version",
+    "java -jar app.jar --delete-files x", "rails db:migrate:status", "rails db:migrate", "rails test", "bundle exec rspec", "python manage.py check", "python manage.py flush --help", "python tool.py flush", "fly status",
+    "fly apps list", "kubectl delete pod web-1", "kubectl -n shop delete pod web-1", "kubectl delete pod/web-1", "kubectl delete po web-1 > out.txt", "kubectl delete job x --dry-run=client", "kubectl get jobs",
+    "docker system prune -af", "docker rm -f web", 'psql -c "DELETE FROM users WHERE id > 0"', "echo 'rails db:drop'", "git commit -m 'why rails db:drop is asked about'", "dd if=a.txt of=/dev/null", "dd if=a.txt of=/dev/null bs=1M"]
+SEEN_610 = [  # (shell, line, the same thing written plainly): the guard judges both the same
+    ("Bash", "rm${IFS}-rf${IFS}src", "rm -rf src"), ("Bash", "rm$IFS-rf$IFS$9src", "rm -rf src"), ("Bash", "git${IFS}push${IFS}origin${IFS}main", "git push origin main"),
+    ("PowerShell", '[IO.Directory]::Delete("src", $true)', 'Remove-Item "src" -Recurse'), ("PowerShell", "[void][System.IO.File]::Delete('new.txt')", "Remove-Item 'new.txt'"),
+    ("PowerShell", "[io.file]::delete((Join-Path src 'app.py'))", "Remove-Item (Join-Path src 'app.py')"),
+    ("PowerShell", "Start-Process powershell -ArgumentList '-Command','Remove-Item src -Recurse'", "Remove-Item src -Recurse"), ("PowerShell", "Start-Process pwsh -Wait -Args @('-c', 'rm src -r')", "rm src -r"),
+    ("PowerShell", "Start-Process cmd -ArgumentList '/c rd /s /q src'", "cmd /c rd /s /q src"), ("PowerShell", "saps bash '-c \"rm -rf src\"'", 'bash -c "rm -rf src"'),
+    ("PowerShell", "Start-Process pwsh -ArgumentList '-Command', 'rm src -r'", "rm src -r"),
+    ("PowerShell", "Start-Process powershell '-EncodedCommand @@@@'", "powershell -EncodedCommand @@@@"),
+    ("PowerShell", "Start-Process -FilePath git -NoNewWindow -ArgumentList 'push', 'origin', 'main'", "git push origin main")]
+FREE_610 = [("Bash", "echo ${IFS}"), ("Bash", "OLD=$IFS; ls"), ("Bash", "IFS=, read a b < f"), ("Bash", 'echo "rm${IFS}-rf${IFS}src"'), ("PowerShell", '[IO.Directory]::Exists("src")'),
+            ("PowerShell", "Write-Host '[IO.File]::Delete(1)'"), ("PowerShell", "Start-Process notepad"), ("PowerShell", "Start-Process powershell -ArgumentList '-Command','Get-Date'"),
+            ("PowerShell", "Start-Process msedge -ArgumentList 'https://x.example/rm/src'")]
+
+
+def test_f610_517_a_long_text_in_code():
+    """KI-517: a script that holds a long text of many lines is judged in no time; before, one took longer than the hook may take, and a call
+    whose check does not end is not checked at all."""
+    guard = load_tool_240("hook_guard")
+    lists = next(p for p in guard.OTHER_BINDINGS if "const|let|var" in p and p.startswith("(?:^|"))
+    before = lists.replace(r"(?:[\[{(]\s*)?", r"[\[{(]?\s*").replace(r"(?:[\]})]\s*)?=", r"[\]})]?\s*=")
+    code = "t = '''" + "\n".join("some words of a long text that is no code" for _ in range(60)) + "'''\nopen('notes.md', 'w').write(t)\n"
+    line = f"python - <<'E'\n{code}E"
+
+    def seconds():
+        start = time.perf_counter()
+        wrote = guard.inline_writes(line, "bash")
+        return time.perf_counter() - start, wrote
+
+    took, wrote = seconds()
+    check("f610 517 a long text is read in no time, and what is written is still seen", took < 2 and "notes.md" in str(wrote), f"{took:.1f}s {wrote}")
+    kept, guard.OTHER_BINDINGS = guard.OTHER_BINDINGS, tuple(before if p == lists else p for p in guard.OTHER_BINDINGS)
+    slow, _ = seconds()
+    guard.OTHER_BINDINGS = kept
+    check("f610 517 broken (the blanks can be shared out in many ways again): it is slow", before != lists and slow > 5 * took, f"{slow:.1f}s {took:.2f}s")
+    names = ("a, b = 1, 2", "x = 1;  [ a , $b ] = f()", "const {a, b} = require('x')", "\n\n  let ( a, *b )  = c", "a, b == c", "{ a, b } => 1", "f(a, b)", "@x, $y  =~ 1")
+    found = lambda pattern: [re.findall(pattern, text) for text in names]  # noqa: E731
+    check("f610 517 it finds the same names as before", found(lists) == found(before) and sum(map(len, found(lists))) >= 4, found(lists))
+
+
+def test_f610_517_asked_first(tmp):
+    """What is gone for good is asked about first: the last way back in git, a database, an application or a volume of others. A dangerous line
+    written in another way is judged as when it is written plainly. dd into /dev/null writes nowhere."""
+    guard = load_tool_240("hook_guard")
+    data = guard.load_rules(str(TOOLS / "guard_rules.json"))
+    folder = tmp / "f610_asked"
+    f502_write(folder, {"src/app.py": "x=1\n", "new.txt": "one\n"})
+    if GIT is not None:
+        subprocess.run(["git", "init", "-q", str(folder)], check=True, capture_output=True)
+
+    known = {}
+
+    def judged(line, tool="Bash", module=guard, rules=data):
+        """What is asked first, and which rules look at the line."""
+        key = (line, tool) if module is guard and rules is data else None
+        known[key] = known[key] if key in known and key else look_at(line, tool, module, rules)
+        return known[key]
+
+    def look_at(line, tool, module, rules):
+        call = {"tool_name": tool, "tool_input": {"command": line}, "cwd": str(folder), "session_id": "f610"}
+        stop = module.asks_first(call, rules)
+        return stop[0] if stop else "", sorted({i for d, i, _ in module.decide(rules, "worker", call, None)}), bool(module.reason(line, "powershell" if tool == "PowerShell" else "bash"))
+    missed = [line for line in GONE_610 if judged(line)[0] != "G59"]
+    check(f"f610 asked: {len(GONE_610)} that are gone for good", not missed, missed)
+    extra = [line for line in KEPT_610 if judged(line) != ("", [], False)]
+    check(f"f610 asked: {len(KEPT_610)} that are not go on", not extra, [(line, judged(line)) for line in extra])
+    check("f610 asked: dd over a disk stops as before", all("G12" in judged(line)[1] for line in ("dd if=/dev/zero of=/dev/sda", "dd if=x of=/dev/nullx", "dd if=x of=/dev/sda of=/dev/null")))
+    other = [(line, judged(line, tool), judged(plain, tool)) for tool, line, plain in SEEN_610 if judged(line, tool) != judged(plain, tool) or judged(line, tool) == ("", [], False)]
+    check("f610 asked: written in another way, judged the same", not other, other)
+    loud = [(line, judged(line, tool)) for tool, line in FREE_610 if judged(line, tool) != ("", [], False)]
+    check("f610 asked: what only looks like it goes on", not loud, loud)
+    for name, old, new, look in (
+            ("$IFS is no blank", 'elif shell == "bash" and c == "$" and IFS_HERE.match(command, i) and', 'elif False and', SEEN_610[:3]),
+            ("a .NET delete is not read", 'gone = net_delete(command, i) if c == "[" else', 'gone = None if c == "[" else', SEEN_610[3:6]),
+            ("Start-Process is not read", '        return started(args)\n', '        return None\n', SEEN_610[6:]),
+            ("a list with blanks", 'more = str(args[k]).endswith(",") or', "more = False and", SEEN_610[10:11]),
+            ("a list in @( )", 'started_with(command, i, "".join(out[-20:])) if c == "@" else None', "None", SEEN_610[7:8])):
+        module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_asked")
+        if module is not None:
+            killed(f"f610 asked: {name}", any(judged(line, tool, module) != judged(plain, tool) for tool, line, plain in look))
+    for k, kind in enumerate((("git",), ("bfg",), ("java",), ("rails", "rake"), ("bundle",), ("manage\\.py", "django-admin"), ("fly", "flyctl"))):
+        less = dict(data, rules=[dict(r, match=[m for m in r["match"] if m.get("cmd") != list(kind)]) if r["id"] == "G59" else r for r in data["rules"]])
+        killed(f"f610 asked: without the rows of {kind[0]}", any(not judged(line, rules=less)[0] for line in GONE_610 if kind[0].split("\\")[0] in line))
+    pods = dict(data, rules=[dict(r, match=[m for m in r["match"] if "args_search" not in m or "kubectl" not in m["cmd"]]) if r["id"] == "G59" else r for r in data["rules"]])
+    killed("f610 asked: kubectl as before", any(not judged(line, rules=pods)[0] for line in GONE_610 if "kubectl" in line))
+
+
+UNSEEN_610 = ["vercel rm shop", "eksctl delete cluster x", "heroku apps:destroy x", "uv cache prune", "rclone config delete x", "mytool notes delete 3", "cd src && mytool purge", "mytool --json drop x"]  # not run: text for the guard
+KNOWN_610 = ["mytool list", "mytool show delete", "mytool add a b delete", "mytool delete --help", "mytool delete x --dry-run", "grep delete a.txt", "echo delete", "git rm a.txt --cached -n", "python x.py delete", "bash x.sh delete",
+             "kubectl delete pod web-1", "docker rm -f web", "docker system prune -f", "npm rm left-pad", "x() { echo; }; x delete", "mytool 'please delete it'", "cat <<'E' > a.md\nmytool delete x\nE"]
+
+
+def test_f610_517_an_unseen_program(tmp):
+    """A program no rule knows, with a word that takes away in the place of a subcommand: the model is told to look first, nobody is stopped, in
+    every mode, once for each program in a conversation."""
+    guard, good = load_tool_240("hook_guard"), f610_tools(tmp / "f610_unseen" / "tools")
+    data = guard.load_rules(str(TOOLS / "guard_rules.json"))
+    seen = lambda line, tool="bash", module=guard: module.unseen_delete(guard.strip_heredocs(line) if tool == "bash" else line, tool, data)  # noqa: E731
+    lost = [line for line in UNSEEN_610 if not seen(line)]
+    check("f610 unseen: told", not lost, lost)
+    loud = [line for line in KNOWN_610 if seen(line)] + [line for line in ("Write-Host delete", "Get-Item delete", "Invoke-Thing x delete") if seen(line, "powershell")]
+    check("f610 unseen: known, or nothing taken away: no word", not loud, loud)
+    repo, talk = tmp / "f610_unseen_repo", tmp / "f610_unseen_talk" / "main.jsonl"
+    f502_write(repo, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+    f502_write(talk.parent, {"main.jsonl": json.dumps({"type": "user", "uuid": "u1", "message": {"role": "user", "content": "do it"}}) + "\n"})
+
+    def told(line, mode, tools=good):
+        call = {"hook_event_name": "PreToolUse", "session_id": f"s-{mode}", "transcript_path": str(talk), "cwd": str(repo), "tool_name": "Bash", "tool_input": {"command": line}}
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "safe_hook_guard.py"), "--rules", str(tools / "guard_rules.json"), "--mode", mode],
+                              input=json.dumps(call), capture_output=True, encoding="utf-8", errors="replace", cwd=repo, timeout=180)
+        answer = json.loads(done.stdout) if done.stdout.strip() else {}
+        return done.returncode, "permissionDecision" in done.stdout, "[NEW_PROGRAM]" in str((answer.get("hookSpecificOutput") or {}).get("additionalContext"))
+    for mode in ("remind", "block"):
+        lines = ("mytool delete x", "mytool notes purge", "vercel rm shop", "mytool list")
+        found = [told(line, mode) for line in lines]
+        check(f"f610 unseen: {mode}: once for each program, never stopped", found == [(0, False, True), (0, False, False), (0, False, True), (0, False, False)], found)
+    for name, old, new, look in (
+            ("any word of the line", "enumerate(words[:2]) if GONE_WORD", "enumerate(words) if GONE_WORD", KNOWN_610),
+            ("a program of a rule", " or any(re.fullmatch(c, name, re.I) for m in rules for c in m[\"cmd\"]):", ":", KNOWN_610),
+            ("a function of the line", "name in known or name in made or", "name in known or", KNOWN_610)):
+        module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_unseen")
+        if module is not None:
+            killed(f"f610 unseen: {name}", any(seen(line, module=module) for line in look))
+    module = mutant(TOOLS / "hook_guard.py", [('f"unseen:{unseen[0]}")\n        record(', '"unseen:")\n        record(')], "f610_unseen_key")
+    if module is not None:
+        wrong = f610_tools(tmp / "f610_unseen_wrong" / "tools", ("hook_guard.py", 'now_told(original, f"unseen:{unseen[0]}")', "pass"))
+        killed("f610 unseen: not remembered", told("othertool delete x", "remind", wrong)[2] and told("othertool delete x", "remind", wrong)[2])
