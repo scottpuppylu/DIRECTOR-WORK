@@ -311,13 +311,15 @@ def test_610_words_who_reviews_the_coordinator(tmp):
 def test_610_words_times_units_and_reviews(tmp):
     """A12, B4, B13: which time is a record is seen from its place; a unit is asked for in a performance row only; a review that ran is seen from its fields."""
     times, now = load_tool_240("check_future_time"), datetime.datetime.fromisoformat("2026-12-12T15:45:00+08:00")
-    is_record = lambda line: bool(times.future_stamps(line, now, tz=now.tzinfo, where="record"))  # noqa: E731
+    is_record = lambda line: bool(times.future_stamps(line, now, tz=now.tzinfo, fields=True))  # noqa: E731
     stop = ("UPDATED: 2027-01-25 10:00 下次再補細節", "UPDATED: 2027-01-25 10:00 次は試験", "ts: 2027-01-25 10:00 until tests", "2027-01-25 10:00 | DISPATCH WO-3", "RAN: 2027-01-25 10:00")
     go = ("- 2027-01-25 10:00 店慶活動", "- 2027-01-25 10:00 記念イベント", "| 2027-01-25 10:00 | open day |", "UPDATED: 2027-01-25 10:00（未來）", "UPDATED: 2026-12-12 15:40")
     check("610 a12 a record later than now, whatever words follow", [x for x in stop if not is_record(x)] == [] and [x for x in go if is_record(x)] == [], [x for x in stop + go if is_record(x)])
     path = _write_text(tmp / "w610_days.md", "\n".join(go[:3]) + "\n")
     code, out = run("check_future_time.py", "scan", path, "--now", now.isoformat(), "--tz", "+08:00")
-    check("610 a12 the other lines are shown, not stopped", code == 0 and out.count("NOTE FUTURE_LINE") == 3 and "future=3 fields=0" in out, out)
+    check("610 a12 a line that begins with a later time stops as well", code == 1 and out.count("WARN FUTURE_TIMESTAMP") == 3 and "future=3 fields=0" in out, out)
+    code, out = run("check_future_time.py", "scan", _write_text(path, "\n".join(x + "（未來）" for x in go[:3]) + "\n"), "--now", now.isoformat(), "--tz", "+08:00")
+    check("610 a12 the mark lets it go in any language", code == 0 and "future=0" in out, out)
     gate, notes = load_tool_240("gate_check"), []
     gate.review_flow_problems("report", "RESULT: PASS\n這份說明介紹盲審制度，也講 review pack 怎麼包。\n", None, notes)
     check("610 b13 a text about reviews", notes == [], notes)
@@ -346,7 +348,7 @@ def test_610_words_rows_and_reasons_of_a_plan(tmp):
     for cell in ("符合 AR-3；違反：否", "AR-3 と同じ；違反：否", "符合 AR-3", "AR-3 をやめる；違反：是 → DD-5"):
         check(f"610 a5 neither form: held until the Director has read it: {cell}", look(cell)[0] == "PLAN_AR_READ", look(cell))
     check("610 a5 the plain form is not repeated", "READ" not in look("一致 AR-3、AR-4；違反：否")[1])
-    for cell, code in (("AR-3", "PLAN_AR_NO_STANCE"), ("取代 AR-3；違反：否", "PLAN_SUPERSEDE_NO_REASON"), ("取代 AR-3 和 AR-4（部分）；違反：否", "PLAN_SUPERSEDE_NO_REASON"),
+    for cell, code in (("AR-3", "PLAN_AR_NO_STANCE"), ("AR-3；違反：否", "PLAN_AR_NO_STANCE"), ("AR-3；違反：是 → DD-5", "PLAN_AR_NO_STANCE"), ("取代 AR-3；違反：否", "PLAN_SUPERSEDE_NO_REASON"), ("取代 AR-3 和 AR-4（部分）；違反：否", "PLAN_SUPERSEDE_NO_REASON"),
                        ("supersedes AR-3; violates: no", "PLAN_SUPERSEDE_NO_REASON"), ("取代 AR-3，太慢；違反：是", "PLAN_VIOLATION_NO_RULING"), ("", "PLAN_NO_AR")):
         check(f"610 a5 stops: {cell or 'nothing'}", look(cell)[0] == code, look(cell))
     check("610 a5 a foundation entry, whatever word replaces it", "PLAN_FOUNDATION_NO_WORDS" in look("AR-3 をやめる、遅い；違反：是 → DD-5", ["AR-3"])[0]
@@ -362,14 +364,14 @@ def test_610_words_rows_and_reasons_of_a_plan(tmp):
 
 
 def test_610_words_examples_are_run(tmp):
-    """A8: what an order that changes a file of blocking rules calls its examples stops nothing; at the hand-in the must-pass examples of every rule are run
-    with the changed copy, and one that is missing or stopped fails. The release runs the same check: the whole self-test holds it and a part of it is refused."""
+    """A8: an order that changes a file of blocking rules has its section of examples (FB_MISSING); at the hand-in the must-pass examples of every rule are
+    run with the changed copy too, and one that is missing or stopped fails. The release runs the same check: the whole self-test holds it and a part of it is refused."""
     root = tmp / "w610_fb"
     folders = {"zh": "## 不誤擋\n", "ja": "## 止めてはいけない例\n- 目的：秘密を読ませない\n", "none": ""}
     f502_write(root, {f"{k}.md": f"LANG = {k}\nTRACES_TO = NONE\nSCOPE:\n- tools/guard_rules.json\n{v}1. `git status`\n" for k, v in folders.items()})
     for name in folders:
         code, out = run("dispatch_check.py", "--order", root / f"{name}.md", "--strict")
-        check(f"610 a8 {name}: said, not stopped", code == 0 and "NOTE FB_EXAMPLES" in out and "rules" in out, out[-600:])
+        check(f"610 a8 {name}: not the whole section: it waits", code == 1 and "FAIL FB_MISSING" in out, out[-600:])
     dw = load_tool_240("dw")
     rows = lambda order: [(what, tool, isinstance(args, dw.Skip)) for what, tool, args in dw.false_block(str(order), TOOLS.parent)]  # noqa: E731
     check("610 a8 the hand-in runs the examples of the changed copy", rows(root / "ja.md")[0] == ("每條規則一定要放行的例子", None, False) and rows(root / "zh.md")[1][2] is False, rows(root / "ja.md"))
@@ -433,14 +435,45 @@ def test_610_words_orders_before_they_go_out(tmp):
     for text, bad in (("TRACES_TO = NONE\nPO 決定頁的標題改成藍色。\n- 欄位名稱：PO 核准日期\n", False), ("TRACES_TO = DD-12, B-3\nThe client okayed the release.\n", False),
                       ("TRACES_TO = PO 01-02「先做這個」\n", False), ("TRACES_TO = 老闆說這版可以直接上\n", True), ("TRACES_TO = the client okayed it\n", True), ("TRACES_TO = PO 說可以\n", True)):
         said = sent.source_warnings(_write_text(root / "o.md", text))
-        check(f"610 b2 {text[12:30].strip()}", bool(said[1]) == bad, said)
-    check("610 b2 no TRACES_TO: not looked at, in so many words", "PO_SOURCE: NOT_CHECKED" in run("dispatch_check.py", "--order", _write_text(root / "n.md", "LANG = ja\nx\n"))[1])
+        check(f"610 b2 {text[12:30].strip()}", bool(said) == bad, said)
     for text, blank in (("# WO-3\n担当: 田中\n対象: app/login.py のボタン\n合格: 画面で押すと閉じる\n", False), ("# WO-3\nTanaka does it\nthe button closes\n", False), ("# WO-3\n這件事完成之後再說\n", True),
                         ("# WO-3\nLANG = ja\n担当: <誰>\n対象:\n## 合格\n<ここ>\n", True)):
         check(f"610 b11 {text[6:20]!r}", bool(sent.blank_order(_write_text(root / "b.md", text))) == blank)
     for name, tool, swap, bad in (("b1", "prior_art_check.py", ("        if new_files(text, order_path):", "        if False:"), lambda m: not any("SUSPECT" in n for n in m.check(
                                        "DW_RULES = 6.0.0\nRESEARCH_CLASS = ROUTINE\nSCOPE:\n- src/a.py\n- src/cut.py\n", root / "repo/orders/WO-1.md")[1])),
-                                  ("b2", "dispatch_check.py", ("    if not said or re.search(", "    if True or re.search("), lambda m: not m.source_warnings(_write_text(root / "o.md", "TRACES_TO = PO 說可以\n"))[1])):
+                                  ("b2", "dispatch_check.py", ("    if not said or re.search(", "    if True or re.search("), lambda m: not m.source_warnings(_write_text(root / "o.md", "TRACES_TO = PO 說可以\n")))):
         module = mutant(TOOLS / tool, [swap], "w610_" + name)
         if module is not None:
             killed("610 " + name, bad(module))
+
+
+def test_610_words_a_name_windows_cannot_have(tmp):
+    """KI-515: a blank order says `WORKTREE = <path>`, a record may name `build/*`. Path.resolve() of an older Python 3.9 on Windows raises WinError 123 on
+    such a name; a value read from a file never goes through it, so the check gives its answer on every system."""
+    base, real = tmp / "w610_names", pathlib.Path.resolve
+    base.mkdir()
+
+    def old(self, *args, **more):
+        if re.search(r'[<>*?"|]', str(self)):
+            raise OSError(22, "The filename, directory name, or volume label syntax is incorrect", str(self), 123)
+        return real(self, *args, **more)
+
+    def answers(gate, name="<path>"):
+        return (base in gate.order_roots(base / "WO-1.md", f"WORKTREE = `{name}`\n", base), "not found" in " ".join(gate.acceptance_product({"entry": name}, base)[0]))
+
+    def raises(module):
+        try:
+            answers(module)
+        except OSError:
+            return True
+        return False
+    tools = {name: load_tool_240(name) for name in ("gate_check", "delete_guard", "handoff", "_runtime")}
+    broken = mutant(TOOLS / "gate_check.py", [("os.path.dirname(os.path.realpath(p)) != os.path.realpath(p)]", "p.resolve() != p.resolve().parent]")], "w610_names_gate")
+    pathlib.Path.resolve = old
+    try:
+        check("610 names: an order and a record are looked up", [answers(tools["gate_check"], n) for n in ("<路徑>", "build/*", 'a"b')] == [(True, True)] * 3)
+        check("610 names: the deletion list, the manifest of a handover, the files beside DIRECTOR", tools["delete_guard"].write_record(base, ["build/*"]) is not None
+              and len(tools["handoff"].repos_from(types.SimpleNamespace(repo=None), base, {"repos": [{"path": "<x>"}]})) == 1 and tools["_runtime"].not_dw(["<x>"], base) == ["<x>"])
+        killed("610 names", broken is None or raises(broken))
+    finally:
+        pathlib.Path.resolve = real

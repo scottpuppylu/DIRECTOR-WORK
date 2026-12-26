@@ -235,6 +235,12 @@
    "basis_on": "登記表那一列有沒有 SUPERSEDED_BY 欄",
    "other_languages": "same"
   },
+  "FB_MISSING": {
+   "basis": "words",
+   "basis_on": "SCOPE 裡有沒有擋人的檔；反例那一節是不是反例由總監讀",
+   "other_languages": "節名是 DW 的格式；用別的語言寫節名會被退一次，總監讀過記一句就放行",
+   "read_exit": "order_examples"
+  },
   "BLIND_TEXT": {
    "basis": "words",
    "basis_on": "盲審包裡的字",
@@ -507,10 +513,10 @@
    ]
   },
   "check_future_time:future": {
-   "basis": "fact",
-   "basis_on": "紀錄欄位裡、或一列紀錄（時間 | …）開頭的時間晚於現在",
-   "other_languages": "same",
-   "field_words": "欄位名 UPDATED、ts、timestamp、RAN、更新時間、寫於、記錄於，和（未來）／(future) 記號",
+   "basis": "words",
+   "basis_on": "行首、紀錄欄位、紀錄列（時間 | …）的時間晚於現在",
+   "other_languages": "認出「這是計畫」的字只有中文、英文；別的語言在那一行加（未來）或 (future)",
+   "read_exit": "mark:（未來）",
    "code": [
     "tools/check_future_time.py:future_stamps"
    ]

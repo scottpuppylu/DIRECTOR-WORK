@@ -336,13 +336,13 @@ def chain(paths, max_bytes, rules=(), min_margin=None, mapless=""):
         name, rule, parent, depth = queue.pop(0)
         path = pathlib.Path(name)
         if parent is not None:  # 4.0.0 B7 (N10): an @import of a rule file, read once
-            key = str(path.resolve()).lower() if os.name == "nt" else str(path.resolve())
+            key = os.path.normcase(os.path.realpath(path))
             if key in seen:
                 continue
             seen.add(key)
             imported += 1
         elif rule:
-            seen.add(str(path.resolve()).lower() if os.name == "nt" else str(path.resolve()))
+            seen.add(os.path.normcase(os.path.realpath(path)))
         if not path.is_file():
             missing.append(path)
             print(f"NOT_FOUND {path}")

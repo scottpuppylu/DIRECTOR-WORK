@@ -394,7 +394,7 @@ def repos_from(args, director, manifest=None):
     if args.repo:
         return [pathlib.Path(r) for r in args.repo]
     if manifest is not None:
-        return [(director / r["path"]).resolve() for r in manifest.get("repos", [])]
+        return [pathlib.Path(os.path.realpath(director / r["path"])) for r in manifest.get("repos", [])]
     return default_repo(director)
 
 
