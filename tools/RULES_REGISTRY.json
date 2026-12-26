@@ -270,22 +270,15 @@
   },
   "gate_check:order": {
    "basis": "fact",
-   "basis_on": "欄位有沒有填、編號、路徑、雜湊、表格欄數",
+   "basis_on": "欄位有沒有填、編號、路徑（寫法和磁碟上有沒有）、雜湊、表格欄數；AUTO 列有沒有查得到的東西或 CHECKS 指令",
    "other_languages": "same",
    "field_words": "DW 自己訂的欄位名、標題和狀態值；TODO／待補／無 這類空白記號算沒填",
    "code": [
     "tools/gate_check.py:thought_problems",
-    "tools/gate_check.py:brief_is_locked"
-   ]
-  },
-  "gate_check:order_words": {
-   "basis": "words",
-   "basis_on": "工單裡的含糊字（適當、相關檔案、as needed…）",
-   "other_languages": "只認得中文、英文；別的語言不會停，工單本來就要總監讀過才派",
-   "read_exit": "order_words",
-   "code": [
+    "tools/gate_check.py:brief_is_locked",
     "tools/gate_check.py:check_order",
-    "tools/gate_check.py:check_paths"
+    "tools/gate_check.py:check_paths",
+    "tools/gate_check.py:names_place"
    ]
   },
   "gate_check:report": {

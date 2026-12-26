@@ -308,7 +308,6 @@ COLUMNS = {"類型": "type", "type": "type", "要求": "requirement", "req": "re
 LEGACY_COLUMNS = ["requirement", "how verified", "expected", "actual", "evidence", "status"]
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 DATED_BY = {"order": r"^\s*ISSUED_BY\s*=.*?(\d{4}-\d{2}-\d{2})", "resume": r"^UPDATED\s*:.*?(\d{4}-\d{2}-\d{2})"}
-VAGUE = re.compile(r"視情況|相關檔案|相關的檔案|等等|之類|適當|盡量|儘量|必要時|(?<![\w./\-])(?:as needed|etc|tbd|todo)(?![\w/\-]|\.\w)", re.I)  # not inside a name like todo.py
 PLACEHOLDER = re.compile(r"<[^<>@\n]+>")  # <name@host> is an address, not a placeholder
 CODE = re.compile(r"`[^`\n]*`")  # <...> inside a code span is format text, not a placeholder
 EVIDENCE_FILE = re.compile(r"[\w.-]+\.json\b")
@@ -360,25 +359,45 @@ def blank(value):
     return value.strip() in ("", "...", "…")
 
 
-def vague_read(problems, notes, path):
-    """6.0.0 (KI-419): a vague word in an order fails it, as in 5.1.0. When the word is no evasion (the button is called that), the Director reads
-    that very entry and keeps one line why (consent.py judged --note): then it is a note. Another entry, or changed words, fails again.
-    KI-404: the same for a number of rounds in a sentence that names no root cause."""
+def rounds_read(problems, notes, path):
+    """6.0.0 (KI-404): a number of rounds in a sentence that names no root cause may be about something else: the Director reads that very
+    sentence and keeps one line why (consent.py judged --note); then it is a note. Other words fail again."""
     left, stem = [], pathlib.Path(path).stem
     for problem in problems:
-        vague = re.match(r"(?:SCOPE|FORBIDDEN|REQUIRED_CHANGES): vague entry: |AC-\d+ [a-z ]+: vague: ", problem)
-        rounds = problem.startswith("STOP_RULES: allows ") and problem.endswith(safety_module().UNNAMED_ROUNDS)
-        if not vague and not rounds:
+        if not (problem.startswith("STOP_RULES: allows ") and problem.endswith(safety_module().UNNAMED_ROUNDS)):
             left.append(problem)
             continue
-        folder = pathlib.Path(path).resolve().parent
-        still, said = RUNTIME.director_read("order_words" if vague else "rounds", folder, [f"{stem} {problem}"])
+        still, said = RUNTIME.director_read("rounds", pathlib.Path(path).resolve().parent, [f"{stem} {problem}"])
         if still:
-            how = said[0].partition("一句就放行：")[2] or said[0]
-            left.append(f"{problem}（{'改寫成檔名、資料夾，或看得到的結果；真的就叫這個名字' if vague else '說的是別的輪數'}，總監讀過記一句：{how}）")
+            left.append(f"{problem}（說的是別的輪數，總監讀過記一句：{said[0].partition('一句就放行：')[2] or said[0]}）")
         else:
             notes.append(said[0].removeprefix(f"{stem} "))
     problems[:] = left
+
+
+UNFILLED = re.compile(r"(?i)\s*(?:TBD|TODO)\s*")  # the whole cell: a marker for "not written yet", like `...`
+# 6.1.0 (KI-515): what somebody else can look up or compare, in any language: a number, `code`, quoted words, a file or path, a comparison
+SEEN = re.compile(r"""\d|`[^`]+`|「[^」]+」|『[^』]+』|«[^»]+»|"[^"]+"|“[^”]+”|[\w-]+\.[A-Za-z]\w*|[\w-]+[/\\][\w-]|[<>=≤≥]""")
+PLACE_WAYS = "寫檔名、資料夾（後面加 `/`）或 glob；說明寫在 ` #` 後面；名字真的長這樣就用反引號包起來，沒有就寫 `- NONE`"
+ROW_WAYS = "要求、怎麼驗、預期三格都沒有查得到的東西（數字、「」裡的原字、檔名、指令），也沒有 CHECKS 指令：補一樣，或類型寫 REVIEW、由總監看"
+
+
+def names_place(item, text, roots):
+    """6.1.0 (KI-515): whether a list entry names a file, a folder or a glob. Seen from its shape and the disk, never from its words: written in
+    backticks, with a separator, a wildcard or an extension, there on the disk, or used as a folder elsewhere in the order."""
+    if unset(item) or re.search(rf"(?m)^[ \t]*-[ \t]+`{re.escape(item)}`", text):
+        return True
+    bare = sibling_tool("scope_check").without_note(item).strip()
+    if re.search(r"(?:\.\w+|[/*])$" if re.search(r"\s", bare) else r"[/*?]|\.\w", bare):
+        return True
+    return any((root / bare).exists() for root in roots) or re.search(rf"(?<![\w./\\-]){re.escape(bare)}[/\\]\w", text) is not None
+
+
+def order_roots(path, text, repo=None):
+    """Where a name in an order can be looked up: --repo, its WORKTREE, this folder and the folders above the order (never a whole drive)."""
+    tree = header_value(text, "WORKTREE")
+    found = [pathlib.Path(p) for p in (repo, tree and tree.strip("` ")) if p] + [pathlib.Path.cwd(), *pathlib.Path(path).resolve().parents[:5]]
+    return [p for p in found if p.resolve() != p.resolve().parent]
 
 
 def filled(name, value, problems):
@@ -421,7 +440,7 @@ def comment_notes(text, notes):
                              "comment); if ` #` is part of the name, write the item in backticks")
 
 
-def check_paths(key, text, problems, notes):
+def check_paths(key, text, problems, notes, roots=()):
     items = parse_list(text, key)
     if items is None:
         problems.append(f"{key}: missing (a `{key}:` line followed by `- glob` lines)")
@@ -431,8 +450,8 @@ def check_paths(key, text, problems, notes):
         for item in items:
             if not filled(key, item, problems):
                 continue
-            if VAGUE.search(item):
-                problems.append(f"{key}: vague entry: {item}")
+            if not names_place(item, text, roots):
+                problems.append(f"{key}: vague entry: {item}（看不出是哪個檔或資料夾；{PLACE_WAYS}）")
             if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
@@ -1354,7 +1373,7 @@ def resume_limits_for(path, config, notes):
     return size_tool().config_limits(found, notes)
 
 
-def check_order(text, notes):
+def check_order(text, notes, roots=()):
     problems = []
     for key in ORDER_FIELDS:
         m = re.search(rf"^\s*{re.escape(key)}\s*=\s*(.*)$", text, re.M)
@@ -1362,18 +1381,18 @@ def check_order(text, notes):
             problems.append(f"{key}: missing")
         elif filled(key, m.group(1), problems) and key == "GOVERNANCE" and m.group(1).strip() not in GOVERNANCE:
             problems.append(f"GOVERNANCE: must be one of {', '.join(GOVERNANCE)}")
-    check_paths("SCOPE", text, problems, notes)
-    check_paths("FORBIDDEN", text, problems, notes)
+    check_paths("SCOPE", text, problems, notes, roots)
+    check_paths("FORBIDDEN", text, problems, notes, roots)
     comment_notes(text, notes)
-    required_changes(text, problems, notes)
+    required_changes(text, problems, notes, roots)
     rows = ac_table(text, problems)
     if not rows:
         problems.append("acceptance: no AC-<n> row")
     for ac, row in rows.items():
         for name in ("requirement", "how verified", "expected"):
             cell = row.get(name, "")
-            if filled(f"{ac} {name}", cell, problems) and VAGUE.search(cell):
-                problems.append(f"{ac} {name}: vague: {cell.strip()}")
+            if filled(f"{ac} {name}", cell, problems) and UNFILLED.fullmatch(cell):
+                problems.append(f"{ac} {name}: not written yet: {cell.strip()}")
         if "type" in row and row["type"] not in AC_STATUSES:
             problems.append(f"{ac} 類型: must be one of {', '.join(AC_STATUSES)}, got: {row['type'] or 'empty'}")
     sample = next(iter(rows.values()), {})
@@ -1388,6 +1407,10 @@ def check_order(text, notes):
             problems.append(f"CHECKS: {ac} is not an acceptance criterion of this order")
         elif kind != "AUTO" and kind in AC_STATUSES:  # a type outside the vocabulary is reported above
             problems.append(f"CHECKS: {ac} is {kind}; only an AUTO criterion has a check to rerun")
+    for ac, row in rows.items():  # 6.1.0 (KI-515): nothing to compare the result with; REVIEW and PO are read by a person
+        said = " ".join(row.get(name, "") for name in ("requirement", "how verified", "expected"))
+        if (row.get("type") or "AUTO") == "AUTO" and ac not in (checks or {}) and not SEEN.search(said):
+            problems.append(f"{ac}: nothing to check it by: {said.strip()[:80]}（{ROW_WAYS}）")
     if RUNTIME.order_level(text)[0] == "Strict":
         unchecked = [ac for ac, row in rows.items() if (row.get("type") or "AUTO") == "AUTO" and ac not in (checks or {})]
         if unchecked:
@@ -1613,12 +1636,12 @@ def check_head(text, problems, notes, strict=False):
     return value
 
 
-def required_changes(text, problems, notes=None):
+def required_changes(text, problems, notes=None, roots=()):
     """An optional REQUIRED_CHANGES list must be concrete and lie inside SCOPE and outside FORBIDDEN."""
     required = parse_list(text, "REQUIRED_CHANGES")
     if required is None:
         return
-    check_paths("REQUIRED_CHANGES", text, problems, [] if notes is None else notes)
+    check_paths("REQUIRED_CHANGES", text, problems, [] if notes is None else notes, roots)
     import importlib.util
     spec = importlib.util.spec_from_file_location("scope_check", pathlib.Path(__file__).resolve().parent / "scope_check.py")
     scope_check = importlib.util.module_from_spec(spec)
@@ -4333,6 +4356,7 @@ def main():
         else:
             problems = (check_verdict(text, notes, self_check_level(files[0], a.config, notes)) if kind == "verdict"
                         else check_report(text, notes, files[0].resolve().parent) if kind == "report"
+                        else check_order(text, notes, order_roots(files[0], text, a.repo)) if kind == "order"
                         else CHECKS[kind](text, notes))
             if kind == "verdict" and (a.match or candidate):
                 problems += verdict_binding(text, matched, candidate, notes, pairs)
@@ -4365,7 +4389,7 @@ def main():
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
                                         candidate, notes)
             if kind == "order":
-                vague_read(problems, notes, files[0])
+                rounds_read(problems, notes, files[0])
         if text is not None and kind == "match" and (a.candidate or a.repo):
             notes += trap_notes(files[1], a.repo or ".", a.candidate)
         if text is not None and kind == "match":  # 3.0.0 B4: PROTECTED_CHANGED against git

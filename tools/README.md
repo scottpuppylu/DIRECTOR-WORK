@@ -463,7 +463,7 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
 - **沒寫 `DW_RULES` 的工單（6.0.0，KI-457）**：`dispatch_check.py --order` 用安裝紀錄的 `since`、`UPGRADES.md`、第一張 6.0.0 工單找升級時間，再看 git、派工紀錄和檔案建立時間。升級後才有的照新工單查，少別的欄位就不過；只少這一行、升級前就有、升級前最近 5 張多數沒寫（專案自己的格式，提醒總監一次登記 `order_form`）、已登記 `order_form` 的，只列出來；查不出來印 `NOT_CHECKED ORDER_FIELDS`，不擋。每張都會印「少 N 項」。
 - **自動跑的檢查（6.0.0）**：`gate_check.py --papers DIRECTOR` 試讀登記的總表、索引、計畫（`setup_check.py`、`dw.py list` 和寫設定檔時會跑）；`handoff.py takeover` 對換手清單（開對話和 `dw.py start` 會跑）；`trap_export.py KNOWN_TRAPS.md --order 工單` 掃這張單改過的檔（`gate_check.py --match`、`dw.py done` 會跑）。
 - **看文字判斷的檢查（6.0.0，KI-404）**：下面這些檢查看到某些字就擋，程式分不出真正的意思。照舊擋；擋下時印 `READ_AND_GO` 和一行指令，總監讀過、確定沒有問題，跑 `consent.py judged J-編號 同意 --note "理由"` 就放行。
-  - 16 種（`consent.READ_AND_GO`）：工單含糊字和句子裡的輪數、送審圖包、改防護工單的反例、同一件事的工作、交接前四件事、交接小考、交件報告、找現成做法、計畫表理由、規則檔改動、規則登記、回覆裡照抄的外文、用量到停止線的大工作、同樣呼叫再來一次、完成度表、外來文字。
+  - 16 種（`consent.READ_AND_GO`）：工單句子裡的輪數、送審圖包、改防護工單的反例、同一件事的工作、交接前四件事、交接小考、交件報告、找現成做法、計畫表理由、規則檔改動、規則登記、回覆裡照抄的外文、用量到停止線的大工作、同樣呼叫再來一次、完成度表、外來文字。
   - 理由寫進規則改動紀錄（`rule_change.py overrides` 看得到）；寫不進去就不放行。內容、檔案或工單一改，就要重讀。大工作和重複呼叫只算 12 小時。
   - 不能用的：花錢、公開、刪除、放寬安全、換大方向、動到使用者明說要的。提到「同一根因」的輪數等於放寬安全，也不能用。
   - 工作線不能用：子代理和工作線由 `hook_guard.py` 擋；指令自己也看對話，使用者沒說過話的就拒絕。沒接 hook、又查不到對話的平台，只剩規定。
@@ -593,7 +593,7 @@ python -I -X utf8 gate_check.py --final <DIRECTOR 資料夾>   # 2.2.5：最終�
   - 每張工單印一行 `OK` / `FAIL` / `WARN` / `SKIP sequence <工單> (GOVERNANCE x)`。只讀（`git log`）。
 - `--final <資料夾>`（2.2.5，B5）：DIRECTOR 資料夾（或含 `DIRECTOR/` 的資料夾）的 `evidence/E2E/` 沒有非空的檔就 FAIL。3.0.0（D2，硬底線）：還要真的跑完而且成功——任何紀錄有非零結束碼（`EXIT_CODE: 1`、`exit=1`、`Command exited with code 1`），或有一行以 `FAIL`、`FAILED`、`ERROR:`、Python traceback 開頭，或有一行 `RESULT`／`STATUS`／`VERDICT: FAIL|FAILED|ERROR|BLOCKED|PARTIAL`（3.0.0 B2，取自 agy.6；不分大小寫），或寫了「N failed」（N ≥ 1），就 FAIL；至少一份紀錄要有明確的成功結束（`EXIT_CODE: 0` 或 `RESULT: PASS`），否則 `E2E_INCOMPLETE`；不是 UTF-8 文字的紀錄也 FAIL（`evidence/E2E/` 只放文字 log）。舊的失敗紀錄留著會一直擋，修好重跑後把它移到別的資料夾（例如 `evidence/E2E_old/`）。3.0.0 B12（取自 agy 2.6.0-agy.5）：`--final <資料夾> --skip-old-e2e` 不算 `CANDIDATE:` 寫的是 DELIVERY.json 候選以外 commit 的紀錄（每份印一行 `~ E2E_SKIPPED`，交付合約那邊也一樣）；全部都是舊紀錄就 FAIL（交付的 commit 沒有紀錄）；沒寫 `CANDIDATE:` 的紀錄照算。預設關，維持現在的嚴格做法；`--skip-old-e2e` 只配 `--final`。`--warn` 對 `--final` 無效。提示（不會 FAIL）：E2E 紀錄沒有 `ENTRY_POINT:` 行；DECISION_REGISTER.md 的 DD 表沒有「驗收案例」欄，或某條 DD（SUPERSEDED 除外）的驗收案例是空的，印 `~ WARN DD_CASE`。
 - 長路徑（2.2.5，B11）：git 報 `Filename too long` 時，`gate_check` 和 `scope_check` 印一行 `path too long for git on Windows: <路徑> (<n> characters, <m> over the 259 Windows allows)`，再附處理方式（換短一點的 origin／worktree 資料夾），不只轉出 git 原本的 fatal。
-- 沒填的範本一定不過（`<...>` 算沒填）。工單的 SCOPE / FORBIDDEN 不能寫 `**` 或「相關檔案」這類話，要對得到真的檔案；真的就叫這個名字，總監讀過記一句理由才過（6.0.0，KI-419）。
+- 沒填的範本一定不過（`<...>` 算沒填）。工單的 SCOPE / FORBIDDEN 不能寫 `**`，每一條要看得出是哪個檔或資料夾：有 `/`、萬用字元或副檔名，或磁碟上有這個名字；名字真的特別就用反引號包起來。`AUTO` 的驗收列要有查得到的東西（數字、引號裡的原字、檔名）或 `CHECKS:` 指令。都不看用了哪些字（6.1.0，KI-515）。
 - `dispatch_check.py --order` 一次查完（6.0.0 KI-384、KI-398、KI-392、KI-420、KI-425）：也跑 `gate_check.py --order`，欄位、驗收、六欄、「想過」和索引的重點空白就 exit 1。`DW_RULES` 是 6.0.0 以前的，或專案自己的格式，只列出來不擋。「想過」合法的寫法：比過什麼和理由、`照他說的：<原話>`、`不用，只跑驗證`；小東西不用開工單。另外列出（都不擋）最像的三個同類檔、以前的結論、引用的決定和當時的原話、沒寫「這次只做」「交接寫在」。結尾印 `ORDER_LOOKED_AT`、`ORDER_NOT_LOOKED_AT`。
 - 沒裝 hook 的專案（6.0.0 KI-385）：`doctor.py` 會說沒有使用紀錄是因為沒裝 hook，並列出派工前、收工前要由總監自己跑的工具。
 - RESULT 寫 PASS 但有 `NOT_RUN` 的測試、越界或沒查範圍，都不過。

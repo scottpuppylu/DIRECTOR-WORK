@@ -45305,7 +45305,7 @@ def test_ki_383_acceptance_is_a_record(tmp):
         if module:
             killed("ki383 " + name, wrong(module))
     order = "SCOPE:\n- {}\n\nFORBIDDEN:\n- NONE\n"
-    for item in ("相關檔案", "src/** etc.", "docs/適當/**"):
+    for item in ("相關檔案", "src/** etc.", "関連ファイル"):  # 6.1.0 (KI-515): `docs/適當/**` names a folder
         problems, notes = [], []
         gate.check_paths("SCOPE", order.format(item), problems, notes)
         check(f"ki419 a vague entry fails: {item}", any("vague entry" in p for p in problems), (problems, notes))
@@ -46993,54 +46993,24 @@ def test_ki_418_six_things_wait_for_a_yes_in_every_mode(tmp):
 
 
 def test_ki_419_a_vague_word_fails_an_order(tmp):
-    """6.0.0 KI-419: a vague scope, forbidden scope or criterion fails an order as in 5.1.0. The Director may read exactly that entry and keep
-    one line why it is clear; other words, another order, no reason or a no change nothing."""
+    """6.0.0 KI-419: a scope or a forbidden scope that names no file fails an order as in 5.1.0. 6.1.0 (KI-515): seen from the entry's shape and the disk;
+    the way out is the entry itself (backticks when it really is called that), not a line the Director keeps."""
     top = tmp / "ki419v"
     top.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "init", "-q"], cwd=top, check=True, capture_output=True)
     base = ORDER.format(base="abc123")
-    orders = {"WO-001-a.md": base.replace("- src/**", "- 相關檔案"), "WO-002-b.md": base.replace("- src/**", "- 相關檔案"), "WO-003-c.md": base}
-    f502_write(top, orders)
-
-    def look(name, module=None):
-        if module is None:
-            return run("gate_check.py", "--order", top / name)
-        text, problems = (top / name).read_text(encoding="utf-8"), []
-        problems = [p for p in module.check_order(text, []) if "vague" in p]
-        module.vague_read(problems, [], top / name)
-        return int(bool(problems)), " / ".join(problems)
+    f502_write(top, {"WO-001-a.md": base.replace("- src/**", "- 相關檔案"), "WO-002-b.md": base.replace("- src/**", "- `相關檔案`"), "WO-003-c.md": base,
+                     "WO-004-d.md": base.replace("FORBIDDEN:\n- ", "FORBIDDEN:\n- 其他相關檔案\n- ")})
+    look = lambda name: run("gate_check.py", "--order", top / name)  # noqa: E731
     code, out = look("WO-001-a.md")
-    key = re.search(r"J-[0-9a-f]{8}", out)
-    check("ki419 it fails and says both ways out", code == 1 and "SCOPE: vague entry: 相關檔案" in out and "改寫成檔名" in out and key and "judged" in out, out)
+    check("ki419 it fails and says the way out", code == 1 and "SCOPE: vague entry: 相關檔案" in out and "反引號" in out, out)
     check("ki419 a clear order is not asked anything", look("WO-003-c.md")[0] == 0)
-    judge = lambda *more: run("consent.py", "judged", key.group(0), *more, "--cwd", top)
-    judge("同意")
-    check("ki419 no reason given", look("WO-001-a.md")[0] == 1)
-    judge("不同意", "--note", "看不出是哪些檔")
-    check("ki419 read and not clear", look("WO-001-a.md")[0] == 1)
-    judge("同意", "--note", "畫面上的頁籤就叫「相關檔案」")
-    code, out = look("WO-001-a.md")
-    check("ki419 read and clear: a note with the reason", code == 0 and "read by the Director: 畫面上的頁籤" in out, out)
-    check("ki419 another order is another entry", look("WO-002-b.md")[0] == 1)
-    for cell, words in (("禁止", base.replace("FORBIDDEN:\n- ", "FORBIDDEN:\n- 其他相關檔案\n- ")),):
-        f502_write(top, {"WO-004-d.md": words})
-        code, out = look("WO-004-d.md")
-        check(f"ki419 {cell}", code == 1 and "FORBIDDEN: vague entry" in out, out)
-    for name, swap in (("the entry", ("                problems.append(f\"{key}: vague entry: {item}\")\n", "                pass\n")),
-                       ("the reason", (" and said_why(row.get(\"note\"))", "")), ("the answer", ("if agreed(row) and said_why", "if said_why"))):
-        # KI-404: the last two are decided in consent.py stopped_at now, for every check that stops at words
-        module = mutant(TOOLS / ("gate_check.py" if name == "the entry" else "consent.py"), [swap], "ki419v_" + name.split()[1])
-        if module is not None:
-            if name == "the entry":
-                killed(f"ki419 {name}", look("WO-002-b.md", module)[0] == 0)
-            else:
-                kept = module.home(str(top)) / module.JUDGED
-                data = json.loads(kept.read_text(encoding="utf-8"))
-                data["rows"][key.group(0)].update({"note": " "} if name == "the reason" else {"judgement": "不同意", "note": "看過了"})
-                kept.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-                check(f"ki419 {name}: stops", look("WO-001-a.md")[0] == 1)
-                killed(f"ki419 {name}", module.stopped_at(str(top), "order_words", "WO-001-a SCOPE: vague entry: 相關檔案")[1] is not None)
-                run("consent.py", "judged", key.group(0), "同意", "--note", "畫面上的頁籤", "--cwd", top)
+    check("ki419 it is really called that", look("WO-002-b.md")[0] == 0, look("WO-002-b.md")[1])
+    code, out = look("WO-004-d.md")
+    check("ki419 禁止", code == 1 and "FORBIDDEN: vague entry" in out, out)
+    module = mutant(TOOLS / "gate_check.py", [("            if not names_place(item, text, roots):", "            if False:")], "ki419v_the")
+    if module is not None:
+        killed("ki419 the entry", not any("vague" in p for p in module.check_order((top / "WO-001-a.md").read_text(encoding="utf-8"), [])))
 
 
 def test_ki_424_sent_is_not_received(tmp):

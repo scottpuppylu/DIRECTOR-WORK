@@ -6018,6 +6018,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a registry row without proof is no problem; a broken proof, or no_difference without next, is"
+    },
+    {
+      "name": "test_610_words_what_an_order_names",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an entry of SCOPE / FORBIDDEN that names no file, folder or glob fails an order in every language; a word like etc. or 適當 inside a real name fails nothing"
+    },
+    {
+      "name": "test_610_words_what_a_row_is_checked_by",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an AUTO acceptance row with nothing to compare and no CHECKS command fails in every language; words such as 等等 on a button fail nothing; REVIEW and PO rows are read by a person"
     }
   ]
 }

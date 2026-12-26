@@ -41,13 +41,13 @@ def test_b3a_words_in_orders_reports_and_plans(tmp):
         problems = safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, [])
         problems = [p for p in problems if p.startswith("STOP_RULES")]
         notes = []
-        gate.vague_read(problems, notes, top / "WO-1.md")
+        gate.rounds_read(problems, notes, top / "WO-1.md")
         said = " ".join(problems)
         check(f"b3a 3 rounds stopped: {text}", "allows 10 rounds" in said and ("judged J-" in said) == go, said)
         if go:
             b3a_go(said)
             problems = [p for p in safety.order_problems("GOVERNANCE = Standard\n" + text + "\n", top, config, []) if p.startswith("STOP_RULES")]
-            gate.vague_read(problems, notes, top / "WO-1.md")
+            gate.rounds_read(problems, notes, top / "WO-1.md")
             check("b3a 3 rounds of measuring, read by the Director", problems == [] and "read by the Director" in " ".join(notes), f"{problems} {notes}")
 
     def sift(name, problems, which, bind):
