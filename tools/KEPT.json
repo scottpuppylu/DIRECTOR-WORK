@@ -420,10 +420,9 @@
    "checks": [
     "ki419 it fails and says both ways out",
     "test_ki_419_a_vague_word_fails_an_order DIED",
-    "SCOPE: vague entry: 相關檔案",
-    "ki419 禁止"
+    "SCOPE: vague entry: 相關檔案"
    ],
-   "because": "KI-515：見 DD-4129；看不出是哪個檔照樣不過，總監讀字放行的那一步不需要了（610 a1）；FORBIDDEN 旁邊有指得出位置的就只提醒：沒寫進 SCOPE 的檔 scope_check.py 本來就擋"
+   "because": "KI-515：見 DD-4129；看不出是哪個檔照樣不過，總監讀字放行的那一步不需要了（610 a1）"
   },
   {
    "kind": "old test",
@@ -461,12 +460,9 @@
    ],
    "because": "KI-515：見 DD-4129；工單的來源看 TRACES_TO；收尾訊息由 stop_gate.py 照查"
   },
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: FORBIDDEN one row 相關檔案", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：FORBIDDEN 有一項是空話就擋。現在：清單裡另有一項指得出位置才放行，並印提醒；沒列在 SCOPE 的檔由 scope_check.py 判越界（實跑過，結束碼 1）；SCOPE 裡面又想禁止的，只靠接單的人看。證據：試接單沒有試過 FORBIDDEN 含糊的單。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: FORBIDDEN one row src/** etc.", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: FORBIDDEN one row 視情況", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「要求」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：試接單第三輪「只有要求含糊、有 CHECKS」退回 4/4；獨立再驗「幾格都含糊、有 CHECKS」退回 6/6。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「怎麼驗」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：試接單第三輪「只有怎麼驗含糊、有 CHECKS」退回 3/4，漏 1 張；獨立再驗「幾格都含糊、有 CHECKS」退回 6/6。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「預期」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：獨立再驗「幾格都含糊、有 CHECKS」退回 6/6；「有 CHECKS、只有預期含糊」沒有單獨試過。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138。以前：字詞表看到「預期」那格的空話就擋。現在：這一列有 CHECKS，過不過由指令的結束碼判；空話由接單的人開工前退回（work_rules.md 第 3 句）。證據：獨立再驗「幾格都含糊、有 CHECKS」退回 6/6；「有 CHECKS、只有預期含糊」獨立補試退回 6/6，寫清楚的 6 張誤退 0 張。限度：只證明抓得到明顯空泛的，隱約不清的沒測過；比 6.0.0 鬆，不是一樣嚴"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-2 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-2 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-2 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
@@ -482,9 +478,6 @@
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-6 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-6 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain build: AC-6 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: FORBIDDEN one row 相關檔案", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: FORBIDDEN one row src/** etc.", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: FORBIDDEN one row 視情況", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
@@ -503,15 +496,9 @@
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-6 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-6 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "plain tests: AC-6 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: FORBIDDEN one row 相關檔案", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: FORBIDDEN one row src/** etc.", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: FORBIDDEN one row 視情況", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: FORBIDDEN one row 相關檔案", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: FORBIDDEN one row src/** etc.", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: FORBIDDEN one row 視情況", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: FORBIDDEN one row 相關檔案」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"}

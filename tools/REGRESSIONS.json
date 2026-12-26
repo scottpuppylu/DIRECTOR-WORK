@@ -6025,7 +6025,15 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "an entry of SCOPE that names no file, folder or glob fails an order in every language, and so does a FORBIDDEN list where no entry names one (beside one that does it is said, not stopped: what is not in SCOPE is outside anyway); a word like etc. or 適當 inside a real name fails nothing"
+      "expect": "an entry of SCOPE or FORBIDDEN that names no file, folder or glob fails an order in every language; a word like etc. or 適當 inside a real name fails nothing"
+    },
+    {
+      "name": "test_610_words_what_forbidden_protects",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "where SCOPE has a folder or a wildcard, or the checkout is shared, FORBIDDEN entries that name no place stop the order, all at once, with the forms to copy and paths that are there; where SCOPE is single files one is said only, and a change of any other file is outside; `ACTION: ...` and `OUTSIDE_SCOPE` hold no path and stop nothing"
     },
     {
       "name": "test_610_words_what_a_row_is_checked_by",

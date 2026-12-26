@@ -32,19 +32,81 @@ def test_610_words_what_an_order_names(tmp):
     check("610 a1 a folder the order names elsewhere: fine", code == 0, out[-600:])
     forbid = lambda *items: run("gate_check.py", "--order", _write_text(root / "WO-001-a.md", re.sub(r"(FORBIDDEN:\n)(- .*\n)+", lambda m: m[1] + "".join(f"- {i}\n" for i in items), ORDER.format(base="abc123"))), cwd=root)  # noqa: E731
     for words in ("其他所有專案檔案", "anything else", "その他すべて"):
-        code, out = forbid("docs/**", words)
-        check(f"610 a1 FORBIDDEN, {words} beside a place: said, not stopped", code == 0 and f"FORBIDDEN: {words}: 指不出是哪個檔" in out, out[-600:])
-        code, out = forbid(words, words + " 2")
+        code, out = forbid("docs/**", words, words + " 2")
+        check(f"610 a1 FORBIDDEN, {words} beside a place, below a folder of SCOPE: every one at once", code == 1 and f"FORBIDDEN: vague entry: {words}、{words} 2（" in out, out[-600:])
+        code, out = forbid(words)
         check(f"610 a1 FORBIDDEN, {words}: no entry names a place", code == 1 and f"FORBIDDEN: vague entry: {words}" in out, out[-600:])
-    loose = mutant(TOOLS / "gate_check.py", [('held = key == "FORBIDDEN" and any(', 'held = key == "FORBIDDEN" or any(')], "w610_forbid")
-    if loose is not None:
-        killed("610 a1 FORBIDDEN", not any("vague" in p for p in loose.check_order(re.sub(r"(FORBIDDEN:\n)(- .*\n)+", r"\1- anything else\n", ORDER.format(base="abc123")), [])))
-    gate = mutant(TOOLS / "gate_check.py", [("            if not names_place(item, text, roots):", "            if False:")], "w610_place")
+    gate = mutant(TOOLS / "gate_check.py", [('if key != "FORBIDDEN" and not names_place(item, text, roots):', "if False:")], "w610_place")
     if gate is not None:
         killed("610 a1 the entry", not any("vague entry" in p for p in gate.check_order(w610_order(root, scope="関連ファイル").read_text(encoding="utf-8"), [])))
     wrong_disk = mutant(TOOLS / "gate_check.py", [("    return any(on_disk(root, bare) for root in roots) or", "    return")], "w610_disk")
     if wrong_disk is not None:
         killed("610 a1 the disk", any("vague entry" in p for p in wrong_disk.check_order(w610_order(root, scope="assets").read_text(encoding="utf-8"), [], [root])))
+
+
+def test_610_words_what_forbidden_protects(tmp):
+    """A1: below a folder of SCOPE a FORBIDDEN entry that names no place protects nothing (scope_check.py passes the change), so the order stops and shows how
+    to write it; beside SCOPE entries that are single files it is said, for any other file is outside anyway (not in a shared checkout: it stops there too). Two fixed forms hold no path."""
+    root = tmp / "w610_forbidden"
+    root.mkdir()
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=root, check=True, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    git("init", "-q")
+    f502_write(root, {"src/pay/charge.py": "a = 1\n", "src/menu/list.py": "a = 1\n", "src/.hidden/x.py": "a = 1\n", "LICENSE": "free\n", "money.py": "a = 1\n"})
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    orders = tmp / "w610_forbidden_orders"
+    orders.mkdir()
+
+    def order(scope, forbidden, name="WO-001-a.md"):
+        text = re.sub(r"(SCOPE:\n)(- .*\n)+", lambda m: m[1] + "".join(f"- {s}\n" for s in scope), ORDER.format(base=base), count=1)
+        return _write_text(orders / name, re.sub(r"(FORBIDDEN:\n)(- .*\n)+", lambda m: m[1] + "".join(f"- {i}\n" for i in forbidden), text))
+    look = lambda scope, *forbidden: run("gate_check.py", "--order", order(scope, forbidden), cwd=root)  # noqa: E731
+    held = lambda: run("scope_check.py", "--order", orders / "WO-001-a.md", "--repo", root)  # noqa: E731
+    for name, scope in {"a glob": ["src/**"], "a folder": ["src/"], "a folder without a slash": ["src"], "one folder among files": ["money.py", "src/*.py"]}.items():
+        code, out = look(scope, "docs/**", "別人正在寫的部分")
+        check(f"610 a1 SCOPE has {name}: stopped", code == 1 and "FORBIDDEN: vague entry: 別人正在寫的部分" in out, out[-600:])
+    code, out = look(["src/**"], "docs/**", "the important part", "別人正在寫的部分")
+    check("610 a1 all at once, both forms to copy, and what is there", code == 1 and "vague entry: the important part、別人正在寫的部分（" in out and "`- ACTION: the important part`" in out
+          and "`- OUTSIDE_SCOPE`" in out and "SCOPE 底下有：src/menu/、src/pay/。" in out and ".hidden" not in out, out[-900:])
+    for name, forbidden in {"the path": ["docs/**", "src/pay/**"], "what is not done": ["ACTION: 不推送", "ACTION：no new packages", "`ACTION: x`"], "everything else": ["OUTSIDE_SCOPE"], "nothing": ["NONE"]}.items():
+        code, out = look(["src/**"], *forbidden)
+        check(f"610 a1 {name}: fine", code == 0 and "指不出" not in out and "NOT_CHECKED FORBIDDEN" not in out, out[-600:])
+    code, out = look(["src/**"], "docs/**", "ACTION:")
+    check("610 a1 ACTION without what", code == 1 and "ACTION: 後面是空的" in out, out[-600:])
+    code, out = look(["src/**"], "ACTION: <填這裡>")
+    check("610 a1 ACTION left to fill in", code == 1 and "placeholder left" in out, out[-600:])
+    code, out = look(["ACTION: 不推送"], "NONE")
+    check("610 a1 ACTION is no SCOPE", code == 1 and "SCOPE: vague entry" in out, out[-600:])
+    f502_write(root, {"src/pay/charge.py": "a = 2\n"})
+    for name, forbidden, want in (("words protect nothing", ["docs/**", "付款那一段"], 0), ("the path does", ["docs/**", "src/pay/**"], 1), ("the fixed forms hold no path", ["ACTION: 不推送", "OUTSIDE_SCOPE"], 0)):
+        order(["src/**"], forbidden)
+        code, out = held()
+        check(f"610 a1 a change below SCOPE: {name}", code == want, out[-600:])
+    f502_write(root, {"src/pay/charge.py": "a = 1\n", "money.py": "a = 2\n"})
+    for scope in (["src/menu/list.py"], ["src/menu/list.py", "LICENSE"]):
+        code, out = look(scope, "docs/**", "其他相關檔案")
+        check(f"610 a1 SCOPE is {len(scope)} single files: said, not stopped", code == 0 and "FORBIDDEN: 其他相關檔案: 指不出是哪個檔" in out, out[-600:])
+        code, out = held()
+        check(f"610 a1 SCOPE is {len(scope)} single files: another file is outside", code == 1 and "OUTSIDE   money.py" in out, out[-600:])
+    text = order(["src/menu/list.py"], ["docs/**", "其他相關檔案"]).read_text(encoding="utf-8")
+    _write_text(orders / "WO-001-a.md", text.replace("BASE_REF ", "WORKTREE       = 共用 checkout\nBASE_REF ", 1))
+    code, out = held()
+    check("610 a1 a shared checkout: another file that changed is not checked", code == 0 and "OTHER     money.py" in out, out[-600:])
+    code, out = run("gate_check.py", "--order", orders / "WO-001-a.md", cwd=root)
+    check("610 a1 a shared checkout: so it stops there too", code == 1 and "FORBIDDEN: vague entry: 其他相關檔案" in out, out[-600:])
+    shared = (orders / "WO-001-a.md").read_text(encoding="utf-8")
+    gate = load_tool_240("gate_check")
+    old, notes = order(["src/**"], ["docs/**", "其他相關檔案"]).read_text(encoding="utf-8"), []
+    check("610 a1 sent under older rules and not changed: said, not stopped", not any("vague" in p for p in gate.check_order(old, notes, [root], True)) and any("vague entry: 其他相關檔案" in n for n in notes), str(notes))
+    stops = lambda m, scope, *forbidden: any("vague" in p for p in m.check_order(order(scope, forbidden).read_text(encoding="utf-8"), [], [root]))  # noqa: E731
+    for tag, edit, seen in (("folder", ("if vague and (folders or ", "if vague and ("), lambda m: not stops(m, ["src/**"], "docs/**", "其他相關檔案")),
+                            ("single files", ("if vague and (folders or ", "if vague and (True or "), lambda m: stops(m, ["src/menu/list.py"], "docs/**", "其他相關檔案")),
+                            ("a shared checkout", (' or sibling_tool("scope_check").shared_mode(text, False)):', "):"), lambda m: not any("vague" in p for p in m.check_order(shared, [], [root]))),
+                            ("fixed forms", ('if sibling_tool("scope_check").names_files(item)]', "]"), lambda m: stops(m, ["src/**"], "docs/**", "ACTION: 不推送"))):
+        bad = mutant(TOOLS / "gate_check.py", [edit], f"w610_forbid_{len(tag)}")
+        if bad is not None:
+            killed(f"610 a1 FORBIDDEN, {tag}", seen(bad))
 
 
 def test_610_words_what_a_row_is_checked_by(tmp):

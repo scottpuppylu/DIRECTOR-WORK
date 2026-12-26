@@ -46990,8 +46990,8 @@ def test_ki_419_a_vague_word_fails_an_order(tmp):
     code, out = look("WO-004-d.md")
     check("ki419 禁止: nothing in the list names a place", code == 1 and "FORBIDDEN: vague entry" in out, out)
     code, out = look("WO-005-e.md")
-    check("ki419 禁止: one beside a place is said, not stopped (scope_check.py holds what is not in SCOPE)", code == 0 and "FORBIDDEN: 其他相關檔案: 指不出是哪個檔" in out, out)
-    module = mutant(TOOLS / "gate_check.py", [("            if not names_place(item, text, roots):", "            if False:")], "ki419v_the")
+    check("ki419 禁止: one beside a place, below a folder of SCOPE", code == 1 and "FORBIDDEN: vague entry: 其他相關檔案" in out, out)
+    module = mutant(TOOLS / "gate_check.py", [('if key != "FORBIDDEN" and not names_place(item, text, roots):', "if False:")], "ki419v_the")
     if module is not None:
         killed("ki419 the entry", not any("vague" in p for p in module.check_order((top / "WO-001-a.md").read_text(encoding="utf-8"), [])))
 

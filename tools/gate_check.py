@@ -428,6 +428,52 @@ def on_disk(root, bare):
         return False
 
 
+def opens_a_folder(item, roots):
+    """6.1.0 (KI-515): whether a SCOPE entry lets more than the one file it names be changed, as scope_check.py matches it: a wildcard, a folder, or a
+    name without an extension that is not a file here."""
+    bare = sibling_tool("scope_check").without_note(item).strip().lstrip("/")
+    if unset(item) or re.search(r"[*?]|/$", bare) or any(os.path.isdir(root / bare) for root in roots):
+        return not unset(item)
+    return not re.search(r"\.\w+$", bare) and not any(os.path.isfile(root / bare) for root in roots)
+
+
+def paths_below(items, roots):
+    """A few paths that are there below the folders of ITEMS, to choose from."""
+    found = []
+    for item in items:
+        bare = sibling_tool("scope_check").without_note(item).strip().lstrip("/")
+        base = re.split(r"[*?]", bare)[0].rpartition("/")[0] if re.search(r"[*?]", bare) else bare.rstrip("/")
+        folder = next((root / base for root in roots if base and os.path.isdir(root / base)), None)
+        try:
+            names = sorted(n for n in os.listdir(folder) if n[0] not in "._")[:4] if folder else []
+        except OSError:  # a folder that may not be read offers nothing
+            names = []
+        found += [f"{base}/{n}" + ("/" if os.path.isdir(folder / n) else "") for n in names]
+    return list(dict.fromkeys(found))[:8]
+
+
+def check_forbidden(items, text, problems, notes, roots):
+    """6.1.0 (KI-515): the FORBIDDEN entries that name no place, all at once. What SCOPE does not list is outside anyway (scope_check.py), so where
+    SCOPE is single files one is only said; below a folder of SCOPE, or in a shared checkout (files of others are not checked there), it would protect
+    nothing, so it stops the order. Two fixed forms hold no path:
+    `ACTION: <what is not done>` (the worker says it back, work_rules.md) and `OUTSIDE_SCOPE`."""
+    about = [item for item in items if sibling_tool("scope_check").names_files(item)]
+    if any(re.fullmatch(r"ACTION[ \t]*[:：][ \t]*", item) for item in items):
+        problems.append("FORBIDDEN: ACTION: 後面是空的；寫 `- ACTION: 不做的事`")
+    folders = [item for item in parse_list(text, "SCOPE") or [] if opens_a_folder(item, roots)]
+    vague = [item for item in about if not blank(item) and not PLACEHOLDER.search(CODE.sub("", item)) and not names_place(item, text, roots)]
+    unknown = [item for item in vague if not_looked_up(item, text, roots)]
+    notes += [f"NOT_CHECKED FORBIDDEN: {item}: 這台電腦沒有這張單的專案，查不到是不是資料夾" for item in unknown]
+    vague = [item for item in vague if item not in unknown]
+    if vague and (folders or sibling_tool("scope_check").shared_mode(text, False)):
+        inside = paths_below(folders, roots)
+        problems.append(f"FORBIDDEN: vague entry: {'、'.join(vague)}（看不出是哪個檔或資料夾，程式擋不到。每一項改成一種：要保護的檔寫路徑，"
+                        f"例如 `- {inside[0] if inside else 'src/pay/**'}`；不是檔案、是不做的事，寫 `- ACTION: {vague[0]}`；SCOPE 以外全部就寫 `- OUTSIDE_SCOPE`。"
+                        + (f"SCOPE 底下有：{'、'.join(inside)}。" if inside else "") + "名字真的長這樣就用反引號包起來）")
+    else:
+        notes += [f"FORBIDDEN: {item}: 指不出是哪個檔，程式不照這一項擋；沒列在 SCOPE 的檔照樣算越界" for item in vague]
+
+
 def not_looked_up(item, text, roots):
     """One file name's worth of characters, and nothing the order names is on this disk: the project is not here, so whether it is a folder is not known."""
     named = [n for n in re.findall(r"(?m)^[ \t]*-[ \t]+`?([\w./\\-]+)", text) if n.strip("./\\")]
@@ -488,13 +534,14 @@ def check_paths(key, text, problems, notes, roots=()):
     elif not items:
         problems.append(f"{key}: no entries (write `- NONE` when nothing applies)")
     else:
-        held = key == "FORBIDDEN" and any(not unset(item) and names_place(item, text, roots) for item in items)  # what is not in SCOPE is outside anyway (scope_check.py)
+        if key == "FORBIDDEN":
+            check_forbidden(items, text, problems, notes, roots)
         for item in items:
             if not filled(key, item, problems):
                 continue
-            if not names_place(item, text, roots):
-                notes.append(f"NOT_CHECKED {key}: {item}: 這台電腦沒有這張單的專案，查不到是不是資料夾") if not_looked_up(item, text, roots) else notes.append(
-                    f"{key}: {item}: 指不出是哪個檔，程式不照這一項擋；沒列在 SCOPE 的檔照樣算越界") if held else problems.append(f"{key}: vague entry: {item}（看不出是哪個檔或資料夾；{PLACE_WAYS}）")
+            if key != "FORBIDDEN" and not names_place(item, text, roots):
+                notes.append(f"NOT_CHECKED {key}: {item}: 這台電腦沒有這張單的專案，查不到是不是資料夾") if not_looked_up(item, text, roots) else problems.append(
+                    f"{key}: vague entry: {item}（看不出是哪個檔或資料夾；{PLACE_WAYS}）")
             if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
@@ -1700,7 +1747,7 @@ def required_changes(text, problems, notes=None, roots=()):
     scope_check = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(scope_check)
     scope = [scope_check.glob_regex(g) for g in parse_list(text, "SCOPE") or [] if g != "NONE"]
-    forbidden = [(g, scope_check.glob_regex(g)) for g in parse_list(text, "FORBIDDEN") or [] if g != "NONE"]
+    forbidden = [(g, scope_check.glob_regex(g)) for g in parse_list(text, "FORBIDDEN") or [] if scope_check.names_files(g)]
     for item in required:
         path = scope_check.without_note(item).lstrip("/")
         rule = next((g for g, rx in forbidden if rx.fullmatch(path)), None)
