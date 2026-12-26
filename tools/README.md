@@ -1331,6 +1331,7 @@ python -I -X utf8 flag_check.py --flags 開關.json --log 執行.log [--before "
 python -I -X utf8 selftest.py                     # 完整測試，一組一組跑；發版只認完整測試
 python -I -X utf8 selftest.py --jobs 6            # 一樣是完整測試，同時跑 6 組
 python -I -X utf8 selftest.py --quick             # 基本檢查，一兩分鐘
+python -I -X utf8 selftest.py --fast --jobs 4     # 2 秒內跑得完的組全跑，約一分鐘；雲端同時跑這個，紅了最早知道
 python -I -X utf8 selftest.py --changed [基準]    # 只跑和這次改動有關的測試組；基準預設 HEAD（還沒 commit 的改動）
 python -I -X utf8 selftest.py --near [基準]       # 地基的組，加上直接用到改動的組；會寫另外有幾組沒跑
 python -I -X utf8 selftest.py --part 1/2          # 完整測試平均分成兩份的第一份；全部份數都過才等於完整測試
@@ -1340,8 +1341,8 @@ python -I -X utf8 selftest.py --pick +組,組         # 只跑這些（-組 是�
 python -I -X utf8 selftest.py --looks-at           # Linux：另外記下每組開過哪些檔
 python -I -X utf8 selftest.py --cloud-plan         # try.yml：這次推送要跑哪些組
 python -I -X utf8 selftest.py --cloud-count        # 雲端最後一個工作：計畫的組是不是都跑完
-python -I -X utf8 selftest.py --release-plan       # selftest.yml：哪些已經有綠燈證明過，不必再跑
-python -I -X utf8 selftest.py --release-part 系統 K/N   # selftest.yml：一台機器做計畫選的那一份
+python -I -X utf8 selftest.py --release-plan       # selftest.yml：哪些已經有綠燈證明過，不必再跑；其他的照每組實際秒數分給各台
+python -I -X utf8 selftest.py --release-part 系統 K/N   # selftest.yml：一台機器做計畫分給它的那一份
 ```
 
 6.0.0（KI-391）：GitHub Actions 分工並行。完整測試在 Windows 分兩份、每台同時跑四組；新測試重跑兩次（完整測試那次算第 1 次）、沒有 git 的那一輪各是獨立的工作。
@@ -1674,7 +1675,7 @@ python -I -X utf8 tools/regress_all.py --tests-from 舊提交                   
 - 登記表 `tools/REGRESSIONS.json`（`"schema": "dw-regressions/1"`）：`tests` 每項寫 `name`（selftest 的測試組名）、`ki`（守的已知問題，`KI-<n>`，可多個）、`added`（測試所在的版本；還沒發的版本就是新測試）、`expect`（預期值從哪裡來：規則、規格、量到的結果；不能是被測的程式自己算的），可加 `layer`（預設 base；變體寫 cld、agy…）和 `suite`（預設 `tools/selftest.py`）。變體自己的測試登記在 `adapters/<x>/REGRESSIONS.json`（同一格式），沒給 `--registry` 時和基板的一起讀；同一個名字出現在兩份裡是 `REG_DUPLICATE`（5.0.0 C2W）。
 - 6.0.0（KI-407）`--kept`：整合時不丟功能。程式從舊版（標籤或資料夾；`previous`＝上一個發布版）列出工具、子指令、選項和可填的值、結束碼、會回報的代號、守門規則做什麼、hook 事件、設定鍵、範本和欄位、文件章節、測試和每一個檢查，逐項看這一版還在不在。不在的要在 `tools/KEPT.json` 寫去處：`to`（搬到哪，那個地方要真的存在），或 `now`／`changed` 加 `because`（改成什麼、依據誰的決定）。原本會擋、現在只提醒的寫 `"as": "reminder"` 和 `seen`（代理在哪裡看得到）；還沒證明送得到就寫 `not_proven`，平常會過，`release.py` 會停。沒交代的有一筆就 exit 1。
   - `--old-tests`：拿舊版自己的自測來跑這一版的工具，抓「名字還在、做的事變了」；雲端每次都跑。過不了的檢查要在 `KEPT.json` 寫一列 `"kind": "old test"`：`name` 是測試組，`checks` 列出那幾項檢查的開頭，`because` 是依據；同一組裡沒列到的照樣算失敗。靠運氣才過的舊檢查另外寫 `by`：我們自己那個每次都準的測試，當場跑過才算數（KI-498）。跑哪些由程式讀舊版的 `main()` 和 `tools/selftests/` 決定；不帶 `--old-tests` 的 `--kept` 會先問舊版的自測認不認得這份名單，對不上就 exit 1，問不到時印 `OLD_GROUPS … NOT_CHECKED`（KI-505）。舊測試要改掉的那行程式在新版已經改寫時，記成 `old_code`，不算功能不見。
-  - `--old-tests` 也逐筆比（6.0.0，KI-419）：舊自測對工具的每一次呼叫，兩版各做一次，看放行、問、擋哪一種；另外把 `tools/samples/orders/` 的真實工單逐欄拿掉、留白、換成空話，兩版各查一次（`--only orders` 只跑這段）。最後一行 `FOUNDATION: PASS|FAIL stopped_by_old= stopped_by_new= let_through= ...`。舊版擋、新版放過的，`KEPT.json` 要有一列 `"kind": "looser"`（`name`、`tool`、`call`），理由只有兩種：`user_words`＋`covers`（使用者原話和它管到哪），或 `false_stop`＋`happened`＋`still_caught`（哪個誤擋、真的發生過的事、證明同類壞例子仍擋的檢查）。
+  - `--old-tests` 也逐筆比（6.0.0，KI-419）：舊自測對工具的每一次呼叫，兩版各做一次，看放行、問、擋哪一種；另外把 `tools/samples/orders/` 的真實工單逐欄拿掉、留白、換成空話，兩版各查一次（`--only orders` 只跑這段）。最後一行 `FOUNDATION: PASS|FAIL stopped_by_old= stopped_by_new= let_through= ... not_seen=`。舊自測在自己程序裡直接回答的呼叫也記（KI-516）；有一組沒全記到，`not_seen` 就不是 0，算 FAIL。一筆都沒比到時印 `FOUNDATION: NOT_COMPARED 沒有比到`，結束碼 2，不算通過；沒得比的組和原因列在 `NOTHING_TO_COMPARE`（KI-525）。`--dealt` 給雲端用：這些組只是一輪裡某台機器的份，沒得比不算紅，原因照列。舊版擋、新版放過的，`KEPT.json` 要有一列 `"kind": "looser"`（`name`、`tool`、`call`），理由只有兩種：`user_words`＋`covers`（使用者原話和它管到哪），或 `false_stop`＋`happened`＋`still_caught`（哪個誤擋、真的發生過的事、證明同類壞例子仍擋的檢查）。
   - 你的專案整合工具或測試時也能用：`--repo 新資料夾 --kept 舊資料夾`。看得懂 Python 的選項和測試、JS／TS 的測試名稱、Markdown 章節；別的語言只看檔案在不在。
 - 修好一個已知問題，就把它的測試登記進去；之後刪掉、改名、不再被 main() 跑到、被跳過，`regress_all` 都判 FAIL：`REG_MISSING`、`REG_NOT_IN_SUITE`、`REG_SKIPPED`（selftest 的具名 SKIP 在這裡算失敗）、`REG_FAILED`、`REG_CRASH`、`REG_NO_CHECKS`（跑了但沒有任何檢查）、`REG_NO_COUNTER`（測試檔沒有計數或失敗清單：認 total／checks／TOTAL／CHECKS 和 failures／FAILURES，數不到就不能算過，KI-208）。登記表本身：`REG_SCHEMA`（exit 2）、`REG_FIELD`、`REG_DUPLICATE`；`--only` 寫了沒登記的名字 `REG_UNKNOWN_ONLY`。
 - 每個測試在同一個程序裡、用 selftest 自己的 `guarded` 跑，各用自己的暫存子資料夾（5.0.0 C2W：兩個測試寫同名檔不會再撞到）。`--check` 只做不用跑的檢查（在不在、main() 有沒有跑、欄位）。

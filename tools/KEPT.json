@@ -117,9 +117,10 @@
    "kind": "old test",
    "name": "test_b20_speed_the_two_workflows",
    "checks": [
-    "mutation b20 471 workflows: a release leaves out what nobody planned:"
+    "mutation b20 471 workflows: a release leaves out what nobody planned:",
+    "b20 471 the workflows:"
    ],
-   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫"
+   "because": "KI-499：發版輪改由雲端的計畫逐組決定（使用者 2026-12-26：「測試要減肥，不要做臃腫浪費時間的測試」），計畫的測試跟著改寫；KI-513：機器和各自的份由計畫一次給，不等 fast 那一台"
   },
   {
    "kind": "check",
@@ -566,7 +567,14 @@
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict build: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 3 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 3 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
   {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 4 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 4 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
-  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"}
+  {"kind": "looser", "name": "orders", "tool": "gate_check.py", "call": "strict tests: AC-1 cell 5 適當處理輸入", "user_words": "原話不放公開檔，見裁決 DD-4136、DD-4137；判斷涵蓋這一種的是總監（DD-4138）", "covers": "DD-4138，同「plain build: AC-1 cell 5 適當處理輸入」那一列：以前靠什麼擋、現在由誰看、證據和限度都一樣"},
+  {"kind": "old test", "name": "test_b20_498_an_old_test_that_fails_by_chance", "checks": ["b20 499 what an old test looked at stands beside", "b20 498 our own test passes: explained, and it says so"], "because": "KI-513：regress_all.py 讀系統紀錄時用同一版 selftest.py 的函式，舊的 selftest.py 還沒有。KI-525：單跑一組、一筆都沒比到時不再算通過，雲端那一份加 --dealt；新的同名測試照驗這兩點"},
+  {"kind": "old test", "name": "test_ki_407_the_old_tests_on_the_new_tools", "checks": ["ki407 explained, with its reason"], "because": "KI-525：單跑一組、一筆都沒比到時不再算通過（總監 2026-12-27）；新的同名測試加 --dealt 照驗"},
+  {"kind": "check", "name": "b20 499 chosen names said as marks and back", "now": "b20 499 a plan as text and back, short, and nothing a shell would read", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "b20 499 marks: {}: the run stops", "now": "b20 499 a plan: {}: the run stops", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "b20 499 a machine of Windows: first, again, without git", "now": "b20 499 a machine of Windows: first, again, without git, each on its Python", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "b20 499 a machine of Linux: it writes down what they look at, the first one does the small checks", "now": "b20 499 a machine of Linux: it writes down what they look at", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"},
+  {"kind": "check", "name": "b20 499 the second machine does not repeat them", "now": "b20 499 another machine does not repeat them", "because": "KI-513：每一組改按實際秒數分給機器，每台收到自己那份的組名，最後核對每一組剛好跑一次；計畫的測試跟著改寫"}
  ],
  "calls": []
 }

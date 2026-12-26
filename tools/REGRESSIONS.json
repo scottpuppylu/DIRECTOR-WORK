@@ -6108,6 +6108,46 @@
       "expect": "A line of reading commands alone that names consent.py is not told; every known way of running it, and a line that is not understood, still is"
     },
     {
+      "name": "test_b20_513_an_old_test_starts_ready_made",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the suite of the previous release was read again by each of 1,960 processes; now once, only that very file is used, and a folder that holds one name more counts as different"
+    },
+    {
+      "name": "test_b20_513_a_traced_run_takes_the_next_group",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "four lists made before ended up to a minute and a half apart; a group whose process ends, and a traced run that ends, are failures"
+    },
+    {
+      "name": "test_b20_speed_dealt_to_the_machines",
+      "ki": "KI-513",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one machine of three worked 29 minutes while the others were done after 17; the groups are dealt out by the seconds they took, each on exactly one machine, and one that is on none sends the round back to the fixed matrix"
+    },
+    {
+      "name": "test_b20_516_a_call_answered_in_the_process_is_compared",
+      "ki": "KI-516",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool that lets one call through which the earlier version stopped fails the comparison, also when the self-test answered the call in its own process; a group whose calls were not seen is no pass"
+    },
+    {
+      "name": "test_b20_525_nothing_compared_is_no_pass",
+      "ki": "KI-525",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a comparison of the earlier version with this one that compared not one call says so and is no pass; each group without a compared call is named with its reason, and a call is recognized though its folder has a name made up at each run"
+    },
+    {
       "name": "test_610_a_disk_is_no_project",
       "ki": "KI-521",
       "added": "6.1.0",
