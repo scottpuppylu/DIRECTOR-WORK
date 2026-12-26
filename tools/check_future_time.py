@@ -186,8 +186,11 @@ def scan(paths, now=None, tz=None, slack_min=10):
         said = future_stamps(text, now, tz, slack_min)
         found = future_stamps(text, now, tz, slack_min, fields=True)
         future, fields = future + len(said), fields + len(found)
-        for n, stamp in sorted({row[:2] for row in said + found}):
-            lines.append(f"~ WARN FUTURE_TIMESTAMP {path.as_posix()}:{n} {stamp} is later than now {at}（是紀錄就照時鐘改；真的是以後的，同一行加（未來））")
+        written = {row[:2] for row in found}
+        for n, stamp in sorted(written | {row[:2] for row in said}):
+            how = "這一格是寫下的時間：照時鐘改；真的是以後的，同一行加（未來）" if (n, stamp) in written else \
+                "是約定的日子就在同一行寫「預計」或「截止」，別的語言加（未來）；是記錄時間就照時鐘改"
+            lines.append(f"~ WARN FUTURE_TIMESTAMP {path.as_posix()}:{n} {stamp} is later than now {at}（{how}）")
     return lines, future, read, stamps, fields
 
 

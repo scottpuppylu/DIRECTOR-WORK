@@ -451,20 +451,11 @@
   },
   {
    "kind": "old test",
-   "name": "test_b3a_word_lists_that_only_remind",
-   "checks": [
-    "b3a 26 a later date is asked about"
-   ],
-   "because": "KI-515：見 DD-4129；行首的日期一律列成 NOTE，不看旁邊有沒有「預計」"
-  },
-  {
-   "kind": "old test",
    "name": "test_b3a_words_in_orders_reports_and_plans",
    "checks": [
-    "b3a 5 examples under another heading",
     "test_b3a_words_in_orders_reports_and_plans DIED"
    ],
-   "because": "KI-515：見 DD-4129；反例的節名和含糊字不再擋，讀字放行的那一步一起拿掉；發版和交件真的跑每條規則的例子（610 a8）"
+   "because": "KI-515：見 DD-4129；含糊字不再擋，讀字放行的那一步一起拿掉"
   },
   {
    "kind": "old test",
@@ -506,14 +497,6 @@
     "ki419 a vague entry fails: docs/適當/**"
    ],
    "because": "KI-515：見 DD-4129；資料夾名字裡有「適當」是誤擋；看不出是哪個檔的照樣不過（610 a1）"
-  },
-  {
-   "kind": "old test",
-   "name": "test_ki_383_future_time_field",
-   "checks": [
-    "test_ki_383_future_time_field DIED"
-   ],
-   "because": "KI-515：見 DD-4129；函式的參數 fields 改名 where；新的同名測試照驗"
   },
   {
    "kind": "old test",

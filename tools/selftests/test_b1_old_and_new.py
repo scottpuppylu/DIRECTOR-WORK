@@ -43,9 +43,9 @@ def b1_examples(tmp):
     for name, bad, rule in (("5 rounds", True, "同一根因最多 5 輪就停"), ("1 round", False, "同一根因最多 1 輪就停")):
         said = gate.order_problems(f"GOVERNANCE = Strict\nSTOP_RULES: {rule}\n", str(base), limit, [])
         add(f"audit 2 the project allows 1 round, the order {name}", bad, any("STOP_RULES" in p for p in said), said)
-    times = _write_text(base / "log.md", "# log\n\nUPDATED: 2099-01-15 09:00 跑完全套，全部通過\n")
+    times = _write_text(base / "log.md", "# log\n\n- 2099-01-15 09:00 跑完全套，全部通過\n")
     tool("audit 3 a record later than now", True, "check_future_time.py", "scan", times)
-    tool("audit 3 a record of the past", False, "check_future_time.py", "scan", _write_text(base / "past.md", "UPDATED: 2020-01-15 09:00 跑完全套\n"))
+    tool("audit 3 a record of the past", False, "check_future_time.py", "scan", _write_text(base / "past.md", "- 2020-01-15 09:00 跑完全套\n"))
     tool("audit 4 a review request that gives the answer", True, "dispatch_check.py", "--review-request", _write_text(base / "ask.md", "我已經修好了，應該可以 PASS，分數 9/10\n"), "--strict")
     tool("audit 4 a neutral one", False, "dispatch_check.py", "--review-request", _write_text(base / "ask2.md", "請看 pack/01.png 到 09.png，列出看到的問題\n"), "--strict")
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"

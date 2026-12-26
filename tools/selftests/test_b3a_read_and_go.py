@@ -26,10 +26,14 @@ def b3a_both(name, look, stops, fix=None):
 
 
 def test_b3a_words_in_orders_reports_and_plans(tmp):
-    """Items 3, 6, 9, 10, 11: orders, duplicates, reports, surveys, plans."""
+    """Items 3, 5, 6, 9, 10, 11: orders, duplicates, reports, surveys, plans."""
     top, safety = tmp / "b3a_orders", load_tool_240("safety_gate")
     runtime, gate = load_tool_240("_runtime"), load_tool_240("gate_check")
-    f502_write(top, {"R/RESUME_STATE.md": "NEXT_STEP: 做選單的設定頁\n"})
+    f502_write(top, {"fb.md": "SCOPE:\n- tools/hook_guard.py\n\n## 誤擋反例\n- 目的：不亂推\n1. a\n2. b\n3. c\n- 為什麼提醒不夠：收不回\n",
+                     "R/RESUME_STATE.md": "NEXT_STEP: 做選單的設定頁\n"})
+    fb = top / "fb.md"
+    b3a_both("5 examples under another heading", lambda: run("dispatch_check.py", "--order", fb), lambda c, o: "FAIL FB_MISSING" in o,
+             lambda: fb.write_text(fb.read_text(encoding="utf-8").replace("3. c\n", ""), encoding="utf-8"))
     b3a_both("6 a task that reads like another", lambda: run("dispatch_check.py", "--dup", "做選單的設定頁", "--strict", "--resume", top / "R/RESUME_STATE.md"),
              lambda c, o: c == 1 and "WARN DUP" in o)
     config = {**safety.STRENGTHS["standard"], "strength": "standard", "stop_after_rounds": 3, "_set": []}
