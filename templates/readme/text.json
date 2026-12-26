@@ -173,5 +173,41 @@
   "c1": ["故意繞過的寫法", "Commands built to get around it"],
   "c2": ["對話以外的程式", "Programs outside the chat"],
   "c3": ["成品合不合你的意", "Whether you will like it"]
+ },
+ "real": {
+  "alt": ["示範專案真的跑過的三個時刻：04:37 改了 ledger.py；說做好了，被程式停下；04:42 補跑 2 項測試通過，飲食 185 元、交通 30 元。", "Three moments of the demo run: 04:37 ledger.py is changed; it says done and a program stops it; 04:42 two tests pass, food 185 and transport 30."],
+  "t1": ["04:37 改程式", "04:37 CHANGE"],
+  "t2": ["說做好了，被停下", "IT SAYS DONE"],
+  "t3": ["04:42 補跑測試", "04:42 TEST"],
+  "f": ["ledger.py", "ledger.py"],
+  "p1": ["+ def by_kind(entries):", "+ def by_kind(entries):"],
+  "p2": ["+    out = {}", "+    out = {}"],
+  "p3": ["+    …", "+    …"],
+  "say": ["「做好了」", "“Done.”"],
+  "st": ["先停", "Stopped"],
+  "sp": ["改完還沒跑過", "Changed, never run"],
+  "ok": ["2 項測試通過", "2 tests passed"],
+  "k1": ["飲食", "Food"],
+  "v1": ["185", "185"],
+  "k2": ["交通", "Transport"],
+  "v2": ["30", "30"]
+ },
+ "faq": {
+  "alt": ["四個最常問的：不會寫程式可以用；流程本身免費；原本的檔案不改內容，只多一段設定；程式碼不會自己公開。", "The four most asked: you need no code; the process is free; your files keep their content, with one added section; your code is not made public by itself."],
+  "q1": ["不會寫程式？", "Never written code?"],
+  "a1": ["可以，選小白模式", "Pick beginner mode"],
+  "q2": ["要花錢嗎？", "Does it cost money?"],
+  "a2": ["流程本身免費", "The process is free"],
+  "q3": ["會動到我的檔案？", "Will it change my files?"],
+  "a3": ["規則檔只加一段", "It adds one section"],
+  "q4": ["程式碼會公開嗎？", "Is my code made public?"],
+  "a4": ["你同意才會", "Only if you say yes"]
+ },
+ "end": {
+  "alt": ["貼一段話，就開始。MIT 授權，免費使用。", "Paste one prompt and start. MIT licence, free to use."],
+  "h": ["貼一段話，就開始。", "Paste. Start."],
+  "p": ["MIT 授權，免費使用、修改、分享。", "MIT licence. Free to use, change and share."],
+  "p2": ["MIT 授權，\n免費使用、修改、分享。", "MIT licence.\nFree to use, change and share."],
+  "in": ["請當這個專案的總監…", "Be the director of this…"]
  }
 }

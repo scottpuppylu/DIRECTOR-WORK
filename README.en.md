@@ -126,6 +126,13 @@ The base holds the rules and tools and is tied to no platform. The four platform
 
 The text below was printed by the tools (long lines are cut or wrapped) in a demo project: a small budget tool that needed a total for each category. The tools print Traditional Chinese, so a translation follows each block.
 
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/real-en-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/real-en-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/real-en-wide-dark.svg">
+  <img src="assets/readme/real-en-wide-light.svg" alt="Three moments of the demo run: 04:37 ledger.py is changed; it says done and a program stops it; 04:42 two tests pass, food 185 and transport 30." width="100%">
+</picture>
+
 **1. The order comes first** (excerpt)
 
 ```text
@@ -247,6 +254,13 @@ The full table of guards and known limits is in the [user guide](docs/14_user_gu
 
 ## Questions
 
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/faq-en-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/faq-en-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/faq-en-wide-dark.svg">
+  <img src="assets/readme/faq-en-wide-light.svg" alt="The four most asked: you need no code; the process is free; your files keep their content, with one added section; your code is not made public by itself." width="100%">
+</picture>
+
 <details>
 <summary>I cannot write code. Can I use it?</summary>
 
@@ -289,3 +303,12 @@ The old prompt still works. To upgrade, say: "Upgrade DIRECTOR-WORK in this proj
 [MIT licence](LICENSE). Text and methods taken from others are listed in [`NOTICE`](NOTICE); the projects each version borrowed from are under Credits in [`CHANGELOG.md`](CHANGELOG.md).
 
 More, in Traditional Chinese: [user guide](docs/14_user_guide.md) · [why this exists](PURPOSE.md) · [what changed in each version](CHANGELOG.md)
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/end-en-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/end-en-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/end-en-wide-dark.svg">
+  <img src="assets/readme/end-en-wide-light.svg" alt="Paste one prompt and start. MIT licence, free to use." width="100%">
+</picture>
+
+[Back to the top to copy the prompt](#start)

@@ -179,6 +179,8 @@ The base holds the rules and tools and is tied to no platform. The four platform
 
 下面都是工具實際印出來的字（太長的有節錄、換行），來自一個示範專案：記帳小工具，要加上每一類的小計。
 
+![real]
+
 **1. 工單先寫清楚**（節錄）
 
 ```text
@@ -220,6 +222,8 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 ## One real run
 
 The text below was printed by the tools (long lines are cut or wrapped) in a demo project: a small budget tool that needed a total for each category. The tools print Traditional Chinese, so a translation follows each block.
+
+![real]
 
 **1. The order comes first** (excerpt)
 
@@ -375,6 +379,8 @@ The full table of guards and known limits is in the [user guide](docs/14_user_gu
 @zh
 ## 常見問題
 
+![faq]
+
 <details>
 <summary>我不會寫程式，可以用嗎？</summary>
 
@@ -411,6 +417,8 @@ The full table of guards and known limits is in the [user guide](docs/14_user_gu
 </details>
 @en
 ## Questions
+
+![faq]
 
 <details>
 <summary>I cannot write code. Can I use it?</summary>
@@ -456,10 +464,18 @@ The old prompt still works. To upgrade, say: "Upgrade DIRECTOR-WORK in this proj
 [MIT 授權](LICENSE)。用到別人的做法和文字列在 [`NOTICE`](NOTICE)，每一版借用的專案列在 [`CHANGELOG.md`](CHANGELOG.md) 的 Credits。
 
 想看更多：[使用說明](docs/14_user_guide.md) · [為什麼做這個](PURPOSE.md) · [每一版改了什麼](CHANGELOG.md)
+
+![end]
+
+[回到最上面，複製那一段](#start)
 @en
 ## Licence and credits
 
 [MIT licence](LICENSE). Text and methods taken from others are listed in [`NOTICE`](NOTICE); the projects each version borrowed from are under Credits in [`CHANGELOG.md`](CHANGELOG.md).
 
 More, in Traditional Chinese: [user guide](docs/14_user_guide.md) · [why this exists](PURPOSE.md) · [what changed in each version](CHANGELOG.md)
+
+![end]
+
+[Back to the top to copy the prompt](#start)
 @@

@@ -126,6 +126,13 @@
 
 下面都是工具實際印出來的字（太長的有節錄、換行），來自一個示範專案：記帳小工具，要加上每一類的小計。
 
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/real-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/real-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/real-zh-wide-dark.svg">
+  <img src="assets/readme/real-zh-wide-light.svg" alt="示範專案真的跑過的三個時刻：04:37 改了 ledger.py；說做好了，被程式停下；04:42 補跑 2 項測試通過，飲食 185 元、交通 30 元。" width="100%">
+</picture>
+
 **1. 工單先寫清楚**（節錄）
 
 ```text
@@ -243,6 +250,13 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 
 ## 常見問題
 
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/faq-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/faq-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/faq-zh-wide-dark.svg">
+  <img src="assets/readme/faq-zh-wide-light.svg" alt="四個最常問的：不會寫程式可以用；流程本身免費；原本的檔案不改內容，只多一段設定；程式碼不會自己公開。" width="100%">
+</picture>
+
 <details>
 <summary>我不會寫程式，可以用嗎？</summary>
 
@@ -285,3 +299,12 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 [MIT 授權](LICENSE)。用到別人的做法和文字列在 [`NOTICE`](NOTICE)，每一版借用的專案列在 [`CHANGELOG.md`](CHANGELOG.md) 的 Credits。
 
 想看更多：[使用說明](docs/14_user_guide.md) · [為什麼做這個](PURPOSE.md) · [每一版改了什麼](CHANGELOG.md)
+
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/end-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/end-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/end-zh-wide-dark.svg">
+  <img src="assets/readme/end-zh-wide-light.svg" alt="貼一段話，就開始。MIT 授權，免費使用。" width="100%">
+</picture>
+
+[回到最上面，複製那一段](#start)

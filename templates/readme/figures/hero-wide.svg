@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 580" width="1000" height="580" role="img">
 <rect class="bg s-ln" x="1" y="1" width="998" height="578" rx="12"/>
+<path class="ac" d="M478 1H13Q1 1 1 13V567Q1 579 13 579H478Z"/>
 <path class="so" d="M478 1.5H986Q998.5 1.5 998.5 14V566Q998.5 578.5 986 578.5H478Z"/>
-<text class="n ac w" x="44" y="58" font-size="14">{{tag}}</text>
-<text class="ink x " x="44" y="124" font-size="50">{{h}}</text>
-<text class="ink" x="44" y="330" font-size="19">{{p}}</text>
-<path class="z s-ln" d="M44 516H434"/>
-<text class="mu" x="44" y="546" font-size="15">{{foot}}</text>
+<text class="n bg w" x="44" y="66" font-size="15">{{tag}}</text>
+<text class="bg x " x="44" y="146" font-size="51">{{h}}</text>
+<text class="bg" x="44" y="352" font-size="19">{{p}}</text>
+<path class="z s-bg" d="M44 508H434"/>
+<text class="bg" x="44" y="536" font-size="16">{{foot}}</text>
 <path class="z s-ac" d="M536 116V176M610 412V456M726 490H752" stroke-width="3"/>
 <text class="n mu" x="506" y="38" font-size="13">{{l1}}</text>
 <rect class="ink" x="506" y="48" width="318" height="74" rx="14"/>
