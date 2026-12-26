@@ -29,6 +29,11 @@ background of an order and records that only name it.
   python -I -X utf8 tools/have_it.py lessons [ORDER.md ...] [--files PATH ...] [--about WORDS] [--foundation]     what was found out before (KI-420)
   python -I -X utf8 tools/have_it.py decisions FILE ...     each decision a file names, with what was said then
   python -I -X utf8 tools/have_it.py told [--director DIRECTOR]     all the user decided or corrected, whole (6.1.0, KI-511)
+  python -I -X utf8 tools/dw.py have "what you want to do"     everything at once (6.1.0, KI-529): have() here
+
+have looks in what DW itself brings (its documents, registered rules, tools and templates, of the version in use: RULES_TEXT.jsonl), in the
+project's own files where ways of working are kept (practice_places), in what the user said, and with find in the rest. The words only sort; the
+subjects of TOPICS.json hold what means the same in other words: a subject's name lists all of it.
 
 lessons reads ANTI_REPEAT_INDEX.md of the DIRECTOR folder ("have_it": {"lessons": "path"} in director_work.json names another file). With files: the
 entries that name one of them or its folder; else, and also, those that share a word with the work. An entry that happened twice comes
@@ -43,10 +48,12 @@ the cells of `who` (without it: the ids) of his rows begin; ended: how the state
 Last line HAVE_IT: FOUND|NONE|BROKEN or STOPPED_WORK: WARN|OK. Exit 0; 1 for BROKEN; 2 when it cannot run.
 """
 import argparse
+import collections
 import datetime
 import difflib
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import re
@@ -79,6 +86,7 @@ STOP_ROW = re.compile(r"停做[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
 START_ROW = re.compile(r"(?:重啟|恢復做)[ \t]*[:：][ \t]*([^|。；;（(\n]+)")
 CLOSED = re.compile(r"[\s*`✅]*已?(?:取消|被取代|done\b|完成|SUPERSEDED|closed)", re.I)  # KI-404: how a cell begins; 未完成 is not closed
 RECORD_LIMIT = 4_000_000
+SELF = "DW 自己的規則、工具、範本（一次全查：dw.py have \"想做的事\"）"
 
 
 def _load(name):
@@ -214,12 +222,17 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
     table = conf.get("synonyms") if isinstance(conf.get("synonyms"), dict) else {}
     want = concepts(asked, table)
     is_git = git(repo, "rev-parse", "--git-dir")[0] == 0
-    files = scope.repo_files(repo)
-    outside, extra = [], []
+    whole = scope.repo_files(repo)
+    outside, extra = [SELF], []
+    if not is_git and len(whole) >= scope.WALK_LIMIT:  # KI-532
+        outside.append(f"第 {scope.WALK_LIMIT} 個以後的檔案（到上限就停了，後面還有沒有不知道；把要查的資料夾寫進 have_it.roots，或用 --repo 指小一點）")
+    files = not_ours(whole, repo)
     for root in conf.get("roots") if isinstance(conf.get("roots"), list) else []:
         place = pathlib.Path(root) if pathlib.Path(root).is_absolute() else (director or repo) / root
         if place.is_dir():
-            extra += [f"{root}/{p}" for p in scope.walk(place)]
+            more = scope.walk(place)
+            outside += [f"{root} 第 {scope.WALK_LIMIT} 個以後的檔案（到上限就停了）"] if len(more) >= scope.WALK_LIMIT else []
+            extra += [f"{root}/{p}" for p in not_ours(more, place)]
         else:
             outside.append(f"{root}（have_it.roots 寫了，但沒有這個資料夾）")
     trunk = _load("request_ledger").Repo(repo).trunk if is_git else None
@@ -234,7 +247,11 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
     notes, kept = [], {pathlib.Path(p).resolve() for p in skip}
     records = [p for p in sorted(director.rglob("*.md")) if p.resolve() not in kept
                and not {"tools", "_trash_pending", "worktrees"} & {x.lower() for x in p.relative_to(director).parts[:-1]}] if director else []
-    records = _load("_runtime").not_dw(records, director) if director else []
+    if director:  # neither the installed tools nor an older rule pack that was left lying (KI-532)
+        old = {p.relative_to(director).as_posix() for p in records} | {p.relative_to(director).as_posix() for p in director.glob("**/_runtime.py")} \
+            | {p.relative_to(director).as_posix() for p in director.glob("**/gate_check.py")}
+        kept_names = set(not_ours(sorted(old), director))
+        records = not_dw([p for p in records if p.relative_to(director).as_posix() in kept_names], director)
     for path in records:
         if path.stat().st_size <= RECORD_LIMIT:
             notes += [(path.relative_to(director).as_posix(), n, line.strip()) for n, line in enumerate(read(path).splitlines(), 1)
@@ -263,9 +280,238 @@ def look(asked, director=None, repo=None, most=8, fresh=None, skip=()):
     outside.append("雲端、別台電腦、名字看不出內容的檔")
     new = scope.fresh(director) if fresh is None and director else bool(fresh)
     broken = not plain and not notes and not new
-    return {"lines": out, "found": total, "broken": broken, "words": list(want),
-            "scope": scope.lines("HAVE_IT", [(len(plain), "個檔案"), (len(only), "個未併入分支上的檔案"), (len(names), "條分支"),
-                                             (len(records), "份紀錄")], outside, empty_ok=new)}
+    counted = [(len(plain), "個檔案"), (len(only), "個未併入分支上的檔案"), (len(names), "條分支"), (len(records), "份紀錄")]
+    return {"lines": out, "found": total, "broken": broken, "words": list(want), "counted": counted, "outside": outside,
+            "scope": scope.lines("HAVE_IT", counted, outside, empty_ok=new)}
+
+
+# ---- 6.1.0 (KI-529, KI-532): what DW itself has, and the project's own ways of working ----
+
+TEXTS, TOPICS = HERE / "RULES_TEXT.jsonl", HERE / "TOPICS.json"
+RULE_FILES = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md", "GEMINI.md", ".claude/rules/*.md", ".agents/rules/*.md")
+# files of the DIRECTOR folder that say how things stand, not how they are done: they grow all day
+STATE_FILES = re.compile(r"(?:^|_)(?:LOG|STATE|PENDING|REQUESTS|KNOWN_ISSUES|HANDOFF|COMPLETION|STATUS|BOARD|GUARDS|BASELINE\w*)(?:_|\.|\d|$)", re.I)
+
+
+def dw_rows():
+    """[[where, heading, rule id, words, subjects]] of this version of DW, or [] when its text is not beside the tools."""
+    rows = []
+    for line in read(TEXTS).splitlines():
+        try:
+            rows.append([*json.loads(line)[:4], []])
+        except ValueError:
+            continue
+    for topic in topics():
+        items, first = set(topic.get("items") or []), [f.split("|", 1) for f in topic.get("first") or []]
+        for row in rows:
+            place = row[0].rpartition(":")[0]
+            if {row[0], row[2], f"{place or row[0]}#{row[1]}"} & items or any(place == at and row[3].startswith(begin) for at, begin in first):
+                row[4].append(topic["name"])
+    return rows
+
+
+def version():
+    try:
+        return json.loads(read(HERE / "INSTALL_MANIFEST.json"))["version"]
+    except (ValueError, KeyError, TypeError):
+        return read(HERE.parent / "VERSION").strip()
+
+
+def topics():
+    try:
+        return [topic for group in json.loads(read(TOPICS))["groups"] for topic in group["topics"]]
+    except (ValueError, KeyError, TypeError):
+        return []
+
+
+def pairs(text):
+    """The pieces a text is compared by: every two characters of Chinese or Japanese that stand together, and every other word."""
+    out = {}
+    for run in re.findall(r"[\u3040-\u30ff\u3400-\u9fff]+|[a-z0-9][a-z0-9_]+", text.lower()):
+        for piece in [run[n:n + 2] for n in range(len(run) - 1)] if run[0] > "\u3000" else [run]:
+            out[piece] = None
+    return list(out)
+
+
+def closest(text, rows, most=5, words=lambda r: r[3]):
+    """The rows whose words share most with TEXT, the rare ones counting more: [(score, row)]. It only sorts."""
+    held = [words(r).lower() for r in rows]
+    weigh = []
+    for piece in pairs(text)[:400]:
+        found = [n for n, body in enumerate(held) if piece in body]
+        if found and len(found) <= max(3, len(held) // 8):  # a word of every eighth row says nothing
+            weigh.append((math.log(len(held) / len(found)), found))
+    score = collections.Counter()
+    for weight, found in weigh:
+        for n in found:
+            score[n] += weight
+    best = sorted(((s / math.sqrt(40 + len(held[n])), -n) for n, s in score.items()), reverse=True)
+    return [(s, rows[-n]) for s, n in best[:most]]
+
+
+def dw_folders(paths):
+    """The folders among PATHS (with /) that are a copy of DW: an installation, an older rule pack left lying. -> a function: is this path DW's?
+    A file the project put among installed tools is the project's, by the list of the installation."""
+    folders = []
+    beside = {p for p in paths if p.endswith(("/_runtime.py", "/gate_check.py"))}
+    for path in beside:
+        folder = path.rpartition("/")[0]
+        if path.endswith("/_runtime.py") and f"{folder}/gate_check.py" in beside:
+            folders.append(folder)
+    return folders
+
+
+def not_ours(paths, root):
+    """PATHS (relative to ROOT, with /) without those of a copy of DW."""
+    out, root = list(paths), pathlib.Path(root)
+    for folder in dw_folders(out):
+        above = folder.rpartition("/")[0]
+        pack = above and (root / above / "PURPOSE.md").is_file() and (root / above / "docs").is_dir()
+        try:
+            listed = {f"{folder}/{f['path']}" for f in json.loads(read(root / folder / "INSTALL_MANIFEST.json"))["files"]}
+        except (ValueError, KeyError, TypeError):
+            listed = None
+        begin = f"{above if pack else folder}/"
+        out = [p for p in out if not (p in listed if listed and not pack else p.startswith(begin))]
+    return out
+
+
+def memory_folders(repo, transcript=None):
+    """Where Claude Code keeps what a model noted about this project: beside the conversation, and that of the main checkout."""
+    base = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
+    out = [pathlib.Path(transcript).parent / "memory"] if transcript else []
+    code, common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    for home in (pathlib.Path(repo), pathlib.Path(common.strip()).parent if code == 0 and common.strip() else None):
+        if home:
+            out.append(base / re.sub(r"[^A-Za-z0-9]", "-", str(home.resolve())) / "memory")
+    return list(dict.fromkeys(p for p in out if p.is_dir()))
+
+
+def practice_places(director, repo, transcript=None):
+    """[(kind, folder, pattern)] of the files where this project writes down how it works: its rules, plan, decisions, lessons and memory.
+    runtime.hints.practice_files of director_work.json adds more (["docs/HOW_WE_WORK.md", ...], from the project folder or the DIRECTOR folder)."""
+    director, repo = pathlib.Path(director), pathlib.Path(repo)
+    out = [("專案規則", repo, name) for name in RULE_FILES] + [("總監的檔", director, "*.md")]
+    conf = settings(director)[1]
+    named = [v.get("file") if isinstance(v, dict) else None for v in (conf.get("project_rules") or {}).values()] if isinstance(conf.get("project_rules"), dict) else []
+    hints = ((conf.get("runtime") or {}).get("hints") or {}) if isinstance(conf.get("runtime"), dict) else {}
+    named += hints.get("practice_files") if isinstance(hints.get("practice_files"), list) else []
+    named += [spec["file"] for spec in described(director)]
+    for name in (n for n in named if isinstance(n, str) and n.lower().endswith(".md")):
+        path = pathlib.Path(name)
+        out += [("專案指定的檔", path.parent, path.name)] if path.is_absolute() else [("專案指定的檔", home, name) for home in dict.fromkeys((director, repo))]
+    return out + [("記憶", folder, "*.md") for folder in memory_folders(repo, transcript)]
+
+
+def practice_files(places):
+    """{path: kind} of the files that are there now."""
+    out = {}
+    for kind, folder, pattern in places:
+        try:
+            for path in [pathlib.Path(folder) / pattern] if "*" not in pattern else sorted(pathlib.Path(folder).glob(pattern)):
+                if path.is_file() and not (kind == "總監的檔" and STATE_FILES.search(path.name)):
+                    out.setdefault(str(path), kind)
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def practice_rows(files, director=None):
+    """[[where, kind, "", words]] of the lines of these files, and the names of those too big to read."""
+    rows, left = [], []
+    for name, kind in files.items():
+        path = pathlib.Path(name)
+        try:
+            if path.stat().st_size > RECORD_LIMIT:
+                left.append(path.name)
+                continue
+        except OSError:
+            continue
+        for n, line in enumerate(read(path).splitlines(), 1):
+            words = re.sub(r"\s+", " ", line.strip(" |#>*-\t")).strip()
+            if len(words) >= 10:
+                rows.append([f"{path.name}:{n}", kind, "", words])
+    return rows, left
+
+
+def short(text, most):
+    return text if len(text) <= most else text[:most - 1] + "…"
+
+
+def spoken(row, most=200):
+    return f"- {row[0]}{f'（{row[2]}）' if row[2] and row[2] not in row[0] else ''} {short(row[3], most)}"
+
+
+def key_rows(topic, rows):
+    """The sentences a subject names as the ones to read first."""
+    first = [f.split("|", 1) for f in topic.get("first") or []]
+    return [r for place, begin in first for r in rows if r[0].rpartition(":")[0] == place and r[3].startswith(begin)]
+
+
+def topic_lines(topic, rows, most=12):
+    """What is under a subject: the sentence to read first, then rules, tools, templates and the parts of the documents, one line each."""
+    items, top = topic.get("items") or [], key_rows(topic, rows)
+    parts = [i.partition("#") for i in items if "#" in i]
+    in_parts = [r for r in rows if any(r[0].startswith((f"{place}:", place)) and r[1] == title for place, _, title in parts)]
+    top += [r for _, r in closest(topic["name"], in_parts, 5) if r not in top]
+    named = [r for r in rows if (r[0] in items or r[2] in items) and r not in top]
+    out = [spoken(r, 400) for r in top] + [spoken(r, 90) for r in named[:most]]
+    out += [f"- 還有 {len(named) - most} 項：{'、'.join(r[2] or r[0] for r in named[most:])}"] if len(named) > most else []
+    return out + ([f"- 整節在：{'、'.join(f'{place}〈{title}〉' for place, _, title in parts)}"] if parts else [])
+
+
+def have(asked, director=None, repo=None, most=6, transcript=None):
+    """{"lines", "found"}: everything that may already be what ASKED (a sentence, or the name of a subject) wants."""
+    out, outside, looked = [], [], []
+    rows = dw_rows()
+    names = {t["name"]: t for t in topics()}
+    exact = [names[asked.strip()]] if asked.strip() in names else []
+    by_name = [] if exact else [t for _, t in closest(asked, list(names.values()), 3, lambda t: t["name"])]
+    keys = [r for t in by_name for r in key_rows(t, rows)][:2]
+    near = keys + [r for _, r in closest(asked, rows, most) if r not in keys][:most - len(keys)] if not exact else []
+    if rows:
+        looked.append((len(rows), f"條 DW {version()} 自己的規則、文件、工具、範本"))
+    else:
+        outside.append("DW 自己的規則和文件（工具旁邊沒有 RULES_TEXT.jsonl：重跑 install.py）")
+    for topic in exact:
+        out += [f"DW 裡「{topic['name']}」這個主題："] + topic_lines(topic, rows)
+    if near:
+        out += ["DW 自己的（字面最像的在前；細節打開那一行）："] + [spoken(r, 260 if r in keys else 200) for r in near]
+    if not exact:
+        also = list(dict.fromkeys([t["name"] for t in by_name] + [name for r in near for name in r[4]]))[:6]
+        out += [f"相關的主題：{'、'.join(also)}。意思一樣、字不一樣的在主題裡：dw.py have <主題>"] if also else []
+    found = len(near) + len(exact)
+    if director or repo:
+        director = pathlib.Path(director) if director else None
+        repo = pathlib.Path(repo) if repo else repo_of(director)
+        if director:
+            files = practice_files(practice_places(director, repo, transcript))
+            own, left = practice_rows({f: k for f, k in files.items() if not_dw([f], director)})
+            looked.append((len(files), "份專案寫做法的檔（規則、計劃、決定、教訓、記憶）"))
+            outside += [f"太大沒讀：{'、'.join(left)}"] if left else []
+            mine = [r for s, r in closest(asked, own, most) if s > 0.5]
+            out += ["專案自己的（和 DW 不同時照專案的）："] + [spoken(r) for r in mine] if mine else []
+            said = [r for s, r in closest(asked, [[f"{r[3]}", "", r[0], r[1]] for r in told_rows(director)[0]], 3) if s > 0.5]
+            out += ["使用者定過、糾正過的："] + [spoken(r) for r in said if spoken(r) not in out] if said else []
+            stopped = stopped_words(read(director / "DECISION_REGISTER.md"))
+            again = [f"- 「{word}」（{row}）" for word, (row, _) in stopped.items() if holds(flat(asked), word)]
+            out += ["使用者叫停過的："] + again if again else []
+            found += len(mine) + len(said) + len(again)
+        if words(asked) and not exact:
+            result = look(words(asked), director, repo, 4)
+            out += [line for line in result["lines"][1:]] if result["found"] else []
+            found += result["found"]
+            looked += result["counted"]
+            outside += [o for o in result["outside"] if o != SELF]
+        else:
+            outside.append("專案的檔名、分支和紀錄" + ("（查的是主題名）" if exact else "（這句話拿不出能比對檔名的詞，換個說法再查）"))
+    else:
+        outside.append("專案的檔案和紀錄（這裡沒有 DIRECTOR 資料夾：用 --repo 指到專案）")
+    return {"lines": out + scope.lines("DW_HAVE", looked, outside), "found": found}
+
+
+def not_dw(paths, director):
+    return _load("_runtime").not_dw(paths, director)
 
 
 # ---- an order ----

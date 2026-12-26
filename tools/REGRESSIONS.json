@@ -6474,6 +6474,38 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "C2, C3, C4, C6, C7: the fixed values of a field, open boxes, the ABSENT field and the marks [x] / DONE; what is written in other words stays in sight."
+    },
+    {
+      "name": "test_610_530_after_a_call_the_model_gets_the_reminder",
+      "ki": "KI-530",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with the base alone a reminder after a tool call is handed to the model as additionalContext, not as plain text"
+    },
+    {
+      "name": "test_610_532_one_question_finds_what_dw_itself_has",
+      "ki": "KI-532",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "dw.py have finds DW's own clauses, the project's rules, what the user said and stopped; an older DW copy is left out; says what was not looked at"
+    },
+    {
+      "name": "test_610_532_a_limit_reached_is_said",
+      "ki": "KI-532",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a walk that stopped at its limit is named under NOT_CHECKED"
+    },
+    {
+      "name": "test_610_529_every_part_has_a_subject",
+      "ki": "KI-529",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool, template, chapter or rule without a subject in TOPICS.json, a subject naming what is gone and an old RULES_TEXT.jsonl fail"
     }
   ]
 }

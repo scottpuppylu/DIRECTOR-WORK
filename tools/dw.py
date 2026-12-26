@@ -8,6 +8,8 @@ found, and says what was not looked at. The tools keep their names and options; 
   python -I -X utf8 tools/dw.py health                     the set-up: guards, settings, folders, which guards this project has wired and which not;
                                                            what the project has and what could be put together (--map: all of it, KI-390)
   python -I -X utf8 tools/dw.py usage [--days 7]           where the tokens went, looking again at logs, standing still
+  python -I -X utf8 tools/dw.py have "what you want to do"  is it there already (KI-529): DW's own rules, documents, tools and templates, the project's
+                                                           ways of working, what the user said, files and branches; the name of a subject lists all of it
   python -I -X utf8 tools/dw.py pretest [CHANGED ...]      the checks the project set up, before a test on a shared machine
 
   --repo DIR (default: here)   --config director_work.json   --all: everything each tool prints   --dry-run: only name the calls
@@ -286,8 +288,8 @@ def shown(text, everything=False, whole=False):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["start", "dispatch", "list", "done", "health", "usage", "pretest"])
-    ap.add_argument("files", nargs="*", help="dispatch: the orders; done: the report and its order; pretest: the changed files")
+    ap.add_argument("what", choices=["start", "dispatch", "list", "done", "health", "usage", "pretest", "have"])
+    ap.add_argument("files", nargs="*", help="dispatch: the orders; done: the report and its order; pretest: the changed files; have: what you want to do")
     ap.add_argument("--repo", default=".", help="a folder of the project (default: here)")
     ap.add_argument("--config", help="its director_work.json (default: found)")
     ap.add_argument("--days", type=int, default=7, help="usage: the last N days (default 7)")
@@ -301,7 +303,9 @@ def main(argv=None):
         ap.error("--map goes with health")
     if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
         ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
-    if a.files and a.what not in ("dispatch", "done", "pretest"):
+    if a.what == "have" and not " ".join(a.files).strip():
+        ap.error("have needs what you want to do, or the name of a subject")
+    if a.files and a.what not in ("dispatch", "done", "pretest", "have"):
         ap.error(f"{a.what} takes no file")
     runtime, repo = _load("_runtime"), pathlib.Path(a.repo).resolve()
     try:
@@ -310,6 +314,10 @@ def main(argv=None):
         print(f"DW {a.what}: NOT_CHECKED {error}")
         return 2
     director = runtime.tool_home(repo, config)
+    if a.what == "have":
+        result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
+        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
+        return 0
     if director is None:
         print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))
         return 2
