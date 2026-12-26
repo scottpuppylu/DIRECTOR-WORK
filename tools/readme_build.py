@@ -49,7 +49,7 @@ def draw(source, words, lang, theme):
         x = re.search(r'\bx="([\d.]+)"', attributes).group(1)
         step = round(float(re.search(r'font-size="([\d.]+)"', attributes).group(1)) * (1.2 if "x " in attributes else 1.5), 1)
         return f"<text{attributes}>" + parts[0] + "".join(f'<tspan x="{x}" dy="{step}">{p}</tspan>' for p in parts[1:]) + "</text>"
-    done = TEXT.sub(line, source.strip().replace("\r\n", "\n"))
+    done = TEXT.sub(line, re.sub(r"<!--.*?-->\s*", "", source, flags=re.S).strip().replace("\r\n", "\n"))  # what a figure is for stays in the source
     return re.sub(r"(<svg\b[^>]*>)", lambda m: m.group(1) + f"<style>{style(theme)}</style>", done, count=1) + "\n"
 
 

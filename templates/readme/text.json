@@ -1,4 +1,5 @@
 {
+ "_about": "the words in the pictures of the README pages: {picture: {key: [中文, English]}}; read by tools/readme_build.py",
  "hero": {
   "alt": ["一張工單走完全程：你說「幫我做一個記帳小工具」，總監寫成工單，程式發現改完還沒跑過就先停，補跑測試後交出能看每一類花費的成品。", "One order from start to finish: you ask for a small budget tool, the director writes the order, a program stops the work because nothing was run after the change, and the tested tool comes back."],
   "tag": ["一張工單走完全程", "ONE ORDER, START TO FINISH"],

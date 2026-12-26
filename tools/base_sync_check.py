@@ -13,7 +13,7 @@ more than one, cannot run: name it).
 Every file of the base (all of the checkout but .git; caches left out as install.py leaves them out, tools/ read with
 install.py's own manifest) must be in the variant with the same bytes (CRLF read as LF), unless the registry lists it:
   overrides    {path: {"why": reason, "base_sha256": hex}}  the variant changed this base file on purpose; the reason
-               is required, README.md or VARIANT_SYNC.md must name the file (`path`), and a listed file that is the same as the base is
+               is required, the README must name the file (`path`; with a START.md, 6.1.0: a row of VARIANT_SYNC.md), and a listed file that is the same as the base is
                STALE (take it out). base_sha256 is the base file (CRLF read as LF) the override was last reviewed
                against: when the base file changes, OVERRIDE_STALE「覆寫已過期，要重新審」(review P1-8) until someone
                ports the base change into the override and records the new sha256 the line prints
@@ -241,7 +241,9 @@ def check(base, variant, registry, base_commit=None):
     v = listing(variant, install)
     counts = {"same": 0, "overrides": 0, "added": 0, "optional": 0}
     optional = getattr(install, "OPTIONAL", {})  # 3.0.0 B11
-    readme = "\n".join(v.get(n, b"").decode("utf-8", errors="replace") for n in ("README.md", "VARIANT_SYNC.md"))  # 6.1.0 (KI-527)
+    readme = v.get("README.md", b"").decode("utf-8", errors="replace")
+    if "START.md" in v:  # 6.1.0 (KI-527): the README is for people then; an override has its own row in the table of VARIANT_SYNC.md
+        readme = "\n".join(re.findall(r"(?m)^\| (`[^`]+`) \|", v.get("VARIANT_SYNC.md", b"").decode("utf-8", errors="replace").replace("\r\n", "\n")))
     for path, why in sorted({**overrides, **gone, **extra, **rules}.items()):
         if not isinstance(why, str) or not why.strip():
             bad.append(f"REGISTRY    {path}: no reason")
@@ -269,7 +271,7 @@ def check(base, variant, registry, base_commit=None):
                 bad.append(f"OVERRIDE_STALE {path}: 覆寫已過期，要重新審 (the base file changed since the override was "
                            f"reviewed: recorded {recorded[path][:12]}, now {now}; port the change, then record it)")
             if f"`{path}`" not in readme:
-                bad.append(f"README      {path}: an override neither README.md nor VARIANT_SYNC.md names")
+                bad.append(f"README      {path}: an override the {'table of VARIANT_SYNC.md' if 'START.md' in v else 'README'} does not name")
         else:
             bad.append(f"CHANGED     {path}: differs from the base and is not a registered override")
     for path in sorted(set(v) - set(b)):

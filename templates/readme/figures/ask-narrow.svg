@@ -1,3 +1,4 @@
+<!-- the six things asked first (phone) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 566" width="400" height="566" role="img">
 <rect class="bg s-ln" x="1" y="1" width="398" height="564" rx="12"/>
 <g transform="translate(20 20)"><rect class="sf s-ln" x="0" y="0" width="360" height="80" rx="8"/><circle class="so" cx="38" cy="40" r="23"/><g transform="translate(38 40)"><path class="z s-ac" d="M-13 0a13 13 0 1 0 26 0a13 13 0 1 0 -26 0M4 -5c-2 -3 -9 -2 -8 1.5c1 3.5 9 1.5 9 5.5c0 3.5 -8 3.5 -10 0M0 -9v18" stroke-width="2.2"/></g><text class="ink x" x="74" y="35" font-size="20">{{t1}}</text><text class="mu" x="74" y="61" font-size="15">{{d1}}</text></g>

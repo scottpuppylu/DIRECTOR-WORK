@@ -1,3 +1,4 @@
+<!-- without it and with it (desktop) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 328" width="1000" height="328" role="img">
 <rect class="bg s-ln" x="1" y="1" width="998" height="326" rx="12"/>
 <g transform="translate(24 24)"><rect class="bg s-mu" x="0" y="0" width="464" height="280" rx="10" stroke-dasharray="5 6"/><text class="n w mu" x="20" y="34" font-size="14">{{a}}</text><rect class="so" x="20" y="52" width="300" height="52" rx="12"/><text class="mu" x="38" y="85" font-size="18">{{s}}</text><path class="z s-mu" d="M22 139l12 12M34 139l-12 12" stroke-width="3"/><text class="mu" x="50" y="150" font-size="18">{{a1}}</text><path class="z s-mu" d="M22 189l12 12M34 189l-12 12" stroke-width="3"/><text class="mu" x="50" y="200" font-size="18">{{a2}}</text><path class="z s-mu" d="M22 239l12 12M34 239l-12 12" stroke-width="3"/><text class="mu" x="50" y="250" font-size="18">{{a3}}</text></g>

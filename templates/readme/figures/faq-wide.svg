@@ -1,3 +1,4 @@
+<!-- the four questions asked most (desktop) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 268" width="1000" height="268" role="img">
 <rect class="bg s-ln" x="1" y="1" width="998" height="266" rx="12"/>
 <g transform="translate(24 24)"><rect class="sf s-ln" x="0" y="0" width="470" height="104" rx="10"/><circle class="so" cx="44" cy="52" r="26"/><g transform="translate(44 52)"><path class="z s-ac" d="M-13 -9h26v18h-26zM-7 -3l4 3l-4 3M1 4h6" stroke-width="2.2"/></g><text class="mu" x="88" y="42" font-size="16">{{q1}}</text><text class="ink x" x="88" y="72" font-size="21">{{a1}}</text></g>

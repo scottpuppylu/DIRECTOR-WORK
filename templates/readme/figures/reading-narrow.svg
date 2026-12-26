@@ -1,3 +1,4 @@
+<!-- what is read every time and what is not (phone) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 560" width="400" height="560" role="img">
 <rect class="bg s-ln" x="1" y="1" width="398" height="558" rx="12"/>
 <text class="n ac w" x="20" y="40" font-size="14">{{h}}</text>

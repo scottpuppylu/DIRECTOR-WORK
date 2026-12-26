@@ -1,3 +1,4 @@
+<!-- what stops, what only warns, what is not caught (desktop) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 226" width="1000" height="226" role="img">
 <rect class="bg s-ln" x="1" y="1" width="998" height="224" rx="12"/>
 <g transform="translate(24 24)"><rect class="sf s-ac" x="0" y="0" width="310" height="178" rx="10" stroke-width="2.5"/><text class="n w ac" x="20" y="36" font-size="14">{{h1}}</text><text class="ink" x="20" y="78" font-size="17">{{a1}}</text><text class="ink" x="20" y="112" font-size="17">{{a2}}</text><text class="ink" x="20" y="146" font-size="17">{{a3}}</text></g>

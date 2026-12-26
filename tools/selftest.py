@@ -22315,7 +22315,18 @@ def test_variant_sync_400(tmp):
                b8a_main(m, "--variant", var, "--sync", root / "nope.md", "--latest", "4.0.0")[0] != 2)
     (var / "README.md").write_text("# variant\n", encoding="utf-8")
     expect("B8a: --base and --sync together, the worse exit wins and both lines print", t, 1, "--base", base, *s,
-           "--latest", "4.0.0", says=["BASE_SYNC: FAIL", "VARIANT_SYNC: OK"])
+           "--latest", "4.0.0", says=["BASE_SYNC: FAIL", "VARIANT_SYNC: OK", "an override the README does not name"])
+    (var / "START.md").write_text("# start\n", encoding="utf-8")  # 6.1.0 (KI-527): the README is for people then
+    (var / "README.md").write_text("# variant\n\n`README.md` `VERSION`\n", encoding="utf-8")
+    expect("KI-527: with a START.md a row in the table of VARIANT_SYNC.md names an override", t, 1, "--base", base, *s,
+           "--latest", "4.0.0", lacks="does not name")
+    kept_table = table.read_text(encoding="utf-8")
+    table.write_text(kept_table.replace("| `VERSION` |", "| VERSION |") + "\n`VERSION` in a sentence is no row\n", encoding="utf-8")
+    expect("KI-527: a word in a sentence, or in the README, does not", t, 1, "--base", base, *s,
+           "--latest", "4.0.0", says="README      VERSION: an override the table of VARIANT_SYNC.md does not name")
+    table.write_text(kept_table, encoding="utf-8")
+    (var / "START.md").unlink()
+    (var / "README.md").write_text("# variant\n", encoding="utf-8")
     expect("B8a: neither --base nor --sync cannot run", t, 2, "--variant", var)
 
 
@@ -22866,7 +22877,7 @@ BASE_HISTORY = "無：已併進基板（`CHANGELOG.md` 3.0.0）。"  # 6.0.0: th
 # 4.0.0 B8d: what stays in the must-read file: the rule sentence and the pointer to the moved details
 SLIM_KEPT = (
     ("README.md", "**沒寫過程式就選小白模式。**"), ("README.md", "`docs/14`「一般模式和小白模式」"),
-    ("README.md", BASE_HISTORY),
+    ("docs/15_upgrading.md", BASE_HISTORY),  # 6.1.0 (KI-527): the README is for people
     ("BOOTSTRAP.md", "不寫任何檔"), ("BOOTSTRAP.md", "只寫 `<WS>/DIRECTOR/`"), ("BOOTSTRAP.md", "`DIRECTOR/.gitignore`"),
     ("BOOTSTRAP.md", "`docs/13`「快速路徑第 1、2 點」"),
     ("docs/03_communication.md", "術語、英文、代號第一次出現附白話"), ("docs/03_communication.md", "見 `docs/06b`"),
@@ -22936,6 +22947,8 @@ def test_must_read_slim_400(tmp):
     texts = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
              for p in [*root.glob("docs/*.md"), root / "README.md", root / "BOOTSTRAP.md",
                        root / "templates/AGENTS.md", root / "templates/CLAUDE_PROJECT_SECTION.md"] if p.is_file()}
+    if start_file(root).name != "README.md":  # 6.1.0 (KI-527): the must-read part of the README is there now
+        texts["README.md"] += start_file(root).read_text(encoding="utf-8")
     misses = slim_pointer_misses(texts)
     check("b8d: every docs pointer in the must-read files lands on a heading", not misses, "; ".join(misses))
     count = sum(len(SLIM_POINTER.findall(texts.get(n, ""))) for n in SLIM_MUST_READ)
@@ -32092,13 +32105,13 @@ def test_ki_066_must_read_margin_crlf_2k(tmp):
     (ws / "AGENTS.md").write_bytes(agents)
     expect("ki-066: setup_check is quiet when the project's chain keeps 2 KB free", "setup_check.py", 0, ws / "DIRECTOR",
            lacks="CHAIN_MARGIN")
-    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 1200 + b"\n")
+    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 3400 + b"\n")  # 6.1.0: START.md is shorter than the README was
     expect("ki-066: setup_check notes a project chain under 2 KB free, without failing", "setup_check.py", 0,
            ws / "DIRECTOR", says=["OK   setup", "  ~ CHAIN_MARGIN margin=", "as a CRLF checkout, under 2048"])
     (ws / "AGENTS.md").unlink()
     expect("ki-066: setup_check measures nothing without a project rule file", "setup_check.py", 0, ws / "DIRECTOR",
            lacks="CHAIN_MARGIN")
-    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 1200 + b"\n")
+    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 3400 + b"\n")  # 6.1.0: START.md is shorter than the README was
     module = mutant(TOOLS / "setup_check.py", [("    check_chain_margin(folder, notes)  # 5.0.0 (KI-066): a note, never a failure\n", "")],
                     "ki066_setup_check_not_called")
     if module is not None:
