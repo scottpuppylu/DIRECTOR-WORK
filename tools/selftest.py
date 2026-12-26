@@ -11597,7 +11597,7 @@ def look_run(groups):
 
 
 # 6.0.0 KI-471: what an ordinary push runs in the cloud (.github/workflows/try.yml, job `plan`). A release runs selftest.yml (release_plan).
-CLOUD = {"windows": ("win32", "3.12", 700, 9), "linux": ("linux", "3.9", 1000, 4)}  # system, Python, seconds of groups in one part, most parts
+CLOUD = {"windows": ("win32", "3.12", 430, 11), "linux": ("linux", "3.9", 500, 8)}  # system, Python, seconds of groups in one part, most parts: with `fast` as many as run at once
 CLOUD_TESTS = re.compile(r"tools/(?:selftest\.py|SELFTEST_GROUPS\.json|selftests/test_\w+\.py)")
 CLOUD_WAIT = 780  # seconds to wait for the run of the base that was pushed together with this copy
 # 6.0.0 KI-499: a release round that leaves to an earlier green round what that one showed (selftest.yml, job `plan`)
