@@ -15,7 +15,7 @@ def test_b3a_word_lists_that_only_remind(tmp):
     code, out = run("have_it.py", "find", "zzqqxx", "--director", top / "DIRECTOR")
     check("b3a 25 nothing found says which words were looked for", "只找了這些字：zzqqxx" in out, f"{code} {out}")
     out = run("check_future_time.py", "scan", top / "log.md")[1]
-    check("b3a 26 a later date is asked about, a planned one is not", "是約定的日子就在同一行寫" in out
+    check("b3a 26 a later date is asked about, a planned one is not", "是約定的日子不用理" in out and "WARN" not in out
           and "WARN" not in run("check_future_time.py", "scan", top / "planned.md")[1], out)
     code, out = run("manual_step_scan.py", top / "say.md", "--summary")
     check("b3a 27 what the words do not hold is left to the reader, in so many words", code == 0 and "自己讀一遍" in out and out.startswith("MANUAL_SCAN: OK files=1"), out)

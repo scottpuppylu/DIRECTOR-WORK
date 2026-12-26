@@ -5,21 +5,17 @@
 One line per record time later than now (plus the slack), `~ WARN FUTURE_TIMESTAMP <file>:<line> <time> is later than
 now <now>`, then the last line `FUTURE_TIME: OK|WARN files=n stamps=n future=n fields=n`. Exit 0 when none, 1 when any (the
 caller decides: doctor only shows it; gate_check --resume fails on it, FUTURE_TIMESTAMP, P-20), 2 when no file can be read.
-6.0.0 (KI-383): the time in a record field (UPDATED: / 更新時間 / ts / timestamp / RAN / 寫於 / 記錄於) is a record whatever plan
-words follow on its line (UPDATED: <tomorrow> next: tests); only （未來） / (future) excuses it.
 A missing file is skipped with `~ SKIP <file>: not found`.
 
-What counts as a record time (only these, so a plan or a deadline is never reported):
-  - a time at the start of a line, after list / table / quote / heading marks (`- 2026-12-12 15:20 done`,
-    `| 2026-12-12 15:20 | ... |`, `## 2026-12-12`);
-  - a time right after a record key: UPDATED / 更新 / 時間 / TIME / DATE / 日期 / ts / timestamp / RAN / 寫於 / 記錄於
-    followed by `:` `=` or `：` (JSON `"ts": "..."` too).
-A line with a plan word (預計 預定 截止 到期 期限 之前 以前 排程 喚醒 下次 計畫 until due deadline ETA wake schedule
-resets next) or the mark （未來） / (future) is a plan, not a record (the legal exit for a deliberate future time).
+What is a record time is seen from where it stands (6.1.0, KI-515), never from the words beside it:
+  - in a record field (6.0.0, KI-383): UPDATED: / 更新時間 / ts / timestamp / RAN / 寫於 / 記錄於, with `:` `=` or `：` (JSON `"ts": "..."` too);
+  - at the start of a line of a log, `<time> | <what happened>`.
+Only the mark （未來） / (future) on its line excuses it. Any other time at the start of a line (`- 2026-12-20 10:00 ...`, a table row, a heading)
+or after another key may be a plan or an event: `~ NOTE FUTURE_LINE` shows the line and it is counted in future=, exit 0.
 Code blocks are skipped. A time without an offset is local time (--tz, default this machine's); a date without a time
 is late only when the date is after today. The slack (default 10 minutes) covers a clock a little off.
 
-Library: future_stamps(text, now, tz=None, slack_min=10, fields=False) -> [(line, stamp, datetime)]; fields: record fields only;
+Library: future_stamps(text, now, tz=None, slack_min=10, lines=False) -> [(line, stamp, datetime)] of the record times; lines: of the other lines;
          unsourced(text, now, said="") -> [(line, date)]: 6.0.0 (KI-400) the dates still to come, in what the user reads, with nothing
          beside them that says where they come from. A source is `（來源：...）` or `source:`, a numbered record (DD-12, PO-3), a link,
          a quotation that holds the date, a field a tool reads (CHECK_BY:, WAKE_AT: ...), a quota reset, or the same day in SAID, what
@@ -38,10 +34,11 @@ STAMP = re.compile(r"(?<![\d-])(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?
 LEAD = re.compile(r"^[\s>#*|+-]*(?:\[[ xX]\]\s*)?")
 KEY = re.compile(r"(?:\bUPDATED|更新(?:時間)?|時間|\bTIME|\bDATE|日期|\"?\bts\"?|\"?\btimestamp\"?|\bRAN|寫於|記錄於)"
                  r"\s*[:=：]\s*\"?\s*$", re.I)
-PLAN = re.compile(r"預計|預定|截止|到期|期限|之前|以前|排程|喚醒|下次|計畫|（未來）|\(future\)|\buntil\b|\bdue\b|"
-                  r"\bdeadline\b|\bETA\b|\bwake|\bschedul|\bresets?\b|\bresetsAt\b|\bnext\b", re.I)
 # 6.0.0 (KI-383): the fields whose value is the time something was written; MEANT is their legal exit.
 FIELD = re.compile(r"(?:(?<![\w-])(?:UPDATED|ts|timestamp|RAN)|更新時間|寫於|記錄於)\"?\s*[:=：]\s*\"?\s*$", re.I)
+PLAN = re.compile(r"預計|預定|截止|到期|期限|之前|以前|排程|喚醒|下次|計畫|（未來）|\(future\)|\buntil\b|\bdue\b|"  # only for the reminder of stop_gate.log_times
+                  r"\bdeadline\b|\bETA\b|\bwake|\bschedul|\bresets?\b|\bresetsAt\b|\bnext\b", re.I)
+LOG_ROW = re.compile(r"\s*(?:[-*]\s+)?")  # and ` |` right after the time: DIRECTOR_LOG's own form
 MEANT = re.compile(r"（未來）|\(future\)", re.I)
 FENCE = re.compile(r"^\s{0,3}(```|~~~)")
 BLOCK_RULES = []  # reports only; nothing here blocks
@@ -71,14 +68,20 @@ def _when(m, tz):
         return None, False
 
 
+def _field(line, m):
+    """Is the stamp at M the time something was written: in a record field, or first in a row of a log?"""
+    return FIELD.search(line[:m.start()]) is not None or LOG_ROW.fullmatch(line[:m.start()]) is not None and re.match(r"\s*\|", line[m.end():]) is not None
+
+
 def _record(line, m):
-    """Is the stamp at M a record time of LINE (line start or after a record key)?"""
+    """Does the stamp at M stand where a record has its time (line start or after a key)? It may be a plan as well."""
     before = line[:m.start()]
     return LEAD.fullmatch(before) is not None or KEY.search(before) is not None
 
 
-def future_stamps(text, now, tz=None, slack_min=10, fields=False):
-    """[(line number, stamp text, datetime or date)] of the record times in TEXT later than NOW (aware) + slack."""
+def future_stamps(text, now, tz=None, slack_min=10, lines=False):
+    """[(line number, stamp text, datetime or date)] of the record times in TEXT later than NOW (aware) + slack; LINES: of the other lines that
+    begin with a time, which may be a plan."""
     tz = tz or datetime.datetime.now().astimezone().tzinfo
     limit = now + datetime.timedelta(minutes=slack_min)
     today = now.astimezone(tz).date()
@@ -87,10 +90,12 @@ def future_stamps(text, now, tz=None, slack_min=10, fields=False):
         if FENCE.match(line):
             fenced = not fenced
             continue
-        if fenced or (MEANT if fields else PLAN).search(line):
+        if fenced or MEANT.search(line):
             continue
         for m in STAMP.finditer(line):
-            if not (FIELD.search(line[:m.start()]) if fields else _record(line, m)):
+            if _field(line, m) if lines else not _field(line, m):
+                continue
+            if lines and not _record(line, m):
                 continue
             when, date_only = _when(m, tz)
             if when is None:
@@ -138,13 +143,13 @@ def unsourced(text, now, said=""):
 
 def stale_header(text, now, tz=None, slack_min=60):
     """6.0.0 (KI-357): (the UPDATED stamp, the newest record stamp under it) when the header of a RESUME_STATE is more than
-    SLACK_MIN older than a record time below it, else None: the header is what a resume reads first. Plans, code and
+    SLACK_MIN older than a record time below it, else None: the header is what a resume reads first. Marked plans, code and
     times later than NOW are not counted; an UPDATED without a time of day counts as the end of that day."""
     tz = tz or datetime.datetime.now().astimezone().tzinfo
     top, newest, fenced = None, None, False
     for line in text.splitlines():
         fenced = not fenced if FENCE.match(line) else fenced
-        if fenced or FENCE.match(line) or PLAN.search(line):
+        if fenced or FENCE.match(line) or MEANT.search(line):
             continue
         header = re.match(r"\s*UPDATED\s*[:：]", line)
         for m in STAMP.finditer(line):
@@ -167,9 +172,9 @@ def count_stamps(text):
 
 
 def scan(paths, now=None, tz=None, slack_min=10):
-    """(output lines without the last one, number of future times, files read)."""
+    """(output lines without the last one, lines that begin with a later time, files read, times looked at, record times later than now)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    lines, future, read, stamps = [], 0, 0, 0
+    lines, future, read, stamps, fields = [], 0, 0, 0, 0
     for path in map(pathlib.Path, paths):
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -178,11 +183,14 @@ def scan(paths, now=None, tz=None, slack_min=10):
             continue
         read += 1
         stamps += count_stamps(text)
+        at = now.astimezone(tz).isoformat(timespec="minutes")
         for n, stamp, _ in future_stamps(text, now, tz, slack_min):
+            fields += 1
+            lines.append(f"~ WARN FUTURE_TIMESTAMP {path.as_posix()}:{n} {stamp} is later than now {at}（這一格是紀錄時間：照時鐘改；真的是以後的，同一行加（未來））")
+        for n, stamp, _ in future_stamps(text, now, tz, slack_min, lines=True):
             future += 1
-            lines.append(f"~ WARN FUTURE_TIMESTAMP {path.as_posix()}:{n} {stamp} is later than now "
-                         f"{now.astimezone(tz).isoformat(timespec='minutes')}（是約定的日子就在同一行寫「預計」或「截止」；是記錄時間就照時鐘改）")
-    return lines, future, read, stamps
+            lines.append(f"~ NOTE FUTURE_LINE {path.as_posix()}:{n} {stamp} is later than now {at}（是紀錄就照時鐘改；是約定的日子不用理）")
+    return lines, future, read, stamps, fields
 
 
 def nothing_checked(name, why, folder=None):
@@ -212,27 +220,16 @@ def main(argv=None):
     except ValueError as error:
         print(f"NOT_RUN {error}")
         return 2
-    lines, future, read, stamps = scan(a.files, now, tz, a.slack_min)
+    lines, future, read, stamps, fields = scan(a.files, now, tz, a.slack_min)
     for line in lines:
         print(line)
     if not read:
         print(f"FUTURE_TIME: NOT_RUN files=0 (none of {len(a.files)} could be read)")
         return 2
-    fields = 0
-    for path in map(pathlib.Path, a.files):
-        if path.is_file():
-            text = path.read_text(encoding="utf-8", errors="replace")
-            said = {row[:2] for row in future_stamps(text, now, tz, a.slack_min)}
-            found = future_stamps(text, now, tz, a.slack_min, fields=True)
-            fields += len(found)
-            for line, stamp, _ in found:
-                if (line, stamp) not in said:
-                    print(f"~ WARN FUTURE_TIMESTAMP {path.name}:{line} {stamp} is later than now {now.isoformat(timespec='minutes')} "
-                          "(a record field; plan words on its line do not excuse it, （未來） does)")
     if not (stamps or future or fields):
         return nothing_checked("FUTURE_TIME", f"files={read} stamps=0: no record time in what was read", pathlib.Path(a.files[0]).resolve().parent)
-    print(f"FUTURE_TIME: {'WARN' if future or fields else 'OK'} files={read} stamps={stamps} future={future} fields={fields}")
-    return 1 if future or fields else 0
+    print(f"FUTURE_TIME: {'WARN' if fields else 'OK'} files={read} stamps={stamps} future={future} fields={fields}")
+    return 1 if fields else 0
 
 
 if __name__ == "__main__":

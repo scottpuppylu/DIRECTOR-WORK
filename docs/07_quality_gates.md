@@ -236,7 +236,7 @@
   - PO 的核准要記下原話（遮罩過）和範圍：`rule_hints.py approve`；`spec_gate.py approve --from-chat` 驗過原話後也記一份（核准只存一處）。
   - 範圍內的同一個動作，引用原話照做，不重問（H-185）。
   - 同類動作超出範圍，要另外問（H-185S）。
-- 紀錄裡的時間要讀時鐘再寫：`check_future_time.py scan`（P-20 `FUTURE_TIMESTAMP`）；`gate_check.py --resume` 遇到晚於現在的紀錄時間判不過，doctor 只顯示。
+- 紀錄裡的時間要讀時鐘再寫：`check_future_time.py scan`（P-20 `FUTURE_TIMESTAMP`）；`gate_check.py --resume` 遇到晚於現在的紀錄時間判不過（故意的寫（未來）），doctor 只顯示。
 - 接手盤點：
   - `check_inventory.py handoff` 檢查秘密、可見性、部署快取、凍結清單四項（`handoff.py export --inventory` 一起跑）。
   - `check_inventory.py code --plan` 找出程式裡有、計畫裡沒寫的開關（`handoff.py export --code-inventory <計畫>`）。
