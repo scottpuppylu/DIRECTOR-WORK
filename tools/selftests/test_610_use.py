@@ -172,7 +172,7 @@ def test_610_529_a_passage_a_program_wrote(tmp):
     root = u610_project(tmp, "u529a", {
         "DIRECTOR/PLAN.md": "# 計劃\n\n- 每天收工前把草地的顏色和參考照片對一次，不像就記下來\n",
         "DIRECTOR/DECISION_REGISTER.md": "# 決定\n\n| 編號 | 決定 |\n| --- | --- |\n| PO-01 | 草地顏色以參考照片為準 |\n",
-        "talk/memory/MEMORY.md": "- 一行一件\n", ".gitignore": "talk/\n.dw_state/\n"})
+        ".gitignore": "talk/\n.dw_state/\n"})
     u610_start(root)
     code, told, _ = u610_after(root, "Bash", {"command": "git status"}, transcript_path=str(root / "talk" / "s-1.jsonl"))
     check("529: nothing new, nothing said", code == 0 and "H-529" not in told, told)
@@ -188,6 +188,7 @@ def test_610_529_a_passage_a_program_wrote(tmp):
     check("529: once", "H-529" not in told, told)
     told = add("DIRECTOR/DECISION_REGISTER.md", "| PO-02 | 每天收工前把草地的顏色和參考照片對一次，不像就要記下來再改 |\n")
     check("529: the decision: the project's own rule is the nearest", "HINT H-529" in told and "PLAN.md:3" in told, told)
+    (root / "talk" / "memory").mkdir(parents=True)  # the first note of a project: the folder was not there when the conversation began
     (root / "talk" / "memory" / "ideas-first.md").write_text("做任何事之前先想三個更好的做法，再挑一個去做，不要直接動手\n", encoding="utf-8")
     told = add("talk/memory/MEMORY.md", "- [先發想](ideas-first.md)：動手前先想有沒有更好的做法，使用者十二月說的\n")
     check("529: a new memory file and its line in one question", told.count("H-529") == 1 and "ideas-first.md" in told and "MEMORY.md" in told, told)

@@ -342,8 +342,7 @@ def start_text(director, settings, session="", again=False):
     here = HERE.as_posix()
     base = repo_of(director).as_posix() + "/"
     out = [_load("tool_use").moments_line(settings, version()),
-           f"要新做、新加一條或記下來之前，先查有沒有：python -I -X utf8 {here[len(base):] if here.startswith(base) else here}/dw.py have \"想做的事\"（DW 的、專案的、使用者說過的一次查完）。"
-           "放主題名就列出那一類："]
+           f"新做、新加、記下來之前先查有沒有：python -I -X utf8 {here[len(base):] if here.startswith(base) else here}/dw.py have \"想做的事\"；放主題名就列出那一類："]
     names = "／".join(f"{g['name']}：{'、'.join(t['name'] for t in g['topics'] if not t.get('quiet'))}" for g in groups)
     return "\n".join([*out, names] if names and len("\n".join([*out, names])) <= START_MOST else out)
 
@@ -401,14 +400,14 @@ def not_ours(paths, root):
 
 
 def memory_folders(repo, transcript=None):
-    """Where Claude Code keeps what a model noted about this project: beside the conversation, and that of the main checkout."""
+    """Where Claude Code keeps what a model noted about this project: beside the conversation, and that of the main checkout; there or not yet there."""
     base = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
     out = [pathlib.Path(transcript).parent / "memory"] if transcript else []
     code, common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
     for home in (pathlib.Path(repo), pathlib.Path(common.strip()).parent if code == 0 and common.strip() else None):
         if home:
             out.append(base / re.sub(r"[^A-Za-z0-9]", "-", str(home.resolve())) / "memory")
-    return list(dict.fromkeys(p for p in out if p.is_dir()))
+    return list(dict.fromkeys(out))
 
 
 def practice_places(director, repo, transcript=None, watch=False, memory=None):
@@ -624,7 +623,7 @@ def added_text(passages, rows, last=False):
     more = f"（另外 {len(passages) - 3} 個檔也多了）" if len(passages) > 3 else ""
     like = "；".join(f"{r[0]}「{short(r[3], 80)}」" for r in rows)
     subjects = list(dict.fromkeys(name for r in rows for name in r[4]))[:3]
-    return (f"{came}{more}。字面最像的：{like or '沒找到'}。已經有了嗎？有就改原本那一條、把新的這段拿掉；沒有才留。"
+    return (f"{came}{more}。字面最像的：{like or '沒找到'}。已經有了嗎？有就改原本那一條，這裡只留一句指過去；沒有才照留。"
             f"意思一樣、字不一樣的在主題裡：dw.py have <主題>{f'（{chr(12289).join(subjects)}…）' if subjects else ''}。{'這一輪不再問。' if last else ''}")
 
 

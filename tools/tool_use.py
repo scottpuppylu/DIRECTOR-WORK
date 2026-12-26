@@ -410,7 +410,7 @@ def moments_line(settings, version="", rows=None):
     here = moments(settings, rows)
     lack = [key for key in MOMENTS if key not in here and MOMENTS[key][1]]
     later = [MOMENTS[key][0] for key in MOMENTS if not MOMENTS[key][1]]
-    return (f"DW{f' {version}' if version else ''} 已接 {len(here)}/{len(MOMENTS)} 個會把現成的送到你眼前的時機"
+    return (f"DW{f' {version}' if version else ''} 已接 {len(here)}/{len(MOMENTS)} 個提醒時機"
             + (f"（{'、'.join(MOMENTS[k][0] for k in here)}）" if here else "") + "。"
             + (f"沒接上：{'；'.join(f'{MOMENTS[k][0]}（{MOMENTS[k][2]}）' for k in lack)}；跑 setup_project_settings.py 看怎麼接。" if lack else "")
             + (f"{'、'.join(later)}這一版還沒有，要自己查。" if later else ""))
