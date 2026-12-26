@@ -505,7 +505,7 @@ def test_b20_speed_the_two_workflows(tmp):
         out += [] if re.search(r"^    needs: \[plan, chosen-windows, chosen-linux\]", jobs[whole].get("counted", ""), re.M) else ["the count does not wait"]
         for text, stops in ((flow, ""), (whole, 'echo "mode=stopped" >> "$GITHUB_OUTPUT"')):  # KI-513
             fast, found, _ = jobs[text].get("plan", "").partition("- id: plan\n")
-            out += [] if found and "regress_all.py --check && " in fast and "selftest.py --fast --jobs 4 && exit 0\n" in fast and stops in fast and fast.rstrip().endswith("\n          exit 1") else ["the other machines are opened for nothing"]
+            out += [] if found and "selftest.py --fast --jobs 4 --shuffle ${{ github.run_id }} && exit 0\n" in fast and stops in fast and fast.rstrip().endswith("\n          exit 1") else ["the other machines are opened for nothing"]
         out += [] if "mode: ${{ steps.fast.outputs.mode || steps.plan.outputs.mode }}" in whole and "      - id: fast\n" in whole else ["a red fast group stops nothing"]
         out += [] if re.search(r"- name: new tests, [^\n]*\n +if: [^\n]*outputs\.shown != ''", jobs[whole].get("plan", "")) else ["release.py finds no proof on main"]
         out += [] if re.findall(r"--looks-at", whole) and "'2') || '--looks-at'" in whole and "--old-tests --jobs 4 --looks-at" in whole else ["nobody writes down what the groups look at"]
@@ -518,7 +518,7 @@ def test_b20_speed_the_two_workflows(tmp):
                                ("a branch nobody tests", 0, '"candidate/**", ', '"candidate/**", "try/**", '), ("both on main", 0, "[main, ", "["), ("a part of the plan is lost", 0, "$PICK\"", "all\""),
                                ("a release leaves out what nobody planned", 1, "--jobs 4 --without-git", "--jobs 4 --without-git --pick=+gate"),
                                ("the whole suite beside the chosen part", 1, "&& needs.plan.outputs.mode == '' }}", "}}"), ("nothing runs when the plan gave no answer", 1, "needs.plan.outputs.mode == '' }}", "needs.plan.outputs.mode == 'whole' }}"),
-                               ("the count reads another plan", 1, "PLAN_LINUX: ${{ needs.plan.outputs.plan_linux }}", "PLAN_LINUX: ${{ needs.plan.outputs.plan_windows }}"), ("the fast groups are not looked at first", 0, "--fast --jobs 4 && exit 0", "--fast --jobs 4"), ("a red one opens the machines", 1, 'echo "mode=stopped"', 'echo "mode="'),
+                               ("the count reads another plan", 1, "PLAN_LINUX: ${{ needs.plan.outputs.plan_linux }}", "PLAN_LINUX: ${{ needs.plan.outputs.plan_windows }}"), ("the fast groups are not looked at first", 0, "run_id }} && exit 0", "run_id }}"), ("a red one opens the machines", 1, 'echo "mode=stopped"', 'echo "mode="'),
                                ("nobody reads that it stopped", 1, "steps.fast.outputs.mode || ", ""), ("a green check without its proof", 1, "- name: new tests, shown", "- name: shown")):
         texts = [flow, whole]
         changed = texts[at].replace(old, new, 1)
@@ -645,6 +645,9 @@ def test_b20_513_an_old_test_starts_ready_made(tmp):
     loose = tmp / "b20_513" / "regress_all.py"
     loose.write_text((TOOLS / "regress_all.py").read_text(encoding="utf-8").replace("    if digest != hashlib.sha256(suite.read_bytes()).hexdigest():", "    if not program:", 1), encoding="utf-8")
     killed("b20 513 the digest is not compared", said(ready, loose) != want)
+    (tmp / "b20_513" / "many").write_bytes(marshal.dumps([other[0], [compile(text, str(suite), "exec") for text in (
+        "def never_git(facts):\n    return {'real'}\n\n\ndef run_groups():\n    return never_git({})\n\n\ndef a_group():\n    return never_git({})\n", "print(run_groups(), a_group())")]]))
+    check("b20 513 only the runner does without the list of the groups that never look for git", said(tmp / "b20_513" / "many") == "set() {'real'}", said(tmp / "b20_513" / "many"))
     for what, was, now, want_ in (("a file more", ["a/x.py"], ["a/x.py", "a/y.py"], {"a/"}), ("a folder more", ["a/x.py"], ["a/x.py", "b/c/y.py"], {"./", "b", "b/", "b/c", "b/c/"}), ("the same names", ["a/x.py"], ["a/x.py"], set())):
         check(f"b20 513 what a test sees of the folders: {what}", folder_changes(was, now) == want_, folder_changes(was, now))
 

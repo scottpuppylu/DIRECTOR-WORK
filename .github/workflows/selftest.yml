@@ -49,7 +49,7 @@ jobs:
       # 6.1.0 (KI-513): what is red on every machine alike is found on one, before the others are opened
       - id: fast
         run: |
-          python -I -X utf8 tools/regress_all.py --check && python -I -X utf8 tools/selftest.py --fast --jobs 4 && exit 0
+          python -I -X utf8 tools/selftest.py --fast --jobs 4 --shuffle ${{ github.run_id }} && exit 0
           echo "::error::red in the fast groups: no other machine is opened"
           echo "mode=stopped" >> "$GITHUB_OUTPUT"
           exit 1

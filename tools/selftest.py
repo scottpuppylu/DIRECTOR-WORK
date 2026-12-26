@@ -8347,9 +8347,10 @@ def test_metrics_run(tmp):
     expect("metrics needs --director or --run", "metrics_report.py", 2)
 
 
-def in_pieces(source, size=100_000):
+def in_pieces(source, size=100_000, moved=True):
     """6.0.0 KI-472: [(first line, its tree)]: a long module cut before a `def` or `class`. Python 3.12 needs 12 s for this file in one piece and
-    1.2 s in pieces (its f-strings take longer the longer the text is); every start and every mutation of this file paid that."""
+    1.2 s in pieces (its f-strings take longer the longer the text is); every start and every mutation of this file paid that. Not MOVED: the
+    lines of a tree count from the start of its piece."""
     import ast
     import re
     lines, cuts, n = source.splitlines(True), [0], 0
@@ -8368,7 +8369,7 @@ def in_pieces(source, size=100_000):
             if end == len(lines):
                 raise
             continue
-        out.append((start, ast.increment_lineno(tree, start) if start else tree))
+        out.append((start, ast.increment_lineno(tree, start) if start and moved else tree))
         start = end
     return out
 
@@ -12251,7 +12252,7 @@ def run_jobs(names, jobs):
 def run_groups(groups):
     """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
     start, times, late, names, facts_of_times, stale = time.monotonic(), [], [], [test.__name__ for test, _ in groups], group_facts(), []
-    facts = never_git(facts_of_times)
+    facts = never_git(facts_of_times) if len(names) > 1 else set()  # 6.1.0 (KI-513): it reads this whole file and every tool; one group alone has no use for it
     print(f"RUN_ON {sys.platform} python={sys.version.split()[0]} jobs={JOBS} groups={len(names)}{' looks-at' * LOOK}", flush=True)
     names.sort(key=lambda name: name not in FIRST)
 
@@ -42934,10 +42935,10 @@ def main_groups(source):
 def top_level(source):
     """{name: its text} of the functions, classes and assignments of a module; "" holds its other statements."""
     import ast
-    lines, out = source.splitlines(), {"": ""}  # the trees of the pieces have the line numbers of the whole
-    for node in (node for _, tree in in_pieces(source) for node in tree.body):
+    lines, out = source.splitlines(), {"": ""}
+    for start, node in ((start, node) for start, tree in in_pieces(source, moved=False) for node in tree.body):  # to number every node again took half of the time
         first = min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])])
-        text = "\n".join(lines[first - 1:node.end_lineno])
+        text = "\n".join(lines[start + first - 1:start + node.end_lineno])
         targets = getattr(node, "targets", [getattr(node, "target", None)])
         names = [node.name] if hasattr(node, "name") else [n.id for t in targets if t for n in ast.walk(t)
                                                            if isinstance(n, ast.Name)]
@@ -45599,7 +45600,7 @@ def test_ki_391_parts_add_up_to_the_full_run(tmp):
                 listed = re.search(r"^        part: \[([\d, ]+)\]", job, re.M)
                 if part and (part.group(1) != "${{ matrix.part }}" or not listed or [int(x) for x in listed.group(1).split(",")] != list(range(1, int(part.group(2)) + 1))):
                     out.append(f"{name}: not every part")
-                whole[system] += not re.search(r"--(?:without-git|release-\w+|cloud-count)", options)
+                whole[system] += not re.search(r"--(?:without-git|release-\w+|cloud-count|fast)", options)
             out += [f"{name}: always the same order"] * ("tools/selftest.py" in job and "--jobs" in job and "--without-git" not in job and "--shuffle" not in job)
         return out + [f"{system}: no full run" for system, n in whole.items() if not n]
     check("ki391 CI runs every part on both systems", not wrong(flow), wrong(flow))
