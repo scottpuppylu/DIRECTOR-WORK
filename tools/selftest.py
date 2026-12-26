@@ -11506,7 +11506,7 @@ def look_run(groups):
     still in memory; then a line `LOOKS name [paths]` for each that passed. The system writes down what a group looked at, not the
     author of the test, so a file nobody thought of is in it. The idea that a list has to be proved before it is used: Bazel's sandbox."""
     global LOOKING
-    if os.environ.get("DW_SELFTEST_TRACED") == "1":
+    if os.environ.pop("DW_SELFTEST_TRACED", "") == "1":  # taken out: a suite that a group starts is not this one
         LOOKING = lambda name: os.access(f"/dw-selftest-group/{name}", 0)  # noqa: E731
         by_name, given = {test.__name__: (test, args) for test, args in groups}, os.fdopen(os.dup(0), encoding="utf-8")
         os.dup2(os.open(os.devnull, os.O_RDONLY), 0)  # the groups get no input
