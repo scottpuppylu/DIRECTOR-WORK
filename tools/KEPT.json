@@ -276,6 +276,200 @@
    "name": "tools/plan_rows_check.py ART_PASS",
    "changed": "這是舊字詞表裡的一個字，不是會印的報告；狀態格只認 DW 自己的狀態值（610 a4）",
    "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；列裡的字不再用來猜狀態"
+  },
+  {
+   "kind": "looser",
+   "name": "orders",
+   "tool": "gate_check.py",
+   "call": "適當處理輸入",
+   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
+   "covers": "KI-515 A1（DD-4129、DD-4133）：驗收列有一格寫「適當」這類字、其他格有數字、檔名、指令或原字可以對照的，不再擋；三格都沒有東西可以對照、也沒有 CHECKS 指令的照樣不過（610 a1 row）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b2a_one_command_reads_the_whole_order",
+   "checks": [
+    "b2a 384 an older order is told, not held"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；舊例子靠「適當」這個字；新的同名測試換成 FORBIDDEN 看不出是哪個檔，照樣列出來、不擋"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b2b1_handing_in",
+   "checks": [
+    "b2b1 399 400 what lacks something does not go"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；日期旁邊沒寫出處改成列出來（盤點 A12），三段和使用者原話照樣要有"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b3a_word_lists_in_reports_and_records",
+   "checks": [
+    "b3a 32 a word is read as a claim",
+    "b3a 32 a sentence that does not fit the run"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；報告只比 exit=；沒寫的，紀錄失敗而 RESULT 是 PASS 照樣不過（610 a13）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b3a_word_lists_that_only_remind",
+   "checks": [
+    "b3a 26 a later date is asked about"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；行首的日期一律列成 NOTE，不看旁邊有沒有「預計」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_b3a_words_in_orders_reports_and_plans",
+   "checks": [
+    "b3a 5 examples under another heading",
+    "test_b3a_words_in_orders_reports_and_plans DIED"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；反例的節名和含糊字不再擋，讀字放行的那一步一起拿掉；發版和交件真的跑每條規則的例子（610 a8）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c3w_hook3_doctor_health",
+   "checks": [
+    "hook #3: doctor --health shows every limit over"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；doctor 只把紀錄欄位和 `時間 | 事情` 的以後時間當警告，其他行首時間列數量；新的同名測試用紀錄列照驗"
+  },
+  {
+   "kind": "old test",
+   "name": "test_c3w_hook8_line_requests",
+   "checks": [
+    "hook #8: a record time a day ahead of now fails"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；舊例子是行首的時間，可能是約定的日子，改成列出來；新的同名測試用 RAN: 欄位照驗會不過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_coordinator_review_400",
+   "checks": [
+    "mutation br15:"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；總管是誰看設定和整個名字，不再用名字的一部分；新的同名測試有自己的突變"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_002_missing_ar_fails",
+   "checks": [
+    "plan 5.0.0 ar: no stance fails",
+    "plan 5.0.0 ar: templates/PLAN.md has its parts",
+    "plan 5.0.0 ar: in process: ['no stance fails"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；「一致／取代」以外的寫法改成列給總監讀；沒有 AR 編號、違反沒寫裁定照樣不過（610 a5）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_002_supersede_needs_reason",
+   "checks": [
+    "plan 5.0.0 reason: a supersede without a reason fails",
+    "plan 5.0.0 reason: in process: ['a supersede without a reason fails"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；沒寫理由照樣不過，只是說明不再要求「因為」這個字"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_156_fb_missing_blocks_dispatch",
+   "checks": [
+    "ki156 FB_MISSING:"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；節名和寫法不再擋派工；交件和發版真的跑每條規則一定要放行的例子（610 a8）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_179_future_timestamp_reported",
+   "checks": [
+    "ki179 the record times later than now are reported by line",
+    "ki179 the last line counts them"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；行首的時間改成 NOTE FUTURE_LINE，另外算數量；紀錄欄位照樣是警告"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_293_po_status_is_not_an_instruction",
+   "checks": [
+    "ki 293 counter: an order still names the source"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；工單的來源看 TRACES_TO，不在句子裡找「PO 指示」"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_317_report_is_not_its_own_proof",
+   "checks": [
+    "ki 317: a pass with no command is a WARN too"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；照樣警告，說明改成「TESTS 填了卻沒有指令」，不看寫了哪個字"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_383_acceptance_is_a_record",
+   "checks": [
+    "ki419 a vague entry fails: docs/適當/**"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；資料夾名字裡有「適當」是誤擋；看不出是哪個檔的照樣不過（610 a1）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_383_future_time_field",
+   "checks": [
+    "test_ki_383_future_time_field DIED"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；函式的參數 fields 改名 where；新的同名測試照驗"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_383_words_that_stopped_still_stop",
+   "checks": [
+    "ki383 dispatch_check.py --order stops",
+    "ki383 check_future_time.py scan stops"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；來源看 TRACES_TO；行首的時間改成列出來，紀錄欄位照樣擋"
+  },
+  {
+   "kind": "old test",
+   "name": "test_ki_419_a_vague_word_fails_an_order",
+   "checks": [
+    "ki419 it fails and says both ways out",
+    "test_ki_419_a_vague_word_fails_an_order DIED"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；看不出是哪個檔照樣不過，總監讀字放行的那一步不需要了（610 a1）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_order_fields_400",
+   "checks": [
+    "order fields 4.0.0: unitless is a warning",
+    "test_order_fields_400 DIED"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；單位只提醒效能列（test_610_words_times_units_and_reviews）；其他列的 200 可能是狀態碼"
+  },
+  {
+   "kind": "old test",
+   "name": "test_p20_future_timestamp_fails",
+   "checks": [
+    "p20 a future record time fails"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；行首的時間改成列出來；新的同名測試用紀錄欄位照驗會不過"
+  },
+  {
+   "kind": "old test",
+   "name": "test_prior_art_gate_400",
+   "checks": [
+    "prior art 4.0.0: ROUTINE saying",
+    "test_prior_art_gate_400 DIED"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；ROUTINE 可不可疑只看 SCOPE 有沒有還不存在的檔（610 b1）"
+  },
+  {
+   "kind": "old test",
+   "name": "test_runtime_known_400",
+   "checks": [
+    "b8c PO source:"
+   ],
+   "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；工單的來源看 TRACES_TO；收尾訊息由 stop_gate.py 照查"
   }
  ],
  "calls": []

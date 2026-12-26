@@ -23,6 +23,10 @@ def test_610_words_what_an_order_names(tmp):
                         "a note": "src/**（新）", "spaces": "docs/my notes.md", "a comment": "src/**  # 等等", "nothing": "NONE"}.items():
         code, out = code_of(scope=scope)
         check(f"610 a1 {name}: fine", code == 0 and "vague" not in out, out[-600:])
+    code, out = code_of(scope="samples")
+    check("610 a1 a bare name, and nothing of the project is here: said, not stopped", code == 0 and "NOT_CHECKED SCOPE: samples" in out, out[-600:])
+    code, out = code_of(scope="assets\n- samples")
+    check("610 a1 a bare name that is not there, in a project that is", code == 1 and "vague entry: samples" in out, out[-600:])
     code, out = code_of(extra="\nThe samples are read from `parts/a.csv`.\n", scope="parts")
     check("610 a1 a folder the order names elsewhere: fine", code == 0, out[-600:])
     gate = mutant(TOOLS / "gate_check.py", [("            if not names_place(item, text, roots):", "            if False:")], "w610_place")
@@ -41,7 +45,8 @@ def test_610_words_what_a_row_is_checked_by(tmp):
     row = lambda *cells: "| AC-1 | " + " | ".join(cells) + " | | | |"  # noqa: E731
     look = lambda ac, extra="": run("gate_check.py", "--order", w610_order(root, ac=ac, extra=extra), cwd=root)  # noqa: E731
     for name, cells in {"the words on the button": ("最後一項的文字改成「其他等等」", "打開選單看", "看到「其他等等」"), "in Japanese": ("最後の項目を『その他など』にする", "メニューを開く", "『その他など』が見える"),
-                        "in English": ('the last item reads "Other etc."', "open the menu", 'it reads "Other etc."'), "a number": ("適當的留白", "量左右", "左右各 24 px")}.items():
+                        "in English": ('the last item reads "Other etc."', "open the menu", 'it reads "Other etc."'), "a number": ("適當的留白", "量左右", "左右各 24 px"),
+                        "a command as it is typed": ("全套仍全綠", "python -m unittest", "全過")}.items():
         code, out = look(row(*cells))
         check(f"610 a1 row, {name}: fine", code == 0, out[-600:])
     vague = {"zh": ("適當處理輸入", "看一下", "品質要好"), "other words": ("看起來怪的地方順一順", "看一下", "順了"), "en": ("handle errors properly", "look at it", "works well"),

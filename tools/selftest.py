@@ -45307,9 +45307,9 @@ def test_ki_383_future_time_field(tmp):
         return [line for want, lines in ((True, fields), (False, others)) for line in lines if found(line) != want]
     tool = load_tool_240("check_future_time")
     check("ki383 which time is a field", not wrong(tool), wrong(tool))
-    for name, swap in (("any line", ("if _field(line, m) if lines else not _field(line, m):", "if not _record(line, m):")),
-                       ("plan words excuse a field", ("if fenced or MEANT.search(line):", "if fenced or PLAN.search(line):")),
-                       ("no legal exit", ("if fenced or MEANT.search(line):", "if fenced:"))):
+    for name, swap in (("any line", ('(_field(line, m) if where == "record"', '(_record(line, m) if where == "record"')),
+                       ("plan words excuse a field", ("if fenced or (MEANT if where else PLAN).search(line):", "if fenced or PLAN.search(line):")),
+                       ("no legal exit", ("if fenced or (MEANT if where else PLAN).search(line):", "if fenced:"))):
         module = mutant(TOOLS / "check_future_time.py", [swap], "ki383" + name.replace(" ", "")[:7])
         if module:
             killed("ki383 " + name, wrong(module))

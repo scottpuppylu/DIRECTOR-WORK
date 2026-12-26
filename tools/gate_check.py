@@ -374,8 +374,8 @@ def rounds_read(problems, notes, path):
 
 
 UNFILLED = re.compile(r"(?i)\s*(?:TBD|TODO)\s*")  # the whole cell: a marker for "not written yet", like `...`
-# 6.1.0 (KI-515): what somebody else can look up or compare, in any language: a number, `code`, quoted words, a file or path, a comparison
-SEEN = re.compile(r"""\d|`[^`]+`|「[^」]+」|『[^』]+』|«[^»]+»|"[^"]+"|“[^”]+”|[\w-]+\.[A-Za-z]\w*|[\w-]+[/\\][\w-]|[<>=≤≥]""")
+# 6.1.0 (KI-515): what somebody else can look up or compare, in any language: a number, `code`, quoted words, a file or path, an option, a comparison
+SEEN = re.compile(r"""\d|`[^`]+`|「[^」]+」|『[^』]+』|«[^»]+»|"[^"]+"|“[^”]+”|[\w-]+\.[A-Za-z]\w*|[\w-]+[/\\][\w-]|(?<!\S)--?[A-Za-z]|[<>=≤≥]""")
 PLACE_WAYS = "寫檔名、資料夾（後面加 `/`）或 glob；說明寫在 ` #` 後面；名字真的長這樣就用反引號包起來，沒有就寫 `- NONE`"
 ROW_WAYS = "要求、怎麼驗、預期三格都沒有查得到的東西（數字、「」裡的原字、檔名、指令），也沒有 CHECKS 指令：補一樣，或類型寫 REVIEW、由總監看"
 
@@ -389,6 +389,12 @@ def names_place(item, text, roots):
     if re.search(r"(?:\.\w+|[/*])$" if re.search(r"\s", bare) else r"[/*?]|\.\w", bare):
         return True
     return any((root / bare).exists() for root in roots) or re.search(rf"(?<![\w./\\-]){re.escape(bare)}[/\\]\w", text) is not None
+
+
+def not_looked_up(item, text, roots):
+    """One file name's worth of characters, and nothing the order names is on this disk: the project is not here, so whether it is a folder is not known."""
+    named = [n for n in re.findall(r"(?m)^[ \t]*-[ \t]+`?([\w./\\-]+)", text) if n.strip("./\\")]
+    return re.fullmatch(r"[\w.-]+", item, re.A) and not UNFILLED.fullmatch(item) and not any((root / n).exists() for root in roots for n in named)
 
 
 def order_roots(path, text, repo=None):
@@ -449,7 +455,7 @@ def check_paths(key, text, problems, notes, roots=()):
             if not filled(key, item, problems):
                 continue
             if not names_place(item, text, roots):
-                problems.append(f"{key}: vague entry: {item}（看不出是哪個檔或資料夾；{PLACE_WAYS}）")
+                notes.append(f"NOT_CHECKED {key}: {item}: 這台電腦沒有這張單的專案，查不到是不是資料夾") if not_looked_up(item, text, roots) else problems.append(f"{key}: vague entry: {item}（看不出是哪個檔或資料夾；{PLACE_WAYS}）")
             if item in TOO_BROAD:
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
