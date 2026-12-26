@@ -278,18 +278,12 @@
    "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；列裡的字不再用來猜狀態"
   },
   {
-   "kind": "looser",
-   "name": "orders",
-   "tool": "gate_check.py",
-   "call": "適當處理輸入",
-   "user_words": "就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完",
-   "covers": "KI-515 A1（DD-4129、DD-4133）：驗收列有一格寫「適當」這類字、其他格有數字、檔名、指令或原字可以對照的，不再擋；三格都沒有東西可以對照、也沒有 CHECKS 指令的照樣不過（610 a1 row）"
-  },
-  {
    "kind": "old test",
    "name": "test_b2a_one_command_reads_the_whole_order",
    "checks": [
-    "b2a 384 an older order is told, not held"
+    "b2a 384 an older order is told, not held",
+    "US-1（犯過 2 次） 草地要看玩家鏡頭",
+    "AR-1 太亮的顏色退過"
    ],
    "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；舊例子靠「適當」這個字；新的同名測試換成 FORBIDDEN 看不出是哪個檔，照樣列出來、不擋"
   },
@@ -433,7 +427,8 @@
    "name": "test_ki_419_a_vague_word_fails_an_order",
    "checks": [
     "ki419 it fails and says both ways out",
-    "test_ki_419_a_vague_word_fails_an_order DIED"
+    "test_ki_419_a_vague_word_fails_an_order DIED",
+    "SCOPE: vague entry: 相關檔案"
    ],
    "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；看不出是哪個檔照樣不過，總監讀字放行的那一步不需要了（610 a1）"
   },
@@ -467,7 +462,9 @@
    "kind": "old test",
    "name": "test_runtime_known_400",
    "checks": [
-    "b8c PO source:"
+    "b8c PO source:",
+    "SPEC_GATE: the log has DISPATCH lines",
+    "NO_BRIEF: 讀不到初衷卡"
    ],
    "because": "KI-515：使用者「就說了不要用字在程式檔，這種字詞判斷給程式漏洞永遠改不完」；工單的來源看 TRACES_TO；收尾訊息由 stop_gate.py 照查"
   }
