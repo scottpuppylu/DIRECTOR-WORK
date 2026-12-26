@@ -1,0 +1,43 @@
+name: probe
+on:
+  push:
+    branches: [wip/610-probe]
+permissions:
+  contents: read
+jobs:
+  kept:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: {LANG: C.UTF-8}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: {python-version: "3.12"}
+      - run: |
+          python -I -X utf8 - <<'P'
+          import time
+          s = open("tools/selftest.py", encoding="utf-8").read(); t = time.time(); compile(s, "x", "exec"); print("ONE_PIECE", round(time.time() - t, 1))
+          P
+          command -v strace > /dev/null || sudo apt-get install -y -q strace
+          python -I -X utf8 tools/regress_all.py --kept previous --old-tests --jobs 4 --looks-at --part 3/5
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [plain, path, temp, both, count]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: {python-version: "3.12"}
+      - shell: pwsh
+        env: {HOW: "${{ matrix.how }}"}
+        run: |
+          if ($env:HOW -in "path","both") { $env:PATH = "C:\Program Files\Git\mingw64\bin;" + $env:PATH }
+          if ($env:HOW -in "temp","both") { mkdir D:\t | Out-Null; $env:TEMP = "D:\t"; $env:TMP = "D:\t" }
+          python -I -X utf8 tools/probe.py $env:HOW
+          python -I -X utf8 tools/selftest.py --jobs 4 --part 3/5
+          if ($env:HOW -eq "count") { python -I -X utf8 tools/probe.py sum }
