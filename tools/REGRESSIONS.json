@@ -6050,6 +6050,94 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "what was recorded there against a step goes on stopping it below, a yes from there does not count, nothing is written there; a pause and the settings a guard reads count as before"
+    },
+    {
+      "name": "test_i610_511_who_said_it_decides_what_is_told",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "his rows by their table, mark, kind or DECIDED_BY; not what was found out, holds once, was replaced or is blank"
+    },
+    {
+      "name": "test_i610_511_nothing_is_dropped_in_silence",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "60, 300, 1000 rows: all of the text within its limit, twice-said and last-decided rows first, the rest counted, `told` prints all"
+    },
+    {
+      "name": "test_i610_511_told_once_and_after_a_compaction",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "first message whole, second nothing, a changed row alone, whole again after a compaction, none for a subagent"
+    },
+    {
+      "name": "test_i610_511_other_indexes",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the index the settings name; one in which nobody wrote who said it, told once to the project; the templates as they come"
+    },
+    {
+      "name": "test_i610_511_each_sentence_has_a_place",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "three things in one message and one row: the other two are listed until each is placed; a row that is gone or never was; nothing forgotten by handing in; 8 breaks"
+    },
+    {
+      "name": "test_i610_511_sentences",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "cut at marks in three languages, not in 2.5, 10:30, a.py; a long text is one"
+    },
+    {
+      "name": "test_i610_511_handed_in_with_the_list",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "beside the draft and never in it, one line at the end of an order, the line it gives runs, no word when none is left"
+    },
+    {
+      "name": "test_i610_511_one_conversation_has_a_limit",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "rows added all day: 4000 letters a conversation at most until a compaction, said once when that is reached; 2 breaks"
+    },
+    {
+      "name": "test_i610_511_a_register_with_other_columns",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "columns by the names the settings give; told once with settings that work when pasted; settings that find nothing are told"
+    },
+    {
+      "name": "test_i610_511_how_long_ago_he_said_it",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "after a compaction: how long ago his last words were, steps and files since; not when just said, not to a subagent; 4 breaks"
+    },
+    {
+      "name": "test_i610_512_a_yes_holds_for_the_card_it_was_given_on",
+      "ki": "KI-512",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a change made and put back after his yes does not ask again; another version, an unseen change, an older or taken back yes still does; the program locks the card and puts it back when not approved; 5 breaks"
     }
   ]
 }
