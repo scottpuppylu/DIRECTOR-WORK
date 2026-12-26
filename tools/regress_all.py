@@ -85,8 +85,8 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        `KEPT_BEHAVIOUR: PASS|FAIL`, then the groups.
        KI-419: that self-test also runs on OLD's own tools, and every call it makes of a tool is written down for both: the bad
        examples are the calls OLD stopped (a failing exit code, a hook answer deny / block / ask). `FOUNDATION: PASS|FAIL
-       stopped_by_old=n stopped_by_new=n let_through=n allowed=n not_compared=n; passed_by_old=n stopped_now=n`: one call this
-       version lets through (stopped before, asked or passed now) fails it. Only a row of kind "looser" allows one, for two reasons:
+       stopped_by_old=n stopped_by_new=n let_through=n allowed=n not_compared=n; passed_by_old=n stopped_now=n not_seen=n`: one call
+       this version lets through (stopped before, asked or passed now) fails it, and so does a group of which not every call was seen (KI-516). Only a row of kind "looser" allows one, for two reasons:
          {"kind": "looser", "name": GROUP, "tool": "x.py", "call": "a piece of its arguments",
           "user_words": "his own sentence", "covers": "what it covers"}
          {... "false_stop": "KI-n", "happened": "the real case", "still_caught": "a check: the bad one of that kind is stopped"}
@@ -767,7 +767,9 @@ def run_suite(suite, program=None):
 def record(log, suite, args, program=None):
     """Run a self-test suite as its own command would, and write one JSON line for each call it makes of a tool of its version:
     [group, tool, arguments and hook input, strength]. Calls of a changed copy (a mutation) and calls a tool makes itself are not
-    taken. The bad and the good examples of that version are these calls: nobody has to list them by hand."""
+    taken. The bad and the good examples of that version are these calls: nobody has to list them by hand. Since 6.0.0 a suite answers most calls
+    in its own process and starts none for them: each of those leaves a line here too, with null when it is not taken, so that old_tests() can
+    tell from the number the suite itself prints that none was missed (KI-516)."""
     import importlib.machinery
     suite = pathlib.Path(suite).resolve()
     tools, here, lock, own = suite.parent, threading.local(), threading.Lock(), {}
@@ -783,15 +785,35 @@ def record(log, suite, args, program=None):
         except OSError:
             return False
 
-    def write(tool, asked, level):
+    def note(*row):
+        with lock, open(log, "a", encoding="utf-8", newline="\n") as out:
+            out.write(json.dumps([group, *row], ensure_ascii=False) + "\n")
+
+    def write(tool, asked, level, *here_):
         text = json.dumps(asked, ensure_ascii=False, default=str)
         for place, name in ((tmp, "{tmp}"), (tools.parent, "{dw}")):
             for form in {str(place), place.as_posix(), json.dumps(str(place))[1:-1], json.dumps(json.dumps(str(place))[1:-1])[1:-1]}:
                 text = text.replace(form, name)
         text = re.sub(r"\{tmp\}(?:[\\/]+[\w.-]+)?", "{tmp}", text)  # the first folder has a name made up at each run
         text = re.sub(re.escape(re.sub(r"[^A-Za-z0-9]", "-", str(tmp))) + r"-director-work-selftest-[\w-]{8}", "{tmp}", text)  # the same folder as a project name
-        with lock, open(log, "a", encoding="utf-8", newline="\n") as out:
-            out.write(json.dumps([group, pathlib.Path(tool).name, text[:4000], level], ensure_ascii=False) + "\n")
+        note(pathlib.Path(tool).name, text[:4000], level, *here_)
+
+    def answers(inner):
+        @functools.wraps(inner)
+        def answer_(script, argv, given, cwd, env):
+            """The suite's own answer(): the tool runs in this process, as `python tool.py ...` would."""
+            taken = not getattr(here, "deep", 0) and ours(script)
+            here.deep = getattr(here, "deep", 0) + 1
+            try:
+                code, out, err = inner(script, argv, given, cwd, env)
+            finally:
+                here.deep -= 1
+            if taken:
+                write(script, [argv[1:], given.decode("utf-8", "replace").replace("\r\n", "\n")], strength(code, out.decode("utf-8", "replace")), "inside")
+            else:
+                note(script.name, "", None, "inside")
+            return code, out, err
+        return answer_
     run = subprocess.run
 
     def run_(*a, **k):
@@ -849,6 +871,8 @@ def record(log, suite, args, program=None):
         suite_names = sys._getframe(1).f_globals
         if prefix == "director_work_selftest_" and "LOOKING" in suite_names:  # KI-505: its main() begins; it says itself when a group starts, as with --looks-at
             suite_names["LOOKING"] = lambda name: os.access(f"/dw-selftest-group/{name}", os.F_OK)
+            if callable(suite_names.get("answer")):
+                suite_names["answer"] = answers(suite_names["answer"])
         return make(suffix, prefix, dir)
     subprocess.run, importlib.machinery.SourceFileLoader.exec_module, tempfile.mkdtemp = run_, load_, make_
     sys.argv = [str(suite), *args]
@@ -1119,7 +1143,7 @@ def old_tests(a, repo):
     try:
         trees = {"a": old_tree, "b": {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}}}
         differs = {name for name in {*trees["a"], *trees["b"]} if trees["a"].get(name) != trees["b"].get(name)} | tools().folder_changes(*trees.values()) if program else set()
-        programs, met_same, met = {}, [], collections.Counter()
+        programs, met_same, met, blind = {}, [], collections.Counter(), []
         for side, tree in trees.items():
             for name, raw in tree.items():
                 (tmp / side / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1149,6 +1173,10 @@ def old_tests(a, repo):
             if not last:
                 fails.append("no result: " + ((done.stderr or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][:300])
             calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+            answered, noted = re.search(r"^\[1/1\] .* inside=(\d+)", done.stdout or "", re.M), sum(len(c) > 4 for c in calls)
+            if answered and noted < int(answered[1]):  # a comparison that did not see the calls has shown nothing (KI-516)
+                blind.append(f"{name}, on the tools of {'this version' if side == 'b' else a.kept}: it answered {answered[1]} calls in its own process, {noted} written down")
+            calls = [c[:4] for c in calls if c[3] is not None]
             seen, every = looked(trace, side, name) if program else (None, None)
             if side == "a":
                 return calls, seen
@@ -1235,10 +1263,10 @@ def old_tests(a, repo):
           f"explained={len(explained)} old_code={code_only} not_explained={len(bad)}" + (f" part={a.part} NOT_THE_WHOLE" if a.part or a.only else ""))
     for name in bad:
         print(f"  FAIL {name}")
-    failed = bool(let or wrong_rows or not caught[0] and not a.only)
+    failed = bool(let or wrong_rows or blind or not caught[0] and not a.only)
     print(f"FOUNDATION: {'FAIL' if failed else 'PASS'} from={a.kept} stopped_by_old={caught[0]} stopped_by_new={caught[1]} let_through={len(let)} "
-          f"allowed={len(allowed)} not_compared={len(alone)}; passed_by_old={passed[0]} stopped_now={passed[1]}")
-    for word, lines in (("FAIL LOOSER", let), ("FAIL", wrong_rows), ("ALLOWED", allowed), ("STOPPED_NOW", newly), ("~ NOT_COMPARED (this version makes no such call)", [f"{c[0]} {c[1]} {c[2][:300]}" for c in alone])):
+          f"allowed={len(allowed)} not_compared={len(alone)}; passed_by_old={passed[0]} stopped_now={passed[1]} not_seen={len(blind)}")
+    for word, lines in (("FAIL NOT_SEEN", blind), ("FAIL LOOSER", let), ("FAIL", wrong_rows), ("ALLOWED", allowed), ("STOPPED_NOW", newly), ("~ NOT_COMPARED (this version makes no such call)", [f"{c[0]} {c[1]} {c[2][:300]}" for c in alone])):
         for line in lines:
             print(f"  {word} {line}")
     for r in (r for r in rows if r.get("kind") == "looser" and r not in needed and (r.get("name") in names or r.get("name") == "orders" and not a.only)):

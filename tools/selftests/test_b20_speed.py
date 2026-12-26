@@ -584,6 +584,42 @@ exec "$@"
             killed(f"b20 513 the old tools are left out: {what}", not both(module))
 
 
+def test_b20_516_a_call_answered_in_the_process_is_compared(tmp):
+    """KI-516: the self-test answers most calls of a tool without a process of their own; the comparison of two versions saw none of those and still
+    said that nothing got looser."""
+    repo = f502_tier_repo(pathlib.Path(tmp) / "b20_516")
+    suite = repo / "tools" / "selftest.py"
+    door = "import sys\nprint('{\"decision\": \"block\"}' if 'open' in sys.stdin.read() + ' '.join(sys.argv[1:]) else 'fine')\n"
+    ask_ = """    for args, given in ((["--say", "open"], ""), ([], "open"), (["--say", "shut"], "")):
+        subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "door.py"), *args], input=given, capture_output=True, encoding="utf-8")
+"""
+    f502_write(repo, {"VERSION": "1.0.0\n", "tools/door.py": door, "tools/gate_check.py": P419_GATE, "tools/samples/orders/a.md": P419_ORDER,
+                      "tools/selftest.py": suite.read_text(encoding="utf-8").replace('    check("zz alpha"', ask_ + '    check("zz alpha"')})
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True, capture_output=True)
+    b20_git(repo, "commit", "-qm", "old")
+    b20_git(repo, "tag", "v1.0.0")
+    ask = lambda tool=TOOLS / "regress_all.py": (lambda done: (done.returncode, done.stdout))(subprocess.run(  # noqa: E731
+        [sys.executable, "-I", "-X", "utf8", str(tool), "--kept", "v1.0.0", "--repo", str(repo), "--old-tests", "--only", "test_zz_alpha"], stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8"))
+    code, said = ask()
+    check("b20 516 the same tool: each call is seen", code == 0 and "FOUNDATION: PASS from=v1.0.0 stopped_by_old=2 stopped_by_new=2 let_through=0" in said and "passed_by_old=1" in said and "not_seen=0" in said, said[-900:])
+    f502_write(repo, {"tools/door.py": door.replace("sys.stdin.read() + ", "")})
+    code, said = ask()
+    check("b20 516 one that is let through now is named", code == 1 and "stopped_by_old=2 stopped_by_new=1 let_through=1" in said and "FAIL LOOSER test_zz_alpha door.py" in said, said[-900:])
+    f502_write(repo, {"tools/door.py": door})
+    text = (TOOLS / "regress_all.py").read_text(encoding="utf-8")
+    for what, old, new, bad in (("nobody listens", 'if callable(suite_names.get("answer")):', "if False:", lambda code, said: code == 1 and "FAIL NOT_SEEN test_zz_alpha" in said and "3 calls in its own process, 0 written down" in said),
+                                ("nobody listens and nobody counts", 'if callable(suite_names.get("answer")):', "if False:", lambda code, said: code == 0 and "stopped_by_old=0" in said)):
+        changed = text.replace(old, new)
+        if "counts" in what:
+            changed = changed.replace("if answered and noted < int(answered[1]):", "if False:")
+        loose = tmp / f"regress_{len(what)}" / "regress_all.py"
+        f502_write(loose.parent, {loose.name: changed})
+        for path in ("selftest.py", "_runtime.py", "variant_info.py"):
+            shutil.copy2(TOOLS / path, loose.parent / path)
+        code, said = ask(loose)
+        check(f"b20 516 {what}", changed != text and text.count(old) == 1 and bad(code, said), (code, said[-900:]))
+
+
 def test_b20_505_the_old_tests_are_those_that_version_runs(tmp):
     """KI-505: which tests of the previous release run here: those its own full run has, none that only stands in a text, and none left out. They run in a
     folder whose name says nothing, since an old test reads what a tool prints."""

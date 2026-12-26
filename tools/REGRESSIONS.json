@@ -6026,6 +6026,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "four lists made before ended up to a minute and a half apart; a group whose process ends, and a traced run that ends, are failures"
+    },
+    {
+      "name": "test_b20_516_a_call_answered_in_the_process_is_compared",
+      "ki": "KI-516",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool that lets one call through which the earlier version stopped fails the comparison, also when the self-test answered the call in its own process; a group whose calls were not seen is no pass"
     }
   ]
 }
