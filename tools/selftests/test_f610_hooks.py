@@ -175,8 +175,8 @@ def test_f610_517_setup_writes_the_short_way(tmp):
     check("f610 setup: the guard by its own starter", "fast_start" not in json.dumps(setup.hook_entry(None, "worker")))
     old = {"hooks": {}}
     for (event, _), entry in entries.items():
-        old["hooks"].setdefault(event, []).append(json.loads(json.dumps(entry).replace(f'\\"{folder}/fast_start.py\\" ', "")))
-    check("f610 setup: the old form is the one of 6.0.1", "fast_start" not in json.dumps(old) and all(f'-X utf8 "{folder}/{s}"' in json.dumps(old).replace('\\"', '"') for _, s in entries))
+        old["hooks"].setdefault(event, []).append(json.loads(json.dumps(entry, ensure_ascii=False).replace(f'\\"{folder}/fast_start.py\\" ', "")))
+    check("f610 setup: the old form is the one of 6.0.1", "fast_start" not in json.dumps(old) and all(f'-X utf8 "{folder}/{s}"' in json.dumps(old, ensure_ascii=False).replace('\\"', '"') for _, s in entries))
     new = json.loads(json.dumps(old))
     for (event, script), entry in entries.items():
         check(f"f610 setup: {script}: the old command is seen, not taken for somebody's own program", not setup.together(new, event, script)
@@ -360,7 +360,7 @@ class F610Room:
     def add(self, row):
         row = {**row, "uuid": str(uuid.uuid4()), "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"}
         self.rows.append(row)
-        self.log.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in self.rows), encoding="utf-8", newline="\n")
+        self.log.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in self.rows), encoding="utf-8")
         return row["uuid"]
 
     def heard(self, command, out):  # what the agent ran and saw stands in the conversation, consent.py looks there
@@ -552,7 +552,7 @@ def test_f610_517_setup_joins_the_two(tmp):
     check("f610 join: another log", code == 0 and len(moved) == 2 and line(moved[0]).count("b.jsonl") == 2 and "a.jsonl" not in json.dumps(moved) and moved[0]["hooks"][0]["timeout"] == 33, (out, moved))
     joined = {"hooks": {"PostToolUse": [both]}}
     old = {"hooks": {"PostToolUse": [setup.post_entry(tmp / "a.jsonl"), setup.scan_entry(log)]}}
-    plain = json.loads(json.dumps(old).replace(f'\\"{TOOLS.as_posix()}/fast_start.py\\" ', ""))
+    plain = json.loads(json.dumps(old, ensure_ascii=False).replace(f'\\"{TOOLS.as_posix()}/fast_start.py\\" ', ""))
     check("f610 join: neither way takes protection away, one of the two alone does", not guard.looser_settings(json.dumps(old), json.dumps(joined)) and not guard.looser_settings(json.dumps(joined), json.dumps(old))
           and guard.looser_settings(json.dumps(joined), json.dumps({"hooks": {"PostToolUse": [setup.post_entry(tmp / "a.jsonl")]}})))
     tree = tmp / "f610_join_back"
@@ -805,7 +805,7 @@ def test_f610_517_asked_first(tmp):
 
 
 UNSEEN_610 = ["vercel rm shop", "eksctl delete cluster x", "heroku apps:destroy x", "uv cache prune", "rclone config delete x", "mytool notes delete 3", "cd src && mytool purge", "mytool --json drop x"]  # not run: text for the guard
-KNOWN_610 = ["mytool list", "sudo apt remove rm", "brew install purge", "wsl -d Ubuntu -- rm x", "ssh host rm x", "mytool show delete", "mytool add a b delete", "mytool delete --help", "mytool delete x --dry-run", "grep delete a.txt", "echo delete", "git rm a.txt --cached -n", "python x.py delete", "bash x.sh delete",
+KNOWN_610 = ["mytool list", "sudo apt remove rm", "brew install purge", "wsl -d Ubuntu -- rm x", "ssh host rm x", "mytool show delete", "mytool add a b delete", "mytool notes 3 delete", "mytool delete --help", "mytool delete x --dry-run", "grep delete a.txt", "echo delete", "git rm a.txt --cached -n", "python x.py delete", "bash x.sh delete",
              "kubectl delete pod web-1", "docker rm -f web", "docker system prune -f", "npm rm left-pad", "x() { echo; }; x delete", "mytool 'please delete it'", "cat <<'E' > a.md\nmytool delete x\nE"]
 
 

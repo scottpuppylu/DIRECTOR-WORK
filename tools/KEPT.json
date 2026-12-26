@@ -585,7 +585,8 @@
   {"kind": "rule", "name": "tools/guard_rules.json G59", "changed": "6.0.1 會先問的照樣先問，kubectl delete 由「點名的幾種」改成「單一 pod 以外全部」，多了 git reflog expire、git prune、git gc --prune=now、bfg、清空網站資料庫、刪雲端應用程式和磁碟卷", "because": "KI-517、DD-4147：這些做了就救不回來；只有更嚴（test_f610_517_asked_first）"},
   {"kind": "old test", "name": "test_doctor", "checks": ["doctor one entry per hook event and a backup of the file before"], "because": "KI-517：動作後的兩支檢查（記錄、看有沒有夾帶指示）合成一次啟動，兩支都照跑、時限和擋不擋都一樣，每次動作少等一次程式啟動；舊測試數 PostToolUse 要有兩筆，現在是一筆。備份和其他檢查照樣過；兩支都真的跑由 test_f610_517_after_a_tool_one_start、test_f610_517_setup_joins_the_two 看"},
   {"kind": "old test", "name": "test_b20_agents_hooks_say_how_long", "checks": ["b20 476 new: each hook has its limit, the guard stops what it cannot check", "test_b20_agents_hooks_say_how_long DIED: KeyError: ('SessionStart', 'resume_inject.py')"], "by": "test_b20_agents_hooks_say_how_long", "because": "KI-517：動作後的兩支檢查（記錄、看有沒有夾帶指示）合成一次啟動，兩支都照跑、時限和擋不擋都一樣，每次動作少等一次程式啟動；舊測試用指令裡第一支程式的名字找掛鉤，現在第一支是起始器 fast_start.py，所以找不到就停了。現在的同名測試跳過起始器的名字，其餘檢查一條沒少：每個掛鉤的時限、守門查不到時照擋"},
-  {"kind": "old test", "name": "test_guard_fixes_400b9a", "checks": ["b9a P2-3: mcp__files__read_file by dir-1 passes (worker mkdir, director MCP read)"], "because": "KI-517：名字開頭是 read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛工具第一次用先問一次用途，由總監看過、登記，之後照常。現在的同名測試先登記再讀，照樣要放行"}
+  {"kind": "old test", "name": "test_guard_fixes_400b9a", "checks": ["b9a P2-3: mcp__files__read_file by dir-1 passes (worker mkdir, director MCP read)"], "because": "KI-517：名字開頭是 read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛工具第一次用先問一次用途，由總監看過、登記，之後照常。現在的同名測試先登記再讀，照樣要放行"},
+  {"kind": "old test", "name": "test_b1_bad_examples_stop_and_normal_work_goes_on", "checks": ["b1 examples: hook a tool that only reads: "], "because": "KI-517：名字開頭是 get、list、search 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛工具第一次用先問一次用途，由總監看過、登記，之後照常。現在的同名測試先登記再叫同樣三支，照樣要放行；該擋的例子一條沒動"}
  ],
  "calls": []
 }
