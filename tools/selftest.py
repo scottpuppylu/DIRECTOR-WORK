@@ -14577,6 +14577,11 @@ def test_safety_gate_300(tmp):
     good = director(with_work, config=strict, log="# DIRECTOR_LOG\n" + review + f"2026-01-02 10:05 +08:00 | {approved}\n")
     expect("D1 strict --match with the review and the approved plan passes", "gate_check.py", 0, "--match", report, good,
            "--repo", repo, says="OK   match")
+    old = with_work.replace("STOP_AFTER_ROUNDS: 1\n", "")  # 6.1.0 (KI-515): sent out before the line was asked for
+    for sent, code in ((hashlib.sha256(old.encode("utf-8")).hexdigest(), 0), ("0" * 64, 1)):
+        log = "# DIRECTOR_LOG\n" + review + f"2026-01-02 10:05 +08:00 | {approved}\n2026-01-02 10:06 +08:00 | DISPATCH WO-001 rev=1 sha={sent}\n"
+        expect(f"D1 strict --match: an order without STOP_AFTER_ROUNDS, sent as it is: {code == 0}", "gate_check.py", code, "--match", report_for(old),
+               director(old, config=strict, log=log), "--repo", repo, says=["on one root cause is not said", "FAIL match" if code else "OK   match"])
     plan.write_text("# PLAN WO-001\n- [x] write the parser\n- [ ] run the tests\n", encoding="utf-8")
     expect("D1 strict --match: an unticked task fails", "gate_check.py", 1, "--match", report, good, "--repo", repo,
            says="1 task(s) in PLAN.md not ticked")

@@ -4472,8 +4472,8 @@ def main():
             problems += safety_problems(kind, text if kind == "order" else files[1].read_text(encoding="utf-8-sig"),
                                         files[-1], pathlib.Path(a.repo or "."), a.config, log_text, a.dispatch_log,
                                         candidate, notes)
-            late = [p for p in problems if kind == "order" and p.startswith(safety_module().NO_ROUNDS)]
-            if late and was_sent(files[0], text, files[0].read_bytes()):  # 6.1.0 (KI-515): it went out before the line was asked for
+            late, sent = [p for p in problems if p.startswith(safety_module().NO_ROUNDS)], files[0 if kind == "order" else 1]
+            if late and was_sent(sent, sent.read_text(encoding="utf-8-sig"), sent.read_bytes()):  # 6.1.0 (KI-515): it went out before the line was asked for
                 problems, notes = [p for p in problems if p not in late], notes + late
         if text is not None and kind == "match" and (a.candidate or a.repo):
             notes += trap_notes(files[1], a.repo or ".", a.candidate)
