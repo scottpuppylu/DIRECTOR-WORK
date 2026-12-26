@@ -295,6 +295,56 @@ def test_f610_517_the_stop_asks_once(tmp):
     check("f610 stop: the same words either way", same(done) == same(other) and "app.py" in done.stdout + done.stderr, (same(done), same(other)))
 
 
+def test_f610_517_a_reading_name_is_no_proof(tmp):
+    """A name that begins with get, list or check ran unasked (check_out_cart, get_rid_of_file). Now the first call to a server nobody registered asks
+    once in a conversation, whatever its name; what the Director registered is not asked about again, so an ordinary action never is."""
+    top = tmp / "f610_names"
+    top.mkdir()
+    guard, consent = load_tool_240("hook_guard"), load_tool_240("consent")
+    data, clock = guard.load_rules(str(TOOLS / "guard_rules.json")), [0]
+
+    def ask(name, server="shop", talk="s", module=guard, config=None):
+        clock[0] += 60
+        got = module.mcp_question({"tool_name": f"mcp__{server}__{name}", "tool_input": {}, "cwd": str(top), "session_id": talk, "tool_use_id": f"t{clock[0]}"}, data, config=config,
+                                  now=datetime.datetime.now().astimezone() + datetime.timedelta(seconds=clock[0]))
+        return got and got[0]
+
+    def register(name, kind):
+        return p520_main(consent, ["tool", name, kind, "--cwd", str(top)])
+    # held until somebody read what they do, however often they are called
+    for name, rule in (("check_out_cart", "G30"), ("get_rid_of_file", "G11"), ("checkOutCart", "G30")):
+        check(f"f610 names: {name} waits until it is registered", [ask(name) for _ in range(3)] == [rule] * 3)
+    # once a server and conversation
+    shutil.rmtree(consent.home(str(top)), ignore_errors=True)
+    got = [ask(n, talk="a") for n in ("get_list", "get_list", "list_orders", "check_status", "search_items", "get_order")]
+    check("f610 names: a server nobody registered: once, not at every action", got == ["MCP"] + [None] * 5, got)
+    check("f610 names: another conversation is asked too", [ask("check_status", talk="b"), ask("get_list", talk="b")] == ["MCP", None])
+    check("f610 names: another server too", [ask("get_list", server="other", talk="a"), ask("get_list", server="other", talk="a")] == ["MCP", None])
+    # registered
+    register("mcp__shop", "查詢")
+    check("f610 names: a registered server is not asked about again", [ask(n, talk=f"c{i}") for i, n in enumerate(("get_list", "check_status", "arrange"))] == [None] * 3)
+    register("mcp__one__get_list", "查詢")
+    check("f610 names: a registered tool neither", [ask("get_list", server="one", talk=f"d{i}") for i in range(3)] == [None] * 3)
+    register("mcp__bank", "花錢")
+    got = [ask(n, server="bank", talk="e") for n in ("get_rate", "get_rate", "list_accounts", "list_accounts", "wire", "wire")]
+    check("f610 names: in a server that pays a reading name is asked about for itself, once", got == ["MCP", None, "MCP", None, "MCP", "MCP"], got)
+    check("f610 names: the host's own are not asked about", ask("list_sessions", server="ccd_session_mgmt", talk="f") is None)
+    f502_write(top, {"CLAUDE.md": "外掛工具不用問\n", "off.json": json.dumps({"schema_version": 1, "project_rules": [{"rule": "mcp_question", "use": "off", "source": "CLAUDE.md:1"}]})})
+    check("f610 names: a project that wants no question gets none", ask("get_list", server="third", talk="g", config=str(top / "off.json")) is None)
+    # the rules alone, as decide() reads them
+    found = lambda name, module=guard: [h[1] for h in module.decide(data, "director", {"tool_name": f"mcp__x__{name}", "tool_input": {}}, None)]  # noqa: E731
+    want = {"get_rid_of_file": ["G11"], "check_out_cart": ["G30"], "get_file": [], "get_order": [], "list_trash": [], "get_deletion_status": [], "check_outline": [], "list_get_rid": []}
+    check("f610 names: the word rules", {n: found(n) for n in want} == want, {n: found(n) for n in want})
+    for name, old, new, wrong in (
+            ("the first call asks whatever its name is", "    if kind and consent.tool_kind(here, tool) or not any(", "    if reads or kind and consent.tool_kind(here, tool) or not any(",
+             lambda m: ask("get_list", server="m1", talk="h", module=m) is None),
+            ("only once", "    rule = held = None if reads else hit and hit[\"id\"]", "    rule = held = hit and hit[\"id\"]", lambda m: ask("get_order", server="m2", talk="h", module=m) == "G30"),
+            ("get_rid is a deed", "        return any(w.startswith(words[0] + \"_\") for w in named)", "        return False", lambda m: ask("get_rid_of_file", server="m3", talk="h", module=m) != "G11")):
+        module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_names")
+        if module is not None:
+            killed(f"f610 names: {name}", wrong(module))
+
+
 class F610Room:
     """A project and its conversation: the hook as it is installed, and consent.py as the Director runs it. Nothing is pushed or deleted."""
 

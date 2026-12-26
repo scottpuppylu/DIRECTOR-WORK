@@ -6090,6 +6090,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "setup --apply puts one entry in the place of the two of 6.0.1, keeps a time limit and a program of the project; the way back makes two of it"
+    },
+    {
+      "name": "test_f610_517_a_reading_name_is_no_proof",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a first call to an unregistered MCP server is asked about once whatever its name; check_out_cart and get_rid_of_file wait until registered; a registered one is not asked about again"
     }
   ]
 }

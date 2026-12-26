@@ -4032,13 +4032,16 @@ def mcp_match(m, action, read_only, tool=""):
     if any(fnmatch.fnmatchcase(tool, pattern) for pattern in m.get("tools", [])):
         return True
     words = action.split("_")
-    if words[0] in read_only:
-        return False
-    return any(f"_{w}_" in f"_{action}_" if "_" in w else w in words for w in m.get("words", []))
+    named = [w for w in m.get("words", []) if (f"_{w}_" in f"_{action}_" if "_" in w else w in words)]
+    if words[0] in read_only:  # check_out, get_rid: here the first word is part of the deed (6.1.0, KI-517)
+        named = [w for w in named if action.startswith(w + "_") or action == w]
+        return any(w.startswith(words[0] + "_") for w in named)
+    return bool(named)
 
 
-# 6.0.0 (KI-410): a name that begins so and joins nothing on (get_order, list_comments) is not asked about. The words 5.1.0 did not know
-# (read_only_mcp_prefixes of the rules file are the ones it did) excuse no name it stopped: view_update_settings waits (KI-419)
+# 6.0.0 (KI-410): a name that begins so and joins nothing on (get_order, list_comments) is not held for a word in it. The words 5.1.0 did not
+# know (read_only_mcp_prefixes of the rules file are the ones it did) excuse no name it stopped: view_update_settings waits (KI-419).
+# 6.1.0 (KI-517): it is no proof either (check_out_cart pays, get_rid_of_file deletes): the first call to a server asks whatever its name is
 MCP_READING = {"get", "list", "read", "search", "query", "status", "find", "fetch", "describe", "show", "view", "lookup", "count", "check",
                "guide", "help", "wait"}
 MCP_ASK = "請看這個工具會做什麼；會花錢、寄出、刪除、公開或改設定的，使用者同意過嗎？"
@@ -4060,9 +4063,9 @@ def lasting_yes(tool, own, kind=None):
 def mcp_question(call, data, profile="worker", now=None, config=None):
     """6.0.0 (KI-410): the text to give back INSTEAD of running this MCP call, or None: run it. Nothing is concluded from the name.
     A tool whose name holds a word of a rule (paying, sending, deleting, settings: MCP_ASKED) waits until somebody has read what it does
-    and the Director has registered it, once for the project, in every mode. Before the first call to a server
-    at all, when the name does not begin with a reading word (a payment can be called anything), the call comes back once per
-    conversation and agent. The Director registers what a tool does (consent.py
+    and the Director has registered it, once for the project, in every mode. The first call to a server at all, whatever its name (a payment
+    can be called anything; until 6.0.1 a name with get, list or check in front ran unasked), comes back once per conversation and agent, and
+    so does a reading name of a server registered as one that pays, sends or deletes. The Director registers what a tool does (consent.py
     tool, KINDS): one that looks or can be undone is never asked about again; one that pays, sends or deletes needs a consent of
     the user that covers this call, every time. -> (rule id, text). Every platform's guard calls this one; a record that cannot be kept asks nothing."""
     call = mcp_call(call)
@@ -4074,14 +4077,17 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
     parts, cwd = action.split("_"), call.get("cwd")
     own = load_runtime().project_rule("mcp_question", cwd, config)  # the project's own rule wins
     asked = [r for r in rules if r.get("category") in MCP_ASKED]
-    hit = next((r for r in asked for m in as_list(r["match"]) if m["kind"] == "mcp" and mcp_match(m, action, (), tool)), None)
-    reads = parts[0] in MCP_READING and not {"and", "then", "or"} & set(parts[1:-1])
-    reads = reads and (hit is None or parts[0] in data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"]))
+    prefixes = data.get("read_only_mcp_prefixes", ["get", "list", "read", "search", "query", "status"])
+    named = lambda excused: next((r for r in asked for m in as_list(r["match"]) if m["kind"] == "mcp" and mcp_match(m, action, excused, tool)), None)  # noqa: E731
+    hit = named(())
+    reads = parts[0] in MCP_READING and not {"and", "then", "or"} & set(parts[1:-1]) and (hit is None or parts[0] in prefixes and named(prefixes) is None)
     try:
-        consent = load_consent()
-        kind = consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool, None if reads else server)
+        consent, here = load_consent(), cwd if isinstance(cwd, str) else os.getcwd()
+        kind = consent.tool_kind(here, tool, None if reads else server)
+        # a reading name of a server that pays is a tool of its own to ask about; of any other server, the server is
+        alone = reads and not kind and bool(consent.KINDS.get(consent.tool_kind(here, server)))
     except Exception:  # noqa: BLE001 - nothing can be read: nothing is registered
-        consent = kind = None
+        consent = kind = alone = None
     if kind and consent.KINDS[kind]:
         try:
             fine, why = consent.tool_call(call, tool, now=now)
@@ -4089,15 +4095,15 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
             fine, why = False, f"同意的紀錄讀不到（{type(error).__name__}）：先問使用者"
         lasting = f"\n{lasting_yes(tool, own, kind)}" if own and own["use"].lower() == "off" else ""
         return None if fine else ("MCP", f"這一步還沒執行：`{tool}` 登記的是「{kind}」，每次都要對得到使用者的同意。{why}{lasting}")
-    if reads or kind and consent.tool_kind(cwd if isinstance(cwd, str) else os.getcwd(), tool) or not any(rule_decision(r, profile) == "look" for r in asked):
+    if kind and consent.tool_kind(here, tool) or not any(rule_decision(r, profile) == "look" for r in asked):
         return None
-    rule = held = hit and hit["id"]
+    rule = held = None if reads else hit and hit["id"]
     if own and own["use"].lower() == "off" and not held:  # the project may leave out the question, not the yes to a payment
         return None
     if rule is None and server[5:] in data.get("mcp_no_question_servers", []):
         return None
     try:
-        if not held and not load_consent().ask_tool(call, tool if rule else server, server, now=now):
+        if not held and not load_consent().ask_tool(call, tool if rule or alone else server, server, now=now):
             return None
     except Exception:  # noqa: BLE001 - a question that cannot be remembered would come back for ever
         return None
@@ -4105,8 +4111,8 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
     text = (f"這一步還沒執行：`{tool}` {own['use'] if own else MCP_ASK}\n"
             + ("先讀它的說明，總監登記它是哪一類之後，照原樣再呼叫就會執行。" if held else "沒有這些後果，或使用者已經同意這一次：照原樣再呼叫一次就會執行。")
             + "還沒同意：先問使用者（工作線和子代理回報總監），不要換別的工具做同一件事。")
-    text += (f"\n總監登記一次它是哪一類：{record} {load_common().shell_word(tool if rule else server) or '這個工具的全名'} 查詢|可還原|花錢|送出|刪除（查詢、可還原以後不再問；其他三類每次都要對得到使用者的同意）"
-             + ("" if rule else "。登記整個伺服器時，名字有明顯字樣的工具仍各問一次"))
+    text += (f"\n總監登記一次它是哪一類：{record} {load_common().shell_word(tool if rule or alone else server) or '這個工具的全名'} 查詢|可還原|花錢|送出|刪除（查詢、可還原以後不再問；其他三類每次都要對得到使用者的同意）"
+             + ("" if rule or alone else "。登記整個伺服器時，名字有明顯字樣的工具仍各問一次"))
     if own and own["use"].lower() == "off":
         text += "\n" + lasting_yes(tool, own)
     return rule or "MCP", text
