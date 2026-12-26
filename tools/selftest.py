@@ -12240,7 +12240,7 @@ def release_phases(leg, plan, env, folder):
         elif phase.startswith("again"):
             out.append((phase, None, *python(version, tools("regress_all.py"), "--new", "--count", "2", "--since", "previous", "--jobs", "4", "--only", *sorted(plan[phase]))))
         elif phase == "old":
-            out.append((phase, None, *python(version, tools("regress_all.py"), "--kept", "previous", "--old-tests", "--jobs", "4", "--looks-at", "--only", *sorted(plan[phase]))))
+            out.append((phase, None, *python(version, tools("regress_all.py"), "--kept", "previous", "--old-tests", "--jobs", "4", "--looks-at", "--dealt", "--only", *sorted(plan[phase]))))
         elif phase in ("first", "without", *OTHER_PYTHONS[leg]):
             how = ["--looks-at"] if leg == "linux" and phase in ("first", "without") else chance if phase != "without" else []
             out.append((phase, None, *python(version, tools("selftest.py"), "--jobs", "4", *how, *(["--without-git"] if phase == "without" else []), pick(phase),
@@ -46216,7 +46216,7 @@ def test_ki_407_the_old_tests_on_the_new_tools(tmp):
           and "NOT_THE_WHOLE" in out, out[-600:])
     f502_write(repo, {"tools/KEPT.json": json.dumps({"schema": "dw-kept/1", "from": "1.0.0", "rows": [
         {"kind": "old test", "name": "test_zz_alpha", "checks": ["zz alpha is one"], "because": "the user wants two"}]})})
-    code, out = run_old("--only", "test_zz_alpha")
+    code, out = run_old("--dealt", "--only", "test_zz_alpha")
     check("ki407 explained, with its reason", code == 0 and "explained=1" in out, out[-600:])
 
 
