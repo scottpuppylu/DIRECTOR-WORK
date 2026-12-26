@@ -681,7 +681,9 @@
   {"kind": "old test", "name": "test_ki_418_six_things_wait_for_a_yes_in_every_mode", "checks": ["ki418 no yes on record: the six kinds stop, the rest runs: [\"stopped: {'tool_name': 'mcp__shop__get_order', 'tool_input': {}}\"]"], "because": "KI-517：名字開頭是 get、list、read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛伺服器在一個對話第一次用會停一次、先看清楚它做什麼，由總監登記過用途的照常。該停的六種一種沒少，多停的只有沒登記過的 get_order 那一支"},
   {"kind": "old test", "name": "test_pause", "checks": ["pause an MCP read runs while paused ["], "because": "KI-517：名字開頭是 get、list、read 不能證明那支工具只是讀，所以比 6.0.1 嚴：沒登記過的外掛伺服器在一個對話第一次用會停一次、先看清楚它做什麼，由總監登記過用途的照常。暫停時讀取照常這件事沒變：現在的同名測試先登記再讀"},
   {"kind": "old test", "name": "test_fix10_every_hook_reads_the_same_way", "checks": ["fix10 hooks: none reads stdin by itself: ['fast_start.py', 'selftest.py']"], "because": "KI-517：fast_start.py 是新的起始器，收到的位元組原樣交給後面兩支檢查，和 safe_hook_guard.py 一樣；讀法仍由那兩支自己的共用程式決定。現在的同名測試把它列在交棒的那幾支裡"},
-  {"kind": "looser", "name": "test_b20_speed_every_test_file_by_itself", "tool": "regress_all.py", "call": "\"--part\"", "false_stop": "KI-498", "happened": "三個測試檔裡故意改壞一個，再分兩份跑；壞的那個落在第 1 份還是第 2 份，看當次量到的秒數，所以同一份在兩個版本一次紅、一次綠。兩份加起來一樣是三個檔、一個紅，不是放行", "still_caught": "b20 472 a broken file turns the short run red"}
+  {"kind": "looser", "name": "test_b20_speed_every_test_file_by_itself", "tool": "regress_all.py", "call": "\"--part\"", "false_stop": "KI-498", "happened": "三個測試檔裡故意改壞一個，再分兩份跑；壞的那個落在第 1 份還是第 2 份，看當次量到的秒數，所以同一份在兩個版本一次紅、一次綠。兩份加起來一樣是三個檔、一個紅，不是放行", "still_caught": "b20 472 a broken file turns the short run red"},
+  {"kind": "old test", "name": "test_c1a_19_21_delete_guard_binding", "checks": ["c1a19: a reading MCP call passes"], "because": "KI-517：名字開頭是 get 不能證明那支工具只是讀，沒登記過的外掛伺服器在一個對話第一次用會停一次，比 6.0.1 嚴；刪除的檢查沒變。現在的同名測試先確認會問、登記後再確認照常"},
+  {"kind": "old test", "name": "test_b20_resume_hooks_come_and_go_together", "checks": ["test_b20_resume_hooks_come_and_go_together DIED: KeyError: ('SessionStart', 'resume_inject.py')"], "because": "KI-517：每個檢查前面多了起始器 fast_start.py，舊測試把指令裡第一支 .py 當成檢查本身，所以找不到 resume_inject.py 就中斷；接續檔的檢查還在、上限照舊，現在的同名測試認得起始器，整組從頭跑完", "by": "test_b20_resume_hooks_come_and_go_together"}
  ],
  "calls": []
 }

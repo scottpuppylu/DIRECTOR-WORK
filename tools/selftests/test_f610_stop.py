@@ -261,7 +261,7 @@ def test_f610_522_the_background_check_ends(tmp):
     """KI-522: the check in the background has a time limit and leaves no program behind, also what a tool of it started."""
     root, tools = f610_report_project(tmp, "ends"), tmp / "ends_tools"
     shutil.copytree(TOOLS, tools, ignore=shutil.ignore_patterns("__pycache__", "selftest*", "samples"))
-    slow = "import pathlib, subprocess, sys, time\nchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\npathlib.Path(__file__).with_name('pids.txt').write_text(f'{child.pid}')\ntime.sleep(300)\n"
+    slow = "import pathlib, subprocess, sys, time\nchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\npathlib.Path(__file__).with_name('pids.txt').write_text(f'{child.pid} {time.time()}')\ntime.sleep(300)\n"
     (tools / "scope_check.py").write_text(slow, encoding="utf-8")
     text = (tools / "dw.py").read_text(encoding="utf-8")
     (tools / "dw.py").write_text(text.replace("RUN_SECONDS, SETTLE, TRIES, KEEP_DAYS = 90, 2, 3, 3", "RUN_SECONDS, SETTLE, TRIES, KEEP_DAYS = 12, 1, 3, 3"), encoding="utf-8")
@@ -269,14 +269,21 @@ def test_f610_522_the_background_check_ends(tmp):
     rows = f610_records(root)
     check("f610 522 a report written by a command is seen too", len(rows) == 1, str(rows))
     rows = f610_wait(root, 60)
-    alive = load_tool_240("proc_tree")
-    pid = int((tools / "pids.txt").read_text()) if (tools / "pids.txt").is_file() else 0
-    time.sleep(1)
+    pid, began = (tools / "pids.txt").read_text().split() if (tools / "pids.txt").is_file() else (0, 0)
+    left, until = True, time.time() + 10  # it would sleep 300 s; a busy PC needs a moment to end it
+    while left and time.time() < until:
+        time.sleep(0.5)
+        left = _f610_alive(int(pid), float(began))
     check("f610 522 the slow tool is named as not looked at", rows and rows[0].get("state") == "done" and any("超過" in x for x in rows[0]["failed"]), str(rows)[:600])
-    check("f610 522 what it had started is gone", pid > 0 and not _f610_alive(pid), f"{pid} {alive.__name__}")
+    check("f610 522 what it had started is gone", int(pid) > 0 and not left, f"{pid} started {began}")
 
 
-def _f610_alive(pid):
+def _f610_alive(pid, began=None):
+    """Does it run? BEGAN: when it had started; Windows soon gives the number of an ended program to another one, that one started later."""
+    if began:
+        start = load_tool_240("_runtime").process_created(pid)
+        if start is not None and start > began + 1:
+            return False
     if os.name == "nt":
         return f'"{pid}"' in subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, encoding="utf-8", errors="replace").stdout
     try:
