@@ -46942,7 +46942,7 @@ def test_ki_418_six_things_wait_for_a_yes_in_every_mode(tmp):
     check("ki418 two guards ask about one call: one use", [bool(guard.asks_first(one)), bool(guard.asks_first(one))] == [False, False])
     for name, swap in (("what git loses", ("                if lost:\n", "                if False:\n")),
                        ("the settings file", ("                if not why:\n                    continue\n", "                continue\n")),
-                       ("what comes back", ("        return False\n    try:\n        if git_text(above, ", "        return False\n    return True\n    try:\n        if git_text(above, ")),
+                       ("what comes back", ("        return False\n    try:\n        if os.path.isdir(path) and path", "        return False\n    return True\n    try:\n        if os.path.isdir(path) and path")),
                        ("a trial run", ("    if {\"--dry-run\", \"--help\"} & set(low):\n", "    if False:\n")),
                        ("the six kinds", ("for _, i, r in hits if kinds.get(i) in SIX]", "for _, i, r in hits if False]")),
                        ("payments", ("            if looked:\n                return looked[0]", "            if False:\n                return looked[0]"))):

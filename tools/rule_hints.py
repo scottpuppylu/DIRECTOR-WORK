@@ -780,6 +780,9 @@ def touched(tool_input, command, cwd, took):
     return list(dict.fromkeys(out)), since
 
 
+SAID = {}  # 6.1.0 (KI-517): {folder: what git said is changed there}, from stop_gate.py, which asked it in the same hook
+
+
 def by_itself(payload, since):
     """Files of the project that changed while a command of this conversation ran, named in it or not (a script, a glob): what git sees as
     changed, by time. Not while a subagent was at work: then nobody can tell whose they are. Only looked for when a round ends."""
@@ -809,7 +812,8 @@ def by_itself(payload, since):
         with open(file, encoding="utf-8", errors="replace") as handle:
             helpers.append((quietly(lambda: moment(json.loads(handle.readline()).get("timestamp")), instead=0), file.stat().st_mtime + 1))
     out = []
-    for row in git_out(top, "status", "--porcelain", "-z", "--untracked-files=all").split("\0")[:5000]:
+    said = SAID.get(os.path.normcase(str(top)))
+    for row in (git_out(top, "status", "--porcelain", "-z", "--untracked-files=all") if said is None else said).split("\0")[:5000]:
         if len(row) > 3 and row[1] != " " and not row.lower().endswith(QUIET_FILES):
             at = quietly(lambda: (top / row[3:]).stat().st_mtime, instead=0)
             if any(a <= at <= b for a, b in ran) and not any(a <= at <= b for a, b in helpers):

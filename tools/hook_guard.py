@@ -6236,7 +6236,8 @@ BRANCH_DELETE = {"-d", "-D", "--delete"}
 
 
 GIT_WAIT = 10  # seconds: a hook has little time; consent.py, which the Director runs, gives git more
-ROUND = {}  # "asked": what git said while one line is looked at (released); nothing runs in between, so the same question is asked once (KI-387)
+ROUND = {}  # "asked": what git said while one call is looked at (judged, released); nothing runs in between, so the same question is asked once
+# (KI-387; 6.1.0, KI-517: for the whole call, not only the user's yes). It ends with the call: the next one asks anew
 
 
 class GitSilent(Exception):
@@ -6250,7 +6251,8 @@ def git_text(folder, *args):
     if asked is not None and question in asked:
         return asked[question]
     try:
-        done = subprocess.run(["git", "-C", str(folder), *args], capture_output=True, encoding="utf-8", errors="replace",
+        # no optional locks: a question must not stand in the way of a git command that works in the same folder
+        done = subprocess.run(["git", "--no-optional-locks", "-C", str(folder), *args], capture_output=True, encoding="utf-8", errors="replace",
                               timeout=GIT_WAIT, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise GitSilent(f"git did not answer `git {args[0]}` in {GIT_WAIT} seconds (the PC is busy), so this could not be checked "
@@ -6460,9 +6462,11 @@ def load_consent():
 
 
 def one_round(look):
-    """look, asking git the same question only once while it runs. A question git did not answer is asked again."""
+    """look, asking git the same question only once while it runs, with one round it is part of. A question git did not answer is asked again."""
     @functools.wraps(look)
     def inside(*args, **kwargs):
+        if "asked" in ROUND:
+            return look(*args, **kwargs)
         ROUND["asked"] = {}
         try:
             return look(*args, **kwargs)
@@ -6554,8 +6558,6 @@ def comes_back(path):
     if os.path.lexists(os.path.join(path, ".git")) or "/.git/" in path + "/" or not os.path.isdir(above):
         return False
     try:
-        if git_text(above, "rev-parse", "--show-toplevel") is None:
-            return False
         if os.path.isdir(path) and path.rstrip("/").rsplit("/", 1)[-1].lower() in load_consent()._load("check_scope").REBUILT:
             return git_text(above, "check-ignore", "-q", "--", path) is not None
         held = git_text(above, "ls-files", "-s", "--", path)
@@ -8287,6 +8289,7 @@ def checked(a, seen):
     return code
 
 
+@one_round
 def judged(a, seen):
     """main after the options: every check of one call. seen collects what hook_error needs (5.0.0 KI-228)."""
     if a.hook:

@@ -6050,6 +6050,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "setup starts every hook but the guard through fast_start.py in the place of the 6.0.1 command, and the way back to 6.0.1 starts the tools directly"
+    },
+    {
+      "name": "test_f610_517_git_is_asked_once",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "one call of the guard asks git no question twice; the next call asks anew; no answer is not remembered"
+    },
+    {
+      "name": "test_f610_517_the_stop_asks_once",
+      "ki": "KI-517",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the stop check and the reminders after it ask git once for what changed, with the same words"
     }
   ]
 }

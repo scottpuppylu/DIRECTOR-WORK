@@ -200,3 +200,96 @@ def test_f610_517_setup_writes_the_short_way(tmp):
         module = mutant(TOOLS / f"{tool}.py", [swap], f"f610_{tool}")
         if module is not None:
             killed(f"f610 setup: {name}", wrong(module))
+
+
+def f610_asked(notes, *command, **more):
+    """(the ended process, [what it asked git]) of a program: git itself writes down each start (GIT_TRACE2_EVENT)."""
+    notes.mkdir(parents=True)
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", *map(str, command)], capture_output=True, encoding="utf-8", errors="replace", timeout=180,
+                          env=dict(os.environ, GIT_TRACE2_EVENT=str(notes)), **more)
+    rows = [json.loads(line) for file in notes.iterdir() for line in file.read_text(encoding="utf-8").splitlines() if '"event":"start"' in line]
+    return done, sorted(" ".join(row["argv"][1:]) for row in rows)
+
+
+def f610_repo(folder):
+    f502_write(folder, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n", "a.txt": "one\n", "src/app.py": "x = 1\n", ".gitignore": "logs/\nnode_modules/\n.dw_state/\n"})
+    for argv in (["init", "-q", "-b", "main"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "one"]):
+        subprocess.run(["git", "-C", str(folder), *argv], check=True, capture_output=True)
+    return folder
+
+
+def test_f610_517_git_is_asked_once(tmp):
+    """In one hook the same question goes to git once, with the same answer; the next action asks anew; no answer is not remembered."""
+    repo = f610_repo(tmp / "f610_once")
+    count = iter(range(1000))
+
+    def guard(line, folder=TOOLS):
+        call = json.dumps({"hook_event_name": "PreToolUse", "session_id": "s", "cwd": str(repo), "tool_name": "Bash", "tool_input": {"command": line}})
+        done, asked = f610_asked(tmp / f"f610_notes{next(count)}", folder / "safe_hook_guard.py", "--rules", folder / "guard_rules.json", "--mode", "remind", "--profile", "director",
+                                 input=call, cwd=repo)
+        return done.returncode, asked
+    clean = {line: guard(line) for line in ("git reset --hard", "git clean -fd", "rm a.txt", "ls")}
+    f502_write(repo, {"a.txt": "two\n", "new.txt": "new\n"})
+    dirty = {line: guard(line) for line in ("git reset --hard", "git clean -fd", "rm a.txt", "rm new.txt", "git checkout .")}
+    check("f610 once: nothing to lose goes, and the next action sees what changed since", [c for c, _ in clean.values()] == [0] * 4 and [c for c, _ in dirty.values()] == [2] * 5, (clean, dirty))
+    twice = [(line, asked) for line, (_, asked) in [*clean.items(), *dirty.items()] if len(asked) != len(set(asked))]
+    check("f610 once: no question twice in one action", not twice, twice)
+    check("f610 once: it did ask, and an ordinary action asks nothing", dirty["git reset --hard"][1] and dirty["git clean -fd"][1] and not clean["ls"][1], (dirty, clean["ls"]))
+    check("f610 once: a question takes no lock", all("--no-optional-locks" in x for _, asked in dirty.values() for x in asked), dirty)
+    out = f610_tools(tmp / "f610_once_out" / "tools", ("hook_guard.py", "@one_round\ndef judged(a, seen):", "def judged(a, seen):"))
+    killed("f610 once: the whole call is one round", (lambda asked: len(asked) != len(set(asked)))(guard("git clean -fd", out)[1]))
+    # no answer: asked again, in the same round
+    module = load_tool_240("hook_guard")
+    real, tries = subprocess.run, []
+
+    def slow(*args, **more):
+        tries.append(1)
+        if len(tries) == 1:
+            raise subprocess.TimeoutExpired("git", 1)
+        return real(*args, **more)
+    look = module.one_round(lambda: [f610_said(module, repo) for _ in range(3)])
+    subprocess.run = slow
+    try:
+        said = look()
+    finally:
+        subprocess.run = real
+    check("f610 once: a question without an answer is asked again, the answer is kept, and the round ends", said == [None, "true", "true"] and len(tries) == 2 and not module.ROUND, (said, tries))
+    # what can be had again, without asking for the top of the project
+    f502_write(repo, {"node_modules/x.js": "x", "logs/a.log": "x"})
+    f502_write(tmp / "f610_nowhere", {"a.txt": "x", "node_modules/x.js": "x"})
+    subprocess.run(["git", "-C", str(repo), "checkout", "-q", "--", "a.txt"], check=True)
+    can = {name: module.comes_back((repo / name).as_posix()) for name in ("a.txt", "src", "new.txt", "node_modules", "logs", "gone.txt", ".git")}
+    check("f610 once: what can be had again", can == {"a.txt": True, "src": True, "new.txt": False, "node_modules": True, "logs": False, "gone.txt": True, ".git": False}, can)
+    check("f610 once: outside every project nothing can", not any(module.comes_back((tmp / "f610_nowhere" / name).as_posix()) for name in ("a.txt", "node_modules")))
+
+
+def f610_said(module, repo):
+    try:
+        return module.git_text(repo, "rev-parse", "--is-inside-work-tree")
+    except module.GitSilent:
+        return None
+
+
+def test_f610_517_the_stop_asks_once(tmp):
+    """The check before a stop and the reminders after it look at the same changes: git is asked for them once, and both still see them."""
+    repo, notes = f610_repo(tmp / "f610_stop"), tmp / "f610_stop_notes"
+    now = datetime.datetime.now(datetime.timezone.utc)
+    at = lambda s: (now + datetime.timedelta(seconds=s)).strftime("%Y-%m-%dT%H:%M:%S.000Z")  # noqa: E731
+    row = lambda n, kind, content, s: {"type": kind, "uuid": f"u{n}", "sessionId": "s", "cwd": str(repo), "timestamp": at(s), "message": {"role": kind, "content": content}}  # noqa: E731
+    talk = tmp / "f610_stop.jsonl"
+    talk.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in (
+        row(0, "user", "請把 x 改成 2", -60), row(1, "assistant", [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "python make.py"}}], -50),
+        row(2, "user", [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}], 5), row(3, "assistant", [{"type": "text", "text": "改好了。"}], 6))), encoding="utf-8")
+    f502_write(repo, {"src/app.py": "x = 2\n", "RESUME_STATE.md": "NEXT: x\n\n## TODO\n- [x] a owner=WO-1\n"})
+    given = json.dumps({"hook_event_name": "Stop", "session_id": "s", "cwd": str(repo), "transcript_path": str(talk), "stop_hook_active": False, "last_assistant_message": "改好了。"})
+    ask = lambda name, folder: f610_asked(notes / name, folder / "stop_gate.py", "--hook", "stop", input=given, cwd=repo)  # noqa: E731
+    states = lambda asked: [x for x in asked if x.endswith("status --porcelain -z --untracked-files=all")]  # noqa: E731
+    done, asked = ask("new", TOOLS)
+    check("f610 stop: what changed is asked for once", len(states(asked)) == 1, (asked, done.stdout + done.stderr))
+    apart = f610_tools(tmp / "f610_stop_out" / "tools", ("stop_gate.py", '        hints.SAID.update(ASKED.get("changed", {}))\n', ""))
+    for state in repo.rglob(".dw_state"):
+        shutil.rmtree(state, ignore_errors=True)
+    other, twice = ask("out", apart)
+    killed("f610 stop: the answer is handed on", len(states(twice)) > 1)
+    same = lambda d: (d.returncode, re.sub(r"\S*[\\/]tools[\\/]?", "", d.stdout + d.stderr))  # noqa: E731
+    check("f610 stop: the same words either way", same(done) == same(other) and "app.py" in done.stdout + done.stderr, (same(done), same(other)))
