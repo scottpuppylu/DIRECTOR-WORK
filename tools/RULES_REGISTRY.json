@@ -235,12 +235,6 @@
    "basis_on": "登記表那一列有沒有 SUPERSEDED_BY 欄",
    "other_languages": "same"
   },
-  "FB_MISSING": {
-   "basis": "words",
-   "basis_on": "SCOPE 裡有沒有擋人的檔；反例那一節是不是反例由總監讀",
-   "other_languages": "節名是 DW 的格式；用別的語言寫節名會被退一次，總監讀過記一句就放行",
-   "read_exit": "order_examples"
-  },
   "BLIND_TEXT": {
    "basis": "words",
    "basis_on": "盲審包裡的字",

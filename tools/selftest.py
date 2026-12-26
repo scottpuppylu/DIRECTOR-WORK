@@ -22320,15 +22320,13 @@ def test_runtime_known_400(tmp):
     wrong_cases = [t for t, want in cases if bool(dc.po_unsourced(t, [d])) != want]
     check("b8c PO source: cited without a source is found, sourced / asking / fenced text is not", not wrong_cases,
           str(wrong_cases))
-    (d / "order_po.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n", encoding="utf-8")
-    (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nPO 12-05 說：先做 B8c。\n出處: DD-016\n", encoding="utf-8")
-    expect("b8c PO source: an order citing the PO with no source warns", "dispatch_check.py", 0, "--order",
-           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "line 2", "PO_SOURCE: WARN files=1 warnings=1"])
+    (d / "order_po.md").write_text("LANG = zh-Hant-TW\nTRACES_TO = PO 說先做這個\n", encoding="utf-8")
+    (d / "order_po_ok.md").write_text("LANG = zh-Hant-TW\nTRACES_TO = DD-016\nPO 12-05 說：先做 B8c。\n", encoding="utf-8")
+    expect("b8c PO source: an order that serves nothing with a number warns", "dispatch_check.py", 0, "--order",
+           d / "order_po.md", says=["~ WARN PO_UNSOURCED", "PO_SOURCE: WARN files=1 warnings=1"])
     expect("b8c PO source: --strict blocks it", "dispatch_check.py", 1, "--order", d / "order_po.md", "--strict")
-    expect("b8c PO source: the next 出處 line is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
+    expect("b8c PO source: a decision number is a source", "dispatch_check.py", 0, "--order", d / "order_po_ok.md",
            "--strict", says="PO_SOURCE: OK files=1 warnings=0")
-    expect("b8c PO source: a closing report is checked too (--report)", "dispatch_check.py", 1, "--report",
-           d / "order_po.md", "--strict", says="~ WARN PO_UNSOURCED")
     logdir = d / "polog"
     (logdir / "orders").mkdir(parents=True)
     (logdir / "DIRECTOR_LOG.md").write_text(f"DISPATCH WO-7 rev=1 sha={'0' * 64} | class=dev effort=high\n",
@@ -22336,7 +22334,7 @@ def test_runtime_known_400(tmp):
     shutil.copy(d / "order_po.md", logdir / "orders" / "WO-7.md")
     code, out = run("dispatch_check.py", "--log", logdir / "DIRECTOR_LOG.md")
     check("b8c PO source: --log checks the dispatched order and counts it as a warning",
-          "~ WARN PO_UNSOURCED WO-7 WO-7.md line 2" in out and "warnings=1" in out, out)
+          "~ WARN PO_UNSOURCED WO-7 WO-7.md: TRACES_TO" in out and "warnings=1" in out, out)
     gate_dir = d / "po_gate"
     gate_dir.mkdir()
     (gate_dir / "RESUME_STATE.md").write_text("## TODO\n- [x] done\n", encoding="utf-8")
@@ -26561,8 +26559,8 @@ def test_ki_156_public_url_named_token_not_blocked(tmp):
 
 
 def test_ki_156_fb_missing_blocks_dispatch(tmp):
-    """5.0.0 (KI-156): dispatch_check --order fails (exit 1, with or without --strict) an order whose SCOPE names a file
-    holding blocking rules and that has no 不誤擋 section, or a section with fewer than 3 items or no purpose."""
+    """5.0.0 (KI-156), 6.1.0 (KI-515): dispatch_check --order names the files of blocking rules an order changes and says that their must-pass
+    examples will be run; what the order's section is called or says never stops it (test_610_words_examples_are_run)."""
     d = tmp / "ki156_fb"
     d.mkdir(parents=True)
     f = "dispatch_check.py"
@@ -26574,25 +26572,20 @@ def test_ki_156_fb_missing_blocks_dispatch(tmp):
     for name, text in cases:
         path = d / f"{name.replace(' ', '_').replace('/', '')}.md"
         path.write_text(text, encoding="utf-8")
-        expect(f"ki156 FB_MISSING: {name} fails", f, 1, "--order", path, says="FAIL FB_MISSING")
+        expect(f"ki156 FB_EXAMPLES: {name}", f, 0, "--order", path, says="NOTE FB_EXAMPLES", lacks="FAIL")
 
 
 def test_ki_156_fb_na_with_reason_passes(tmp):
-    """5.0.0 (KI-156): the orders FB_MISSING must let through: N/A with a reason, a full section, a docs-only order and a
-    tools/** glob (only an explicit blocking-rule file name counts)."""
+    """5.0.0 (KI-156): a docs-only order and a tools/** glob name no file of blocking rules."""
     d = tmp / "ki156_fb_ok"
     d.mkdir(parents=True)
     f = "dispatch_check.py"
-    head = "LANG = zh-TW\nSCOPE:\n- tools/guard_rules.json\n"
-    cases = [("N/A with reason", head + "誤擋: N/A 只改說明文字，不動判斷\n"),
-             ("full section", head + "## 不誤擋\n- 目的：不讀金鑰\n1. grep -rn credentials.json docs\n2. env | cut -d= -f1\n"
-              "3. cat .env.example\n- 為什麼提醒不夠：讀了就進紀錄\n"),
-             ("docs only", "LANG = zh-TW\nSCOPE:\n- docs/README.md\n"),
+    cases = [("docs only", "LANG = zh-TW\nSCOPE:\n- docs/README.md\n"),
              ("glob", "LANG = zh-TW\nSCOPE:\n- tools/**\n")]
     for name, text in cases:
         path = d / f"{name.replace(' ', '_').replace('/', '')}.md"
         path.write_text(text, encoding="utf-8")
-        expect(f"ki156 FB_MISSING: {name} passes", f, 0, "--order", path, lacks="FB_MISSING")
+        expect(f"ki156 FB_EXAMPLES: {name}: nothing to say", f, 0, "--order", path, lacks="FB_")
 
 
 def test_ki_188_replay_normal_work_zero_blocks(tmp):
@@ -28496,7 +28489,7 @@ def test_ki_293_po_status_is_not_an_instruction(tmp):
     expect("ki 293 counter: --strict still blocks a new instruction", "stop_gate.py", 1, "check", "--config", cfg,
            "--message", loud[1], "--strict", says=["STOP_GATE: BLOCK", "PO: 回覆第"])
     order = d / "order.md"
-    order.write_text("LANG = zh-Hant-TW\n依 PO 指示暫停中。\n", encoding="utf-8")
+    order.write_text("LANG = zh-Hant-TW\nTRACES_TO = 依 PO 指示\n", encoding="utf-8")
     expect("ki 293 counter: an order still names the source", "dispatch_check.py", 0, "--order", order,
            says="~ WARN PO_UNSOURCED")
     for name, swap, wrong in (
@@ -45349,7 +45342,7 @@ def test_ki_383_words_that_stopped_still_stop(tmp):
     d = tmp / "ki383w"
     head = "| 項目 | 狀態 | 去處 |\n|---|---|---|\n"
     f502_write(d, {"plan.md": head + "| 跑測試 | 等 PO | — |\n| 打包 | 沒工單 | — |\n", "fine.md": head + "| 跑測試 | 等 PO 付款 | — |\n| 打包 | 沒工單 | WO-3 |\n",
-                   "say.md": "LANG = zh-Hant-TW\n請使用者自己跑 setup\nPO 說可以合併。\n", "ask.md": "這版已修好，8/10\n",
+                   "say.md": "LANG = zh-Hant-TW\nTRACES_TO = PO 說可以合併\n請使用者自己跑 setup\n", "ask.md": "這版已修好，8/10\n",
                    "score.md": "| ID | item | score | evidence | visibility | phase |\n|---|---|---|---|---|---|\n| A1 | x | 50 | say.md | high | after alpha |\n",
                    "log.md": "# log\n\n2099-01-01 09:00 | 跑完全套\n"})
     for tool, args, shown in (("plan_rows_check.py", ["plan.md"], ("✗ PLAN_ORPHAN_ROW", "✗ PLAN_WAIT_OWNER_NO_REASON", "FAIL ")),
@@ -45506,7 +45499,7 @@ def test_ki_384_what_the_order_check_looked_at(tmp):
         return [n for n in names if bool(module.blank_order(d / n)) != (n in blank)]
     check("ki384 which orders are blank", not (left := wrong(load_tool_240("dispatch_check"))), left)
     for name, swap in (("a placeholder is content", ('r"<!--.*?-->|<[^<>\\n]*>"', 'r"<!--.*?-->"')),
-                       ("nothing is blank", ('    return [f"WARN ORDER_BLANK', '    return [] and [f"WARN ORDER_BLANK'))):
+                       ("nothing is blank", ('    return [] if filled > 1 else', '    return [] if filled >= 0 else'))):
         module = mutant(TOOLS / "dispatch_check.py", [swap], "ki384" + name[:3].strip())
         if module:
             killed("ki384 " + name, wrong(module))
