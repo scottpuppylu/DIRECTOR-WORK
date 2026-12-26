@@ -95,8 +95,8 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              words from privacy_banned.local.txt. An allowed hit needs an entry with its reason in
              tools/privacy_allow.txt. Any hit, or an allow file it cannot read, stops before anything is pushed
   lang       4.0.0 (P-LANG): lang_check.py on docs/*.md and templates/*.md of HEAD, against the config's "language"
-             (default zh-Hant-TW): a file that drifts to another language or mixes in simplified characters is a
-             `~` line and `STEP lang: WARN`; mainland-term reminders are only counted. Never stops
+             (default zh-Hant-TW): a file that is to a large part in another script is a
+             `~` line and `STEP lang: WARN`. Never stops
   plain      4.0.0 (P-PLAIN), dry run only: `lang_check.py --plain` on the 「PO 版」 part of the CHANGELOG section (a
              heading with PO 版 or 給 PO inside it): `~` lines and `STEP plain: WARN`; no such part is SKIP. Never stops
   requests   6.0.0 (KI-342, KI-347): request_ledger.py on <director>/REQUESTS.md against the commit that goes out: a request
@@ -1120,20 +1120,18 @@ class Release:
         settings = settings or module.default_settings()
         names = [n for n in git(self.repo, "ls-tree", "-r", "--name-only", "HEAD", "--", "docs", "templates").splitlines()
                  if n.endswith(".md")]
-        drifted, terms = [], 0
+        drifted = []
         for name in names:
             shown = run(["git", "show", f"HEAD:{name}"], self.repo)
             if shown.returncode != 0:
                 continue
             result = module.analyze(shown.stdout, settings)
-            terms += "LANG_TERMS" in result["kinds"]
             if result.get("drift"):
                 drifted.append(name)
                 for line in result["lines"]:
-                    if line.startswith("~ WARN ") and "LANG_TERMS" not in line:
+                    if line.startswith("~ WARN "):
                         print(f"  ~ {name}: {line[2:]}")
         detail = (f"{len(names)} file(s) of docs/ and templates/ checked against {settings['user']}"
-                  + (f"; {terms} with LANG_TERMS reminders (lang_check.py <file> lists them)" if terms else "")
                   + "; never stops")
         self.step("lang", "WARN" if drifted else "OK", (f"{len(drifted)} file(s) not in {settings['label']}; "
                                                          if drifted else "") + detail)

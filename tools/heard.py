@@ -20,6 +20,7 @@ Only for the director's conversation (runtime.roles, DW_SESSION_ROLE; without ei
 a worker's); a subagent never. The first look of a hook reads the last FIRST_LOOK bytes of a conversation, later ones only
 what was added; `check` by hand reads back as far as the table's last change. No conversation that can be read: said under NOT_CHECKED. It reminds, it never blocks, and no error leaves it.
 """
+import contextlib
 import datetime
 import importlib.util
 import json
@@ -172,6 +173,9 @@ def other_yeses(director, call, skip):
             return
         cwd = call["cwd"] if isinstance(call.get("cwd"), str) and os.path.isdir(call["cwd"]) else str(director)
         folders, source = consent.places(cwd, str(director)), f"heard:yes:{session}"
+        with contextlib.suppress(Exception):  # KI-509: a yes that was used up is in no reminder: what he says here is shown when its words are used again
+            if of_director(director, call, lambda: True):
+                consent.note_talk(folders, session, call["transcript_path"])
         data, open_now = load_state(director), consent.open_keys(folders, session)
         before = data["yeses"].get(session) or {}
         entry = {"said": list(before.get("said") or []), "posted": list(before.get("posted") or [])}
@@ -186,13 +190,15 @@ def other_yeses(director, call, skip):
             return start is not None and any(m["sure"] and not m.get("unmarked") for m in consent.said_since(path, consent.line_at(path, start)[0] if start else 0)[0])
         rows = []
         if open_now - set(entry["said"]) and of_director(director, call, wrote):
-            rows = [(consent.yes_key(book, g), consent.end_there(book, g, session, cwd)) for book in consent.books(folders) if book["session"] != session
-                    for g in book["grants"] if consent.usable(g) and consent.yes_key(book, g) in open_now - set(entry["said"])]
+            found = [(book, g) for book in consent.books(folders) if book["session"] != session
+                     for g in book["grants"] if consent.usable(g) and consent.yes_key(book, g) in open_now - set(entry["said"])]
+            found.sort(key=lambda x: bool(x[1].get("first")) and not x[1].get("always") and not x[1].get("times"))  # KI-519: a yes nobody used yet comes first
+            rows = [(consent.yes_key(book, g), consent.end_there(book, g, session, cwd)) for book, g in found]
         head = "OTHER_YES 他在別的對話同意過、現在還用得出去的："
         tail = "他這句如果是要收回或改變其中一筆，先跑那一行再回他：只在這裡回答「收回了」，那個對話照樣做得出去。無關就不用理，也不用跟他提。"
         shown = [line for n, (_, line) in enumerate(rows) if len(head + tail) + sum(len(x) + 1 for _, x in rows[:n + 1]) <= ROOM]
         more = [f"  還有 {len(rows) - len(shown)} 筆：{consent.run_line()} status --session {session} --cwd {_load('_common').shell_folder(cwd)}"] if len(shown) < len(rows) else []
-        entry["posted"] = [key for key, _ in rows]
+        entry["posted"] = [key for key, _ in rows[:len(shown)]]  # KI-519: the rest comes with his next message
         if entry != {"said": before.get("said") or [], "posted": before.get("posted") or []}:
             data["yeses"].pop(session, None)
             data["yeses"][session] = entry
