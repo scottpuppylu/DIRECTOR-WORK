@@ -6098,6 +6098,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "columns by the names the settings give; told once with settings that work when pasted; settings that find nothing are told"
+    },
+    {
+      "name": "test_i610_511_how_long_ago_he_said_it",
+      "ki": "KI-511",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "after a compaction: how long ago his last words were, steps and files since; not when just said, not to a subagent; 4 breaks"
     }
   ]
 }

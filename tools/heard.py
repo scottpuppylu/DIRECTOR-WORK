@@ -21,6 +21,8 @@ said later is shown to the director, who reads it and adds a row, or records tha
                                     names is there. "" when nothing is left
   at_handover(director)             (a part for the message to the user: the sentences that were said to be no request, "" for none; not_placed()).
                                     He sees what was put aside and can say that it was wrong. A record; it stops nothing
+  last_said(call)                   6.1.0 (KI-511): one line for the text put back after a compaction: how long ago his last words were and what was done
+                                    since. In the summary they look as if he had just said them. Counted, nothing is read into them
   place(director, marks)            what the model said: "7f3a 1=R-3 2,4=-"
 
 Only for the director's conversation (runtime.roles, DW_SESSION_ROLE; without either, a conversation in a linked worktree is
@@ -305,6 +307,44 @@ def seen(director, ident, note=""):
     save_state(director, data)
     done = left.index(found) + 1
     return f"SEEN {done} 則，到 {when(found['at'])} 為止" + (f"（{note}）" if note else "") + (f"；之後還有 {len(left) - done} 則" if len(left) > done else "")
+
+
+# ---- 6.1.0 (KI-511): his last words after a compaction ----
+
+STEPS = 5  # fewer since: he did just say it
+LOOKS = (8 * 1024 * 1024, 256 * 1024 * 1024)  # bytes of the end that are read, the second when he said nothing in the first: a hook has no time for more
+WRITERS = ("Edit", "Write", "NotebookEdit", "MultiEdit")
+
+
+def last_said(call, now=None):
+    """See the top. "" for a subagent, when little was done since, and when nothing can be read."""
+    try:
+        path, consent = call.get("transcript_path"), _load("consent")
+        if call.get("agent_id") or not path:
+            return ""
+        size, said, back = os.path.getsize(path), [], 0
+        for back in LOOKS if size > LOOKS[0] else LOOKS[:1]:
+            start = consent.line_at(path, size - back)[0] if size > back else 0
+            said = [m for m in consent.said_since(path, start)[0] if m["sure"] and m["at"] and not consent.TAGGED.match(m["text"]) and not NO_WORDS.match(m["text"])]
+            if said:
+                break
+        if not said:
+            return f"~ NOTE LAST_SAID 使用者最後一句是很久以前說的：這個對話最後 {back >> 20} MB 裡沒有他的話，摘要裡他的話都不是剛說的" if size > back else ""
+        last, did, files = said[-1], set(), []
+        for one in consent.calls_in(path, last["offset"]):
+            if one.get("name"):
+                did.add(one.get("id"))  # the last messages before a compaction are written again after it
+                given = one["input"] if isinstance(one.get("input"), dict) else {}
+                if one["name"] in WRITERS:
+                    files.append(re.split(r"[\\/]", str(given.get("file_path") or given.get("notebook_path") or "?"))[-1])
+        if len(did) < STEPS:
+            return ""
+        minutes = max(0, round(((now or datetime.datetime.now(UTC)) - _load("_runtime").parse_iso(last["at"])).total_seconds() / 60))
+        ago, files = f"{minutes} 分鐘" if minutes < 120 else f"{round(minutes / 60)} 小時" if minutes < 2880 else f"{round(minutes / 1440)} 天", list(dict.fromkeys(files))
+        return (f"~ NOTE LAST_SAID 使用者最後一句是 {ago}前說的，不是剛說的：之後已經做了 {len(did)} 步"
+                + (f"，改過 {len(files)} 個檔（{'、'.join(files[-6:])}）" if files else "") + f"。原話：「{' '.join(last['text'].split())[:LETTERS]}」。先看它交代的做到哪，從那裡接著做")
+    except Exception:  # noqa: BLE001 - a reminder never costs the hook its job
+        return ""
 
 
 # ---- 6.1.0 (KI-511): every sentence of his has a place ----

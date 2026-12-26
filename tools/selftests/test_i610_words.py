@@ -59,7 +59,7 @@ def test_i610_511_each_sentence_has_a_place(tmp):
                        "a quote is no place": ("len(flat(text)) >= QUOTED and flat(text) in said", "False"),
                        "handing in forgets the rest": ("    done = [t for t in sent if not first or t < (parse(first) or t)]", "    done = sent"),
                        "no end to how far back": ('(parse(m["at"]) or start) >= start', "True"),
-                       "what the host wrote": (' and not NO_WORDS.match(m["text"])', ""),
+                       "what the host wrote": (' and not NO_WORDS.match(m["text"])})', "})"),
                        "a pasted text is cut up": ('for m in BLOCK.finditer(text):', "for m in ():"),
                        "one sentence stands for all": ('    return [" ".join(p.split()) for p in [*out, text[last:]] if flat(p)]', '    return [" ".join(text.split())]')}.items():
         module = mutant(TOOLS / "heard.py", [swap], "i610w")
@@ -127,3 +127,40 @@ def test_i610_511_handed_in_with_the_list(tmp):
     talk.write_text("".join(p520_said("。".join(f"第 {n} 則第 {k} 句話" for k in range(40)), -30 + n, f"user-1{n}") for n in range(6)), encoding="utf-8")
     text = heard.not_placed(director)
     check("i610 a long list is cut and says so", "有 240 句" in text and "還有 90 句" in text and text.count("句話") == 150, text[-400:])
+
+
+def test_i610_511_how_long_ago_he_said_it(tmp):
+    """6.1.0 KI-511: after a compaction his last words look as if just said: one line says how long ago that was, the steps since and the files changed; not
+    when little was done, not to a subagent, and not what a tool or another conversation said."""
+    root, director, talk = i610_talk(tmp, "i610l", "")
+    step = lambda n, name="Bash", **given: json.dumps({"type": "assistant", "uuid": f"a{n}", "message": {"role": "assistant", "content": [  # noqa: E731
+        {"type": "tool_use", "id": f"t{n}", "name": name, "input": given or {"command": "ls"}}]}}) + "\n"
+    said = p520_said("先做登入頁", -300, "user-0001") + step(90) + p520_said("選單的字放大", -51, "user-0002")
+    work = "".join(step(n) for n in range(8)) + step(8, "Edit", file_path="/p/src/menu.py") + step(9, "Write", file_path="/p/a.md")
+    after = p520_said("別的對話傳來的", -2, "peer-1", origin={"kind": "peer"}) + p520_said("[Request interrupted by user]", -1, "stop-1") + step(9, "Write", file_path="/p/a.md")
+    call = {"session_id": "s1", "transcript_path": str(talk), "cwd": str(root), "source": "compact"}
+
+    def wrong(heard):
+        talk.write_text(said + work + after, encoding="utf-8")
+        line, bad = heard.last_said(call), []
+        bad += [] if all(w in line for w in ("51 分鐘前", "做了 10 步", "改過 2 個檔（menu.py、a.md）", "「選單的字放大」")) and len(line.splitlines()) == 1 else [f"the line: {line}"]
+        bad += ["to a subagent"] if heard.last_said(dict(call, agent_id="a")) else []
+        talk.write_text(said + step(1), encoding="utf-8")
+        bad += ["he just said it"] if heard.last_said(call) else []
+        return bad
+    check("i610 how long ago he said it", not (left := wrong(load_tool_240("heard"))), left)
+    for what, old, new in (("what was just said is old", "        if len(did) < STEPS:", "        if False:"), ("a step counted twice", "                did.add(one.get(\"id\"))", "                did.add(len(did))"),
+                           ("a stop is his last word", ' and not NO_WORDS.match(m["text"])]\n            if said', "]\n            if said"), ("to a subagent", 'if call.get("agent_id") or not path:', "if not path:")):
+        module = mutant(TOOLS / "heard.py", [(old, new)], "i610l")
+        if module:
+            killed(f"i610 {what}", wrong(module))
+    talk.write_text(said + work + after, encoding="utf-8")
+    f502_write(director, {"RESUME_STATE.md": "PROGRESS: a\nDOING: b\nNEXT_STEP: c\nCOMMS: d\n"})
+    hook = lambda source: subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), "--file", str(director / "RESUME_STATE.md")],  # noqa: E731
+                                         input=json.dumps(dict(call, source=source)).encode(), capture_output=True, timeout=120).stdout.decode("utf-8")
+    check("i610 with the text put back after a compaction, and only there", "LAST_SAID" in hook("compact") and "LAST_SAID" not in hook("resume"), hook("compact")[-500:])
+    heard = load_tool_240("heard")
+    heard.LOOKS = (300, 700)
+    line = heard.last_said(call)
+    check("i610 a long conversation is not read to its start", "很久以前" in line and "選單" not in line, line)
+    check("i610 no conversation, no word", load_tool_240("heard").last_said({"transcript_path": str(tmp / "none.jsonl")}) == "")

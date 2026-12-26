@@ -459,6 +459,8 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
             reader = load("transcript_reader")
             line = reader.compact_advice(reader.compactions(call["transcript_path"]))
             out += [line] if line else []
+            line = load("heard").last_said(call)  # KI-511
+            out += [line] if line else []
     except Exception:  # noqa: BLE001 - a hook never fails, and the state itself is printed already
         pass
     return out
