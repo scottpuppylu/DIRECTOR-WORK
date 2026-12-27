@@ -149,6 +149,7 @@
 
 ### 發版（2.2.2）
 
+- 更新說明最前面放一段「PO 版」：不懂程式的人看得懂，只寫你會感覺到的改變，不寫編號和檔名。
 - 用 `tools/release.py`：先 dry run，乾淨再加 `--execute`。它從 HEAD 讀 VERSION 和 CHANGELOG，工作樹有沒 commit 的改動就停並印下一步；遠端主線比本機新就停（落後），分岔要 `--merge` 另開 `release/<版本>`；selftest 和公開掃描（金鑰、私人 email、使用者路徑、私人檔案）過了、有 `DIRECTOR/evidence/DELIVERY.json` 時要發的 commit 就是交付驗過的那個（3.0.0），才 push 那個 SHA（遠端在驗證後動了就停）、打 annotated tag、建 GitHub Release（Latest），每步用 ls-remote／`gh release view` 驗。細節見 `tools/README.md`。
 - 有 PR 和 CI 時照順序：PR → CI 全綠 → merge → 在 merge 後的主線 commit（例如 `git switch --detach origin/main`）跑 `release.py`，這時 push 是 SKIP，只打 tag 和建 Release。CI 沒全綠不發版。
 - 有 CI 收據時（`delivery.ci_receipt`，5.0.0 C1C 裁定 2）順序固定：先推分支 → 等 CI 綠 → `delivery.py ci` 取收據 → 打 tag 和建 Release。收據要的是 CI 跑過的 commit，所以 tag 一定在收據之後；不用關掉 `ci_receipt` 來先發（那是繞過）。
