@@ -557,7 +557,7 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     names has to be there, every tool a person runs has its line (KI-559), and without the documents it says where their text is.
 
     KI-559, 2026-12-27: three times in one day the thing was there and was made again, for the words of the request were not its words. Nothing is matched: the list is put
-    before the reader, with his first message, and one line reminds of it, or after a compaction says how to see it, when something new begins. The programs are loaded once; one call of
+    before the reader once, when something new begins; later one line reminds of it, or after a compaction says how to see it. The programs are loaded once; one call of
     each kind goes through the real hook."""
     have, table = load_tool_240("have_it"), load_tool_240("tool_use").table()
     root, named = TOOLS.parent, "\n".join((have.LIST_WAYS, have.LIST_MOMENTS.replace("｜", " dw.py ")))
@@ -584,37 +584,44 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     state = root / "DIRECTOR" / ".dw_state"
     prompt = lambda text, session: "\n".join(hints.at_prompt({"session_id": session, "cwd": str(root), "prompt": text}, root / "DIRECTOR", state))  # noqa: E731
     event = lambda tool, given, session="l-1": "\n".join(hints.for_event("PreToolUse", {"tool_name": tool, "tool_input": given, "session_id": session, "cwd": str(root)}, root))  # noqa: E731
-    told = u610_prompt(root, "排好幾件工作，看哪些可以同時開工", "l-1")
-    check("559: the first message brings the list: DW's tools by the need", all(w in told for w in ("completion 計畫做到幾成、誰等誰、哪些能同時開工", "check_inventory", "照意思挑", "主動發想 docs/01")), told)
+    check("559: a conversation that begins gets no list", "現成的" not in u610_prompt(root, "排好幾件工作，看哪些可以同時開工", "l-1"), "")
+    small = (("a small change", "Edit", {"file_path": str(root / "src" / "app.py"), "old_string": "x = 1", "new_string": "x = 2"}), ("a page", "Write", {"file_path": str(root / "docs" / "story.md"), "content": "從前從前\n"}),
+             ("looking", "Bash", {"command": "grep -n x src/app.py"}), ("somebody who only reads", "Agent", {"subagent_type": "Explore", "prompt": "找出選單的圖示放在哪裡，把路徑列出來。"}))
+    for what, tool, given in small:
+        check(f"559: {what}: nothing", not re.search("H-559|現成的", event(tool, given)), event(tool, given))
+    check("559: a word to somebody: one line, for it may say yes, write one", have.LIST_ASK in event("SendMessage", {"to": "引擎", "message": "好，另寫一個"}, "l-0") and
+          "照意思挑" not in event("SendMessage", {"to": "引擎", "message": "好，另寫一個"}, "l-00"), "")
+    told = u610_event(root, "PreToolUse", "Agent", {"prompt": "排好幾件工作，看哪些可以同時開工，寫成一張表。"}, "l-1")  # the real hook: in one piece
+    check("559: the first work that goes out brings the list: DW's tools by the need", all(w in told for w in ("completion 計畫做到幾成、誰等誰、哪些能同時開工", "check_inventory", "照意思挑", "主動發想 docs/01")), told)
     check("559: the project's own: its table of commands, its scripts, its lists", all(w in told for w in ("engine/CHECKS.md（3）", "Matches full of what hardly happens", "board.py 誰先用顯示卡", "note.sh back up the records", "ASSET_INDEX.tsv")), told)
     check("559: what was made before: by its title, by the line under a title that is only a code, a series once", "orders/（4）" in told and "每位隊友自己的臉" in told and
           "可以自己換的髮型" in told and told.count("把規則同步") == 1, told)
     check("559: not an older copy, a test, a backup, a table about something else", not any(w in told for w in ("engine_old", "test_board", "bak_1", "sells the balls")), told)
-    check("559: a line of work that another conversation begins has it too", "現成的" in prompt('<cross-session-message from="a">做選單</cross-session-message>', "l-3"), "")
-    check("559: not in the middle of a conversation that began without it", "現成的" not in event("SendMessage", {"to": "引擎", "message": "好"}, "l-0"), "")
-    check("559: once in a conversation", "現成的" not in prompt("繼續", "l-1"), "")
-    check("559: nor when the host speaks", "現成的" not in prompt("<task-notification>\n<status>completed</status>\n</task-notification>", "l-2"), "")
-    u610_prompt(root, "開始", "r-1")
-    check("559: through the real hook", have.LIST_AGAIN in u610_event(root, "PreToolUse", "SendMessage", {"to": "引擎", "message": "好，另寫一個"}, "r-1"), "")
+    side = root / "side"  # a line of work: in a checkout of its own, begun by another conversation
+    f502_write(side, {"CHECKS.md": "| What | Command |\n|---|---|\n| The menu opens and closes | `menu.sh` |\n| Every picture is there | `pics.sh` |\n", ".git/HEAD": "ref: refs/heads/menu\n"})
+    talk = _write_text(root / "line.jsonl", json.dumps({"type": "user", "message": {"role": "user", "content": '<cross-session-message from="a">做選單</cross-session-message>'}}, ensure_ascii=False) + "\n")
+    line = have.ways(root / "DIRECTOR", root, line=side)
+    check("559: a line of work gets what its work can use: no tool only the Director needs, no past orders, its own checkout's table, of the rest the places",
+          "evidence_record" in line and "The menu opens" in line and "engine/CHECKS.md（3）" in line and not re.search("request_ledger|pause_ctl|做過的工單|Matches full|dispatch", line) and len(line) < len(told) / 2, line)
+    call = {"tool_name": "Agent", "tool_input": {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"}, "session_id": "l-line", "cwd": str(root), "transcript_path": str(talk)}
+    check("559: and is known by who wrote in it", "照意思挑" in (said := "\n".join(hints.for_event("PreToolUse", call, root))) and "request_ledger" not in said, said)
     table = "| 項目 | 做到哪 |\n|---|---|\n| 選單 | 一半 |\n"
     for n, (what, tool, given) in enumerate((("a new script", "Write", {"file_path": str(root / "src" / "watch.py"), "content": "x = 1\n"}),
                                              ("by a command", "Bash", {"command": "cat > watch2.py <<'EOF'\nx = 1\nEOF"}),
                                              ("a new table", "Write", {"file_path": str(root / "DIRECTOR" / "WATCH.md"), "content": f"# 盯著計畫\n\n{table}"}),
                                              ("a plan", "Edit", {"file_path": str(root / "DIRECTOR" / "PLAN.md"), "old_string": "# 計劃", "new_string": "# 計劃\n\n1. 選單"}),
                                              ("a subagent", "Agent", {"prompt": "寫一個會亂下命令的比賽產生器，跑一百場，把停住的場次列出來。"}),
-                                             ("yes to somebody who wants to write one", "SendMessage", {"to": "引擎", "message": "好，另寫一個"}),
+                                             ("a message with an order", "SendMessage", {"to": "引擎", "message": "請照 WO-8 做"}),
                                              ("an order", "Bash", {"command": "python tools/dw.py dispatch DIRECTOR/orders/WO-8_faces.md"}))):
-        prompt("開始", f"m-{n}")
         first, second = event(tool, given, f"m-{n}"), event(tool, given, f"m-{n}")
-        check(f"559: {what}: one line, once a round", "HINT H-559" in first and have.LIST_AGAIN in first and "completion" not in first and "H-559" not in second, (first, second))
-    for what, tool, given in (("a file that is there", "Edit", {"file_path": str(root / "src" / "app.py"), "old_string": "x = 1", "new_string": "x = 2"}),
-                              ("a page", "Write", {"file_path": str(root / "docs" / "story.md"), "content": "從前從前\n"}),
-                              ("looking", "Bash", {"command": "grep -n x src/app.py"})):
-        check(f"559: {what}: nothing", "H-559" not in event(tool, given) and "現成的" not in event(tool, given), event(tool, given))
+        hints._close_round(state, f"m-{n}")
+        later, last = event(tool, given, f"m-{n}"), event(tool, given, f"m-{n}")
+        check(f"559: {what}: the list once, in the next round one line, once", "照意思挑" in first and "H-559" not in first + second and have.LIST_AGAIN in later and "照意思挑" not in second + later + last and "H-559" not in last,
+              (first[:200], second, later, last))
     hints.said_anew(state, "l-1")  # as resume_inject.py does after a compaction
     check("559: after a compaction not with the message", "現成的" not in prompt("繼續", "l-1"), "")
     back = u610_event(root, "PreToolUse", "Agent", {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"}, "l-1")
-    check("559: but when something new begins: one line that says how to see it", have.LIST_LOST in back and "照意思挑" not in back, back)
+    check("559: but when something new begins: one line that says how to see it", have.LIST_ASK in back and "照意思挑" not in back, back)
     notices = load_tool_240("notices")
     for source in ("startup", "compact"):
         notices.post(state, "project", "")
@@ -645,7 +652,7 @@ def test_610_529_ways_that_are_named_are_there(tmp):
                     "any table": lambda m: "sells the balls" not in m.ways(root / "DIRECTOR", root)}[what]
             killed(f"559 {what}", said(have) and not said(broken))
     (root / "DIRECTOR" / "director_work.json").write_text(json.dumps({"runtime": {"hints": {"off": ["H-559"]}}}), encoding="utf-8")
-    check("559: a project that does not want it", "現成的" not in prompt("開始", "q-1") and "H-559" not in event("SendMessage", {"to": "引擎", "message": "好"}, "q-1"), "")
+    check("559: a project that does not want it", not re.search("H-559|照意思挑", event("Agent", call["tool_input"], "q-1")), "")
 
 
 def test_610_559_what_can_start_now_is_said_at_a_dispatch(tmp):

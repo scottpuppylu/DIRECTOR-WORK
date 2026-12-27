@@ -451,7 +451,8 @@ def spoken(row, most=200):
 
 LIST_HEAD = "現成的：照意思挑，有就用或改它，沒有才做新的（tools/名稱.py，用法加 --help；全部：dw.py have）"
 LIST_AGAIN = "先對一下前面那份「現成的」：有就用或改它，交給別人做也一樣；沒有才做新的"
-LIST_LOST = "「現成的」清單在壓縮時不見了：先跑 dw.py have \"要做的事\" 再看一次，有就用或改它，交給別人做也一樣"
+LIST_ASK = "先看「現成的」清單：dw.py have \"要做的事\"；有就用或改它，交給別人做也一樣"
+LINE_WAYS = "dw.py done 報告 工單：交件前一次查完｜dw.py pretest：送測前；做法：驗收 docs/07"
 LIST_WAYS = "做法：主動發想 docs/01、談需求 docs/12、派工 docs/02、驗收 docs/07、記住他說的 docs/06b、省額度 docs/04、教訓 docs/10"
 LIST_MOMENTS = "dw.py dispatch 工單｜done 報告 工單｜list｜usage｜pretest｜health：派工前、交件、還沒做的、額度、送測前、設定，各一次查完"
 LIST_DW, LIST_OWN, LIST_ORDERS = 720, 780, 700  # token_size() of DW's part, of the project's and of its past orders; ten times as many make none of them longer
@@ -612,10 +613,12 @@ def past_orders(director, whole=False):
     return head + "；".join(said) + (f"；還有 {len(rows) - len(said)} 件：dw.py have" if len(said) < len(rows) else "")
 
 
-def ways(director=None, repo=None, whole=False):
-    """The list: DW's tools with the need each answers, the calls that run several, the ways of working, and what the project itself can do. WHOLE: with no limit."""
+def ways(director=None, repo=None, whole=False, line=None):
+    """The list: DW's tools with the need each answers, the calls that run several, the ways of working, and what the project itself can do. WHOLE: with no limit.
+    LINE: the folder a line of work is in: without what only the Director needs, with what its own checkout can do; of the rest of the project the places."""
     table = _load("tool_use").table()
-    rows = [f"{name} {row['for']}" for name, row in table.items() if row.get("for") and (whole or not row.get("in")) and (HERE / f"{name}.py").is_file()]
+    rows = [f"{name} {row['for']}" for name, row in table.items() if row.get("for") and (whole or not row.get("in")) and not (line and row.get("by") == "director")
+            and (HERE / f"{name}.py").is_file()]
     out, left = [LIST_HEAD], LIST_DW - token_size(LIST_MOMENTS + LIST_WAYS)
     for n, row in enumerate(rows):
         left -= token_size(row) + 1
@@ -623,15 +626,20 @@ def ways(director=None, repo=None, whole=False):
             out.append(f"還有 {len(rows) - n} 支：dw.py have")
             break
         out.append(row)
-    out += [LIST_MOMENTS, LIST_WAYS]
+    out += [LINE_WAYS] if line else [LIST_MOMENTS, LIST_WAYS]
     if not (director or repo):
         return "\n".join(out)
     director = pathlib.Path(director) if director else None
     repo = pathlib.Path(repo) if repo else repo_of(director)
-    sources = own_sources(director, repo)
+    sources, places = own_sources(director, repo), ""
+    if line:
+        top = _load("_runtime").git_folders(pathlib.Path(line))[0] or pathlib.Path(line)
+        own = own_sources(None, top)
+        rest = [f"{place}（{len(rows)}）" for place, _, rows in sources if not any(set(rows) & set(mine) for _, _, mine in own)]
+        sources, places = own, f"專案別處還有：{'、'.join(rest[:6])}：dw.py have" if rest else ""
     lists = sorted((p for p in (director.iterdir() if director and director.is_dir() else ()) if p.suffix.lower() in (".md", ".tsv", ".csv") and KEPT_LIST.search(p.stem)
                     and not NOT_IN_USE.search(p.name)), key=lambda p: -p.stat().st_mtime)
-    last = f"專案的清單：{'、'.join(p.name for p in lists[:4])}{f' 等 {len(lists)} 份' if len(lists) > 4 else ''}" if lists else ""
+    last = places if line else f"專案的清單：{'、'.join(p.name for p in lists[:4])}{f' 等 {len(lists)} 份' if len(lists) > 4 else ''}" if lists else ""
     left = LIST_OWN - token_size(last)
     for n, (place, _, rows) in enumerate(sources):
         rest = len(sources) - n
@@ -650,7 +658,7 @@ def ways(director=None, repo=None, whole=False):
             said.append(row)
         out.append(head + "；".join(said) + (f"；還有 {len(rows) - len(said)} 個在檔裡" if len(said) < len(rows) else ""))
         left -= token_size(out[-1])
-    return "\n".join(filter(None, [*out, last, past_orders(director, whole)]))
+    return "\n".join(filter(None, [*out, last, "" if line else past_orders(director, whole)]))
 
 
 LIST_MARK, LIST_EVER = "559", "559 ever"  # in said_lines.json: a compaction clears the first (rule_hints.said_anew), not the second
@@ -661,10 +669,10 @@ def list_given(state, session, ever=False):
     return (LIST_EVER in (_seen(state, SAID_LINES) or {}).get(f"{session} list", [])) if ever else LIST_MARK in ((_seen(state, SAID_LINES) or {}).get(session) or [])
 
 
-def give_list(state, session, director, repo):
-    """The list, noted as given to SESSION."""
-    text, book = ways(director, repo), _seen(state, SAID_LINES) or {}
-    book[session] = [*(book.get(session) or []), LIST_MARK]
+def give_list(state, session, director, repo, line=None, also=()):
+    """The list, noted as given to SESSION, with the marks ALSO."""
+    text, book = ways(director, repo, line=line), _seen(state, SAID_LINES) or {}
+    book[session] = [*(book.get(session) or []), LIST_MARK, *also]
     book[f"{session} list"] = [LIST_EVER]
     _load("_runtime").ready_state_dir(pathlib.Path(state))
     _load("_common").write_json_atomic(pathlib.Path(state) / SAID_LINES, dict(list(book.items())[-60:]))

@@ -48,8 +48,8 @@ state_dir defaults to <repo>/.dw_state.
   H-543   540   the same work was handed out before, in the same words: before_work(), a stop once          PreToolUse
   H-545   545   the user is about to be asked to choose, or work goes out: is there a better way first? held back once a round before the question   PreToolUse
   H-544, H-529  542   have_it.first_look(): what he said about the matter at hand, with number and date; the project's own line that says it is there    UserPromptSubmit, PreToolUse
-  H-559   559   the_list(): what is there, one line each, to choose from by its meaning (have_it.ways()): with the user's first message; before a new
-                script or table, a plan, work that goes out: one line that reminds of it    UserPromptSubmit, PreToolUse
+  H-559   559   the_list(): what is there, one line each, to choose from by its meaning (have_it.ways()): once, before the first
+                new script or table, plan or work that goes out; later one line that reminds of it    PreToolUse
   PO_FILE 540   an instruction of the user's is written into a DIRECTOR file with no source                 PreToolUse
   TODO, TODO_INLINE, PLAN, LOG_TIME  540   what the check before a stop says of these files, before they are written    PreToolUse
   H-405   405   work goes out for an order that has no file, or that dispatch_check.py --order did not see since it was last changed    PreToolUse, Stop
@@ -987,40 +987,37 @@ def first_look(repo, text, path="", there=False, transcript=None):
 
 def at_prompt(payload, director, state):
     """[one line] with the user's message, before anything is done: he said it before (H-343), what he said about it, what is there already. When the host itself
-    writes that background work ended: say so to him. The list of what is there comes with the first message, also with one another conversation sent: that is how a
-    line of work begins."""
+    writes that background work ended: say so to him."""
     text, have = str(payload.get("prompt") or "").strip(), _load("have_it")
     if text.startswith("<task-notification>"):
         rows = [("H-186", "背景工作有結果了：主動跟使用者說一句做到哪、還差什麼；沒變化不用說", "")]
-    elif not text:
+    elif not text or text.startswith("<"):
         return []
-    elif text.startswith("<"):
-        rows = []
     else:
         again = _load("request_ledger").said_before(director, text)
         rows = [("H-343", again[1], again[0])] if again else []
         rows += [r for r in quietly(have.first_look, text, director, have.repo_of(director)) if not again or r[2] != again[0]]
-    session = str(payload.get("session_id") or "-")
-    line = one_text(state, session, rows, text) if rows else ""
-    first = not text.startswith("<task-notification>") and "H-559" not in (settings(payload.get("cwd") or ".")[0].get("off") or []) and not have.list_given(state, session, ever=True)
-    return [t for t in (line, quietly(have.give_list, state, session, director, have.repo_of(director), instead="") if first else "") if t]
+    line = one_text(state, str(payload.get("session_id") or "-"), rows, text)
+    return [line] if line else []
 
 
-def the_list(tool, given, command, payload, repo, session, handed):
-    """KI-559: the row that reminds of the list, or None, at the moments when something new begins: a script or a table that is not there yet, a plan, work
-    that goes to somebody (an order, a subagent, a message that may say "yes, write one"). Known by what the call is, never by its words; each moment once a round. The list
-    came with the user's first message; after a compaction the row says how to see it again: the whole of it each time was more than all other reminders together. A
-    conversation that never had it (it began before the update) gets it with the user's next message, not in the middle of the work."""
+def the_list(tool, given, command, payload, repo, session, handed, roles):
+    """KI-559: (the whole list or "", the row that reminds of it or None) at the moments when something new begins: a script or a table that is not there yet, a plan, work that
+    goes to somebody (an order, a subagent that can write, a message that names an order). Known by what the call is, never by its words. The first of them brings the list,
+    once in a conversation: one that only talks, reads or changes a small thing never gets it. Later, once a round, one line reminds of it, or after a compaction says how to
+    see it again. A message to somebody may say "yes, write one": one line too. A line of work gets what its own work can use."""
     have, state = _load("have_it"), _load("_runtime").project_state(repo)
     if state is None or payload.get("agent_id"):
-        return None
-    out = handed or SEND_TOOLS.match(tool) or re.search(r"\bdw\.py[\"']?\s+dispatch\b", command)
-    kind = "out" if out else "new" if quietly(have.new_things, given, command, payload.get("cwd") or repo) else \
-        "plan" if WRITE_TOOLS.match(tool) and re.search(r"(?:^|[/\\_])PLAN[^/\\]*\.md$", _path_of(given), re.I) else ""
-    if not kind or not have.list_given(state, session, ever=True):
-        return None
-    there = have.list_given(state, session)
-    return ("H-559", have.LIST_AGAIN if there else have.LIST_LOST, f"559:{kind}:{_round(state, session)[1].get('n', 0)}")
+        return "", None
+    cwd, message = payload.get("cwd") or repo, SEND_TOOLS.match(tool)
+    begins = handed or message and WO.search("\n".join(str(v) for v in given.values() if isinstance(v, str))) or re.search(r"\bdw\.py[\"']?\s+dispatch\b", command) or \
+        quietly(have.new_things, given, command, cwd) or WRITE_TOOLS.match(tool) and re.search(r"(?:^|[/\\_])PLAN[^/\\]*\.md$", _path_of(given), re.I)
+    if not begins and not message:
+        return "", None
+    mark = f"559:{_round(state, session)[1].get('n', 0)}"
+    if begins and not have.list_given(state, session, ever=True):
+        return have.give_list(state, session, state.parent, have.repo_of(state.parent), None if own_hands(payload, roles) else cwd, [mark]), None
+    return "", ("H-559", have.LIST_AGAIN if have.list_given(state, session) else have.LIST_ASK, mark)
 
 
 def simple_parts(command, shell):
@@ -1333,8 +1330,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             one += quietly(first_look, repo, handed, "", True, payload.get("transcript_path"))
             one += [("H-545", BETTER_WORK, "545")] if one else []  # joins what is said anyway, never a line of its own
         if "H-559" not in off:
-            row = quietly(the_list, tool, tool_input, command, payload, repo, session, handed, instead=None)
-            one += [row] if row else []
+            whole, row = quietly(the_list, tool, tool_input, command, payload, repo, session, handed, roles, instead=("", None))
+            box, one = box + [whole] if whole else box, one + [row] if row else one
         sent_now = _round(state_dir, session)[1].get("counts", {}).get("sent", 0) + 1 if SEND_TOOLS.match(tool) else 0
         if sent_now > int(conf.get("message_limit") or 8):
             found.append(("H-178M", f"這是這一輪第 {sent_now} 則跨 session 訊息（上限 {int(conf.get('message_limit') or 8)}）：剩下的寫進檔案，一次講完；對方正在等的回覆照送"))
@@ -1593,12 +1590,13 @@ def three_lines(lines, payload, repo, state_dir, pending):
     notices = _load("notices")
     state = notices.home(repo) or pathlib.Path(state_dir or _load("_runtime").state_home(repo))
     who = str(payload.get("agent_id") or payload.get("session_id") or "-")
-    shown, left = notices.few(state, who, sorted(lines, key=lambda line: not line.startswith("HINT ")))
+    whole = [line for line in lines if line.startswith("現成的：")]  # KI-559: have_it.LIST_HEAD; it has a limit of its own and is of no use in pieces
+    shown, left = notices.few(state, who, sorted((line for line in lines if line not in whole), key=lambda line: not line.startswith("HINT ")))
     if pending is None:
         notices.keep_rest(state, who, left)
     else:
         pending.append({"rest": left, "box": str(state), "session": who})
-    return shown
+    return whole + shown
 
 
 def delivered(pending, state_dir):
