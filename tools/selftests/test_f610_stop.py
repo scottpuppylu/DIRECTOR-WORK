@@ -136,6 +136,31 @@ def test_f610_555_a_stop_is_no_bookkeeping(tmp):
         check(f"f610 555 {name}: not touched", f610_stop(top, F610_READ, "x")[0] == 0 and (top / "DIRECTOR/RS.md").read_text(encoding="utf-8") == text)
     top = f610_project(tmp, "given", "## TODO\n- [ ] 地圖\n- [ ] 音效 owner=WO-2\n")
     check("f610 555 items nobody was given: goes, listed later", f610_stop(top, F610_READ, "x") == (0, "") and "2 件還沒做完的沒寫負責人或期限：地圖" in later(top))
+    for n, (name, item) in enumerate((("no time to look again", "卡住：等圖示"), ("a time to come", "BLOCKED 等圖示 UNBLOCK_AT: 2099-01-01"))):
+        f502_write(top, {"DIRECTOR/RS.md": f"## TODO\n- [ ] 存檔 owner=WO-2 due=2099-12-30 {item}\n"})
+        code, said = f610_stop(top, F610_READ, "第一關可以玩", f"k{n}")[0], later(top, f"k{n}")
+        check(f"f610 stuck ({name}): goes, the agent hears of it in the next round, once", code == 0 and "1 件卡住：存檔" in said and "還差什麼" in said and
+              f610_stop(top, F610_READ, "好", f"k{n}")[0] == 0 and "卡住" not in later(top, f"k{n}"), said)
+    save, icon, bare = "- [ ] 存檔 owner=WO-2 due=2099-12-30 卡住：等圖示\n", "- [ ] 選單 owner=WO-3 due=2099-12-30 卡住：等字型\n", "- [ ] 地圖\n"
+    for name, rounds in (("the list changes elsewhere", ((save, "存檔"), (save, ""), (save + bare, ""), (save + bare + "- [ ] 音效\n", ""), (save, ""))),
+                         ("the item changes", ((save, "存檔"), (save.replace("等圖示", "等音樂"), "等音樂"), (save.replace("等圖示", "等音樂"), ""))),
+                         ("done with, then stuck again", ((save, "存檔"), (save.replace("[ ]", "[x]"), ""), (save, "存檔"), (save, ""))),
+                         ("another one gets stuck, the first is solved", ((save, "存檔"), (save + icon, "選單"), (icon, ""))),
+                         ("a round that stops in between", ((save, "存檔"), (save + "- [ ] 音效 owner=WO-2 due=2020-01-01\n", None), (save, ""))),
+                         ("a round that asks him in between", ((save, "存檔"), (save, "BLOCKED_ON_PO"), (save, ""))),
+                         ("more than three", (("".join(save.replace("存檔", x) for x in "甲乙丙丁"), "甲"), ("".join(save.replace("存檔", x) for x in "甲乙丙丁"), "丁"), ("".join(save.replace("存檔", x) for x in "甲乙丙丁"), "")))):
+        got = []
+        for n, (todo, want) in enumerate(rounds):
+            f502_write(top, {"DIRECTOR/RS.md": "## TODO\n" + todo})
+            code = f610_stop(top, F610_READ, f"第一關可以玩 {n}" if want != "BLOCKED_ON_PO" else "BLOCKED_ON_PO 存檔卡在圖示，請給圖", "o " + name)[0]
+            told = [x for x in later(top, "o " + name).splitlines() if "件卡住" in x]
+            got.append(code == 2 and not told if want is None else code == 0 and (not told if want in ("", "BLOCKED_ON_PO") else len(told) == 1 and want in told[0] and (want != "選單" or "存檔" not in told[0])))
+        check(f"f610 stuck, said once: {name}", all(got), str(got))
+    f610_stop(top, F610_READ, "BLOCKED_ON_PO 存檔卡在圖示，請給圖", "k9")
+    check("f610 stuck: he was told in the last message", "件卡住" not in later(top, "k9"))
+    f502_write(top, {"DIRECTOR/RS.md": "## TODO\n- [ ] 地圖 owner=WO-2 due=2020-01-01\n"})
+    code, out = f610_stop(top, F610_READ, "第一關可以玩", "late")
+    check("f610 late: stopped, named, and what is left has to be said", code == 2 and "地圖 owner=WO-2 due=2020-01-01" in out and "還差什麼" in out, out)
     f502_write(top, {"DIRECTOR/RS.md": "## TODO\n- [ ] 地圖\n- [ ] 音效 owner=WO-2 due=2026-12-30\n"})
     code, out = f610_stop(top, F610_READ, "先做 A 還是 B？", "d")
     check("f610 555 one somebody was given: stopped, and the answer has to be said again", code == 2 and "接著做：音效" in out and "最後一則仍要完整回答使用者" in out, f"{code} {out}")
