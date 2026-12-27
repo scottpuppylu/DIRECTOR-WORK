@@ -482,7 +482,7 @@ def main(argv=None):
         there = bool(state and session and have.list_given(state, session))
         print(have.LIST_AGAIN if there else have.give_list(state, session, director, repo) if state and session else have.ways(director, repo if director else None))
         result = have.have(" ".join(a.files), director, repo if director else None)
-        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
+        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}{'' if result['found'] else '（字面上沒有；先照意思對「現成的」那份）'}"]))
         return 0
     if director is None:
         print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))
