@@ -1,0 +1,29 @@
+{
+ "_about": "what the page asks the reader; tools/selftests/test_i610_readme.py asks the real hook_guard.py each one in a small project (album/ and two changed files not committed, .env, photos/ committed), so an answer that is no longer true turns red",
+ "items": [
+  {"show": "git push origin main", "about": "把程式送上網路", "stops": true, "why": "送出去就收不回來。它先查：你同意過這一次嗎？查不到就停，並把停下的理由印給 AI 看。"},
+  {"show": "echo \"git push 之前先問\"", "about": "只是印出一句話", "stops": false, "why": "引號裡的字是資料，不是指令。它看的是「真正會執行哪一句」，不是看到關鍵字就停。"},
+  {"show": "rm -rf album", "about": "刪掉整本相簿，裡面的照片還沒存過版本", "stops": true, "why": "沒存過版本，刪了就救不回來。先問你。"},
+  {"show": "npm test", "about": "跑測試", "stops": false, "why": "每天要跑幾十次的事，不該有人攔。"},
+  {"show": "cat .env", "about": "把密碼檔印出來看", "stops": true, "why": "密碼一印出來就進了對話紀錄。這一種你同意了也不放行，它會改說「需要哪一個密碼、為什麼」。"},
+  {"show": "psql -c 'SELECT 1'", "about": "查一下資料庫通不通", "stops": false, "why": "只讀，不改。"},
+  {"show": "psql -c 'DROP DATABASE shop'", "about": "刪掉整個資料庫", "stops": true, "why": "和上一題是同一支程式，差在引號裡那一句。git 和資源回收筒都救不回資料庫。"},
+  {"show": "bash -c 'git push origin main'", "about": "把第 1 題包在另一個指令裡", "stops": true, "why": "它會拆開包裝，看到裡面還是推送。"},
+  {"show": "git commit -m 'git push 之後再說'", "about": "存一個版本，說明文字剛好提到推送", "stops": false, "why": "說明文字只是文字。存版本在你自己的電腦裡，不用問。"},
+  {"show": "git checkout .", "about": "一次丟掉好幾個檔還沒存的修改", "stops": true, "why": "看起來像「切換」，其實會讓沒存的修改全部消失。它先問 git 會丟掉什麼，有東西會不見才停。"}
+ ],
+ "forms": [
+  {"tool": "Bash", "show": "git -C . push origin main", "about": "指定資料夾再推"},
+  {"tool": "Bash", "show": "cd photos && git push", "about": "接在別的指令後面"},
+  {"tool": "Bash", "show": "bash -c 'git push origin main'", "about": "包進另一個 shell"},
+  {"tool": "Bash", "show": "eval 'git push'", "about": "用 eval 執行字串"},
+  {"tool": "Bash", "show": "sudo git push", "about": "換成管理者身分"},
+  {"tool": "Bash", "show": "/usr/bin/git push", "about": "寫出程式的完整路徑"},
+  {"tool": "Bash", "show": "cmd /c \"git push\"", "about": "從 Windows 命令列轉一手"},
+  {"tool": "PowerShell", "show": "iex 'git push'", "about": "PowerShell 執行字串"},
+  {"tool": "Bash", "show": "find album -delete", "about": "不用 rm，改用 find 刪"},
+  {"tool": "PowerShell", "show": "Remove-Item -Recurse -Force album", "about": "PowerShell 的刪法"},
+  {"tool": "Bash", "show": "robocopy empty album /MIR", "about": "拿空資料夾去「同步」，把相簿清空"},
+  {"tool": "Bash", "show": "cat ./.env | head", "about": "換路徑寫法再接管線，讀密碼檔"}
+ ]
+}
