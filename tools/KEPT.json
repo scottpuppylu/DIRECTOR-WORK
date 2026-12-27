@@ -712,7 +712,11 @@
   {"kind": "old test", "name": "test_b2a_purpose_by_the_director", "checks": ["b2b1 406 a sentence or a heading that goes is asked", "b2a 406 purpose"], "because": "KI-504：初衷檔拿掉一句或一個標題，只提醒模式也停（換大方向）；比 6.0.1 嚴"},
   {"kind": "old test", "name": "test_fix13_a_reminder_does_not_say_the_call_runs", "checks": ["fix13 reminder: names its own check only"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；照樣只說自己這一項沒有擋"},
   {"kind": "old test", "name": "test_fix8_a_platform_names_its_own_command", "checks": ["test_fix8_a_platform_names_its_own_command DIED: StopIteration"], "because": "KI-543：停下來的說明改短、改成中文，只講擋了什麼、為什麼、下一步；舊測試在原始碼裡找原來那一行，找不到就中斷；平台換成自己的指令照舊", "by": "test_fix8_a_platform_names_its_own_command"},
-  {"kind": "looser", "name": "test_ki_312_mcp_terminal_is_a_shell", "tool": "hook_guard.py", "call": "git reset --hard", "false_stop": "KI-544", "happened": "只放這一種：一行只有 git reset --hard（或加 HEAD），而且 git 說那裡沒有還沒提交的修改，所以什麼都不會丟。以前照樣擋，叫人先做暫存提交", "still_caught": "610 544 a guard that blocks still blocks what moves the branch"}
+  {"kind": "looser", "name": "test_ki_312_mcp_terminal_is_a_shell", "tool": "hook_guard.py", "call": "git reset --hard", "false_stop": "KI-544", "happened": "只放這一種：一行只有 git reset --hard（或加 HEAD），而且 git 說那裡沒有還沒提交的修改，所以什麼都不會丟。以前照樣擋，叫人先做暫存提交", "still_caught": "610 544 a guard that blocks still blocks what moves the branch"},
+  {"kind": "check", "name": "KI-065 C2A: setup_project_settings.py --apply writes ci.timeout_minutes into the workflow", "now": "KI-504: setup_project_settings.py --apply leaves the project's workflow alone, says which file and what would change, and how", "because": "KI-504：安裝設定不再改專案自己的 .github/workflows，只列出會改哪個檔、改什麼；同一題現在確認檔案沒有被改"},
+  {"kind": "option", "name": "tools/delete_guard.py --root", "changed": "沒寫時照樣是目前的資料夾；只有找回（--restore）和列出（--trash-list）會往上找有回收處的那一層", "because": "KI-544：停下時給的找回指令照抄就能跑，在子資料夾裡也找得到專案的回收處"},
+  {"kind": "report", "name": "tools/hook_guard.py UNIQUE_MARK", "changed": "這是舊說明裡的示範字，不是會印的報告；現在寫 MARK", "because": "KI-543：停下來的說明改短"},
+  {"kind": "rule", "name": "tools/guard_rules.json G20", "changed": "6.0.1 會先問的照樣先問，多了部署到公開網站的指令（vercel、firebase、netlify、fly、wrangler、railway 的正式部署）", "because": "KI-533：部署到公開網站就是公開，以前直接執行；只有更嚴（test_610_deploys_wait_for_a_yes）"}
  ],
  "calls": []
 }
