@@ -210,3 +210,32 @@ def test_610_a_guard_stops_no_less(tmp):
         (home / "DIRECTOR/PAUSE").write_text("x\n", encoding="utf-8")
         flag = tool_521(home / "loose", "pause_ctl.py", "--hook", "pre-tool", call={"tool_name": "Write", "tool_input": {"file_path": "x.txt", "content": "x"}})
         check("ki521 a pause stops the folders below as before", flag[0] == 2, flag)
+
+
+def test_610_a_run_leaves_nothing_outside(tmp):
+    """A run compares the places outside its temporary folder before and after: one new or changed record there is red."""
+    suite = load_tool_240("selftest")
+    top, kept, tools = tmp / "disk", tempfile.tempdir, suite.TOOLS
+    f502_write(top, {"temp/x.txt": "", "DIRECTOR/DIRECTOR_LOG.md": "x\n", "DIRECTOR/.dw_state/approvals.json": "[]", "repo/tools/x.py": "", "repo/.git/dw-consents/a.json": "{}"})
+
+    def red(module, write):
+        """Is a run red in which a group did WRITE?"""
+        tempfile.tempdir, module.TOOLS, module.failures[:], module.JOBS, module.LOOK = str(top / "temp"), top / "repo" / "tools", [], 1, False
+        module.group_result = lambda test, args: (test(), {"name": "test_x", "total": 1, "failures": [], "skipped": [], "ran": ["test_x"], "seconds": 0, "calls": {}})[1]
+
+        def test_x():
+            write()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            module.run_groups([(test_x, ())])
+        return any("outside the test folder" in line for line in module.failures)
+    writes = {"in its own folder": (lambda: (top / "temp/new.json").write_text("x"), False), "a new record above it": (lambda: (top / "DIRECTOR/.dw_state/new.json").write_text("x"), True),
+              "a record that was there": (lambda: (top / "DIRECTOR/.dw_state/approvals.json").write_text("[1]"), True), "a page beside it": (lambda: (top / "DIRECTOR/KNOWN_ISSUES.md").write_text("x"), True),
+              "records of a loose folder": (lambda: f502_write(top, {".dw_state/deep/a.json": "x"}), True), "a yes in the repository of the tools": (lambda: (top / "repo/.git/dw-consents/b.json").write_text("x"), True)}
+    try:
+        got = {name: red(suite, write) for name, (write, _) in writes.items()}
+        check("ki521 what a run left outside is red", got == {name: want for name, (_, want) in writes.items()}, got)
+        module = mutant(TOOLS / "selftest.py", [("if before.get(p) != info)", "if False)")], "ki521_run")
+        if module is not None:
+            killed("ki521 nobody compares", not red(module, lambda: (top / "DIRECTOR/.dw_state/again.json").write_text("x")))
+    finally:
+        tempfile.tempdir, suite.TOOLS = kept, tools

@@ -244,6 +244,8 @@ def trash(path, root, use_system=None, now=None):
             n += 1
         folder = base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}"
         folder.mkdir(parents=True)
+        if not (base / ".gitignore").exists():  # 6.1.0 (KI-544): git add -A must not take what was thrown away
+            (base / ".gitignore").write_text("*\n", encoding="utf-8")
         stored = folder / source.name
         os.replace(str(source), str(stored)) if _same_drive(source, folder) else _move(source, stored)
         entry = {"at": stamp.isoformat(timespec="seconds"), "how": "dw_trash", "original": str(source),

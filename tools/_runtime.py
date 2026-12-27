@@ -130,6 +130,9 @@ DEFAULTS = {
               "director_may_write": [],
               # 6.0.0 (KI-344): globs of the files the project lives on, and those the user called important: no change without an order
               "core_files": []},
+    # 6.1.0 (KI-541): dirs: folders for temporary files and test output; what a conversation made there itself it may delete without asking. evidence:
+    # folders in which nothing ever counts as temporary. Paths relative to the config; the temp folder of the system counts without being named
+    "temp": {"dirs": [], "evidence": []},
     "restart": {"inflight_globs": ["*.lock", ".dw_locks/*.lock"], "dispatch_log": None, "typing_file": None,
                 "typing_window_s": 120},
     # 4.0.0 B7 (N11): proof that the rules were really loaded (doctor.py --rules-load). log: the rule-load records the

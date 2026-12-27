@@ -2798,10 +2798,43 @@ def po_acceptance_named(value):
     return bool(PO_DATE.search(value)) and len("".join(rest.split())) >= 3
 
 
+def says_accepted(record):
+    return not acceptance_problems(record) and PO_OUTCOMES.get(record.get("outcome")) == "accepted"
+
+
+def of_this_product(record, text, unsaid=False):
+    """An acceptance RECORD is of the product report TEXT hands over: the same CANDIDATE_ID, else the same commit. A report that names neither: UNSAID."""
+    ident, head = field_value(text, "CANDIDATE_ID"), report_head(text)
+    if not unset(ident):
+        return record.get("candidate_id") == ident.split()[0]
+    return unsaid if head is None else str(record.get("commit")).lower().startswith(head)
+
+
+def lacks_record(text, line, folder):
+    """6.1.0 (KI-534): what is missing for LINE, which says something is accepted, or None: its record is there. Another order named in the line: an accepted
+    PO_PRODUCT_REVIEW line of it in the Director's log. Else the product of this report: an accepted record of it in a PO_ACCEPTANCE*.json."""
+    own = re.search(r"\bTASK_ID\b.*?:\s*(\S+)", text)
+    others = {i for i in ORDER_ID.findall(line) if not i.startswith("AC-")} - ({own.group(1)} if own else set())
+    folders, place = [], None if folder is None else pathlib.Path(folder).resolve()
+    while place is not None and not (folders and RUNTIME.wide(place)):  # this project's: up to its top, and not what lies on the whole disk (KI-521)
+        folders += [place / extra for extra in ("", "DIRECTOR", "evidence", "DIRECTOR/evidence")]
+        place = None if (place / ".git").exists() else place.parent
+    if others:
+        logs = [p / "DIRECTOR_LOG.md" for p in folders if (p / "DIRECTOR_LOG.md").is_file()]
+        done = {r["order"] for p in logs[:1] for r in po_reviews(p.read_text(encoding="utf-8-sig", errors="replace")) if r["outcome"] == "accepted" and not r["problem"]}
+        left = sorted(others - done)
+        return f"no accepted `PO_PRODUCT_REVIEW {left[0]} ...` line in DIRECTOR_LOG.md（缺 {'、'.join(left)} 的驗收紀錄）" if left else None
+    for path in (p for f in folders if f.is_dir() for p in sorted(f.glob("*.json")) if p.name.upper().startswith("PO_ACCEPTANCE")):
+        if any(says_accepted(r) and of_this_product(r, text) for r in acceptance_records(path.read_text(encoding="utf-8-sig", errors="replace"))[0]):
+            return None
+    which = field_value(text, "CANDIDATE_ID") or (report_head(text) or "")[:12] or (own.group(1) if own else "這份成品")
+    return f"no accepted record of {which} in a PO_ACCEPTANCE.json（缺這一份的驗收紀錄）"
+
+
 SOURCE_FILE = re.compile(r"([\w./\\~-]+\.(?:md|txt|jsonl?|log))(?:\s*(?:#\s*L?|:|第)\s*(\d+))?")
 
 
-def acceptance_gap(value, folder):
+def acceptance_gap(value, folder, report=""):
     """6.0.0 (KI-383): why the record a `PO_ACCEPTANCE:` value names does not show the PO's acceptance, or None. Read from
     the record itself: a json holds an accepted record bound to a product and to the PO's reply; a file (and its line) is
     there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up."""
@@ -2822,8 +2855,10 @@ def acceptance_gap(value, folder):
         records, problem = acceptance_records(said)
         lacks = [acceptance_problems(r) or ([] if PO_OUTCOMES.get(r.get("outcome")) == "accepted" else ["outcome is not accepted"])
                  for r in records]
-        return None if any(not gaps for gaps in lacks) else \
-            f"names {named.group(1)}, which holds no accepted record ({problem or '; '.join(lacks[0] if lacks else ['no record'])})"
+        if all(lacks):
+            return f"names {named.group(1)}, which holds no accepted record ({problem or '; '.join(lacks[0] if lacks else ['no record'])})"
+        return None if any(not gaps and of_this_product(r, report, True) for r, gaps in zip(records, lacks)) else \
+            f"names {named.group(1)}, whose accepted record is of another product than this report's CANDIDATE_ID / HEAD"
     lines, number = said.splitlines(), int(named.group(2) or 0)
     if number and not (number <= len(lines) and lines[number - 1].strip()):
         return f"names line {number} of {named.group(1)}, where nothing is written"
@@ -2860,11 +2895,12 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
             problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
                             "failed (KI-172)")
     accept = field_value(text, "PO_ACCEPTANCE")
-    gap = acceptance_gap(accept, folder)
-    worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text))
+    gap = acceptance_gap(accept, folder, text)
+    lines = [] if gap or po_acceptance_named(accept) else [text[text.rfind("\n", 0, m.start()) + 1:].partition("\n")[0] for m in SELF_ACCEPT.finditer(text) if not_negated(text, m)]
+    worded = next(filter(None, (lacks_record(text, line, folder) for line in lines)), None)  # 6.1.0 (KI-534): the record decides, the words only start the look
     if gap or worded:  # 6.0.0 (KI-383): the words with no record as before, and a record that leads nowhere
         said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \
-            "ART_PASS / 已驗收 written with no PO's words on record in `PO_ACCEPTANCE:`"
+            f"ART_PASS / 已驗收 written with no `PO_ACCEPTANCE:` line and {worded}"
         out.append(f"{tag}SELF_ACCEPTANCE {said}; final acceptance is the PO's (KI-173)."
                    " Allowed: `PO_ACCEPTANCE: <date> <where the PO's words are>` (e.g. "
                    "`PO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md#L120 「可以，收」`) or the PO_ACCEPTANCE.json path; "

@@ -117,6 +117,7 @@
         },
         "stop_tree": {"type": "object"},
         "restart": {"type": "object"},
+        "temp": {"type": "object", "properties": {"dirs": {"type": "array", "items": {"type": "string"}}, "evidence": {"type": "array", "items": {"type": "string"}}}},
         "loop_guard": {
           "type": "object",
           "properties": {
