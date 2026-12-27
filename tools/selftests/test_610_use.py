@@ -586,7 +586,10 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     event = lambda tool, given, session="l-1": "\n".join(hints.for_event("PreToolUse", {"tool_name": tool, "tool_input": given, "session_id": session, "cwd": str(root)}, root))  # noqa: E731
     check("559: a conversation that begins gets no list", "現成的" not in u610_prompt(root, "排好幾件工作，看哪些可以同時開工", "l-1"), "")
     small = (("a small change", "Edit", {"file_path": str(root / "src" / "app.py"), "old_string": "x = 1", "new_string": "x = 2"}), ("a page", "Write", {"file_path": str(root / "docs" / "story.md"), "content": "從前從前\n"}),
-             ("looking", "Bash", {"command": "grep -n x src/app.py"}), ("somebody who only reads", "Agent", {"subagent_type": "Explore", "prompt": "找出選單的圖示放在哪裡，把路徑列出來。"}))
+             ("looking", "Bash", {"command": "grep -n x src/app.py"}),
+             ("a file that is there, after cd", "Bash", {"command": "cd src && sed -n 1p app.py > app.py"}), ("a name in a text", "Bash", {"command": "cat > DIRECTOR/said.txt <<'EOF'\nwatch9.py > watch8.py\nEOF"}),
+             ("something thrown away again", "Write", {"file_path": str(tmp / "scratchpad" / "look.py"), "content": "x = 1\n"}),
+             ("notes with a table", "Write", {"file_path": str(root / "DIRECTOR" / "M1_RESUME.md"), "content": "| a | b |\n|---|---|\n| 1 | 2 |\n"}), ("somebody who only reads", "Agent", {"subagent_type": "Explore", "prompt": "找出選單的圖示放在哪裡，把路徑列出來。"}))
     for what, tool, given in small:
         check(f"559: {what}: nothing", not re.search("H-559|現成的", event(tool, given)), event(tool, given))
     check("559: a word to somebody: one line, for it may say yes, write one", have.LIST_ASK in event("SendMessage", {"to": "引擎", "message": "好，另寫一個"}, "l-0") and
@@ -606,6 +609,8 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     call = {"tool_name": "Agent", "tool_input": {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"}, "session_id": "l-line", "cwd": str(root), "transcript_path": str(talk)}
     check("559: and is known by who wrote in it", "照意思挑" in (said := "\n".join(hints.for_event("PreToolUse", call, root))) and "request_ledger" not in said, said)
     table = "| 項目 | 做到哪 |\n|---|---|\n| 選單 | 一半 |\n"
+    load, there = hints._load, hints._load("have_it")
+    there.own_sources, hints._load = lambda *_: [], lambda name: there if name == "have_it" else load(name)  # when it comes is the question here; what the project has was looked at above
     for n, (what, tool, given) in enumerate((("a new script", "Write", {"file_path": str(root / "src" / "watch.py"), "content": "x = 1\n"}),
                                              ("by a command", "Bash", {"command": "cat > watch2.py <<'EOF'\nx = 1\nEOF"}),
                                              ("a new table", "Write", {"file_path": str(root / "DIRECTOR" / "WATCH.md"), "content": f"# 盯著計畫\n\n{table}"}),
@@ -618,6 +623,7 @@ def test_610_529_ways_that_are_named_are_there(tmp):
         later, last = event(tool, given, f"m-{n}"), event(tool, given, f"m-{n}")
         check(f"559: {what}: the list once, in the next round one line, once", "照意思挑" in first and "H-559" not in first + second and have.LIST_AGAIN in later and "照意思挑" not in second + later + last and "H-559" not in last,
               (first[:200], second, later, last))
+    hints._load = load
     hints.said_anew(state, "l-1")  # as resume_inject.py does after a compaction
     check("559: after a compaction not with the message", "現成的" not in prompt("繼續", "l-1"), "")
     back = u610_event(root, "PreToolUse", "Agent", {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"}, "l-1")

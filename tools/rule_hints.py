@@ -1011,7 +1011,7 @@ def the_list(tool, given, command, payload, repo, session, handed, roles):
         return "", None
     cwd, message = payload.get("cwd") or repo, SEND_TOOLS.match(tool)
     begins = handed or message and WO.search("\n".join(str(v) for v in given.values() if isinstance(v, str))) or re.search(r"\bdw\.py[\"']?\s+dispatch\b", command) or \
-        quietly(have.new_things, given, command, cwd) or WRITE_TOOLS.match(tool) and re.search(r"(?:^|[/\\_])PLAN[^/\\]*\.md$", _path_of(given), re.I)
+        (command or WRITE_TOOLS.match(tool)) and quietly(have.new_things, given, command, cwd, (state.parent, have.repo_of(state.parent))) or WRITE_TOOLS.match(tool) and re.search(r"(?:^|[/\\_])PLAN[^/\\]*\.md$", _path_of(given), re.I)
     if not begins and not message:
         return "", None
     mark = f"559:{_round(state, session)[1].get('n', 0)}"

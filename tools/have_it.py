@@ -682,14 +682,30 @@ def give_list(state, session, director, repo, line=None, also=()):
 SAID_LINES = "said_lines.json"  # what a conversation was told: rule_hints.SAID_FILE
 
 
-def new_things(tool_input, command, cwd):
-    """The scripts and tables this call is about to make: files that are not there yet. By the name and what goes in, not by what the words may mean."""
-    names, cwd, text = named_in(tool_input, command, cwd)
+PASSING = {"temp", "tmp", "scratchpad", "$recycle.bin"}  # folders of what is thrown away again
+
+
+def new_things(tool_input, command, cwd, inside=()):
+    """The scripts and tables this call is about to make: files that are not there yet, by where it writes, not by the names its text speaks of. What goes into a temporary
+    folder that is not in the project (INSIDE), and a report or notes with a table in it, is no new tool."""
+    at, names, text = pathlib.Path(cwd or "."), [], command
+    if command:
+        if not MADE.search(command):
+            return []
+        for m in MADE.finditer(_load("hook_guard").strip_heredocs(command) if "<<" in command else command):
+            if m["cd"]:
+                at = at / here(m["cd"])
+            else:
+                names.append(at / here(m["to"] or m["put"]))
+    else:
+        name, _, text = named_in(tool_input, "", cwd)
+        names = [at / here(n) for n in name]
     out = []
-    for name in names:
-        path = pathlib.Path(os.path.normpath(cwd / here(re.sub(r"^\$\{?\w+\}?/", "", name))))
+    for path in dict.fromkeys(pathlib.Path(os.path.normpath(n)) for n in names if not re.search(r"[*?$%]", str(n))):
         table = path.suffix.lower() in (".tsv", ".csv", ".xlsx") or path.suffix.lower() == ".md" and re.search(r"(?m)^\s*\|[\s:|-]*--[\s:|-]*$", text)
-        if (SCRIPT.search(path.name) or table) and not path.exists():
+        if not (SCRIPT.search(path.name) or table and not NOT_IN_USE.search(path.name)) or path.exists():
+            continue
+        if not PASSING & {x.lower() for x in path.parts} or any(pathlib.Path(top) in path.parents for top in inside if top):
             out.append(path)
     return out
 
@@ -768,6 +784,8 @@ REDIRECT = re.compile(r"(?<![0-9&>=<-])>{1,2}\s*[\"']?([^\s\"'<>|;&()]+)")
 WRITES = re.compile(r"\btee\b|write_text|write_bytes|\.write(?:lines)?\(|open\([^)\n]*,\s*[\"'][wax]|\bsed\s+(?:-\w+\s+)*-i|(?:Set|Add)-Content|Out-File|"
                     r"WriteAllText|AppendAllText|(?:write|append)File(?:Sync)?\(", re.I)
 NAMED = re.compile(r"[^\s\"'<>|;&()=,`]+\.\w{1,5}(?![\w.])")
+MADE = re.compile(r"(?:^|[;&|(\n])\s*(?:cd|pushd|Set-Location)\s+[\"']?(?P<cd>[^\s\"';&]+)|" + REDIRECT.pattern.replace("([^", "(?P<to>[^", 1) +
+                  r"|\b(?:tee|(?:Set|Add)-Content|Out-File)\s+(?:-a\s+|-\w*Path\s+)?[\"']?(?P<put>[^\s\"'<>|;&()-][^\s\"'<>|;&()]*)")
 
 
 def said_first(text, name):
