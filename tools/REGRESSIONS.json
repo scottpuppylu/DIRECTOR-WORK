@@ -7104,6 +7104,22 @@
       "expect": "a file he named by its way in the project may be deleted by its whole path; another file of that name, a way out and a bare name two files have are asked about"
     },
     {
+      "name": "test_610_586_a_changed_record_is_no_yes",
+      "ki": "KI-586",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a record of a consent whose action, number of times, limit, time, words or lasting was changed is refused, uses and ends taken out of it still count, and as it was recorded it runs"
+    },
+    {
+      "name": "test_610_586_a_record_of_the_version_before",
+      "ki": "KI-586",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a lasting consent recorded by 6.0.1 goes on without a question; changed, or when its run is not in the conversation, the director records it again and the user is not asked"
+    },
+    {
       "name": "test_610_584_a_yes_in_a_conversation_that_was_packed",
       "ki": "KI-584",
       "added": "6.1.0",

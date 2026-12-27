@@ -8428,7 +8428,7 @@ def mutant(path, swaps, name, source=None):
     module.__file__ = str(path)  # the tools load their neighbours from their own folder
     for _, code in in_pieces(source, 20_000, made=functools.partial(compiled_piece, str(path))):
         exec(code, module.__dict__)
-    return module
+    return run_leaver()(module) if pathlib.Path(path).name == "consent.py" else module
 
 
 def killed(name, wrong):
@@ -12817,12 +12817,18 @@ def test_help_any_console_230(tmp=None):
             failures.append(f"help_any_console {tool.name}: exit {done.returncode}: {out.decode('utf-8', 'replace').strip()[-200:]}")
 
 
+@functools.lru_cache(maxsize=None)
+def run_leaver():
+    """regress_all.leaves_a_run() of one module for this whole process: it remembers what each transcript of a test held (KI-586)."""
+    return load_tool_240("regress_all").leaves_a_run
+
+
 def load_tool_240(name):
     """2.4.0: a tool module, loaded from tools/ (its neighbours load from there too)."""
     spec = importlib.util.spec_from_file_location(f"{name}_under_test_240", TOOLS / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module
+    return run_leaver()(module) if name == "consent" else module
 
 
 def lg_event(lg, tool, inp, status="ok", result="r", error=None, session="s1", agent=None):
@@ -33605,6 +33611,7 @@ def test_ki_211_brief_history_spec_gate_only(tmp):
             return "no way is named: " + first.stderr[-300:]
         words = shlex.split(named.group(1).replace("編號", "user-0211").replace("這個資料夾", shlex.quote(d.as_posix())))
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "consent.py"), *words], capture_output=True, encoding="utf-8", cwd=d, env=env)
+        load_tool_240("consent").left_run(talk, d, "python tools/consent.py grant --message user-0211 -- " + shlex.join(words[words.index("--") + 1:]), done.stdout)
         then = ask()
         return "" if done.returncode == 0 and then.returncode == 0 else f"{words} -> {(done.stdout + done.stderr)[-400:]} -> {then.stderr[-400:]}"
     for call in (writes[0], writes[1], sh(f"rm {rel}")):
@@ -45485,6 +45492,7 @@ class Ki380:
     def grant(self, path, ident, repo="shop"):
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "consent.py"), "grant", "--message", ident, "--session", path.stem,
                                "--transcript", str(path), "--", "git", "push", "origin", "old"], cwd=self.folder / repo, env=self.env, capture_output=True, encoding="utf-8")
+        load_tool_240("consent").left_run(path, self.folder / repo, f"python tools/consent.py grant --message {ident} -- git push origin old", done.stdout)
         return done.returncode, done.stdout + done.stderr
 
     def passes(self, source, repo="shop"):
@@ -47638,10 +47646,11 @@ def test_ki_427_a_huge_conversation(tmp):
             k.forget()
             path = write("chat", [yes], size=0)
             k.consent.grant(yes["uuid"], shlex.split(drop), str(k.repo), "chat", path)
-            path = write("chat", first, last)
+            ran = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()[1:]]  # the run that recorded it
+            path = write("chat", [*first[:1], *ran, *first[1:]], last)
             call = {"tool_name": "Bash", "tool_input": {"command": drop}, "cwd": str(k.repo), "session_id": "chat", "transcript_path": str(path)}
             look(f"the same conversation, {what}", ask("consent", action=action, call=call), want, 6)
-        path = write("chat", [yes], size=0)
+        path = write("chat", [yes, *ran], size=0)
         for what, first, last, want in (("a worker's", [], [], "工作線不能拿來用"), ("he spoke at its start", [no], [], "先留著"), ("he spoke at its end", [], [no], "先留著")):
             other = write("other", first, last)
             call = {"tool_name": "Bash", "tool_input": {"command": drop}, "cwd": str(k.repo), "session_id": "other", "transcript_path": str(other)}

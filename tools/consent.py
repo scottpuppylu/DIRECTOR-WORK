@@ -102,10 +102,11 @@ for once by its id; not found means: record it again, never a yes.
 
 Records: dw-consents/<session>.json in the git folder of the repository (shared by its worktrees, so a worker finds a lasting yes the
 director recorded), or in .dw_state without git. Where .git cannot be written in (KI-440: the sandbox of Codex), they go to dw-consents in the
-.dw_state of the project. Both are read, and of two copies the stricter counts. Every worker can write in .dw_state, so what a record there
-lets through counts only when the conversation shows the run of this program that made it (the line 紀錄印 in its output). The run that ends a yes
+.dw_state of the project. Both are read, and of two copies the stricter counts. Whoever can run a command can write in both, so what a record
+lets through counts only when the conversation shows the run of this program that made it, as it stands there now (the line 紀錄印 in its output; since
+6.1.0 for .git too, KI-586; a lasting yes of 6.0.1, which printed none there, by its line GRANTED: recorded_line()). The run that ends a yes
 prints a mark too: found in the conversation, the yes is over, whatever became of the record, and a conversation nobody can read holds no yes.
-Limits of that: a run whose output was cut off shows no mark; where the hook cannot write .git either, an end recorded in another conversation
+Limits of that: which later messages of his were read is believed as .git says it; a run whose output was cut off shows no mark; where the hook cannot write .git either, an end recorded in another conversation
 than that of the yes is found from there only. Only a director records; hook_guard.py turns a worker's or a subagent's
 grant / read away. Limits: a director who misreads the user is not caught here; the message is kept word for word, and
 `status` lists what was let through because of which words, for the report. A platform whose hook input names no transcript
@@ -162,6 +163,15 @@ def _load(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+GUARD = []  # what reads a command line: hook_guard.py puts its own in when it asks
+
+
+def line_reader():
+    if not GUARD:
+        GUARD.append(_load("hook_guard"))
+    return GUARD[0]
 
 
 @functools.lru_cache(maxsize=1)
@@ -313,7 +323,8 @@ def platform_reader():
     transcript_of() does not find because it is packed; and WORTH: bytes, one of which stands in every line that spoken() or words_of() can read. One JSON object a line.
     6.0.0, for a conversation whose lines are not in Claude Code's form: calls_of(entry): the tool calls and answers a line holds, [] for none, each
     {"id", "name", "input": {"command": ...}, "cwd"} or {"id", "text", "failed": True | False, "at": ISO time} (parts() is the built-in one); and
-    same_host(kept, source): are both files conversations this platform itself keeps? Without them the tools say what they could not look at."""
+    same_host(kept, source): are both files conversations this platform itself keeps? Without them the tools say what they could not look at, and
+    since 6.1.0 no consent counts without calls_of(): the run that recorded it must be seen (KI-586)."""
     if not _READER:
         named = [v for v in _load("variant_info").variant_values("consent_reader")[0].values() if isinstance(v, str)]
         module = None
@@ -564,8 +575,9 @@ def parts(entry):
     return out
 
 
-def calls_in(path, start=0, word=b"", stop=None):
-    """The calls and answers of the conversation from byte START on (STOP: not from there on), one at a time; WORD: a call is looked at only when its line holds it.
+def calls_in(path, start=0, word=b"", stop=None, asked=None):
+    """The calls and answers of the conversation from byte START on (STOP: not from there on), one at a time; WORD: a call is looked at only when its line holds it;
+    ASKED (filled by the caller, by id): an answer only when it is one to these.
     A platform's own reader says what they are (calls_of); without it the lines must be in Claude Code's form, else NotRead."""
     own = getattr(platform_reader(), "calls_of", None) if platform_reader() else None
     if platform_reader() and own is None and not any(
@@ -575,6 +587,8 @@ def calls_in(path, start=0, word=b"", stop=None):
         if stop is not None and at >= stop:
             return
         if own is None and (b'"api-request-blob"' in raw[:400] or not (b'"tool_use"' in raw and word in raw or b'"tool_result"' in raw)):
+            continue
+        if own is None and asked is not None and not (b'"tool_use"' in raw and word in raw) and not any(str(ident).encode() in raw for ident in asked):
             continue
         entry = entry_of(raw)
         try:
@@ -798,7 +812,7 @@ _PRINTED = {}
 def run_printed(mark, place, start, stop, verb=""):
     """Is MARK in the answer to a run of this program, between these bytes of the conversation PLACE? A worker's text about it and a file that
     says so are no run. VERB: only a run of this one counts (one that records no yes, `checked`)."""
-    names, guard, asked = {"consent.py", pathlib.Path(command()[0]).name}, _load("hook_guard"), {}
+    names, guard, asked = {"consent.py", pathlib.Path(command()[0]).name}, line_reader(), {}
     for one in calls_in(place, line_at(place, max(0, start))[0], stop=stop):
         given = one.get("input") if isinstance(one.get("input"), dict) else {}
         if "name" in one and isinstance(given.get("command"), str) and any(name in given["command"] for name in names):
@@ -837,6 +851,86 @@ def printed(mark, size, path, by=None):
         except (NoConsent, OSError):
             continue
     return False
+
+
+def seen_run(mark, path, by=None, start=0):
+    """KI-586: did a run of this program print MARK anywhere in the conversation PATH from byte START on, or in the one it was run from (printed())?"""
+    places = [(str(path), start)]
+    with contextlib.suppress(NoConsent, OSError):
+        places += [(str(transcript_of(by)), 0)] if by else []
+    for place, first in dict.fromkeys(places + [(p, 0) for p in RAN_IN]):
+        if (mark, place) in _PRINTED:
+            return True
+        with contextlib.suppress(NoConsent, OSError):
+            if real(place) != real(path) and not user_wrote(place):
+                continue
+            size = length(place)
+            for at, _ in spots(place, [mark.encode()], first if first < size else 0, size):
+                if any(run_printed(mark, place, at - back, at + 1) for back in (4096, CHUNK // 32, CHUNK)):  # what was run stands right before it, mostly
+                    _PRINTED[mark, place] = True
+                    return True
+    return False
+
+
+SAME_THING = ("kind", "gone", "hard", "repo", "remote", "url", "names", "args", "head")  # what an action is, whatever stands there now
+
+
+def recorded_line(book, grant):
+    """Is this lasting yes the one the conversation shows a run of `grant` record, when its mark is not there (6.0.1 printed none; an output may have been
+    cut)? The line GRANTED that run printed names the action and says that it is a lasting one; the action is worked out from that line again, now, and
+    must be the one of the record. Which repository it was for stands in no such line: its folder must be named in that run or in where it was run."""
+    action, path = grant["action"], book["transcript"]
+    if not grant.get("always") or any(grant.get(key) for key in ("times", "limit", "field", "after", "ready")) or type(grant.get("size")) is not int:
+        return False
+    guard, line = line_reader(), f"CONSENT: GRANTED {grant['id']} {action.get('text')}（以後都算"
+    names = {pathlib.Path(action["folder"]).name, *(p.name for p in [pathlib.Path(action["repo"] or "").parent] if action.get("repo"))} - {""}
+    head, size = f"CONSENT: GRANTED {grant['id']} ".encode(), length(path)
+    for at, _ in spots(path, [head], max(0, min(grant["size"], size) - CHUNK // 8), min(size, grant["size"] + PROOF)):
+        asked = {}
+        for one in calls_in(path, line_at(path, max(0, at - CHUNK // 8))[0], stop=at + 1):
+            given = one.get("input") if isinstance(one.get("input"), dict) else {}
+            if "name" in one:
+                asked[one.get("id")] = (str(given.get("command") or ""), str(one.get("cwd") or ""))
+                continue
+            command, cwd = asked.get(one.get("id"), ("", ""))
+            said = str(one.get("text") or "")
+            if line not in said or MARKED in said.partition(line)[2].partition("CONSENT: GRANTED")[0]:
+                continue  # not this one; or its mark was printed, and it is another one than that of the record
+            if not any(guard.consent_run(command, shell) for shell in ("bash", "powershell")):
+                continue
+            if action.get("repo") and not any(re.search(rf"(?<![\w.-]){re.escape(n)}(?![\w-])", x) for n in names for x in (command, cwd, said)):
+                continue
+            now = resolve(shlex.split(str(action["text"])), action["folder"])
+            return all(now.get(key) == action.get(key) for key in SAME_THING) and not (action.get("remote") and remote_changed(path, at))
+    return False
+
+
+def proved(book, grant):
+    """KI-586: "" when the conversation shows that GRANT was recorded as it stands there now, else why it does not count. Its file in .git can be written by
+    whoever can run a command: the action, how often, up to how much, until when and "lasting" were believed as they stood. What a platform records by
+    itself (own_kind) has no run: it counts for the one thing it is, once, on the words he said when the conversation says he said them."""
+    session, path = book["session"], book["transcript"]
+    place = grant["message"].get("offset")
+    try:
+        length(path)
+    except OSError as error:
+        return f"讀不到對話紀錄（{unread_why(error)}），看不出這個同意是怎麼登記的，所以不算"
+    try:
+        if seen_run(seal_of(session, grant), path, grant.get("by"), place if type(place) is int and place >= 0 else 0):
+            return ""
+        next(calls_in(path, line_at(path, max(0, length(path) - CHUNK // 8))[0]), None)  # NotRead when nobody can tell what ran here
+        if grant["action"]["kind"] in OWN_KINDS and grant["action"]["kind"] != STOP_REMINDS:
+            said = spoken(cited(grant["message"], path))
+            if said and said["at"] == grant["message"].get("at") and not any(grant.get(key) for key in ("always", "times", "limit", "after")):
+                return ""
+        elif recorded_line(book, grant):
+            return ""
+    except NotRead as error:
+        return f"這個同意（{grant['id']}）不算：{error}，看不出登記它的那一次執行。這一步請使用者自己執行"
+    except (NoConsent, OSError, ValueError, LookupError, TypeError):
+        pass
+    return (f"這個同意（{grant['id']}）和對話裡登記它的那一次執行對不上（紀錄被改過，或那次的輸出被截掉），所以不算。總監用同一則訊息重新記錄一次，輸出留完整"
+            f"（{called()} grant --message {shown(str(grant['message'].get('id')), 60)} -- 這個指令）；不用再問使用者")
 
 
 def end_mark(session, grant, state):
@@ -897,19 +991,22 @@ def ended_there(book, grant, source):
 
 
 def used_there(book, grant):
-    """Add to GRANT the uses the conversation shows: where .git cannot be written, the record of a use stands where anybody can take it out."""
-    if grant.get("always") and not grant.get("limit") or "unproven" not in book and not any(cannot_write(pathlib.Path(p)) for p in book["places"]):
+    """Add to GRANT the uses the conversation shows: the record of a use stands where anybody can take it out (KI-586: in .git too). Where .git can be
+    written the hook has counted each use already, so only a command that is this very one is taken for a use, not a line that names it."""
+    if grant.get("always") and not grant.get("limit"):
         return
+    loose = "unproven" in book or any(cannot_write(pathlib.Path(p)) for p in book["places"])
     path, size, action = book["transcript"], grant.get("size"), grant["action"]
     asked, when, cost = {}, [], 0
     text = re.compile(r"(?<!-- )" + re.escape(" ".join(str(action.get("text") or "").split())))  # after "-- " it is the run that recorded it
     try:
         start = line_at(path, size)[0] if type(size) is int and 0 <= size <= length(path) else 0
-        for one in calls_in(path, start):
+        first = (action["names"][0] if action["kind"] == "mcp" else str(action.get("text") or "").split(" ")[0])
+        for one in calls_in(path, start, first.encode() if re.fullmatch(r"[\w.-]+", first, re.A) else b"", asked=asked):
             given = one.get("input") if isinstance(one.get("input"), dict) else {}
             if "name" in one:
                 same = one["name"] == action["names"][0] and action.get("args") in (None, call_key(one["name"], given)) if action["kind"] == "mcp" \
-                    else action.get("text") and text.search(" ".join(str(given.get("command") or "").split()))
+                    else action.get("text") and text.search(" ".join(str(given.get("command") or "").split())) and (loose or runs_it(one, action["text"]))
                 asked.update({one.get("id"): given} if same else {})
             elif one.get("id") in asked and one.get("failed") is not True and "BLOCKED by hook_guard" not in str(one.get("text") or ""):
                 paid = asked.pop(one["id"]).get(grant.get("field"))
@@ -918,13 +1015,23 @@ def used_there(book, grant):
     except OSError as error:
         raise NoConsent(f"讀不到對話紀錄（{unread_why(error)}），看不出這個同意用過沒有，所以不算") from None
     if when:
+        if "first" not in (grant.get("held") or {"first": ""}):
+            grant.pop("held")  # it says that this was only looked at, and it was done since
         stricter(grant, {"state": "open", "first": min(when, key=lambda at: _runtime().parse_iso(at) or datetime.datetime.now().astimezone()),
                          **({"used": len(when)} if grant.get("times") else {}), **({"spent": cost} if grant.get("limit") else {})}, False)
 
 
+def runs_it(one, text):
+    """Is TEXT, an action, one of the commands this call runs?"""
+    try:
+        return shlex.split(text) in ([name, *args] for name, args in line_reader().simple_commands(one["input"]["command"], "powershell" if one["name"] == "PowerShell" else "bash"))
+    except Exception:  # noqa: BLE001 - not readable: the hook counted it when it let it through
+        return False
+
+
 def end_line(book, grant):
-    """What the run that ended GRANT prints when it had to write that beside .git."""
-    return f"\n  {grant['id']} 結束，{MARKED} {end_mark(book['session'], grant, grant['state'])}（這一行要留在輸出裡）" if ASIDE else ""
+    """What the run that ended GRANT prints: the conversation then shows the end, whatever becomes of the record."""
+    return f"\n  {grant['id']} 結束，{MARKED} {end_mark(book['session'], grant, grant['state'])}（這一行要留在輸出裡）"
 
 
 def stricter(mine, other, newer):
@@ -1600,6 +1707,13 @@ def look_up(action, call, now=None):
                 return grant, ""  # two guards ask about one call: it is one use
             if grant["state"] != "open" or not fits(grant, action):
                 continue
+            wrong = proved(book, grant)
+            if wrong:
+                why = wrong
+                continue
+            now_ready = grant.get("ready")
+            if now_ready and not seen_run(seal(book["session"], "ready", seal_of(book["session"], grant), now_ready), book["transcript"], now_ready.get("by")):
+                grant.pop("ready")  # nobody sees the run that said the checks passed: too_late() says to record that again
             try:
                 if ended_there(book, grant, source):
                     why = over(grant)
@@ -2374,7 +2488,7 @@ def lasting(kind, cwd, source):
         for grant in book["grants"] if same_host(book["transcript"], source) else ():
             if fits(grant, action) and (found is None or grant["at"] >= found[1]["at"]):
                 found = (book, grant)
-    if found is None or found[1]["state"] != "open" or too_late(found[1]):
+    if found is None or found[1]["state"] != "open" or too_late(found[1]) or proved(*found):
         return None, ""
     book, grant = found
     try:
@@ -3573,7 +3687,7 @@ def main(argv=None):
                 save(book)
                 return 0
             print(f"CONSENT: GRANTED {record['id']} {record['action']['text']}" + (f"（可用 {record['times']} 次）" if record.get("times") else "（以後都算，直到他改口）" if record.get("always") else f"（做完就發：檢查通過後 {called()} ready {record['id']} --ran <檢查指令>）" if record.get("after") else "（一次：做完、內容變了或他改口就結束）" if not unlike_then(dict(record, at=record["message"].get("at") or ""), _load("_runtime").parse_iso(record["message"].get("at") or "")) else f"（一次，到他說完後 {HOURS} 小時）")
-                  + f"\n  {cell_line(record['cell'])}" + seal_line(seal_of(book["session"], record)))
+                  + f" {MARKED} {seal_of(book['session'], record)}\n  {cell_line(record['cell'])}" + (seal_line(seal_of(book["session"], record)) or f"\n  {MARKED} {seal_of(book['session'], record)}（憑據，要留在輸出裡）"))
             if record.get("not_checked"):
                 print(f"  ~ NOT_CHECKED {record['not_checked']}")
             if record["action"].get("only_here"):
@@ -3636,7 +3750,8 @@ def main(argv=None):
         if a.cmd == "ready":
             got = ready(book, a.grant, a.ran, path, a.cwd)
             print(f"CONSENT: READY {a.grant} {got['ready']['at']}\n  檢查：{got['ready']['ran']}（{got['ready']['when']}）\n{got['ready']['said']}"
-                  + seal_line(seal(book["session"], "ready", seal_of(book["session"], got), got["ready"])))
+                  + (seal_line(seal(book["session"], "ready", seal_of(book["session"], got), got["ready"]))
+                     or f"\n  {MARKED} {seal(book['session'], 'ready', seal_of(book['session'], got), got['ready'])}（憑據，要留在輸出裡）"))
             return 0
         if a.cmd == "done":
             found = next((g for g in book["grants"] if g["id"] == a.grant), None)

@@ -7107,6 +7107,7 @@ def load_consent():
     spec = importlib.util.spec_from_file_location("dw_consent", pathlib.Path(__file__).with_name("consent.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    module.GUARD[:] = [type("Guard", (), {name: staticmethod(globals()[name]) for name in ("consent_run", "consent_words", "simple_commands")})]  # it needs no second one
     return module
 
 

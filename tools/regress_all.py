@@ -142,6 +142,7 @@ import os
 import pathlib
 import queue
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -149,6 +150,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import uuid
 import xml.etree.ElementTree
 import zlib
 
@@ -795,6 +797,70 @@ def run_suite(suite, program=None):
         exec(code, names)  # noqa: S102 - the suite under test
 
 
+RUNS = {}  # {transcript: [(what the file held when a yes was recorded, the lines that run leaves)]}
+
+
+def leaves_a_run(module, form=None):
+    """KI-586: a consent counts only when the conversation shows the run of consent.py that recorded it. A self-test calls grant() of MODULE itself, and then
+    nothing ran: the lines such a run leaves are written behind what the transcript of the test held then, and again when the test writes the file anew
+    with more behind the same beginning, or behind the message of that yes. A test about the check itself runs the command, or takes these lines out.
+    FORM(id, command, output, time): the lines of a platform whose conversations have another form. The way back: MODULE; its left_run(path, folder, command,
+    output) does the same for a command a test started as a program."""
+    inner = getattr(module, "grant", None)
+    if not callable(inner) or not hasattr(module, "seal_of") or hasattr(inner, "__wrapped__"):
+        return module
+    put, puts = pathlib.Path.write_text, pathlib.Path.write_bytes
+
+    def behind(path):
+        rows = RUNS.get(os.path.normcase(os.path.realpath(path))) if RUNS else None
+        if rows:
+            raw = pathlib.Path(path).read_bytes()
+            for held, lines, ident in rows:
+                at = len(held) if raw.startswith(held) else raw.find(b"\n", raw.find(ident)) + 1 if ident and ident in raw else 0
+                if at and lines not in raw:
+                    raw = raw[:at] + lines + raw[at:]
+            puts(pathlib.Path(path), raw)
+    if not hasattr(put, "leaves_a_run"):
+        def write_text(self, *a, **k):
+            done = put(self, *a, **k)
+            behind(self)
+            return done
+
+        def write_bytes(self, *a, **k):
+            done = puts(self, *a, **k)
+            behind(self)
+            return done
+        write_text.leaves_a_run = True
+        pathlib.Path.write_text, pathlib.Path.write_bytes = write_text, write_bytes
+
+    def leave(path, cwd, line, said, message=""):
+        path, ident = pathlib.Path(path), f"toolu_{uuid.uuid4().hex}"
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        rows = [{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": ident, "name": "Bash", "input": {"command": line}}]}},
+                {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": said, "is_error": False}]}}]
+        rows = form(ident, line, said, now) if form else [{"uuid": str(uuid.uuid4()), "timestamp": now, "cwd": str(cwd), **row} for row in rows]
+        lines = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode("utf-8")
+        RUNS.setdefault(os.path.normcase(os.path.realpath(path)), []).append((path.read_bytes(), lines, str(message).encode("utf-8")))
+        behind(path)
+
+    @functools.wraps(inner)
+    def grant(message, words, cwd, *a, **k):
+        book, made = inner(message, words, cwd, *a, **k)
+        leave(book["transcript"], cwd, " ".join(["python tools/consent.py grant --message", str(message), "--", *map(shlex.quote, words)]),
+              f"CONSENT: GRANTED {made['id']} {made['action'].get('text')}\n  {module.MARKED} {module.seal_of(book['session'], made)}", message)
+        return book, made
+    checked = module.ready
+
+    @functools.wraps(checked)
+    def ready(book, ident, text, transcript, cwd, *a, **k):
+        made = checked(book, ident, text, transcript, cwd, *a, **k)
+        leave(transcript, cwd, f"python tools/consent.py ready {ident} --ran {shlex.quote(text)}",
+              f"CONSENT: READY {ident}\n  {module.MARKED} {module.seal(book['session'], 'ready', module.seal_of(book['session'], made), made['ready'])}")
+        return made
+    module.grant, module.ready, module.left_run = grant, ready, leave
+    return module
+
+
 def record(log, suite, args, program=None):
     """Run a self-test suite as its own command would, and write one JSON line for each call it makes of a tool of its version:
     [group, tool, arguments and hook input, strength]. Calls of a changed copy (a mutation) and calls a tool makes itself are not
@@ -874,6 +940,8 @@ def record(log, suite, args, program=None):
     def load_(self, module):
         load(self, module)
         path, inner = getattr(module, "__file__", None), getattr(module, "main", None)
+        if path and pathlib.Path(path).name == "consent.py" and pathlib.Path(path).parent == tools:
+            leaves_a_run(module)
         if not path or not callable(inner) or pathlib.Path(path).parent != tools or not ours(path):
             return
 
