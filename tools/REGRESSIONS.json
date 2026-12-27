@@ -7030,6 +7030,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "Python code in the line (-c, a here-document, uv run, a pipe, PowerShell) that opens a file G50 names is stopped like cat, for both roles and in both modes; code that only names, looks for or writes one runs"
+    },
+    {
+      "name": "test_610_565_two_repositories_one_conversation",
+      "ki": "KI-565",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes recorded in the repository the line works on is found from the folder of another one, although both have a book of the same conversation; recording there writes over no book"
+    },
+    {
+      "name": "test_610_words_a_name_that_holds_the_coordinators",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "6.0.1 stopped a review signed Claude 總監 or Director Opus of the coordinator's own work; it still stops, and a person whose title only holds the word goes once the Director kept one line"
     }
   ]
 }

@@ -150,7 +150,7 @@ def test_610_560_every_moment_is_named(tmp):
     repo = tmp / "shop"
     f502_write(repo, {"DIRECTOR/director_work.json": json.dumps({"schema_version": 1}), "DIRECTOR/RESUME_STATE.md": "x\n"})
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    hook = lambda name: [{"matcher": "*", "hooks": [{"type": "command", "command": f'python -I "D:/x/tools/{name}.py" hook'}]}]
+    hook = lambda name: [{"matcher": "*", "hooks": [{"type": "command", "command": f'python -I "/x/tools/{name}.py" hook'}]}]
     settings = f502_write(repo, {".claude/settings.json": json.dumps({"hooks": {"PreToolUse": hook("msg_gate"), "PostToolUse": hook("inject_scan"), "Stop": hook("stop_gate")}})}) / ".claude/settings.json"
     out = run("doctor.py", "--repo", repo, "--director", repo / "DIRECTOR")[1].splitlines()
     first = next((n for n, line in enumerate(out) if line.startswith("NOTE") and " hooks: " in line), len(out))

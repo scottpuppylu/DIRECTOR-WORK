@@ -3627,7 +3627,20 @@ def coordinator_review_problems(folder, notes, config=None):
     order, delivered = str(data.get("order") or ""), str(data.get("candidate") or "").lower()
     coordinators = coordinator_aliases(base, config, notes)
     owners = list(OWNER_NAMES)
-    is_coordinator = lambda name: same_name(name, coordinators) and not named_as(whole_name(name), owners)  # noqa: E731
+    read = {}
+
+    def is_coordinator(name):
+        """A name that only holds the coordinator's (`Claude 總監`, `Art Director Chen`) may be either: it counts as the coordinator, as before 6.1.0, until
+        the Director kept one line that it is somebody else."""
+        if not name or named_as(whole_name(name), owners):
+            return False
+        if not same_name(name, coordinators) and name not in read:
+            read[name] = named_as(name, coordinators)
+            if read[name]:
+                left, said = RUNTIME.director_read("who_it_is", base, [f"{name} 不是總監，是另一個人"])
+                read[name] = bool(left)
+                notes.append(f"COORDINATOR name {name}: 名字裡有總監的名字，當成總監。是別人的話：{said[0].partition('一句就放行：')[2] or said[0]}" if left else said[0])
+        return read.get(name, True)
     if len(coordinators) == len(COORDINATOR_NAMES):
         notes.append("NOT_CHECKED COORDINATOR names: no order says ISSUED_BY and director_work.json has no runtime.roles.director_names, so only "
                      f"{' / '.join(COORDINATOR_NAMES)} count as the coordinator")
