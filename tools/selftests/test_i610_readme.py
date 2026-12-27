@@ -61,7 +61,7 @@ I610_README_BAD = {  # name: (what is spoiled, a piece of the problem it has to 
     "the prompt folded away": (i610_swap("README.md", '<a id="start"></a>', '<details>\n\n<a id="start"></a>'), "BAD README.md: the start prompt is not before every picture and every folded part"),
     "a word of the trade in front": (i610_swap("README.md", "一家小店要一頁菜單。", "一家小店要一頁菜單，先 commit 再推送。"), "it says commit, 推送"),
     "a word of the trade in a picture": (i610_swap("assets/readme/work-zh-wide-light.svg", ">菜單<", ">repo<"), "BAD assets/readme/work-zh-wide-light.svg: before the part for professionals it says repo"),
-    "a promise the page dropped": (i610_swap("README.md", "說完 12 小時內有效", "說完有效"), "BAD claims.json: the page does not say"),
+    "a promise the page dropped": (i610_swap("README.md", "事情做完，或你改口，這份同意就結束", "這份同意會結束"), "BAD claims.json: the page does not say"),
     "a promise with no test": (i610_swap("tools/REGRESSIONS.json", '"test_ki_003_registered_test_removed_fails"', '"test_x"', 9), "BAD claims.json: test_ki_003_registered_test_removed_fails is not a registered test"),
     "a part nobody answers for": (i610_swap("templates/readme/claims.json", '"p11":', '"p99":'), "BAD claims.json: p11 has no line"),
     "no template": (lambda d: (d / "templates/readme/page.md").unlink(), "BAD templates/readme"),
@@ -204,35 +204,26 @@ def test_610_start_is_read_first(tmp):
 
 
 def test_610_readme_quiz(tmp):
-    """KI-537: every command the page shows as `stops` or `runs` is given to the real guard, in a project like the one the page describes."""
-    root = tmp / "i610_quiz" / "shop"
-    for name, text in (("DIRECTOR/BRIEF.md", "x"), ("photos/a.jpg", "x"), ("notes.md", "x"), ("app.py", "1"), ("b.py", "1")):
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text + "\n", encoding="utf-8")
-    for args in (("init", "-q", "-b", "main"), ("config", "user.email", "selftest@example.invalid"), ("config", "user.name", "selftest"),
-                 ("add", "app.py", "b.py", "notes.md", "photos"), ("commit", "-q", "-m", "x")):
-        subprocess.run(["git", "-C", str(root), *args], capture_output=True)
-    for name, text in ((".env", "K=1"), ("album/1.jpg", "x"), ("app.py", "2"), ("b.py", "2"), ("empty/.keep", "")):
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text + "\n", encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "DW_"))}
-
-    def stops(tool, command):
-        call = {"session_id": "s1", "cwd": str(root), "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": command}}
-        proc = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(TOOLS / "guard_rules.json")],
-                              input=json.dumps(call), capture_output=True, encoding="utf-8", cwd=root, env=env)
-        return {0: "reminds" if proc.stdout.strip() else "runs", 2: "stops"}.get(proc.returncode, f"exit {proc.returncode}")
-    quiz = json.loads((TOOLS.parent / "templates/readme/quiz.json").read_text(encoding="utf-8"))
-    wrong = {i["show"]: found for i in quiz["items"] if (found := stops("Bash", i["show"])) != ("stops" if i["stops"] else "runs")}
+    """KI-537: every answer of the quiz, every other form and every printed message on the page is what the real guard and the real end-of-turn
+    check do and say today, in a project like the one the page describes. After a change of theirs: readme_build.py --ask-guard, then --write."""
+    build, folder = load_tool_240("readme_build"), TOOLS.parent / "templates/readme"
+    quiz = json.loads((folder / "quiz.json").read_text(encoding="utf-8"))
+    real = build.asked(TOOLS.parent, quiz)
+    wrong = {i["show"]: now["stops"] for i, now in zip(quiz["items"], real["items"]) if i["stops"] is not now["stops"]}
     check("readme 610: the answers of the quiz are what the guard does", not wrong, wrong)
-    wrong = {f["show"]: found for f in quiz["forms"] if (found := stops(f["tool"], f["show"])) != "stops"}
-    check("readme 610: every other form the page lists is stopped", not wrong, wrong)
+    check("readme 610: every other form the page lists is stopped", len(quiz["forms"]) > 5 and quiz["forms"] == real["forms"], [f["show"] for f in quiz["forms"] if f not in real["forms"]])
+    for key in ("said", "said_stop"):
+        check(f"readme 610: {key}: the text the page prints is what is printed", quiz[key] == real[key], (quiz[key], real[key]))
     shown = {i["show"] for i in quiz["items"]}
     check("readme 610: the quiz has both answers, and the command to try by hand is one of them",
           {i["stops"] for i in quiz["items"]} == {True, False} and {"git push origin main", "npm test"} <= shown)
-    page = (TOOLS.parent / "README.md").read_text(encoding="utf-8")
-    check("readme 610: the text the page prints is what the guard says", all(piece in (TOOLS / "hook_guard.py").read_text(encoding="utf-8") + page and piece in page
-          for piece in ("這一步還沒執行", "不要換別的寫法做同一件事")))
+    for name in ("README.md", "README.en.md"):
+        page = (TOOLS.parent / name).read_text(encoding="utf-8")
+        check(f"readme 610: {name} prints them", all(text in page for text in (*quiz["said"].values(), quiz["said_stop"])))
+    lied = json.loads(json.dumps(quiz))
+    lied["items"][0]["stops"], lied["said_stop"] = not lied["items"][0]["stops"], "x"
+    lied["forms"].append({"tool": "Bash", "show": "npm test", "about": ["x", "x"]})
+    check("readme 610: a wrong answer, an old message and a form that is not stopped are put right", build.asked(TOOLS.parent, lied) == real)
 
 
 import statistics
@@ -253,6 +244,9 @@ def test_610_readme_counts(tmp):
         runs = sorted(raw[name])
         found = [statistics.median(runs), runs[int(len(runs) * 0.9)], runs[-1]]
         check(f"readme 610: {name}: the page's milliseconds are those of the runs", all(abs(told[f"{key}_{k}"] - v) <= 3 for k, v in zip(("p50", "p90", "max"), found)), (found, told))
+    fast, slow = max(told["status_p50"], told["npm_p50"]), told["push_p50"]
+    fast, slow = (int(str(v).replace(",", "")) / 1000 for v in (fast, slow))
+    check("readme 610: the seconds in the first numbers are the milliseconds further down", told["check"] == f"{fast:.1f}" and told["check_push"] == f"{slow:.1f}", (told["check"], fast, told["check_push"], slow))
     size = load_tool_240("memory_size_check")
     read = sum(len(p.read_bytes().replace(b"\r\n", b"\n")) for p in size.must_read_files(TOOLS.parent))
     said = int(told["read_bytes"].replace(",", ""))
@@ -263,13 +257,14 @@ def test_610_readme_counts(tmp):
 def test_610_readme_moments(tmp):
     """KI-537: the picture of one round names the moments setup_project_settings.py wires, and only the two that can stop say so."""
     words = json.loads((TOOLS.parent / "templates/readme/text.json").read_text(encoding="utf-8"))["moments"]
-    drawn = {w for w in words.values() if isinstance(w, str) and re.fullmatch(r"[A-Z][A-Za-z]+", w)}
+    drawn = {w if isinstance(w, str) else w[0] for w in words.values()}
+    drawn = {w for w in drawn if re.fullmatch(r"[A-Z][A-Za-z]+", w)}
     source = (TOOLS / "setup_project_settings.py").read_text(encoding="utf-8")
     wired = {name for name in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop", "SubagentStop", "SessionEnd", "Notification")
              if f'"{name}"' in source}
     check("readme 610: the picture and the setup have the same moments", drawn == wired, (sorted(drawn), sorted(wired)))
     figure = (TOOLS.parent / "templates/readme/figures/moments-wide.svg").read_text(encoding="utf-8")
-    stop = next(k for k, v in words.items() if v == "會停")
+    stop = next(k for k, v in words.items() if v[0] == "會停")
     check("readme 610: two of them stop", figure.count("{{" + stop + "}}") == 2, figure.count("{{" + stop + "}}"))
 
 

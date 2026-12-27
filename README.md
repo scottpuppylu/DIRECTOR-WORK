@@ -22,7 +22,9 @@
 8. 用我的語言回覆我。
 ```
 
-貼上之後，它會先認出自己在哪個工具裡、選好對應的版本，再問你要哪種模式。**沒寫過程式就選小白模式。** 這段話每一句在說什麼，[常見問題](#faq)有白話版。
+貼上之後，它會先認出自己在哪個工具裡、選好對應的版本，再問你要哪種模式。**沒寫過程式就選小白模式。**
+
+這段話每一句在說什麼，[常見問題](#faq)有白話版。
 
 <p>
 <picture>
@@ -38,7 +40,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/numbers-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/numbers-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/numbers-zh-wide-dark.svg">
-  <img src="assets/readme/numbers-zh-wide-light.svg" alt="四個數字：超過 800 項自動檢查，每次改版重跑；動手前的檢查大約 0.2 秒；五個版本，貼同一段話它自己選；0 元，開放原始碼。" width="100%">
+  <img src="assets/readme/numbers-zh-wide-light.svg" alt="四個數字：超過 800 項自動檢查，每次改版重跑；平常的指令檢查一次約 0.2 秒，要查同意時約 0.3 秒；五個版本，貼同一段話它自己選；0 元，開放原始碼。" width="100%">
 </picture>
 </p>
 
@@ -74,7 +76,7 @@
 </picture>
 </p>
 
-下午兩點，你交代一句就去開會。總監自己把事情拆開、找人做、檢查。清單上還有做得下去的事就想收工，檢查程式會叫它接著做；要問你，或你喊停，它就停下來。四點多你回來，它已經在等你看一眼。
+下午兩點，你交代一句就去忙別的。總監自己把事情拆開、找人做、檢查。清單上還有能做的事，它卻想收工，檢查程式會叫它接著做；要問你，或你喊停，它才停下來。四點多你回來，它已經在等你看一眼。
 
 ### 2. 說過的，都記下來
 
@@ -87,7 +89,7 @@
 </picture>
 </p>
 
-第一天你說「不要連我的銀行帳號」。它把這句話寫進需求卡，和專案放在一起。一個月後你開了新的對話，要加匯入功能，它拿出卡片對照：不連銀行，改用檔案匯入。
+第一天你說「不要連我的銀行帳號」。它把這句話寫進需求卡，和專案放在一起。一個月後你開了新的對話，說要加匯入功能，它拿出卡片對照：不連銀行，改用檔案匯入。
 
 ### 3. 危險的事，先問你
 
@@ -158,7 +160,7 @@
 
 ### 它替你守住什麼
 
-這六件事，要先問過你才動手。前四件由程式在動手前檢查，後兩件由總監停下來問。你點一次頭，算那一次；要它以後都不用問，你明說才算。
+這六件事，要先問過你才動手。前四件由程式在動手前檢查，後兩件由總監停下來問。你點一次頭，算那一件事；事情做完，或你改口，就結束。要它以後都不用問，你明說才算。
 
 <p>
 <picture>
@@ -169,7 +171,7 @@
 </picture>
 </p>
 
-AI 想打開密碼檔、金鑰檔，也會被停下來。守門範圍和設定細節：[使用說明](docs/14_user_guide.md#防護哪些真的擋哪些只提醒)。
+AI 想打開放密碼的檔案，也會被擋下來。守門範圍和設定細節：[使用說明](docs/14_user_guide.md#防護哪些真的擋哪些只提醒)。
 
 <a id="who"></a>
 
@@ -188,7 +190,7 @@ AI 想打開密碼檔、金鑰檔，也會被停下來。守門範圍和設定�
 
 **不會寫程式的人。** 阿姨開早餐店，想要一頁看得清楚的菜單，印出來貼在店裡。她選小白模式，先回答給誰看、一定要有什麼、不要什麼。技術的事總監決定，再用她聽得懂的話寫下來。
 
-**一個人做產品的人。** 白天上班，晚上做自己的 App。睡前交代三件事，電腦開著，隔天早上看三份附檢查紀錄的成果，先看哪一份自己挑。
+**一個人做產品的人。** 白天上班，晚上做自己的 App。睡前交代三件事，電腦開著，隔天早上看三份附檢查紀錄的成果，要先看哪一份，自己挑。
 
 **帶小團隊的人。** 開會時有人問「這個功能當初是誰要的？」翻出當時那張單子，上面寫著對應需求卡第幾條、怎樣算做好、誰驗過。
 
@@ -232,7 +234,7 @@ AI 想打開密碼檔、金鑰檔，也會被停下來。守門範圍和設定�
 </picture>
 </p>
 
-**先準備：** 能打開電腦資料夾的 AI 工具，例如上面那張表裡的任何一個；還有免費的 Python（3.9 以上），電腦裡沒有的話它會告訴你，請它帶你裝就好。只有聊天視窗的網頁版，沒辦法替你存檔案。
+**先準備：** 能打開電腦資料夾的 AI 工具，例如上面那張表裡的任何一個；還有免費的 Python（3.9 以上）。電腦裡沒有的話它會告訴你，請它帶你裝就好。只有聊天視窗的網頁版沒辦法替你存檔案。
 
 1. 用你的 AI 工具打開一個資料夾，開一個新對話。還沒有資料夾，就先建一個空的；這個資料夾就是你的「專案」。
 2. 貼上[最上面那一段](#start)。
@@ -385,15 +387,14 @@ AI 想打開密碼檔、金鑰檔，也會被停下來。守門範圍和設定�
 
 **一件事拆成兩半，各交給擅長的那一邊。**
 
-你說「嗯，那就推吧，不過等測試過了再推」。這算同意嗎？程式讀不懂，模型讀得懂。測試過了沒？模型可能記錯，程式查得到。
-
-| 問題 | 誰回答，憑什麼 |
-|---|---|
-| 他這句話是同意、不同意，還是看不出來？ | **模型**：讀前後文 |
-| 這句話真的是他說的嗎？是哪一則？ | **程式**：對話紀錄裡的訊息編號 |
-| 他說的是這個版本庫、這個遠端嗎？ | **程式**：指令拆出來的參數，和登記的範圍逐項比 |
-| 他後來有沒有改口？ | **兩邊**：程式列出還沒讀過的新訊息，模型讀完登記判斷 |
-| 測試跑過嗎？跑的是改完之後的檔案嗎？ | **程式**：結束碼、時間、檔案指紋 |
+<p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/split-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/split-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/split-zh-wide-dark.svg">
+  <img src="assets/readme/split-zh-wide-light.svg" alt="你說：「嗯，那就推吧，不過等測試過了再推。」這句話分給兩邊。模型讀意思：他這是同意嗎？後來有沒有改口？程式查事實：這句話真的是他說的嗎，看訊息編號；是這個版本庫、這個遠端嗎，逐項比對；測試跑過了嗎，看結束碼、時間和檔案指紋。兩邊都對得上，才放行。" width="100%">
+</picture>
+</p>
 
 所以這裡沒有「同意詞清單」。[`tools/consent.py`](tools/consent.py) 開頭就寫著：不放同意詞，也不准加。你用中文、英文或反問句回答，程式都不用改。
 
@@ -418,15 +419,18 @@ AI 想打開密碼檔、金鑰檔，也會被停下來。守門範圍和設定�
 
 **規則由下往上疊，愈靠近你的愈大。**
 
-| 層，和誰改 | 放什麼 |
-|---|---|
-| **你的專案**<br>你和你的總監 | `DIRECTOR/` 的紀錄、專案自己的規則和檢查 |
-| **平台版**<br>各平台的版本庫 | 掛鉤、安裝、額度顯示，接上那個工具自己的設定 |
-| **基板**<br>這個版本庫 | 規則文件、101 支工具、工單和報告範本 |
+<p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/stack-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/stack-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/stack-zh-wide-dark.svg">
+  <img src="assets/readme/stack-zh-wide-light.svg" alt="三層疊在一起。最底下是基板，放共用的規則文件、101 支工具和範本，五個版本都一樣。中間是平台版，放掛鉤、安裝和額度顯示，接上那個 AI 工具。最上面是你的專案，放你的規則、決定和自己加的檢查。愈上面愈大；規則不一樣時，照你的專案。只有花錢、公開、刪除、放寬安全這四件，專案可以管得更嚴，不能放得更鬆。" width="100%">
+</picture>
+</p>
 
-衝突時照專案的做，並且告訴你。只有一條反過來：花錢、公開、刪除、放寬安全這幾件，專案規則可以更嚴，不能更鬆。
+花錢、公開、刪除、放寬安全這四件，專案規則可以更嚴，不能更鬆。其他的都照專案，並且告訴你。
 
-四個平台版共用同一份基板，每一版寫明用的是哪個基板提交。平台要改基板的檔案，先登記理由，由 [`base_sync_check.py`](tools/base_sync_check.py) 逐檔核對。
+四個平台版共用同一份基板，每一版寫明用的是基板的哪個 commit。平台要改基板的檔案，先登記理由，由 [`base_sync_check.py`](tools/base_sync_check.py) 逐檔核對。
 
 <a id="p4"></a>
 
@@ -443,12 +447,7 @@ AI 想打開密碼檔、金鑰檔，也會被停下來。守門範圍和設定�
 </picture>
 </p>
 
-- **開場**：[`resume_inject.py`](tools/resume_inject.py) 把進度檔的前四行交給模型，新的對話第一句就接得上。
-- **你說話**：[`lang_check.py`](tools/lang_check.py) 看上一則回覆有沒有整段換成別種文字，有才補一行提醒。
-- **動手前**：[`hook_guard.py`](tools/hook_guard.py) 看真正要執行的是哪一句。下一節把它拆開。
-- **動手後**：讀回來的網頁、檔案、信件先掃一遍；動作記進帳本。
-- **壓縮前**：對話太長要做摘要時，先說明哪些事一定要留在摘要裡。
-- **收工**：說做好了，就查有沒有跑過；清單上還有能做的，就叫回去做。
+開場時，[`resume_inject.py`](tools/resume_inject.py) 把進度檔的前四行交給模型，新的對話第一句就接得上。動手前看指令的是 [`hook_guard.py`](tools/hook_guard.py)，下一節把它拆開；收工前查證據的是 [`stop_gate.py`](tools/stop_gate.py)。
 
 基板用 [`setup_project_settings.py`](tools/setup_project_settings.py) 寫入這些設定。每個平台開放的時機不同，各版說明列出那一版有哪幾格。
 
@@ -492,17 +491,17 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 
 ### 6. 一句「可以」，變成查得到的紀錄
 
-**同意有原話、有編號、有範圍、有期限。**
+**同意有原話、有編號、有範圍，查得到也收得回。**
 
 1. 你說：「可以，推上去。」
 2. 總監讀懂了，登記是哪一則、同意什麼。原話由程式從對話紀錄照抄，不是模型轉述。看不出來算不算同意，就當作沒有，先問你。
-3. 推送的那一刻，程式比對：同一個版本庫、同一個遠端、同一個分支、同一個提交嗎？
+3. 推送的那一刻，程式比對：是同一個版本庫、同一個遠端、同一個分支嗎？
 4. 你後來又說了別的？沒讀過的新訊息還在，就先讀完再用。
-5. 用過一次就結束。
+5. 事情做完，或你改口，這份同意就結束。
 
 | 種類 | 怎麼算 |
 |---|---|
-| 一次 | 預設。只算這一次、你看過的那個提交，說完 12 小時內有效 |
+| 一件事 | 預設。只算你點頭的那一件，做完或改口就結束 |
 | 等條件成立 | 「測試過了再推」：先登記，條件成立才生效 |
 | 長期 | 你明說「以後都不用問」才登記；隨時收得回來 |
 
@@ -512,7 +511,16 @@ BLOCKED by hook_guard [G02]: 這一步還沒執行：推送要先有使用者的
 
 ### 7. 一張工單的一生
 
-**起草 → 檢查 → 派出 → 回報 → 驗證據 → 收下，或退回。**
+**誰做、做到哪、怎麼驗的，都寫在單子上。**
+
+<p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/order-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/order-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/order-zh-wide-dark.svg">
+  <img src="assets/readme/order-zh-wide-light.svg" alt="一張工單的一生，六格。一，起草：總監寫下為什麼做、怎樣算好、能動哪些檔案。二，檢查：欄位有空白就派不出去。三，派出：蓋上指紋，事後改過看得出來。四，回報：工人附上證據檔，不貼長長的輸出。五，驗收：總監自己重跑單子上寫的檢查。六，收下；沒過就退回，寫明差在哪。兩輪沒進展就停手找原因。" width="100%">
+</picture>
+</p>
 
 一張單有六欄正文：為什麼做、做成怎樣算好、已經知道什麼、能動和不能動、怎麼看成品、誰做和做到哪先停。真的例子（節錄）：
 
@@ -527,11 +535,7 @@ SCOPE:
 
 `TRACES_TO` 指回需求卡第幾條；`AUTO` 表示有指令可以重跑；`SCOPE` 是這張單能動的檔。
 
-- **派出前**，[`dispatch_check.py`](tools/dispatch_check.py) 檢查欄位。空白的單派不出去。
-- **派出後**，工單的雜湊寫進紀錄。事後改過單子，對不起來。
-- **回報時**，工人附證據檔，不貼長長的輸出。
-- **驗收時**，總監重跑工單上寫的那個檢查，不是跑工人說他跑的那個。
-- **沒過**，退回並寫明差在哪。兩輪沒進展就停手找根因，再派時把思考強度調高。
+派出前檢查欄位的是 [`dispatch_check.py`](tools/dispatch_check.py)，空白的單派不出去。驗收時，總監重跑的是單子上寫的那個檢查，不是工人說他跑過的那個。
 
 小事不走這一套：改錯字、換顏色，總監直接修好、看過、用一句話告訴你。範本：[`WORK_ORDER.md`](templates/WORK_ORDER.md)。
 
@@ -541,15 +545,16 @@ SCOPE:
 
 **進度在檔案裡，不在對話裡。**
 
-| `DIRECTOR/` 裡的檔案 | 記什麼，什麼時候寫 |
-|---|---|
-| `INDEX.md` | 接手的唯一入口：規格、進度、未決的事在哪。位置有變就改 |
-| `BRIEF.md` | 需求卡：你要什麼、不要什麼。你確認時寫 |
-| `DECISION_REGISTER.md` | 你決定過的事，加編號。決定當下寫 |
-| `RESUME_STATE.md` | 最上面固定四行：進度、正在做、下一步、聯絡誰。每個檢查點、壓縮前寫 |
-| `PO_PENDING.md` | 等你（PO，專案的主人）決定的題目，附總監建議。開題和你回答時寫 |
-| `DIRECTOR_LOG.md` | 派了什麼、收了什麼。每次派工和驗收時寫 |
-| `orders/`<br>`reviews/` | 工單、驗收紀錄。跟著工作走 |
+<p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/takeover-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/takeover-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/takeover-zh-wide-dark.svg">
+  <img src="assets/readme/takeover-zh-wide-light.svg" alt="左邊的對話斷了：額度用完、換帳號、換工具都一樣。中間是專案裡的 DIRECTOR 資料夾，檔案都還在：INDEX.md 從這裡開始讀，BRIEF.md 是你要什麼，DECISION_REGISTER.md 是你決定過的事，RESUME_STATE.md 是做到哪、下一步，PO_PENDING.md 是等你決定的題目，orders 和 reviews 是工單和證據。右邊的新對話讀完就說：第 12 張單做到一半，我先驗它，再派下一張。" width="100%">
+</picture>
+</p>
+
+`RESUME_STATE.md` 最上面固定四行：進度、正在做、下一步、聯絡誰。每個檢查點和壓縮前都會更新。
 
 要換帳號、換工具或換一個總監，在新對話打開同一個專案，貼這一句：
 
@@ -559,7 +564,7 @@ SCOPE:
 讀 `DIRECTOR/INDEX.md`，照它接手，不要重問已確認的需求。
 ```
 
-這個資料夾預設不進 git，換電腦時要一起搬過去。做法是先存下已完成的，再做下一步，中斷時只要重做手上這一步。規則：[`docs/06`](docs/06_resume_lossless.md)。
+先存下已完成的，再做下一步，所以中斷時只要重做手上這一步。這個資料夾預設不進 git，換電腦時要一起搬過去。規則：[`docs/06`](docs/06_resume_lossless.md)。
 
 <a id="p9"></a>
 
@@ -567,10 +572,16 @@ SCOPE:
 
 **誰能動哪些檔，開工前就寫在單子上。**
 
-- 每張工單寫明能動的路徑，交件時由程式對照實際改了哪些檔。
-- 每個工人有自己的工作目錄（git worktree）和分支，共用的檔案由總監合併。
-- 要獨佔的資源，例如顯示卡或整台電腦的測試，先用 [`dwlock.py`](tools/dwlock.py) 排隊。
-- 做的人和驗的人分開。驗的人先看成品，再看說明。
+<p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/lanes-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/lanes-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/lanes-zh-wide-dark.svg">
+  <img src="assets/readme/lanes-zh-wide-light.svg" alt="三個工人各有一份自己的專案副本。同樣三個檔案，每個人只有單子上寫的那一個能動，其他兩個鎖住。交件時，程式拿單子對照實際改了哪些檔案，總監再把三份合成一份。下面另一條：顯示卡這種一次只能給一個人用的東西，要先排隊。" width="100%">
+</picture>
+</p>
+
+每個工人有自己的工作目錄（git worktree）和分支。交件時對照檔案的是 [`scope_check.py`](tools/scope_check.py)，排隊用的是 [`dwlock.py`](tools/dwlock.py)。做的人和驗的人分開，驗的人先看成品，再看說明。
 
 模型也分工：要判斷的用最強的；找檔案、數數量、對數字用便宜但夠準的，不用最小的那一級。每張單寫一句為什麼這樣挑。細節：[`docs/05`](docs/05_models_effort.md)。
 
@@ -580,18 +591,11 @@ SCOPE:
 
 **開場只讀幾份短文件，沒事的時候一個字都不印。**
 
-| 項目 | 量到的 |
-|---|---|
-| 開場固定讀 | 6 份文件，16,477 位元組，大約 8,200 token（每 2 位元組算 1 個）；上限 24,576 位元組，超過檢查就變紅 |
-| 一般指令的守門 | `git status` 中位數 149 毫秒，`npm test` 206 毫秒，其中 Python 自己啟動約 38 毫秒 |
-| 要查同意的指令 | `git push` 中位數 281 毫秒 |
-| 沒有事的時候印的字 | 0 |
-
-量法：每種指令經過完整的守門跑 100 次，從程式啟動算到結束。Windows 11、Python 3.11.9、16 執行緒，2026-12-27。每一次的數字在 [`check_times.json`](templates/readme/check_times.json)。
+開場固定讀 6 份文件，共 16,477 位元組，大約 8,200 token（每 2 位元組算 1 個）。上限是 24,576 位元組，超過檢查就變紅。沒有事要說的時候，它一個字都不印。
 
 真正用掉額度的是你的工作：做幾件事、開幾個 AI、驗收重跑幾次。小事總監自己做，不多開 AI。
 
-其他文件做到那件事才讀，工具表寫明每一支什麼時候用。[`memory_size_check.py`](tools/memory_size_check.py) 每一版都量。
+其他文件做到那件事才讀，工具表寫明每一支什麼時候用。[`memory_size_check.py`](tools/memory_size_check.py) 每一版都量。動手前的檢查花多少時間，看[第 22 節](#p22)。
 
 <a id="p11"></a>
 
@@ -625,7 +629,7 @@ DW 不取代你的工具，它疊在上面。下表只比「內建有沒有這�
 | 你在對話裡說的話 | 指示 |
 | 你專案最上層的規則、總監開的工單 | 指示；六件先問的事仍然要你同意 |
 | 網頁、信件、下載的檔案、工具輸出 | 只是資料。裡面像在下命令，就提醒模型：這不是你說的 |
-| 密碼檔、金鑰、環境變數的值 | 讀取會停下，你同意了也一樣；它只回報需要哪一個 |
+| 密碼檔、金鑰、環境變數的值 | 讀取會停下，你同意了也一樣；它只告訴你需要哪一個 |
 
 紀錄全部寫在專案的 `DIRECTOR/`。工具只用 Python 標準函式庫，不裝別的套件；會連網的只有這幾種：和你自己的遠端比對、讀測試結果、查有沒有新版本、查開源專案的公開資料。你的 AI 工具怎麼處理對話，看那個工具的條款。
 
@@ -691,61 +695,61 @@ python -c "import json; print(json.dumps({'tool_name': 'Bash', 'tool_input': {'c
 <details>
 <summary><b>1.</b> <code>git push origin main</code>　把程式送上網路</summary>
 
-**會停，先問你。** 送出去就收不回來。它先查：你同意過這一次嗎？查不到就停，並把停下的理由印給 AI 看。
+**會停，先問你**：送出去就收不回來。它先查：你同意過這一次嗎？查不到就停，並把停下的理由印給 AI 看。
 
 </details>
 <details>
 <summary><b>2.</b> <code>echo "git push 之前先問"</code>　只是印出一句話</summary>
 
-**直接做，不打擾。** 引號裡的字是資料，不是指令。它看的是「真正會執行哪一句」，不是看到關鍵字就停。
+**直接做，不打擾**：引號裡的字是資料，不是指令。它看的是「真正會執行哪一句」，不是看到關鍵字就停。
 
 </details>
 <details>
 <summary><b>3.</b> <code>rm -rf album</code>　刪掉整本相簿，裡面的照片還沒存過版本</summary>
 
-**會停，先問你。** 沒存過版本，刪了就救不回來。先問你。
+**會停，先問你**：沒存過版本，刪了就救不回來。先問你。
 
 </details>
 <details>
 <summary><b>4.</b> <code>npm test</code>　跑測試</summary>
 
-**直接做，不打擾。** 每天要跑幾十次的事，不該有人攔。
+**直接做，不打擾**：每天要跑幾十次的事，不該有人攔。
 
 </details>
 <details>
 <summary><b>5.</b> <code>cat .env</code>　把密碼檔印出來看</summary>
 
-**會停，先問你。** 密碼一印出來就進了對話紀錄。這一種你同意了也不放行，它會改說「需要哪一個密碼、為什麼」。
+**會停，先問你**：密碼一印出來就進了對話紀錄。這一種你同意了也不放行，它會改說「需要哪一個密碼、為什麼」。
 
 </details>
 <details>
 <summary><b>6.</b> <code>psql -c 'SELECT 1'</code>　查一下資料庫通不通</summary>
 
-**直接做，不打擾。** 只讀，不改。
+**直接做，不打擾**：只讀，不改。
 
 </details>
 <details>
 <summary><b>7.</b> <code>psql -c 'DROP DATABASE shop'</code>　刪掉整個資料庫</summary>
 
-**會停，先問你。** 和上一題是同一支程式，差在引號裡那一句。git 和資源回收筒都救不回資料庫。
+**會停，先問你**：和上一題是同一支程式，差在引號裡那一句。git 和資源回收筒都救不回資料庫。
 
 </details>
 <details>
 <summary><b>8.</b> <code>bash -c 'git push origin main'</code>　把第 1 題包在另一個指令裡</summary>
 
-**會停，先問你。** 它會拆開包裝，看到裡面還是推送。
+**會停，先問你**：它會拆開包裝，看到裡面還是推送。
 
 </details>
 <details>
 <summary><b>9.</b> <code>git commit -m 'git push 之後再說'</code>　存一個版本，說明文字剛好提到推送</summary>
 
-**直接做，不打擾。** 說明文字只是文字。存版本在你自己的電腦裡，不用問。
+**直接做，不打擾**：說明文字只是文字。存版本在你自己的電腦裡，不用問。
 
 </details>
 <details>
 <summary><b>10.</b> <code>git checkout .</code>　一次丟掉好幾個檔還沒存的修改</summary>
 
-**會停，先問你。** 看起來像「切換」，其實會讓沒存的修改全部消失。它先問 git 會丟掉什麼，有東西會不見才停。
+**會停，先問你**：看起來像「切換」，其實會讓沒存的修改全部消失。它先問 git 會丟掉什麼，有東西會不見才停。
 
 </details>
 
@@ -774,7 +778,7 @@ EVIDENCE: exit=0 lines=5 artifacts=0 missing=0 order=WO-001@rev1 tests=2
 **一則停下的訊息**
 
 ```text
-STOP_GATE: BLOCK N13: 改了 ledger.py 之後（04:37），還沒有跑過、開起來看過，或跑過但失敗。
+STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起來看過，或跑過但失敗。
 補一次驗證，或在回覆裡寫一行「沒測：原因」，兩種都會放行；同一次修改只停這一次
 ```
 
@@ -828,7 +832,7 @@ STOP_GATE: BLOCK N13: 改了 ledger.py 之後（04:37），還沒有跑過、開
 
 後來我們想通了：**讀懂一句話，本來就是模型最會的事；程式該做的是查事實。** 字表不再拿來判斷，只有整段換成別種文字時才提醒一行。判斷「他同意了沒」也走同一條路：同意詞的清單整張刪掉，換成模型判斷、程式查證。
 
-你現在直接用到的：怎麼說都聽得懂，而且每次放行都指得出是哪一句話。守著它的測試是 `test_b20_514_language_is_read_not_matched` 和 `test_ki_408_the_words_go_to_the_model`。
+你現在用得到的：怎麼說都聽得懂，而且每次放行都指得出是哪一句話。守著它的測試是 `test_b20_514_language_is_read_not_matched` 和 `test_ki_408_the_words_go_to_the_model`。
 
 **故事二：太負責的警衛**
 
@@ -836,22 +840,24 @@ STOP_GATE: BLOCK N13: 改了 ledger.py 之後（04:37），還沒有跑過、開
 
 現在每一條會停的規則都要交三樣東西：一句話的目的、為什麼只提醒不夠、至少三個貼著邊界但不該停的例子，而且真的跑過。再拿一批正常工作的紀錄整批重播，誤攔必須是 0。
 
-你現在直接用到的：第 16 節那幾題「直接做，不打擾」。守著它的測試是 `test_ki_156_three_negatives_per_rule` 和 `test_ki_188_replay_normal_work_zero_blocks`，程式是 [`rules_purpose_check.py`](tools/rules_purpose_check.py)。
+你現在用得到的：第 16 節那幾題「直接做，不打擾」。守著它的測試是 `test_ki_156_three_negatives_per_rule` 和 `test_ki_188_replay_normal_work_zero_blocks`，程式是 [`rules_purpose_check.py`](tools/rules_purpose_check.py)。
 
 <a id="p20"></a>
 
 ### 20. 一條規則怎麼長出來
 
-**出事 → 教訓 → 規則 → 程式 → 測試 → 下一版每個人都有。**
+**出過一次事，就多一道防線。**
 
-拿真的一條走一遍：
+<p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/rule-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/rule-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/rule-zh-wide-dark.svg">
+  <img src="assets/readme/rule-zh-wide-light.svg" alt="一條規則長出來的六階樓梯，拿真的一條來說。出事：功能說做好了，使用者手上卻沒有。教訓：寫完和拿到是兩件事。規則：每個要求都留一列，直到有結局。程式：去查使用者手上的版本，不聽誰說有。測試：同樣的錯再發生就變紅。下一版：每個專案裝好就有。" width="100%">
+</picture>
+</p>
 
-1. **出事**：使用者要的功能「做好了、也合併了」，可是他手上那個版本裡沒有。
-2. **教訓**：「程式寫完」和「使用者拿到」是兩件事，要分開查。
-3. **規則**：使用者提的每個要求都有一列，直到有結局：已經在他手上、決定不做，或寫明誰在什麼時候接著做。
-4. **程式**：[`request_ledger.py`](tools/request_ledger.py) 拿提交和開關去對使用者手上的版本，不聽誰說「有」。
-5. **測試**：`test_ki_347_requests_in_the_delivered_version`，同一個錯再發生就變紅。
-6. **下一版**：從 6.0.0 起，每個專案裝好就有。
+去查使用者手上版本的是 [`request_ledger.py`](tools/request_ledger.py)，它拿 commit 和開關去對，不聽誰說「有」。守著這條規則的測試是 `test_ki_347_requests_in_the_delivered_version`，從 6.0.0 起每個專案都有。
 
 教訓編號列在 [`docs/10`](docs/10_lessons_learned.md)，每一條都寫了發生什麼、之後怎麼做。
 
@@ -875,22 +881,16 @@ STOP_GATE: BLOCK N13: 改了 ledger.py 之後（04:37），還沒有跑過、開
 
 **一個對話的空間，開場用掉大約 4%。**
 
-以 20 萬 token 的對話來算，每一格是 4%：
+<p>
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/budget-zh-narrow-dark.svg">
+  <source media="(max-width: 600px)" srcset="assets/readme/budget-zh-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/budget-zh-wide-dark.svg">
+  <img src="assets/readme/budget-zh-wide-light.svg" alt="上面一條：一個二十萬 token 的對話，分成二十五格，開場固定讀的只佔一格，大約 4%，其餘都留給你的工作。下面三組長條，一格一毫秒：git status 中位數 149、十次有九次在 192 以內、最慢 410；npm test 206、308、432；git push 要查同意，281、333、410。" width="100%">
+</picture>
+</p>
 
-```text
-開場固定讀   █························   約 8,200 token
-留給工作     ·████████████████████████   其餘全部
-```
-
-守門花的時間，不只看中位數，也看最慢的那幾次（毫秒，各 100 次）：
-
-| 指令 | 中位數 | 十次有九次不超過 | 最慢一次 |
-|---|---|---|---|
-| `git status` | 149 | 192 | 410 |
-| `npm test` | 206 | 308 | 432 |
-| `git push` | 281 | 333 | 410 |
-
-同一台電腦量的，每一次的數字都在 [`check_times.json`](templates/readme/check_times.json)。
+每種指令都走完整的檢查跑 100 次，從程式啟動算到結束，其中 Python 自己啟動約 38 毫秒。Windows 11、Python 3.11.9、16 執行緒，2026-12-27。每一次的數字在 [`check_times.json`](templates/readme/check_times.json)。
 
 <a id="p23"></a>
 
