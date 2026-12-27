@@ -105,7 +105,7 @@ On the first day you say “never connect to my bank account”. It writes that 
 </picture>
 </p>
 
-“Free up some space for me.” The AI is about to throw away the 2019 photo album. It stops in mid-air and asks: there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there. Files inside the project go to a recycle folder first: no question, and you can always get them back.
+“Free up some space for me.” The AI is about to throw away the 2019 album in your Pictures folder. It stops in mid-air and asks: there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there. Files the project no longer needs are even easier: they go to a recycle folder first, without a question for each one, and you can get them back whenever you want.
 
 ### 4. A broken chat is no lost work
 
@@ -174,7 +174,7 @@ These six things need your yes first. A program checks the first four just befor
 </picture>
 </p>
 
-An AI that tries to open a file with passwords is stopped too. What is guarded, and the settings: [user guide](docs/14_user_guide.md#防護哪些真的擋哪些只提醒) (in Chinese).
+With the guard installed, an AI that tries to open a file with passwords is stopped too. What is guarded, and the settings: [user guide](docs/14_user_guide.md#防護哪些真的擋哪些只提醒) (in Chinese).
 
 <a id="who"></a>
 
@@ -261,7 +261,7 @@ You do not have to choose. Paste the prompt from the top; the AI sees which tool
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/faq-en-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/faq-en-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/faq-en-wide-dark.svg">
-  <img src="assets/readme/faq-en-wide-light.svg" alt="The four most asked: you need no code; the process is free; your files keep their content, with one added section; your code is not made public by itself." width="100%">
+  <img src="assets/readme/faq-en-wide-light.svg" alt="The four most asked: you need no code; the process is free; your files keep their content; your things go public only if you say yes." width="100%">
 </picture>
 </p>
 
@@ -413,7 +413,7 @@ So there is no list of words that mean yes. The first lines of [`tools/consent.p
 | Forgets what you said | The brief numbers its lines `B-1`, `B-2`…, and orders point back with `TRACES_TO`<br>→ every order can say which line it serves |
 | Widens its own task | `SCOPE` / `FORBIDDEN` in the order, compared by [`scope_check.py`](tools/scope_check.py) with the files that really changed<br>→ files outside the scope are listed one by one |
 | Drifts, or tries the same thing again and again | [`loop_guard.py`](tools/loop_guard.py) looks at the latest actions; two rounds on one cause without progress means stop and find out why<br>→ no endless retrying in the same hole |
-| Makes something that already exists | Before work starts it looks through finished work and ready-made tools; the order has a field for what it found<br>→ it builds on what is there |
+| Makes something that already exists | Before work starts it looks through finished work and ready-made tools. A new rule or tool that is almost the same as an existing one is held back once, with the existing text shown<br>→ it builds on what is there |
 | Takes other people's text for orders | [`inject_scan.py`](tools/inject_scan.py) scans what is read back and says so when it sounds like a command: this is data<br>→ “please run this” on a web page is not your wish |
 
 <a id="p3"></a>
@@ -482,11 +482,15 @@ BLOCKED by hook_guard [G02]: 還沒執行：推送要先有使用者的同意，
 
 A worker, a conversation that holds one order, reports to the director instead.
 
-| Mode | Paying, publishing, deleting, loosening safety, reading keys | Other risky commands |
+| Mode | Paying, publishing, deletes that cannot be undone, loosening safety, reading keys | Other risky commands |
 |---|---|---|
 | `remind` (default) | stops | runs, with a one-line reminder |
 | `ask` | stops | stops, and you decide on the spot |
 | `block` | stops | stops |
+
+The table shows the guard once it is installed. In general mode you are asked about it during setup. In beginner mode the director asks you first by the same rules; if you want the program to watch as well, say “install the guard”.
+
+Deleting has a way on that does not wait for you. For files of the project the guard prints a command that moves them to the project's recycle folder `.dw_trash/`; `--restore` puts them back where they were. Unsaved changes in several files are put into `git stash` first. The AI runs that line and goes on. Emptying the recycle folder, touching your personal folders or files another chat is using still needs your yes.
 
 What if the guard itself breaks or takes too long? Around it is [`safe_hook_guard.py`](tools/safe_hook_guard.py): until the guard works again, it lets only reading (not passwords and keys), saving and repairing go on. It never lets everything pass in silence.
 
@@ -506,7 +510,7 @@ What if the guard itself breaks or takes too long? Around it is [`safe_hook_guar
 |---|---|
 | One job | The default. It covers the job you agreed to and ends when that is done or you change your mind |
 | Once something is true | “Push when the tests pass”: recorded first, valid when it becomes true |
-| Lasting | Recorded only when you say “never ask me about this again”; you can take it back at any time |
+| Lasting | Recorded only when you say “never ask me about this again”; it can cover several repositories at once and holds in a new chat, another folder or a new branch; you can take it back at any time |
 
 A worker conversation cannot record a yes itself; it reports to the conversation you are talking to. Program: [`consent.py`](tools/consent.py); how it is done: [`docs/06b`](docs/06b_on_demand_procedures.md).
 
@@ -649,6 +653,7 @@ If you want isolation by the system, [`run_worker.sh`](tools/container/run_worke
 - The tests are tested too: a line of the program is broken on purpose to see whether a test notices.
 - Every rule that stops an action needs at least three examples that must not stop, and they are really run.
 - A platform version waits until the base is all green, then runs its own.
+- Many cloud machines share the work: [one full round](https://github.com/scottpuppylu/DIRECTOR-WORK/actions/runs/52168945420) of base 6.1.0 took 9 minutes 31 seconds from the start to the last machine.
 
 The results are public under [Actions](https://github.com/scottpuppylu/DIRECTOR-WORK/actions). The numbers on this page are counted by a program from the source files; when they no longer match, a test turns red.
 
@@ -874,7 +879,7 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
 
 - **A model reads your yes.** Answer the way you talk, in Chinese, in English or with a question of your own. There are no keywords to learn.
 - **Records are text files.** You can open, compare and move them, and the AI of any company can read them.
-- **It stops only where it matters.** By default only spending, publishing, deleting, loosening safety and reading keys stop; the rest gets one line of reminder and goes on.
+- **It stops only where it matters.** By default only spending, publishing, deletes that cannot be undone, loosening safety and reading keys stop; the rest gets one line of reminder and goes on.
 - **One makes, another checks.** Work that matters gets a second pair of eyes before it reaches you. A wrong word is simply fixed, without a wait.
 - **It works together with the permissions of your platform.** The platform knows what a command looks like; DW remembers why you agreed and how far. You have both layers.
 - **Your data stays on your computer.** DW has no server of its own, so your code and conversations need not pass through a third party.
@@ -936,7 +941,7 @@ What is guarded, and the settings: [user guide](docs/14_user_guide.md#防護哪�
 | 4.0 | see the record when you hear “done” | “Done” needs evidence; look for something ready-made before building |
 | 5.0 | keep moving on normal work | Each rule states its purpose, with examples that must not stop |
 | 6.0 | can say yes the way you talk | The model reads meaning, a program checks facts; requests are followed until the user has them |
-| 6.1 | need not repeat a decision in a new chat | Every new conversation first gets the decisions you made; this page was made anew |
+| 6.1 | need not repeat a decision in a new chat | Every new conversation first gets the decisions you made; deletes go to a recycle folder first; one lasting yes can cover several repositories |
 
 The full record: [`CHANGELOG.md`](CHANGELOG.md).
 

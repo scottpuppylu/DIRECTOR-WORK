@@ -2,6 +2,7 @@
  "_about": "numbers that were measured, with where and when; tools/readme_build.py puts them on the page as {{m_<key>}}. Measure again and change them here, never on the page",
  "how": "100 runs of each command through tools/safe_hook_guard.py, the time from start to end of the process, Windows 11, Python 3.11.9, 16 threads, 2026-12-27; the runs are in templates/readme/check_times.json",
  "values": {
+  "round": ["9 分 31 秒", "9 minutes 31 seconds"],
   "check": "0.2", "check_push": "0.3",
   "python": 38,
   "status_p50": 149, "status_p90": 192, "status_max": 410,
