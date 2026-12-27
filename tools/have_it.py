@@ -463,6 +463,7 @@ TOOL_LIST = re.compile(r"tools?|scripts?|readme|commands?|checks?|工具|指令"
 NOT_IN_USE = re.compile(r"^(?:[._~]|test_|conftest|changelog)|(?:report|resume|review|history|handoff|plan|log)[^/]*\.md$|\.bak|[._-]bak[._-]|\.old-", re.I)
 WALK_NO = {"node_modules", "library", "temp", "tmp", "obj", "bin", "out", "dist", "build", "target", "logs", "backup", "venv", "site-packages", "samples", "tests", "fixtures", "orders", "reports", "templates"}
 WALK_SECONDS, WALK_DEEP, LIST_FILES = 0.7, 3, 300
+ALWAYS = 40  # the documents and folders changed last are read however busy the computer is; the clock is for the rest
 
 
 def token_size(text):
@@ -502,8 +503,9 @@ def md_files(repo, director):
                 with contextlib.suppress(OSError):
                     names[repo / name] = (repo / name).stat().st_mtime
     else:
-        rest, end = [(0, 0, str(repo))], time.monotonic() + WALK_SECONDS
-        while rest and time.monotonic() < end:
+        rest, end, seen = [(0, 0, str(repo))], time.monotonic() + WALK_SECONDS, 0
+        while rest and (seen < ALWAYS or time.monotonic() < end):
+            seen += 1
             _, deep, at = heapq.heappop(rest)
             with contextlib.suppress(OSError):
                 inside = list(os.scandir(at))
@@ -563,8 +565,8 @@ def own_sources(director, repo):
             found.append((where(folder) + "/", max(at for at, _ in rows), [r for _, r in rows]))
     documents = md_files(repo, director)  # before the clock starts: git alone may take that long on a busy computer
     end = time.monotonic() + WALK_SECONDS
-    for at, path in documents:
-        if time.monotonic() > end:
+    for n, (at, path) in enumerate(documents):
+        if n >= ALWAYS and time.monotonic() > end:
             break
         with contextlib.suppress(OSError):
             rows = command_rows(read(path), bool(TOOL_LIST.search(path.name))) if path.stat().st_size < 200_000 else []

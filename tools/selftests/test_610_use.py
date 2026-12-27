@@ -154,7 +154,8 @@ def test_610_540_asked_before_it_is_written(tmp):
     check("540: a better way is the first way on", told.index("有更好的做法就直接寫") < told.index("用現成的") and "標成被取代" in told and "再做一次就會執行" in told, told)
     check("540: short", len(told) <= 330, (len(told), told))
     check("540: the second time it passes", u610_before(root, "Bash", {"command": write}) == "", "")
-    check("540: said to the user's first message already, before any work", "docs/" in u610_prompt(root, "你要一直發想，先想有沒有更好的做法再動手，先把制度定下來", "s-7"), u610_prompt(root, "你要一直發想，先想有沒有更好的做法再動手，先把制度定下來", "s-8"))
+    told = u610_event(root, "PreToolUse", "Agent", {"prompt": "把地圖的制度定下來：先想有沒有更好的做法再動手，寫成規則。"}, "s-7")
+    check("540: said before the work goes out", "主動發想 docs/01" in told, told)
 
 
 def test_610_540_a_tool_that_is_there(tmp):
@@ -604,6 +605,9 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     f502_write(side, {"CHECKS.md": "| What | Command |\n|---|---|\n| The menu opens and closes | `menu.sh` |\n| Every picture is there | `pics.sh` |\n", ".git/HEAD": "ref: refs/heads/menu\n"})
     talk = _write_text(root / "line.jsonl", json.dumps({"type": "user", "message": {"role": "user", "content": '<cross-session-message from="a">做選單</cross-session-message>'}}, ensure_ascii=False) + "\n")
     line = have.ways(root / "DIRECTOR", root, line=side)
+    slow, have.WALK_SECONDS = have.WALK_SECONDS, -1  # a busy computer: the time is over before the first file (a Windows runner, 2026-12-27)
+    check("559: what was changed last is read however long it takes", have.ways(root / "DIRECTOR", root, line=side) == line and "engine/CHECKS.md（3）" in have.ways(root / "DIRECTOR", root), "")
+    have.WALK_SECONDS = slow
     check("559: a line of work gets what its work can use: no tool only the Director needs, no past orders, its own checkout's table, of the rest the places",
           "evidence_record" in line and "The menu opens" in line and "engine/CHECKS.md（3）" in line and not re.search("request_ledger|pause_ctl|做過的工單|Matches full|dispatch", line) and len(line) < len(told) / 2, line)
     call = {"tool_name": "Agent", "tool_input": {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"}, "session_id": "l-line", "cwd": str(root), "transcript_path": str(talk)}
