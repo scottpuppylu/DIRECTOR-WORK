@@ -53,7 +53,6 @@ import pathlib
 import re
 import stat
 import sys
-import tempfile
 
 TAIL_BYTES = 64 * 1024
 
@@ -700,6 +699,7 @@ def use_work_temp():
         return None
     folder = os.path.join(work, "tmp")
     os.makedirs(folder, exist_ok=True)
+    import tempfile  # here only: every hook loads this file
     tempfile.tempdir = folder
     for name in ("TMPDIR", "TEMP", "TMP"):
         os.environ[name] = folder

@@ -4786,13 +4786,13 @@ def test_ran_line_225(tmp):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         saved = {name: os.environ.get(name) for name in ("WORK_DIR", "TMPDIR", "TEMP", "TMP")}
-        saved_dir = module.tempfile.tempdir
+        saved_dir = tempfile.tempdir
         try:
             os.environ["WORK_DIR"] = str(work)
             got = module.use_work_temp()
-            seen = module.tempfile.gettempdir()
+            seen = tempfile.gettempdir()
         finally:
-            module.tempfile.tempdir = saved_dir
+            tempfile.tempdir = saved_dir
             for name, value in saved.items():
                 if value is None:
                     os.environ.pop(name, None)
