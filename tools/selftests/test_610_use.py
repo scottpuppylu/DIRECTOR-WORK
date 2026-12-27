@@ -116,17 +116,15 @@ def u610_start(root, source="startup", session="s-1"):
     return u610_hook("resume_inject.py", ["--file", root / "DIRECTOR" / "RESUME_STATE.md"], call, root)
 
 
-def u610_before(root, tool, tool_input, session="s-1"):
-    """What the hook answers before the call: "" or the reason it is held back."""
-    payload = {"hook_event_name": "PreToolUse", "session_id": session, "cwd": str(root), "tool_name": tool, "tool_input": tool_input,
-               "transcript_path": str(root / "talk" / f"{session}.jsonl")}
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "before"], input=json.dumps(payload).encode("utf-8"),
-                          capture_output=True, cwd=root)
-    out = done.stdout.decode("utf-8").strip()
-    check("540: the hook ends well", done.returncode == 0, done.stderr.decode("utf-8", "replace")[-600:])
-    answer = json.loads(out)["hookSpecificOutput"] if out else {}
-    check("540: a stop is a deny with its reason", not answer or answer["permissionDecision"] == "deny", out)
-    return answer.get("permissionDecisionReason", "")
+def u610_work(root, tool, tool_input, session="s-1", **more):
+    """What rule_hints.py gives the guard before the call: None or {"text", "stop", "key"}."""
+    return load_tool_240("rule_hints").before_work(tool, tool_input, {"transcript_path": str(root / "talk" / f"{session}.jsonl"), "session_id": session, "agent_id": None, "cwd": str(root), **more})
+
+
+def u610_before(root, tool, tool_input, session="s-1", **more):
+    """"" or the reason the call is held back."""
+    said = u610_work(root, tool, tool_input, session, **more)
+    return said["text"] if said and said["stop"] else ""
 
 
 def u610_event(root, event, tool, given, session="s-1"):
@@ -164,6 +162,31 @@ def test_610_540_a_tool_that_is_there(tmp):
     check("540: and passes", u610_before(root, "Write", given) == "", "")
     told = u610_before(root, "Bash", {"command": "cat > tools/pack_game.py <<'EOF'\n# 把遊戲打包成壓縮檔，檔名帶版本編號\nimport zipfile\nEOF"}, "s-3")
     check("540: the project's own tool too", "tools/build.py" in told, told)
+
+
+def test_610_540_held_back_only_when_it_is_sure(tmp):
+    """The one wrong stop in 918 replayed writes: a tool that starts the guard sooner was taken for the one that starts it safely. It is said, and nothing waits; the same tool
+    in other words waits, and the passages that both hold are shown."""
+    safe = '"""safe_hook_guard.py: starts hook_guard.py with the same options, and stands in for it when it is broken."""\n'
+    root = u610_project(tmp, "u540s", {"AGENTS.md": "# 規則\n", "tools/safe_hook_guard.py": safe, "tools/build.py": '"""把遊戲打包成壓縮檔，檔名帶版本編號，放進 out 資料夾。"""\n'})
+    fast = {"file_path": "tools/fast_start.py", "content": '"""fast_start.py: a hook that starts sooner, with the same checks and the same answers."""\n'}
+    pack = {"file_path": "tools/pack_game.py", "content": '"""打包遊戲成壓縮檔，檔名帶版本編號。"""\n'}
+
+    def wrong(name, old="", new=""):
+        have = mutant(TOOLS / "have_it.py", [(old, new)], "u540s") if old else load_tool_240("have_it")
+        if have is None:
+            return None
+        found = lambda given: have.there_already(have.about_to(given, "", str(root), root / "DIRECTOR", root), root / "DIRECTOR", root)  # noqa: E731
+        near, same = found(fast), found(pack)
+        return [] if not (near and near[2]) and same and same[2] and same[1][0][0] == "tools/build.py" else [name, near, same]
+    check("540s: alike is not the same", not (left := wrong("as it is")), left)
+    left = wrong("never sure", "sum(p in like[0][1][3].lower() for p in mine) >= 0.5 * len(mine)", "False")
+    if left is not None:
+        killed("540s nothing is sure", left)
+    said = u610_work(root, "Write", fast, "s-8")
+    check("540s: no stop", not said or not said["stop"], said)
+    told = u610_before(root, "Write", pack, "s-9")
+    check("540s: why, in the words of both", "兩邊都寫到" in told and "檔名帶版本編號" in told.partition("兩邊都寫到")[2] and "tools/build.py" in told, told)
 
 
 def test_610_540_what_is_not_held_back(tmp):
@@ -288,9 +311,9 @@ def test_610_540_a_yes_to_one_thing_is_none_to_another(tmp):
     check("540y: his words, what is to be done, what is more", all(w in told for w in ("週報寄給小組就好", "send_report boss", "多出來的：boss", "問他", "其他工作照做")), told)
     for what, command in (("again", "send_report boss"), ("in a shell of its own", "bash -c 'send_report boss'"), ("behind another command", "cd out && send_report boss"), ("in two steps", "send_report team; send_report boss")):
         check(f"540y: {what}: still waits", "多出來的" in u610_before(root, "Bash", {"command": command}, "y-1"), command)
-    payload = {"hook_event_name": "PreToolUse", "session_id": "y-1", "agent_id": "ag-1", "cwd": str(root), "tool_name": "Bash", "tool_input": {"command": "send_report boss"}, "transcript_path": str(talk)}
-    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "before"], input=json.dumps(payload).encode("utf-8"), capture_output=True, cwd=root)
-    check("540y: a subagent waits too", "多出來的".encode("unicode_escape") in done.stdout or "多出來的" in done.stdout.decode("utf-8"), done.stdout[:300])
+    check("540y: a subagent waits too", "多出來的" in u610_before(root, "Bash", {"command": "send_report boss"}, "y-1", agent_id="ag-1"), "")
+    one, two = (u610_work(root, "Bash", {"command": "send_report boss"}, "y-1")["key"] for _ in "ab")
+    check("540y: the guard says a key once: this one is never the same", one != two, (one, two))
     for ident in ("asst-0001", "user-0099"):
         done = approve(ident, "send_report boss")
         check(f"540y: {ident} is no word of his", done.returncode == 1 and "APPROVAL_NOT_KEPT" in done.stdout, done.stdout + done.stderr)

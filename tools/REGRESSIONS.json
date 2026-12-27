@@ -6618,6 +6618,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "已驗收 in a report goes only with a record that names that order; every other form stops with --strict"
+    },
+    {
+      "name": "test_610_540_held_back_only_when_it_is_sure",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a new tool that only sounds like another one gets a line and no stop; the same tool in other words is held back with the passages both hold"
     }
   ]
 }

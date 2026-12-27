@@ -555,6 +555,12 @@ def first_look(text, director, repo, path="", transcript=None):
     return out
 
 
+def in_both(one, other, most=3):
+    """The passages that stand in both texts, the longest first: why they are taken for alike."""
+    found = [one[m.a:m.a + m.size].strip(" ，。、：；（）()\"'`.,:;-_") for m in difflib.SequenceMatcher(None, one.lower(), other.lower(), autojunk=False).get_matching_blocks()]
+    return sorted({w for w in found if len(w) >= (2 if re.search(r"[\u3400-\u9fff]", w) else 4)}, key=lambda w: (-len(w), one.find(w)))[:most]
+
+
 def about_to(tool_input, command, cwd, director, repo, transcript=None):
     """[(path, "rule" | "tool", [text], [what goes])]: what this call is about to put into a file that says how the project works, or the new tool it is about
     to make. By where the file is and what stands in it, never by what the words may mean. A line that is only changed is no new one, and what the
@@ -608,7 +614,8 @@ def tool_rows(repo, folder):
 
 
 def there_already(found, director, repo, transcript=None):
-    """(the words that are about to be written, [row]) when something very like it is there, else None. A row that the new text points to is no find, nor is the line
+    """(the words that are about to be written, [row], sure) when something very like it is there, else None. SURE: enough to hold the work back; what two tools say of
+    themselves in one line is alike sooner than they are, so there half of it has to stand in the other. A row that the new text points to is no find, nor is the line
     that this one takes the place of, nor what he said himself (against() asks about that)."""
     own, _ = practice_rows({f: k for f, k in practice_files(practice_places(director, repo, transcript)).items() if not_dw([f], director)})
     whole = "\n".join(line for _, _, lines, _ in found for line in lines).lower()
@@ -625,7 +632,7 @@ def there_already(found, director, repo, transcript=None):
                 continue  # too little to tell, or the template itself is being used
             like = [(score, r) for score, r in near if very_like(score, mine, r[3]) and not any(sum(p in line.lower() for p in pairs(r[3])) >= SAME * len(pairs(r[3])) for line in goes)]
             if like and (best is None or like[0][0] > best[0]):
-                best = like[0][0], words, [r for _, r in like]
+                best = like[0][0], words, [r for _, r in like], kind == "rule" or like[0][0] >= 3 and sum(p in like[0][1][3].lower() for p in mine) >= 0.5 * len(mine)
     return best[1:] if best else None
 
 

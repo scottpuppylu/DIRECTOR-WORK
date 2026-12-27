@@ -43,9 +43,9 @@ state_dir defaults to <repo>/.dw_state.
                 command) and nothing was asked outside since the user last spoke (LOOK_HOURS at most): once a day for one file        PreToolUse
   H-420   420   director_work.json was just written and a file its project_rules name gives nothing when read     PostToolUse
   H-542   542   what is about to be written or handed over and the user's own words are about the same thing, or a line of his is about to be changed:
-                before_call(), a stop once                                                                  PreToolUse
-  H-540   529   a rule or a tool is about to be written that is there already in very like words: before_call(), a stop once    PreToolUse
-  H-543   540   the same work was handed out before, in the same words: before_call(), a stop once          PreToolUse
+                before_work(), a stop once                                                                  PreToolUse
+  H-540   529   a rule or a tool is about to be written that is there already in very like words: before_work(), a stop once    PreToolUse
+  H-543   540   the same work was handed out before, in the same words: before_work(), a stop once          PreToolUse
   H-545   545   the user is about to be asked to choose, or work goes out: is there a better way first? held back once a round before the question   PreToolUse
   H-544, H-529  542   have_it.first_look(): what he said about the matter at hand, with number and date, and what is there already    UserPromptSubmit, PreToolUse
   PO_FILE 540   an instruction of the user's is written into a DIRECTOR file with no source                 PreToolUse
@@ -56,7 +56,7 @@ state_dir defaults to <repo>/.dw_state.
   H-177   177   (5.0.0 C3W hook #4) an IN_FLIGHT row of resume_file whose process is gone and done file missing
                 (proc_tree.interrupted_hint); once a session for the same text, also from resume_inject       Stop
 
-6.1.0 (KI-540): one mechanism. The user's message is looked up before anything is done (at_prompt()); before_call() holds a call back once when it goes against
+6.1.0 (KI-540): one mechanism. The user's message is looked up before anything is done (at_prompt()); before_work() holds a call back once when it goes against
 his words or makes a thing a second time; the rest is one line of three sentences at most (one_text()), said before the call where the call itself shows it.
 Said only afterwards, because it is not there before: H-355, H-400 (what was said), H-455 (more than asked: a line at the end), H-420 (a file is read once it is
 registered), H-485 (what was read). A reminder without its moment in this list fails rules_registry.py.
@@ -881,7 +881,7 @@ def handed_before(state, text):
 
 
 def questions(tool, given, command, payload, repo, state, now):
-    """[(reminder id, the keys it is asked under once, the words)]: what is about to be done against the user's own words, or a second time; each with the fact."""
+    """[(reminder id, the keys it is asked under once, the words, sure enough to hold the call)]: what is about to be done against the user's own words, or a second time; each with the fact."""
     have, out = _load("have_it"), []
     digest = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]  # noqa: E731
     line = lambda text, most: have.short(" ".join(text.replace("*", "").split()), most)  # noqa: E731
@@ -902,10 +902,12 @@ def questions(tool, given, command, payload, repo, state, now):
     found = have.about_to(given, command, payload.get("cwd"), state.parent, repo, payload.get("transcript_path")) if not handed else []
     near = have.there_already(found, state.parent, repo, payload.get("transcript_path")) if found else None
     if near:
-        words, rows = near
-        like = "；".join(f"{r[0]}「{line(r[3], 30) if r[1] == '工具' else have.part_like(r[3], words, 30)}」" for r in rows)
-        out.append(("H-540", [f"540:{digest(r[3])}" for r in rows], f"「{line(words, 20)}」已經有很像的：{like}。有更好的做法就直接寫，把原來那條標成被取代；不然用現成的或改原來那條"))
-    return out
+        words, rows, sure = near
+        like = "；".join(f"{r[0]}「{have.part_like(r[3], words, 34)}」" for r in rows)
+        why = "".join(f"「{have.short(w, 14)}」" for w in have.in_both(words, rows[0][3]))
+        out.append(("H-540", [f"540:{digest(r[3])}" for r in rows], f"「{line(words, 20)}」已經有很像的：{like}{'，兩邊都寫到' + why if why else ''}。有更好的做法就直接寫，把原來那條標成被取代；不然用現成的或改原來那條"
+                    if sure else f"剛寫的「{line(words, 20)}」和 {rows[0][0]} 有幾個字一樣{'：' + why if why else ''}。沒把握是同一件事，不停；是就併進去", sure))
+    return [(*row, True)[:4] for row in out]
 
 
 def handed_text(tool, given, payload):
@@ -915,39 +917,38 @@ def handed_text(tool, given, payload):
     return "\n".join(str(v) for v in given.values() if isinstance(v, str))
 
 
-def before_call(payload, repo, *, audit=None, now=None):
-    """6.1.0 (KI-540): "" or the one text that holds back this call. THE CONNECTION POINT for a PreToolUse hook: called last, when every check let the call go;
-    a text means deny with that text alone. Held back: only what goes against the user's own words, and what would be made a second time. The same call passes
-    the second time, one matter is asked about once a conversation, STOPS calls a round, and any error lets the call go. beyond_the_yes() alone waits for his yes."""
+def before_work(tool, given, talk):
+    """6.1.0 (KI-540): None or {"text", "stop", "key"}, for BEFORE_WORK of hook_guard.py, which says it once and in one message with its own stop. TALK: transcript_path, session_id,
+    agent_id, cwd. Held back once: what goes against the user's own words, what is made or handed out a second time for sure, and a question to him nobody thought about (what comes
+    with the result would reach the agent after his answer); STOPS a round. Not sure: a line, and the work goes on. beyond_the_yes() alone waits for his yes, so its key is never the same."""
     if os.environ.get(_load("_runtime").SAMPLE_ENV):
-        return ""
+        return None
+    payload, repo = {**talk, "tool_name": tool, "tool_input": given}, talk.get("cwd") or "."
     waits = beyond_the_yes(payload, repo)
     if waits:
-        return waits
-    try:
-        tool, given = str(payload.get("tool_name") or ""), payload.get("tool_input")
-        if payload.get("agent_id") or not isinstance(given, dict):
-            return ""
-        command = str(given.get("command") or "") if tool in ("Bash", "PowerShell") else ""
-        state = _load("_runtime").project_state(repo) if command or WRITE_TOOLS.match(tool) or START_TOOLS.match(tool) or tool in ASKS or tool in agent_tools() else None
-        if state is None:
-            return ""
-        now, session = _now(now), str(payload.get("session_id") or "-")
-        off, book = set(settings(repo)[0].get("off") or []), _read_json(state / STOPPED, {})
-        found = [row for row in questions(tool, given, command, payload, repo, state, now) if row[0] not in off and not any(f"{session}:{key}" in book for key in row[1])]
-        if not found or _round(state, session)[1].get("counts", {}).get("stops", 0) >= STOPS:
-            _handed(state, handed_text(tool, given, payload) and (agent_prompt(tool, given) or str(given.get("prompt") or "")), now)
-            return ""
-        text, said, end = "還沒做，先看一眼：", [], "。看過再做一次就會執行"
-        for rule_id, _, words in sorted(found, key=lambda row: RANK.get(row[0], 3)):
-            if not said or len(text + words + end) < SAY_MOST - 40:
-                text, said = text + ("；" if said else "") + words, [*said, rule_id]
+        return {"text": waits, "stop": True, "key": f"yes:{datetime.datetime.now().timestamp()}"}
+    if talk.get("agent_id") or not isinstance(given, dict):
+        return None
+    command = str(given.get("command") or "") if tool in ("Bash", "PowerShell") else ""
+    state = _load("_runtime").project_state(repo) if command or WRITE_TOOLS.match(tool) or START_TOOLS.match(tool) or tool in ASKS or tool in agent_tools() else None
+    if state is None:
+        return None
+    now, session = _now(None), str(talk.get("session_id") or "-")
+    off, book = set(settings(repo)[0].get("off") or []), _read_json(state / STOPPED, {})
+    found = [row for row in questions(tool, given, command, payload, repo, state, now) if row[0] not in off and not any(f"{session}:{key}" in book for key in row[1])]
+    stop = any(row[3] for row in found)
+    if not found or stop and _round(state, session)[1].get("counts", {}).get("stops", 0) >= STOPS:
+        _handed(state, handed_text(tool, given, payload) and (agent_prompt(tool, given) or str(given.get("prompt") or "")), now)
+        return None
+    text, said, end = "還沒做，先看一眼：" if stop else "", [], "。看過再做一次就會執行" if stop else ""
+    for rule_id, _, words, _ in sorted(found, key=lambda row: (not row[3], RANK.get(row[0], 3))):
+        if not said or len(text + words + end) < SAY_MOST - 40:
+            text, said = text + ("；" if said else "") + words, [*said, rule_id]
+    if stop:
         _bump(state, session, stops=1, **({"asked": 1} if tool in ASKS else {}))
-        _write_json(state / STOPPED, dict([*book.items(), *((f"{session}:{key}", now.isoformat(timespec="seconds")) for row in found for key in row[1])][-400:]))
-        hints = _load("hints")
-        return hints.hint("、".join(said), hints.Ask(text + end), audit=audit)
-    except Exception:  # noqa: BLE001 - it never costs a call that every check let go
-        return ""
+    _write_json(state / STOPPED, dict([*book.items(), *((f"{session}:{key}", now.isoformat(timespec="seconds")) for row in found for key in row[1])][-400:]))
+    hints = _load("hints")
+    return {"text": hints.line_of("、".join(said), hints.Ask(text + end)), "stop": stop, "key": "|".join(key for row in found for key in row[1])}
 
 
 def first_look(repo, text, path="", transcript=None):
@@ -1006,8 +1007,7 @@ def beyond_the_yes(payload, repo):
         command = str(given.get("command") or "") if isinstance(given, dict) and tool in ("Bash", "PowerShell") else ""
         conf = settings(repo)[0]
         patterns = conf.get("approval_patterns") or []
-        if not command or "H-185S" in set(conf.get("off") or []) or not any(re.search(p.replace(r"^\s*", ""), command) or re.search(p, command) for p in patterns) \
-                and not re.search(r"\bgit\b.*\bpush\b", command):
+        if not command or "H-185S" in set(conf.get("off") or []) or not any(re.search(p.replace(r"^\s*", ""), command) or re.search(p, command) for p in patterns):
             return ""
         state = _load("_runtime").project_state(repo)
         if state is None:
@@ -1015,7 +1015,7 @@ def beyond_the_yes(payload, repo):
         kept = [e for e in _read_json(state / APPROVALS, []) if isinstance(e, dict)]
         standing = quietly(_load("consent").standing, repo, instead=[])
         for part in simple_parts(command, "powershell" if tool == "PowerShell" else "bash"):
-            kind = _kind(part, patterns)
+            kind = "" if part.startswith("git push") else _kind(part, patterns)  # hook_guard.py asks about every push, and reads what he agreed to for good
             mine = [e for e in [*kept, *standing] if _kind(str(e.get("action") or ""), patterns) == kind] if kind else []
             if not mine or any(e["action"] == part for e in standing) or any(e.get("action") == part and his_yes(e, payload.get("transcript_path")) for e in mine if e in kept):
                 continue
@@ -1566,8 +1566,6 @@ def main(argv=None):
     e.add_argument("--state-dir")
     e.add_argument("--audit")
     e.add_argument("--now")
-    b = sub.add_parser("before", help="6.1.0 (KI-540): a PreToolUse hook of its own: before_call(); for a project whose guard does not ask")
-    b.add_argument("--repo")
     a_ = sub.add_parser("approve", help="keep the user's approval of one action")
     for name in ("--action", "--words", "--scope", "--source"):
         a_.add_argument(name, required=name == "--action")
@@ -1605,13 +1603,6 @@ def main(argv=None):
             return 0  # a reminder never fails the hook
         for line in for_event(a.event, payload, a.repo, state_dir=state_of(a), audit=a.audit, now=now):
             print(line)
-        return 0
-    if a.cmd == "before":
-        with contextlib.suppress(Exception):  # it never costs a call
-            payload = json.loads(_load("_runtime").hook_text())
-            text = before_call(payload, a.repo or payload.get("cwd") or ".")
-            if text:
-                return _load("_runtime").hook_block(text, _load("_runtime").PRETOOL_JSON)
         return 0
     if a.cmd == "approve" and a.message:
         try:

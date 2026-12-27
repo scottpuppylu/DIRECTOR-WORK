@@ -1344,7 +1344,7 @@ def test_onboarding_v210(tmp):
         "templates/PO_PENDING.md", "tools/README.md")}
     wanted = [("BOOTSTRAP.md", "### 小白快速路徑"), ("BOOTSTRAP.md", first_q), ("BOOTSTRAP.md", "派工前跑 `docs/12` 第三節第 8 點的追溯指令"),
               ("BOOTSTRAP.md", "--only-this"), ("BOOTSTRAP.md", "get_usage"), ("BOOTSTRAP.md", "`GUARDS.md`"),
-              ("BOOTSTRAP.md", consent), ("BOOTSTRAP.md", "不是 git repo、認不出是哪個專案"),
+              ("BOOTSTRAP.md", consent), ("BOOTSTRAP.md", "認不出是哪個專案、既有規則禁止寫檔"),
               ("docs/11_claude_desktop.md", "## 待決頁網頁的授權與備援"),
               ("docs/11_claude_desktop.md", "備援 4 步"), ("docs/11_claude_desktop.md", "--only-this"),
               ("docs/11_claude_desktop.md", consent),
@@ -22874,7 +22874,7 @@ SLIM_POINTER = re.compile(r"`(?:<RULES>/)?(docs/\d+[a-z]?)(?:_[A-Za-z0-9_]+\.md)
 # 4.0.0 B8d: (target doc, heading that must hold it, phrase) for every passage moved out of a must-read file
 SLIM_MOVED = (
     ("docs/14_user_guide.md", "一般模式和小白模式", "小白模式"),
-    ("docs/13_bootstrap_details.md", "快速路徑第 1、2 點", "不是 git repo、認不出是哪個專案、既有規則禁止寫檔、指定的位置屬於另一個專案"),
+    ("docs/13_bootstrap_details.md", "快速路徑第 1、2 點", "認不出是哪個專案、既有規則禁止寫檔、指定的位置屬於另一個專案"),
     ("docs/13_bootstrap_details.md", "快速路徑第 1、2 點", "每個檔開頭註明「快速路徑，機制尚未建立」"),
     ("docs/13_bootstrap_details.md", "快速路徑第 1、2 點", "（保留第一輪寫的 `PO_PAGE_URL`、`PO_PAGE_PINNED` 兩行）"),
     ("docs/06b_on_demand_procedures.md", "PO 訊息的細節（4.0.0", "agent 之間的工單、TASK REPORT 不受這五條限制"),
@@ -40465,9 +40465,9 @@ def test_ki_180_edit_without_dispatch_reminds(tmp):
     check("ki180 DISPATCH with no dup check: quiet", edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", "DISPATCH WO-007 rev=1 sha=" + "a" * 64 + " | class=dev effort=high") == [])
     hints = load_tool_240("rule_hints")
     work = {"prompt": "修第二關載入時的當機：先重現，再找出是哪一張貼圖沒有放掉，修好後連續載入十次，把紀錄存到輸出資料夾，回報用了哪些檔案。"}
-    call = {"hook_event_name": "PreToolUse", "session_id": "dir-1", "cwd": str(repo), "tool_name": "Agent", "tool_input": work}
-    first, second = hints.before_call(call, repo), hints.before_call(call, repo)
-    check("ki180 the program finds the same work handed out before", first == "" and "H-543" in second, (first, second))
+    talk = {"transcript_path": None, "session_id": "dir-1", "agent_id": None, "cwd": str(repo)}
+    first, second = hints.before_work("Agent", work, talk), hints.before_work("Agent", work, talk)
+    check("ki180 the program finds the same work handed out before", first is None and second["stop"] and "H-543" in second["text"], (first, second))
 
 
 def test_ki_181_build_without_go_reminds(tmp):
