@@ -1192,6 +1192,29 @@ def test_610_539_tags_nobody_named(tmp):
         check("610 539 nothing to take along: it goes", *say(push))
 
 
+def test_610_565_two_repositories_one_conversation(tmp):
+    """KI-565: each repository has its own book of a conversation. They were taken for copies of one, and only the longer one was read: a yes recorded for the
+    repository the line works on was not found from another folder. The real case: the pushes of three test branches from one conversation."""
+    with f610_scope_room(tmp, "f610_565") as (k, talk):
+        ident = talk("a", k.user("兩個庫的 main 都可以推，以後不用問"))
+        words, push, there = ["grant", "--always", "--words", "兩個庫的 main 都可以推，以後不用問", "--message", ident, "--"], ["git", "push", "origin", "main"], f'git -C "{k.cli.as_posix()}" push origin main'
+        book = lambda repo: json.loads(next((repo / ".git" / "dw-consents").glob("a.json")).read_text(encoding="utf-8"))  # noqa: E731
+        said = [k.command(*words, *push, cwd=repo)[1] for repo in (k.shop, k.cli)]
+        for _ in range(3):
+            k.go("git push origin main", k.shop)  # the longer book is the one of the folder the conversation is in
+        check("610 565 the set-up: a yes in each, the longer record in the first", len(book(k.shop)["log"]) > len(book(k.cli)["log"]) and [len(book(r)["grants"]) for r in (k.shop, k.cli)] == [1, 1], said)
+        went, out = k.go(there, k.shop)
+        check("610 565 from the folder of the other repository: found, and its use is counted there", went and sum(r.get("grant") == "G-1" and "ran" in r for r in book(k.cli)["log"]) == 1, (out, book(k.cli)["log"]))
+        code, out = k.command(*words, "git", "-C", k.cli.as_posix(), "push", "origin", "dev", cwd=k.shop) if k.git(k.cli, "branch", "dev") is not None else (1, "")
+        texts = [[g["action"]["names"] for g in book(r)["grants"]] for r in (k.shop, k.cli)]
+        check("610 565 one more recorded from there: it goes into its own book, and no book is written over", code == 0 and texts == [[["main"]], [["main"], ["dev"]]], (out, texts))
+        source = str(k.transcript)
+        look = lambda module: [len([b for b in module.books(module.places(str(k.shop), str(k.cli))) if b["session"] == "a"]), module.book_for("a", pathlib.Path(source), module.places(str(k.shop), str(k.cli)))["places"]]  # noqa: E731
+        good, broken = look(k.consent), mutant(TOOLS / "consent.py", [("if key[1] == session and spots &", "if key[1] == session or spots &")], "610 565")
+        if broken is not None:
+            killed("610 565 one book for a conversation", good != look(broken) and good[0] == 2)
+
+
 def test_610_541_who_records(tmp):
     """KI-541 1: consent.py run by a subagent records nothing, however its line was written; the director's own run does."""
     with f610_scope_room(tmp, "f610_541_who") as (k, talk):
