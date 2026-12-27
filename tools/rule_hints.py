@@ -957,6 +957,7 @@ def before_work(tool, given, talk):
     with the result would reach the agent after his answer); STOPS a round. Not sure: a line, and the work goes on. beyond_the_yes() alone waits for his yes, so its key is never the same."""
     if os.environ.get(_load("_runtime").SAMPLE_ENV):
         return None
+    looked = talk.pop("looked", None)
     payload, repo = {**talk, "tool_name": tool, "tool_input": given}, talk.get("cwd") or "."
     waits = beyond_the_yes(payload, repo)
     if waits:
@@ -971,6 +972,8 @@ def before_work(tool, given, talk):
     lost = keep_old(tool, given, command, repo, state, session)
     if lost:
         return {"text": lost, "stop": True, "key": f"old:{lost}"}
+    if looked:  # KI-556: what is left asks for a second look at most; the guard does not wait for it when its time ends
+        looked()
     if talk.get("agent_id"):
         return None
     off, book = set(settings(repo)[0].get("off") or []), _read_json(state / STOPPED, {})

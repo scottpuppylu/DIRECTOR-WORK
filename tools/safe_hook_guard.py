@@ -9,8 +9,8 @@ too. It does not guess: what it cannot place is stopped. hook_guard.py asks the 
 
 Usage (the hook command setup_project_settings.py writes; hook_guard.py by itself still works):
   python -I -X utf8 safe_hook_guard.py [the options of hook_guard.py] [--answer-by SECONDS]
-                                                     6.0.0 (KI-475): when the guard has no answer yet after SECONDS (60), small_check answers
-                                                     ([HOOK_BUSY]). Set it below the time the platform gives a hook: a platform that waited
+                                                     6.0.0 (KI-475): when the guard has no answer yet after SECONDS (40, counted from when the
+                                                     system made this process: KI-556), small_check answers ([HOOK_BUSY]). Set it below the time the platform gives a hook: a platform that waited
                                                      long enough runs the call unchecked. 6.1.0 (KI-528): also while one pattern runs
                                                      on a long text, when no thread of Python gets its turn.
   python -I -X utf8 safe_hook_guard.py --restore     put this folder back to the last version that works: a damaged file from the project's git
@@ -36,7 +36,7 @@ import threading
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
-ANSWER_BY = 60  # seconds; Claude Code stops waiting after the timeout of its settings, Codex after 40 to 60, Copilot after 30, agy after 90
+ANSWER_BY = 40  # seconds, under half of the 90 the settings give this hook: a platform that has waited long enough may run the call unchecked
 LONGEST = 100_000  # characters of a command small_check reads: a longer one takes it seconds, and none of those only looks or saves
 READING = {"Read", "Glob", "Grep", "LS", "NotebookRead", "TodoRead", "TodoWrite", "read_file", "list_dir", "grep_search", "file_search", "view",
            "TaskOutput", "BashOutput"}
@@ -316,6 +316,20 @@ def alarm(seconds, then):
             step()
 
 
+def under_way():
+    """6.1.0 (KI-556): seconds since the system made this process. On a busy PC the first line of Python came late, and the platform counts from the start."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            made = [ctypes.c_ulonglong() for _ in range(4)]
+            ctypes.WinDLL("kernel32").GetProcessTimes(ctypes.c_void_p(-1), *map(ctypes.byref, made))  # -1: this process
+            return max(0, time.time() - made[0].value / 1e7 + 11644473600) if made[0].value else 0
+        at = int(pathlib.Path("/proc/self/stat").read_text().rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")
+        return max(0, float(pathlib.Path("/proc/uptime").read_text().split()[0]) - at)
+    except Exception:  # noqa: BLE001 - not known here: counted from now, as before
+        return 0
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] in (["-h"], ["--help"]):
@@ -333,6 +347,7 @@ def main():
         except ValueError:
             pass  # a number nobody can read: the usual time
         del argv[at:at + 2]
+    answer_by = max(min(1, answer_by), answer_by - under_way())
     raw = sys.stdin.buffer.read()
     once, ended, streams = threading.Lock(), threading.Event(), (sys.stdout, sys.stderr)
 
@@ -344,7 +359,8 @@ def main():
 
     def late():
         """The guard still works on it: answer now, and end without waiting for it. What it prints later goes nowhere (start gave it streams of its own)."""
-        said = instead(raw, argv, "", late=answer_by)
+        judged = getattr(sys.modules.get("dw_hook_guard_main"), "JUDGED", {})
+        said = judged["said"] if judged.get("whole") else instead(raw, argv, "", late=answer_by)
         if once.acquire(blocking=False):  # else the guard has its answer
             os._exit(answer(*said))
         if not ended.is_set():  # the timer and the alarm came together: the other one answers, and going back into the pattern would hold it up

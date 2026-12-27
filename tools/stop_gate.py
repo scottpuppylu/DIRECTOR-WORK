@@ -21,10 +21,9 @@ order, a run, a PID, a file, an address, a time) keeps it open. A time without a
 again, and all such items (a passed CHECK_BY too) are named in one line. With no readable time it stays blocked; those
 are listed in one `~ NOTE` line. `- [-] item` is cancelled: not open, counted on its own, and one with no reason in its
 text is a REMIND. A `- [ ]` in the middle of a line is an item nobody sees: `TODO_INLINE line <n>`, a REMIND.
-5.0.0 (KI-045): a todo source that cannot be read (no file, no `TODO` heading, a broken task list) is not "all
-done": the stop is BLOCKed once (`TODO_UNKNOWN`, saying to add the heading), unless a legal stop below applies; a guard
-that cannot see the list must not wave the stop through. templates/RESUME_STATE.md has the `## TODO` section. 6.1.0 (KI-522), the only
-exception: no to-do file at all and a conversation that did nothing but read (only_talk). A stop with nothing to say prints nothing.
+6.1.0 (KI-555): a stop is no place for bookkeeping: nine of ten real runs were stopped for a heading, and then the last message told of the heading in
+place of the answer. A list without its section gets it (add_todo); a missing file, an item with no owner or date and a wake time nobody can work out
+are said once, at the start of the next round. Only a list that is damaged blocks as `TODO_UNKNOWN`. Every block ends with LAST_WORD.
 
 The three legal stops (nothing else is a reason; waiting for background work, or for the user to open a session or
 act, is not one):
@@ -32,28 +31,25 @@ act, is not one):
   2. usage stop line    usage at or over runtime.usage.stop_pct (usage_line.py reads it)
   3. all done           no open item
 Rules, in order:
-  N16  open items that are not blocked or waiting and none of the legal stops: BLOCK, naming the next doable item
-  N17  any open item (a legal stop too): the wake file must hold a future `WAKE_AT: <ISO> window=<name>` for every
+  N16  open items with an owner and a date (is_due) that are not blocked or waiting and none of the legal stops: BLOCK, naming the next one
+  N17  any such or blocked item (a legal stop too): the wake file must hold a future `WAKE_AT: <ISO> window=<name>` for every
        window in wake_windows; missing: BLOCK. Nothing is needed when all is done. 5.0.0 (KI-046): the default
        "auto" asks only for the windows the platform's usage record reports (reset_time.reported_windows: a plan
        with no 5-hour window is not asked for one); a usage record that cannot be read, or reports no window, makes
-       any one future WAKE_AT enough, with `~ WARN WAKE_WINDOWS_UNKNOWN`. A list (["5h", "week"]) is used as written.
-       5.1.0 (KI-290): the week window only: when the RESET_AT (or WAKE_AT, not a poll= one) on record has passed, the
-       next reset is worked out as that time + 7 days and this is a REMIND, labelled inferred (推算): it is not an
-       official value and is never written to the file. Only a week with no readable reset time blocks.
-       5.1.0 (KI-291): an item whose UNBLOCK_AT / CHECK_BY has the digits of a recorded reset with another offset (UTC
-       read as local time): one merged REMIND line for all such items.
+       any one future WAKE_AT enough, with `~ WARN WAKE_WINDOWS_UNKNOWN`, and its lack no block (KI-555). A list (["5h", "week"]) is used as written.
+       KI-290: the week window only: when the RESET_AT (or WAKE_AT, not a poll= one) on record has passed, the next reset is worked out as that time
+       + 7 days and this is a REMIND, labelled inferred (推算), never written to the file. Only a week with no readable reset time blocks.
+       KI-291: items whose UNBLOCK_AT / CHECK_BY has the digits of a recorded reset with another offset (UTC read as local time): one REMIND line.
   N2   a call of this turn handed an order to another conversation and no wake is recorded: REMIND (never blocks);
        dispatch records past ACK_BY are listed too (runtime.stop_gate.dispatch_log, read by dispatch_check.py --overdue).
   PO   only with check --strict or runtime.stop_gate.po_source_strict: the last message cites a PO instruction with no
        source (dispatch_check.po_unsourced): BLOCK. A yes of the user is proved by consent.py, not here.
   report  (6.1.0, KI-522) the check of a report this conversation wrote (dw.py, in the background): what it found, or
        that this version is not checked yet; never a block, never taken for a pass.
-  LOG_TIME  (5.1.0, KI-322) a record time among the last lines of the project's log (dispatch_log) or state files
-       (todo_file, wake_file, runtime.leftovers.resume_file) is later than the clock, or a log line is more than an
-       hour earlier than the line before it: REMIND, never a block. Ten minutes of slack; times with an offset are
-       compared as moments; a plan, a deadline, a quoted line, code and a time inside the sentence are not record
-       times (check_future_time.py). Fix the time, or write （更正） / （補記）, in brackets, on the line when it is meant.
+  LOG_TIME  (KI-322) a record time among the last lines of the project's log (dispatch_log) or state files (todo_file, wake_file,
+       runtime.leftovers.resume_file) is later than the clock, or more than an hour earlier than the line before it: REMIND, never a block. Ten minutes
+       of slack; a plan, a deadline, a quoted line, code and a time inside the sentence are no record times (check_future_time.py). Fix the time, or
+       write （更正） / （補記）, in brackets, on the line when it is meant.
   N13  6.0.0: read from the conversation, not from the words of the message: work of this conversation (or of an agent it started that has
        ended) was changed and since then nothing was run without an error, opened as a picture or a page, or, for a small change, read
        again: BLOCK, once per change. Ways on: do the check, or a line `沒測：<reason>` (UNVERIFIED: <reason>). Nothing changed: never. Not
@@ -61,21 +57,14 @@ Rules, in order:
        shows as proof an output that came back from no tool in this conversation, or an old file nothing here read or wrote: BLOCK, once; ways
        on: `出處：<where it is from>` (SOURCE:) or the line 沒測 (shown_from_nowhere). Below is what holds where no
        conversation can be read (no transcript_path, or a platform with another form):
-       (4.0.0 B7, BREAKING) the last message says the work is done (runtime.stop_gate.done_claim; default: done,
-       finished, completed, RESULT: PASS, 完成, 做完 and the like, not after a "not" / 未 / 沒) and shows no real
-       output: BLOCK. 5.1.0 (KI-289): only "this work is finished now" counts: a part (只做完盤點), a plan (做完再報),
-       a condition (等…做完, once it is done), a name for something (做完的樣子), quoted words, inline code and a table
-       header are not claims (5.1.0, KI-326: nor are 不能說已完成, 預計三點全部完成, 完成了 40%, "step 1 is done; steps 2
-       to 4 are still open", another team's work, or a worker's claim you say is not checked yet); the way out of a block is the output, or saying what is still to do.
-       runtime.stop_gate.done_needs_output false turns it off. 4.0.0 B9a: a claim word in a question
-       ("Is it done?") or one that says part of the work ("half done", 完成一半, "completed; next ...") is not a
-       claim. Real output is a ``` block (not a RESULT line) one of whose lines is in a tool result of the
-       transcript (transcript_path in the hook input; with no transcript any such block counts), or a file the
-       message names that was written in this turn (modified at or after the last prompt in the transcript, else
-       within runtime.stop_gate.output_fresh_s seconds, default 3600) or that is an evidence record
-       (evidence_record.py). A file that only exists, such as README.md, is not output. 4.0.0 B9c: a relative
-       file name is looked up from the config's folder and from the current folder only when that folder is in the
-       workspace (output_roots); a same-named fresh file in an unrelated current folder is not output.
+       the last message says the work is done (runtime.stop_gate.done_claim; default: done, finished, completed, RESULT: PASS, 完成, 做完 and
+       the like, not after a "not" / 未 / 沒) and shows no real output: BLOCK; the way out is the output, or saying what is still to do. Only "this
+       work is finished now" counts: not a part, a plan, a condition, a question, a name for something, quoted words, code, a table header, another
+       team's work, or a worker's claim you say is not checked yet (KI-289, KI-326). runtime.stop_gate.done_needs_output false turns it off.
+       Real output is a ``` block (not a RESULT line) one of whose lines is in a tool result of the transcript (with no transcript any such block
+       counts), or a file the message names that was written in this turn (after the last prompt in the transcript, else within
+       runtime.stop_gate.output_fresh_s seconds, default 3600) or is an evidence record (evidence_record.py); a relative name is looked up from the
+       config's folder, and from the current folder only when that is in the workspace (output_roots).
 Block once: with stop_hook_active true in the input, or when this session was already blocked for the same last
 message (state file in state_dir: session id + message hash), or after max_consecutive blocks in a row, a BLOCK
 becomes a REMIND. Output: `STOP_GATE: PASS|BLOCK|REMIND <why>`; hook exit codes as in _runtime.py.
@@ -83,17 +72,14 @@ becomes a REMIND. Output: `STOP_GATE: PASS|BLOCK|REMIND <why>`; hook exit codes 
 leftovers (4.0.0 B7, N6 closing check; L-400-01, L-400-23, L-400-14, L-400-06): lists what this piece of work has not cleaned up,
 read only (it never deletes, frees or stops anything):
   TEMP <path>            a temp file under the base folder (runtime.leftovers.temp_globs; .dw-*.tmp is a cut atomic write)
-  LOCK <slot> pid=<n> alive|dead class=.. purpose=.. since=..   a slot in runtime.locks.dir, read with dwlock.py's
-                         own reader (dwlock.snapshot, 4.0.0 B8c); alive = still held (free it with dwlock.py
-                         release), dead = a stale file (dwlock.py status reclaims it)
-  TIMER <id> at=<ISO> ...   (4.0.0 B8c) a wake timer in runtime.stop_gate.timer_registry not marked done: cancel the
-                         platform timer when the work is over and run timer-done; TIMER_PAST: its time has passed;
-                         TIMER_OVERDUE (5.1.0, KI-294): by more than a day, also a REMIND of check / the hook.
-                         stop_gate.py wake --write records its WAKE_AT there as id wake-<window> (a past one of those
-                         is not listed); other wake tools add theirs with timer-add. Registry unset: a NOT_AVAILABLE
-                         note; unreadable: a WARN note (notes are not counted).
-  TIMER_FILE <folder> ... (5.1.0, KI-294) a second registry of the workspace (written by a run without --config) with
-                         timers still open, also a REMIND; a folder with its own director_work.json is left alone
+  LOCK <slot> pid=<n> alive|dead class=.. purpose=.. since=..   a slot in runtime.locks.dir (dwlock.snapshot); alive = still held (dwlock.py
+                         release frees it), dead = a stale file (dwlock.py status reclaims it)
+  TIMER <id> at=<ISO> ...   a wake timer in runtime.stop_gate.timer_registry not marked done: cancel the platform timer when the work is over and
+                         run timer-done; TIMER_PAST: its time has passed; TIMER_OVERDUE (KI-294): by more than a day, also a REMIND of the hook.
+                         wake --write records its WAKE_AT as id wake-<window> (a past one is not listed); others use timer-add. No registry: a
+                         NOT_AVAILABLE note; unreadable: a WARN note (notes are not counted).
+  TIMER_FILE <folder> ... (KI-294) a second registry of the workspace (a run without --config) with timers still open, also a REMIND; a folder
+                         with its own director_work.json is left alone
   PROC <pid> alive       a PID in runtime.stop_tree.pid_file that still runs (stop it with pause_ctl.py stop, or drop
                          the line when it is meant to keep running)
   DUP_HEADING <heading> x<n>   the same heading twice in runtime.leftovers.resume_file (merge them)
@@ -102,19 +88,13 @@ read only (it never deletes, frees or stops anything):
                          resume_archive.py (L-400-06)
   Last line `LEFTOVERS: CLEAN` (exit 0) or `LEFTOVERS: FOUND n` (exit 1), after a `NOW:` line from the clock.
 
-wake --from-usage (5.0.0, KI-046) does only the windows the usage record reports (`WINDOW_ABSENT window=<w>` for
-the others); a record that reports none gives both windows, UNKNOWN.
-wake: prints `RESET_AT: <ISO> window=<w>` and `WAKE_AT: <reset + 2-3 min> window=<w>` from the platform's official
-reset value, read by the shared R-13 reader tools/reset_time.py (Unix seconds or milliseconds, or ISO; an ISO time
-without a zone is this computer's local time). It never infers a reset time: an unreadable value, 0, or a time already
-past (the previous window) gives `RESET_AT: UNKNOWN window=<w>` and `WAKE_AT: <now + 30 min> window=<w> poll=30m`
-(poll every 30 minutes).
-5.1.0 (KI-291): both lines end with ` local=<the same moment, this computer's time and offset>`.
---write replaces that window's lines in the wake file. 5.0.0 S3 (KI-238): it also arms a one-time OS task at WAKE_AT
-through tools/wake_os.py (Task Scheduler / cron / launchd; `WAKE_OS: ARMED task=...`; one task per window, a new wake
-replaces it) so the session is woken even when it is closed; `wake_os.py wakes` checks afterwards that it fired. Off:
-runtime.stop_gate.wake_os false, DW_WAKE_OS=off or --no-os-wake; a --now run never arms. No scheduler: `WAKE_OS:
-NOT_RUN ...` and the WAKE_AT line still stands.
+wake: prints `RESET_AT: <ISO> window=<w>` and `WAKE_AT: <reset + 2-3 min> window=<w>` from the platform's official reset value, read by
+tools/reset_time.py (Unix seconds or milliseconds, or ISO; without a zone: this computer's local time), each with ` local=<the same moment here>` at
+its end. It never infers a reset time: an unreadable value, 0, or a time already past gives `RESET_AT: UNKNOWN window=<w>` and `WAKE_AT: <now + 30
+min> window=<w> poll=30m`. --from-usage (KI-046): only the windows the usage record reports (`WINDOW_ABSENT window=<w>` for the others).
+--write replaces that window's lines in the wake file and (KI-238) arms a one-time OS task at WAKE_AT through tools/wake_os.py (Task Scheduler /
+cron / launchd; `WAKE_OS: ARMED task=...`; one per window), so the session is woken even when it is closed; `wake_os.py wakes` checks that it fired.
+Off: runtime.stop_gate.wake_os false, DW_WAKE_OS=off or --no-os-wake; a --now run never arms. No scheduler: `WAKE_OS: NOT_RUN ...`, WAKE_AT stands.
 Usage and the stop line come from usage_line.py (runtime.usage, its accounts map included: 4.0.0 B8c); OVER_EXEMPT
 counts as the usage stop line.
 """
@@ -1324,48 +1304,34 @@ def handed_out(transcript):
     return None
 
 
-ONLY_TALK = "nothing was done in this conversation, and the project has no to-do file"
-READS = {"Read", "Glob", "Grep", "LS", "NotebookRead", "WebSearch", "WebFetch", "ToolSearch", "AskUserQuestion"}
-READ_RUNS = {"ls", "cat", "head", "tail", "grep", "egrep", "rg", "pwd", "wc", "cd", "echo", "stat", "file", "which", "diff", "cmp"}
-READ_GIT = {"status", "log", "diff", "show", "ls-files", "rev-parse", "blame"}
+NOTHING_DUE = "nothing on the to-do list has both an owner and a date, or there is no list"
+LAST_WORD = "最後一則仍要完整回答使用者：先前的答案和要他決定的事再寫一次，不要只說補了什麼。"
+NEXT_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**NEXT_STEP\**\s*[:：]\s*(?P<text>.*?)(?:\s+Before:.*)?$", re.M)
 
 
-def only_talk(settings, base, transcript):
-    """6.1.0 (KI-522): True when all of this is a fact: the project has no to-do file at all, the whole conversation can be read, every call in it only read
-    (so no file was written, no work handed out, nothing put in the background), and no commit was made since it began. Anything unknown is no."""
+def is_due(item):
+    """6.1.0 (KI-555): is this work somebody was given? It names its owner and a date, or the time to look again. The rest is a note of what is left: a
+    stop for it made the last message of the turn one about the list, in place of the answer."""
+    return item_time(item) is not None or re.search(r"\bowner\s*=\s*[^\s<]", item) is not None and re.search(r"\bdue\s*=\s*\d{4}-\d\d", item) is not None
+
+
+def add_todo(settings, base):
+    """6.1.0 (KI-555): a to-do file without the section gets it at its end, with NEXT_STEP as the first item; nothing that is there is touched. One with
+    `- [ ]` under another heading has its list already. The line that says so, or ""."""
+    gate = settings["stop_gate"]
+    path, heading = rt.at(base, gate["todo_file"]), gate["todo_heading"]
     try:
-        gate, base = settings["stop_gate"], pathlib.Path(base).resolve()
-        home = base.parent if base.name.upper() == "DIRECTOR" else base
-        if gate.get("todo_json") or any(p.exists() for f in (base, home, home / "DIRECTOR") for p in (rt.at(f, gate["todo_file"]), f / "RESUME_STATE.md")):
-            return False
-        path = pathlib.Path(transcript or "-")
-        if not path.is_file() or path.stat().st_size > SEEN_BYTES:
-            return False
         raw = path.read_bytes()
-        if b'"compact_boundary"' in raw or b'"isCompactSummary"' in raw:
-            return False
-        calls, start, _ = calls_of(path) or ([], None, None)
-        guard = sibling("hook_guard") if any(c.name == "Bash" for c in calls) else None
-        if start is None or not all(c.name in READS or c.name == "Bash" and only_reads(c, guard) for c in calls):
-            return False
-        for top in {rt.git_folders(f)[0] for f in (home, *(c.cwd for c in calls if c.cwd))} - {None}:
-            mark = top / ".git"
-            own = mark if mark.is_dir() else (top / mark.read_text(encoding="utf-8").split(":", 1)[1].strip())
-            log = own / "logs" / "HEAD"
-            if log.is_file() and log.stat().st_mtime >= began(path) - 2:
-                return False
-        return True
-    except Exception:  # noqa: BLE001 - what cannot be looked at is not known to be nothing
-        return False
-
-
-def only_reads(did, guard):
-    """Is every command of this line one of a few that only read? What writes, starts something or cannot be told is no."""
-    line = str(did.given.get("command") or "")
-    if not line.strip() or did.later or did.given.get("run_in_background") or re.search(r"[>`&]|\$\(|<\(", line.replace("&&", ";").replace("2>/dev/null", "")):
-        return False
-    rows = list(guard.simple_commands(line, "bash"))
-    return bool(rows) and all((n in READ_RUNS or n == "git" and r and r[0] in READ_GIT) and not any(w.startswith(("--output", "--pre", "--ext")) for w in r) for n, r in rows)
+        lines = raw.decode("utf-8-sig").splitlines()
+        if gate.get("todo_json") or os.environ.get(rt.SAMPLE_ENV) or any(CHECKBOX.match(x) or x.startswith("#") and heading.lower() in x.lower() for x in lines):
+            return ""
+        step = NEXT_LINE.search("\n".join(lines))
+        step = "" if step is None or step["text"].startswith("<") or NO_REASON.fullmatch(step["text"]) else step["text"].strip()[:200]
+        with open(path, "ab") as out:
+            out.write("\n".join(["" if raw.endswith(b"\n") else "\n", f"## {heading}", *([f"- [ ] {step}"] if step else []), ""]).replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8"))
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return f"TODO: {path.name} 沒有 `## {heading}`，程式在最後補上了" + (f"，NEXT_STEP「{short_list([step])}」放成第一件，做完了就改 `- [x]`" if step else "")
 
 
 def closing(message, settings, base, now, transcript=None):
@@ -1390,17 +1356,17 @@ def closing(message, settings, base, now, transcript=None):
         except OSError:
             todo_text = ""
     if items is None:  # 5.0.0 (KI-045): an unreadable list is not "all done"
+        legal, gap = legal_stop(message, settings, base, now, marker, todo_text), re.search(r"FileNotFoundError|(heading)$", why)
+        if legal is None and gap:  # 6.1.0 (KI-555): not written yet is no reason to stop; said at the start of the next round, for a missing file only when something was changed
+            found = calls_of(transcript)
+            quiet = not gap[1] and found and not any(c.name in WRITERS for c in found[0])
+            return {"state": "REMIND" if remind else "PASS", "why": " | ".join([NOTHING_DUE] + remind), "notes": [], "later": [] if quiet else [
+                f"TODO_UNKNOWN: {why}；還沒做完的事寫進 {gate.get('todo_file')} 的 `## {gate['todo_heading']}`，一件一行：`- [ ] 事情 owner=工單 due=日期`"]}
         notes.append(f"~ WARN TODO_UNKNOWN {why}")
-        legal = legal_stop(message, settings, base, now, marker, todo_text)
         if legal is not None:
             return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal, "todo unknown"] + remind),
                     "notes": notes}
-        if only_talk(settings, base, transcript):
-            return {"state": "REMIND" if remind else "PASS", "why": " | ".join([ONLY_TALK] + remind), "notes": []}
-        heading = gate.get("todo_heading") or "TODO"
-        return {"state": "BLOCK", "notes": notes, "why": " | ".join([
-            f"TODO_UNKNOWN: the todo list cannot be read ({why}), so open work cannot be ruled out; add a `## {heading}` "
-            f"section to {gate.get('todo_file')} (`- [ ] item owner=<order> due=<date>`, `- [x]` when done), then stop again"] + remind)}
+        return {"state": "BLOCK", "notes": notes, "why": " | ".join([f"TODO_UNKNOWN: the todo list cannot be read ({why}), so open work cannot be ruled out; repair it, then stop again"] + remind)}
     open_items = [t for t, s in items if s == "open"]
     blocked = [t for t, s in items if s in ("blocked", "waiting")]
     waiting = sum(s == "waiting" for _, s in items)
@@ -1414,14 +1380,19 @@ def closing(message, settings, base, now, transcript=None):
              "legal stop: nothing is on the todo list yet (it holds only the line of the template; work that is not finished goes there)"] + remind),
                 "notes": notes}
     legal = legal_stop(message, settings, base, now, marker, todo_text)
-    problems = []
-    if open_items and legal is None:
-        vague = WAITING.search(open_items[0])
+    problems, later, due = [], [], open_items if gate.get("todo_json") else [t for t in open_items if is_due(t)]
+    if len(due) < len(open_items):
+        bare = [t for t in open_items if t not in due]
+        later.append(f"TODO: {len(bare)} 件還沒做完的沒寫負責人或期限：{short_list(bare)}。要接著做的補上 owner=工單 due=日期，不做的改 `- [-]`")
+    if not due and not blocked:
+        return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or NOTHING_DUE] + remind), "notes": notes, "later": later}
+    if due and legal is None:
+        vague = WAITING.search(due[0])
         if vague and not POINTED.search(vague["who"]):
-            problems.append(f"N16: 還有事沒做完，接著做：{short_list([open_items[0]])}。「{vague['who']}」看不出是哪一個；已交給別人的，照抄這段、換成真的："
+            problems.append(f"N16: 還有事沒做完，接著做：{short_list([due[0]])}。「{vague['who']}」看不出是哪一個；已交給別人的，照抄這段、換成真的："
                             f"`WAITING_ON: WO-12 CHECK_BY: {vague['at']}`（工單、執行編號、PID、檔案、網址、時間都可以）；等使用者決定的，回覆寫 {marker} 和要他決定什麼")
         else:
-            problems.append(f"N16: 還有事沒做完，接著做：{open_items[0]}。等背景工作、等使用者操作都不算停的理由；已交給別人的，在那一行加 `WAITING_ON: <工單或工作> CHECK_BY: <ISO 時間>`；"
+            problems.append(f"N16: 還有事沒做完，接著做：{due[0]}。等背景工作、等使用者操作都不算停的理由；已交給別人的，在那一行加 `WAITING_ON: <工單或工作> CHECK_BY: <ISO 時間>`；"
                             f"只有使用者能決定的，回覆寫 {marker} 和要他決定什麼")
     need, note = needed_windows(settings, base)
     if note:
@@ -1436,16 +1407,16 @@ def closing(message, settings, base, now, transcript=None):
     resets = next_resets(settings, base, now)
     for window, texts in early_items(items, resets).items():
         remind.append(f"TIME: {len(texts)} 個項目的時間和 {window} 重置（{both(resets[window])}）數字一樣、時區不同，像是把 UTC 當成本機時間：{short_list(texts)}")
-    if missing:
-        problems.append(f"N17: work is open and no future WAKE_AT for window(s) {', '.join(missing)}; run "
+    if missing:  # 6.1.0 (KI-555): a project without a record of its usage cannot know when: said later
+        (problems if need is not None else later).append(f"N17: work is open and no future WAKE_AT for window(s) {', '.join(missing)}; run "
                         "stop_gate.py wake --window W --reset <official reset> --write (unreadable reset: RESET_AT: "
                         "UNKNOWN, poll every 30 min)")
     if problems:
-        return {"state": "BLOCK", "why": " | ".join(problems + remind), "notes": notes}
+        return {"state": "BLOCK", "why": " | ".join(problems + remind), "notes": notes, "later": later}
     held = f"wake recorded; {waiting} item(s) waiting on dispatched work" if waiting else "wake recorded"
     held += f"; {dropped} cancelled" if dropped else ""
     return {"state": "REMIND" if remind else "PASS", "why": " | ".join([legal or held] + remind),
-            "notes": notes}
+            "notes": notes, "later": later}
 
 
 def legal_stop(message, settings, base, now, marker, todo_text):
@@ -1542,7 +1513,9 @@ def hook(call, settings, base, now, fmt, config=None):
         state = state if isinstance(state, dict) else {}
     except (OSError, ValueError):
         state = {}
+    added = add_todo(settings, base)
     result = evaluate(message, settings, base, now, transcript=call.get("transcript_path"), config=config, stopped=state.get("changed"), shown=state.get("shown"))
+    later = "\n".join([*([added] if added else []), *(result.get("later") or [])])  # KI-555: for the start of the next round, once
     hints = asked_once(call, base, result, message, settings, now) + rule_hint_lines(call, settings, base, now) + still_open(call, base) + handed_in(call, base)  # 5.0.0 C3W hook #1: after the verdict, never part of it
     tail = "".join("\n" + line for line in hints)
     try:
@@ -1557,9 +1530,17 @@ def hook(call, settings, base, now, fmt, config=None):
     if keys != (state.get("times") or []):
         state["times"] = keys
         sibling("_common").write_json_atomic(path, state)
-    told = hashlib.sha256(result["why"].encode("utf-8")).hexdigest()[:16]
-    lines = fresh[1:] if result["state"] == "REMIND" else fresh if again and state.get("told") != told else []
-    if before and (again or result["state"] == "REMIND"):
+    mark, rule = lambda p: hashlib.sha256(p.encode("utf-8")).hexdigest()[:12], lambda p: p.split(":")[0]  # noqa: E731
+    told = state.get("told") if isinstance(state.get("told"), list) else []
+    if again:  # KI-555: what the stop before said is named, not said once more; another case of its rule is one sentence
+        same = [rule(p) for p in fresh if mark(p) in told]
+        fresh = [p.split("。")[0] if rule(p) in told else p for p in fresh if mark(p) not in told]
+        result = {**result, "why": " | ".join([*fresh, *([f"{'、'.join(same)} 和上次說的一樣"] if same else [])])}
+    lines = fresh[1:] if result["state"] == "REMIND" else fresh if again else []
+    if later and mark(later) != state.get("later") and (again or result["state"] != "BLOCK"):
+        lines, state["later"] = [*lines, *later.split("\n")], mark(later)
+        sibling("_common").write_json_atomic(path, state)
+    if before and result["state"] == "REMIND":
         result = {**result, "why": " | ".join(fresh), "state": "PASS" if result["state"] == "REMIND" and len(fresh) < 2 else result["state"]}
     keep_for_agent(call, base, [] if result["state"] == "BLOCK" and not again else [*lines, *hints], now, before)
     if note and result["state"] == "PASS":
@@ -1574,15 +1555,15 @@ def hook(call, settings, base, now, fmt, config=None):
             sibling("_common").write_json_atomic(path, state)
         if result["state"] == "REMIND":
             return rt.hook_remind(f"STOP_GATE: REMIND {result['why']}{tail}")
-        if tail or result["notes"] or result["why"] not in ("legal stop: all done", ONLY_TALK):  # 6.1.0: nothing to say, nothing printed
+        if tail or result["notes"] or result["why"] not in ("legal stop: all done", NOTHING_DUE):  # 6.1.0: nothing to say, nothing printed
             print(f"STOP_GATE: PASS {result['why']}{tail}")
         return 0
     if again:
         return rt.hook_remind(f"STOP_GATE: REMIND (already blocked once) {result['why']}{tail}")
     state = {"hash": digest, "blocks": (state.get("blocks", 0) + 1) if state.get("hash") == digest else 1,
-             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "times": keys, "told": told, "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
+             "consecutive": state.get("consecutive", 0) + 1, "at": rt.iso(now), "times": keys, "told": [m(p) for p in fresh for m in (mark, rule)], "later": state.get("later"), "changed": result.get("changed") or state.get("changed"), "shown": result.get("shown") or state.get("shown")}
     sibling("_common").write_json_atomic(path, state)
-    return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}{tail}", fmt)
+    return rt.hook_block(f"STOP_GATE: BLOCK {result['why']}\n{LAST_WORD}{tail}", fmt)
 
 
 def temp_files(base, conf):
@@ -2077,7 +2058,7 @@ def main(argv=None):
                 os_wake(settings, base, window, lines, a)  # 5.0.0 S3 (KI-238)
         return 0
     result = evaluate(a.message, settings, base, now, a.strict, config=a.config)
-    for line in result["notes"]:
+    for line in [*result["notes"], *(f"~ NOTE {text}" for text in result.get("later") or [])]:
         print(line)
     print(f"STOP_GATE: {result['state']} {result['why']}")
     return 1 if result["state"] == "BLOCK" else 0

@@ -6492,12 +6492,12 @@
       "expect": "C2, C3, C4, C6, C7: the fixed values of a field, open boxes, the ABSENT field and the marks [x] / DONE; what is written in other words stays in sight."
     },
     {
-      "name": "test_f610_522_only_talk_is_let_go",
-      "ki": "KI-522",
+      "name": "test_f610_555_a_stop_is_no_bookkeeping",
+      "ki": "KI-555",
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "no to-do file and a conversation that only read: 0 characters in Chinese, English and Japanese; a changed file, an agent, a message, a background job, a writing line, a new commit, a broken to-do file or a conversation that cannot be read whole still stops"
+      "expect": "a missing section is written behind what is there with NEXT_STEP as its first item, a missing file or an item without owner or date is said once in the next round, none stops; an item with both, or work not checked, stops and asks for the full answer; the second stop is one line"
     },
     {
       "name": "test_f610_522_nothing_to_say_is_nothing",
@@ -6946,6 +6946,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "自己在這段對話用 --detach 開的工作樹，裡面只有快取、提交在分支上找得到，刪掉不用問；多一個沒提交的檔、有分支、提交沒人有、別段對話開的，都照舊停"
+    },
+    {
+      "name": "test_f610_556_a_busy_pc_opens_nothing",
+      "ki": "KI-556",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "守門從程序開始算時間，在平台時限一半以內回答；git、其他提醒、使用者同意那一段卡住時，救不回來的動作都停，已判斷沒問題的平常動作照做"
+    },
+    {
+      "name": "test_f610_556_while_the_pc_is_busy",
+      "ki": "KI-556",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "電腦忙的時候，救不回來的動作四種寫法都停、平常動作照做，都在 45 秒內回答；工作流程 repeat 跑 50 次就是 200 次"
     }
   ]
 }

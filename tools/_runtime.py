@@ -589,7 +589,7 @@ def keep_for_model(state, source, lines, session, now=None, head="", said=()):
 
 
 def times_once(why, todo, told):
-    """6.0.0 (KI-486): (the parts to say, the TIME parts that were said before, all their keys). A time that came is named once in a conversation, and
+    """6.0.0 (KI-486): (the parts to say, the TIME and N2 parts that were said before, all their keys). Each is named once in a conversation, and
     again when a line it names (in the file TODO) was changed. WHY: the parts of a verdict with " | " between them; TOLD: the keys of before."""
     try:
         items = pathlib.Path(todo).read_text(encoding="utf-8-sig").splitlines()
@@ -602,7 +602,7 @@ def times_once(why, todo, told):
         else:
             parts.append(part)
     for part in parts:
-        if not part.startswith("TIME: "):
+        if not part.startswith(("TIME: ", "N2: ")):
             fresh.append(part)
             continue
         named = [line.strip() for line in items if any(piece in line for piece in (p.strip().rstrip("…") for p in part.split("：")[-1].split("; ")) if len(piece) > 3)]

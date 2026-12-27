@@ -135,7 +135,7 @@ def test_b20_agents_hooks_say_how_long(tmp):
     setup = load_tool_240("setup_project_settings")
     entry = lambda *a, **k: setup.hook_entry(*a, **k)["hooks"][0].get("onFailure")  # noqa: E731
     check("b20 476 which guards stop", [entry(None), entry(None, mode="ask"), entry(None, mode="block"), entry(tmp), entry(None, "worker")]
-          == [None, "block", "block", "block", "block"])
+          == ["block"] * 5)  # 6.1.0 (KI-556): the remind mode too
     with_profile = {"hooks": [{"command": 'python hook_guard.py --profile worker', "onFailure": "continue"}]}
     check("b20 476 with a profile it is always block, as before", setup.keep_failure(setup.hook_entry(None, "worker"), with_profile)["hooks"][0]["onFailure"] == "block")
 
