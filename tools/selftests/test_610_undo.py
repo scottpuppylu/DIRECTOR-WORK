@@ -47,6 +47,19 @@ def given_610(text):
     return found and found[1]
 
 
+def test_610_585_a_pid_given_away_again_has_no_old_children(tmp):
+    """KI-585: the list of what still runs of a tree took the services of the whole PC for children of a new process: Windows had given it the number of a
+    process that ended long ago. What started before its parent is not its child; a start that cannot be read stays in the list."""
+    procs = {5: (1, 0, "new", ""), 7: (5, 0, "its child", ""), 8: (7, 0, "a child of that", ""), 6: (5, 0, "of the old 5", ""), 60: (6, 0, "a service", ""), 9: (5, 0, "not to be read", "")}
+    born = {5: 1000.0, 7: 1001.0, 8: 1002.0, 6: 10.0, 60: 11.0}.get
+    pause = load_tool_240("pause_ctl")
+    check("610 585 only what started after its parent", pause.tree([5], procs, born) == {5, 7, 8, 9}, pause.tree([5], procs, born))
+    check("610 585 the old one asked for by its own number", pause.tree([6], procs, born) == {6, 60}, pause.tree([6], procs, born))
+    broken = mutant(TOOLS / "pause_ctl.py", [(" and not older(c, pid)", "")], "pause585")
+    if broken:
+        killed("610 585 every number is taken for a parent", 60 in broken.tree([5], procs, born))
+
+
 def test_610_544_deletes_go_to_the_recycle_folder(tmp):
     """A file of the project: the stop gives the line that moves it, that line runs without a question, and it comes back as it was. What lies outside, is
     named by a work order, is in use by another conversation or is a record of the project is asked about, and so is emptying the recycle folder."""

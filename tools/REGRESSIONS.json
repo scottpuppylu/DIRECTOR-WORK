@@ -7104,6 +7104,14 @@
       "expect": "a file he named by its way in the project may be deleted by its whole path; another file of that name, a way out and a bare name two files have are asked about"
     },
     {
+      "name": "test_610_585_a_pid_given_away_again_has_no_old_children",
+      "ki": "KI-585",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the list of what still runs of a tree leaves out what started before its parent: that PID was given away again"
+    },
+    {
       "name": "test_610_580_the_same_file_spelled_another_way",
       "ki": "KI-580",
       "added": "6.1.0",

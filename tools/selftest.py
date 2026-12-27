@@ -23568,7 +23568,7 @@ def test_zombie_stop_400b8g(tmp):
     check("pause B8g: zombie (Z) and dead (X) entries are not in the table", sorted(table) == [201, 204], repr(table))
     check("pause B8g: a live entry keeps ppid, CPU, name and command line",
           table.get(201) == (1, 0.1, "python3", "python3 a.py") and table.get(204, (0,))[0] == 201, repr(table))
-    check("pause B8g: the tree under 201 is only its live members", pc.tree([201], table) == {201, 204})
+    check("pause B8g: the tree under 201 is only its live members", pc.tree([201], table, lambda pid: None) == {201, 204})
     check("pause B8g: stop collects its own children (POSIX), a no-op on Windows", pc.reap([]) is None)
     if os.name != "nt":  # POSIX only: a real zombie of this process, collected by reap
         child = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"])
