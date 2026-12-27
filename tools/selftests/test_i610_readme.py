@@ -157,6 +157,57 @@ def test_610_readme_is_made(tmp):
     check("readme build: text is escaped", "a &amp; b" in build.draw('<svg><text x="4" y="9" font-size="10">{{k}}</text></svg>', {"k": ["甲", "a & b"]}, "en", "light"))
 
 
+import xml.etree.ElementTree
+
+
+def i610_unseen(svg, part):
+    """What a picture says that nobody can see when its movement stands still at this part of the round (0 to 1). Decoration (class go) does not count."""
+    frames = {}
+    for name, steps in re.findall(r"@keyframes (\w+)\{((?:[^{}]*\{[^{}]*\})*)\}", svg):
+        for places, does in re.findall(r"([\d.%,]+)\{([^{}]*)\}", steps):
+            seen = re.search(r"(?:opacity:|scaleX\()([\d.]+)", does)
+            frames.setdefault(name, []).extend((float(p.rstrip("%")) / 100, float(seen.group(1)) if seen else 1.0) for p in places.split(","))
+
+    def shown(name):
+        line = sorted(frames[name])
+        before, after = [f for f in line if f[0] <= part][-1], [f for f in line if f[0] >= part][0]
+        return before[1] if before[0] == after[0] else before[1] + (after[1] - before[1]) * (part - before[0]) / (after[0] - before[0])
+    lost = []
+
+    def walk(element, there):
+        names = (element.get("class") or "").split()
+        if "go" in names:
+            return
+        there = min([there, float(element.get("opacity") or 1)] + [shown(n) for n in names if n in frames])
+        tag = element.tag.rpartition("}")[2]
+        if tag in ("text", "rect", "path", "circle") and there < 0.05 or tag.startswith(("animate", "set")):
+            lost.append("".join(element.itertext()) or tag)
+        for child in element:
+            walk(child, there)
+    walk(xml.etree.ElementTree.fromstring(svg), 1.0)
+    return lost
+
+
+def test_610_readme_pictures_are_whole_at_every_moment(tmp):
+    """KI-537: a reader may scroll to a picture at any moment of its movement; stopped at the start, in the middle or anywhere else it says all it has to say."""
+    old = ("<svg xmlns='http://www.w3.org/2000/svg'><style>.k0{animation:k0 9s}@keyframes k0{0%,40%{opacity:0;transform:none}50%,90%{opacity:1}100%{opacity:0}}</style>"
+           "<g class='k0'><text>甲</text></g><g class='go'><g class='k0'><rect/></g></g></svg>")
+    check("readme pictures: a word that comes in later is found, a decoration is not", (i610_unseen(old, 0), i610_unseen(old, 0.6)) == (["甲"], []), i610_unseen(old, 0))
+    moving, lost = 0, []
+    for picture in sorted((TOOLS.parent / "assets/readme").glob("*.svg")):
+        svg = picture.read_text(encoding="utf-8")
+        moving += "@keyframes" in svg or "<animate" in svg
+        lost += [f"{picture.name} at {part:.0%}: {said}" for part in (0, 0.25, 0.5, 0.75, 1) for said in i610_unseen(svg, part)]
+    check("readme pictures: everything a picture says is there at every moment", moving >= 9 and not lost, (moving, lost[:4]))
+    build = load_tool_240("readme_build")
+    for part in ('<g data-on="2"><text x="4" y="9" font-size="10">{{k}}</text></g>', '<g class="goal"><g data-on="2 5"><rect/></g></g>'):
+        try:
+            said = build.draw(f'<svg data-loop="9">{part}</svg>', {"k": ["甲", "a"]}, "zh", "light")
+        except ValueError as why:
+            said = str(why)
+        check("readme pictures: a source in which words come and go makes no picture", "only decoration may come and go" in said, said[-200:])
+
+
 def test_610_a_platform_changes_words_only(tmp):
     """KI-527: a platform's README_REPO.json changes values of the page and words in a picture, never the template; a word that is not
     there is an error; base_sync_check takes the pages that are made this way without an entry, and still stops one that was edited."""

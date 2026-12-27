@@ -6340,6 +6340,14 @@
       "expect": "numbers on the page are counted from guard_rules, REGRESSIONS, TOOL_WHEN, check_times.json and the must-read chain; an old number is red"
     },
     {
+      "name": "test_610_readme_pictures_are_whole_at_every_moment",
+      "ki": "KI-537",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "stopped at any moment of its movement, a README picture shows every word, card and tick; readme_build refuses a source in which they come and go"
+    },
+    {
       "name": "test_610_readme_moments",
       "ki": "KI-537",
       "added": "6.1.0",

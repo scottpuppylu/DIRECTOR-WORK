@@ -623,17 +623,17 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
 
 <a id="p21"></a>
 
-### 21. Why not…?
+### 21. Why it is made this way, and what you get
 
-**Every choice gave something up. This is for people who want to change it.**
+**Seven choices, and each one gives you something.**
 
-- **Why no keyword list?** A language has no end. We gave up “no model at all” and got something that understands people.
-- **Why no database?** Text files can be opened, compared and moved, and the AI of any company can read them. We gave up complicated queries.
-- **Why not stop everything?** With a guard that is too strict, an AI learns to do nothing. {{p21_stop}}
-- **Why not let the AI accept its own work?** Everybody is kindest to their own work. A second look costs a little more quota, so small things go without it.
-- **Why not just use the permissions of the platform?** Use both. The platform knows what a command looks like; DW also remembers why you agreed and how far.
-- **Why no cloud service?** Your code and conversations need not pass through a third party. We gave up a pretty dashboard.
-- **Why not one big rule book?** The more is read at the start, the more it costs and the more is overlooked. So the short ones come first, and the others when they are needed.
+- **A model reads your yes.** Answer the way you talk, in Chinese, in English or with a question of your own. There are no keywords to learn.
+- **Records are text files.** You can open, compare and move them, and the AI of any company can read them.
+- **It stops only where it matters.** {{p21_stop}}
+- **One makes, another checks.** Work that matters gets a second pair of eyes before it reaches you. A wrong word is simply fixed, without a wait.
+- **It works together with the permissions of your platform.** The platform knows what a command looks like; DW remembers why you agreed and how far. You have both layers.
+- **Your data stays on your computer.** DW has no server of its own, so your code and conversations need not pass through a third party.
+- **Short documents first, the others when they are needed.** The start costs little quota, and what matters is not overlooked.
 
 <!-- toc: Look things up -->
 
@@ -663,17 +663,17 @@ What is guarded, and the settings: {{more}}.
 
 ### 24. From 1.0 to now
 
-**Each big version solved what hurt most at the time.**
+**Each big version added something you can use.**
 
-| Version | What hurt most | What was added |
+| Version | So that you | What was added |
 |---|---|---|
-| 1.0 | Several AIs ran and nobody knew who did what | Director, orders, state files |
-| 2.0 | People who do not write code did not know how to begin | A path from a chat to a product, beginner mode |
-| 3.0 | Each platform was changed on its own and they drifted apart | One base, four platform versions |
-| 4.0 | It said “done” and was not | “Done” needs evidence; look for something ready-made before building |
-| 5.0 | Too many rules, and normal work was stopped too | Each rule states its purpose, with examples that must not stop |
-| 6.0 | It did not understand how a user says yes | The model reads meaning, a program checks facts; requests are followed until the user has them |
-| 6.1 | What was decided had to be said again in a new chat | Every new conversation first gets the decisions you made; this page was made anew |
+| 1.0 | see who does what when several AIs run | Director, orders, state files |
+| 2.0 | can start with one sentence, without writing code | A path from a chat to a product, beginner mode |
+| 3.0 | keep the same rules when you change AI tools | One base, four platform versions |
+| 4.0 | see the record when you hear “done” | “Done” needs evidence; look for something ready-made before building |
+| 5.0 | keep moving on normal work | Each rule states its purpose, with examples that must not stop |
+| 6.0 | can say yes the way you talk | The model reads meaning, a program checks facts; requests are followed until the user has them |
+| 6.1 | need not repeat a decision in a new chat | Every new conversation first gets the decisions you made; this page was made anew |
 
 The full record: [`CHANGELOG.md`](CHANGELOG.md).
 

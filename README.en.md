@@ -381,7 +381,7 @@ One conversation is the director: it talks through what you want, writes the ord
 | **How a job goes through** | [4. Six moments in one round of a conversation](#p4)<br>[5. Four steps decide whether a risky command stops](#p5)<br>[6. A “yes” becomes a record you can look up](#p6)<br>[7. The life of an order](#p7)<br>[8. After a break, a new account or compaction, the files are enough](#p8)<br>[9. Several AIs at once: divide the files first](#p9) |
 | **Cost, limits, settings** | [10. A light start, and quiet most of the time](#p10)<br>[11. A good fit for you](#p11)<br>[12. Your data stays on your computer, and risky things ask first](#p12)<br>[13. How each version is checked](#p13)<br>[14. How to change it, turn it off or remove it](#p14) |
 | **Try it, take it apart** | [15. Try it without installing](#p15)<br>[16. Your guess: will it stop?](#p16)<br>[17. Taken apart: four real things](#p17)<br>[18. The same job, two ways](#p18) |
-| **Why it is the way it is** | [19. Where this design comes from](#p19)<br>[20. How a rule grows](#p20)<br>[21. Why not…?](#p21) |
+| **Why it is the way it is** | [19. Where this design comes from](#p19)<br>[20. How a rule grows](#p20)<br>[21. Why it is made this way, and what you get](#p21) |
 | **Look things up** | [22. Quota and time, in proportion](#p22)<br>[23. It also knows other ways to write it](#p23)<br>[24. From 1.0 to now](#p24)<br>[25. The numbers, and a map of the program](#p25)<br>[26. Recipes for different people](#p26)<br>[27. Words](#p27) |
 
 <a id="p1"></a>
@@ -868,17 +868,17 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
 
 <a id="p21"></a>
 
-### 21. Why not…?
+### 21. Why it is made this way, and what you get
 
-**Every choice gave something up. This is for people who want to change it.**
+**Seven choices, and each one gives you something.**
 
-- **Why no keyword list?** A language has no end. We gave up “no model at all” and got something that understands people.
-- **Why no database?** Text files can be opened, compared and moved, and the AI of any company can read them. We gave up complicated queries.
-- **Why not stop everything?** With a guard that is too strict, an AI learns to do nothing. So by default only spending, publishing, deleting, loosening safety and reading keys stop; the rest gets one line of reminder.
-- **Why not let the AI accept its own work?** Everybody is kindest to their own work. A second look costs a little more quota, so small things go without it.
-- **Why not just use the permissions of the platform?** Use both. The platform knows what a command looks like; DW also remembers why you agreed and how far.
-- **Why no cloud service?** Your code and conversations need not pass through a third party. We gave up a pretty dashboard.
-- **Why not one big rule book?** The more is read at the start, the more it costs and the more is overlooked. So the short ones come first, and the others when they are needed.
+- **A model reads your yes.** Answer the way you talk, in Chinese, in English or with a question of your own. There are no keywords to learn.
+- **Records are text files.** You can open, compare and move them, and the AI of any company can read them.
+- **It stops only where it matters.** By default only spending, publishing, deleting, loosening safety and reading keys stop; the rest gets one line of reminder and goes on.
+- **One makes, another checks.** Work that matters gets a second pair of eyes before it reaches you. A wrong word is simply fixed, without a wait.
+- **It works together with the permissions of your platform.** The platform knows what a command looks like; DW remembers why you agreed and how far. You have both layers.
+- **Your data stays on your computer.** DW has no server of its own, so your code and conversations need not pass through a third party.
+- **Short documents first, the others when they are needed.** The start costs little quota, and what matters is not overlooked.
 
 <a id="p22"></a>
 
@@ -926,17 +926,17 @@ What is guarded, and the settings: [user guide](docs/14_user_guide.md#防護哪�
 
 ### 24. From 1.0 to now
 
-**Each big version solved what hurt most at the time.**
+**Each big version added something you can use.**
 
-| Version | What hurt most | What was added |
+| Version | So that you | What was added |
 |---|---|---|
-| 1.0 | Several AIs ran and nobody knew who did what | Director, orders, state files |
-| 2.0 | People who do not write code did not know how to begin | A path from a chat to a product, beginner mode |
-| 3.0 | Each platform was changed on its own and they drifted apart | One base, four platform versions |
-| 4.0 | It said “done” and was not | “Done” needs evidence; look for something ready-made before building |
-| 5.0 | Too many rules, and normal work was stopped too | Each rule states its purpose, with examples that must not stop |
-| 6.0 | It did not understand how a user says yes | The model reads meaning, a program checks facts; requests are followed until the user has them |
-| 6.1 | What was decided had to be said again in a new chat | Every new conversation first gets the decisions you made; this page was made anew |
+| 1.0 | see who does what when several AIs run | Director, orders, state files |
+| 2.0 | can start with one sentence, without writing code | A path from a chat to a product, beginner mode |
+| 3.0 | keep the same rules when you change AI tools | One base, four platform versions |
+| 4.0 | see the record when you hear “done” | “Done” needs evidence; look for something ready-made before building |
+| 5.0 | keep moving on normal work | Each rule states its purpose, with examples that must not stop |
+| 6.0 | can say yes the way you talk | The model reads meaning, a program checks facts; requests are followed until the user has them |
+| 6.1 | need not repeat a decision in a new chat | Every new conversation first gets the decisions you made; this page was made anew |
 
 The full record: [`CHANGELOG.md`](CHANGELOG.md).
 

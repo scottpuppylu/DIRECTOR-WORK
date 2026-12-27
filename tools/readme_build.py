@@ -19,9 +19,10 @@ Sources, all in templates/readme/ :
                  it is a new line; colours are the classes of STYLE; `{120|150}` in an attribute is 120 for Chinese and 150 for English,
                  `="{{m_push_p50}}"` is a measured number (one millisecond, one unit)
   `data-dark="1"` on the <svg>: the picture is dark for both themes
-  moving         `data-loop="12"` on the <svg> is the length of one round in seconds; `<g data-on="2">` comes in at 2 s and `<g data-on="2 5">`
-                 goes again at 5 s; `data-grow="2 5"` grows from the left between them. Without movement (the reader's system asks for less
-                 of it, or the program shows no animation) everything is there from the start; class `go` is what only makes sense moving
+  moving         what a picture says is there at every moment, because a reader may scroll to it at any moment (KI-537). Only decoration
+                 moves: a dot, a light on a bar, a frame that lights in turn. It stands in `<g class="go">`, which a reader who asks his
+                 system for less movement does not get. `data-loop="12"` on the <svg> is the length of one round in seconds; inside `go`,
+                 `<g data-on="2 5">` is seen from 2 s to 5 s. Anywhere else data-on is an error
 A picture is made for each page that shows it, light / dark x wide / narrow (phone). GitHub picks one through <picture>. The dark narrow
 source is written `prefers-color-scheme:dark` without a space on purpose: for a reader who fixed the theme of his GitHub account
 its script switches on every source it reads as dark, whatever its width, and that would show the phone picture on a desktop.
@@ -52,7 +53,7 @@ STYLE = ("text{font-family:ui-sans-serif,-apple-system,'Segoe UI','PingFang TC',
          ".x{font-weight:700}.w{font-weight:600}.z{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}"
          ".go{display:none}@media (prefers-reduced-motion:no-preference){.go{display:inline}}")
 SHADOW = {"light": ".sh{filter:drop-shadow(0 5px 12px rgba(40,30,20,.13))}", "dark": ".sh{filter:drop-shadow(0 5px 12px rgba(0,0,0,.45))}"}
-MOVING = re.compile(r'\bdata-(on|grow)="([\d. ]+)"')
+MOVING = re.compile(r'\bdata-on="([\d. ]+)"')
 TEXT = re.compile(r"<text\b([^>]*)>\{\{(\w+)\}\}</text>")
 
 
@@ -63,29 +64,31 @@ def style(theme, used):
 
 
 def moving(source):
-    """(source with a class for each moving part, the CSS that moves them)."""
+    """(source with a class for each decoration that comes and goes, the CSS that moves it)."""
+    inside = []
+    for tag in re.finditer(r"<g\b[^>]*?(/?)>|</g>", source):  # what is said may not come and go
+        if tag.group(0) == "</g>":
+            inside.pop()
+        elif not tag.group(1):
+            inside.append("go" in re.findall(r"[\w-]+", (re.search(r'\bclass="([^"]*)"', tag.group(0)) or [""])[0]))
+            if MOVING.search(tag.group(0)) and not any(inside):
+                raise ValueError(f'{tag.group(0)} is not in <g class="go">: only decoration may come and go')
     loop = re.search(r'<svg\b[^>]*?\sdata-loop="([\d.]+)"', source)
     if not loop:
         return source, ""
     whole, rules = float(loop.group(1)), {}
 
     def one(match):
-        kind, times = match.group(1), [float(t) for t in match.group(2).split()]
-        start, stop = times[0], times[1] if len(times) > 1 else whole
-        name = rules.setdefault((kind, start, stop), f"k{len(rules)}")
-        return f'class="{name}"'
+        times = [float(t) for t in match.group(1).split()]
+        return f'class="{rules.setdefault((times[0], times[1] if len(times) > 1 else whole), f"k{len(rules)}")}"'
     source = MOVING.sub(one, source.replace(loop.group(0), loop.group(0).split(" data-loop=")[0]))
     css = []
-    for (kind, start, stop), name in rules.items():
+    for (start, stop), name in rules.items():
         def at(seconds):
             return f"{round(min(max(seconds, 0), whole) / whole * 100, 1):g}%"
-        if kind == "grow":
-            steps = f"0%,{at(start)}{{transform:scaleX(0)}}{at(stop)},100%{{transform:none}}"
-            css.append(f".{name}{{transform-box:fill-box;transform-origin:0 50%}}")
-        else:
-            end = min(stop, whole - 0.4)
-            steps = f"0%,{at(start)}{{opacity:0;transform:translateY(7px)}}{at(start + 0.4)},{at(end)}{{opacity:1;transform:none}}{at(end + 0.3)},100%{{opacity:0}}"
-        css.append(f"@media (prefers-reduced-motion:no-preference){{.{name}{{animation:{name} {whole:g}s linear infinite}}}}@keyframes {name}{{{steps}}}")
+        end = min(stop, whole - 0.4)
+        css.append(f"@media (prefers-reduced-motion:no-preference){{.{name}{{animation:{name} {whole:g}s linear infinite}}}}@keyframes {name}"
+                   f"{{0%,{at(start)}{{opacity:0}}{at(start + 0.4)},{at(end)}{{opacity:1}}{at(end + 0.3)},100%{{opacity:0}}}}")
     return source, "".join(css)
 
 
