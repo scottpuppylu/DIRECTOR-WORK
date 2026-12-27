@@ -476,11 +476,11 @@ def main(argv=None):
             return 0
         have = _load("have_it")
         if not " ".join(a.files).strip():  # KI-559: all there is, to choose from
-            print(have.ways(director, repo if director else None, whole=True))
+            print(have.with_ways(have.ways(director, repo if director else None, whole=True)))
             return 0
         state, session = runtime.project_state(repo) if director else None, runtime.own_session()
         there = bool(state and session and have.list_given(state, session))
-        print(have.LIST_AGAIN if there else have.give_list(state, session, director, repo) if state and session else have.ways(director, repo if director else None))
+        print(have.with_ways(have.LIST_AGAIN if there else have.give_list(state, session, director, repo) if state and session else have.ways(director, repo if director else None)))
         result = have.have(" ".join(a.files), director, repo if director else None)
         print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}{'' if result['found'] else '（字面上沒有；先照意思對「現成的」那份）'}"]))
         return 0
