@@ -9112,9 +9112,20 @@ def scratch_spots(rule, call):
     return spots
 
 
+def resets_nothing(call):
+    """Is this call `git reset --hard` (HEAD) alone, where git says nothing is there to lose? The branch stays where it is. Both entries ask here."""
+    given, folder = call.get("tool_input"), call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    command = given.get("command") if isinstance(given, dict) else None
+    if not isinstance(command, str) or not re.fullmatch(r"\s*git(?:\s+-C\s+[^\s;&|]+)?\s+reset\s+--hard(?:\s+HEAD)?\s*", command):
+        return False
+    return all(name == "git" and not git_loses(rest, folder) for name, rest in simple_commands(command, "powershell" if call.get("tool_name") == "PowerShell" else "bash"))
+
+
 def danger_hit(rules, lines, written, cwd, home, call=None):
     """The first rule a command line or a written path hits, or None."""
     for rule in rules:
+        if call is not None and rule["id"] == "D02" and any(rule["match"].search(line) for line in lines) and resets_nothing(call):
+            continue
         if call is not None and rule["id"] == "D04" and any(rule["match"].search(line) for line in lines) and (own_scratch(rule, call) or own_line(call)):
             continue
         if any(rule["match"].search(line) and not (rule["unless"] and rule["unless"].search(line)) for line in lines):
@@ -9686,9 +9697,8 @@ def judged(a, seen):
         gone = settled(data, name.startswith("mcp__") and load_consent().tool_kind(call.get("cwd") or os.getcwd(), name, re.match(r"mcp__.+?(?=__)|", name).group(0)))
         hits = [h for h in hits if h[1] not in gone]
     deny, ask = first(hits, "deny"), first(hits, "ask")
-    if a.mode == "block" and why and not stop and not a.only and label == "builtin" and not held_back and isinstance(command, str) \
-            and re.fullmatch(r"\s*git(?:\s+-C\s+[^\s;&|]+)?\s+reset\s+--hard(?:\s+HEAD)?\s*", command):
-        why = None  # git was asked (git_loses): nothing uncommitted is there to lose, and the branch stays where it is
+    if a.mode == "block" and why and not stop and not a.only and label == "builtin" and not held_back and resets_nothing(original):
+        why = None
     # KI-544: a stop with a way that takes nothing away is as good as the deny of the same rule, which knows no such way
     free = stop and COPY in stop[2] and label != "protected" and not held_back and all(h[1] == stop[0] for h in hits if h[0] == "deny")
     if stop and (free or not (a.mode == "block" and (deny or why))):  # 6.0.0 (KI-418): in every mode, asked or not

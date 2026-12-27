@@ -131,6 +131,40 @@ def test_610_544_work_is_put_aside_first(tmp):
     check("610 544 a guard that blocks still blocks what moves the branch", all(code == 2 for code, _ in said), [one for one in said if one[0] != 2])
 
 
+def test_610_570_both_entries_judge_a_reset_alike(tmp):
+    """KI-570: `git reset --hard` with nothing to lose goes, with uncommitted work it stops, and both entries of the hook (--rules and --hook pre-tool) say
+    the same of each line; what moves the branch, or stands with another command, stops as before."""
+    k, other = Undo610(tmp / "undo_both", "block", "worker"), tmp / "undo_both" / "other"
+    other.mkdir()
+    for argv in (["init", "-q"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"]):
+        k.run("git", "-C", other, *argv)
+    f502_write(other, {"b.txt": "b"})
+    k.run("git", "-C", other, "add", "b.txt")
+    f502_write(k.repo, {"new.txt": "not in git: a reset leaves it"})
+    sides = {"--rules": k.argv, "--hook": ["--hook", "pre-tool"]}
+
+    def both(line, tools=TOOLS):
+        out = {}
+        for side, k.argv in sides.items():
+            for _ in range(4):  # a busy computer says so and asks for the same line again
+                out[side] = k.line(line, tools=tools)
+                if "HOOK_BUSY" not in out[side][1]:
+                    break
+        return [code for code, _ in out.values()], out
+    away = f"git -C {other.as_posix()} reset --hard"
+    for state, lines in (("nothing to lose", {"git reset --hard": 0, "git reset --hard HEAD": 0, "git reset --hard HEAD~1": 2, away: 2, "git status; git reset --hard HEAD~1": 2}),
+                         ("uncommitted work", {"git reset --hard": 2, "git reset --hard HEAD": 2, f"git -C {k.repo.as_posix()} reset --hard": 2})):
+        if state == "uncommitted work":
+            _write_text(k.repo / "a.txt", "mine")
+        for line, want in lines.items():
+            codes, said = both(line)
+            check(f"610 570 {state}: {line.replace(other.as_posix(), 'OTHER').replace(k.repo.as_posix(), 'REPO')}: both {'stop' if want else 'let it go'}", codes == [want] * 2, said)
+    module, dirty = load_tool_240("hook_guard"), k.call("Bash", {"command": "git reset --hard"})
+    check("610 570 the one judgement of both", not module.resets_nothing(dirty), dirty)
+    module.git_loses = lambda rest, folder: ""
+    killed("610 570 it is git that says so", module.resets_nothing(dirty))
+
+
 def test_610_554_a_worktree_of_ones_own(tmp):
     """KI-554: a copy to test in, made in this conversation, on no branch, with nothing in it that is nowhere else, goes without a question. One fact less: asked as before."""
     k = Undo610(tmp / "own_tree")

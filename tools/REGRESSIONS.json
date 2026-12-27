@@ -7062,6 +7062,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "6.0.1 stopped a review signed Claude 總監 or Director Opus of the coordinator's own work; it still stops, and a person whose title only holds the word goes once the Director kept one line"
+    },
+    {
+      "name": "test_610_570_both_entries_judge_a_reset_alike",
+      "ki": "KI-570",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "git reset --hard with nothing uncommitted goes and with uncommitted work stops, the same through --rules and through --hook pre-tool; one that moves the branch stops in both"
     }
   ]
 }
