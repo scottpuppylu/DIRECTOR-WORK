@@ -575,7 +575,7 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     project = u610_project(tmp, "u529w", {"DIRECTOR/PLAN.md": "# 計劃\n"})
     code, out = u610_have(project, "幫我設計一套檢查流程", apart)
     check("529: a general request gets the ways that are installed", code == 0 and "done 報告 工單" in out and "RULES_TEXT.jsonl，搜檔名" in out, (code, out[:900]))
-    needs = ("檢查、驗收：`dw.py done 報告 工單` 逐條對；測試前 `dw.py pretest`；成品要真的打開看", "已經裝好、每天在用；要訂的是其中一種就接著用，只補缺的", "BRIEF.md 每項寫「怎麼算做到」")
+    needs = ("檢查、驗收：`dw.py done 報告 工單` 逐條對；測試前 `dw.py pretest`；成品要真的打開看", "都裝好了，接著用，只補缺的；回他寫「原有：…；這次補：…」", "BRIEF.md 每項寫「怎麼算做到」")
     check("529: with what each does, not only where it is written (three trials read the index alone and wrote their own)", all(w in out for w in needs), out[:1500])
     told_before = have.with_ways(have.LIST_AGAIN)  # he had the list already
     check("529: also to somebody who had the list, and never the index beside them", all(w in told_before for w in needs) and have.LIST_WAYS not in out, told_before)

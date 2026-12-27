@@ -7096,6 +7096,22 @@
       "expect": "a file this conversation made outside every project still stops and is given the way to a recycle folder on the same disk; for anybody else's nothing is offered"
     },
     {
+      "name": "test_610_580_the_file_he_named_by_its_way_in_the_project",
+      "ki": "KI-580",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file he named by its way in the project may be deleted by its whole path; another file of that name, a way out and a bare name two files have are asked about"
+    },
+    {
+      "name": "test_610_580_the_same_file_spelled_another_way",
+      "ki": "KI-580",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "twelve spellings of the file he named are that file; ten other files, a link that leads out and a name two files have are not"
+    },
+    {
       "name": "test_610_576_what_cannot_be_read_is_named",
       "ki": "KI-576",
       "added": "6.1.0",

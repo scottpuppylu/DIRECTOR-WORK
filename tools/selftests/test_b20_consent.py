@@ -1216,6 +1216,48 @@ def test_610_565_two_repositories_one_conversation(tmp):
             killed("610 565 one book for a conversation", good != look(broken) and good[0] == 2)
 
 
+def test_610_580_the_file_he_named_by_its_way_in_the_project(tmp):
+    """KI-580: he says evidence/b.txt, the agent deletes the same file by its whole path: one file, so his yes counts. Both sides are compared as real
+    places: the same name in another folder, a way out by .. or a link and a bare name that two files have are asked about."""
+    with f610_scope_room(tmp, "f610_580") as (k, talk):
+        shop = k.shop.as_posix()
+        for name in ("evidence/b.txt", "other/b.txt", "evidence/one.txt", "sub/evidence/b.txt", "sub/evidence/c.txt", "sub/evidence/d.txt", "b.txt"):
+            f502_write(k.shop, {name: "x"})
+        f502_write(k.other, {"evidence/one.txt": "x", "b.txt": "x"})
+        k.git(k.shop, "add", "-A")
+        k.git(k.shop, "commit", "-q", "-m", "files")
+        linked = (k.shop / "way", k.other / "evidence")
+        ki329_link(*linked)
+
+        rules = k.home / "rules.json"  # the tests lie in a folder called Temp, where a delete goes without a question: here it is a project like any other
+        rules.write_text(json.dumps(json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8")) | {"delete_check": {"skip": []}}, ensure_ascii=False), encoding="utf-8")
+
+        def goes(line, cwd):
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), "--rules", str(rules), "--mode", "block", "--profile", "worker"], capture_output=True, encoding="utf-8",
+                                  input=json.dumps(dict(k.call(k.said, line), cwd=str(cwd), tool_use_id=uuid.uuid4().hex)), env=dict(os.environ, CLAUDE_PROJECT_DIR=str(cwd)), timeout=180)
+            return done.returncode == 0, done.stdout + done.stderr
+
+        def asked(said, line, cwd=None):
+            """(was it recorded, does the delete then go, what was said)"""
+            code, out = k.command("grant", "--message", talk("a", k.user(said)), "--", *shlex.split(line), cwd=cwd or k.shop)
+            went, more = goes(line, cwd or k.shop)
+            return code == 0, went, out + more
+        yes = {"its way from the top": ("evidence/b.txt 用不到了，幫我永久刪掉", f"rm {shop}/evidence/b.txt"), "with a backslash": ("evidence\\b.txt 永久刪掉", f"rm {shop}/evidence/b.txt"),
+               "a round way to the same file": ("evidence/b.txt 永久刪掉", f"rm {shop}/other/../evidence/b.txt"), "a bare name only one file has": ("把 c.txt 永久刪掉", f"rm {shop}/sub/evidence/c.txt"), "the one on top": ("把 b.txt 永久刪掉", f"rm {shop}/b.txt")}
+        no = {"the same name in another folder": ("other/b.txt 永久刪掉", f"rm {shop}/evidence/b.txt"), "a way out by ..": ("evidence/b.txt 永久刪掉", f"rm {shop}/evidence/../other/b.txt"),
+              "in another project": ("evidence/one.txt 永久刪掉", f"rm {k.other.as_posix()}/evidence/one.txt"), "a bare name two files have": ("把 b.txt 永久刪掉", f"rm {shop}/evidence/b.txt"),
+              **({"through a link that leads elsewhere": ("way/one.txt 永久刪掉", f"rm {shop}/way/one.txt"), "the same, written short": ("way/one.txt 永久刪掉", "rm way/one.txt"), "a bare name behind a link": ("把 one.txt 永久刪掉", f"rm {shop}/way/one.txt")} if linked else {})}
+        got = {what: asked(*case) for what, case in no.items()}
+        check("610 580 not surely the file he named: not recorded, and it does not go", not any(done or went for done, went, _ in got.values()), {what: (*row[:2], row[2][:260]) for what, row in got.items() if any(row[:2])})
+        check("610 580 two files of that name: it says so", "還有同名的" in got["a bare name two files have"][2], got["a bare name two files have"][2])
+        got = asked("evidence/b.txt 永久刪掉", f"rm {shop}/sub/evidence/b.txt", k.shop / "sub")
+        check("610 580 the same words are two files, from the top and from the folder it runs in: asked", got[:2] == (False, False), got)
+        got = {what: asked(*case) for what, case in yes.items()}
+        check("610 580 the same file: recorded, and it goes", all(done and went for done, went, _ in got.values()), {what: (*row[:2], row[2][-700:]) for what, row in got.items() if not all(row[:2])})
+        got = asked("evidence/d.txt 永久刪掉", f"rm {shop}/sub/evidence/d.txt", k.shop / "sub")
+        check("610 580 from the folder it runs in: recorded, and it goes", got[:2] == (True, True), got)
+
+
 def test_610_576_what_cannot_be_read_is_named(tmp):
     """KI-576: a conversation that may not be read (the sandbox of a platform) is named as that, with what to do; a records folder that cannot be written in
     says so as before. Refused in both, and nothing is recorded."""

@@ -458,7 +458,7 @@ LIST_WAYS = ("做法（已裝好、每天在用，接著用，只補缺的）：
 # What somebody gets who asks by himself (dw.py have): each way with what it does and the call for it, in place of the index above. 2026-12-27, trials with a real model: with
 # these lines it built on the checks that are installed, with the index alone it had read the same list and wrote its own from nothing.
 WAYS = (
-    "這些做法已經裝好、每天在用；要訂的是其中一種就接著用，只補缺的：",
+    "都裝好了，接著用，只補缺的；回他寫「原有：…；這次補：…」：",
     "- 發想：每一步先想有沒有更好的做法，大事先查別人怎麼做再提案（PURPOSE.md、docs/01、docs/06b）",
     "- 談需求：BRIEF.md 每項寫「怎麼算做到」，使用者確認才開工（docs/12）",
     "- 派工：工單寫範圍和驗收條件，`dw.py dispatch 工單`（docs/02）",

@@ -1215,11 +1215,51 @@ def deletion(action):
     return action["kind"] in ("branch", "worktree") or bool(action.get("gone"))
 
 
+def stands(action, name):
+    """KI-580: (the ways to write this whole path from the top of the project and from the folder the command runs in, is it where it says).
+    Both sides are compared as real places: below a link that leads elsewhere there is no such way, nor when the same words are another thing seen
+    from the other folder."""
+    here = action.get("folder")
+    if not here or not os.path.isabs(name):
+        return [], True
+    top, place, ways, straight = _load("_runtime").git_folders(str(here))[0], real(name), [], True
+    bases = [os.path.normpath(str(b)) for b in dict.fromkeys((str(top or here), str(here)))]
+    for base in bases:
+        full, low = os.path.normpath(name), os.path.normcase(base).rstrip("\\/") + os.sep
+        if not os.path.normcase(full).startswith(low):
+            continue
+        way = full[len(low):]
+        if real(base) / os.path.normcase(way) != place:
+            straight = False
+        elif not any(os.path.lexists(os.path.join(b, way)) and real(os.path.join(b, way)) != place for b in bases):
+            ways.append(way.replace("\\", "/"))
+    for word in (action.get("called") or {}).get(name, []):  # as the command writes it: the name may be the place its link leads to
+        if not os.path.isabs(word) and re.search(r"[\\/]", word) and not re.search(r"[*?$%~]", word):
+            straight = straight and os.path.normcase(os.path.normpath(os.path.join(real(here), word))) == str(place)
+    return ways, straight
+
+
+def only_one(top, name, place):
+    """Is there no other file of this name in the project at TOP? Files git leaves out are not looked at; what git cannot say is no."""
+    word = re.sub(r"([\[*?])", r"[\1]", name)
+    found = _load("hook_guard").git_text(top, "-c", "core.quotepath=off", "ls-files", "-co", "-z", "--exclude-standard", "--", f":(glob{',icase' if os.name == 'nt' else ''})**/{word}")
+    return found is not None and all(real(os.path.join(top, one)) == pathlib.Path(place) or not os.path.lexists(os.path.join(top, one)) for one in found.split("\0") if one)
+
+
+def bare_counts(action, name):
+    """KI-580: may the name of this file alone, without its folder, stand for it? Not below a link, and not when the project has another one."""
+    here = action.get("folder")
+    top = _load("_runtime").git_folders(str(here))[0] if here and os.path.isabs(name) and not os.path.isdir(name) else None
+    return top is None or stands(action, name)[1] and (real(name).parent == real(top) or only_one(str(top), re.split(r"[\\/]", name.rstrip("\\/"))[-1], str(real(name))))  # the file on top of the project is called so in full
+
+
 def spelled(action, name):
     """[(a spelling of this target that counts as its name, compare it as a path)]. 6.0.0: of a folder only its name and its path are; `.`, `..`,
     `./`, `x/..`, `*`, `~` and `$PWD` say where somebody stands and stand in any text. A whole disk has none; the home folder and what it is in
     have only their full path."""
-    words, tree = [name, *(action.get("called") or {}).get(name, [])], action["kind"] == "worktree"
+    ways, straight = stands(action, name)
+    words = [name, *(w for w in (action.get("called") or {}).get(name, []) if straight or os.path.isabs(w)), *ways]  # below a link: only a whole path (KI-580)
+    tree = action["kind"] == "worktree"
     if not os.path.isabs(name):
         return [(w, tree) for w in words]
     flat = lambda x: re.sub(r"^(?:\./+)+", "", re.sub(r"\\+", "/", x)).rstrip("/")  # noqa: E731
@@ -1230,7 +1270,7 @@ def spelled(action, name):
         words = [name]
     own = full.rsplit("/", 1)[-1].lower()  # KI-437: '~$offer.docx' starts so because it is called so
     words = dict.fromkeys(w for w in map(flat, words) if re.search(r"\w", w.rsplit("/", 1)[-1]) and (w.lower() == own or not re.search(r"[*?$%~]", w[:1])))
-    return [(w, tree or os.path.isabs(w)) for w in words]
+    return [(w, tree or "/" in w) for w in words]  # Windows: Evidence/B.txt is evidence/b.txt; a bare name is compared as it is written
 
 
 def own_way(action):
@@ -1242,7 +1282,13 @@ def not_named(action, texts):
     """Names of a deletion that stand in none of the texts; none when the project deletes by another rule of its own."""
     if own_way(action):
         return []
-    return [n for n in action["names"] if not any(whole_name(t, w, path, os.path.isabs(n)) for t in texts for w, path in spelled(action, n))]
+    return [n for n in action["names"] if not any(whole_name(t, w, path, os.path.isabs(n)) and ("/" in w or bare_counts(action, n)) for w, path in spelled(action, n) for t in texts)]
+
+
+def which_one(action, names, texts):
+    """What to add when he did say a name, but it does not tell which file (KI-580)."""
+    said = [n for n in names if any(whole_name(t, w, path, True) for w, path in spelled(action, n) if "/" not in w for t in texts)]
+    return f"。他只說了檔名，專案裡還有同名的，或它在連結後面：問他是不是 {'、'.join(said)}" if said else ""
 
 
 NOBODYS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".dw_state", FOLDER, ".dw_delete_guard.jsonl"}  # caches, and what DW itself writes when it asks
@@ -1563,7 +1609,7 @@ def look_up(action, call, now=None):
                 texts = evidence(book, grant)
                 left = not_named(action, texts) if deletion(action) else []
                 if left:
-                    raise NoConsent(f"引用的訊息和清單都沒有提到 {'、'.join(left)}")
+                    raise NoConsent(f"引用的訊息和清單都沒有提到 {'、'.join(left)}{which_one(action, left, texts)}")
                 more = came_since(grant, action, book)
                 if more:
                     raise NoConsent(more)
@@ -2451,7 +2497,7 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
     left = not_named(action, evidence(book, record)) if deletion(action) else evidence(book, record) and []
     if left:
         near = "\n".join(f"  [{i}] {shown(t, 120)}" for i, t in who_names(path, cite["offset"], action, left))
-        raise NoConsent(f"刪除要點名：使用者那則和你引用的訊息都沒有提到 {'、'.join(left)}。列出名稱的那則（你的清單、選項卡）用 --context <編號> 帶上，"
+        raise NoConsent(f"刪除要點名：使用者那則和你引用的訊息都沒有提到 {'、'.join(left)}{which_one(action, left, evidence(book, record))}。列出名稱的那則（你的清單、選項卡）用 --context <編號> 帶上，"
                         "或用 --list <清單檔>" + (f"。之前提到它的有：\n{near}" if near else "。之前的對話也沒有提到：先列給使用者看"))
     if action["kind"] not in ("mcp", "run", *OWN_KINDS) and remote_moved(path, cite["offset"], action, record):
         raise NoConsent("使用者說完之後改過 git 遠端設定：先告訴使用者現在會推到哪裡，等他回覆再記錄")
