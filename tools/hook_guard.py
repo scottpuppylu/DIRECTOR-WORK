@@ -5013,6 +5013,17 @@ def trash_words(name, rest, folder):
     return [arg_path(w, folder) for w in out]
 
 
+def near_name(path, cwd):
+    """PATH as a line run in CWD names it: from there when both are on one disk, else in full. KI-598: both by their whole names; a project opened
+    through a link had only one of them so, and on another disk that was an error that stopped the call."""
+    whole = load_runtime().whole
+    path, here = whole(path), whole(cwd)
+    try:
+        return os.path.relpath(path, here).replace("\\", "/")
+    except ValueError:
+        return path.as_posix()
+
+
 def trash_line(call, named, base):
     """(the line that moves what this delete names into a recycle folder, whose it is), or ("", why must_stay() or spare_place() is against it)."""
     paths = []
@@ -5030,7 +5041,7 @@ def trash_line(call, named, base):
     root = load_common().shell_word(str(top).replace("\\", "/")) if more and top else ""
     if stays or more and not root:
         return "", stays
-    near = [os.path.relpath(p, call.get("cwd") or base).replace("\\", "/") for p in paths]
+    near = [near_name(p, call.get("cwd") or base) for p in paths]
     tool = str(pathlib.Path(__file__).with_name("delete_guard.py")).replace("\\", "/")
     return f'python -I -X utf8 "{tool}" --trash {load_common().shell_words(near)}{more}{root}', root or "專案"
 
@@ -5076,6 +5087,57 @@ def others_note(others, total, cwd):
     return f"{total} 個檔裡有 {len(short)} 個不是這段對話做的：{' '.join(quote_blank(p) for p in short[:20])}{more}"
 
 
+def lies_in(word, cwd, scratch, follow=False):
+    """KI-598: where the things this word of a delete names really lie, links followed. A link to a file, or one that leads nowhere, is itself what goes,
+    so its own folder counts (not with FOLLOW: shred writes over the file behind it); a link to a folder counts as that folder, for some programs go
+    into it. What only the shell knows ($NAME) is read as far as it is written, and not at all before SCRATCH(text) names a scratch folder."""
+    text, cwd = os.path.expanduser(str(word)).replace("\\", "/"), cwd or os.getcwd()
+    text = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", text) if os.name == "nt" else text
+
+    def real(path):
+        if follow or path.endswith("/") or os.path.isdir(os.path.join(cwd, path)):
+            return rule_path(path, cwd).rstrip("/")
+        return rule_path(os.path.dirname(path) or ".", cwd).rstrip("/") + "/" + os.path.basename(path)
+    known = re.split(r"[$%`]", text, maxsplit=1)
+    if len(known) > 1:
+        text = known[0].rpartition("/")[0] + "/x"
+        if not scratch(text):
+            return []
+    if not re.search(r"[*?\[]", text) or os.path.lexists(os.path.join(cwd, text)):
+        return [real(text)]
+    at, end = next(m.start() for m in re.finditer(r"[^/]*[*?\[]", text)), time.monotonic() + 3
+    top, parts = os.path.join(cwd, text[:at] or "."), text[at:].rstrip("/").split("/")
+    out = [f"{rule_path(top, None).rstrip('/')}/{'/'.join(parts)}"]  # what is reached without a link lies here
+
+    def look(folder, parts):
+        """Every link on the way of the pattern; what the last part of it finds goes itself."""
+        if time.monotonic() > end:
+            raise TimeoutError
+        part, more = parts[0], parts[1:]
+        if re.search(r"[*?\[]", part):
+            if not more:
+                return
+            with os.scandir(folder) as rows:
+                found = [(one.path, one.stat(follow_symlinks=False)) for one in rows if fnmatch.fnmatch(one.name, part)]
+        else:
+            found = [(os.path.join(folder, part), os.lstat(os.path.join(folder, part)))]
+        for path, info in found:
+            if is_link(info) and more and next(glob.iglob(os.path.join(path, *more)), None) is None:
+                continue  # nothing behind it that the pattern takes
+            if is_link(info):
+                out.append(real("/".join((path.replace("\\", "/"), *(re.sub(r".*[*?\[].*", "x", m) for m in more)))))
+            elif more and stat.S_ISDIR(info.st_mode):
+                with contextlib.suppress(FileNotFoundError, PermissionError):
+                    look(path, more)
+    try:
+        look(top, parts)
+    except TimeoutError:
+        return ["/"]  # too many to look at: asked
+    except OSError:
+        pass  # nothing there
+    return out
+
+
 def delete_check(data, hits, commands, cwd, home, now=None, call=None):
     """5.0.0 (KI-165, KI-167): a G10 delete needs a fresh delete_guard.py --record pass for every path first (the keep /
     reclaim lists do not overlap and nothing still names the path); scratch, temp and cache folders (delete_check.skip)
@@ -5091,9 +5153,16 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
     # a scratch, temp or cache folder counts only when the command itself names it, not because the hook runs there
     # 6.0.0 (KI-475): nor does one the name leaves again (Temp/../../Roaming): it is read with its .. worked out
     settled = lambda word: posixpath.normpath(str(word).replace("\\", "/")) if ".." in str(word) else word  # noqa: E731
+    by_name = lambda text: any(under_glob(g, text, home) for g in conf["skip"])  # noqa: E731
     scratch = bool(named) and all(any(under_glob(g, word, home) and under_glob(g, settled(word), home) for g in conf["skip"]) for word, _ in named)
+    shell = "powershell" if call and call.get("tool_name") == "PowerShell" else "bash"
+    line = line_text(call) if call else ""
+    base = delete_folder(commands, cwd, strip_heredocs(line) if shell == "bash" else line, shell)
+    roots, evidence = temp_places(call or {"cwd": cwd}) if scratch else ([], [])
+    if scratch:  # 6.1.0 (KI-598): it has to lie in one too: a link in a scratch folder can lead into a project. The folder of the system may be a link itself
+        follow = any(name.lower() == "shred" for name, _ in commands)
+        scratch = all(by_name(real) or any((real + "/").startswith(r + "/") for r in roots) for word, _ in named for real in lies_in(word, base or cwd, by_name, follow))
     if scratch and call:  # 6.1.0 (KI-541): the whole folder of the system or the project, and evidence, are nobody's scratch
-        roots, evidence = temp_places(call)
         places = [full or rule_path(os.path.dirname(word), cwd) for word, full in named]
         scratch = not any(p.rstrip("/") in roots or any((p + "/").startswith(e + "/") or (e + "/").startswith(p + "/") for e in evidence) for p in places)
     # 5.1.0 (KI-298): a wildcard or a whole folder in a scratch folder several agents share; a cache in it is nobody's
@@ -5104,9 +5173,6 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
                    if name.lower() in ("find", "remove-item", "ri", "rm", "del", "erase", "rd") for w in words)
     if scratch and (not wide or filtered):  # names written out one by one are a list somebody chose
         return rest
-    shell = "powershell" if call and call.get("tool_name") == "PowerShell" else "bash"
-    line = line_text(call) if call else ""
-    base = delete_folder(commands, cwd, strip_heredocs(line) if shell == "bash" else line, shell)
     files = None
     if named and call and base:
         files = files_taken([(w, full and arg_path(w, base)) for w, full in (wide if scratch else named)], base)

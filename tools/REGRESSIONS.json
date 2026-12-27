@@ -7128,6 +7128,22 @@
       "expect": "git subtree push is asked about as any push in both hooks; a commit message, a file name, a search or another subtree command is not"
     },
     {
+      "name": "test_610_598_guard_a_link_in_a_scratch_folder",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete whose name goes through a link in a scratch folder is asked about when the thing lies in a project, also by a pattern, after a cd, in PowerShell and with shred; a thing in a scratch folder, a link to another one, a link that leads nowhere and a temporary folder of the system that is a link itself are not"
+    },
+    {
+      "name": "test_610_598_guard_the_line_it_prints",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the line to the recycle folder names the file from where it runs, and works there, however the project was opened; on another disk it is the whole name and no error"
+    },
+    {
       "name": "test_610_592_a_director_outside_the_repository",
       "ki": "KI-592",
       "added": "6.1.0",
