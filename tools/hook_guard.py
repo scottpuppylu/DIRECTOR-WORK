@@ -1006,13 +1006,6 @@ def filter_files(name, rest):
     return False
 
 
-def script_output(script):
-    """5.0.0 KI-220: what a bash $(...) / `...` with this script prints (static_output), else None."""
-    own = []
-    parse_seps(script, "bash", {}, own)
-    return static_output(own, "bash")
-
-
 def parse(command, shell="bash"):
     """Simple commands of a shell line as word lists; also the commands inside $(...) / `...` in double quotes.
     In Bash a here-document body is not a command (strip_heredocs). 5.0.0 KI-212: parse_seps without the separators."""
@@ -4205,7 +4198,7 @@ def lasting_yes(tool, own, kind=None):
 def mcp_question(call, data, profile="worker", now=None, config=None):
     """6.0.0 (KI-410): the text to give back INSTEAD of running this MCP call, or None: run it. Nothing is concluded from the name.
     A tool whose name holds a word of a rule (paying, sending, deleting, settings: MCP_ASKED) waits until somebody has read what it does
-    and the Director has registered it, once for the project, in every mode. Of a server somebody has read (mcp_read of the rules file, or consent.py
+    and the Director has registered it, once for the project (a plug-in of the user that only looks: once for the computer), in every mode. Of a server somebody has read (mcp_read of the rules file, or consent.py
     tool SERVER KIND --asks) only the listed tools come back, each once per conversation and agent. Of any other server a tool that acts does, and the
     text asks for the whole server at once: the answer about one says nothing about another (KI-533: apply_migration after create_api_key). A name that
     begins with a reading word is let go there as until 6.0.1, but not in a server registered as one that pays, sends or deletes. A tool registered as one that looks
@@ -6787,6 +6780,9 @@ def common_dir(folder):
     return rule_path(os.path.join(str(folder), found), None) if found else None
 
 
+TREE_FORM = "only the form `git worktree remove PATH` can be released (no --force, no prune)"
+
+
 def release_action(words):
     """(action, "") of a git command that a yes can release, (None, what to change) when it is a push or a worktree
     removal in another form, (None, None) for any other command."""
@@ -6817,9 +6813,10 @@ def release_action(words):
             return None, "a published tag is never deleted"
         return {"kind": "push", "folders": folders, "remote": names[0], "names": names[1:], "tags": set(tags), "gone": gone, **({"no_tags": True} if "--no-follow-tags" in rest else {})}, ""
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
-        if len(rest) != 2 or rest[0] == "prune" or rest[1].startswith("-"):
-            return None, "only the form `git worktree remove PATH` can be released (no --force, no prune)"
-        return {"kind": "worktree", "folders": folders, "names": [rest[1]]}, ""
+        words = [w for w in rest if w not in ("--force", "-f")]
+        if len(words) != 2 or words[0] == "prune" or words[1].startswith("-") or len(rest) > 3:
+            return None, TREE_FORM
+        return {"kind": "worktree", "folders": folders, "names": [words[1]], "force": len(rest) > 2}, ""
     return None, None
 
 
@@ -6902,7 +6899,27 @@ def only_here(action):
     return out
 
 
-def action_facts(action):
+def own_tree(call, path):
+    """KI-554: may this worktree go unasked? It was made by a finished call of this agent (git wrote its .git file then), is on no branch, holds nothing
+    that is not committed but caches of Python tools, and a branch has its commit. What cannot be seen is a no."""
+    left = git_text(path, "status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none")
+    if left is None or not all(re.match(r'(?:\?\?|!!) "?(?:.*/)?(?:__pycache__|\.(?:pytest|mypy|ruff)_cache)/', line) for line in left.splitlines()):
+        return False
+    if git_text(path, "symbolic-ref", "-q", "HEAD") or not git_text(path, "for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads", "refs/remotes"):
+        return False
+    with contextlib.suppress(OSError, ValueError):
+        made = os.lstat(os.path.join(path, ".git")).st_mtime
+        for one in (agent_calls(call) or ([],))[0]:
+            if one["ok"] and one["tool"] in SHELL_TOOLS and one["from"] - OWN_SLACK <= made <= one["to"] + OWN_SLACK:
+                shell = "powershell" if one["tool"] == "PowerShell" else "bash"
+                for name, rest in simple_commands(resolve_names(str(one["input"].get("command")), shell)[0], shell):
+                    sub, args = git_split(rest) if name == "git" else ("", [])
+                    if sub == "worktree" and args[:1] == ["add"] and path.rsplit("/", 1)[-1] in [rule_path(str(a), "/").rsplit("/", 1)[-1] for a in args[1:]]:
+                        return True
+    return False
+
+
+def action_facts(action, call=None):
     """"" with the facts of the action filled in from git (which remote, what the branches point at, which worktree), or
     why nothing can release it."""
     if action["kind"] == "run":
@@ -6929,7 +6946,8 @@ def action_facts(action):
         return "這個路徑不是這個版本庫的工作樹"
     tail = action["path"].rsplit("/", 1)[-1]
     action["unique"] = sum(t.rsplit("/", 1)[-1] == tail for t in trees) == 1
-    return ""
+    action["own"] = call is not None and own_tree(call, action["path"])
+    return TREE_FORM if action["force"] and not action["own"] else ""
 
 
 def consent_action(action, text):
@@ -6994,7 +7012,10 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
         out += sep
         if action:
             try:
-                why = action_facts(action)
+                why = action_facts(action, call)
+                if action.get("own"):
+                    out += " git version " + text[length:]
+                    continue
                 found, why = consent.check(consent_action(action, text[:length]), call, now) if not why else (None, why)
             except GitSilent as error:  # not known is never a yes
                 found, why = None, str(error)
@@ -9137,9 +9158,9 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     left, notes = call, []
     if isinstance(call.get("tool_input"), dict) and isinstance(call["tool_input"].get("command"), str) and call.get("tool_name") in SHELL_TOOLS:
         shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
-        line = strip_heredocs(call["tool_input"]["command"]) if shell == "bash" else call["tool_input"]["command"]
-        line, agreed_to, notes = released(call, line, shell, data=data, profile="director" if seen["director"] else "worker")
-        if agreed_to:  # 6.0.0 (KI-418): what the user agreed to is no danger any more
+        sent = strip_heredocs(call["tool_input"]["command"]) if shell == "bash" else call["tool_input"]["command"]
+        line, _, notes = released(call, sent, shell, data=data, profile="director" if seen["director"] else "worker")
+        if line != sent:  # 6.0.0 (KI-418): what the user agreed to is no danger any more
             left = dict(call, tool_input=dict(call["tool_input"], command=line))
             lines = call_facts(left, [])[0]
     hit = danger_hit(rules, lines, written, cwd, home, call)
@@ -9454,11 +9475,12 @@ def judged(a, seen):
     if isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS and not a.only:
         # 5.1.0 (KI-299, KI-328), 6.0.0 (KI-372): the PO's yes on record lets exactly that push / removal / delete through
         try:
-            command, approved, notes = released(call, command, shell, data=data, profile=a.profile)
+            sent, (command, approved, notes) = command, released(call, command, shell, data=data, profile=a.profile)
         except Exception as error:  # noqa: BLE001 - no release then, the checks below judge the line as it is
-            approved, notes = [], [f"the conversation could not be read: {type(error).__name__}"]
-        if approved:
+            sent, approved, notes = command, [], [f"the conversation could not be read: {type(error).__name__}"]
+        if command != sent:
             call = dict(call, tool_input=dict(call["tool_input"], command=command))
+        if approved:
             release_log(a, original, approved)
     held_back = consent_writer(original, command, sessions, a.profile) if call.get("tool_name") in SHELL_TOOLS else None
     if held_back and a.mode == "remind" and held_back.endswith(f"{UNSURE}]") and told_already(original, "consent"):

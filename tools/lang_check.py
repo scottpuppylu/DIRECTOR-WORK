@@ -631,7 +631,6 @@ def hook(kind, settings, state, raw):
 
 
 # ------------------------------------------------------------------ plain words (P-PLAIN) ------------------------------
-PLAIN_KINDS = ("CODE", "TERM", "ENGLISH", "LONG")
 CJK = "㐀-䶿一-鿿豈-﫿぀-ヿ가-힯"
 CODE = re.compile(r"(?<![A-Za-z0-9_\-/\\.])([A-Z][A-Z0-9]*-\d+[A-Za-z]?)(?![A-Za-z0-9_\-/\\]|\.[A-Za-z0-9])")
 NOT_CODES = ("UTF", "SHA", "ISO", "IEC", "CP", "MD")  # standards, not project codes (UTF-8, SHA-256, ISO-8601)

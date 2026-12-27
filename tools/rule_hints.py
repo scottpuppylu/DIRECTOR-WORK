@@ -122,7 +122,6 @@ DEFAULTS = {
 }
 SEND_TOOLS = re.compile(r"^(?:SendMessage|mcp__.*send_message)$")
 START_TOOLS = re.compile(r"^(?:mcp__.*start_session)$")
-AGENT_TOOLS = re.compile(r"^(?:Agent|Task)$")  # the default subagent tools; agent_tools() adds the variants' own
 AGENT_PROMPT_FIELD = "prompt"
 _AGENT_TABLE = {}  # tools folder -> {tool name: (prompt fields)}, read once a process
 WRITE_TOOLS = re.compile(r"^(?:Write|Edit|MultiEdit|NotebookEdit|apply_patch|mcp__.*(?:write|edit|create_file)\w*)$")

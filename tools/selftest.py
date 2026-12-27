@@ -5573,10 +5573,8 @@ def test_audit_names(tmp):
     got = audit.container_id(nothing, marker)
     check("/.dockerenv without an ID in mountinfo gives the host name", got not in ("", "host")
           and all(c.isalnum() or c in "._-" for c in got), got)
-    saved = os.environ.get("DW_WORKER_NAME")
     made = set()
-    try:
-        os.environ["DW_WORKER_NAME"] = "w/1 x"
+    with env_patch({"DW_WORKER_NAME": "w/1 x"}):
         check("DW_WORKER_NAME wins and is made safe", audit.worker_name(folder) == "w_1_x", audit.worker_name(folder))
         os.environ.pop("DW_WORKER_NAME")
         check("without DW_WORKER_NAME the folder name is used", audit.worker_name(folder) == "audit_names")
@@ -5588,11 +5586,6 @@ def test_audit_names(tmp):
                 for i in range(3):
                     audit.append_entry(path, audit.hook_entry({"tool_name": "Bash", "tool_input": {"n": i}}))
                 made.add(path)
-    finally:
-        if saved is None:
-            os.environ.pop("DW_WORKER_NAME", None)
-        else:
-            os.environ["DW_WORKER_NAME"] = saved
     names = sorted(pathlib.Path(p).name for p in made)
     check("two names x two containers give four files", names == ["w1-0f9e8d7c6b5a.jsonl", "w1-a1b2c3d4e5f6.jsonl",
           "w2-0f9e8d7c6b5a.jsonl", "w2-a1b2c3d4e5f6.jsonl"], str(names))
@@ -5764,18 +5757,9 @@ def test_review(tmp):
     check("the prompt masks a secret-named field whole", "SYNTH_REVIEW_TAIL" not in prompt and "[MASKED:field]" in prompt, prompt)
 
     def review_leaks(module):
-        keep = {k: os.environ.get(k) for k in ("CLAUDE_CODE_EXECPATH", "FAKE_REVIEW_MODE", "FAKE_REVIEW_LOG", "DW_HOOK_REVIEW")}
-        os.environ.update(CLAUDE_CODE_EXECPATH=str(fake), FAKE_REVIEW_MODE="ok", FAKE_REVIEW_LOG=str(calls_log))
-        os.environ.pop("DW_HOOK_REVIEW", None)
         before = len(calls())
-        try:
+        with env_patch({"CLAUDE_CODE_EXECPATH": str(fake), "FAKE_REVIEW_MODE": "ok", "FAKE_REVIEW_LOG": str(calls_log)}, pop=("DW_HOOK_REVIEW",)):
             module.review(data["review"], leak_call, "G20", "test")
-        finally:
-            for k, v in keep.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
         seen = calls()
         return len(seen) == before or "SYNTH_REVIEW_TAIL" in seen[-1]["argv"][-1]
     real = mutant(TOOLS / "hook_guard.py", [], "hook_guard_review_real")
@@ -18829,18 +18813,11 @@ def test_plain_compound_400(tmp):
     good, bad = d / "good.md", d / "bad.md"
     good.write_text("".join(text for text, want in PLAIN_COMPOUND_CASES if not want), encoding="utf-8")
     bad.write_text("".join(text for text, want in PLAIN_COMPOUND_CASES if want), encoding="utf-8")
-    old = os.environ.get("DW_VALE")
-    os.environ["DW_VALE"] = "off"
-    try:
+    with env_patch({"DW_VALE": "off"}):
         expect("plain compound 4.0.0: explained compounds are not reported", t, 0, "--plain", good, "--glossary",
                glossary, says="PLAIN_CHECK: OK warns=0", lacks="WARN PLAIN")
         expect("plain compound 4.0.0: the unexplained ones still are", t, 0, "--plain", bad, "--glossary", glossary,
                says=["PLAIN_TERM line 1: 凍結", "PLAIN_CODE line 4: OD-12", "PLAIN_CHECK: WARN warns=2"])
-    finally:
-        if old is None:
-            os.environ.pop("DW_VALE", None)
-        else:
-            os.environ["DW_VALE"] = old
     for name, swaps in (
             ("no compound step", [("    if tail:\n        after = after[tail.end():]", "    if False:\n        pass")]),
             ("particles no longer stop a compound",
@@ -19160,10 +19137,8 @@ def test_ci_receipt_400(tmp):
     _write_text(record, clean)
     _write_text(runs, json.dumps(good_runs))
     _write_text(workflows, json.dumps([{"id": 11, "path": ".github/workflows/ci.yml"}]))
-    old = {k: os.environ.get(k) for k in ("DW_GH", "CI400_MODE", "CI400_DIR")}
     fake = _write_text(flows / "fake_gh.py", CI400_FAKE_GH)
-    try:
-        os.environ["DW_GH"] = "off"
+    with env_patch({"DW_GH": "off"}, pop=("CI400_MODE", "CI400_DIR")):
         expect("ci400: gh off: INVALID", d, 2, "ci", "--director", director, "--repo", base,
                says=["DELIVERY_CI: INVALID", "gh 不能用"])
         expect("ci400: only one saved file: INVALID", d, 2, "ci", "--director", director, "--repo", base,
@@ -19183,9 +19158,6 @@ def test_ci_receipt_400(tmp):
         expect("ci400: gh printing junk: INVALID", d, 2, "ci", "--director", director, "--repo", base,
                says="DELIVERY_CI: INVALID")
         check("ci400: nothing written on INVALID", "\"ci\"" not in record.read_text(encoding="utf-8"))
-    finally:
-        for key, value in old.items():
-            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
     # 5.0.0 (KI-070): not set = on, because the delivered commit has a workflow; false turns it off; true on
     expect("ci400: no receipt and no option, the commit has a workflow: CI_RECEIPT_MISSING", d, 1, "check",
            "--director", director, "--repo", base, says="CI_RECEIPT_MISSING")
@@ -19264,8 +19236,7 @@ def test_ci_receipt_400(tmp):
     def gh_wrong(module):
         """gh off and gh failing must raise Invalid."""
         wrong = []
-        old_gh, old_mode, old_dir = (os.environ.get(k) for k in ("DW_GH", "CI400_MODE", "CI400_DIR"))
-        try:
+        with env_patch(pop=("DW_GH", "CI400_MODE", "CI400_DIR")):
             for env in ({"DW_GH": "off"}, {"DW_GH": str(fake), "CI400_MODE": "fail", "CI400_DIR": str(flows)}):
                 os.environ.update(env)
                 try:
@@ -19275,9 +19246,6 @@ def test_ci_receipt_400(tmp):
                     pass
                 except Exception as error:
                     wrong.append(f"{env}: {type(error).__name__}")
-        finally:
-            for key, value in (("DW_GH", old_gh), ("CI400_MODE", old_mode), ("CI400_DIR", old_dir)):
-                os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
         return wrong
 
     def wrong_with(module):
@@ -22424,9 +22392,7 @@ def test_runtime_known_400(tmp):
            says="ACCOUNT: NOT_AVAILABLE runtime.usage.accounts unset")
     settings, base = rt.load_runtime(str(config(usage={"accounts": {"A": "ua.json", "B": "ub.json"},
                                                        "account_env": "DW_SELFTEST_ACCOUNT_B8C"})))
-    old_env = os.environ.pop("DW_SELFTEST_ACCOUNT_B8C", None)
-    try:
-        os.environ["DW_SELFTEST_ACCOUNT_B8C"] = "A"
+    with env_patch({"DW_SELFTEST_ACCOUNT_B8C": "A"}):
         got_a = ul.usage_source(settings, base)
         os.environ["DW_SELFTEST_ACCOUNT_B8C"] = "B"
         stop_b = sg.usage_stop(settings, base)
@@ -22436,10 +22402,6 @@ def test_runtime_known_400(tmp):
                         "b8c_stop_gate_ignores_accounts")
         if module is not None:
             mut_stop = module.usage_stop(settings, base)
-    finally:
-        os.environ.pop("DW_SELFTEST_ACCOUNT_B8C", None)
-        if old_env is not None:
-            os.environ["DW_SELFTEST_ACCOUNT_B8C"] = old_env
     check("b8c account: account_env picks the file",
           got_a[0] is not None and got_a[0].resolve() == (d / "ua.json").resolve() and got_a[1] == "A", str(got_a))
     check("b8c account: stop_gate's usage stop line reads the current account's file", stop_b == (True, 90.0),
@@ -35658,11 +35620,7 @@ def test_ki_327_secret_in_two_calls(tmp):
     store = top / "temp"
     store.mkdir(parents=True)
     path = TOOLS / "hook_guard.py"
-    keys = ("TMPDIR", "TEMP", "TMP")
-    kept = {k: os.environ.get(k) for k in keys}
-    try:
-        for k in keys:
-            os.environ[k] = str(store)
+    with env_patch(dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(store))):
         module = load_tool_240("hook_guard")
         if not hasattr(module, "Held"):
             work = top / "old"
@@ -35724,11 +35682,11 @@ def test_ki_327_secret_in_two_calls(tmp):
         check("ki327 a session id cannot name another folder", pathlib.Path(module.Held({"session_id": "../../x"}).file).parent == folder)
         blocked = top / "nodir"
         blocked.write_text("a file", encoding="utf-8")
-        for k in keys:
+        for k in ("TMPDIR", "TEMP", "TMP"):
             os.environ[k] = str(blocked)
         check("ki327 no record can be kept: the call is judged as before", hook("nodir", "Bash", {"command": "echo $API_KEY > k.txt"}) == (0, "")
               and hook("nodir", "Bash", {"command": "cat k.txt"})[0] == 0)
-        for k in keys:
+        for k in ("TMPDIR", "TEMP", "TMP"):
             os.environ[k] = str(store)
 
         # each part is needed
@@ -35742,9 +35700,6 @@ def test_ki_327_secret_in_two_calls(tmp):
                 ("added to", [("self.wrote[key] = (self.wrote.get(key) or (arg_path(key, None),))[0], self.holds[key][0]", "pass")]))):
             other = mutant(path, swaps, f"ki327_{n}")
             killed(f"ki327 {what}", ki327_quick(other, top / f"mutant{n}"))
-    finally:
-        for k, v in kept.items():
-            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
 class Ki328(Ki299):
@@ -35870,21 +35825,13 @@ def ki329_transcript(folder, cwd, name="s1", tokens=10):
 def ki329_wrong(module, cases, home, config=None):
     """The delete and write cases that come out wrong, with HOME (and CLAUDE_CONFIG_DIR) set to the test's own folders."""
     rules, wrong = str(TOOLS / "guard_rules.json"), []
-    kept = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR")}
-    try:
-        os.environ.update(HOME=str(home), USERPROFILE=str(home))
-        os.environ.pop("CLAUDE_CONFIG_DIR", None)
-        if config:
-            os.environ["CLAUDE_CONFIG_DIR"] = str(config)
+    with env_patch({"HOME": str(home), "USERPROFILE": str(home), **({"CLAUDE_CONFIG_DIR": str(config)} if config else {})}, pop=() if config else ("CLAUDE_CONFIG_DIR",)):
         data = module.load_rules(rules)
         for rule, tool, given, hit in cases:
             call = {"tool_name": tool, "tool_input": {"command": given} if isinstance(given, str) else given, "cwd": str(home)}
             ids = [h[1] for h in module.decide(data, "worker", call, rules)]
             if (rule in ids) != hit:
                 wrong.append((rule, tool, given, f"expected {'a hit' if hit else 'no hit'}", ids))
-    finally:
-        for key, value in kept.items():
-            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
     return wrong
 
 
@@ -41604,20 +41551,13 @@ def test_c3w_hook8_line_requests(tmp):
     d = tmp / "c3w_hook8"
     d.mkdir(parents=True, exist_ok=True)
     resume = d / "RESUME_STATE.md"
-    saved = os.environ.get("DW_NOW")
-    os.environ["DW_NOW"] = "2026-11-14T03:30:00+08:00"
-    try:
+    with env_patch({"DW_NOW": "2026-11-14T03:30:00+08:00"}):
         resume.write_text(RESUME_OK + "- 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: a record time a day ahead of now fails FUTURE_TIMESTAMP", "gate_check.py", 1, "--resume",
                resume, says=["FUTURE_TIMESTAMP line 8", "read the time from the clock"])
         resume.write_text(RESUME_OK + "- 預計 2026-11-15 09:00 +08:00 跑完全套\n", encoding="utf-8")
         expect("hook #8: the same time marked 預計 passes", "gate_check.py", 0, "--resume", resume,
                lacks="FUTURE_TIMESTAMP")
-    finally:
-        if saved is None:
-            os.environ.pop("DW_NOW", None)
-        else:
-            os.environ["DW_NOW"] = saved
     folder, brief = ki031_brief(d, "approve")
     transcript = ki031_transcript(folder / "t.jsonl", [
         ki031_agent("整張卡在上面，這樣對嗎？"), ki031_user("對，就是這樣，開始做", timestamp="2026-11-08T02:00:00Z")])
@@ -44683,7 +44623,6 @@ def test_ki_352_own_record_and_one_conversation(tmp):
     """6.0.0 KI-352: spec_gate approve --from-chat finds this conversation's own record; words that are in no conversation are no
     approval (test_b1_words_of_an_earlier_conversation has the older ones), nor are the agent's own; a switch-off written for one conversation
     (KI-354) is not one for another; the memory folder is no project file for the hook (KI-353)."""
-    old = {k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID")}
     stories = {"said here": ([ki031_agent("卡：……這樣對嗎？"), ki031_user("核准規格")], "verified=true"),
                "said nowhere": ([ki031_user("繼續上次的工作"), ki031_agent("好")], "NO_USER_WORDS"),
                "only the agent said it": ([ki031_user("你好"), ki031_agent("核准規格")], "SELF_APPROVAL")}
@@ -44699,7 +44638,7 @@ def test_ki_352_own_record_and_one_conversation(tmp):
         ki031_transcript(home / "projects" / "p" / "sess-352.jsonl", entries)
         os.environ.update(CLAUDE_CONFIG_DIR=str(home), CLAUDE_CODE_SESSION_ID="sess-352")
         return brief
-    try:
+    with env_patch(pop=("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID")):
         for label, (_, word) in stories.items():
             code, out = run("spec_gate.py", "approve", "--brief", told(label, "tool"), "--from-chat")
             check(f"ki352 {label}: {word}", word in out and (code == 0) == (word == "verified=true"), out)
@@ -44717,9 +44656,6 @@ def test_ki_352_own_record_and_one_conversation(tmp):
         module = mutant(TOOLS / "spec_gate.py", [('if data.get("only_session") and', "if False and")], "ki354_all")
         if module:
             killed("ki354 the switch is one for every conversation", module.switched_off(brief, lines) is not None)
-    finally:
-        for key, value in old.items():
-            os.environ.pop(key, None) if value is None else os.environ.update({key: value})
     note = pathlib.Path.home() / ".claude" / "projects" / "some-project" / "memory" / "note.md"
     call = {"tool_name": "Write", "tool_input": {"file_path": str(note), "content": "x"}, "cwd": str(tmp)}
     for mode in ("remind", "block"):

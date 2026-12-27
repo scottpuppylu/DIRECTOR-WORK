@@ -293,7 +293,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
   - 做完就發（6.0.0，KI-418）：`consent.py grant --after --message <編號> -- git push origin main`，隔多久都算。做完、提交、跑過檢查後記 `consent.py ready G-1 --ran <檢查指令裡的一段字>`：程式在對話紀錄裡找最後一次提交之後、沒失敗的那一次，綁那個提交。之後又改過就要再跑檢查；他改口就停。用一次。
   - 「做完就發」的那一件內容變了就失效；長期的同意登記原話、動作和位置，換對話也有效，只限那個專案，他說停就停；花錢沒寫上限、放寬安全、縮小他的決定權、強制推送、改歷史、沒列清單就刪整個資料夾，都不收（使用者 12-22 決定，`docs/06b`「使用者的同意」）。`consent.py status` 列出進行中和做過的；`gate_check.py --final` 也會列。
   - 能記的動作：`git push 遠端 分支`、`git push 遠端 標籤`、`git push 遠端 --delete 分支`、`git branch -d|-D`、`git worktree remove 路徑`。發布（`gh release create` 這類）也能記，一次的只認那一整行指令，長期的認同一個指令和 repo（6.0.0，KI-418、KI-421）。
-  - 永遠不放行：沒寫清楚推到哪裡的（只寫 `git push`、`HEAD`、網址）、`worktree remove --force`、force、刪 main／預設分支、刪或改寫已發布的標籤、`SRC:DST`、`--all`、`--tags`、`--no-verify`、`worktree prune`、`reset --hard`、`git clean`。
+  - 永遠不放行：沒寫清楚推到哪裡的（只寫 `git push`、`HEAD`、網址）、`worktree remove --force`（自己這段對話用 `--detach` 開的、裡面沒有還沒提交的檔，不用同意就能刪，KI-554）、force、刪 main／預設分支、刪或改寫已發布的標籤、`SRC:DST`、`--all`、`--tags`、`--no-verify`、`worktree prune`、`reset --hard`、`git clean`。
   - 同一行的 `cd 資料夾 &&`、`git -C 資料夾`、`2>&1 | tail` 不影響；同一行的其他指令照各自的規則判斷。沒放行時，`not released:` 說缺什麼、下一步跑什麼。
   - 對話紀錄可以很大：只讀上次之後新增的部分。壓縮或接續後位置變了會用編號重找；找不到就請總監重記，不當成同意。平台沒給對話紀錄時印 `TRANSCRIPT_UNREADABLE`：先問 PO，再請他自己執行。
   - 強制推送仍寫在設定檔的 `permissions.deny`；一般推送和 `--delete` 由 hook 判斷，舊版寫入的那幾條重新安裝時自動拿掉。
@@ -477,7 +477,7 @@ python -I -X utf8 doctor.py --rules-load-record <LOG>            # 4.0.0 B7（N1
   - 工作線不能用：子代理和工作線由 `hook_guard.py` 擋；指令自己也看對話，使用者沒說過話的就拒絕。沒接 hook、又查不到對話的平台，只剩規定。
 - **外掛工具：小事不問，救不回來的問一次（6.0.0 KI-410；6.1.0 KI-533）**：`hook_guard.mcp_question`。
   - 不問：讀取、看畫面、點擊、打字、捲動、開網頁。問：花錢、寄出、公開、刪除、改權限或帳號、執行任意程式，逐支問，問過一支不算問過別支。
-  - 分類由模型看工具說明判斷一次後記住：看過的外掛寫在 `guard_rules.json` 的 `mcp_read`（外掛名稱：要問的工具，其他不問），專案自己的由總監登記 `consent.py tool mcp__外掛 可還原 --asks 工具,工具`（沒有要問的寫 `--asks 無`）。後來多出來、沒列進去的工具，名字帶付款、送出、刪除、改設定的字照樣停。
+  - 分類由模型看工具說明判斷一次後記住：看過的外掛寫在 `guard_rules.json` 的 `mcp_read`（外掛名稱：要問的工具，其他不問），專案自己的由總監登記 `consent.py tool mcp__外掛 可還原 --asks 工具,工具`（沒有要問的寫 `--asks 無`）。登記記在這個專案、沒有期限；帳號的連接器（名稱是一串編號）和自己裝的外掛（`plugin_…`）整個登記成 `查詢` 時，同一台電腦的其他專案也算，記在 `~/.claude/dw-consents/`；專案自己登記的優先。`mcp_read` 列為要問的工具不能登記成 `查詢`。後來多出來、沒列進去的工具，名字帶付款、送出、刪除、改設定的字照樣停。
   - 沒看過的外掛：讀取開頭的名字不停；會做事的工具停一次，請總監一次登記完整個外掛。沒登記也沒有那些後果，照原樣再呼叫就執行。
   - 登記的類別：`查詢`、`可還原` 以後不再問；`花錢`、`送出`、`刪除` 每一次呼叫都要對得到使用者的同意（`consent.py grant --message <編號> -- <工具> <C-編號>`，用一次就結束，`--times` 可以多次）。刪除類（G11、G54）和確定會改權限的兩個工具（G42）照規則表擋或問，不走這一條。
 - **沒查到東西不算過（6.0.0，KI-411）**：檢查工具跑完但沒有東西可查時，最後一行是 `<名稱>: NOT_CHECKED <原因>`，結束碼 3（0 通過、1 沒過、2 跑不起來或讀不到）。共用 `_runtime.nothing_checked`。`dispatch_check.py --order` 和 `pre_tr.py --dry-run` 本來就只列資料，結束碼仍是 0，字面不寫 PASS。

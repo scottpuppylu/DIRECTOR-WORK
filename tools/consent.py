@@ -3172,21 +3172,45 @@ def tool_known(cwd, tool, kind, note="", now=None, session=None, transcript=None
         raise NoConsent(f"看到「{shown(kind)}」，要寫它是哪一類：{KINDS_HELP}")
     if asks is not None and (KINDS[kind] or "__" in tool[5:]):
         raise NoConsent("--asks 只用在整個外掛（mcp__伺服器）登記成「查詢」或「可還原」時")
+    server, _, one = tool[5:].partition("__")
+    asked = sorted({a.strip().rsplit("__", 1)[-1] for a in (asks or "").split(",")} - {"", "無"})
+    acts = json.loads((HERE / "guard_rules.json").read_text(encoding="utf-8"))["mcp_read"].get(server, [])
+    acts = [a for a in acts if a == one or not one and a not in asked]
+    if kind == "查詢" and acts:
+        raise NoConsent(f"{'、'.join(acts)} 不只是查詢（會改動、送出或執行任意程式），不能這樣登記" + ("" if one else "：列進 --asks"))
     data = judgements(cwd)
-    data["rows"][tool] = {"about": "外掛工具", "at": stamp_of(now), "judgement": kind, "note": note.strip(), **({} if asks is None else {"asks": sorted({a.strip().rsplit("__", 1)[-1] for a in asks.split(",")} - {"", "無"})}), **by_run(session, transcript)}
+    data["rows"][tool] = {"about": "外掛工具", "at": stamp_of(now), "judgement": kind, "note": note.strip(), **({} if asks is None else {"asks": asked}), **by_run(session, transcript)}
+    if EVERYWHERE.fullmatch(tool):
+        rows = {**on_this_pc(), tool: data["rows"][tool]}  # as something else than 查詢 it is dropped when read: nowhere does it only look any more
+        with contextlib.suppress(OSError):
+            write_file(pathlib.Path.home() / ".claude" / FOLDER / JUDGED, {"rows": rows})
     return keep_judgements(cwd, data)
+
+
+# A plug-in with one name in every project of this user: a connector of his account (its number) or a plug-in he installed. What a project names itself is
+# not one: elsewhere that name may be something else.
+EVERYWHERE = re.compile(r"mcp__([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|plugin_(?:(?!__).)+)")
+
+
+def on_this_pc():
+    """{plug-in: row} of those the Director registered as only looking, in whatever project (6.1.0): read once for the computer, not once a project."""
+    return {k: r for k, r in judged_file(pathlib.Path.home() / ".claude" / FOLDER / JUDGED)["rows"].items() if r.get("judgement") == "查詢" and EVERYWHERE.fullmatch(k)}
+
+
+def tool_rows(cwd):
+    """{tool or plug-in: row} that counts in the project of CWD; what the project says itself comes first."""
+    return {**on_this_pc(), **{k: r for k, r in judgements(cwd)["rows"].items() if r.get("judgement") in KINDS}}
 
 
 def tool_kind(cwd, tool, server=None):
     """The KIND registered for this tool, else for its server, else None."""
-    rows = judgements(cwd)["rows"]
-    return next((rows[name]["judgement"] for name in (tool, server) if name and rows.get(name, {}).get("judgement") in KINDS), None)
+    rows = tool_rows(cwd)
+    return next((rows[name]["judgement"] for name in (tool, server) if name in rows), None)
 
 
 def tool_asks(cwd, server):
     """The tools to ask about of a server that was registered with its list, else None."""
-    row = judgements(cwd)["rows"].get(server, {})
-    return row.get("asks") if row.get("judgement") in KINDS else None
+    return tool_rows(cwd).get(server, {}).get("asks")
 
 
 def call_key(tool, given):
@@ -3361,7 +3385,7 @@ def main(argv=None):
             return 0
         if a.cmd == "tool":
             path = tool_known(a.cwd, a.tool, a.kind, a.note, session=a.session, transcript=a.transcript, asks=a.asks)
-            print(f"CONSENT: TOOL {a.tool}：{a.kind}（{'每次呼叫都要對得到使用者的同意' if KINDS[a.kind] else '這個專案以後不再問'}）\n  寫入：{path}" + own_mark(a.cwd, a.tool)
+            print(f"CONSENT: TOOL {a.tool}：{a.kind}（{'每次呼叫都要對得到使用者的同意' if KINDS[a.kind] else '這台電腦以後不再問' if a.tool in on_this_pc() else '這個專案以後不再問'}）\n  寫入：{path}" + own_mark(a.cwd, a.tool)
                   + (f"\n  再確認一次：這個工具會不會付錢或下單？會就改記：{run_line()} tool {a.tool} {PAYS}" if a.kind == "送出" else ""))
             return 0
         if a.cmd == "judged":

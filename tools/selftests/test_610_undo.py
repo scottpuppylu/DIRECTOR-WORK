@@ -93,20 +93,8 @@ def test_610_544_deletes_go_to_the_recycle_folder(tmp):
         module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_undo")
         if module is not None:
             module.DELETE_CHECK["skip"] = []
-            with ki_home(k.home):
+            with env_patch(dict.fromkeys(("HOME", "USERPROFILE"), str(k.home))):
                 killed(f"610 544 {name}", module.asks_first(names[seen]) is None)
-
-
-@contextlib.contextmanager
-def ki_home(home):
-    """The home of the person is HOME while this runs."""
-    kept = {n: os.environ.get(n) for n in ("HOME", "USERPROFILE")}
-    os.environ.update(HOME=str(home), USERPROFILE=str(home))
-    try:
-        yield
-    finally:
-        for name, value in kept.items():
-            os.environ.pop(name) if value is None else os.environ.update({name: value})
 
 
 def test_610_544_work_is_put_aside_first(tmp):
@@ -138,7 +126,28 @@ def test_610_544_work_is_put_aside_first(tmp):
     _write_text(block.repo / "a.txt", "mine")
     way = given_610(block.line("git reset --hard")[1])
     check("610 544 a guard that blocks gives the way too, and lets it through then", way and block.line(way)[0] == 0 and block.do(way).returncode == 0 and block.line("git reset --hard")[0] == 0, way)
-    check("610 544 a guard that blocks still blocks what moves the branch", all(block.line(c)[0] == 2 for c in ("git reset --hard HEAD~1", "sh -c 'git reset --hard HEAD~1'", "git status; git reset --hard HEAD~1")))
+    said = [block.line(c) for c in ("git reset --hard HEAD~1", "sh -c 'git reset --hard HEAD~1'", "git status; git reset --hard HEAD~1")]
+    check("610 544 a guard that blocks still blocks what moves the branch", [code for code, _ in said] == [2] * 3, said)
+
+
+def test_610_554_a_worktree_of_ones_own(tmp):
+    """KI-554: a copy to test in, made in this conversation, on no branch, with nothing in it that is nowhere else, goes without a question. One fact less: asked as before."""
+    k = Undo610(tmp / "own_tree")
+    now = lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()  # noqa: E731
+
+    def goes(name, *how, by=None, change=None, line="git worktree remove --force ../{}"):
+        talk, command, began = k.talks / f"{name}.jsonl", f"git worktree add {' '.join(how)} ../{name}", now()
+        k.do(command)
+        rows = [{"type": "assistant", "timestamp": began, "message": {"content": [{"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": command}}]}},
+                {"type": "user", "timestamp": now(), "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}]}}]
+        _write_text(by or talk, "".join(json.dumps(dict(row, cwd=str(k.repo))) + "\n" for row in rows))
+        (change or (lambda at: f502_write(at, {"tools/__pycache__/x.pyc": "x"})))(k.top / name)
+        return k.line(line.format(name), talk=talk)[0] == 0
+    check("610 554 made here, on no branch, only a cache in it", goes("fine", "--detach") and goes("plain", "--detach", line="git worktree remove ../{}"))
+    lone = lambda at: (_write_text(at / "a.txt", "two"), k.run("git", "-C", at, "commit", "-qam", "y"))  # noqa: E731
+    left = {"a new file": goes("new", "--detach", change=lambda at: _write_text(at / "note.md", "x")), "a changed file": goes("changed", "--detach", change=lambda at: _write_text(at / "a.txt", "x")),
+            "a branch": goes("named", "-b", "named"), "a commit no branch has": goes("lone", "--detach", change=lone), "made in another conversation": goes("theirs", "--detach", by=k.talks / "else.jsonl")}
+    check("610 554 one fact less: it stops", not any(left.values()), left)
 
 
 def test_610_504_remind_mode_still_stops_the_six(tmp):

@@ -6930,6 +6930,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "暫存資料夾在真的專案裡時，selftest 不開跑、不寫任何檔（和舊題同一條規則）"
+    },
+    {
+      "name": "test_f610_533_only_looking_is_read_once_for_the_computer",
+      "ki": "KI-533",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "一個連接器或自己裝的外掛登記成只是查詢，同一台電腦的其他專案不再問；會改動的、專案自己取名的不算；能執行任意程式的工具不能登記成查詢"
+    },
+    {
+      "name": "test_610_554_a_worktree_of_ones_own",
+      "ki": "KI-554",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "自己在這段對話用 --detach 開的工作樹，裡面只有快取、提交在分支上找得到，刪掉不用問；多一個沒提交的檔、有分支、提交沒人有、別段對話開的，都照舊停"
     }
   ]
 }
