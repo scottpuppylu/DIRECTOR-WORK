@@ -46,6 +46,59 @@ def f610_edit(root):
     return ("Edit", {"file_path": str(root / "app.py"), "old_string": "return 1", "new_string": "return 2", "writes": ["app.py"]}, "ok", False)
 
 
+def test_f610_572_a_file_in_use_is_not_empty(tmp):
+    """KI-572: notices.json that is there and cannot be read now is read again; when it still cannot, nothing is written over it: taken for empty, every
+    reminder that waited was gone. A write that Windows refuses because the old file is open is tried once more; the second time it is an error."""
+    notices, common, state = load_tool_240("notices"), load_tool_240("_common"), tmp / "f610_572" / "DIRECTOR" / ".dw_state"
+    real_read, real_put = pathlib.Path.read_text, os.replace
+    box, left = state / "notices.json", {"read": 0, "put": 0}
+
+    def read(self, *args, **more):
+        if self.name == box.name and left["read"]:
+            left["read"] -= 1
+            raise PermissionError(13, "in use", str(self))
+        return real_read(self, *args, **more)
+
+    def put(old, new, **more):
+        if left["put"]:
+            left["put"] -= 1
+            raise PermissionError(13, "in use", str(new))
+        return real_put(old, new, **more)
+    f502_write(state.parent, {"DIRECTOR_LOG.md": "# log\n"})
+    notices.post(state, "one", "first"), notices.post(state, "two", "second")
+    texts = lambda module=notices: sorted(row["text"] for row in module.read_box(state).values())  # noqa: E731
+    acts = {"given": lambda module: module.given(state, "s", ["one"]), "post": lambda module: module.post(state, "three", "third"), "forget": lambda module: module.forget(state, "s")}
+    pathlib.Path.read_text, os.replace = read, put
+    try:
+        for name, act in acts.items():
+            was = box.read_bytes()
+            left["read"] = 9
+            act(notices)
+            left["read"] = 0
+            check(f"f610 572 {name}: never readable: what waits stays as it was", box.read_bytes() == was, texts())
+            left["read"] = 1
+            act(notices)
+            check(f"f610 572 {name}: readable the second time: done, and all is there", {"first", "second"} <= set(texts()) and box.read_bytes() != was, texts())
+        left["read"] = 9
+        check("f610 572 who only looks gets nothing this time, and no error", notices.take(state, "t") == [])
+        left.update(read=0, put=1)
+        common.write_json_atomic(state / "x.json", {"a": 1})
+        left["put"] = 9
+        try:
+            common.write_json_atomic(state / "x.json", {"a": 2})
+            check("f610 572 a file that stays in use is an error", False)
+        except PermissionError:
+            check("f610 572 a file that stays in use is an error, the old one is whole and nothing is left over", json.loads(real_read(state / "x.json", encoding="utf-8")) == {"a": 1} and not list(state.glob(".dw-*")))
+        left["put"] = 0
+        module = mutant(TOOLS / "notices.py", [("            if last and change:\n                raise\n", "")], "f610_572_empty")
+        left["read"] = 9
+        module.post(state, "four", "fourth")
+        left["read"] = 0
+        killed("f610 572 not read is not empty", texts() == ["fourth"])
+    finally:
+        pathlib.Path.read_text, os.replace = real_read, real_put
+
+
 def test_f610_555_a_stop_is_no_bookkeeping(tmp):
     """KI-555: a missing section is written by the program; a missing file or an item nobody was given is said once in the next round. Work somebody was given
     and work that was not checked still stop, and the last message has to answer the user, not to tell of the list."""

@@ -7070,6 +7070,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "git reset --hard with nothing uncommitted goes and with uncommitted work stops, the same through --rules and through --hook pre-tool; one that moves the branch stops in both"
+    },
+    {
+      "name": "test_f610_572_a_file_in_use_is_not_empty",
+      "ki": "KI-572",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a notices.json that cannot be read now is read once more and never written over as if it were empty; a refused write is tried once more"
     }
   ]
 }
