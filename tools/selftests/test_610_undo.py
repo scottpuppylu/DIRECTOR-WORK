@@ -7,9 +7,11 @@ class Undo610:
 
     def __init__(self, top, mode="remind", profile="director"):
         self.top, self.repo, self.home, self.n = top, top / "proj", top / "home", 0
-        self.argv = ["--rules", str(TOOLS / "guard_rules.json"), "--mode", mode, "--profile", profile]
+        self.argv = ["--rules", str(top / "rules.json"), "--mode", mode, "--profile", profile]
         self.talks = self.home / ".claude" / "projects" / "p"
         self.talks.mkdir(parents=True)
+        # the tests lie in a folder called Temp or tmp; what a line names there goes without a question, as in 6.0.1: here it is a project like any other
+        _write_text(top / "rules.json", json.dumps(json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8")) | {"delete_check": {"skip": []}}, ensure_ascii=False))
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")} | {"HOME": str(self.home), "USERPROFILE": str(self.home)}
         f502_write(self.repo, {"DIRECTOR/DIRECTOR_LOG.md": "# log\n", "PURPOSE.md": "# PURPOSE\n\n- 首頁一定要有搜尋\n", "a.txt": "one\n"})
         for argv in (["init", "-q"], ["config", "user.name", "t"], ["config", "user.email", "t@example.invalid"], ["add", "-A"], ["commit", "-q", "-m", "x"]):
@@ -90,6 +92,7 @@ def test_610_544_deletes_go_to_the_recycle_folder(tmp):
                                  ("the records", "a record of the project", 'if {".git", ".claude"} & set(parts) or director and', "if False and"), ("a repository in it", "another repository", 'if ".git" in dirs + files:', "if False:")):
         module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_undo")
         if module is not None:
+            module.DELETE_CHECK["skip"] = []
             with ki_home(k.home):
                 killed(f"610 544 {name}", module.asks_first(names[seen]) is None)
 

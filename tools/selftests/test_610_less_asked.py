@@ -121,6 +121,7 @@ def test_610_541_its_own_temporary_files(tmp):
     (tmp / "far").mkdir()
 
     def wrong(module, *only):
+        module.DELETE_CHECK["skip"] = []  # the test lies in a folder called Temp or tmp, where a name on the line is enough, as in 6.0.1
         with far_temp_541(tmp / "far"):
             return [f"{name}: {'asked' if may else 'let through'}" for name, (call, may) in cases.items() if (not only or name in only) and (module.asks_first(call) is None) != may]
     left = wrong(load_tool_240("hook_guard"))
@@ -130,6 +131,7 @@ def test_610_541_its_own_temporary_files(tmp):
     check("610 541 the hook lets it go in every mode", code.returncode == 0 and "G10" not in code.stdout + code.stderr, code.stdout + code.stderr)
     settings = k.repo / "DIRECTOR" / "director_work.json"
     kept, guard = settings.read_text(encoding="utf-8"), load_tool_240("hook_guard")
+    guard.DELETE_CHECK["skip"] = []
     for name, dirs in (("nothing registered", []), ("a whole disk", [pathlib.Path(tmp).anchor]), ("the folder the project stands in", [str(tmp)]), ("the project itself", [".."])):
         _write_text(settings, json.dumps({"runtime": {"temp": {"dirs": dirs}}}))
         with far_temp_541(tmp / "far"):

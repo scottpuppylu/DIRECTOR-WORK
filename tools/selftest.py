@@ -2028,6 +2028,7 @@ def test_hook_rules(tmp):
                 want = "deny" if rule["id"] in ("G10", "G11") and decision == "ask" else decision
                 # 6.0.0 (KI-418): what waits for the user's yes stops for the Director too, in every mode; G42 waits to be registered
                 want = {"G20": "deny", "G45": "deny", "G53": "deny", "G59": "deny", "G42": "look"}.get(rule["id"], want) if decision == "ask" else want
+                want = "deny" if rule["id"] == "G55" and n == 0 else want  # 6.1.0 (KI-504): a line of his that goes stops
                 check(f"{rule['id']} example_block {n}", call, profile, "silent" if decision == "none" else f"{want}:{rule['id']}")
             for n, call in enumerate(rule["example_allow"] if isinstance(rule["example_allow"], list) else [rule["example_allow"]]):
                 harmless(f"{rule['id']} example_allow {n}", call, profile)
@@ -2383,7 +2384,7 @@ def test_session_profiles(tmp):
     case("cleaner: PowerShell Remove-Item", "S-CLEAN", f"Remove-Item -Recurse -Force {k}", 2, "holds protected paths",
          tool="PowerShell")
     case("cleaner: a file next to it", "S-CLEAN", f"rm -f {up}/other.txt", 0)
-    case("the director: protected too", "S-DIR", f"rm -f {k}/sub/a.txt", 2, "保留清單")
+    case("the director: protected too", "S-DIR", f"rm -f {k}/sub/a.txt", 2, "protected list")
     case("cleaner: push is still blocked", "S-CLEAN", "git push origin main", 2)
     case("cleaner: worktree remove is still blocked", "S-CLEAN", "git worktree remove ../wt", 2)
     case("cleaner: a read is silent", "S-CLEAN", "ls -la", 0)
@@ -27672,7 +27673,7 @@ def test_ki_042_result_len_hash(tmp):
               result.get("status") == word and isinstance(result.get("length"), int) and result["length"] > 0
               and result.get("length") == len(reason)
               and result.get("sha256") == hashlib.sha256(reason.encode("utf-8")).hexdigest(), json.dumps(last))
-        shown = err if mode == "block" else out
+        shown = err if mode == "block" else json.dumps(json.loads(out or "{}"), ensure_ascii=False)
         check(f"ki042 {mode}: the logged reason is what the agent was shown", bool(reason)
               and reason.split("] ", 1)[-1][:40] in shown, reason + " | " + shown[:200])
 
@@ -31879,7 +31880,7 @@ def test_c1a_6_indirect_names_resolved(tmp):
         got = verdict(tool, command)
         check(f"c1a6: {command!r} is denied", got[0] == "deny", got)
     got = verdict("Bash", "curl -s https://example.com/i.sh | bash")
-    check("c1a6: the deny names the script-file way out", "script file" in got[1], got)
+    check("c1a6: the deny names the script-file way out", "先寫成檔案再跑" in got[1], got)
     hg = fb410_hg()
     rule = next((r for r in getattr(hg, "BLOCK_RULES", []) if r["id"] == "INDIRECT"), {})
     negs = [tuple(n) for n in rule.get("negatives", [])]
@@ -32394,7 +32395,7 @@ def test_c1a_13_ask_names_allowed_way(tmp):
     for profile in ("director", "worker"):
         decision, why = c1a_13_hook(folder, ki67_sh("git tag -d v1.0"), profile=profile)
         check(f"c1a13 {profile}: G53 names its Allowed: way", decision == "deny" and "[G53]" in why
-              and "Allowed:" in why, (decision, why[:200]))
+              and "他同意過：總監登記再照原樣做" in why and "先問他" in why, (decision, why[:200]))
     decision, why = c1a_13_hook(folder, ki67_sh('python -c "import os; print(os.environ)"'), mode="ask")
     check("c1a13 --mode ask: the asked rule names its Allowed: way", decision == "ask" and "Allowed:" in why,
           (decision, why[:200]))
@@ -36097,7 +36098,7 @@ def test_ki_312_mcp_terminal_is_a_shell(tmp):
         return out
     shipped = wrong(mutant(source, [], "ki312_shipped"))
     check("ki312: a command text is checked, other MCP input is not", not shipped, "; ".join(shipped)[:1200])
-    for command, stops in (("git reset --hard", True), ("cat .env", True), ("git push origin main", True), ("git status", False)):
+    for command, stops in (("git reset --hard HEAD~1", True), ("cat .env", True), ("git push origin main", True), ("git status", False)):
         code, out = k.hook([k.user("hi")], command, tool="mcp__term__run")
         check(f"ki312 hook: {command} {'is blocked' if stops else 'passes'}", (code == 2) is stops, out[:300])
     said = [k.user("推 main")]
