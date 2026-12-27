@@ -7,6 +7,7 @@ director; this program only shows the words, keeps what the director judged, and
   python -I -X utf8 tools/consent.py grant --always --message ID [--session OLD-SESSION] [--rule FILE:LINE] -- git push origin main
   python -I -X utf8 tools/consent.py grant --always --message ID [--context ID] --words "HIS SENTENCE" -- scope --repo OWNER/NAME [--repo ...]
                                            --do 推送 [--do 標籤] [--do 發版] --check "CHECK COMMAND"      one yes for several repositories (KI-535)
+                                           --do 測試分支 --branch "wip/*"      test branches of repositories he named: no check first (KI-541)
   python -I -X utf8 tools/consent.py checked BRANCH|TAG ... --to REMOTE --check "CHECK COMMAND"      for a scope: this commit passed, nothing private in it
   python -I -X utf8 tools/consent.py grant --after --message ID -- git push origin main      he said: send it when it is done
   python -I -X utf8 tools/consent.py ready GRANT-ID --ran TEXT                  the checks passed (TEXT: a piece of the command that ran)
@@ -20,6 +21,7 @@ director; this program only shows the words, keeps what the director judged, and
   python -I -X utf8 tools/consent.py judged J-xxxxxxxx 同意 --note "WHY"      a check stopped at words: read, nothing is wrong (READ_AND_GO; KI-404)
   python -I -X utf8 tools/consent.py small --why "WHAT CHANGES" FILE [FILE ...]   the Director makes a small fix himself (at most 3 files, no core file)
   python -I -X utf8 tools/consent.py tool mcp__server__tool KIND ["WHAT IT DOES"]   what a tool (or mcp__server) is: see KINDS
+  python -I -X utf8 tools/consent.py tool mcp__server 可還原 --asks TOOL,TOOL|無      a whole plug-in once: only these of its tools are asked about (KI-533)
   python -I -X utf8 tools/consent.py grant --message ID [--times N] -- mcp__server__tool [C-xxxxxxxx]     a tool that pays, sends or deletes
   common options: --transcript FILE, --session ID (default: CLAUDE_CODE_SESSION_ID), --cwd DIR
 
@@ -56,10 +58,11 @@ back is: once a judgement about an action was 不同意 or 不確定, neither th
 more (taken_back). And before used words count again, what he wrote since in the other conversations of the project is shown (said_elsewhere):
 a yes that was used up is in no reminder there, so nobody may have recorded that he took it back.
 A grant is for one time (KI-418): for the commit there was when it was recorded, for one use (the same command again within RETRY
-minutes is the same use), for HOURS hours after the user said it. It also ends when it is done, when `read` says 不同意 or 不確定, or
+minutes is the same use). No clock ends it while the thing is what it was when he agreed (6.1.0, KI-541: the commit, the files of a deletion);
+what nobody can compare (published, paid, sent, a protection loosened) ends HOURS hours after he said it. It also ends when it is done, when `read` says 不同意 or 不確定, or
 when the thing itself changed (2). --times N: N uses, for a tool that pays, sends or deletes.
 
-"Send it when it is done" (KI-418), `grant --after`: his yes to a push that is made once the work is done. 12 hours do not end it. When the
+"Send it when it is done" (KI-418), `grant --after`: his yes to a push that is made once the work is done. No clock ends it. When the
 checks have passed the director records `ready G-n --ran TEXT`: the program looks for that run in the record of the conversation (after the
 last commit, no error, no NOT_CHECKED) and binds the commit to it. Changed since: the checks run again, he is not asked again. One use.
 
@@ -259,7 +262,7 @@ def show_more(seen, texts):
         if room > 0 and rest(text, start):
             end = reach(text, start, room)
             out.append(f"[{ident}]{'（接續）' if start else ''} {text[start:end].strip()}")
-            seen[ident], room = end, room - (end - start)
+            seen[ident], room = end, room - (end - start) if end == len(text) else 0  # one that is cut ends the page
     left = unseen(seen, texts)
     out.append(f"CONSENT: SHOWN 還有 {len(left)} 則、{sum(left.values())} 句沒看，再跑一次 show" if left else "CONSENT: SHOWN 全部看完了")
     return "\n".join(out)

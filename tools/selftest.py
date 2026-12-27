@@ -21672,8 +21672,8 @@ def test_safety_400(tmp):
     common.write_json_atomic(target, {"n": 2})
     check("n6: a finished write replaces the file", json.loads(target.read_text(encoding="utf-8")) == {"n": 2})
     common.write_text_atomic(target, "old\n")
-    module = mutant(TOOLS / "_common.py", [('    fd, temp = tempfile.mkstemp(prefix=".dw-", suffix=".tmp", dir=str(target.parent))',
-                                            "    fd, temp = os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_TRUNC), str(target)")],
+    module = mutant(TOOLS / "_common.py", [("    try:\n        fh = os.fdopen(fd, ", "    fd = os.close(fd) or os.unlink(temp) or os.open(str(target), os.O_WRONLY | os.O_CREAT | os.O_TRUNC)\n"
+                                            "    temp = str(target)\n    try:\n        fh = os.fdopen(fd, ")],
                     "n6_write_in_place")
     if module is not None:
         killed("n6: writing in place would lose the old file on a failed write", not cut_write(module)[0])
@@ -27648,7 +27648,7 @@ def test_ki_042_deny_audited_with_rule_id(tmp):
           and "Allowed:" in last.get("reason", ""), err + json.dumps(last))
     code, err, _, last = ki042_guard(folder, "git reset --hard HEAD~1", rules=False)
     check("ki042 a built-in reason that already names the way keeps it as it is",
-          code == 2 and ("git restore 寫出檔名" in err and err.count("Allowed:") == 1 or " stash push -m dw-" in err and "Allowed:" not in err), err)
+          code == 2 and "git restore 寫出檔名" in err and err.count("Allowed:") == 1, err)
     expect("ki042 the log with deny lines still verifies", "audit_log.py", 0, "verify", "--log", folder / "audit.jsonl",
            says=[" OK"])
     data = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
@@ -44554,7 +44554,7 @@ def test_ki_372_what_changed_and_who_records(tmp):
     code, out = cli("status")
     check("ki372 status", code == 0 and "open=1 unread=0" in out, out)
     code, out = cli("grant", "--message", lines[0]["uuid"], "--", "git", "push", "--force", "origin", "main")
-    check("ki372 a force push cannot be recorded", code == 1 and "force" in out, out)
+    check("ki372 a force push cannot be recorded", code == 1 and "登記得了的只有" in out, out)
     code, out = cli("done", "G-1")
     check("ki372 done ends it", code == 0 and "open=0" in cli("status")[1], out)
 

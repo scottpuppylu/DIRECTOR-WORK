@@ -3248,7 +3248,10 @@
     },
     {
       "name": "test_ki_372_facts_not_words",
-      "ki": ["KI-372", "KI-351"],
+      "ki": [
+        "KI-372",
+        "KI-351"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -3352,7 +3355,11 @@
     },
     {
       "name": "test_ki_345_series_check",
-      "ki": ["KI-345", "KI-350", "KI-368"],
+      "ki": [
+        "KI-345",
+        "KI-350",
+        "KI-368"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -3966,7 +3973,10 @@
     },
     {
       "name": "test_b2a_what_is_like_it_and_what_was_found_before",
-      "ki": ["KI-420", "KI-392"],
+      "ki": [
+        "KI-420",
+        "KI-392"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -4744,7 +4754,10 @@
     },
     {
       "name": "test_fix10_a_mark_before_the_call",
-      "ki": ["KI-018", "KI-433"],
+      "ki": [
+        "KI-018",
+        "KI-433"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -4752,7 +4765,10 @@
     },
     {
       "name": "test_fix10_every_hook_reads_the_same_way",
-      "ki": ["KI-018", "KI-433"],
+      "ki": [
+        "KI-018",
+        "KI-433"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -6594,6 +6610,134 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "只有圖片的訊息整則被略過，圖裡寫不要推也不會停"
+    },
+    {
+      "name": "test_610_541_its_own_temporary_files",
+      "ki": "KI-541",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "自己建的暫存檔也要問；反過來，別人的檔、進過 git 的、連結、整個暫存根目錄不准放行"
+    },
+    {
+      "name": "test_610_541_a_yes_ends_with_the_thing",
+      "ki": "KI-541",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "同意過 12 小時就失效，隔天接著做同一件又要問；用過、改過、改口的不准再用"
+    },
+    {
+      "name": "test_610_535_test_branches",
+      "ki": "KI-541",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "他點名過的版本庫，每次推測試分支都要問；主線、標籤、發版不准跟著放行"
+    },
+    {
+      "name": "test_610_541_who_records",
+      "ki": "KI-541",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "只是提到 consent.py 的指令也提醒；子代理真的去登記要照擋"
+    },
+    {
+      "name": "test_610_539_tags_nobody_named",
+      "ki": "KI-539",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "逐筆同意的推送，把 followTags 夾帶的標籤一起推出去"
+    },
+    {
+      "name": "test_610_a_run_leaves_nothing_outside",
+      "ki": "KI-521",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "測試在測試資料夾以外留下檔案"
+    },
+    {
+      "name": "test_610_515_a_status_is_one_word",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "狀態寫「不做會出事，要先修」被當成結案"
+    },
+    {
+      "name": "test_610_q26_no_model_is_written_down",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "規則檔寫死小模型的名字"
+    },
+    {
+      "name": "test_610_deploys_wait_for_a_yes",
+      "ki": "KI-533",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "vercel、firebase、netlify、fly 部署到公開網站沒有停"
+    },
+    {
+      "name": "test_610_544_deletes_go_to_the_recycle_folder",
+      "ki": "KI-544",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "刪專案的檔只能問人或刪掉；別人的檔、證據、清空回收處不准跟著放行"
+    },
+    {
+      "name": "test_610_544_work_is_put_aside_first",
+      "ki": "KI-544",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "沒提交的修改被丟掉，救不回來"
+    },
+    {
+      "name": "test_610_504_remind_mode_still_stops_the_six",
+      "ki": "KI-504",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "只提醒模式遇到六件先問的事沒有停，或平常動作被停"
+    },
+    {
+      "name": "test_610_540_a_word_before_the_work",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "動手前的提醒和守門自己的停連停兩次，或出錯時擋住工作"
+    },
+    {
+      "name": "test_610_543_a_stop_is_short",
+      "ki": "KI-543",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "擋下的說明一大段、每次整段重複"
+    },
+    {
+      "name": "test_610_543_his_words_page_by_page",
+      "ki": "KI-543",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "他的話一次全印，或沒印完就算看過"
+    },
+    {
+      "name": "test_610_543_a_closed_folder_answers_at_once",
+      "ki": "KI-543",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "寫不進去的資料夾讓守門一直重試、永遠不回答"
     }
   ]
 }

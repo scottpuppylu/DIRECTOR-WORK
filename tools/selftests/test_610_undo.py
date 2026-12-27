@@ -127,12 +127,15 @@ def test_610_544_work_is_put_aside_first(tmp):
     f502_write(k.repo, {"b/c.txt": "x"})
     way = given_610(k.line("git clean -fd b")[1]) or ""
     check("610 544 only what the line would take is put aside", way.endswith("-- b"), way)
+    code, text = k.line("git reset --hard HEAD~1")
+    check("610 544 one that takes a commit off the branch too is asked about", code == 2 and not given_610(text), text)
     code, text = k.line("git push --force origin main")
     check("610 544 a force push has no such way", code == 2 and not given_610(text), text)
     block = Undo610(tmp / "undo_block", "block", "worker")
     _write_text(block.repo / "a.txt", "mine")
     way = given_610(block.line("git reset --hard")[1])
     check("610 544 a guard that blocks gives the way too, and lets it through then", way and block.line(way)[0] == 0 and block.do(way).returncode == 0 and block.line("git reset --hard")[0] == 0, way)
+    check("610 544 a guard that blocks still blocks what moves the branch", all(block.line(c)[0] == 2 for c in ("git reset --hard HEAD~1", "sh -c 'git reset --hard HEAD~1'", "git status; git reset --hard HEAD~1")))
 
 
 def test_610_504_remind_mode_still_stops_the_six(tmp):
@@ -222,4 +225,25 @@ def test_610_543_his_words_page_by_page(tmp):
             break
     check("610 543 each page has the same limit, however much he wrote", max(map(len, pages)) < consent.PIECE + 400 and len(pages) >= sum(map(len, texts.values())) // consent.PIECE, [len(p) for p in pages])
     check("610 543 every page but the last says how much is left", all(re.search(r"還有 \d+ 則、\d+ 句沒看", p) for p in pages[:-1]) and "全部看完了" in pages[-1] and not consent.unseen(seen, texts), pages[-1][-200:])
-    check("610 543 all of it was printed", all(sum(p.count(f"第 {n} 則。") for p in pages) == 1 for n in range(12)))
+    check("610 543 all of it was printed, no word cut", all(sum(p.count(f"第 {n} 則。") for p in pages) == 1 for n in range(12)) and sum(p.count("沒有重複的地方。") for p in pages) == 720)
+
+
+def test_610_543_a_closed_folder_answers_at_once(tmp):
+    """A folder nobody may write in: the write fails at once. tempfile.mkstemp takes that for a name that is taken and tries on for hours on Windows; the guard then never answers."""
+    common, tries, was = load_tool_240("_common"), [], os.open
+
+    def closed(path, flags, *more, **others):
+        tries.append(path)
+        if len(tries) > 5:
+            raise KeyboardInterrupt
+        raise PermissionError(13, "Permission denied", path)
+
+    os.open = closed
+    try:
+        common.write_text_atomic(tmp / "x.json", "{}")
+        said = "written"
+    except (PermissionError, KeyboardInterrupt) as error:
+        said = type(error).__name__
+    finally:
+        os.open = was
+    check("610 543 a closed folder: one try, then it says so", (said, len(tries)) == ("PermissionError", 1), (said, len(tries)))

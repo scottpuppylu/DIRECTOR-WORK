@@ -4158,9 +4158,9 @@ def mcp_question(call, data, profile="worker", now=None, config=None):
     """6.0.0 (KI-410): the text to give back INSTEAD of running this MCP call, or None: run it. Nothing is concluded from the name.
     A tool whose name holds a word of a rule (paying, sending, deleting, settings: MCP_ASKED) waits until somebody has read what it does
     and the Director has registered it, once for the project, in every mode. Of a server somebody has read (mcp_read of the rules file, or consent.py
-    tool SERVER KIND --asks) only the listed tools come back, each once per conversation and agent. Of any other server every tool that acts does, until
-    the server is registered: the answer about one says nothing about another (KI-533: apply_migration after create_api_key). A name that begins with a
-    reading word is let go there as until 6.0.1, but not in a server registered as one that pays, sends or deletes. A tool registered as one that looks
+    tool SERVER KIND --asks) only the listed tools come back, each once per conversation and agent. Of any other server a tool that acts does, and the
+    text asks for the whole server at once: the answer about one says nothing about another (KI-533: apply_migration after create_api_key). A name that
+    begins with a reading word is let go there as until 6.0.1, but not in a server registered as one that pays, sends or deletes. A tool registered as one that looks
     or can be undone is never asked about again; one that pays, sends or deletes needs a consent of the user that covers this call, every time.
     -> (rule id, text). Every platform's guard calls this one; a record that cannot be kept asks nothing."""
     call = mcp_call(call)
@@ -4882,6 +4882,8 @@ def keep_line(rest, folder):
     """The git line that puts aside what this git command would throw away, so that it takes nothing; "" for what git cannot put aside."""
     sub, args = git_split(rest)
     if sub not in ("reset", "checkout", "restore", "switch", "clean") or sub == "clean" and any(re.fullmatch(r"-[a-zA-Z]*[xX][a-zA-Z]*", str(a)) for a in args):
+        return ""
+    if sub == "reset" and any(not str(a).startswith("-") and str(a) != "HEAD" for a in args):  # it takes commits off the branch too: that is asked about
         return ""
     place, common = git_place(rest, folder), load_common()
     paths = [] if sub == "reset" or not place else [str(a) for a in args if not str(a).startswith("-") and os.path.lexists(os.path.join(place, str(a)))]
@@ -9443,8 +9445,9 @@ def judged(a, seen):
         gone = settled(data, name.startswith("mcp__") and load_consent().tool_kind(call.get("cwd") or os.getcwd(), name, re.match(r"mcp__.+?(?=__)|", name).group(0)))
         hits = [h for h in hits if h[1] not in gone]
     deny, ask = first(hits, "deny"), first(hits, "ask")
-    if a.mode == "block" and why and not stop and not a.only and label == "builtin" and not held_back and isinstance(command, str):
-        why = reason(re.sub(r"(?<=\s)--hard\b", "--keep", command), shell)  # git was asked (git_loses): nothing uncommitted is there to lose
+    if a.mode == "block" and why and not stop and not a.only and label == "builtin" and not held_back and isinstance(command, str) \
+            and re.fullmatch(r"\s*git(?:\s+-C\s+[^\s;&|]+)?\s+reset\s+--hard(?:\s+HEAD)?\s*", command):
+        why = None  # git was asked (git_loses): nothing uncommitted is there to lose, and the branch stays where it is
     # KI-544: a stop with a way that takes nothing away is as good as the deny of the same rule, which knows no such way
     free = stop and COPY in stop[2] and label != "protected" and not held_back and all(h[1] == stop[0] for h in hits if h[0] == "deny")
     if stop and (free or not (a.mode == "block" and (deny or why))):  # 6.0.0 (KI-418): in every mode, asked or not

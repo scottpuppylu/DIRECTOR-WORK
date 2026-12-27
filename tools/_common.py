@@ -52,7 +52,6 @@ import os
 import pathlib
 import re
 import stat
-import tempfile
 
 TAIL_BYTES = 64 * 1024
 
@@ -82,7 +81,9 @@ def write_bytes_atomic(path, data, exclusive=False):
     if exclusive and target.exists():
         raise FileExistsError(f"{target} exists (exclusive write)")
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix=".dw-", suffix=".tmp", dir=str(target.parent))
+    # not tempfile.mkstemp: on Windows it takes a folder nobody may write in for a name that is taken, and tries for hours (KI-543)
+    temp = str(target.parent / f".dw-{os.urandom(4).hex()}.tmp")
+    fd = os.open(temp, os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0), 0o600)
     try:
         fh = os.fdopen(fd, "wb")
     except BaseException:
