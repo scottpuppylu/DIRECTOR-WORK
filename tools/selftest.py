@@ -50,6 +50,7 @@ import time
 import traceback
 import types
 import uuid
+import zipfile
 import zlib
 
 os.environ["DW_WHOLE_OUT"] = "all"  # 6.1.0 (KI-543): a test reads all that a tool prints; test_610_543 takes it away
@@ -8369,10 +8370,10 @@ def test_metrics_run(tmp):
     expect("metrics needs --director or --run", "metrics_report.py", 2)
 
 
-def in_pieces(source, size=100_000, moved=True):
+def in_pieces(source, size=100_000, moved=True, made=None):
     """6.0.0 KI-472: [(first line, its tree)]: a long module cut before a `def` or `class`. Python 3.12 needs 12 s for this file in one piece and
     1.2 s in pieces (its f-strings take longer the longer the text is); every start and every mutation of this file paid that. Not MOVED: the
-    lines of a tree count from the start of its piece."""
+    lines of a tree count from the start of its piece. made(text, start): what to give instead of the tree."""
     import ast
     import re
     lines, cuts, n = source.splitlines(True), [0], 0
@@ -8386,12 +8387,12 @@ def in_pieces(source, size=100_000, moved=True):
     for end in [*cuts[1:], len(lines)]:
         text = "".join(lines[start:end])
         try:
-            tree = ast.parse(text)
+            tree = made(text, start) if made else ast.parse(text)
         except SyntaxError:  # cut inside a text: it goes on to the next cut
             if end == len(lines):
                 raise
             continue
-        out.append((start, ast.increment_lineno(tree, start) if start and moved else tree))
+        out.append((start, ast.increment_lineno(tree, start) if start and moved and not made else tree))
         start = end
     return out
 
@@ -8407,6 +8408,13 @@ def start_of_suite():
     return [sys.executable, "-I", "-X", "utf8", "-c", STARTER.format(inspect.getsource(in_pieces)), str(pathlib.Path(__file__).resolve())]
 
 
+@functools.lru_cache(maxsize=2000)
+def compiled_piece(path, text, start):
+    """6.1.0 KI-561: the code of one piece of a tool. A mutation changes one place, and all of the tool was compiled again for each of them."""
+    import ast
+    return compile(ast.increment_lineno(ast.parse(text), start), path, "exec")
+
+
 def mutant(path, swaps, name, source=None):
     """A copy of a tool module with one check taken out (a mutation test): each (old, new) must occur exactly once.
     Returns the module, or None after recording a failure when an anchor moved (so the mutation still means something)."""
@@ -8418,8 +8426,8 @@ def mutant(path, swaps, name, source=None):
         source = source.replace(old, new)
     module = type(sys)(name)
     module.__file__ = str(path)  # the tools load their neighbours from their own folder
-    for _, tree in in_pieces(source):
-        exec(compile(tree, str(path), "exec"), module.__dict__)
+    for _, code in in_pieces(source, 20_000, made=functools.partial(compiled_piece, str(path))):
+        exec(code, module.__dict__)
     return module
 
 
@@ -11678,7 +11686,6 @@ def cloud_run(repo, run, api):
     """{"results": {(system, Python): {group: state}}, "looks": {group: paths}, "old": {test of the previous release: its OLD_SEEN line}} of one
     run, from its logs; None for a run that had no job `plan` (somebody's single commands under the same name: they may have run other files than
     those of the commit) and when a log is missing. A run whose red jobs were started again has the logs of each attempt by themselves."""
-    import zipfile
     out, planned, times, gits = {"results": {}, "looks": {}, "old": {}}, False, getattr(api, "times", {}).setdefault(repo, {}), getattr(api, "gits", {})
     for path in logs_of(repo, run):
         try:
@@ -11866,7 +11873,7 @@ OTHERS_LEFT = 240  # seconds a job of another workflow that is running or waitin
 BEFORE = {"windows": 30, "linux": 20}  # seconds from the end of the plan until a machine runs its first phase and from its last to the end of the job
 BEGIN = {"windows": 10, "linux": 8}  # seconds a phase takes beside its groups; measured in round 51985673759, as the next line
 SLOWEST = 1.3  # the same groups took 0.86 to 1.54 times as long on another machine (rounds 51985673759 and 51987945636), and a round ends with its last one
-OLD_PYTHON = 30  # more on a Windows machine that has to install Python 3.9
+OLD_PYTHON = 12  # more on a Windows machine that needs Python 3.9 (with its installer it was 45)
 EACH = 0.15  # seconds of one processor beside what a group says it took; so the four are busy all the time
 UNKNOWN = {"windows": 12, "linux": 6}  # seconds for a group nobody measured
 SMALL = {"kept": 18, "registry": 9, "manual steps": 1, "browser": 3}  # one process each, side by side: what they check is in no group
@@ -12279,14 +12286,6 @@ def path_without_git(folder):
     return os.pathsep.join(out)
 
 
-def git_itself(path):
-    """That PATH with the folder of git's own program first: Git for Windows starts it behind the small cmd\\git.exe, two programs for each call (61 ms, alone 32);
-    the self-test makes 35,000 (6.1.0, KI-561)."""
-    found = shutil.which("git", path=path)
-    own = pathlib.Path(found).parent.parent / "mingw64" / "bin" if found else None
-    return os.pathsep.join([str(own), path]) if own and (own / "git.exe").is_file() else path
-
-
 def release_phases(leg, plan, env, folder):
     """[(phase, name or None, command, environment)]: what this machine does. The names go to the commands, so that the log says them."""
     tools = lambda name: str(TOOLS / name)  # noqa: E731
@@ -12333,8 +12332,7 @@ def release_phases(leg, plan, env, folder):
                                              path=path_without_git(folder) if phase == "without" else None)))
         else:
             raise SystemExit(f"selftest: nobody knows the phase {phase!r} of this plan")
-    return [(phase, name, command, more if phase == "3.9" else {**more, **faster, **({"PATH": git_itself(more["PATH"])} if faster and phase == "first" else {})})
-            for phase, name, command, more in out]
+    return [(phase, name, command, more if phase == "3.9" else {**more, **faster}) for phase, name, command, more in out]
 
 
 def processor_time():
@@ -12350,12 +12348,33 @@ def processor_time():
         return None
 
 
-def release_part(leg, part, env=os.environ, start=subprocess.run):
+def old_side_of(api, env, file):
+    """6.1.0 KI-561: writes the lines OLD_SIDE of the newest rounds of this repo to that file: what the previous release's own tests did on its own tools. That
+    release does not change, so it is not asked again in every round; regress_all.py looks whether a line is still true. None: both sides run."""
+    here, lines = env.get("GITHUB_REPOSITORY", ""), {}
+    try:
+        runs = json.loads(api(f"repos/{here}/actions/workflows/selftest.yml/runs?per_page=30") or b"{}").get("workflow_runs", [])
+        for run in [run for run in runs if run["status"] == "completed" and run["conclusion"] != "cancelled" and run.get("event") in ("push", "workflow_dispatch")][:2]:
+            for path in logs_of(here, run):
+                with zipfile.ZipFile(io.BytesIO(api(path) or b"")) as pack:
+                    for name in pack.namelist():
+                        if "/" not in name and "linux" in name:
+                            for row in log_lines(plain_log(pack.read(name)), "OLD_SIDE"):
+                                lines.setdefault(row["name"], row)
+    except Exception as error:  # noqa: BLE001 - then they run, as they always did
+        print(f"OLD_SIDE: no earlier round could be read ({type(error).__name__})")
+    if lines:
+        pathlib.Path(file).write_text("".join(json.dumps(row) + "\n" for row in lines.values()), encoding="utf-8")
+    return str(file) if lines else None
+
+
+def release_part(leg, part, env=os.environ, start=subprocess.run, api=cloud_api):
     """--release-part SYSTEM K/N: one machine of a release round does what the plan in PLAN names for it: one phase after the other, the small ones
     all at the same time, and red when one of them was."""
     if leg not in CLOUD or not re.fullmatch(r"[1-9]\d*/[1-9]\d*", part):
         raise SystemExit(f"selftest: --release-part {leg} {part}: windows or linux, and K/N")
     plan, red = unpacked(env.get("PLAN")), []
+    env, token = {name: value for name, value in env.items() if name != "GH_TOKEN"}, env.get("GH_TOKEN")  # it is for the question below, not for the tests
 
     def one(phase, name, command, more):
         begun = time.monotonic()
@@ -12366,7 +12385,9 @@ def release_part(leg, part, env=os.environ, start=subprocess.run):
     if not plan:
         raise SystemExit("selftest: the plan names nothing for this machine")
     with tempfile.TemporaryDirectory(prefix="dw_part_") as folder:
-        work = release_phases(leg, plan, env, folder)
+        known = old_side_of(api, env, pathlib.Path(folder, "old_side.jsonl")) if "old" in plan and token else None
+        work = [(phase, name, [*command[:command.index("--only")], "--old-side", known, *command[command.index("--only"):]] if phase == "old" and known else command, more)
+                for phase, name, command, more in release_phases(leg, plan, env, folder)]
         for phase in plan:
             print(f"PHASE {phase} on {leg} {part}", flush=True)
             begun, before = time.monotonic(), processor_time()

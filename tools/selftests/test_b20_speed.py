@@ -484,7 +484,26 @@ def test_b20_speed_the_parts_of_a_release(tmp):
               and [env.get("DW_REQUIRE_BROWSER") for command, env in started if "browser_check" in command] == ["1"], (text, out))
         check("b20 513 it says how busy the processors were", len(re.findall(r"^PHASE .*: exit=0 \d+s processors=\d+%$", out, re.M)) == 4 or processor_time() is None, out)
         part("linux", "2/2", PLAN=said("old"))
-        check("b20 499 another machine does not repeat them", len(started) == 1, started)
+        check("b20 499 another machine does not repeat them", len(started) == 1 and "--old-side" not in started[0][0], started)
+        run_of = lambda number, end="success", event="workflow_dispatch": {"id": number, "status": "completed", "conclusion": end, "event": event}  # noqa: E731
+        rounds, logs_ = [run_of(9, event="pull_request"), run_of(8, "cancelled"), run_of(7, "failure"), run_of(6), run_of(5)], {}
+        for number, job in ((9, "chosen-linux (1_2)"), (8, "chosen-linux (1_2)"), (7, "chosen-linux (1_2)"), (6, "chosen-linux (1_2)"), (5, "chosen-linux (1_2)")):
+            pack = io.BytesIO()
+            with zipfile.ZipFile(pack, "w") as z:
+                z.writestr(f"3_{job}.txt", "".join(f'2026-01-01T00:00:00.0000000Z OLD_SIDE {{"name": "{name}", "from": {number}}}\n' for name in ("test_old_3", f"test_only_{number}")))
+            logs_[f"repos/me/repo/actions/runs/{number}/logs"] = pack.getvalue()
+        api = lambda path: logs_.get(path, json.dumps({"workflow_runs": rounds}).encode() if "selftest.yml/runs" in path else None)  # noqa: E731
+        kept = tmp / "old_side.jsonl"
+        got = old_side_of(api, {"GITHUB_REPOSITORY": "me/repo"}, kept)
+        check("ki561 what the old tools did comes from the two newest rounds that ended, the newest first, none of them somebody else's", got == str(kept)
+              and [json.loads(line) for line in kept.read_text(encoding="utf-8").splitlines()] == [{"name": "test_old_3", "from": 7}, {"name": "test_only_7", "from": 7}, {"name": "test_only_6", "from": 6}], got)
+        with contextlib.redirect_stdout(io.StringIO()):
+            check("ki561 GitHub does not answer: the old tools run", old_side_of(lambda path: None, {"GITHUB_REPOSITORY": "me/repo"}, tmp / "none.jsonl") is None and old_side_of(lambda path: b"?", {}, tmp / "none.jsonl") is None)
+            del started[:]
+            release_part("linux", "2/2", {**env, "GITHUB_REPOSITORY": "me/repo", "GH_TOKEN": "t", "PLAN": said("3.11", "old")},
+                         lambda command, env, stdin, **_: (started.append((" ".join(map(str, command)), env)), types.SimpleNamespace(returncode=0))[1], api)
+        check("ki561 the machine hands it to the old tests, and the token to nobody", ["--old-side" in command for command, _ in started] == [False, True] and started[1][0].index("--old-side") < started[1][0].index("--only")
+              and started[1][0].endswith(" test_old_3 test_old_4") and not any("GH_TOKEN" in env for _, env in started), started)
         code, out = part("windows", "1/1", bad="--new", PLAN=said("first", "again", "without"))
         check("b20 499 one red phase: the machine is red, the rest still runs", code == 1 and len(started) == 3 and "FAIL again" in out, out)
         code, out = part("linux", "1/1", bad="--check", PLAN=said("small", "3.11"))
@@ -501,13 +520,6 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         command = release_phases("windows", {"first": many}, env, str(folder))[0][2]
         check("b20 513 names that no command of Windows holds go by a file", command[-1].startswith("--pick=@") and pick_groups(command[-1][len("--pick="):], many) == many, command[-1][:80])
         where = {phase: more.get("TEMP") for phase, _, _, more in release_phases("windows", {"first": {"test_gate"}, "3.9": {"test_gate"}, "without": {"test_gate"}}, {**env, "RUNNER_TEMP": str(folder)}, str(folder))}
-        if os.name == "nt":  # KI-561: git without the program that starts it; the Python 3.9 phase calls it as a user does
-            for name in ("cmd", "mingw64/bin"):
-                f502_write(tmp / "Git", {f"{name}/git.exe": "x"})
-            path = str(tmp / "Git" / "cmd")
-            ways = {phase: more["PATH"] for phase, _, _, more in release_phases("windows", {"first": {"test_gate"}, "3.9": {"test_gate"}, "without": {"test_gate"}}, {**env, "PATH": path, "RUNNER_TEMP": str(folder)}, str(folder))}
-            check("ki561 Windows: git itself, but for Python 3.9 and without git", ways["first"].startswith(str(tmp / "Git" / "mingw64" / "bin") + os.pathsep) and ways["first"].endswith(path) and "mingw64" not in ways["3.9"] + ways["without"], ways)
-            check("ki561 no such folder beside git: PATH as it is", git_itself(str(folder)) == str(folder) and git_itself("") == "")
         check("b20 513 Windows: the second disk, but for Python 3.9, which stays where a user has it", where == {"first": str(folder / "Temp"), "3.9": None, "without": str(folder / "Temp")} and (folder / "Temp").is_dir(), where)
         # the last job
         logs = {"windows": [("first", some["first"]), ("again", some["again"]), ("without", some["without"]), ("again 3.9", some["again"])], "linux": [("first", some["first"]), ("3.11", some["3.11"]), ("old", some["old"]), ("small", some["small"]), ("without", some["without"])]}
@@ -679,6 +691,23 @@ def test_b20_498_an_old_test_that_fails_by_chance(tmp):
     code, said = ask()
     check("b20 498 our own test is red too: a real step back stays red", code == 1 and "instead: test_zz_beta exit=1" in said and "FAIL test_zz_alpha" in said, said[-900:])
     suite.write_text(text, encoding="utf-8")
+    regress, today = load_tool_240("regress_all"), datetime.date(2026, 5, 20)
+    line = lambda key="k", days=0, name="test_a": regress.side_line(name, key, ([["g", "door.py", "[]", 2]], {"b", "a"}, (today - datetime.timedelta(days)).isoformat()))[len("OLD_SIDE "):]  # noqa: E731
+    sides = tmp / "sides.jsonl"
+
+    def known(module, *lines):
+        sides.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return module.sides_known(str(sides), "k", today)
+    check("ki561 what the old tools did is read back as it was", known(regress, line()) == {"test_a": ([["g", "door.py", "[]", 2]], {"a", "b"}, "2026-05-20")} and regress.sides_known(None, "k", today) == {}, known(regress, line()))
+    bad = {"of other tools": line("other"), "of three weeks ago": line(days=21), "of tomorrow": line(days=-1), "cut short": line()[:-30], "without its data": '{"name": "test_a", "key": "k", "made": "2026-05-20"}'}
+    check("ki561 an answer that cannot be trusted is none", not any(known(regress, text_) for text_ in bad.values()), {what: known(regress, text_) for what, text_ in bad.items()})
+    ends = {next(days for days in range(30) if not known(regress, line(days=days, name=f"test_{n}"))) for n in range(40)}
+    check("ki561 they do not all end on one day", min(ends) >= 8 and max(ends) <= 21 and len(ends) > 6, ends)
+    trees = {"tools/a.py": b"1", "VERSION": b"1"}
+    check("ki561 any other file of the earlier version is another key", len({regress.side_key(tree) for tree in (trees, {**trees, "VERSION": b"2"}, {"VERSION": b"1"})}) == 3 and regress.side_key(trees) == regress.side_key(dict(reversed(trees.items()))))
+    module = mutant(TOOLS / "regress_all.py", [('if row["key"] == key and 0 <=', "if 0 <=")], "ki561_any")
+    if module is not None:
+        killed("ki561 the answers of other tools are used", known(module, bad["of other tools"]))
     if os.name == "nt":
         code, said = ask("--looks-at")
         check("b20 499 what an old test looks at needs Linux", code == 2 and "NOT_CHECKED" in said, said)
@@ -708,6 +737,23 @@ exec "$@"
             module.main(["--kept", "v1.0.0", "--repo", str(repo), "--old-tests", "--only", "test_zz_alpha", "--looks-at"])
         return "OLD_TOOLS_TOO 1 of 1" in out.getvalue() and "tools/unlucky.txt 1" in out.getvalue()
     check("b20 513 it met a file only one of them has: both are run", both(load_tool_240("regress_all")))
+    counting = place / "strace"
+    counting.write_text(counting.read_text(encoding="utf-8").replace("#!/bin/sh\n", f"#!/bin/sh\necho x >> '{tmp}/started'\n"), encoding="utf-8")
+
+    def runs(*more):
+        (tmp / "started").write_text("", encoding="utf-8")
+        with env_patch({"PATH": f"{place}{os.pathsep}{os.environ.get('PATH', '')}"}):
+            code, said = ask("--looks-at", *more)
+        return code, said, (tmp / "started").read_text(encoding="utf-8").count("x")
+    suite.write_text(text.replace('    check("zz beta"', '    check("zz beta is broken", False)\n    check("zz beta"'), encoding="utf-8")
+    first = runs()
+    rows = log_lines(first[1], "OLD_SIDE")
+    sides.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    second = runs("--old-side", sides)
+    same = lambda said: [line for line in said.splitlines() if not line.startswith(("OLD_TOOLS_TOO", "OLD_SEEN"))]  # noqa: E731
+    check("ki561 what the old tools did in an earlier round is not asked again, and the answer is the same", [row["name"] for row in rows] == ["test_zz_alpha"] and (first[2], second[2]) == (2, 1)
+          and first[0] == second[0] == 1 and same(first[1]) == same(second[1]) and "1 known from an earlier round" in second[1], (first[2], second[2], len(rows), second[1][-900:]))
+    suite.write_text(text, encoding="utf-8")
     for what, old, new in (("whatever it met", "if every and not other:", "if every:"), ("only since the mark", "for paths in found.values() for path in paths}, found.get(name)", "for path in found.get(name, ())}, found.get(name)")):
         module = mutant(TOOLS / "regress_all.py", [(old, new)], "b20_513")
         if module is not None:
