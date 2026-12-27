@@ -1247,10 +1247,20 @@ def only_one(top, name, place):
 
 
 def bare_counts(action, name):
-    """KI-580: may the name of this file alone, without its folder, stand for it? Not below a link, and not when the project has another one."""
+    """KI-580: may the name of this file alone, without its folder, stand for it? Not below a link, and not when the project has another one. When git
+    gives no answer (a busy PC), nothing is recorded; what was recorded was looked at then, so it still counts (`recorded`)."""
     here = action.get("folder")
     top = _load("_runtime").git_folders(str(here))[0] if here and os.path.isabs(name) and not os.path.isdir(name) else None
-    return top is None or stands(action, name)[1] and (real(name).parent == real(top) or only_one(str(top), re.split(r"[\\/]", name.rstrip("\\/"))[-1], str(real(name))))  # the file on top of the project is called so in full
+    if top is None:
+        return True
+    if not stands(action, name)[1] or real(name).parent == real(top):  # the file on top of the project is called so in full
+        return stands(action, name)[1]
+    try:
+        return only_one(str(top), re.split(r"[\\/]", name.rstrip("\\/"))[-1], str(real(name)))
+    except _load("hook_guard").GitSilent as error:
+        if action.get("recorded"):
+            return True
+        raise NoConsent(f"git 沒有回答，看不出專案裡有沒有同名的檔，所以還沒記錄：再跑一次同一行。{error}") from None
 
 
 def spelled(action, name):
@@ -1607,7 +1617,7 @@ def look_up(action, call, now=None):
                     if grant["spent"] + cost > grant["limit"]:
                         raise NoConsent(f"會超過使用者定的上限 {grant['limit']}（已用 {grant['spent']}，這次 {cost}）：先問使用者")
                 texts = evidence(book, grant)
-                left = not_named(action, texts) if deletion(action) else []
+                left = not_named(dict(action, recorded=True), texts) if deletion(action) else []
                 if left:
                     raise NoConsent(f"引用的訊息和清單都沒有提到 {'、'.join(left)}{which_one(action, left, texts)}")
                 more = came_since(grant, action, book)

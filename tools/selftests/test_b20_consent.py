@@ -1256,6 +1256,22 @@ def test_610_580_the_file_he_named_by_its_way_in_the_project(tmp):
         check("610 580 the same file: recorded, and it goes", all(done and went for done, went, _ in got.values()), {what: (*row[:2], row[2][-700:]) for what, row in got.items() if not all(row[:2])})
         got = asked("evidence/d.txt 永久刪掉", f"rm {shop}/sub/evidence/d.txt", k.shop / "sub")
         check("610 580 from the folder it runs in: recorded, and it goes", got[:2] == (True, True), got)
+        module = load_tool_240("consent")
+        guard = module._load("hook_guard")
+        action, kept = {"kind": "run", "gone": True, "folder": str(k.shop), "names": [f"{shop}/sub/evidence/c.txt"], "called": {f"{shop}/sub/evidence/c.txt": ["c.txt"]}}, module._load
+
+        def silent(*_):
+            raise guard.GitSilent("x")
+        guard.git_text, module._load = silent, lambda name: guard if name == "hook_guard" else kept(name)
+        try:
+            again = module.not_named(dict(action, recorded=True), ["刪掉 c.txt"])
+            try:
+                first = module.not_named(action, ["刪掉 c.txt"])
+            except module.NoConsent as error:
+                first = str(error)
+        finally:
+            module._load = kept
+        check("610 580 a busy PC, git says nothing: not recorded; what was recorded before still counts", again == [] and "再跑一次" in first, (again, first))
 
 
 def test_610_576_what_cannot_be_read_is_named(tmp):
