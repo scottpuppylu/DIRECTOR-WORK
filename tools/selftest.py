@@ -11695,8 +11695,8 @@ def cloud_run(repo, run, api):
             return None
         for text in texts:
             planned = planned or re.search(r"^(?:CLOUD|RELEASE)_PLAN ", text, re.M) is not None
-            for said in re.findall(r"^ROUND_TIME: (OK|WARN|FAIL) \d", text, re.M):
-                out["long"] = said != "OK"
+            for minutes in re.findall(r"^ROUND_TIME: (?:OK|WARN|FAIL) [^\n]*?([\d.]+) minutes from the start", text, re.M):
+                out["long"] = float(minutes) > WAIT_MINUTES
             for system, python, without, ended in log_runs(text):
                 for _, name, seconds, git in ended:
                     times.setdefault((system, python, without), {}).setdefault(name, int(seconds))
@@ -11767,7 +11767,7 @@ def cloud_count(api=cloud_api, env=os.environ, sleep=time.sleep):
     """--cloud-count, the last job of try.yml and of a release round: all the plan chose has ended in this run, each name once, and
     nothing else. A plan that chose names which do not exist stopped every part after 16 seconds, and the run looked fast (2026-12-26). Red
     also when that cannot be read. 6.1.0 (KI-561), of a release round: also red when a group that was left out without git looked for git with it, and
-    when the machines worked longer than ROUND_MINUTES together."""
+    when two rounds running took longer than WAIT_MINUTES."""
     place, want, got, wrong, looked, took = f"repos/{env.get('GITHUB_REPOSITORY')}/actions", {}, {}, 0, {}, collections.Counter()
     plans = {leg: env.get(f"PLAN_{leg.upper()}") for leg in CLOUD}
     known = set() if any(plans.values()) else {name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text}
@@ -11816,21 +11816,22 @@ def cloud_count(api=cloud_api, env=os.environ, sleep=time.sleep):
     return 1 if wrong or not want else 0
 
 
-ROUND_MINUTES = 120  # 6.1.0 (KI-561): what all machines of a round may work together. GitHub runs 20 at a time, so 120 is what still ends within ten minutes
+WAIT_MINUTES = 10  # 6.1.0 (KI-561): from the start of a full round until its last machine ends. Only the wait counts; what all machines work together is printed and decides nothing
 
 
 def round_in_time(jobs, took, api, env):
-    """Says how long this round took and how much its machines worked. More than ROUND_MINUTES: the groups that take longer than in the newest green round that
-    was not too long, for tests get slower a little at a time, and nobody saw it before the round took twice as long. False when the round before was too long
+    """Says how long this round took from its start until the last machine ended. More than WAIT_MINUTES: the groups that take longer than in the newest green round
+    that was not too long, for tests get slower a little at a time, and nobody saw it before the round took twice as long. False when the round before was too long
     as well: one alone can be a slow hour of GitHub. A round of a few groups says nothing about that, and one nobody can read excuses nothing."""
     at = lambda text: datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
     done = [(at(job["started_at"]), at(job["completed_at"]), at(job.get("created_at") or job["started_at"])) for job in jobs if job.get("started_at") and job.get("completed_at") and job.get("conclusion") != "skipped"]
     if not done:
-        print("ROUND_TIME: FAIL nobody could tell how long the machines worked")
+        print("ROUND_TIME: FAIL nobody could tell how long it took")
         return False
-    work, wait = sum((end - start).total_seconds() for start, end, _ in done) / 60, (max(end for _, end, _ in done) - min(made for *_, made in done)).total_seconds() / 60
-    says = f"{work:.0f} minutes of machines (at most {ROUND_MINUTES}), {len(done)} machines, {wait:.1f} minutes from the start to the last one"
-    if work <= ROUND_MINUTES:
+    begun = json.loads(api(f"repos/{env.get('GITHUB_REPOSITORY')}/actions/runs/{env.get('GITHUB_RUN_ID')}") or b"{}").get("created_at")  # it waits some seconds before its first job is made
+    waited = round((max(end for _, end, _ in done) - (at(begun) if begun else min(made for *_, made in done))).total_seconds() / 60, 1)
+    says = f"{waited} minutes from the start to the last machine (at most {WAIT_MINUTES}); {len(done)} machines, {sum((end - start).total_seconds() for start, end, _ in done) / 60:.0f} minutes together"
+    if waited <= WAIT_MINUTES:
         print(f"ROUND_TIME: OK {says}")
         return True
     here, last, twice, before = env.get("GITHUB_REPOSITORY", ""), None, None, collections.Counter()
