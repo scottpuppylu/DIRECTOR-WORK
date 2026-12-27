@@ -376,13 +376,13 @@ def test_610_540_a_new_reminder_says_its_moment(tmp):
 def test_610_542_what_he_said_comes_first(tmp):
     """KI-542: he had to say the same principle five times: it was written down and never shown at the time it was of use."""
     his = ("# 決定\n\n| 編號 | 日期 | 種類 | PO 原話 | 規則 | DECIDED_BY |\n| --- | --- | --- | --- | --- | --- |\n"
-           "| PO-07 | 2026-12-24 | 原則 | 不要什麼都問我，小問題不用問，大問題再問 | 小問題自己決定，大問題才問 | PO |\n"
+           "| PO-07 | 2026-12-24 | 原則 | 瑣碎的事你自己定，重大的事才來找我 | 瑣事自己定，大事才問 | PO |\n"
            "| PO-08 | 2026-12-24 | 決定 | 草地顏色照參考照片 | 草地顏色照參考照片，不要自己調亮 | PO |\n")
     root = u610_project(tmp, "u542", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/DECISION_REGISTER.md": his})
     cli = lambda name, *args: subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / name), *args], capture_output=True, encoding="utf-8", errors="replace", cwd=root)  # noqa: E731
     event = lambda tool, given, session: u610_event(root, "PreToolUse", tool, given, session)  # noqa: E731
-    told = event("Agent", {"prompt": "設計一套檢查流程：每一步列出小問題和大問題要問誰，寫成文件。"}, "q-1")
-    check("542: his words with the date when work is handed over", "H-544" in told and "不要什麼都問我" in told and "2026-12-24" in told and "PO-07" in told, told)
+    told = event("Agent", {"prompt": "設計一套檢查流程：每一步列出瑣碎的事和重大的事要找誰，寫成文件。"}, "q-1")
+    check("542: his words with the date when work is handed over", "H-544" in told and "瑣碎的事你自己定" in told and "2026-12-24" in told and "PO-07" in told, told)
     told = event("Agent", {"prompt": "把音效檔轉成單聲道。"}, "q-2")
     check("542: nothing of his is about it: quiet", "H-544" not in told, told)
     done = cli("have_it.py", "again", "PO-07")
@@ -393,20 +393,20 @@ def test_610_542_what_he_said_comes_first(tmp):
     told = event("Agent", {"prompt": "把音效檔轉成雙聲道。"}, "q-4")
     check("542: work that nothing of his is about: not a word", "H-544" not in told, told)
     said = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", f"import sys; sys.path.insert(0, {str(TOOLS)!r}); sys.stdout.reconfigure(encoding='utf-8'); import request_ledger as r; "
-                           f"print(r.said_before({str(root / 'DIRECTOR')!r}, '跟你說過了不要什麼都問我，小問題不用問，大問題再問')); print(r.said_before({str(root / 'DIRECTOR')!r}, '幫我把字放大'))"],
+                           f"print(r.said_before({str(root / 'DIRECTOR')!r}, '跟你說過了瑣碎的事你自己定，重大的事才來找我')); print(r.said_before({str(root / 'DIRECTOR')!r}, '幫我把字放大'))"],
                           capture_output=True, encoding="utf-8", errors="replace").stdout.splitlines()
     check("542: he says it once more: where it stood, why it was of no use, what else", len(said) == 2 and all(w in said[0] for w in ("PO-07", "DECISION_REGISTER.md:5", "為什麼沒用上", "同類的一起改", "again PO-07")), said)
     check("542: another message: quiet", said[-1:] == ["None"], said)
-    told = u610_prompt(root, "跟你說過了不要什麼都問我，小問題不用問，大問題再問", "q-5")
+    told = u610_prompt(root, "跟你說過了瑣碎的事你自己定，重大的事才來找我", "q-5")
     check("542: and it reaches the model with his message", "HINT H-343" in told and "PO-07" in told and len(told) < 700, told)
     # case 7: asked to design something, his words come before the design begins
-    told = u610_prompt(root, "幫我設計一套檢查流程，哪些小問題自己處理、哪些大問題再問", "q-6")
-    check("542: with his request, before anything is made", "PO-07" in told and "小問題自己決定" in told, told)
+    told = u610_prompt(root, "幫我設計一套檢查流程，哪些瑣碎的事自己定、哪些重大的事才問", "q-6")
+    check("542: with his request, before anything is made", "PO-07" in told and "瑣事自己定" in told, told)
     check("542: a message nothing is about", "HINT" not in u610_prompt(root, "音效改成單聲道", "q-7"), u610_prompt(root, "音效改成單聲道", "q-8"))
     # the plainest table of decisions, as a small project keeps it: number, date, decision
-    plain = u610_project(tmp, "u542p", {"DIRECTOR/DECISION_REGISTER.md": "# 決定\n\n| 編號 | 日期 | 決定 |\n|---|---|---|\n| PO-03 | 2026-12-24 | 「不要什麼都問我，小問題不用問，大問題再問」 |\n| DD-01 | 2026-12-24 | 地圖用方格 |\n"})
+    plain = u610_project(tmp, "u542p", {"DIRECTOR/DECISION_REGISTER.md": "# 決定\n\n| 編號 | 日期 | 決定 |\n|---|---|---|\n| PO-03 | 2026-12-24 | 「瑣碎的事你自己定，重大的事才來找我」 |\n| DD-01 | 2026-12-24 | 地圖用方格 |\n"})
     told = u610_prompt(plain, "幫我設計一套檢查流程", "q-1")
-    check("542: case 7, a request that shares no word with it: his principle is there before the design", "PO-03" in told and "不要什麼都問我" in told and "DD-01" not in told, told)
+    check("542: case 7, a request that shares no word with it: his principle is there before the design", "PO-03" in told and "瑣碎的事你自己定" in told and "DD-01" not in told, told)
     ended = "<task-notification>\n<status>completed</status>\n</task-notification>"
     first, second = u610_prompt(root, ended, "q-9"), u610_prompt(root, ended, "q-9")
     check("Q39: background work ended: say so to him, once", "主動跟使用者說一句" in first and "主動跟使用者說一句" not in second, (first, second))
@@ -472,7 +472,7 @@ def test_610_542_every_request_has_an_end_at_release(tmp):
 
     def stops(state, proof, prove=True, due=""):
         _write_text(director / "REQUESTS.md", "# 要求\n\n| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |\n|---|---|---|---|---|---|---|\n"
-                    f"| R-1 | 不要什麼都問我 | 小問題不問 | {state} | {proof} | 甲 | {due} |\n")
+                    f"| R-1 | 瑣碎的事你自己定 | 小問題不問 | {state} | {proof} | 甲 | {due} |\n")
         p520_git(root, "add", "-A")
         p520_git(root, "commit", "-q", "--allow-empty", "-m", "x")
         found = module.look(director, None, root, "HEAD", run=prove, prove=prove, words=False)
@@ -480,7 +480,7 @@ def test_610_542_every_request_has_an_end_at_release(tmp):
     check("542r: a check that runs again", stops("已生效", good)[0] == [], stops("已生效", good))
     check("542r: somebody looked and wrote it down", stops("已生效", "看過成品，紀錄 review.md")[0] == [], "")
     got = stops("已生效", "我確定做好了")
-    check("542r: only a word that it is done", got[0] == ["REQUEST_NOT_PROVED"] and "不要什麼都問我" in got[1], got)
+    check("542r: only a word that it is done", got[0] == ["REQUEST_NOT_PROVED"] and "瑣碎的事你自己定" in got[1], got)
     check("542r: an ordinary look does not stop", stops("已生效", "我確定做好了", prove=False)[0] == [], "")
     check("542r: not done, nobody asked him", stops("未生效", "", due="2099-01-01")[0] == ["REQUEST_NOT_AGREED"], "")
     check("542r: he agreed that it waits", stops("未生效", "他同意延後 PO-02", due="2099-01-01")[0] == [], "")

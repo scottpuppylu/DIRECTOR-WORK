@@ -78,6 +78,8 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
           "calls": [{"args": ["tools/a.py", "--x"], "files": {"in.txt": "..."}}]}    run in both; same exit code and reports
        A row of what used to stop something and only reminds now: "as": "reminder" and "seen": where the agent sees it. While
        nobody has shown that it gets there: "not_proven": "..." - it passes here, and release.py stops on it.
+       The file is public: give the reason and the KI number; put what the user said into a clear sentence first, same
+       meaning and same strength; his own sentence stays in the local record (KI-553).
        First line `KEPT: PASS|FAIL ... lost_or_not_explained=n not_proven=n`; exit 0 / 1, and 2 when it could not look.
   regress_all.py --kept OLD --old-tests [--part K/N] [--jobs N] [--only GROUP ... [--dealt]] [--looks-at]
        OLD's own self-test on the tools of this version: what it caught before it still catches. A group that differs needs a
@@ -91,7 +93,7 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        KI-525: when not one call was compared the line is `FOUNDATION: NOT_COMPARED 沒有比到`, exit 2: no pass. Each group without a compared call is
        named with the reason in `NOTHING_TO_COMPARE`; with --dealt (one machine's share of a round) that is no failure. Only a row of kind "looser" allows one, for two reasons:
          {"kind": "looser", "name": GROUP, "tool": "x.py", "call": "a piece of its arguments",
-          "user_words": "his own sentence", "covers": "what it covers"}
+          "user_words": "where his words are on record", "covers": "what it covers"}
          {... "false_stop": "KI-n", "happened": "the real case", "still_caught": "a check: the bad one of that kind is stopped"}
        A row that lacks these fails. The work orders of tools/samples/orders (real ones, names taken out) and every broken form of
        them (each field, row, cell and section taken out, blank or filled with words that say nothing) are checked by both too:
@@ -949,7 +951,7 @@ FALSE_STOP = ("false_stop", "happened", "still_caught")
 
 def looser_problems(rows, new_tree):
     """What is wrong with the rows that let something through the earlier version stopped (kind "looser"). Only two reasons count: the
-    user said so (`user_words`, his own sentence, and `covers`, what it covers), or it was stopped by mistake (`false_stop`, the issue;
+    user said so (`user_words`, where his words are on record, and `covers`, what it covers), or it was stopped by mistake (`false_stop`, the issue;
     `happened`, the real case; `still_caught`, the check that shows the bad one of the same kind is stopped)."""
     checks = None
     for r in (r for r in rows if r.get("kind") == "looser"):
@@ -959,7 +961,7 @@ def looser_problems(rows, new_tree):
         elif all(str(r.get(k) or "").strip() for k in ("user_words", "covers")):
             continue
         elif not all(str(r.get(k) or "").strip() for k in FALSE_STOP):
-            yield f"{name}: neither the user's own words (user_words + covers) nor a false stop ({' + '.join(FALSE_STOP)})"
+            yield f"{name}: neither the user's own words on record (user_words + covers) nor a false stop ({' + '.join(FALSE_STOP)})"
         else:
             checks = checks if checks is not None else {n for k, n in offered(new_tree) if k == "check"}
             if r["still_caught"] not in checks:
@@ -1212,9 +1214,10 @@ def old_tests(a, repo):
         print(f"KEPT_BEHAVIOUR: NOT_CHECKED {error}")
         return 2
     old = b"def wide(" not in old_tree.get("tools/_runtime.py", b"")  # before KI-521 its tools took any DIRECTOR above the folder they ran in
-    there = tools().project_over(tempfile.gettempdir(), old)
+    runtime = load_suite(HERE / "_runtime.py")
+    there = runtime.project_over(tempfile.gettempdir(), old)
     if there:
-        print(f"KEPT_BEHAVIOUR: NOT_CHECKED {tools().not_below(there, old)}")
+        print(f"KEPT_BEHAVIOUR: NOT_CHECKED {runtime.not_below(there, old)}")
         return 2
     said = {}
     for r in rows:

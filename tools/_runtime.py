@@ -853,6 +853,24 @@ def project_state(folder, passed=False):
     return None
 
 
+def project_over(folder, old=False):
+    """KI-552: the DIRECTOR of a real project that tests running in FOLDER would take for their own, or None. OLD: tools from before 6.1.0 run there; they
+    also take one at the top of a disk (KI-521), so any DIRECTOR above counts. Here, not in selftest.py: regress_all.py also runs beside the one of an earlier version."""
+    folder = pathlib.Path(folder).resolve()
+    if not old:
+        found = project_state(folder) or project_config(folder)[0]
+        return found and found.parent
+    return next((d for place in (folder, *folder.parents) for d in (place, place / "DIRECTOR")
+                 if any((d / name).is_file() for name in ("DIRECTOR_LOG.md", CONFIG_NAME)) or d.name == "DIRECTOR" and any(d.glob(f"*/{CONFIG_NAME}"))), None)
+
+
+def not_below(there, old=False):
+    """What a run that would write into THERE says instead of starting."""
+    fine = [p for p in (pathlib.Path(os.environ.get("LOCALAPPDATA") or "/", "Temp"), pathlib.Path("/tmp")) if p.is_dir() and not project_over(p, old)]
+    return (f"暫存資料夾 {pathlib.Path(tempfile.gettempdir()).as_posix()} 的上層有真的專案 {there.as_posix()}，測試會改到或刪掉它的紀錄，所以沒有開始（KI-552）。"
+            f"把 TMP 和 TEMP 設到上層沒有 DIRECTOR 的資料夾再跑{f'（例如 {fine[0].as_posix()}）' if fine else ''}，或推上去在雲端跑")
+
+
 ADOPTED = "adopted.json"  # {an older state folder: when its files were taken over}
 
 
