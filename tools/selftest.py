@@ -47356,7 +47356,7 @@ def test_ki_418_six_things_wait_for_a_yes_in_every_mode(tmp):
     check("ki418 a force push cannot be recorded", "使用者自己執行" in text and "grant" not in text, text)
 
     def hook(c, *more):
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), *more], input=json.dumps(dict(call(c), permission_mode="bypassPermissions")),
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "hook_guard.py"), *more], input=json.dumps(dict(call(c), permission_mode="bypassPermissions")), cwd=k.repo,
                               capture_output=True, encoding="utf-8", errors="replace", timeout=180, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(k.repo)))
         return done.returncode, done.stdout + done.stderr
     modes = {m: ("--rules", str(TOOLS / "guard_rules.json"), "--mode", m) for m in ("remind", "ask", "block")}
