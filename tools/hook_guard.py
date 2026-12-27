@@ -203,6 +203,7 @@ import sys
 import textwrap
 import time
 import traceback
+import warnings
 
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
 
@@ -6495,6 +6496,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
              and any(m.get("shown") for m in as_list(r["match"]))}
     clients = [c for r in data["rules"] for m in as_list(r["match"]) if m.get("sql") for c in m["cmd"]] if shell_call and re.search(r"<<|\||@['\"]", source) else []
     fed = list(fed_text(source, shell)) if clients and re.search(rf"(?i)(?<![\w-])(?:{'|'.join(clients)})(?![\w-])", source) else []  # 6.0.0 (KI-475)
+    coded = python_secret(source, shell, None if source != command else commands, cwd, secret_by_name(secret, cwd, home)) if secret and shell_call else None  # 6.1.0 (KI-563)
     for rule in data["rules"]:
         decision = rule_decision(rule, profile)
         if decision == "none":
@@ -6514,6 +6516,10 @@ def decide(data, profile, call, rules_path, full=None, held=None):
             if part is not None:
                 hits.append((decision, rule["id"], rule["reason"] + matched_note(part)
                              + (HELD_NOTE if part.endswith(HELD_TEXT) else "")))
+                continue
+            if coded and coded[0] == rule["id"]:
+                hits.append((decision, rule["id"], rule["reason"] + matched_note(coded[1]) + (
+                    "（這一行的 Python 程式碼會讀它）" if coded[2] else "（這一行的 Python 要跑了才知道讀哪個檔，又寫到這個檔名，當成會讀它；把要讀的檔名直接寫在 open('...') 裡就看得懂）")))
                 continue
         read = None not in other.get(rule["id"], [None])  # a PowerShell script is judged by what it shows
         if read and any(other[rule["id"]]):
@@ -7531,6 +7537,141 @@ def python_lines(code, quote):
             where = next((texts(k.value) for k in n.keywords if k.arg == "cwd"), [])
             out += [f"cd {quote(where[0])} && {line}" if where else line] if line else []
     return list(dict.fromkeys(out))
+
+
+# ---- 6.1.0 KI-563: which files Python code in the line reads. `cat .env` was stopped (G50) and `python -c "print(open('.env').read())"` was not. ----
+PY_COPIES = {"copy", "copy2", "copyfile", "copytree", "move"}  # of shutil: the first word is read
+
+
+def python_files(tree):
+    """(names, sure, texts) of parsed Python code: the files it reads as far as the code itself says (text, a name set to text, a list a loop goes
+    over, Path(...) / ..., text + text), whether that is every file it reads, and all texts in it, joined ones too. A text that is only compared
+    with != or `not in` names a file that is left out."""
+    nodes, bound, told, worth = list(ast.walk(tree)), {}, set(), {}
+    apart = {id(part) for node in nodes if isinstance(node, ast.Compare) and all(isinstance(op, (ast.NotEq, ast.NotIn)) for op in node.ops) for part in ast.walk(node)}
+
+    def bind(target, how, value):
+        if isinstance(target, ast.Name):
+            bound.setdefault(target.id, []).append((how, value))
+            told.add(id(target))
+    for node in nodes:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                bind(target, "is", node.value)
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            bind(node.target, "is", node.value)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            bind(node.target, "in", node.iter)
+    for node in nodes:  # bound in any other way: not known
+        name = node.id if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load) and id(node) not in told else node.arg if isinstance(node, ast.arg) \
+            else node.target.id if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) else None
+        if name:
+            bound.setdefault(name, []).append(("other", node))
+
+    def every(parts, join):
+        found = {""} if parts else None
+        for n, part in enumerate(parts):
+            if part is None or found is None or len(found) * len(part) > 200:
+                return None
+            found = {join(a, b) if n else b for a in found for b in part}
+        return found
+
+    def union(parts):
+        parts = list(parts)
+        return None if not parts or None in parts else set().union(*parts)
+
+    def of(node, many=False):
+        key = (id(node), many)
+        if key not in worth:
+            worth[key] = None  # a name set from itself is not known
+            worth[key] = members(node) if many else text(node)
+        return worth[key]
+
+    def slash(a, b):
+        return b if re.match(r"[\\/]|[A-Za-z]:", b) else f"{a}/{b}"
+
+    def members(node):
+        if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+            return union(of(part) for part in node.elts)
+        if isinstance(node, ast.Name):
+            return union(of(value, True) if how == "is" else None for how, value in bound.get(node.id, []))
+        return None
+
+    def text(node):
+        if isinstance(node, ast.Constant):
+            return {node.value} if isinstance(node.value, str) else {node.value.decode("utf-8", "replace")} if isinstance(node.value, bytes) else None
+        if isinstance(node, ast.Name):
+            return union(of(value, how == "in") if how != "other" else None for how, value in bound.get(node.id, []))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Div)):
+            return every([of(node.left), of(node.right)], slash if isinstance(node.op, ast.Div) else str.__add__)
+        if isinstance(node, ast.JoinedStr):
+            return every([of(part) for part in node.values], str.__add__)
+        if isinstance(node, ast.FormattedValue):
+            return of(node.value) if node.conversion == -1 and node.format_spec is None else None
+        if isinstance(node, ast.IfExp):
+            return union([of(node.body), of(node.orelse)])
+        if isinstance(node, ast.Subscript):
+            return of(node.value, True)
+        if isinstance(node, ast.Call) and not node.keywords:
+            owner = getattr(node.func, "value", None)
+            name = getattr(node.func, "id", "") if owner is None else getattr(node.func, "attr", "")
+            if name in ("Path", "PurePath", "str", "join") and node.args and (name != "join" or isinstance(owner, ast.Attribute)):  # os.path.join
+                return every([of(part) for part in node.args], slash)
+            if name == "joinpath" and owner is not None:
+                return every([of(owner), *(of(part) for part in node.args)], slash)
+            if name in ("resolve", "absolute", "as_posix", "expanduser") and owner is not None and not node.args:
+                return of(owner)
+        return None
+    names, sure = set(), True
+    for node in nodes:
+        if not isinstance(node, ast.Call):
+            continue
+        owner = node.func.value if isinstance(node.func, ast.Attribute) else None
+        name = node.func.attr if owner is not None else getattr(node.func, "id", "")
+        looked = node.args[0] if node.args else next((word.value for word in node.keywords if word.arg in ("file", "src")), None)
+        if name == "open":
+            at = 1 if owner is None or isinstance(owner, ast.Name) and owner.id in ("io", "codecs", "os") else 0
+            mode = next((word.value for word in node.keywords if word.arg == "mode"), node.args[at] if len(node.args) > at else None)
+            if isinstance(mode, ast.Constant) and isinstance(mode.value, str) and re.fullmatch("[wax][bt]?", mode.value):
+                continue  # it only writes
+            looked = looked if at else owner
+        elif name in ("read_text", "read_bytes") and owner is not None:
+            looked = owner
+        elif name not in PY_COPIES or looked is None:
+            continue
+        found = of(looked) if looked is not None else None
+        names |= found or set()
+        sure = sure and found is not None
+    texts = set().union(*(of(node) or set() for node in nodes if id(node) not in apart and isinstance(node, (ast.Constant, ast.BinOp, ast.JoinedStr, ast.Call))), set())
+    return names, sure, texts
+
+
+def python_secret(command, shell, commands, cwd, named):
+    """(rule id, file, is it read for certain) of the credential file that Python code written on this line reads, or None. named: secret_by_name().
+    As with a write (KI-219): when the code works out which file it reads, each one the line names counts."""
+    if not re.search("py", command, re.I):
+        return None
+    commands = list(simple_commands(FD_DUP.sub(" ", command), shell)) if commands is None else commands
+    codes, words = [], {str(alt) for name, rest in commands if interpreter(name, rest)[0] == "py" for word in rest for alt in word_alts(word)}
+
+    def first(texts, sure):
+        found = ((named(t), t) for t in sorted(texts) if t.strip() and len(t) < 260 and not re.search(r"[\r\n\0]", t))
+        return next(((rule, t, sure) for rule, t in found if rule), None)
+    try:
+        read_inline(command, shell, commands, cwd, None, codes)
+    except (RecursionError, ValueError, IndexError, KeyError, TypeError, AttributeError, re.error):  # as inline_writes: each word may be the file
+        return first(words, False)
+    for code in dict.fromkeys(codes):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                names, sure, texts = python_files(ast.parse(textwrap.dedent(code).strip()))
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            continue  # Python runs nothing of it either
+        found = first(names, True) or not sure and first(texts | {w for w in words if w not in codes}, False)
+        if found:
+            return found
+    return None
 
 
 def python_asks(call, command, shell, data, profile, config, now):

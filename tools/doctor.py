@@ -1399,9 +1399,11 @@ def main():
         if director is None:
             print("INFO                     tool use: no director_work.json and no DIRECTOR folder, not checked")
         else:
+            layers = [layer for _, layer in (data if platform is None else platform[0])]
+            listed = [r for rows in load("variant_info").variant_values("hooks", a.variant_tools)[0].values() if isinstance(rows, list) for r in rows if isinstance(r, dict)]
+            print("\n".join(tool_use.moments(director, layers, listed, wrapper)))  # 6.1.0 (KI-560)
             places = [p / "tools" for p in (a.director and pathlib.Path(a.director), director, repo / "DIRECTOR") if p]
-            print("\n".join(tool_use.lines(director, project_config, tool_use.tools_folder(*places), used_log,
-                                           [layer for _, layer in (data if platform is None else platform[0])]))
+            print("\n".join(tool_use.lines(director, project_config, tool_use.tools_folder(*places), used_log, layers))
                   or "INFO                     tool use: every tool that belongs to a step was run in this project")
             print("\n".join(tool_use.every_tool(director, project_config, used_log) + [f"{'':25}{line[2:]}" for line in tool_use.due(director, project_config)]))
     except Exception as error:  # noqa: BLE001 - never stops doctor
