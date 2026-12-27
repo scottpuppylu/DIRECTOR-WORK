@@ -156,7 +156,7 @@ def facts(read, source, lang="zh"):
     if wanted & {"n_tools"}:
         out["n_tools"] = about(len(data("tools/TOOL_WHEN.json")["tools"]))
     if wanted & {"n_rules", "n_stops"}:
-        kept = data("tools/rules_registry.json")
+        kept = data("tools/RULES_REGISTRY.json")
         out.update(n_rules=about(len(kept["rules"])), n_stops=about(len(kept["stops"])))
     if wanted & {"quiz", "n_quiz", "n_quiz_stops"}:
         items = data(here + "quiz.json")["items"]
