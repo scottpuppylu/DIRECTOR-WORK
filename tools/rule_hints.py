@@ -47,7 +47,9 @@ state_dir defaults to <repo>/.dw_state.
   H-540   529   a rule or a tool is about to be written that is there already in very like words: before_work(), a stop once    PreToolUse
   H-543   540   the same work was handed out before, in the same words: before_work(), a stop once          PreToolUse
   H-545   545   the user is about to be asked to choose, or work goes out: is there a better way first? held back once a round before the question   PreToolUse
-  H-544, H-529  542   have_it.first_look(): what he said about the matter at hand, with number and date, and what is there already    UserPromptSubmit, PreToolUse
+  H-544, H-529  542   have_it.first_look(): what he said about the matter at hand, with number and date; the project's own line that says it is there    UserPromptSubmit, PreToolUse
+  H-559   559   the_list(): what is there, one line each, to choose from by its meaning (have_it.ways()): with the user's first message; before a new
+                script or table, a plan, work that goes out: one line that reminds of it    UserPromptSubmit, PreToolUse
   PO_FILE 540   an instruction of the user's is written into a DIRECTOR file with no source                 PreToolUse
   TODO, TODO_INLINE, PLAN, LOG_TIME  540   what the check before a stop says of these files, before they are written    PreToolUse
   H-405   405   work goes out for an order that has no file, or that dispatch_check.py --order did not see since it was last changed    PreToolUse, Stop
@@ -877,7 +879,7 @@ def questions(tool, given, command, payload, repo, state, now):
             out.append(("H-543", [f"543:{digest(handed)}"], f"{again[0]} 交辦過一樣的事：「{line(again[1], 40)}」，那一次的結果還在；上次沒修好就先換做法，不要原樣再派"))
     if tool in ASKS and not _round(state, str(payload.get("session_id") or "-"))[1].get("counts", {}).get("asked"):  # KI-545
         asked = _load("transcript_reader").question_text(given.get("questions") or [])
-        out += [(rule_id, [f"544:{key}"], words) for rule_id, words, key in quietly(first_look, repo, asked, "", payload.get("transcript_path")) if rule_id == "H-544"]
+        out += [(rule_id, [f"544:{key}"], words) for rule_id, words, key in quietly(first_look, repo, asked) if rule_id == "H-544"]
         out.append(("H-545", [f"545:{digest(asked)}"], BETTER))
     if handed or WRITE_TOOLS.match(tool) or command and (have.REDIRECT.search(command) or have.WRITES.search(command)):
         recent = quietly(lambda: [str(m.get("content") or "") for m in read_messages(payload["transcript_path"], TAIL_BYTES) if is_user(m)][-6:]) if payload.get("transcript_path") else ()
@@ -977,27 +979,45 @@ def before_work(tool, given, talk):
     return {"text": hints.line_of("、".join(said), hints.Ask(text + end)), "stop": stop, "key": "|".join(key for row in found for key in row[1])}
 
 
-def first_look(repo, text, path="", transcript=None):
+def first_look(repo, text, path="", there=False, transcript=None):
     """have_it.first_look() for the project at REPO, or []."""
     state = _load("_runtime").project_state(repo)
-    return _load("have_it").first_look(text, state.parent, repo, path, transcript) if state else []
+    return _load("have_it").first_look(text, state.parent, repo, path, there, transcript) if state else []
 
 
 def at_prompt(payload, director, state):
     """[one line] with the user's message, before anything is done: he said it before (H-343), what he said about it, what is there already. When the host itself
     writes that background work ended: say so to him."""
-    text = str(payload.get("prompt") or "").strip()
+    text, have = str(payload.get("prompt") or "").strip(), _load("have_it")
     if text.startswith("<task-notification>"):
         rows = [("H-186", "背景工作有結果了：主動跟使用者說一句做到哪、還差什麼；沒變化不用說", "")]
     elif not text or text.startswith("<"):
         return []
     else:
-        have = _load("have_it")
         again = _load("request_ledger").said_before(director, text)
         rows = [("H-343", again[1], again[0])] if again else []
-        rows += [r for r in quietly(have.first_look, text, director, have.repo_of(director), "", payload.get("transcript_path")) if not again or r[2] != again[0]]
-    line = one_text(state, str(payload.get("session_id") or "-"), rows, text)
-    return [line] if line else []
+        rows += [r for r in quietly(have.first_look, text, director, have.repo_of(director)) if not again or r[2] != again[0]]
+    session = str(payload.get("session_id") or "-")
+    line = one_text(state, session, rows, text)
+    first = not text.startswith("<") and "H-559" not in (settings(payload.get("cwd") or ".")[0].get("off") or []) and not have.list_given(state, session, ever=True)
+    return [t for t in (line, quietly(have.give_list, state, session, director, have.repo_of(director), instead="") if first else "") if t]
+
+
+def the_list(tool, given, command, payload, repo, session, handed):
+    """KI-559: (the whole list or "", the row that reminds of it or None) at the moments when something new begins: a script or a table that is not there yet, a plan, work
+    that goes to somebody (an order, a subagent, a message that may say "yes, write one"). Known by what the call is, never by its words; each moment once a round. The list
+    came with the user's first message; after a compaction the first of these moments brings it back."""
+    have, state = _load("have_it"), _load("_runtime").project_state(repo)
+    if state is None or payload.get("agent_id"):
+        return "", None
+    out = handed or SEND_TOOLS.match(tool) or re.search(r"\bdw\.py[\"']?\s+dispatch\b", command)
+    kind = "out" if out else "new" if quietly(have.new_things, given, command, payload.get("cwd") or repo) else \
+        "plan" if WRITE_TOOLS.match(tool) and re.search(r"(?:^|[/\\_])PLAN[^/\\]*\.md$", _path_of(given), re.I) else ""
+    if not kind:
+        return "", None
+    if not have.list_given(state, session):
+        return have.give_list(state, session, state.parent, have.repo_of(state.parent)), None
+    return "", ("H-559", have.LIST_AGAIN, f"559:{kind}:{_round(state, session)[1].get('n', 0)}")
 
 
 def simple_parts(command, shell):
@@ -1307,8 +1327,11 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                 one.append(("H-405", f"交辦寫的 {'、'.join(absent[:3])} 沒有工單檔，接的人打不開", ""))
             if late:
                 one.append(("H-405", f"{'、'.join(late[:3])} 還沒做派工前檢查（或檢查完又改過）：現在跑 dw.py dispatch <工單>", ""))
-            one += quietly(first_look, repo, handed, "", payload.get("transcript_path"))
+            one += quietly(first_look, repo, handed, "", True, payload.get("transcript_path"))
             one += [("H-545", BETTER_WORK, "545")] if one else []  # joins what is said anyway, never a line of its own
+        if "H-559" not in off:
+            whole, row = quietly(the_list, tool, tool_input, command, payload, repo, session, handed, instead=("", None))
+            box, one = box + [whole] if whole else box, one + [row] if row else one
         sent_now = _round(state_dir, session)[1].get("counts", {}).get("sent", 0) + 1 if SEND_TOOLS.match(tool) else 0
         if sent_now > int(conf.get("message_limit") or 8):
             found.append(("H-178M", f"這是這一輪第 {sent_now} 則跨 session 訊息（上限 {int(conf.get('message_limit') or 8)}）：剩下的寫進檔案，一次講完；對方正在等的回覆照送"))
@@ -1355,7 +1378,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                 have = _load("have_it")
                 whole = re.search(r"(?:^|/)(?:AGENTS|CLAUDE[^/]*|DECISION_REGISTER|PO_PENDING|[^/]*(?:PLAN|RULES|LESSONS)[^/]*)[^/]*\.md$|(?:^|/)orders/[^/]+\.md$", path, re.I) or \
                     have.SCRIPT.search(path) and pathlib.PurePath(path).parent.name.lower() in have.TOOL_FOLDERS
-                one += quietly(first_look, repo, text if whole else "", os.path.join(payload.get("cwd") or repo, path), payload.get("transcript_path"))
+                one += quietly(first_look, repo, text if whole else "", os.path.join(payload.get("cwd") or repo, path), True, payload.get("transcript_path"))
                 found += quietly(_load("stop_gate").written_lines, _load("notices").home(payload.get("cwd") or repo), *text_after(tool_input, payload.get("cwd") or repo, event == "PostToolUse"), now)
                 if path.lower().endswith(".md") and "/DIRECTOR/" in f"/{path}" and not PO_PENDING.search(path):
                     said = quietly(_load("stop_gate").po_flagged, text, [pathlib.Path(payload.get("cwd") or repo)])

@@ -6840,6 +6840,14 @@
       "expect": "ten times the data does not print more; errors and the next step are whole, the rest is in a file that is named"
     },
     {
+      "name": "test_610_559_what_is_there_is_chosen_by_its_meaning",
+      "ki": "KI-559",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the first message brings one short list of DW's tools by the need they answer and of the project's own commands, scripts and lists; one line reminds of it before a new script, table, plan or work that goes out; after a compaction it comes back; a hundred times the tools make it no longer"
+    },
+    {
       "name": "test_610_559_what_can_start_now_is_said_at_a_dispatch",
       "ki": "KI-559",
       "added": "6.1.0",
