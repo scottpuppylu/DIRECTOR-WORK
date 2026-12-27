@@ -368,8 +368,8 @@ def memory_folders(repo, transcript=None):
     """Where Claude Code keeps what a model noted about this project: beside the conversation, and that of the main checkout; there or not yet there."""
     base = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or pathlib.Path.home() / ".claude") / "projects"
     out = [pathlib.Path(transcript).parent / "memory"] if transcript else []
-    code, common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    for home in (pathlib.Path(repo), pathlib.Path(common.strip()).parent if code == 0 and common.strip() else None):
+    checkout = _load("_common").find_repo(repo)  # read from the files: this runs before each write, and a git takes its time
+    for home in (pathlib.Path(repo), checkout and pathlib.Path(checkout.common_dir).parent):
         if home:
             out.append(base / re.sub(r"[^A-Za-z0-9]", "-", str(home.resolve())) / "memory")
     return list(dict.fromkeys(out))
@@ -565,7 +565,7 @@ def about_to(tool_input, command, cwd, director, repo, transcript=None):
     """[(path, "rule" | "tool", [text], [what goes])]: what this call is about to put into a file that says how the project works, or the new tool it is about
     to make. By where the file is and what stands in it, never by what the words may mean. A line that is only changed is no new one, and what the
     user decided (the decision register) is written down unasked."""
-    cwd, places = pathlib.Path(cwd or repo), practice_places(director, repo, transcript, watch=True)
+    cwd = pathlib.Path(cwd or repo)
     if command:
         names = [m[1] for m in REDIRECT.finditer(command)] + (NAMED.findall(command) if WRITES.search(command) else [])
         moved = re.match(r"\s*cd\s+[\"']?([^\s\"';&]+)", command)
@@ -577,8 +577,9 @@ def about_to(tool_input, command, cwd, director, repo, transcript=None):
         edits = [e for e in [tool_input, *(tool_input.get("edits") or [])] if isinstance(e, dict)]
         text = "\n".join(e[k] for e in edits for k in ("content", "new_string", "text") if isinstance(e.get(k), str))
         gone = [line for e in edits if isinstance(e.get("old_string"), str) for line in e["old_string"].splitlines()]
-    out = []
-    for name in dict.fromkeys(n for n in names if n and not re.search(r"[*?]|://", n)):
+    names, out = list(dict.fromkeys(n for n in names if n and not re.search(r"[*?]|://", n))), []
+    places = practice_places(director, repo, transcript, watch=True) if names else []  # most calls write nothing: nothing is looked up for them
+    for name in names:
         path = pathlib.Path(os.path.normpath(cwd / here(re.sub(r"^\$\{?\w+\}?/", "", name))))
         there = path.is_file()
         held = read(path) if there and path.stat().st_size <= RECORD_LIMIT else ""
