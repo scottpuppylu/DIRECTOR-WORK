@@ -35888,21 +35888,13 @@ def ki329_transcript(folder, cwd, name="s1", tokens=10):
 def ki329_wrong(module, cases, home, config=None):
     """The delete and write cases that come out wrong, with HOME (and CLAUDE_CONFIG_DIR) set to the test's own folders."""
     rules, wrong = str(TOOLS / "guard_rules.json"), []
-    kept = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR")}
-    try:
-        os.environ.update(HOME=str(home), USERPROFILE=str(home))
-        os.environ.pop("CLAUDE_CONFIG_DIR", None)
-        if config:
-            os.environ["CLAUDE_CONFIG_DIR"] = str(config)
+    with env_patch({"HOME": str(home), "USERPROFILE": str(home), **({"CLAUDE_CONFIG_DIR": str(config)} if config else {})}, pop=() if config else ("CLAUDE_CONFIG_DIR",)):
         data = module.load_rules(rules)
         for rule, tool, given, hit in cases:
             call = {"tool_name": tool, "tool_input": {"command": given} if isinstance(given, str) else given, "cwd": str(home)}
             ids = [h[1] for h in module.decide(data, "worker", call, rules)]
             if (rule in ids) != hit:
                 wrong.append((rule, tool, given, f"expected {'a hit' if hit else 'no hit'}", ids))
-    finally:
-        for key, value in kept.items():
-            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
     return wrong
 
 

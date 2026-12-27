@@ -345,6 +345,30 @@ def test_f610_517_a_reading_name_is_no_proof(tmp):
             killed(f"f610 names: {name}", wrong(module))
 
 
+def test_f610_533_only_looking_is_read_once_for_the_computer(tmp):
+    """A connector or an installed plug-in that only looks is registered once, in whatever project; the others, and a server a project names itself, are not."""
+    guard, consent = load_tool_240("hook_guard"), load_tool_240("consent")
+    data, one, two, clock = guard.load_rules(str(TOOLS / "guard_rules.json")), tmp / "f610_pc1", tmp / "f610_pc2", [0]
+    for folder in (one, two):
+        folder.mkdir()
+        subprocess.run(["git", "init", "-q", str(folder)], check=True, capture_output=True)
+    look, act, own = "mcp__01234567-89ab-cdef-0123-456789abcdef", "mcp__plugin_acts_acts", "mcp__own"
+
+    def ask(tool, folder=two):
+        clock[0] += 1
+        return (guard.mcp_question({"tool_name": tool, "tool_input": {}, "cwd": str(folder), "session_id": f"s{clock[0]}", "tool_use_id": f"t{clock[0]}"}, data) or (None,))[0]
+    register = lambda *words: p520_main(consent, ["tool", *words, "--cwd", str(one)])  # noqa: E731
+    code, out = register(look, "查詢", "--asks", "start_run")
+    register(act, "可還原", "--asks", "無"), register(own, "查詢", "--asks", "無")
+    got = [ask(f"{look}__web"), ask(f"{look}__start_run"), ask(f"{look}__delete_page"), ask(f"{act}__move"), ask(f"{own}__web"), ask(f"{own}__web", one)]
+    check("f610 533 pc: another project asks about what acts, not about what looks", code == 0 and got == [None, "MCP", "G11", "MCP", "MCP", None], (out, got))
+    register(look, "送出")
+    check("f610 533 pc: registered as one that sends, it only looks nowhere", ask(f"{look}__web") == "MCP")
+    for words in (("mcp__Claude_Browser", "--asks", "file_upload"), ("mcp__Claude_Browser",), ("mcp__blender__execute_blender_code",)):
+        code, out = register(words[0], "查詢", *words[1:])
+        check(f"f610 533 pc: {' '.join(words)} runs any program, that is no looking", code != 0 and "不只是查詢" in out, out)
+
+
 def test_f610_533_each_tool_is_asked_about(tmp):
     """KI-533: the question about one tool of a server let every other tool of it go: apply_migration ran unasked after create_api_key. A quick test did
     not see it, two calls within two seconds count as sent together; on a busy PC they are further apart. Calls here are a minute apart."""

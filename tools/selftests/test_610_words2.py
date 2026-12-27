@@ -2,11 +2,6 @@
 old lists caught is still caught by a field, a form or a file, or its own words are shown to whoever decides."""
 
 
-def w612_png(path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + (64).to_bytes(4, "big") * 2)
-
-
 def w612_read(out):
     """The Director read what the check printed and says why it is fine."""
     key, home = re.search(r'judged (J-[0-9a-f]{8}) 同意 --cwd "([^"]+)"', out).groups()

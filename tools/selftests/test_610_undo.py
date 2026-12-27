@@ -93,20 +93,8 @@ def test_610_544_deletes_go_to_the_recycle_folder(tmp):
         module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_undo")
         if module is not None:
             module.DELETE_CHECK["skip"] = []
-            with ki_home(k.home):
+            with env_patch(dict.fromkeys(("HOME", "USERPROFILE"), str(k.home))):
                 killed(f"610 544 {name}", module.asks_first(names[seen]) is None)
-
-
-@contextlib.contextmanager
-def ki_home(home):
-    """The home of the person is HOME while this runs."""
-    kept = {n: os.environ.get(n) for n in ("HOME", "USERPROFILE")}
-    os.environ.update(HOME=str(home), USERPROFILE=str(home))
-    try:
-        yield
-    finally:
-        for name, value in kept.items():
-            os.environ.pop(name) if value is None else os.environ.update({name: value})
 
 
 def test_610_544_work_is_put_aside_first(tmp):

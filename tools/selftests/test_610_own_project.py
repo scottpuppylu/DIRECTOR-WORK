@@ -16,18 +16,8 @@ def disk_521(tmp, name):
     return home
 
 
-@contextlib.contextmanager
 def at_home_521(home):
-    kept = {k: os.environ.get(k) for k in ("HOME", "USERPROFILE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR")}
-    try:
-        for key in kept:
-            os.environ.pop(key, None)
-        os.environ.update(HOME=str(home), USERPROFILE=str(home))
-        yield
-    finally:
-        for key, value in kept.items():
-            os.environ.pop(key, None)
-            os.environ.update({} if value is None else {key: value})
+    return env_patch(dict.fromkeys(("HOME", "USERPROFILE"), str(home)), pop=("CLAUDE_CODE_SESSION_ID", "CLAUDE_CONFIG_DIR", "CLAUDE_PROJECT_DIR"))
 
 
 def tool_521(cwd, name, *args, call=None):

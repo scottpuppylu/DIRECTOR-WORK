@@ -14,6 +14,7 @@
     "claude-in-chrome": ["javascript_tool", "file_upload", "upload_image"],
     "Claude_Browser": ["javascript_tool", "file_upload"],
     "scheduled-tasks": ["create_scheduled_task", "update_scheduled_task", "run_scheduled_task"],
+    "video-vision": ["video_setup", "video_configure"],
     "claude-artifacts": ["edit_version", "db_write", "db_write_files", "db_str_replace"],
     "blender": ["execute_blender_code", "generate_3d"]
   },

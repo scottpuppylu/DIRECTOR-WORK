@@ -1006,13 +1006,6 @@ def filter_files(name, rest):
     return False
 
 
-def script_output(script):
-    """5.0.0 KI-220: what a bash $(...) / `...` with this script prints (static_output), else None."""
-    own = []
-    parse_seps(script, "bash", {}, own)
-    return static_output(own, "bash")
-
-
 def parse(command, shell="bash"):
     """Simple commands of a shell line as word lists; also the commands inside $(...) / `...` in double quotes.
     In Bash a here-document body is not a command (strip_heredocs). 5.0.0 KI-212: parse_seps without the separators."""
@@ -4205,7 +4198,7 @@ def lasting_yes(tool, own, kind=None):
 def mcp_question(call, data, profile="worker", now=None, config=None):
     """6.0.0 (KI-410): the text to give back INSTEAD of running this MCP call, or None: run it. Nothing is concluded from the name.
     A tool whose name holds a word of a rule (paying, sending, deleting, settings: MCP_ASKED) waits until somebody has read what it does
-    and the Director has registered it, once for the project, in every mode. Of a server somebody has read (mcp_read of the rules file, or consent.py
+    and the Director has registered it, once for the project (a plug-in of the user that only looks: once for the computer), in every mode. Of a server somebody has read (mcp_read of the rules file, or consent.py
     tool SERVER KIND --asks) only the listed tools come back, each once per conversation and agent. Of any other server a tool that acts does, and the
     text asks for the whole server at once: the answer about one says nothing about another (KI-533: apply_migration after create_api_key). A name that
     begins with a reading word is let go there as until 6.0.1, but not in a server registered as one that pays, sends or deletes. A tool registered as one that looks

@@ -6770,6 +6770,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "暫存資料夾在真的專案裡時，selftest 不開跑、不寫任何檔（和舊題同一條規則）"
+    },
+    {
+      "name": "test_f610_533_only_looking_is_read_once_for_the_computer",
+      "ki": "KI-533",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "一個連接器或自己裝的外掛登記成只是查詢，同一台電腦的其他專案不再問；會改動的、專案自己取名的不算；能執行任意程式的工具不能登記成查詢"
     }
   ]
 }
