@@ -941,8 +941,43 @@ def proved(book, grant):
         return f"這個同意（{grant['id']}）不算：{error}，看不出登記它的那一次執行。這一步請使用者自己執行"
     except (NoConsent, OSError, ValueError, LookupError, TypeError):
         pass
-    return (f"這個同意（{grant['id']}）和對話裡登記它的那一次執行對不上（紀錄被改過，或那次的輸出被截掉），所以不算。總監用同一則訊息重新記錄一次，輸出留完整"
-            f"（{called()} grant --message {shown(str(grant['message'].get('id')), 60)} -- 這個指令）；不用再問使用者")
+    head, words = f"這個同意（{grant['id']}）和對話裡登記它的那一次執行對不上（紀錄被改過，或那次的輸出被截掉），所以不算。", recorded_words(book, grant)
+    if not words:
+        return head + f"找不到那一次執行，看不出當初記的是什麼：總監看使用者的原話（{called()} show {shown(str(grant['message'].get('id')), 60)}），照他同意的那件事重新記錄；不用再問使用者"
+    return head + f"總監照當初那次重新記錄，輸出留完整，不用再問使用者：\n  {run_line()} {_load('_common').shell_words(words)}\n"
+
+
+def recorded_words(book, grant):
+    """The words of the run of `grant` that recorded this one, from the conversation and never from the record, which may name another action now:
+    [] when no such run is there, or two that differ. With --session: the line works from another conversation too."""
+    path, head, guard, asked, found = book["transcript"], f"CONSENT: GRANTED {grant['id']} ", line_reader(), {}, []
+    try:
+        for at, _ in spots(path, [head.encode()], 0, length(path)):
+            for one in calls_in(path, line_at(path, max(0, at - CHUNK // 8))[0], stop=at + 1):
+                given = one.get("input") if isinstance(one.get("input"), dict) else {}
+                if "name" in one:
+                    asked[one.get("id")] = str(given.get("command") or "")
+                elif head in str(one.get("text") or ""):
+                    for shell in ("bash", "powershell"):
+                        runs = [w for name, args in guard.simple_commands(asked.get(one.get("id"), ""), shell) if (w := guard.consent_words(name, args) or [""])[0] == "grant"]
+                        if len(runs) == 1 and not re.search(r"[$`]", " ".join(map(str, runs[0]))):
+                            found.append([str(w) for w in runs[0]])
+                            break
+    except (NoConsent, OSError, ValueError, LookupError, TypeError):
+        return []
+    if not found or any(w != found[0] for w in found):
+        return []
+    words = found[0]
+    return words if "--session" in words or "--transcript" in words else ["grant", "--session", str(book["session"]), *words[1:]]
+
+
+def lasting_yes(folder, line):
+    """Is LINE what an open lasting yes of this project was given for, written in another way (git push -u origin topic, git push origin topic)?"""
+    grants = [g for b in books(places(str(folder))) for g in b["grants"] if g["state"] == "open" and g.get("always")]
+    if not grants:
+        return False
+    now = resolve(shlex.split(line), str(folder))
+    return any(all(now.get(key) == g["action"].get(key) for key in SAME_THING if key != "head") for g in grants)
 
 
 def end_mark(session, grant, state):
