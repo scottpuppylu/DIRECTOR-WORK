@@ -293,7 +293,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
   - 做完就發（6.0.0，KI-418）：`consent.py grant --after --message <編號> -- git push origin main`，隔多久都算。做完、提交、跑過檢查後記 `consent.py ready G-1 --ran <檢查指令裡的一段字>`：程式在對話紀錄裡找最後一次提交之後、沒失敗的那一次，綁那個提交。之後又改過就要再跑檢查；他改口就停。用一次。
   - 「做完就發」的那一件內容變了就失效；長期的同意登記原話、動作和位置，換對話也有效，只限那個專案，他說停就停；花錢沒寫上限、放寬安全、縮小他的決定權、強制推送、改歷史、沒列清單就刪整個資料夾，都不收（使用者 12-22 決定，`docs/06b`「使用者的同意」）。`consent.py status` 列出進行中和做過的；`gate_check.py --final` 也會列。
   - 能記的動作：`git push 遠端 分支`、`git push 遠端 標籤`、`git push 遠端 --delete 分支`、`git branch -d|-D`、`git worktree remove 路徑`。發布（`gh release create` 這類）也能記，一次的只認那一整行指令，長期的認同一個指令和 repo（6.0.0，KI-418、KI-421）。
-  - 永遠不放行：沒寫清楚推到哪裡的（只寫 `git push`、`HEAD`、網址）、`worktree remove --force`、force、刪 main／預設分支、刪或改寫已發布的標籤、`SRC:DST`、`--all`、`--tags`、`--no-verify`、`worktree prune`、`reset --hard`、`git clean`。
+  - 永遠不放行：沒寫清楚推到哪裡的（只寫 `git push`、`HEAD`、網址）、`worktree remove --force`（自己這段對話用 `--detach` 開的、裡面沒有還沒提交的檔，不用同意就能刪，KI-554）、force、刪 main／預設分支、刪或改寫已發布的標籤、`SRC:DST`、`--all`、`--tags`、`--no-verify`、`worktree prune`、`reset --hard`、`git clean`。
   - 同一行的 `cd 資料夾 &&`、`git -C 資料夾`、`2>&1 | tail` 不影響；同一行的其他指令照各自的規則判斷。沒放行時，`not released:` 說缺什麼、下一步跑什麼。
   - 對話紀錄可以很大：只讀上次之後新增的部分。壓縮或接續後位置變了會用編號重找；找不到就請總監重記，不當成同意。平台沒給對話紀錄時印 `TRANSCRIPT_UNREADABLE`：先問 PO，再請他自己執行。
   - 強制推送仍寫在設定檔的 `permissions.deny`；一般推送和 `--delete` 由 hook 判斷，舊版寫入的那幾條重新安裝時自動拿掉。

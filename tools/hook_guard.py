@@ -1077,7 +1077,7 @@ def git_reason(args):
         if action == "push" and not any(a in ("-m", "--message") or a.startswith("--message=") for a in rest):
             return "git stash push 要加 -m 一個不重複的名字（docs/08）"
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
-        return ours("刪工作樹要使用者同意（docs/08）。Allowed: 用資料夾名問他；同意後登記（tools/consent.py grant），再跑 `git worktree remove PATH`")
+        return ours("刪工作樹要使用者同意（docs/08）；自己在這段對話用 --detach 開的、裡面沒有還沒提交的檔就不用問。Allowed: 用資料夾名問他；同意後登記（tools/consent.py grant），再跑 `git worktree remove PATH`")
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
         return ours("刪分支要使用者同意（docs/08）。Allowed: 用完整名字問他（刪本機分支 NAME？）；同意後登記（tools/consent.py grant），再跑 `git branch -d NAME`（還沒合併用 -D）")
     if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(rest):
@@ -6780,6 +6780,9 @@ def common_dir(folder):
     return rule_path(os.path.join(str(folder), found), None) if found else None
 
 
+TREE_FORM = "only the form `git worktree remove PATH` can be released (no --force, no prune)"
+
+
 def release_action(words):
     """(action, "") of a git command that a yes can release, (None, what to change) when it is a push or a worktree
     removal in another form, (None, None) for any other command."""
@@ -6810,9 +6813,10 @@ def release_action(words):
             return None, "a published tag is never deleted"
         return {"kind": "push", "folders": folders, "remote": names[0], "names": names[1:], "tags": set(tags), "gone": gone, **({"no_tags": True} if "--no-follow-tags" in rest else {})}, ""
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
-        if len(rest) != 2 or rest[0] == "prune" or rest[1].startswith("-"):
-            return None, "only the form `git worktree remove PATH` can be released (no --force, no prune)"
-        return {"kind": "worktree", "folders": folders, "names": [rest[1]]}, ""
+        words = [w for w in rest if w not in ("--force", "-f")]
+        if len(words) != 2 or words[0] == "prune" or words[1].startswith("-") or len(rest) > 3:
+            return None, TREE_FORM
+        return {"kind": "worktree", "folders": folders, "names": [words[1]], "force": len(rest) > 2}, ""
     return None, None
 
 
@@ -6895,7 +6899,27 @@ def only_here(action):
     return out
 
 
-def action_facts(action):
+def own_tree(call, path):
+    """KI-554: may this worktree go unasked? It was made by a finished call of this agent (git wrote its .git file then), is on no branch, holds nothing
+    that is not committed but caches of Python tools, and a branch has its commit. What cannot be seen is a no."""
+    left = git_text(path, "status", "--porcelain", "--ignored", "--untracked-files=all", "--ignore-submodules=none")
+    if left is None or not all(re.match(r'(?:\?\?|!!) "?(?:.*/)?(?:__pycache__|\.(?:pytest|mypy|ruff)_cache)/', line) for line in left.splitlines()):
+        return False
+    if git_text(path, "symbolic-ref", "-q", "HEAD") or not git_text(path, "for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads", "refs/remotes"):
+        return False
+    with contextlib.suppress(OSError, ValueError):
+        made = os.lstat(os.path.join(path, ".git")).st_mtime
+        for one in (agent_calls(call) or ([],))[0]:
+            if one["ok"] and one["tool"] in SHELL_TOOLS and one["from"] - OWN_SLACK <= made <= one["to"] + OWN_SLACK:
+                shell = "powershell" if one["tool"] == "PowerShell" else "bash"
+                for name, rest in simple_commands(resolve_names(str(one["input"].get("command")), shell)[0], shell):
+                    sub, args = git_split(rest) if name == "git" else ("", [])
+                    if sub == "worktree" and args[:1] == ["add"] and path.rsplit("/", 1)[-1] in [rule_path(str(a), "/").rsplit("/", 1)[-1] for a in args[1:]]:
+                        return True
+    return False
+
+
+def action_facts(action, call=None):
     """"" with the facts of the action filled in from git (which remote, what the branches point at, which worktree), or
     why nothing can release it."""
     if action["kind"] == "run":
@@ -6922,7 +6946,8 @@ def action_facts(action):
         return "這個路徑不是這個版本庫的工作樹"
     tail = action["path"].rsplit("/", 1)[-1]
     action["unique"] = sum(t.rsplit("/", 1)[-1] == tail for t in trees) == 1
-    return ""
+    action["own"] = call is not None and own_tree(call, action["path"])
+    return TREE_FORM if action["force"] and not action["own"] else ""
 
 
 def consent_action(action, text):
@@ -6987,7 +7012,10 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
         out += sep
         if action:
             try:
-                why = action_facts(action)
+                why = action_facts(action, call)
+                if action.get("own"):
+                    out += " git version " + text[length:]
+                    continue
                 found, why = consent.check(consent_action(action, text[:length]), call, now) if not why else (None, why)
             except GitSilent as error:  # not known is never a yes
                 found, why = None, str(error)
@@ -9130,9 +9158,9 @@ def pre_tool_hook(config, fmt, block_path=None, seen=None):
     left, notes = call, []
     if isinstance(call.get("tool_input"), dict) and isinstance(call["tool_input"].get("command"), str) and call.get("tool_name") in SHELL_TOOLS:
         shell = "powershell" if call["tool_name"] == "PowerShell" else "bash"
-        line = strip_heredocs(call["tool_input"]["command"]) if shell == "bash" else call["tool_input"]["command"]
-        line, agreed_to, notes = released(call, line, shell, data=data, profile="director" if seen["director"] else "worker")
-        if agreed_to:  # 6.0.0 (KI-418): what the user agreed to is no danger any more
+        sent = strip_heredocs(call["tool_input"]["command"]) if shell == "bash" else call["tool_input"]["command"]
+        line, _, notes = released(call, sent, shell, data=data, profile="director" if seen["director"] else "worker")
+        if line != sent:  # 6.0.0 (KI-418): what the user agreed to is no danger any more
             left = dict(call, tool_input=dict(call["tool_input"], command=line))
             lines = call_facts(left, [])[0]
     hit = danger_hit(rules, lines, written, cwd, home, call)
@@ -9447,11 +9475,12 @@ def judged(a, seen):
     if isinstance(command, str) and call.get("tool_name") in SHELL_TOOLS and not a.only:
         # 5.1.0 (KI-299, KI-328), 6.0.0 (KI-372): the PO's yes on record lets exactly that push / removal / delete through
         try:
-            command, approved, notes = released(call, command, shell, data=data, profile=a.profile)
+            sent, (command, approved, notes) = command, released(call, command, shell, data=data, profile=a.profile)
         except Exception as error:  # noqa: BLE001 - no release then, the checks below judge the line as it is
-            approved, notes = [], [f"the conversation could not be read: {type(error).__name__}"]
-        if approved:
+            sent, approved, notes = command, [], [f"the conversation could not be read: {type(error).__name__}"]
+        if command != sent:
             call = dict(call, tool_input=dict(call["tool_input"], command=command))
+        if approved:
             release_log(a, original, approved)
     held_back = consent_writer(original, command, sessions, a.profile) if call.get("tool_name") in SHELL_TOOLS else None
     if held_back and a.mode == "remind" and held_back.endswith(f"{UNSURE}]") and told_already(original, "consent"):

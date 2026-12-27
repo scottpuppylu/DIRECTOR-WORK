@@ -6778,6 +6778,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "一個連接器或自己裝的外掛登記成只是查詢，同一台電腦的其他專案不再問；會改動的、專案自己取名的不算；能執行任意程式的工具不能登記成查詢"
+    },
+    {
+      "name": "test_610_554_a_worktree_of_ones_own",
+      "ki": "KI-554",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "自己在這段對話用 --detach 開的工作樹，裡面只有快取、提交在分支上找得到，刪掉不用問；多一個沒提交的檔、有分支、提交沒人有、別段對話開的，都照舊停"
     }
   ]
 }
