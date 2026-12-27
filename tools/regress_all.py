@@ -81,7 +81,7 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        The file is public: give the reason and the KI number; put what the user said into a clear sentence first, same
        meaning and same strength; his own sentence stays in the local record (KI-553).
        First line `KEPT: PASS|FAIL ... lost_or_not_explained=n not_proven=n`; exit 0 / 1, and 2 when it could not look.
-  regress_all.py --kept OLD --old-tests [--part K/N] [--jobs N] [--only GROUP ... [--dealt]] [--looks-at]
+  regress_all.py --kept OLD --old-tests [--part K/N] [--jobs N] [--only GROUP ... [--dealt]] [--looks-at [--old-side FILE]]
        OLD's own self-test on the tools of this version: what it caught before it still catches. A group that differs needs a
        row of kind "old test" ("by": our own test that shows the same for certain, run when the old one fails by chance). Last lines
        `KEPT_BEHAVIOUR: PASS|FAIL`, then the groups.
@@ -122,12 +122,15 @@ Exit 0 pass, 1 fail, 2 cannot run (no registry, unreadable JSON, no suite to loa
 """
 import argparse
 import ast
+import base64
 import collections
 import concurrent.futures
 import contextlib
+import datetime
 import difflib
 import fnmatch
 import functools
+import gc
 import hashlib
 import importlib.util
 import inspect
@@ -147,6 +150,7 @@ import tempfile
 import threading
 import time
 import xml.etree.ElementTree
+import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
 SCHEMA = "dw-regressions/1"
@@ -755,6 +759,16 @@ def strength(code, out):
     return max([{"deny": 2, "block": 2, "ask": 1}.get(s, 0) for s in said] or [0])
 
 
+def keep_ready():
+    """6.1.0 (KI-561), as selftest.keep_ready(), for a suite that has none (that of an earlier version): all the patterns stay ready, 512 are too few for one
+    answer of the guard, and what is loaded by now is not looked through at each collection of garbage."""
+    for name in ("_MAXCACHE", "_MAXCACHE2"):
+        if hasattr(re, name):
+            setattr(re, name, 1 << 20)
+    gc.collect()
+    gc.freeze()
+
+
 def suite_program(raw, path, pieces):
     """6.1.0 (KI-513): the compiled program of a self-test suite, for the 1,960 processes that each run one group of it: every one compiled the
     whole file again. The digest is that of the file it was made from."""
@@ -773,6 +787,8 @@ def run_suite(suite, program=None):
     module.__file__ = str(suite)
     names = module.__dict__
     for code in codes:
+        if code is codes[-1]:
+            keep_ready()
         if code is codes[-1] and callable(names.get("never_git")):  # the last piece starts it
             real = names["never_git"]
             names["never_git"] = functools.wraps(real)(lambda facts: set() if sys._getframe(1).f_code.co_name == "run_groups" else real(facts))
@@ -1186,6 +1202,30 @@ def trace_readers(count):
     return ask
 
 
+def side_key(old_tree):
+    """What the answers of the previous release's tests on its own tools depend on: every file of it, how a call is written down, and the Python."""
+    text = [f"{name} {hashlib.sha256(raw).hexdigest()}" for name, raw in sorted(old_tree.items())] + [inspect.getsource(what) for what in (record, strength, run_suite, SUITE().trace_looks)]
+    return hashlib.sha256("\n".join([*text, "%d.%d" % sys.version_info[:2]]).encode("utf-8")).hexdigest()[:16]
+
+
+def sides_known(file, key, today):
+    """{test: (calls, files it looked at, the day it ran)} from the lines OLD_SIDE of an earlier round (6.1.0, KI-561). Not used with another key, nor
+    after one to three weeks: each test has a day of its own, so that no round has to run them all again."""
+    known = {}
+    for line in pathlib.Path(file).read_text(encoding="utf-8").splitlines() if file else ():
+        with contextlib.suppress(ValueError, KeyError, TypeError, zlib.error):  # a line cut short is no answer: that test runs
+            row = json.loads(line)
+            if row["key"] == key and 0 <= (today - datetime.date.fromisoformat(row["made"])).days <= 7 + int(hashlib.sha256(row["name"].encode()).hexdigest(), 16) % 14:
+                calls, seen = json.loads(zlib.decompress(base64.b64decode(row["data"], validate=True)))
+                known[row["name"]] = calls, set(seen), row["made"]
+    return known
+
+
+def side_line(name, key, side):
+    calls, seen, made = side
+    return "OLD_SIDE " + json.dumps({"name": name, "key": key, "made": made, "data": base64.b64encode(zlib.compress(json.dumps([calls, sorted(seen)], ensure_ascii=False).encode("utf-8"), 9)).decode()})
+
+
 def own_folder():
     """A new folder. KI-505: an old test reads what a tool says, and a tool names folders: no words in this path, and no longer than the self-test's own.
     KI-513: two that began in the same tick of the clock of Windows took the same name, and the second one failed."""
@@ -1205,7 +1245,8 @@ def old_tests(a, repo):
     or fails by chance names our own test of the same thing in `by`: it counts as explained only when that test passes here and now (KI-498).
     With --looks-at a line `OLD_SEEN {name, state, from, looks}` says which files of both versions the group looked at. A group that looked at
     nothing that differs between the versions, and not into git, makes the same calls of the old tools: they are not run a second time (KI-513).
-    KI-552: below a real project nothing is run."""
+    KI-552: below a real project nothing is run. KI-561: what a group does on the old tools is printed as a line OLD_SIDE, and --old-side FILE takes it from
+    there: only the tools of this version are asked again."""
     tools = SUITE
     try:
         old_tree, new_tree = tree_of(a.kept, repo), tree_of(repo, repo)
@@ -1247,6 +1288,10 @@ def old_tests(a, repo):
         trees = {"a": old_tree, "b": {**new_tree, DEFAULT_SUITE: old_tree[DEFAULT_SUITE], **{n: r for n, r in old_tree.items() if "/samples/" in n or n in SUITE_FILES or n.startswith(EXTRA_SUITES)}}}
         differs = {name for name in {*trees["a"], *trees["b"]} if trees["a"].get(name) != trees["b"].get(name)} | tools().folder_changes(*trees.values()) if program else set()
         programs, met_same, met, blind, nothing = {}, [], collections.Counter(), [], {}
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        key = side_key(old_tree) if program else ""
+        sides = sides_known(a.old_side, key, today) if program else {}
+        taken = len(set(sides) & set(names))
         for side, tree in trees.items():
             for name, raw in tree.items():
                 (tmp / side / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1284,6 +1329,8 @@ def old_tests(a, repo):
             calls = [c[:4] for c in calls if c[3] is not None]
             seen, every = readers(str(trace), str(tmp / side), name) if program else (None, None)
             if side == "a":
+                if seen and last and last[1] == last[2] and not fails and not any(line.startswith(f"{name}, ") for line in blind):  # one that went wrong is no answer to keep
+                    sides[name] = calls, seen, today.isoformat()
                 return calls, seen
             other = {path for path in every or () if path in differs or path.startswith(".git/")}
             met.update(other)
@@ -1291,7 +1338,7 @@ def old_tests(a, repo):
                 met_same.append(name)
                 was, seen_old = calls, seen
             else:
-                was, seen_old = one(name, "a")
+                was, seen_old = sides[name][:2] if name in sides else one(name, "a")
             seen = sorted(seen | seen_old) if seen and seen_old else None
             pairs, lost = same_calls(was, calls)
             again = {c[2]: replayed(c, (tmp / "a", tmp / "b"), home, env, a.timeout) for c in lost if c[3]}
@@ -1336,6 +1383,8 @@ def old_tests(a, repo):
                 state = "ok" if fine else "FAIL" if rest or not fails else "EXPLAINED" if len(fails) > old_code and name in said else "OLD_CODE"
                 print(f"[{at}/{len(names)}] {state} {name} {got and '/'.join(map(str, got)) or 'no result'}", flush=True)
                 print("OLD_SEEN " + json.dumps({"name": name, "state": state, "from": a.kept, "seconds": took, "looks": seen}, ensure_ascii=False), flush=True)
+                if name in sides:
+                    print(side_line(name, key, sides[name]), flush=True)
                 if not fine:
                     code_only += state == "OLD_CODE"
                     (bad if state == "FAIL" else explained if state == "EXPLAINED" else []).append(name)
@@ -1356,7 +1405,7 @@ def old_tests(a, repo):
             readers.close()
         shutil.rmtree(tmp, ignore_errors=True)
     if program:
-        print(f"OLD_TOOLS_TOO {len(names) - len(met_same)} of {len(names)}: the others met nothing that differs from {a.kept}, so the old tools do the same. "
+        print(f"OLD_TOOLS_TOO {len(names) - len(met_same)} of {len(names)}: the others met nothing that differs from {a.kept}, so the old tools do the same. {taken} known from an earlier round. "
               f"Met most: {', '.join(f'{path} {n}' for path, n in met.most_common(12))}")
     print(f"KEPT_BEHAVIOUR: {'FAIL' if bad else 'PASS'} from={a.kept} groups={len(names)} checks={whole[0]}/{whole[1]} "
           f"explained={len(explained)} old_code={code_only} not_explained={len(bad)}" + (f" part={a.part} NOT_THE_WHOLE" if a.part or a.only else ""))
@@ -1655,6 +1704,7 @@ def main(argv=None):
     ap.add_argument("--old-tests", action="store_true", help="with --kept: run OLD's own self-test on the tools of this version")
     ap.add_argument("--dealt", action="store_true", help="with --old-tests --only: these groups are the share of one machine of a round; groups that have nothing to compare do not fail it")
     ap.add_argument("--looks-at", action="store_true", help="6.0.0 (KI-499): with --old-tests, on Linux with strace: print which files each group looks at")
+    ap.add_argument("--old-side", metavar="FILE", help="6.1.0 (KI-561): with --looks-at: lines OLD_SIDE of an earlier round, so that the tools of the earlier version are not asked again")
     ap.add_argument("--part", metavar="K/N", help="with --old-tests or --new: only the K-th of N shares")
     ap.add_argument("--jobs", type=int, help="with --old-tests: groups at a time (default 2); with --new: runs at a time (default 1)")
     if argv is None and sys.argv[1:2] == ["--record"]:
@@ -1772,6 +1822,7 @@ def main(argv=None):
                 try:
                     suites[suite_path] = load_suite(suite_path)
                     getattr(suites[suite_path], "away_from_home", lambda: None)()  # as its own main()
+                    keep_ready()
                 except Exception as error:  # noqa: BLE001 - the suite itself is broken
                     print(f"FAIL {suite_path.name}: cannot be loaded ({type(error).__name__}: {error})")
                     print("REGRESS: FAIL tests=0 run=0 failed=0 skipped=0 other_layer=0")

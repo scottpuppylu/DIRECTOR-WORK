@@ -5921,7 +5921,7 @@
     },
     {
       "name": "test_b20_speed_the_parts_of_a_release",
-      "ki": "KI-499",
+      "ki": ["KI-499", "KI-561"],
       "added": "6.0.1",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -6097,7 +6097,7 @@
     },
     {
       "name": "test_b20_speed_dealt_to_the_machines",
-      "ki": "KI-513",
+      "ki": ["KI-513", "KI-561"],
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
