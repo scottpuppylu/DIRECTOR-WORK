@@ -2807,13 +2807,14 @@ def other_order(record, orders):
     return named[0] if orders and named and not set(named) & set(orders) else None
 
 
-def acceptance_gap(value, folder, orders=()):
+def acceptance_gap(value, folder, orders=(), own=None):
     """6.0.0 (KI-383): why the record a `PO_ACCEPTANCE:` value names does not show the PO's acceptance, or None. Read from
     the record itself: a json holds an accepted record bound to a product and to the PO's reply; a file (and its line) is
-    there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up."""
-    if unset(value) or re.match(r"(?i)\s*(?:pending|待|尚未|未)", value) or re.search(r"<[^<>\n]*>", value):
+    there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up. OWN, the
+    text of the report (KI-534): the line has to name one of ORDERS, and a sentence of the report itself is no record."""
+    if own is None and (unset(value) or re.match(r"(?i)\s*(?:pending|待|尚未|未)", value) or re.search(r"<[^<>\n]*>", value)):
         return None
-    if not po_acceptance_named(value):
+    if own is None and not po_acceptance_named(value):
         return "gives no date and source of the PO's words"
     named = SOURCE_FILE.search(value)
     if named is None or folder is None:
@@ -2837,6 +2838,8 @@ def acceptance_gap(value, folder, orders=()):
     if number and not (number <= len(lines) and lines[number - 1].strip()):
         return f"names line {number} of {named.group(1)}, where nothing is written"
     told = other_order(lines[number - 1], orders) if 0 < number <= len(lines) else None
+    if own is not None and not (number and set(orders) & set(re.findall(r"\bWO-\d+\b", lines[number - 1])) and lines[number - 1].strip() not in own):
+        return f"names {named.group(1)}, where nothing says so of {'、'.join(orders) or 'an order'}"
     return f"names line {number} of {named.group(1)}, which is about {told}" if told else None
 
 
@@ -2870,13 +2873,13 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
             problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
                             "failed (KI-172)")
     accept = field_value(text, "PO_ACCEPTANCE")
-    gap = acceptance_gap(accept, folder, re.findall(r"\bWO-\d+\b", field_value(text, "WORK_ORDER_ID") or ""))
+    mine = re.findall(r"\bWO-\d+\b", field_value(text, "WORK_ORDER_ID") or "")
+    gap = acceptance_gap(accept, folder, mine)
     line_of = lambda m: text[text.rfind("\n", 0, m.start()) + 1:(text.find("\n", m.end()) + 1 or len(text) + 1) - 1]  # noqa: E731
 
     def on_record(line):  # 6.1.0 (KI-534): the sentence itself points to the acceptance: the record is there, accepted, and about the order it names
-        found = SOURCE_FILE.search(line)
-        return bool(found and folder is not None and (found.group(2) or found.group(1).endswith(".json"))
-                    and not acceptance_gap(f"{line} 1970-01-01", folder, re.findall(r"\bWO-\d+\b", line)))
+        return bool(SOURCE_FILE.search(line) and folder is not None
+                    and not acceptance_gap(line, folder, re.findall(r"\bWO-\d+\b", SOURCE_FILE.sub("", line)) or mine, text))
     worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) and not on_record(line_of(m)) for m in SELF_ACCEPT.finditer(text))
     if gap or worded:  # 6.0.0 (KI-383): the words with no record as before, and a record that leads nowhere
         said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \

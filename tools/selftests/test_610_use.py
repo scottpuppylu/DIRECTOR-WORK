@@ -471,6 +471,34 @@ def test_610_542_every_request_has_an_end_at_release(tmp):
     p520_git(root, "tag", "-f", "v9.9.0")
 
 
+def test_610_534_accepted_is_believed_when_the_record_says_so(tmp):
+    """KI-534: 已驗收 in a report goes when the sentence points to a record that is there and about that order; every other way stops with --strict."""
+    log = "# log\n2026-12-11 WO-5 使用者：「可以，收」\n2026-12-12 開會\n\n"
+
+    def wrong(gate):
+        bad = []
+        for n, (sentence, stops, *record) in enumerate((
+                ("WO-5 已驗收（DIRECTOR_LOG.md:2）", False), ("已驗收，見 DIRECTOR_LOG.md:2", False), ("WO-5 已驗收（ok.json）", False), ("WO-6 已驗收（DIRECTOR_LOG.md:2）", True),
+                ("WO-5 已驗收（DIRECTOR_LOG.md:3）", True), ("WO-5 已驗收（DIRECTOR_LOG.md:4）", True), ("WO-5 已驗收（DIRECTOR_LOG.md:99）", True), ("WO-5 已驗收（DIRECTOR_LOG.md）", True),
+                ("WO-5 已驗收（gone.md:2）", True), ("WO-5 已驗收（R.md:3）", True), ("WO-5 已驗收（no.json）", True), ("<r2> 的 WO-5 已驗收（DIRECTOR_LOG.md:3）", True), ("WO-5 已驗收", True))):
+            folder = tmp / f"u534_{n}_{len(list(tmp.iterdir()))}"
+            text = f"WORK_ORDER_ID: WO-5\nRESULT: PASS\n{sentence}\n"
+            f502_write(folder, {"DIRECTOR_LOG.md": log, "R.md": text, "ok.json": json.dumps(KI383_RECORD), "no.json": "{}"})
+            said = "".join(gate.review_flow_problems("report", text, folder, [], strict=True))
+            if ("SELF_ACCEPTANCE" in said) != stops:
+                bad.append(f"{sentence}: {said[:160]}")
+        other = tmp / "u534_other"
+        f502_write(other, {"DIRECTOR_LOG.md": log})
+        said = "".join(gate.review_flow_problems("report", "WORK_ORDER_ID: WO-6\nPO_ACCEPTANCE: 2026-12-11 DIRECTOR_LOG.md:2 「可以，收」\n", other, [], strict=True))
+        return bad if "which is about WO-5" in said else [*bad, f"the record of another order: {said[:160]}"]
+    check("534: accepted, with and without a record", not (left := wrong(load_tool_240("gate_check"))), left)
+    for what, old, new in (("the order", "set(orders) & set(re.findall(", "bool(orders) or set(re.findall("), ("its own sentence", "lines[number - 1].strip() not in own", "True"),
+                           ("another order's record", "not set(named) & set(orders)", "False")):
+        module = mutant(TOOLS / "gate_check.py", [(old, new)], "u534")
+        if module:
+            killed(f"534 {what}", wrong(module))
+
+
 def test_610_545_a_better_way_before_he_is_asked(tmp):
     """2026-12-27: the user was given two poor choices, asked for a better way himself, and only then was one thought of. Said before the question is seen."""
     root = u610_project(tmp, "u545", {"DIRECTOR/PLAN.md": "# 計劃\n\n1. 第二關的地圖\n", "DIRECTOR/orders/WO-1.md": "# WO-1\n"})

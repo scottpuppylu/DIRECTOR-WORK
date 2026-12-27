@@ -6610,6 +6610,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a choice for the user is held back once a round: is there a better way first; with work that goes out it only joins what is said anyway"
+    },
+    {
+      "name": "test_610_534_accepted_is_believed_when_the_record_says_so",
+      "ki": "KI-534",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "已驗收 in a report goes only with a record that names that order; every other form stops with --strict"
     }
   ]
 }
