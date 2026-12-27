@@ -163,12 +163,12 @@ def test_f610_555_a_stop_is_no_bookkeeping(tmp):
     check("f610 late: stopped, named, and what is left has to be said", code == 2 and "地圖 owner=WO-2 due=2020-01-01" in out and "還差什麼" in out, out)
     f502_write(top, {"DIRECTOR/RS.md": "## TODO\n- [ ] 地圖\n- [ ] 音效 owner=WO-2 due=2026-12-30\n"})
     code, out = f610_stop(top, F610_READ, "先做 A 還是 B？", "d")
-    check("f610 555 one somebody was given: stopped, and the answer has to be said again", code == 2 and "接著做：音效" in out and "最後一則仍要完整回答使用者" in out, f"{code} {out}")
+    check("f610 555 one somebody was given: stopped, and what the last message has to hold: the answer in short, what is missing, what he decides; not all of it again (KI-579)", code == 2 and "接著做：音效" in out and all(w in out for w in ("只看最後一則", "結論", "還差什麼", "要他決定的", "細節不重抄")), f"{code} {out}")
     code, out = f610_stop_again(top, top / "talk.jsonl", "補好了", "d", stop_hook_active=True)
     check("f610 555 the stop after it: short", code == 0 and "接著做" not in out and "N16 和上次說的一樣" in out and len(out) < 300, f"{code} {out}")
     f502_write(top, {"DIRECTOR/RS.md": "# x\n"})
     code, out = f610_stop(top, [f610_edit(top)], F610_DONE["zh"], "e")
-    check("f610 555 not checked: stopped as before", code == 2 and "N13" in out and "最後一則仍要完整回答使用者" in out, f"{code} {out}")
+    check("f610 555 not checked: stopped as before", code == 2 and "N13" in out and "只看最後一則" in out, f"{code} {out}")
     rt, bare = load_tool_240("_runtime"), "## TODO\n- [ ] 地圖\n"
     settings, base = rt.load_runtime(str(top / "DIRECTOR/director_work.json"))
     for name, swap, text in (("every item counts", ("[t for t in open_items if is_due(t)]", "open_items"), bare), ("a missing section stops", ("if legal is None and gap:", "if False:"), "# x\n")):

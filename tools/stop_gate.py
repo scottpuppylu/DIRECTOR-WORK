@@ -1303,7 +1303,7 @@ def handed_out(transcript):
 
 
 NOTHING_DUE = "nothing on the to-do list has both an owner and a date, or there is no list"
-LAST_WORD = "最後一則仍要完整回答使用者：先前答案、還差什麼、要他決定的都寫，別只說補了什麼。"
+LAST_WORD = "使用者可能只看最後一則：用幾句寫結論、還差什麼、要他決定的，細節不重抄。"
 NEXT_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(?P<name>DOING|NEXT_STEP)\**[^\S\n]*[:：]\**[^\S\n]*(?P<text>.*?)(?:\s+Before:.*)?$", re.M)
 
 
