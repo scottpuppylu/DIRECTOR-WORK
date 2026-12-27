@@ -454,6 +454,13 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
             out += notices.told(state, str(call.get("session_id") or "-"), call.get("source") == "compact")  # KI-511
             out += notices.take(state, str(call.get("session_id") or "-"))
             out += what_is_there(path.resolve().parent, str(call.get("session_id") or ""), call.get("source") == "compact", call.get("transcript_path"))
+            session = str(call.get("session_id") or "-")
+            if call.get("source") != "compact":  # 6.1.0 (KI-540): known now, and not only when the round is over
+                out += known_now(path.resolve().parent)
+            if call.get("source") in ("compact", "resume"):
+                rules = load("rule_hints")
+                rows = rules.at_hand("start", "", state, session, once=False)
+                out += ["接續後先做：" + rules.rule_words(rows)] if rows else []
         if isinstance(call, dict) and state is not None and call.get("source") != "compact" and not call.get("agent_id"):  # KI-394: another one takes over
             out += taken_over(path.resolve().parent, str(call.get("session_id") or ""))
         if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
@@ -465,6 +472,18 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
     except Exception:  # noqa: BLE001 - a hook never fails, and the state itself is printed already
         pass
     return out
+
+
+def known_now(director):
+    """6.1.0 (KI-540): what a start can see and the check before a stop used to be the first to say: timers nobody closed, items whose time has come, a
+    setting whose review is due (stop_gate.start_lines)."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_resume_stop", pathlib.Path(__file__).with_name("stop_gate.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return [f"~ WARN {line if len(line) < 260 else line[:259] + '…'}" for line in module.start_lines(director)[:5]]
+    except Exception:  # noqa: BLE001 - the check before a stop says it all the same
+        return []
 
 
 def what_is_there(director, session, again=False, transcript=None):

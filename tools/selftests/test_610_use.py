@@ -157,18 +157,16 @@ def u610_wire(root, *events):
 
 
 def test_610_529_the_opening_says_what_there_is(tmp):
-    """KI-529: at the start and after a compaction the model gets the subjects, short, and first how many moments are wired."""
+    """KI-529, KI-542: at the start and after a compaction one short line says how to ask; which moments are not wired is said only when one is not."""
     root = u610_project(tmp, "u529s", {"DIRECTOR/RESUME_STATE.md": "PROGRESS: 1\nDOING: a\nNEXT_STEP: b\nCOMMS: none\n"})
     u610_wire(root, "start", "compact", "add")
     code, told, _ = u610_start(root)
     lines = told.splitlines()
-    first = next((n for n, line in enumerate(lines) if line.startswith("DW ") and " 已接 " in line), None)
-    check("529: the start says the moments first", code == 0 and first is not None and "已接 3/5 " in lines[first] and "派工前、停下前還沒有" in lines[first], told[-900:])
-    text = "\n".join(lines[first or 0:])
-    check("529: then how to ask, and the subjects", 'dw.py" have "' in text and "發想更好的做法" in text and "記教訓" in text, text)
-    check("529: short", len(text) <= load_tool_240("have_it").START_MOST and u610_tokens(text.replace(TOOLS.as_posix(), "DIRECTOR/tools")) <= 430, (len(text), u610_tokens(text)))
-    check("529: once a conversation", " 已接 " not in u610_start(root, "resume")[1], None)
-    check("529: again after each compaction", all(u610_start(root, "compact")[1].count(" 已接 3/5 ") == 1 for _ in range(2)), None)
+    text = next((line for line in lines if 'dw.py" have "' in line), "")
+    check("529: the start says how to ask, and no word that all is well", code == 0 and "要新做或新加" in text and " 已接 " not in told, told[-900:])
+    check("529: short", len(text.replace(TOOLS.as_posix(), "DIRECTOR/tools")) <= 120, len(text))
+    check("529: once a conversation", "要新做或新加" not in u610_start(root, "resume")[1], None)
+    check("529: again after each compaction", all(u610_start(root, "compact")[1].count("要新做或新加") == 1 for _ in range(2)), None)
     u610_wire(root, "start", "compact", "narrow")
     told = u610_start(root, session="s-2")[1]
     check("529: a hook that sees only one tool does not serve the moment", "已接 2/5 " in told and "沒接上：新增時（" in told and "不會有人提醒" in told, told[-900:])
@@ -299,7 +297,7 @@ def test_610_540_asked_before_it_is_written(tmp):
     write = f"python - <<'EOF'\nimport pathlib\np = pathlib.Path('DIRECTOR/PLAN.md')\np.write_text(p.read_text(encoding='utf-8') + '''\n- {U610_HAVE}\n''', encoding='utf-8')\nEOF"
     told = u610_before(root, "Bash", {"command": write})
     check("540: held back, with the words of what is there", "還沒寫" in told and "docs/01_roles_authority.md:" in told and "動手前先想有沒有更" in told, told)
-    check("540: three ways on", all(w in told for w in ("用現成的", "改原來那條", "真的不一樣", "再寫一次就放行")), told)
+    check("540: three ways on", told.index("有更好的做法就直接寫") < told.index("用現成的") < told.index("改原來那條") < told.index("其實不一樣") and "標成被取代" in told and "再寫一次就放行" in told, told)
     check("540: short", u610_tokens(told) <= 220, (u610_tokens(told), told))
     check("540: the second time it passes", u610_before(root, "Bash", {"command": write}) == "", "")
     with open(root / "DIRECTOR" / "PLAN.md", "a", encoding="utf-8") as fh:
@@ -341,3 +339,305 @@ def test_610_540_what_is_not_held_back(tmp):
     for n, (what, (tool, given)) in enumerate(calls.items()):
         told = u610_before(root, tool, given, f"n-{n}")
         check(f"540: {what} is not held back", told == "", told)
+
+
+def u610_talk(root, session, *said):
+    """A conversation the user opened."""
+    path = root / "talk" / f"{session}.jsonl"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("".join(json.dumps({"type": "user", "timestamp": "2026-12-27T01:00:00Z", "message": {"role": "user", "content": text}}, ensure_ascii=False) + "\n" for text in said), encoding="utf-8")
+
+
+U610_ASK = "把第二關的地圖做出來，入口放在左下角，出口放在右上角，中間要有三條路可以走，做完把截圖放到 out 資料夾，回報哪些地方還沒做完，用繁體中文寫。"
+
+
+def test_610_540_before_work_is_handed_over(tmp):
+    """KI-531, L-067: held back for a fact only: the order is not there, the same work went out before. Nobody looked, nobody checked: said, never a stop."""
+    root = u610_project(tmp, "u540d", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/DIRECTOR_LOG.md": "# 紀錄\n\nDISPATCH WO-3 rev=1\n",
+                                       "DIRECTOR/orders/WO-7_map.md": "# WO-7 地圖第二關\n\nWORK_ORDER_ID: WO-7\n", "DIRECTOR/orders/WO-3_old.md": "# WO-3 舊的\n"})
+    u610_talk(root, "s-1", "開始吧")
+    hand = {"description": "做地圖", "prompt": f"做 WO-7。{U610_ASK}", "subagent_type": "general-purpose"}
+    check("540: an order nobody checked goes out", u610_before(root, "Agent", hand) == "", "")
+    event = lambda given: u610_hook("rule_hints.py", ["event", "PreToolUse", "--repo", root], {"hook_event_name": "PreToolUse", "session_id": "s-9", "cwd": str(root), "tool_name": "Agent", "tool_input": given}, root)[2]  # noqa: E731
+    told = event(hand)
+    check("540: and is told so (KI-531)", "H-405" in told and "WO-7 還沒做派工前檢查" in told, told)
+    told = u610_before(root, "Agent", {**hand, "description": "again"}, "s-2")
+    check("540: the same work a second time, with when it went out", "交辦過一樣的事" in told and "WO-7" in told and u610_tokens(told) <= 220, told)
+    check("540: the same call passes", u610_before(root, "Agent", {**hand, "description": "again"}, "s-2") == "", "")
+    told = u610_before(root, "Agent", {"prompt": "做 WO-55，照工單做，做完回報。"}, "s-6")
+    check("540: an order that is not there", "WO-55 沒有工單檔" in told, told)
+    check("540: and passes", u610_before(root, "Agent", {"prompt": "做 WO-55，照工單做，做完回報。"}, "s-6") == "", "")
+    for what, given in (("one that went out before", {"prompt": "接著 WO-3 上次停的地方，先看它的交接，再把沒做完的兩項做完。" + "做完在同一個檔案補一行結果。" * 4}),
+                        ("one that only reads", {"prompt": "找出哪些檔案用到舊的字型名稱，列出檔名和行號，不要改任何東西。" * 3, "subagent_type": "Explore"}),
+                        ("work with no order", {"prompt": "幫主角做一副新的手套，皮革材質，五指分開，放進資產資料夾，再接到角色的手上，截兩張近照。做完列出改了哪些檔。"}),
+                        ("research", {"prompt": "研究三個開源的輸入法怎麼處理聯想，各試一次，整理成比較表，最後提三個我們沒想過的做法。" * 2})):
+        told = u610_before(root, "Agent", given, "s-4")
+        check(f"540: {what} goes out", told == "", told)
+
+
+def test_610_540_more_than_was_asked_holds_nothing_back(tmp):
+    """The user, 2026-12-27: held back only for what is wrong; doing more is not held back."""
+    root = u610_project(tmp, "u540m", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/orders/WO-1.md": "# WO-1 選單\n\nWORK_ORDER_ID: WO-1\nSCOPE: src/menu.py\n", "DIRECTOR/DIRECTOR_LOG.md": "DISPATCH WO-1 rev=1\n",
+                                       "DIRECTOR/PO_PENDING.md": "# 待決\n", "adr/0001.md": "# 存檔格式\n"})
+    u610_talk(root, "m-1", "把選單做好")
+    long = "每一關存一列，欄位有時間、位置、分數和道具；讀檔時一次讀進來，改動先記在記憶體，離開時才寫回去。" * 8
+    for what, tool, given in (("a file no order names", "Edit", {"file_path": str(root / "src" / "app.py"), "old_string": "x = 1", "new_string": "x = 2"}),
+                              ("another mistake mended on the way", "Bash", {"command": "sed -i 's/teh/the/' README.md && python -m pytest -q"}),
+                              ("a new design", "Write", {"file_path": str(root / "adr" / "0002.md"), "content": f"# 存檔改用資料庫\n\n{long}"}),
+                              ("an idea", "Write", {"file_path": str(root / "DIRECTOR" / "IDEAS.md"), "content": f"# 點子\n\n- {U610_HAVE}\n- 用風向決定草的方向\n"}),
+                              ("a try-out", "Write", {"file_path": str(root / "prototype" / "wind.py"), "content": '"""試做：風把球吹歪"""\n'}),
+                              ("words of the game", "Write", {"file_path": str(root / "assets" / "story.md"), "content": f"# 開場\n\n{U610_HAVE}\n"}),
+                              ("a question for the user", "Edit", {"file_path": str(root / "DIRECTOR" / "PO_PENDING.md"), "old_string": "# 待決", "new_string": "# 待決\n\n| 1 | 主角的帽子要哪一頂 |"})):
+        told = u610_before(root, tool, given, "m-1")
+        check(f"540: {what}", told == "", told)
+
+
+U610_HIS = ("# 決定\n\n| 編號 | 日期 | 種類 | PO 原話 | 規則 | DECIDED_BY |\n| --- | --- | --- | --- | --- | --- |\n"
+            "| PO-01 | 2026-12-01 | 原則 | 比分面板固定放在左上角不要動 | 比分面板固定放在左上角，不要移動 | PO |\n"
+            "| PO-02 | 2026-12-02 | 原則 | 草地顏色照參考照片 | 草地顏色照參考照片，不要自己調亮 | PO |\n")
+
+
+def test_610_540_what_goes_against_his_words(tmp):
+    """His words stand beside what is about to be done; whether they are opposed is read, not guessed; his newest word counts."""
+    root = u610_project(tmp, "u540h", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/DECISION_REGISTER.md": U610_HIS})
+    u610_talk(root, "h-1", "繼續做")
+    register = str(root / "DIRECTOR" / "DECISION_REGISTER.md")
+    change = {"file_path": register, "old_string": "比分面板固定放在左上角，不要移動", "new_string": "比分面板放在右下角"}
+    told = u610_before(root, "Edit", change, "h-1")
+    check("540: a decision of his is about to be changed", "H-542" in told and "PO-01" in told and "左上角" in told and "先問他" in told and "右下角" in told, told)
+    check("540: short", u610_tokens(told) <= 220, u610_tokens(told))
+    check("540: read, and it passes", u610_before(root, "Edit", change, "h-1") == "", "")
+    plan = {"file_path": str(root / "DIRECTOR" / "PLAN.md"), "content": "# 計劃\n\n- 比分面板移到畫面右下角，不要固定在左上角\n"}
+    told = u610_before(root, "Write", plan, "h-2")
+    check("540: a plan beside what he said", "H-542" in told and "PO-01" in told, told)
+    root = u610_project(tmp, "u540h2", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/DECISION_REGISTER.md": U610_HIS.replace("| 比分面板固定放在左上角，不要移動 |", "| 比分面板固定放在左上角，不要移動 SUPERSEDED_BY PO-03 |")
+                                        + "| PO-03 | 2026-12-20 | 原則 | 面板改到右下角 | 比分面板移到畫面右下角，不要固定在左上角 | PO |\n"})
+    u610_talk(root, "h-3", "繼續做")
+    told = u610_before(root, "Write", {**plan, "file_path": str(root / "DIRECTOR" / "PLAN.md")}, "h-3")
+    check("540: he changed his mind since: his newest word counts", told == "", told)
+    root = u610_project(tmp, "u540h3", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/DECISION_REGISTER.md": U610_HIS + "| PO-04 | 2026-12-03 | 決定 | 停做：塑膠草地 | | PO |\n"})
+    u610_talk(root, "h-4", "比分面板移到右下角好了，不要固定在左上角")
+    told = u610_before(root, "Write", {**plan, "file_path": str(root / "DIRECTOR" / "PLAN.md")}, "h-4")
+    check("540: he said it just now", told == "", told)
+    told = u610_before(root, "Agent", {"prompt": "把外野換成塑膠草地，顏色再亮一點，做完截三張圖。"}, "h-5")
+    check("540: work he stopped", "H-542" in told and "停做：塑膠草地" in told, told)
+
+
+def test_610_540_a_run_that_waits_for_its_go(tmp):
+    heavy = {"command": "blender -b scene.blend --python render.py"}
+    root = u610_project(tmp, "u540g", {"DIRECTOR/PLAN.md": "# 計劃\n"})
+    check("540: a project without a board", u610_before(root, "Bash", heavy) == "", "")
+    root = u610_project(tmp, "u540g2", {"DIRECTOR/PLAN.md": "# 計劃\n", "BOARD.md": "# 放行板\n"}, {"runtime": {"hints": {"go_board": "BOARD.md"}}})
+    told = u610_before(root, "Bash", heavy)
+    check("540: no GO on the board", "沒有這件重工作的有效 GO" in told, told)
+    check("540: and passes", u610_before(root, "Bash", heavy) == "" and u610_before(root, "Bash", {"command": "ls"}) == "", "")
+
+
+def test_610_540_a_yes_to_one_thing_is_none_to_another(tmp):
+    """H-185S: not whether somebody thought of it but whether he agreed: doing it again is no yes. Only his own message is."""
+    root = u610_project(tmp, "u540y", {"DIRECTOR/PLAN.md": "# 計劃\n"}, {"runtime": {"hints": {"approval_patterns": [r"^\s*send_report\b"]}}})
+    talk = root / "talk" / "y-1.jsonl"
+    talk.parent.mkdir()
+    row = lambda ident, role, text: json.dumps({"type": role, "uuid": ident, "timestamp": "2026-12-27T01:00:00Z", "sessionId": "y-1", "origin": {"kind": "human"} if role == "user" else None,  # noqa: E731
+                                                "message": {"role": role, "content": text}}, ensure_ascii=False) + "\n"
+    talk.write_text(row("user-0001", "user", "週報寄給小組就好") + row("asst-0001", "assistant", "老闆那邊也可以寄"), encoding="utf-8")
+
+    def approve(ident, action):
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "approve", "--message", ident, "--action", action, "--transcript", str(talk),
+                               "--state-dir", str(root / "DIRECTOR" / ".dw_state")], capture_output=True, encoding="utf-8", errors="replace", cwd=root)
+    check("540y: nothing was ever agreed to: other checks hold it", u610_before(root, "Bash", {"command": "send_report team"}, "y-1") == "", "")
+    done = approve("user-0001", "send_report team")
+    check("540y: his message is kept", done.returncode == 0, done.stdout + done.stderr)
+    check("540y: within what he said", u610_before(root, "Bash", {"command": "send_report team"}, "y-1") == "", "")
+    told = u610_before(root, "Bash", {"command": "send_report boss"}, "y-1")
+    check("540y: his words, what is to be done, what is more", all(w in told for w in ("週報寄給小組就好", "send_report boss", "多出來的：boss", "問他", "其他工作照做")), told)
+    for what, command in (("again", "send_report boss"), ("in a shell of its own", "bash -c 'send_report boss'"), ("behind another command", "cd out && send_report boss"), ("in two steps", "send_report team; send_report boss")):
+        check(f"540y: {what}: still waits", "多出來的" in u610_before(root, "Bash", {"command": command}, "y-1"), command)
+    payload = {"hook_event_name": "PreToolUse", "session_id": "y-1", "agent_id": "ag-1", "cwd": str(root), "tool_name": "Bash", "tool_input": {"command": "send_report boss"}, "transcript_path": str(talk)}
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "before"], input=json.dumps(payload).encode("utf-8"), capture_output=True, cwd=root)
+    check("540y: a subagent waits too", "多出來的".encode("unicode_escape") in done.stdout or "多出來的" in done.stdout.decode("utf-8"), done.stdout[:300])
+    for ident in ("asst-0001", "user-0099"):
+        done = approve(ident, "send_report boss")
+        check(f"540y: {ident} is no word of his", done.returncode == 1 and "APPROVAL_NOT_KEPT" in done.stdout, done.stdout + done.stderr)
+    subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "rule_hints.py"), "approve", "--action", "send_report boss", "--words", "老闆也寄", "--scope", "這次", "--source", "PO", "--state-dir",
+                    str(root / "DIRECTOR" / ".dw_state")], capture_output=True, cwd=root)
+    told = u610_before(root, "Bash", {"command": "send_report boss"}, "y-1")
+    check("540y: words he never said cover nothing", "找不到他說過那句" in told, told)
+    with open(talk, "a", encoding="utf-8") as fh:
+        fh.write(row("user-0002", "user", "好，老闆那邊也寄一份"))
+    check("540y: he said yes: kept, and it runs", approve("user-0002", "send_report boss").returncode == 0 and u610_before(root, "Bash", {"command": "send_report boss"}, "y-1") == "", "")
+    for what, command in (("a file in the project", "echo hi > notes.txt"), ("the tests", "python -m pytest"), ("a commit", "git commit -am x")):
+        check(f"540y: {what} never waits", u610_before(root, "Bash", {"command": command}, "y-1") == "", command)
+
+
+def test_610_540_the_rules_of_the_work_at_hand(tmp):
+    """A rule only a reader can keep is shown in its own words when its subject is at hand, three at most; its name in a list says nothing."""
+    root = u610_project(tmp, "u540r", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/RESUME_STATE.md": "PROGRESS: x\n",
+                                       "DIRECTOR/orders/WO-41_reach.md": "# WO-41 量測傳球時間\n\nWORK_ORDER_ID: WO-41\nLANG = zh-TW\n改前改後各量測一次，回報數字和誤差。\n"})
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "dw.py"), "dispatch", "DIRECTOR/orders/WO-41_reach.md", "--repo", str(root)], capture_output=True, encoding="utf-8", errors="replace", cwd=root)
+    part = done.stdout.partition("這種工作的規則")[2].partition("~ CHECKED")[0]
+    check("540: an order that measures gets the rules about measuring", 1 <= part.count("\n- ") <= 3 and "量測涵蓋所有方向" in part, done.stdout[-1800:])
+    call = lambda command, session: u610_hook("rule_hints.py", ["event", "PreToolUse", "--repo", root], {"hook_event_name": "PreToolUse", "session_id": session, "cwd": str(root), "tool_name": "Bash", "tool_input": {"command": command}}, root)[2]  # noqa: E731
+    first, second = call("curl -L -o pack.zip https://example.com/pack.zip", "r-1"), call("curl -L -o b.zip https://example.com/b.zip", "r-1")
+    check("540: a download", "下載放新空目錄" in first and "H-541" not in second, (first, second))
+    check("540: a command of no such subject", "H-541" not in call("ls -la src", "r-2") and "H-541" not in call('git log --grep "login page test"', "r-2"), "")
+    start = u610_start(root, "compact", "r-3")
+    check("540: what to do first after a compaction", start[0] == 0 and "接續後先做" in start[1] and "先唯讀蒐集" in start[1], start)
+
+
+def test_610_540_said_with_the_writing_not_at_the_end(tmp):
+    """What a file of the records shows by itself is said when it is written, not when the round is over."""
+    root = u610_project(tmp, "u540w", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/RESUME_STATE.md": "PROGRESS: x\n\n## TODO\n\n- [ ] 地圖\n"})
+    path = root / "DIRECTOR" / "RESUME_STATE.md"
+    path.write_text("PROGRESS: x\n\n## TODO\n\n- [ ] 地圖\n- [-] 換字型\n", encoding="utf-8")
+    told = u610_after(root, "Bash", {"command": "python note.py"})[1]
+    check("540: an item dropped without a reason", "TODO" in told and "換字型" in told, told)
+    check("540: once", "換字型" not in u610_after(root, "Bash", {"command": "python note.py"})[1], "")
+    log = root / "DIRECTOR" / "DIRECTOR_LOG.md"
+    log.write_text("- PO 說要先做選單\n", encoding="utf-8")
+    told = u610_after(root, "Write", {"file_path": str(log), "content": log.read_text(encoding="utf-8")})[1]
+    check("540: the user's words without where he said them", "PO_FILE" in told and "先做選單" in told, told)
+    (root / "DIRECTOR" / ".dw_state").mkdir(exist_ok=True)
+    late = [{"id": "wake-5h", "at": "2020-01-01T10:00:00+08:00", "by": "x", "done": False}]
+    (root / "DIRECTOR" / ".dw_state" / "wake_timers.json").write_text(json.dumps({"timers": late}), encoding="utf-8")
+    code, start, out = u610_start(root)
+    check("540: a timer nobody closed is said at the start", code == 0 and "TIMER_OVERDUE" in start, out)
+
+
+def test_610_540_every_reminder_tool_and_rule_has_its_moment(tmp):
+    registry = ki_tool_module("rules_registry", "sw610")
+    check("540: the list is whole", registry.said_when_problems(TOOLS.parent) == [], registry.said_when_problems(TOOLS.parent)[:4])
+    repo = tmp / "sw"
+    shutil.copytree(TOOLS, repo / "tools", ignore=shutil.ignore_patterns("selftests", "__pycache__", "selftest.py"))
+    book, hints = repo / "tools" / "SAID_WHEN.json", repo / "tools" / "rule_hints.py"
+    whole = json.loads(book.read_text(encoding="utf-8"))
+    source = hints.read_text(encoding="utf-8")
+    hints.write_text(source + '\nNEW = ("H-999", "a new one")\n', encoding="utf-8")
+    check("540: a new reminder without its moment", any("SAID_WHEN_MISSING reminders H-999" in p for p in registry.said_when_problems(repo)), registry.said_when_problems(repo))
+    hints.write_text(source, encoding="utf-8")
+
+    def after(change):
+        data = json.loads(json.dumps(whole))
+        change(data)
+        book.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return registry.said_when_problems(repo)
+    check("540: said late without a reason", any("SAID_WHEN_LATE reminders H-179" in p for p in after(lambda d: d["reminders"]["H-179"].pop("why"))), "")
+    check("540: a stop that comes too late has no excuse", any("SAID_WHEN_LATE reminders H-531" in p for p in after(lambda d: d["reminders"]["H-531"].update(now="stop", why="round_end"))), "")
+    check("540: a stop for what is not wrong and not against his words", any("SAID_WHEN_STOP reminders H-540" in p for p in after(lambda d: d["reminders"]["H-540"].update(line="more"))), "")
+    check("540: a stop for what never happened", any("SAID_WHEN_STOP reminders H-543" in p for p in after(lambda d: d["reminders"]["H-543"].pop("case"))), "")
+    check("540: a rule without its moment", any("SAID_WHEN_MISSING rules T-160" in p for p in after(lambda d: d["rules"].pop("T-160"))), "")
+    check("540: a tool without its moment", any("SAID_WHEN_MISSING tools dw" in p for p in after(lambda d: d["tools"].pop("dw"))), "")
+    check("540: a rule under no subject is never shown", any("SAID_WHEN_UNSHOWN rules K187-B92" in p for p in after(lambda d: d["subjects"].remove(next(s for s in d["subjects"] if s["name"] == "下載")))), "")
+
+
+def test_610_542_what_he_said_comes_first(tmp):
+    """KI-542: he had to say the same principle five times: it was written down and never shown at the time it was of use."""
+    his = ("# 決定\n\n| 編號 | 日期 | 種類 | PO 原話 | 規則 | DECIDED_BY |\n| --- | --- | --- | --- | --- | --- |\n"
+           "| PO-07 | 2026-12-24 | 原則 | 不要什麼都問我，小問題不用問，大問題再問 | 小問題自己決定，大問題才問 | PO |\n"
+           "| PO-08 | 2026-12-24 | 決定 | 草地顏色照參考照片 | 草地顏色照參考照片，不要自己調亮 | PO |\n")
+    root = u610_project(tmp, "u542", {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/DECISION_REGISTER.md": his})
+    cli = lambda name, *args: subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / name), *args], capture_output=True, encoding="utf-8", errors="replace", cwd=root)  # noqa: E731
+    event = lambda tool, given, session: u610_hook("rule_hints.py", ["event", "PreToolUse", "--repo", root], {"hook_event_name": "PreToolUse", "session_id": session, "cwd": str(root), "tool_name": tool, "tool_input": given}, root)[2]  # noqa: E731
+    told = event("Agent", {"prompt": "設計一套檢查流程：每一步列出小問題和大問題要問誰，寫成文件。"}, "q-1")
+    check("542: his words with the date when work is handed over", "H-544" in told and "不要什麼都問我" in told and "2026-12-24" in told and "PO-07" in told, told)
+    told = event("Agent", {"prompt": "把音效檔轉成單聲道。"}, "q-2")
+    check("542: nothing of his is about it: quiet", "H-544" not in told, told)
+    done = cli("have_it.py", "again", "PO-07")
+    check("542: said again: counted", done.returncode == 0 and "times=2" in done.stdout, done.stdout + done.stderr)
+    check("542: no such row", cli("have_it.py", "again", "PO-99").returncode == 2, "")
+    start = u610_start(root, "startup", "q-3")
+    check("542: what he had to say twice stands first at a start", "常用原則" in start[1] and start[1].index("PO-07") < start[1].index("PO-08") and start[1].count("PO-07") == 1, start[1][:1500])
+    told = event("Agent", {"prompt": "把音效檔轉成雙聲道。"}, "q-4")
+    check("542: work that nothing of his is about: not a word", "H-544" not in told, told)
+    said = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", f"import sys; sys.path.insert(0, {str(TOOLS)!r}); sys.stdout.reconfigure(encoding='utf-8'); import request_ledger as r; "
+                           f"print(r.said_before({str(root / 'DIRECTOR')!r}, '跟你說過了不要什麼都問我，小問題不用問，大問題再問')); print(r.said_before({str(root / 'DIRECTOR')!r}, '幫我把字放大'))"],
+                          capture_output=True, encoding="utf-8", errors="replace").stdout.splitlines()
+    check("542: he says it once more: where it stood, why it was of no use, what else", len(said) == 2 and all(w in said[0] for w in ("H-343", "PO-07", "DECISION_REGISTER.md:5", "為什麼沒用上", "同類的一起改", "again PO-07")), said)
+    check("542: another message: quiet", said[-1:] == ["None"], said)
+
+
+def u610_rules():
+    return load_tool_240("rule_hints")
+
+
+def test_610_542_one_text_with_a_limit(tmp):
+    """KI-542: four things have something to say at one call: one text, three sentences, 300 characters, what goes against his words first; a sentence once in a conversation."""
+    rules, state = u610_rules(), tmp / "one" / ".dw_state"
+    rows = [("H-541", "這種工作要量兩次" + "，" + "字" * 60, "K-1"), ("H-544", "他說過「顏色照照片」（PO-02，2026-12-02）" + "字" * 40, "PO-02"), ("H-405", "WO-7 還沒做派工前檢查", ""),
+            ("H-542", "他說過「不要移動」；這次是「移動面板」", "PO-01"), ("H-529", "PLAN.md 多了一段" + "字" * 90, "")]
+    said = rules.one_text(state, "s", rows, "做地圖")
+    check("542: against his words, wrong, then what is there", said.index("不要移動") < said.index("派工前檢查") < said.index("顏色照照片"), said)
+    check("542: the limit", len(said) <= 300 and "另有 2 條：dw.py have" in said, (len(said), said))
+    again = rules.one_text(state, "s", rows, "做地圖")
+    check("542: a sentence comes once, what goes against his words each time", "不要移動" in again and "顏色照照片" not in again and "派工前檢查" not in again, again)
+    check("542: nothing left, nothing said", rules.one_text(state, "s", rows[2:3]) == "" and rules.one_text(state, "s", []) == "", "")
+    rules.said_anew(state, "s")
+    check("542: a compaction begins again", "派工前檢查" in rules.one_text(state, "s", rows[2:3]), "")
+    many = [(f"H-54{n % 4 + 1}", f"第 {n} 句" + "字" * (n * 7 % 200), str(n)) for n in range(200)]
+    check("542: ten times the rows, no longer text", all(len(rules.one_text(state, f"m{n}", many[n:n + k], "x" * 500)) <= 300 for n in range(0, 150, 7) for k in (1, 5, 50)), "")
+
+
+def test_610_543_what_a_tool_prints_has_a_limit(tmp):
+    """KI-543: a tool prints 1,500 characters at most: its result first, what is wrong or to do next whole, the rest in a file; programs get all of it."""
+    run_time = load_tool_240("_runtime")
+    text = "".join(f"row {n} ok\n" for n in range(900)) + "FAIL row 77: " + "why " * 40 + "\n" + "".join(f"row {n} ok\n" for n in range(900)) + "NEXT run the check again\nRESULT: FAIL rows=1801\n"
+    said = run_time.shorter(text, "out/x.txt")
+    check("543: the result first, the failure and the next step whole", said.startswith("RESULT: FAIL rows=1801\nFAIL row 77: " + "why " * 40) and "NEXT run the check again" in said and "out/x.txt" in said, said[:400])
+    check("543: 1,500 characters", len(said) <= 1500, len(said))
+    grown = [len(run_time.shorter("".join(f"row {n} ok\n" + (f"FAIL {n} is wrong\n" if n % 9 == 0 else "") for n in range(k)) + "END\n", "out/x.txt")) for k in (1000, 10000, 100000)]
+    check("543: ten times the data, no longer text", max(grown) <= 1500, grown)
+    short = "a\nb\n"
+    check("543: a short one is left alone", run_time.shorter(short, "x") == short, "")
+    root = u610_project(tmp, "u543", {"DIRECTOR/ANTI_REPEAT_INDEX.md": "# 索引\n\n| 編號 | 結論 | 出處(檔:行) | 範圍 |\n|---|---|---|---|\n" + "".join(f"| AR-{n:03d} | 【使用者】第 {n} 件事照他說的做{'字' * 20} | a.md:{n} | x |\n" for n in range(1, 301))})
+    plain = {k: v for k, v in os.environ.items() if k not in ("DW_WHOLE_OUT", "CI", "CLAUDE_CODE_SESSION_ID", "DW_SESSION_ID", "CODEX_THREAD_ID")}
+
+    def told(**env):
+        return subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "have_it.py"), "told"], capture_output=True, encoding="utf-8", errors="replace", cwd=root, env={**plain, **env})
+    done = told(DW_SESSION_ID="s-1")
+    place = re.search(r"全文 \d+ 行在 (\S+?\.txt)", done.stdout)
+    check("543: a tool of the project", done.returncode == 0 and len(done.stdout) <= 1500 and place and "第 300 件事" in pathlib.Path(place[1]).read_text(encoding="utf-8"), done.stdout[-600:] + done.stderr)
+    second = told(DW_SESSION_ID="s-1").stdout
+    check("543: the same again is one line", "和上次印的一樣" in second and len(second) < 700, second)
+    check("543: another conversation gets it", "和上次印的一樣" not in told(DW_SESSION_ID="s-2").stdout, "")
+    check("543: a program gets all of it", len(told(DW_WHOLE_OUT="1").stdout) > 5000, "")
+    for _ in range(3):
+        told(DW_SESSION_ID="s-3")
+    check("543: the files do not pile up", len(list((root / "DIRECTOR" / ".dw_state" / "out").glob("*.txt"))) <= run_time.OUT_FILES + 1, "")
+    for name in ("have_it", "dw", "request_ledger", "rule_hints", "rules_registry", "handoff", "gate_check", "release"):
+        check(f"543: {name}.py goes out that way", "within(main" in (TOOLS / f"{name}.py").read_text(encoding="utf-8"), name)
+
+
+def test_610_542_every_request_has_an_end_at_release(tmp):
+    """KI-542: written down, said to be done, and a later change turned it back: the version for the user does not go out, and his words are printed. An ordinary look only tells."""
+    root = p520_project(tmp / "u542r", {"src/ask.txt": "ask = big things only\n", "tests/ask.py": "import pathlib, sys\nsys.exit('big things only' not in pathlib.Path('src/ask.txt').read_text())\n",
+                                        "DIRECTOR/DECISION_REGISTER.md": U610_HIS, "DIRECTOR/review.md": "看過了：第 3 頁沒有\n"})
+    module, director = load_tool_240("request_ledger"), root / "DIRECTOR"
+    good = "檢查 `python tests/ask.py`"
+
+    def stops(state, proof, prove=True, due=""):
+        _write_text(director / "REQUESTS.md", "# 要求\n\n| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |\n|---|---|---|---|---|---|---|\n"
+                    f"| R-1 | 不要什麼都問我 | 小問題不問 | {state} | {proof} | 甲 | {due} |\n")
+        p520_git(root, "add", "-A")
+        p520_git(root, "commit", "-q", "--allow-empty", "-m", "x")
+        found = module.look(director, None, root, "HEAD", run=prove, prove=prove, words=False)
+        return [c for c in found["stops"] if c.startswith("REQUEST_")], "\n".join(found["lines"])
+    check("542r: a check that runs again", stops("已生效", good)[0] == [], stops("已生效", good))
+    check("542r: somebody looked and wrote it down", stops("已生效", "看過成品，紀錄 review.md")[0] == [], "")
+    got = stops("已生效", "我確定做好了")
+    check("542r: only a word that it is done", got[0] == ["REQUEST_NOT_PROVED"] and "不要什麼都問我" in got[1], got)
+    check("542r: an ordinary look does not stop", stops("已生效", "我確定做好了", prove=False)[0] == [], "")
+    check("542r: not done, nobody asked him", stops("未生效", "", due="2099-01-01")[0] == ["REQUEST_NOT_AGREED"], "")
+    check("542r: he agreed that it waits", stops("未生效", "他同意延後 PO-02", due="2099-01-01")[0] == [], "")
+    check("542r: his later words took its place", stops("不做", "被 PO-01 取代")[0] == [], "")
+    check("542r: put aside without him", stops("不做", "太麻煩")[0] == ["REQUEST_NOT_AGREED"], "")
+    _write_text(root / "src/ask.txt", "ask = everything\n")
+    got = stops("已生效", good)
+    check("542r: done, and a later change turned it back", "REQUEST_CHECK_FAILED" in got[0], got)
+    have = load_tool_240("have_it")
+    near = have.his_about_file(director, root, root / "src/ask.txt")
+    _write_text(director / "REQUESTS.md", (director / "REQUESTS.md").read_text(encoding="utf-8").replace("小問題不問", "src/ask.txt 只列大事"))
+    near = have.his_about_file(director, root, root / "src/ask.txt")
+    check("542r: his request that this file is about, also when it is done", [r[0] for r in near] == ["R-1"] and have.his_about_file(director, root, root / "src/b.txt") == [], near)
+    have.said_again(director, "PO-01")
+    check("542r: how often he had to say it again", module.said_again_times(director, root)[0] == 1, module.said_again_times(director, root))
+    p520_git(root, "tag", "-f", "v9.9.0")

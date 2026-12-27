@@ -1667,6 +1667,35 @@ def second_registry_lines(settings, base):
     return lines
 
 
+def start_lines(base, now=None):
+    """6.1.0 (KI-540): what the last check before a stop used to be the first to say and a start can see already: timers nobody closed, items whose time has
+    come, a second timer registry, a changed setting whose review is due."""
+    now = now or datetime.datetime.now().astimezone()
+    settings, base = rt.load_runtime(rt.config_for(base))
+    out = timer_reminders(settings, base, now) + [line for line in item_reminders(todo_items(settings, base, now)[0] or [], settings["stop_gate"], now, "")[0] if line.startswith("TIME:")]
+    hints = sibling("rule_hints")
+    log = hints._director_log(pathlib.Path(base), hints.settings(base)[0])
+    due = hints.due_reviews(hints._tail_lines(log), now) if log else []
+    return [*out, *([f"H-176: 設定改動 {due[0][0]} 的複查（{due[0][1]}）到期了：現在查一次，記一行 CHECKED {due[0][0]}"] if due else [])]
+
+
+def written_lines(base, fresh, now):
+    """6.1.0 (KI-540): the lines about the files FRESH, written just now, that hold the to-do list, the plan or the log: what the check before a stop would
+    say about how they are written."""
+    config = rt.config_for(base)
+    (settings, base), names = rt.load_runtime(config), {os.path.normcase(str(p.resolve())) for p in fresh}
+    mine = lambda path: path is not None and os.path.normcase(str(pathlib.Path(path).resolve())) in names  # noqa: E731
+    gate, out = settings["stop_gate"], []
+    if gate.get("todo_file") and mine(rt.at(base, gate["todo_file"])):
+        text = rt.at(base, gate["todo_file"]).read_text(encoding="utf-8-sig", errors="replace")
+        out += [line for line in item_reminders(todo_items(settings, base, now)[0] or [], gate, now, text)[0] if line.startswith("TODO")]
+    if config:
+        plan = sibling("plan_rows_check")
+        rows = [line for line in plan_lines(config) if any(mine(p) for p in plan.configured(config))]
+        out += [f"PLAN: 計畫表有 {len(rows)} 列看不出現在怎樣：{rows[0].lstrip('✗ ')}"] if rows else []
+    return out + [line for line in log_time_reminders(settings, base, now) if mine(next((p for p in fresh if p.name == line.split()[1].rstrip(":")), None))]
+
+
 def timer_reminders(settings, base, now):
     """5.1.0 (KI-294): the REMIND lines of a closing about timers nobody closed; never a block."""
     path = timer_path(settings, base)

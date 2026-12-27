@@ -400,6 +400,17 @@ def main(argv=None):
                 skipped += [f"工單是不是升級前的（{line.split('ORDER_FIELDS ')[1].split('：')[0]}）" for line in lacks if "NOT_CHECKED ORDER_FIELDS" in line]
             if code or any(BAD.search(line) for line in text.splitlines()):
                 todo.append(what)
+    try:  # 6.1.0 (KI-540): the rules no program can check, those of the work at hand, before it goes out
+        hints, orders = _load("rule_hints"), "\n".join(pathlib.Path(f).read_text(encoding="utf-8-sig", errors="replace") for f in files if pathlib.Path(f).is_file()) if files else ""
+        moment = {"dispatch": "before_dispatch", "done": "stop", "usage": "weekly", "health": "weekly", "start": "start"}.get(a.what)
+        his = _load("have_it").his_near(orders, director) if a.what == "dispatch" else []
+        for n, (key, words, times, _, date) in enumerate(his):
+            print(("他說過的（先對這幾句）：\n" if not n else "") + f"- {words[:200]}（{key}{'，' + date if date else ''}{f'，講過 {times} 次' if times > 1 else ''}）")
+        rows = hints.at_hand(moment, orders, runtime.project_state(repo), "dw", once=False) if moment else []
+        for n, (rule, words, where) in enumerate(rows):
+            print(("這種工作的規則（程式查不出來，自己對一次）：\n" if not n else "") + f"- {words}（{where}）")
+    except Exception as error:  # noqa: BLE001 - the checks above stand without it
+        skipped.append(f"這種工作的規則（{type(error).__name__}）")
     for line in _load("check_scope").lines(f"dw {a.what}", [(len(ran), "項：" + "、".join(ran) if ran else "項")], skipped):
         print(line)
     if todo:
@@ -410,4 +421,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     os.environ.setdefault("PYTHONUTF8", "1")
-    sys.exit(main())
+    sys.exit(_load("_runtime").within(main))

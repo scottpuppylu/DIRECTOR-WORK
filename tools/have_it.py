@@ -328,25 +328,17 @@ def topics():
         return []
 
 
-START_MOST = 560  # characters of the opening text
-
-
 def start_text(director, settings, session="", again=False):
     """What a conversation gets at its start and after a compaction (AGAIN): the moments that are wired, and the subjects under which what is there
-    can be looked up. Once a conversation else. "" when there is nothing to say; over START_MOST the subjects go, never the first line."""
+    can be looked up. Once a conversation else. "" when there is nothing to say."""
     director = pathlib.Path(director)
     if session and not _load("hints").first_in_round("DW_START", f"{session}:start", _load("_runtime").project_state(director) or director / ".dw_state") and not again:
         return ""
-    try:
-        groups = json.loads(read(TOPICS))["groups"]
-    except (ValueError, KeyError, TypeError):
-        groups = []
     here = HERE.as_posix()
     base = repo_of(director).as_posix() + "/"
-    out = [_load("tool_use").moments_line(settings, version()),
-           f"要新做或新加，先查有沒有：python -I -X utf8 \"{here[len(base):] if here.startswith(base) else here}/dw.py\" have \"想做的事\"；或放主題名："]
-    names = "／".join(f"{g['name']}：{'、'.join(t['name'] for t in g['topics'] if not t.get('quiet'))}" for g in groups)
-    return "\n".join([*out, names] if names and len("\n".join([*out, names])) <= START_MOST else out)
+    wired = _load("tool_use").moments_line(settings, version())
+    return "\n".join([*([wired] if _load("tool_use").moments_missing(settings) else []),  # 6.1.0 (KI-542): that all is well is not said
+                      f"要新做或新加，先查有沒有：python -I -X utf8 \"{here[len(base):] if here.startswith(base) else here}/dw.py\" have \"想做的事\"（它也列得出主題）"])
 
 
 def pairs(text):
@@ -723,7 +715,7 @@ def about_to(tool_input, command, cwd, director, repo, transcript=None):
     """[(path, "rule" | "tool", [text], [what goes])]: what this call is about to put into a file that says how the project works, or the new tool it is about
     to make. By where the file is and what stands in it, never by what the words may mean. A line that is only changed is no new one, and what the
     user decided (the decision register) is written down unasked."""
-    cwd, places = pathlib.Path(cwd or repo), practice_places(director, repo, transcript)
+    cwd, places = pathlib.Path(cwd or repo), practice_places(director, repo, transcript, watch=True)
     if command:
         names = [m[1] for m in REDIRECT.finditer(command)] + (NAMED.findall(command) if WRITES.search(command) else [])
         moved = re.match(r"\s*cd\s+[\"']?([^\s\"';&]+)", command)
@@ -793,13 +785,15 @@ def there_already(found, director, repo, transcript=None):
     pointed = lambda r: pathlib.PurePath(r[0].rpartition(":")[0] or r[0]).stem.lower() in whole or r[2] and r[2].lower() in whole  # noqa: E731
     best = None
     for path, kind, lines, _ in found:
+        his = {r[3] for r in told_rows(director)[0]}  # his own words are asked about by against()
+        own = [r for r in own if r[0] not in his and "SUPERSEDED" not in r[3]]
         rows = [r for r in dw + ([r + [[]] for r in own] if kind == "rule" else tool_rows(repo, pathlib.Path(path).parent)) if not pointed(r) and bare(r[3]) not in goes]
         for line in sorted(lines, key=len, reverse=True)[:12]:
             words = re.sub(r"\s+", " ", line.strip(" |#>*-\t")).strip()
             mine, near = pairs(words), closest(words, rows, 2)
             if any(r[0].startswith("templates/") and words.lower() in r[3].lower() for _, r in near):
                 continue  # the template itself is being used
-            like = [(score, r) for score, r in near if len(mine) >= 8 and
+            like = [(score, r) for score, r in near if len(mine) >= 8 and not any(sum(p in line.lower() for p in pairs(r[3])) >= SAME * len(pairs(r[3])) for line in goes) and
                     (score >= 3 and sum(p in r[3].lower() for p in mine) >= 0.2 * len(mine) or score >= 2.3 and sum(p in r[3].lower() for p in mine) >= 0.35 * len(mine))]
             if like and (best is None or like[0][0] > best[0]):
                 topic = near_topics(words, dw, 1)
@@ -817,13 +811,141 @@ def there_already(found, director, repo, transcript=None):
     return best[1:] if best else None
 
 
+def against(tool, given, command, cwd, director, repo, handed="", recent=()):
+    """(what is about to be written or handed over, where, the user's own words) when both are about the same thing, or a line of his is about to be changed; None. Whether
+    they are opposed is read by the agent, not guessed here. His newest word counts: a decision that another replaced is not looked at, of two about one thing
+    the later one, and what he says in this conversation (RECENT) is no change of his mind behind his back."""
+    his = told_rows(director)[0]
+    stopped = stopped_words(read(pathlib.Path(director) / "DECISION_REGISTER.md"))
+    if not his and not stopped:
+        return None
+    bare = lambda text: re.sub(r"[\s*`_「」]+", "", text)  # noqa: E731
+    share = lambda one, two: sum(p in two.lower() for p in one) / max(1, len(one))  # noqa: E731
+    edits = [e for e in [given, *(given.get("edits") or [])] if isinstance(e, dict)] if not command else []
+    path = str(given.get("file_path") or given.get("path") or "")
+    new = "\n".join(e[k] for e in edits for k in ("content", "new_string") if isinstance(e.get(k), str))
+    old = "\n".join(e["old_string"] for e in edits if isinstance(e.get("old_string"), str))
+    if path.lower().endswith(".md"):
+        place = pathlib.Path(os.path.normpath(pathlib.Path(cwd or ".") / here(path)))
+        if "content" in given and place.is_file() and place.stat().st_size <= RECORD_LIMIT:
+            old = read(place)
+        for key, what, _, where, *_ in his:  # a line of his that is there now and not afterwards
+            if place.name == where.rpartition(":")[0] and bare(what) in bare(old) and bare(what) not in bare(new) and not re.search(rf"\b{re.escape(key)}\b.*SUPERSEDED_BY", new):
+                instead = next((line for line in new.splitlines() if key in line), new.strip() or "拿掉這一條")
+                if not any(share(pairs(instead), text) >= 0.4 for text in recent):
+                    return instead.strip(" |"), f"{key}，{where}", what
+    found = about_to(given, command, cwd, director, repo) if not handed else []
+    lines = [line for _, kind, lines, _ in found if kind == "rule" for line in lines] or re.split(r"[。\n]", handed)
+    if handed or re.search(r"(?:^|/)orders/[^/]+\.md$", path.replace("\\", "/")):
+        subject = "。".join(lines)[:600] if handed else "。".join(head(new))
+        word = next((w for w in stopped if holds(flat(subject), w)), None)
+        if word and not any(holds(flat(text), word) for text in recent):
+            return subject, stopped[word][0], f"停做：{word}"
+    rows = [[where, "使用者", key, what, []] for key, what, _, where, *_ in his]
+    for line in sorted((re.sub(r"\s+", " ", x.strip(" |#>*-\t")).strip() for x in lines), key=len, reverse=True)[:12]:
+        mine = pairs(line)
+        if len(mine) < 8 or any(r[2] in line for r in rows) or any(share(mine, text) >= 0.4 for text in recent):
+            continue
+        for score, row in closest(line, rows, 1):
+            cover = share(mine, row[3])
+            if not (score >= 3 and cover >= 0.35):  # only about the same matter: his_near() shows it, and nothing is held back
+                continue
+            later = [r for r in rows[rows.index(row) + 1:] if share(pairs(r[3]), row[3]) >= 0.35]
+            row = later[-1] if later else row
+            if share(mine, row[3]) < SAME and share(pairs(row[3]), line) < SAME:
+                return line, f"{row[2]}，{row[0]}", row[3]
+    return None
+
+
+def his_near(text, director, most=2):
+    """[(id, his own words, times, where, date)] of what the user decided or asked for that is about what TEXT is about, at most MOST; [] when nothing is. A request that
+    is done stays among them (6.1.0, KI-542): it holds until his later words take its place. The text only sorts, the reader decides."""
+    his = told_rows(director)[0] + asked_for(director)
+    rows = [[r[3], "", r[0], r[1] if r[1] == r[6] else f"{r[6]} {r[1]}", [], r] for r in his]
+    near = [row[5] for score, row in closest(text[:600], rows, most) if words_alike(text[:200], score) and row[2] not in text]
+    return [(r[0], r[6], r[2], r[3], r[5]) for r in near]
+
+
+def asked_for(director):
+    """The rows of REQUESTS.md as told_rows() gives his decisions, without the ones his later words took the place of."""
+    ledger = _load("request_ledger")
+    path = ledger.listed(director)
+    lines, out = read(path).splitlines() if path.is_file() else [], []
+    for cells in ledger.request_rows("\n".join(lines)):
+        if len(cells) == 7 and cells[0] and not ledger.blank(cells[1]) and "SUPERSEDED_BY" not in cells[4] and cells[3] != "不做":
+            at = next((n for n, line in enumerate(lines, 1) if line.lstrip().startswith("|") and cells[0] in line.split("|")[1]), 0)
+            date = re.search(r"\d{4}-\d{2}-\d{2}", cells[1])
+            what = " ".join(cells[1].split())
+            out.append((cells[0], what, 1, f"{path.name}:{at}", (True, 0), date[0] if date else "", what))
+    return out
+
+
+def his_about_file(director, repo, path, most=2):
+    """The same of the rows that are about this FILE: a cell of the request names it, or a commit that the row gives as its proof changed it."""
+    ledger = _load("request_ledger")
+    listed = ledger.listed(director)
+    if not listed.is_file():
+        return []
+    try:
+        name = pathlib.Path(path).resolve().relative_to(pathlib.Path(repo).resolve()).as_posix()
+    except ValueError:
+        return []
+    state, out, known = pathlib.Path(director) / ".dw_state", [], {r[0]: r for r in asked_for(director)}
+    book, looks = _seen(state, "request_files.json") or {}, 0
+    for cells in ledger.request_rows(read(listed)):
+        if len(cells) != 7 or cells[3] != "已生效" or cells[0] not in known:
+            continue
+        named = name in f"{cells[2]} {cells[4]}".replace("\\", "/")
+        for word, sha in ledger.SHA.findall(cells[4]):
+            if named or not (word or re.search(r"[a-f]", sha, re.I) and re.search(r"\d", sha)):
+                continue
+            if sha not in book and looks < 5:
+                looks += 1
+                done = subprocess.run(["git", "show", "--name-only", "--format=", sha], cwd=str(repo), capture_output=True, encoding="utf-8", errors="replace", timeout=5)
+                book[sha] = done.stdout.split("\n")[:60] if done.returncode == 0 else []
+            named = name in book.get(sha, [])
+        out += [known[cells[0]]] if named else []
+    if looks:
+        _load("_runtime").ready_state_dir(state)
+        _load("_common").write_json_atomic(state / "request_files.json", book)
+    return [(r[0], r[6], r[2], r[3], r[5]) for r in out[:most]]
+
+
+def said_again(director, key):
+    """He had to say KEY once more: its count goes up by one, in its table when that has the column 再犯次數, else beside the state. -> the count, or None: no such row."""
+    row = next((r for r in told_rows(director)[0] if r[0] == key), None)
+    if row is None:
+        return None
+    name, _, line = row[3].rpartition(":")
+    path = next((p for p in [lessons_file(director), pathlib.Path(director) / name] if p and p.name == name and p.is_file()), None)
+    lines = path.read_bytes().decode("utf-8-sig").splitlines(keepends=True) if path else []
+    at = int(line) - 1
+    head = next((lines[n] for n in range(at, -1, -1) if n + 1 < len(lines) and re.match(r"\s*\|[\s:|-]+$", lines[n + 1])), "") if lines else ""
+    column = next((n for n, cell_ in enumerate(head.split("|")) if cell_.strip().startswith("再犯次數")), None)
+    state = pathlib.Path(director) / ".dw_state"
+    book = _seen(state, AGAIN) or {}
+    book["log"] = [*(book.get("log") or []), [datetime.datetime.now().astimezone().isoformat(timespec="seconds"), key, row[3]]]
+    if column is None:
+        book.setdefault("times", {})[key] = row[2] + 1
+    _load("_runtime").ready_state_dir(state)
+    _load("_common").write_json_atomic(state / AGAIN, book)
+    if column is None:
+        return row[2] + 1
+    cells = lines[at].split("|")
+    cells[column] = f" {row[2] + 1} "
+    lines[at] = "|".join(cells)
+    mark = b"\xef\xbb\xbf" if path.read_bytes().startswith(b"\xef\xbb\xbf") else b""
+    path.write_bytes(mark + "".join(lines).encode("utf-8"))
+    return row[2] + 1
+
+
 def before_text(words, rows):
     """What the model reads instead of having it written: the thing itself, and three ways on."""
     new, two = words, rows[:2]
-    most = 56 if len(two) == 1 else 29
+    most = 56 if len(two) == 1 else 24
     like = "；".join(f"{r[0]}「{short(r[3], most) if r[1] == '工具' else part_like(r[3], new, most)}」" for r in two)
-    return (f"還沒寫。「{short(words.replace('*', ''), 20)}」已經有很像的：{like}。先選：用現成的／改原來那條／真的不一樣（說差在哪），"
-            "記一句 dw.py have --chose \"…\"。再寫一次就放行，不再問")
+    return (f"還沒寫。「{short(words.replace('*', ''), 20)}」已經有很像的：{like}。有更好的做法就直接寫，把原來那條標成被取代；或用現成的、改原來那條、其實不一樣。"
+            "記一句 dw.py have --chose \"…\"。再寫一次就放行")
 
 
 def kept_choice(state, **what):
@@ -1126,13 +1248,18 @@ def lesson_lines(found, name="", most=8, foundation=False):
     return out
 
 
-TOLD_MARK, TOLD_CHARS, TOLD_ROW = "【使用者】", 2400, 200  # who said it, as the index marks it; characters of the whole text, its last lines too; of one row
+TOLD_MARK, TOLD_CHARS, TOLD_ROW = "【使用者】", 400, 44  # who said it, as the index marks it; characters of the whole text, its last lines too; of one row
+
+
+AGAIN = "said_again.json"  # {"times": {id: how often he said it}, for a table without the column 再犯次數; "log": [[when, id, where it stood]]}
+OFTEN = 8  # rows of a start
 
 
 def told_rows(director):
     """([(id, what he decided, times, "file:line", (from a file the settings describe, how many rows its table has after it))], [ids of the rest of the index], the index).
     One a newer decision replaced (SUPERSEDED_BY <id>) is not among them. A file the settings describe (have_it.decided) is read by the columns named there."""
     plan, his, rest, seen, index = _load("plan_check"), [], [], set(), lessons_file(director)
+    counted = (_seen(pathlib.Path(director) / ".dw_state", AGAIN) or {}).get("times") or {}
     own = [(place_of(director, spec), spec) for spec in described(director)]
     files = [(path, None) for path in (index, pathlib.Path(director) / "DECISION_REGISTER.md") if path and not any(same_place(path, p) for p, _ in own)]
     for path, spec in [*files, *own]:
@@ -1160,10 +1287,12 @@ def told_rows(director):
                 else:
                     mine = cell("種類") == "原則" or re.match(r"PO|使用者", cell("DECIDED_BY"))
                     what = cell("規則", "PO 原話", "使用者原話", "總監解讀")
+                orig = exact("words") if spec else cell("使用者原話", "PO 原話")
                 seen.add(key)
                 if mine and what:
                     again = cell("再犯次數")
-                    his.append((key, " ".join(what.split()), int(again) if again.isdigit() else 1, f"{path.name}:{line}", (spec is not None, after)))
+                    his.append((key, " ".join(what.split()), int(again) if again.isdigit() else int(counted.get(key) or 1), f"{path.name}:{line}", (spec is not None, after),
+                                next((found[0] for c in got if (found := re.search(r"\d{4}-\d{2}-\d{2}", c))), ""), " ".join(orig.split()) or " ".join(what.split())))
     return his, rest, index
 
 
@@ -1219,37 +1348,28 @@ def told_unread(director, his):
 
 
 def told_pick(his, rest, index, only=None, chars=TOLD_CHARS, row=TOLD_ROW):
-    """(the list as the model gets it or None, [the rows that did not fit]). ONLY: the ids that are new or changed since. All of the text is within CHARS.
-    What he said twice goes first, then what stands last in its table: a register grows at its end. The rows of a file the settings describe come after: nobody
-    marked there what holds for good and what was for once. The wording is the one that was measured (KI-511)."""
+    """(the list as the model gets it or None, [the rows that did not fit]). ONLY: the ids that are new or changed since. All of the text is within CHARS (6.1.0, KI-542:
+    400, and OFTEN rows: the ones about the work at hand are shown when it is at hand, so a start holds the principles only). What he said twice goes first,
+    then what stands last in its table. The rows of a file the settings describe come after: nobody marked there what holds for good. REST, INDEX: found out, not said by him."""
     rows = [r for r in his if only is None or r[0] in only]
     if not rows:
         return None, []
-    head = "使用者定過、糾正過的事" + ("" if only is None else "（這幾條剛加或剛改）") + "，動手前對一次；有關就照做，要改就引他後來說的哪一句："
-    end = [f"另有 {len(rest)} 條查明過的（不是使用者說的），動到哪一塊就先看 {index.name} 的「範圍」欄"] if rest and only is None else []
-
-    def fit(room):
-        kept = set()
-        for r in sorted(rows, key=lambda r: (r[2] < 2, r[4])):
-            room -= len(told_line(r, row)) + 1
-            if room < 0:  # a short one further down does not go before it
-                break
-            kept.add(r[0])
-        return kept
-    room = chars - len(head) - sum(len(line) + 1 for line in end)
-    kept = fit(room)
-    over = [r for r in rows if r[0] not in kept]
-    if over:
-        run = f'python -I -X utf8 "{pathlib.Path(__file__).resolve().as_posix()}" told'
-        kept = fit(room - 80 - len(run))  # the line that says so
-        over = [r for r in rows if r[0] not in kept]
-        end.insert(0, f"~ 還有 {len(over)} 條放不下，一樣算數：動手前跑 {run}")
-    return "\n".join([head, *(told_line(r, row) for r in sorted(rows, key=lambda r: r[2] < 2) if r[0] in kept), *end]), over
+    head = ("使用者的常用原則" if only is None else "使用者剛定或剛改的") + "，動手前對一次；有關就照做，要改就引他後來說的哪一句："
+    room, kept = chars - len(head) - 1, []
+    for r in sorted(rows, key=lambda r: (-r[2] if r[2] >= 2 else 0, r[4])):
+        line = told_line(r, row)
+        if len(kept) == OFTEN and row == TOLD_ROW or len(line) + 1 > room - (62 if len(kept) + 1 < len(rows) else 0):
+            break
+        kept.append((r[0], line))
+        room -= len(line) + 1
+    over = [r for r in rows if r[0] not in [k for k, _ in kept]]
+    end = [f"另有 {len(over)} 條，一樣算數：dw.py have \"要做的事\" 會挑出相關的"] if over else []
+    return "\n".join([head, *(line for _, line in kept), *end]), over
 
 
 def told_line(r, row=TOLD_ROW):
-    key, what, times, where = r[:4]
-    return f"{key}{f'（犯過 {times} 次）' if times >= 2 else ''} {what if len(what) <= row else what[:row] + f'…（沒寫完，全文在 {where}）'}"
+    key, what, times = r[:3]
+    return f"{key}{f'（講過 {times} 次）' if times >= 2 else ''} {what if len(what) <= row else what[:row] + '…'}"
 
 
 def about_of(text):
@@ -1317,7 +1437,7 @@ def order_decisions(order):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions", "told"))
+    ap.add_argument("action", choices=("find", "order", "stopped", "siblings", "lessons", "decisions", "told", "again"))
     ap.add_argument("what", nargs="*", help="words (find) or order files (order, stopped)")
     ap.add_argument("--director", help="the DIRECTOR folder (default: DIRECTOR/ here, when there is one)")
     ap.add_argument("--repo", help="the project folder (default: the folder above DIRECTOR, else the current one)")
@@ -1330,6 +1450,10 @@ def main(argv=None):
     if a.director and not director.is_dir():
         print(f"HAVE_IT: NOT_RUN no folder {director}")
         return 2
+    if a.action == "again":  # 6.1.0 (KI-542)
+        times = said_again(director, a.what[0]) if director and a.what else None
+        print(f"SAID_AGAIN {a.what[0]} times={times}" + ("：以後每次開場排最前面" if times >= 2 else "") if times else "SAID_AGAIN: NOT_RUN 要寫他那一條的編號（have_it.py told 列得出來）")
+        return 0 if times else 2
     if a.action == "told":
         his, rest, index = told_rows(director) if director else ([], [], None)
         print(told_pick(his, rest, index, chars=10 ** 9, row=10 ** 9)[0] or f"沒有標明使用者定過的事：索引裡 {len(rest)} 條都沒標是誰說的，他定的在結論前面寫 {TOLD_MARK}")
@@ -1371,4 +1495,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_load("_runtime").within(main))

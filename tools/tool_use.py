@@ -406,6 +406,12 @@ def moments(settings, rows=None):
     return [key for key in MOMENTS if key in out]
 
 
+def moments_missing(settings, rows=None):
+    """The moments that this version can serve and this project has no hook for."""
+    here = moments(settings, rows)
+    return [key for key in MOMENTS if key not in here and MOMENTS[key][1]]
+
+
 def moments_line(settings, version="", rows=None):
     here = moments(settings, rows)
     lack = [key for key in MOMENTS if key not in here and MOMENTS[key][1]]

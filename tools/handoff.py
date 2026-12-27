@@ -502,7 +502,7 @@ def takeover_hook(director):
             notices, session = load("dw_notices", "notices.py"), str(call.get("session_id") or "")
             said = notices.told(notices.home(director), session) if session and notices.home(director) else []  # KI-511
             resume = load("dw_resume", "resume_inject.py")
-            print("\n".join(said + resume.taken_over(director, session) + (resume.what_is_there(director, session, transcript=call.get("transcript_path")) if session else [])), end="")
+            print("\n".join(said + resume.taken_over(director, session) + resume.known_now(director) + (resume.what_is_there(director, session, transcript=call.get("transcript_path")) if session else [])), end="")
     except Exception as error:  # noqa: BLE001 - a hook never fails
         print(f"~ NOTE HANDOFF 換手檢查沒跑成（{type(error).__name__}），還沒查：跑 handoff.py verify")
     return 0
@@ -699,4 +699,4 @@ def inventory(a, director):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(load("dw_runtime_out", "_runtime.py").within(main))

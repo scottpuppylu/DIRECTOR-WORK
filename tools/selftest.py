@@ -52,6 +52,7 @@ import types
 import uuid
 import zlib
 
+os.environ["DW_WHOLE_OUT"] = "all"  # 6.1.0 (KI-543): a test reads all that a tool prints; test_610_543 takes it away
 TOOLS = pathlib.Path(__file__).resolve().parent
 # doctor.py for a test of Claude Code's settings files: in a platform version its own VARIANT.json would send doctor to that platform's hook files (KI-444)
 AS_CLAUDE_CODE = ("--variant-tools", str(TOOLS / "no-variant"))  # no such folder, so no adapter beside it

@@ -2801,7 +2801,13 @@ def po_acceptance_named(value):
 SOURCE_FILE = re.compile(r"([\w./\\~-]+\.(?:md|txt|jsonl?|log))(?:\s*(?:#\s*L?|:|第)\s*(\d+))?")
 
 
-def acceptance_gap(value, folder):
+def other_order(record, orders):
+    """The order an acceptance record is about when it names one and that is none of ORDERS, else None (6.1.0, KI-534)."""
+    named = list(dict.fromkeys(re.findall(r"\bWO-\d+\b", record)))
+    return named[0] if orders and named and not set(named) & set(orders) else None
+
+
+def acceptance_gap(value, folder, orders=()):
     """6.0.0 (KI-383): why the record a `PO_ACCEPTANCE:` value names does not show the PO's acceptance, or None. Read from
     the record itself: a json holds an accepted record bound to a product and to the PO's reply; a file (and its line) is
     there. No claim (empty, NONE, pending, a placeholder) is no gap; without FOLDER the files are not looked up."""
@@ -2822,12 +2828,16 @@ def acceptance_gap(value, folder):
         records, problem = acceptance_records(said)
         lacks = [acceptance_problems(r) or ([] if PO_OUTCOMES.get(r.get("outcome")) == "accepted" else ["outcome is not accepted"])
                  for r in records]
-        return None if any(not gaps for gaps in lacks) else \
+        if any(not gaps for gaps in lacks):
+            told = [other_order(json.dumps(r, ensure_ascii=False), orders) for r, gaps in zip(records, lacks) if not gaps]
+            return f"names {named.group(1)}, which is about {told[0]}" if all(told) else None
+        return \
             f"names {named.group(1)}, which holds no accepted record ({problem or '; '.join(lacks[0] if lacks else ['no record'])})"
     lines, number = said.splitlines(), int(named.group(2) or 0)
     if number and not (number <= len(lines) and lines[number - 1].strip()):
         return f"names line {number} of {named.group(1)}, where nothing is written"
-    return None
+    told = other_order(lines[number - 1], orders) if number else None
+    return f"names line {number} of {named.group(1)}, which is about {told}" if told else None
 
 
 def review_flow_problems(kind, text, folder, notes, strict=False):
@@ -2860,8 +2870,14 @@ def review_flow_problems(kind, text, folder, notes, strict=False):
             problems.append("REVIEW_SYSTEM_FAILURES: the report shows a failed review check but says NONE; say what "
                             "failed (KI-172)")
     accept = field_value(text, "PO_ACCEPTANCE")
-    gap = acceptance_gap(accept, folder)
-    worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) for m in SELF_ACCEPT.finditer(text))
+    gap = acceptance_gap(accept, folder, re.findall(r"\bWO-\d+\b", field_value(text, "WORK_ORDER_ID") or ""))
+    line_of = lambda m: text[text.rfind("\n", 0, m.start()) + 1:(text.find("\n", m.end()) + 1 or len(text) + 1) - 1]  # noqa: E731
+
+    def on_record(line):  # 6.1.0 (KI-534): the sentence itself points to the acceptance: the record is there, accepted, and about the order it names
+        found = SOURCE_FILE.search(line)
+        return bool(found and folder is not None and (found.group(2) or found.group(1).endswith(".json"))
+                    and not acceptance_gap(f"{line} 1970-01-01", folder, re.findall(r"\bWO-\d+\b", line)))
+    worded = not gap and not po_acceptance_named(accept) and any(not_negated(text, m) and not on_record(line_of(m)) for m in SELF_ACCEPT.finditer(text))
     if gap or worded:  # 6.0.0 (KI-383): the words with no record as before, and a record that leads nowhere
         said = f"`PO_ACCEPTANCE: {accept[:60]}` {gap}" if gap else \
             "ART_PASS / 已驗收 written with no PO's words on record in `PO_ACCEPTANCE:`"
@@ -4813,7 +4829,7 @@ def research_notes_400(base, notes):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(RUNTIME.within(main, must=re.compile(RUNTIME.MUST_SAY.pattern + r"|^(?:DISPATCH|BRIEF_LOCKED) ")))
     except UnicodeDecodeError as error:  # 2.2: one line and NOT_RUN (exit 2), never a traceback
         print(f"GATE_CHECK: NOT_RUN {not_utf8(error)}")
         sys.exit(2)

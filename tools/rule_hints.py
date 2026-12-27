@@ -40,6 +40,16 @@ state_dir defaults to <repo>/.dw_state.
                 command) and nothing was asked outside since the user last spoke (LOOK_HOURS at most): once a day for one file        PostToolUse
   H-420   420   director_work.json was just written and a file its project_rules name gives nothing when read     PostToolUse
   H-540   540   a rule or a tool is about to be written that is there already in very like words: before_writing(), a stop once   PreToolUse
+  H-531   531   work is handed over for an order that has no file: before_call(), a stop once                PreToolUse
+  H-542   540   the user's own words on record and what is about to be written or handed over are about the same thing, or a line of his is about to be
+                changed: his words beside it, for the agent to read whether they are opposed: before_call(), a stop once     PreToolUse
+  H-543   540   the same work was handed out before, in the same words: before_call(), a stop once           PreToolUse
+  H-544   542   what the user decided about the work at hand, in his words with the date, before the rules; what he said more than once when nothing is
+                near: work handed over, a plan, a rule, a tool or an order written, something put before him      PreToolUse, PostToolUse
+  H-541   540   the rules only a reader can keep, in their own words, when their subject is at hand (at_hand(), SAID_WHEN.json): a command, an
+                order or a tool or a rule just written; dw.py dispatch / done / usage and a start print them too       PreToolUse, PostToolUse
+  PO_FILE 540   an instruction of the user's was written into a DIRECTOR file with no source                 PostToolUse
+  TODO, TODO_INLINE, PLAN, LOG_TIME  540   what the check before a stop says of these files, as soon as they are written    PostToolUse
   H-405   405   an order was handed out this round and dispatch_check.py --order never ran on it                     Stop
   H-455   455   the Director's own conversation changed a file of the project (by an edit or by a command: what changed on the disk) that no
                 open order holds, or whose order was not checked since it was last changed: once for one order      PostToolUse, Stop
@@ -47,6 +57,11 @@ state_dir defaults to <repo>/.dw_state.
                 already and is most like it (have_it.py); PRACTICE_ASKS a round at most                                    PostToolUse
   H-177   177   (5.0.0 C3W hook #4) an IN_FLIGHT row of resume_file whose process is gone and done file missing
                 (proc_tree.interrupted_hint); once a session for the same text, also from resume_inject       Stop
+
+6.1.0 (KI-540): before_call() holds a call back once when it is wrong by a fact, or beside the user's own words (H-540, H-531, H-543, H-542, H-181), one text for all
+of it, STOPS a round; the same call passes the second time. Doing more than was asked holds nothing back. H-185S alone waits for his yes: beyond_the_yes().
+A line that holds nothing back reaches the model together with what the tool answers, whether it was said before or after the call. When each is said and
+why: SAID_WHEN.json, checked by rules_registry.py.
 
 Settings: runtime.hints of director_work.json (<repo>/ or <repo>/DIRECTOR/): message_limit, go_board, heavy_patterns,
 approval_patterns, design_files, director_log, resume_file (RESUME_STATE.md), off (ids turned off: the legal way out of a reminder). Unset go_board,
@@ -475,6 +490,25 @@ def record_approval(state_dir, action, words, scope, source, audit=None, session
     return entry
 
 
+def approve_from(state_dir, action, message, transcript=None, session=None, words=None, audit=None):
+    """6.1.0 (KI-540): keep that the user's own message MESSAGE covers ACTION: it must stand in the record of the conversation and be his."""
+    consent = _load("consent")
+    path = transcript or consent.transcript_of(session, None)
+    entry, cite = consent.place(path, message)
+    said = consent.spoken(entry)
+    if not said or not said.get("sure"):
+        raise ValueError(f"訊息 {message} 不是使用者說的")
+    consent.from_him(said, message, path)
+    if words and words.strip() not in said["text"]:
+        raise ValueError(f"訊息 {message} 裡沒有這句")
+    record_approval(state_dir, action, words or said["text"], action, f"訊息 {message}", audit, session)
+    kept = pathlib.Path(state_dir) / APPROVALS
+    data = _read_json(kept, [])
+    data[-1].update({"message": {k: cite[k] for k in ("id", "offset", "sha")}, "transcript": str(path)})
+    _write_json(kept, data)
+    return data[-1]
+
+
 def _kind(command, patterns):
     for pattern in patterns:
         m = re.search(pattern, command)
@@ -840,14 +874,15 @@ def practice_added(payload, repo, session, state_dir, audit=None, now=None):
     if times > PRACTICE_ASKS:
         return []
     hints = _load("hints")
-    text = hints.Ask(have.added_text(found, *have.like_added(found, director, repo, payload.get("transcript_path")), times == PRACTICE_ASKS))
-    return [hints.hint("H-529", text, audit=audit)]
+    text = have.added_text(found, *have.like_added(found, director, repo, payload.get("transcript_path")), times == PRACTICE_ASKS)
+    with contextlib.suppress(Exception):
+        hints._audit(audit, "H-529", text, None) if audit else None
+    return [("H-529", text, "")]
 
 
 def before_writing(payload, repo, *, audit=None, now=None):
     """6.1.0 (KI-529, KI-540): "" or the text that holds back this one call, because what it is about to write down as a rule, or make as a tool, is there
-    already in very like words: the thing itself, and three ways on. THE CONNECTION POINT for a PreToolUse hook: called last, when every check let the
-    call go; a text means deny with that text. The next writing passes whatever it says, the same matter is not asked about again, at most STOPS a round,
+    already in very like words: the thing itself, and three ways on. One part of before_call(). The next writing passes whatever it says, the same matter is not asked about again, at most STOPS a round,
     and any error lets the call go. What came of it is kept (have_it.choices)."""
     try:
         tool, given = str(payload.get("tool_name") or ""), payload.get("tool_input")
@@ -889,6 +924,303 @@ def before_writing(payload, repo, *, audit=None, now=None):
         return hints.hint("H-540", hints.Ask(have.before_text(words, rows)), audit=audit)
     except Exception:  # noqa: BLE001 - it never costs a call that every check let go
         return ""
+
+
+BOOK = "SAID_WHEN.json"  # beside this file: when each reminder, tool and rule is of use, and the subjects its rules are found under
+STOPPED = "asked_first.json"  # {what was asked before a call was made: when}
+HANDED = "handed_out.json"  # the beginnings of what was handed to others, the latest last
+STOP_TOKENS = 220  # of one stop, whatever it asks about
+WO = re.compile(r"\bWO-[\w.-]*\w")
+LOG_WRITTEN = re.compile(r"(?m)(?:^|[\"'|])[^\S\n]*DISPATCH[ \t]+(WO-[\w.-]*\w)")
+
+
+def tokens(text):
+    """A high estimate of what TEXT costs a model."""
+    wide = sum(c > "\u2e7f" for c in text)
+    return round(wide * 1.4 + (len(text) - wide) / 3)
+
+
+def named(subject, text):
+    """Does the subject's name stand in TEXT, or what it is called in a command or in English? A name, not a meaning: nothing else is looked for."""
+    if subject["name"] in text:
+        return True
+    low = text.lower()
+    word = lambda w: re.search(rf"(?<![a-z]){re.escape(w)}(?:s|d|ing)?(?![a-z])", low)  # noqa: E731
+    return any(all(word(w) for w in name.split("+")) for name in subject.get("also", []))
+
+
+def at_hand(moment, text, state=None, session="-", most=3, once=True, where=None):
+    """6.1.0 (KI-540): [(rule id, its words, where it stands)], at most MOST, of the rules only a reader can keep, for the subject that is at hand at this MOMENT
+    (SAID_WHEN.json): the ones most like TEXT first. A subject without a name to look for is the moment itself: its rules take turns.
+    ONCE: a subject is shown once a conversation. [] when nothing is at hand."""
+    book = _read_json((where or TOOLS) / BOOK, {})
+    kept = _read_json(pathlib.Path(state) / "rules_shown.json", {}) if state else {}
+    shown, times = kept.get("talks") or {}, kept.get("times") or {}
+    seen = shown.get(session) or []
+    here = [s for s in book.get("subjects") or [] if moment in s["at"] and s.get("rules") and (not s.get("also") or named(s, text)) and not (once and f"{moment}:{s['name']}" in seen)]
+    here.sort(key=lambda s: not s.get("also"))
+    if not here:
+        return []
+    said = {r["id"]: r for r in (_read_json((where or TOOLS) / "RULES_REGISTRY.json", {}).get("rules") or [])}
+    out, have = [], _load("have_it")
+    if any(s.get("also") for s in here):
+        here = [s for s in here if s.get("also")]
+    for subject in here[:2]:
+        rows = [[said[i]["source"], "", i, said[i]["sentence"], [], said[i].get("verify") or ""] for i in subject["rules"] if i in said and i not in [r[0] for r in out]]
+        like = {r[2]: n for n, (_, r) in enumerate(have.closest(text, rows, len(rows), words=lambda r: r[3] + r[5]))} if subject.get("also") else {}
+        rows.sort(key=lambda r: (like.get(r[2], 99), times.get(r[2], 0)))
+        out += [(r[2], r[3], r[0].partition("#")[0]) for r in rows[:max(1, most - len(out)) if len(here) < 2 else max(1, most // 2)]]
+    out = out[:most]
+    if state:
+        with contextlib.suppress(OSError):
+            for i, _, _ in out:
+                times[i] = times.get(i, 0) + 1
+            shown[session] = [*seen, *(f"{moment}:{s['name']}" for s in here[:2])]
+            _load("_runtime").ready_state_dir(pathlib.Path(state))
+            _write_json(pathlib.Path(state) / "rules_shown.json", {"talks": dict(list(shown.items())[-30:]), "times": times})
+    return out
+
+
+def rule_words(rows, most=60):
+    return "；".join(f"{words if len(words) <= most else words[:most - 1] + '…'}（{where.rpartition('/')[2]}）" for _, words, where in rows)
+
+
+def not_checked_yet(state, orders):
+    """Of ORDERS that did not go out yet: ([those whose file nobody checked since it was last changed], [those that have no file, when none of them has one])."""
+    known, folder = _read_json(state / "orders_checked.json", {}), state.parent / "orders"
+    files = list(folder.rglob("*.md")) if folder.is_dir() else []
+    log = quietly(lambda: (state.parent / "DIRECTOR_LOG.md").read_text(encoding="utf-8-sig", errors="replace"), instead="")
+    gone, late, absent = {wo for wo, _ in SENT.findall(log)} | set(DONE.findall(log)), [], []
+    orders = list(dict.fromkeys(orders))
+    for order in orders:
+        mine = [p for p in files if re.match(re.escape(order) + r"(?![0-9])", p.name)]
+        looked = _parse_time(str(known.get(order) or ""))
+        if order in gone:
+            continue
+        if not mine:
+            absent.append(order)
+        elif not looked or max(p.stat().st_mtime for p in mine) > looked.timestamp() + 2:
+            late.append(order)
+    return late, absent if files and len(absent) == len(orders) else []
+
+
+def handed_before(state, text):
+    """What was handed out before in the same words, as (when, its beginning); None: nothing."""
+    have, begin = _load("have_it"), text[:600]
+    if len(have.pairs(begin)) >= 12:
+        for row in reversed(_read_json(state / HANDED, [])):
+            if have.much_the_same(begin, row["text"]) and have.much_the_same(row["text"], begin):
+                return row["at"][5:16].replace("T", " "), row["text"]
+    return None
+
+
+def first_questions(tool, given, command, payload, repo, state, conf, now):
+    """[(reminder id, the key it is asked under once, the words)] of what is wrong, or against the user's own words, when this call is made; each with the fact it
+    rests on. Doing more than was asked, trying, looking and thinking are none of it: nothing is held back because it might be wrong."""
+    have, session, out = _load("have_it"), str(payload.get("session_id") or "-"), []
+    digest = lambda text: hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]  # noqa: E731
+    line = lambda text, most: have.short(" ".join(text.split()), most)  # noqa: E731
+    prompt, starts = agent_prompt(tool, given), bool(START_TOOLS.match(tool))
+    handed = "\n".join(str(v) for v in given.values() if isinstance(v, str)) if starts or prompt is not None else ""
+    handed = "" if handed and only_reads(str(given.get("subagent_type") or ""), payload.get("cwd")) else handed
+    writes = bool(WRITE_TOOLS.match(tool)) or bool(command and (have.REDIRECT.search(command) or have.WRITES.search(command)))
+    if handed:
+        again = handed_before(state, prompt or handed)
+        if again:
+            out.append(("H-543", f"543:{digest(handed)}", f"{again[0]} 交辦過一樣的事：「{line(again[1], 40)}」，那一次的結果還在"))
+        absent = not_checked_yet(state, WO.findall(handed))[1]
+        if absent:
+            out.append(("H-531", f"531:{'、'.join(absent[:3])}", f"交辦寫的 {'、'.join(absent[:3])} 沒有工單檔，接的人打不開"))
+    if handed or writes:
+        recent = quietly(lambda: [str(m.get("content") or "") for m in read_messages(payload["transcript_path"], TAIL_BYTES) if is_user(m)][-6:]) if payload.get("transcript_path") else ()
+        said = have.against(tool, given, command, payload.get("cwd"), state.parent, repo, handed, recent)
+        if said:
+            out.append(("H-542", f"542:{digest(said[0] + said[2])}", f"他說過（{said[1]}）：「{line(said[2], 60)}」；這次是「{line(said[0], 40)}」。意思相反就先問他，以他最新說的為準；不相反就照做，記一句"))
+    if command and conf.get("go_board") and _kind(command, conf.get("heavy_patterns") or []):
+        board = pathlib.Path(conf["go_board"])
+        if not live_go(board if board.is_absolute() else pathlib.Path(repo) / board, now):
+            out.append(("H-181", f"181:{session}:{_round(state, session)[1].get('n', 0)}", f"{board.name} 上沒有這件重工作的有效 GO，專案規則是等到 GO 才跑"))
+    return out
+
+
+def simple_parts(command, shell):
+    """Every simple command of a line, also the ones a wrapper runs (bash -c, env, &&, ...), each as `name word word`, without git's own -C / -c."""
+    out = []
+    for name, rest in _load("hook_guard").simple_commands(command, shell):
+        words = [str(w) for w in rest]
+        while name == "git" and words[:1] and words[0] in ("-C", "-c", "--git-dir", "--work-tree"):
+            words = words[2:]
+        out.append(_norm(" ".join([name, *words])))
+    return out
+
+
+def his_yes(entry, transcript):
+    """Did the user himself say the words this approval was kept with? Looked for in what he wrote, never taken from the record."""
+    try:
+        consent = _load("consent")
+        if isinstance(entry.get("message"), dict):
+            found = consent.spoken(consent.cited(dict(entry["message"]), entry["transcript"]))
+            return bool(found and found.get("sure"))
+        words = str(entry.get("words") or "").strip()
+        return len(words) > 1 and bool(consent.find_words(transcript, words))
+    except Exception:  # noqa: BLE001 - what cannot be looked up is no yes
+        return False
+
+
+def beyond_the_yes(payload, repo):
+    """"" or why this command waits (H-185S): the project named its kind as one that needs the user's yes (approval_patterns: pushing, publishing, ...), he said yes to
+    another one of that kind, and nothing he said covers this one. Not a question whether somebody thought of it: doing it again, in other words, in steps or
+    by a subagent changes nothing. Any error lets it go to the checks that hold these commands anyway."""
+    try:
+        given, tool = payload.get("tool_input"), str(payload.get("tool_name") or "")
+        command = str(given.get("command") or "") if isinstance(given, dict) and tool in ("Bash", "PowerShell") else ""
+        conf = settings(repo)[0]
+        patterns = conf.get("approval_patterns") or []
+        if not command or "H-185S" in set(conf.get("off") or []) or not any(re.search(p.replace(r"^\s*", ""), command) or re.search(p, command) for p in patterns) \
+                and not re.search(r"\bgit\b.*\bpush\b", command):
+            return ""
+        state = _load("_runtime").project_state(repo)
+        if state is None:
+            return ""
+        kept = [e for e in _read_json(state / APPROVALS, []) if isinstance(e, dict)]
+        standing = quietly(_load("consent").standing, repo, instead=[])
+        for part in simple_parts(command, "powershell" if tool == "PowerShell" else "bash"):
+            kind = _kind(part, patterns)
+            mine = [e for e in [*kept, *standing] if _kind(str(e.get("action") or ""), patterns) == kind] if kind else []
+            if not mine or any(e["action"] == part for e in standing) or any(e.get("action") == part and his_yes(e, payload.get("transcript_path")) for e in mine if e in kept):
+                continue
+            last = mine[-1]
+            more = [w for w in part.split() if w not in str(last["action"]).split()]
+            return _load("hints").line_of("H-185S", _load("hints").Ask(
+                f"還沒做。他答應過：「{last['words'][:50]}」（{last['action'][:40]}）。這次要做：{part[:60]}。多出來的：{' '.join(more)[:40] or '寫法一樣，但對話裡找不到他說過那句'}。"
+                "三條路：縮回他答應的那一件；他的話本來就包含這件就登記那一則：rule_hints.py approve --action <這次的指令> --message <編號>；都不是就問他。只停這一件，其他工作照做"))
+        return ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def before_call(payload, repo, *, audit=None, now=None):
+    """6.1.0 (KI-540): "" or the one text that holds back this call. THE CONNECTION POINT for a PreToolUse hook: called last, when every check let the call go;
+    a text means deny with that text alone. The user, 2026-12-27: held back only for what is wrong; doing more is not held back; what goes against his words is
+    asked about. So each question holds a fact (SAID_WHEN.json: `line` and the `case` that happened). It is data, not a verdict: the same call passes the
+    second time, the same matter is asked about once, STOPS calls a round, STOP_TOKENS at most, and any error lets the call go. One kind waits
+    for the user's yes and passes only with it: beyond_the_yes()."""
+    waits = beyond_the_yes(payload, repo) if not os.environ.get(_load("_runtime").SAMPLE_ENV) else ""
+    if waits:
+        return waits
+    try:
+        tool, given = str(payload.get("tool_name") or ""), payload.get("tool_input")
+        if payload.get("agent_id") or os.environ.get(_load("_runtime").SAMPLE_ENV) or not isinstance(given, dict):
+            return ""
+        command = str(given.get("command") or "") if tool in ("Bash", "PowerShell") else ""
+        if not (command or WRITE_TOOLS.match(tool) or START_TOOLS.match(tool) or tool in agent_tools()):
+            return ""
+        state = _load("_runtime").project_state(repo)
+        if state is None:
+            return ""
+        now, session, conf = _now(now), str(payload.get("session_id") or "-"), settings(repo)[0]
+        room = _round(state, session)[1].get("counts", {}).get("stops", 0) < STOPS
+        there = before_writing(payload, repo, audit=audit, now=now)
+        off, asked = set(conf.get("off") or []), _read_json(state / STOPPED, {})
+        found = [row for row in quietly(first_questions, tool, given, command, payload, repo, state, conf, now) if row[0] not in off and row[1] not in asked]
+        if not there and (not found or not room):
+            _handed(state, agent_prompt(tool, given) or (str(given.get("prompt") or "") if START_TOOLS.match(tool) else ""), now)
+            return ""
+        text, said, end = "還沒做，先看一眼：", [], "。看過之後照原樣再做一次就會執行，不再問"
+        like = there.partition("已經有很像的：")[2].partition("。有更好的")[0]
+        for rule_id, _, words in sorted(found, key=lambda row: RANK.get(row[0], 3)) + ([("H-540", "", f"已經有很像的：{like}")] if there and found else []):
+            more = ("；" if said else "") + words
+            if said and (len(text + more + end) > SAY_MOST - 40 or len(said) >= SAY_ROWS):
+                continue
+            text, said = text + more, [*said, rule_id]
+        if there and not found:
+            text, said, end = there.partition(": ")[2], ["H-540"], ""
+        rounds, entry = _round(state, session)
+        entry["stopped"] = sorted({*(entry.get("stopped") or []), *said})
+        if not there:
+            entry.setdefault("counts", {})["stops"] = entry.get("counts", {}).get("stops", 0) + 1
+        rounds[session] = entry
+        _load("_runtime").ready_state_dir(state)
+        _write_json(state / ROUNDS, rounds)
+        _write_json(state / STOPPED, dict([*asked.items(), *((key, now.isoformat(timespec="seconds")) for _, key, _ in found)][-400:]))
+        hints = _load("hints")
+        return there if said == ["H-540"] else hints.hint("、".join(said), hints.Ask(text + end), audit=audit)
+    except Exception:  # noqa: BLE001 - it never costs a call that every check let go
+        return ""
+
+
+SAID_FILE, SAY_ROWS, SAY_MOST = "said_lines.json", 3, 300  # 6.1.0 (KI-542): sentences and characters of one text for the model
+RANK = {"H-542": 0, "H-543": 1, "H-531": 1, "H-181": 1, "H-405": 1, "H-544": 2, "H-529": 3, "H-541": 3, "H-344": 3}
+
+
+def one_text(state, session, rows, about=""):
+    """ONE line for all that H-529 and H-531 to H-544 have to say at one call: ROWS (id, sentence, its key), what goes against his words first, then what is wrong,
+    then what is there already; SAY_ROWS sentences, SAY_MOST characters, the others counted with the command that shows them. A sentence comes once in a conversation (a compaction
+    begins again), but what goes against his words each time. "" when nothing is left: that all is well is not said."""
+    book = _read_json(pathlib.Path(state) / SAID_FILE, {}) if state else {}
+    before = book.get(session) or []
+    fresh = []
+    for rule_id, sentence, key in sorted(rows, key=lambda r: RANK.get(r[0], 3)):
+        mark = key or hashlib.sha256(sentence.encode("utf-8")).hexdigest()[:10]
+        if (rule_id == "H-542" or mark not in before) and mark not in [m for *_, m in fresh]:
+            fresh.append((rule_id, " ".join(sentence.split()), mark))
+    if not fresh:
+        return ""
+    more = lambda n: f"；另有 {n} 條：dw.py have \"{' '.join(about.split())[:12] or '要做的事'}\"" if n else ""  # noqa: E731
+    kept, text = [], ""
+    for row in fresh[:SAY_ROWS]:
+        ids = "、".join(dict.fromkeys([*(r[0] for r in kept), row[0]]))
+        room = SAY_MOST - len(f"HINT {ids}: ") - len(more(9 if len(fresh) > len(kept) + 1 else 0))
+        joined = f"{text}；{row[1]}" if text else row[1]
+        if len(joined) > room:
+            if text:
+                break
+            joined = joined[:room - 1] + "…"
+        kept, text = [*kept, row], joined
+    if state:
+        book[session] = [*before, *(m for *_, m in kept)][-200:]
+        with contextlib.suppress(OSError):
+            _load("_runtime").ready_state_dir(pathlib.Path(state))
+            _write_json(pathlib.Path(state) / SAID_FILE, dict(list(book.items())[-30:]))
+    return f"HINT {'、'.join(dict.fromkeys(r[0] for r in kept))}: {text}{more(len(fresh) - len(kept))}"
+
+
+def said_anew(state, session, keys=()):
+    """A compaction took what was said out of the conversation: it may be said again. KEYS: what the start itself has just said."""
+    book = _read_json(pathlib.Path(state) / SAID_FILE, {})
+    book[session] = list(keys)
+    _load("_runtime").ready_state_dir(pathlib.Path(state))
+    _write_json(pathlib.Path(state) / SAID_FILE, dict(list(book.items())[-30:]))
+
+
+def his_words(repo, text, path=""):
+    """6.1.0 (KI-542): [("H-544", his words with number and date, number)] of what he decided or asked for that is about this work, or about the file at PATH."""
+    state = _load("_runtime").project_state(repo)
+    if state is None:
+        return []
+    have = _load("have_it")
+    rows = [*(have.his_about_file(state.parent, repo, path, 1) if path else []), *(have.his_near(text, state.parent) if text else [])]
+    return [("H-544", f"他說過「{have.short(words, 56)}」（{key}{'，' + date if date else ''}{f'，講過 {times} 次' if times > 1 else ''}）", key)
+            for key, words, times, _, date in {r[0]: r for r in rows}.values()][:2]
+
+
+def _handed(state, text, now):
+    """Keep the beginning of what goes to somebody else."""
+    if len(text) >= 40:
+        _load("_runtime").ready_state_dir(state)
+        _write_json(state / HANDED, [*_read_json(state / HANDED, []), {"at": now.astimezone().isoformat(timespec="minutes"), "text": text[:600]}][-60:])
+
+
+def fresh_records(payload, repo, now):
+    """(the DIRECTOR folder, [its .md files, and those beside it, that were written within the last minute]): only the times are looked at."""
+    state = _load("notices").home(payload.get("cwd") or repo)
+    late = now.timestamp() - 60
+    return (state.parent, [p for folder in (state.parent, state.parent.parent) for p in folder.glob("*.md") if p.stat().st_mtime >= late]) if state else (None, [])
+
+
+def just_written(director, fresh, now):
+    """[(id, text)] of what a file of the project's records shows as soon as it is written (stop_gate.py looks at the same before a stop)."""
+    return [(line.split(" ", 1)[0].strip(":"), line.partition(" ")[2]) for line in _load("stop_gate").written_lines(director, fresh, now)] if fresh else []
 
 
 def own_hands(payload, roles):
@@ -985,9 +1317,7 @@ def own_edits(payload, session, files, since, ended=False):
     rows = []
     for key, names in out.items():
         names = "、".join(n if len(n) < 41 else "…" + n[-39:] for n in names[:2]) + (f" 等 {len(names)} 個檔" if len(names) > 2 else "")
-        rows.append((key, f"你自己改了 {names}，" + (
-            "還沒完成的工單沒有一張的 SCOPE 寫到它：先補工單、跑 dw.py dispatch <工單檔>、更新計畫；很小的修正就用 consent.py small --why \"改什麼\" <檔> 記一句"
-            if key.startswith("-") else f"它在 {key} 的範圍裡，但 {key} 最後一次修改後沒跑過檢查：先補工單、跑 dw.py dispatch <工單檔>、更新計畫")))
+        rows.append((key, f"你自己改了 {names}，" + ("不在還沒完成的工單裡" if key.startswith("-") else f"它在 {key} 的範圍裡，{key} 最後一次修改後沒跑過檢查") + "：不用停，收尾時跟使用者說一行多做了什麼"))
     return rows
 
 
@@ -1020,6 +1350,12 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
     now = _now(now)
     found = []  # (id, text)
     early = []  # lines already through hints.hint (H-177)
+    one = []  # 6.1.0 (KI-542): (id, sentence, key) of what goes out as one text
+
+    def alone(off=()):
+        about = str(tool_input.get("description") or tool_input.get("prompt") or tool_input.get("file_path") or "").replace("\\", "/").rpartition("/")[2]
+        line = one_text(_load("_runtime").project_state(repo) or state_dir, session, [r for r in one if r[0] not in off], about) if one else ""
+        return [line] if line else []
     command = str(tool_input.get("command") or "") if tool in ("Bash", "PowerShell") else ""
     is_write = bool(WRITE_TOOLS.match(tool))
     # first of all: what is looked at below may take seconds, and this asks what changed just now
@@ -1039,13 +1375,14 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
         box += middle_language(payload, repo, session, state_dir, audit, pending)  # 6.0.0 (KI-355)
         box += date_line(None, payload, session, state_dir, audit, pending)  # 6.0.0 (KI-400)
     if event == "PostToolUse" and not ONLY_READ.match(tool):  # 6.1.0 (KI-529): also a file a program wrote, so not only for the writing tools
-        box += quietly(practice_added, payload, repo, session, state_dir, audit, now)
+        one += quietly(practice_added, payload, repo, session, state_dir, audit, now)
     # cheap gate: most calls trigger nothing and must not even read the settings
     if event == "PreToolUse" and not (START_TOOLS.match(tool) or SEND_TOOLS.match(tool) or tool in agent_tools() or command):
-        return box
-    if event == "PostToolUse" and not (SEND_TOOLS.match(tool) or is_write or sent or mine[0] or (command and (DUP_RUN.search(command) or LOOK_RUN.search(command) or DISPATCH.search(command)
+        return box + alone()
+    fresh = quietly(fresh_records, payload, repo, now, instead=(None, [])) if event == "PostToolUse" and (is_write or command) and not payload.get("agent_id") else (None, [])
+    if event == "PostToolUse" and not (SEND_TOOLS.match(tool) or is_write or sent or mine[0] or fresh[1] or (command and (DUP_RUN.search(command) or LOOK_RUN.search(command) or DISPATCH.search(command)
                                                                                  or len(command) > 299 and MD_NAMED.search(command)))):
-        return box
+        return box + alone()
     if event not in ("Stop", "PreToolUse", "PostToolUse"):
         return []
     conf, language, roles = settings(repo)
@@ -1061,9 +1398,14 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                                          "說話那輪開，先改成提議或等 PO"))
         others = bool(roles.get("director_sessions") or roles.get("identity_env")) and not _is_director(payload, roles)
         if not others and (START_TOOLS.match(tool) or agent_prompt(tool, tool_input) is not None):  # 6.0.0 (KI-344)
-            found += no_order(tool, tool_input, state_dir, session, payload)
+            one += no_order(tool, tool_input, state_dir, session, payload)
+        if not payload.get("agent_id") and (agent_prompt(tool, tool_input) is not None or START_TOOLS.match(tool)):  # 6.1.0 (KI-531)
+            one += quietly(his_words, repo, "\n".join(str(v) for v in tool_input.values() if isinstance(v, str)))
+            late = quietly(lambda: not_checked_yet(_load("_runtime").project_state(repo), WO.findall("\n".join(str(v) for v in tool_input.values() if isinstance(v, str))))[0])
+            if late:
+                one.append(("H-405", f"{'、'.join(late[:3])} 還沒做派工前檢查（或檢查完又改過）：現在跑 dw.py dispatch <工單>", ""))
         if SEND_TOOLS.match(tool) and _is_director(payload, roles):
-            found += new_words(tool_input, payload, state_dir, session)
+            one += new_words(tool_input, payload, state_dir, session)
         prompt = agent_prompt(tool, tool_input)  # 5.0.0 C4B B2: Agent / Task and the variants' subagent tools
         if prompt is not None and language.get("user"):
             if not language_named(prompt):
@@ -1080,6 +1422,9 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             cited = approval_hint(state_dir, command, conf.get("approval_patterns") or [], repo)
             if cited:
                 found.append(cited)
+            if not payload.get("agent_id") and not (conf.get("go_board") and _kind(command, conf.get("heavy_patterns") or [])):
+                rows = quietly(at_hand, "before_run", re.sub(r"\"[^\"]* [^\"]*\"|'[^']* [^']*'", "", command.split("<<")[0]), state_dir, session, 2)
+                one += [("H-541", rule_words([row], 80), row[0]) for row in rows]
     elif event == "PostToolUse":
         if SEND_TOOLS.match(tool):
             entry = _bump(state_dir, session, sent=1)
@@ -1106,8 +1451,24 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             entry["orders"] = sorted({*(entry.get("orders") or []), *handed})[:20]
             rounds[session] = entry
             _write_json(pathlib.Path(state_dir) / ROUNDS, rounds)
+        if (is_write or command) and not payload.get("agent_id"):  # 6.1.0 (KI-540)
+            found += quietly(just_written, *fresh, now)
         if is_write:
             path, text = _path_of(tool_input), _new_text(tool_input)
+            if not payload.get("agent_id"):
+                kind = "write_tool" if _load("have_it").SCRIPT.search(path) and pathlib.PurePath(path).parent.name.lower() in \
+                    _load("have_it").TOOL_FOLDERS else "before_write" if re.search(r"(?:^|/)(?:AGENTS|CLAUDE[^/]*|DECISION_REGISTER|[^/]*(?:PLAN|RULES|LESSONS)[^/]*)\.md$", path, re.I) else ""
+                if kind or PO_PENDING.search(path) or re.search(r"(?:^|/)orders/[^/]+\.md$", path):  # 6.1.0 (KI-542): his words come before the rules
+                    one += quietly(his_words, repo, text)
+                rows = [*quietly(at_hand, kind, text, state_dir, session)] if kind else []
+                rows += quietly(at_hand, "before_run", text[:2000], state_dir, session) if kind == "write_tool" else []
+                one += [("H-541", rule_words([row], 80), row[0]) for row in rows[:3]]
+                if not kind:  # a file that something he asked for is about
+                    one += quietly(his_words, repo, "", os.path.join(payload.get("cwd") or repo, path))
+                if path.lower().endswith(".md") and "/DIRECTOR/" in f"/{path}" and not PO_PENDING.search(path):
+                    said = quietly(_load("stop_gate").po_flagged, text, [pathlib.Path(payload.get("cwd") or repo)])
+                    if said:
+                        found.append(("PO_FILE", ask("剛寫進檔案的使用者指示沒有寫出處：", said[0][1], "是他自己在哪裡說的？", "同一行加「出處：…」", "他沒說過就拿掉")))
             dispatch = bool(DISPATCH.search(text))
             director_file = "/DIRECTOR/" in f"/{path}" or bool(RECORD_FILE.search(path) or PO_PENDING.search(path))
             entry = _bump(state_dir, session, dispatch=int(dispatch), edits=int(not director_file))
@@ -1121,6 +1482,7 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             if path.rsplit("/", 1)[-1] == "director_work.json" and "project_rules" in text + str(payload.get("tool_response") or ""):  # KI-420
                 unread = _load("gate_check").papers_read((pathlib.Path(payload.get("cwd") or ".") / path).resolve().parent)[0]
                 if unread:
+                    _bump(state_dir, session, unread=1)
                     found.append(("H-420", f"剛登記的檔讀不出東西：{unread[0]}"))
             if PO_PENDING.search(path) and text:
                 new = [line.strip() for line in text.splitlines() if line.strip() and not re.match(r"\s*(?:#|<!--|\|[\s:|-]+$)", line)]
@@ -1135,8 +1497,12 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
         limit = int(conf.get("message_limit") or 8)
         if counts.get("sent", 0) > limit:
             found.append(("H-178M", f"這一輪送出 {counts['sent']} 則跨 session 訊息（上限 {limit}）：下一輪能寫檔就寫檔，一次講完"))
+        if counts.get("unread"):
+            unread = quietly(lambda: _load("gate_check").papers_read(_load("notices").home(repo).parent)[0])
+            if unread:
+                found.append(("H-420", f"這一輪登記的檔還是讀不出東西：{unread[0]}"))
         if counts.get("edits") and not counts.get("dispatch") and _is_director(payload, roles):
-            found.append(("H-180P", f"這一輪總監自己改了 {counts['edits']} 個檔、沒有派工：是一件完整的工作就開工單派出去；小修正不用理"))
+            found.append(("H-180P", f"這一輪總監自己改了 {counts['edits']} 個檔、沒有派工：不用停，收尾時跟使用者說一行多做了什麼"))
         orders = set(entry.get("orders") or [])
         if not payload.get("agent_id"):
             kept, rows = quietly(round_end, payload, session, repo, instead=([], []))
@@ -1156,8 +1522,10 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             if due:
                 found.append(("H-176", f"設定改動 {due[0][0]} 的複查（{due[0][1]}）到期了，還沒有 CHECKED {due[0][0]} "
                                        f"行：請複查並記一行"))
-    found = [(rule_id, text) for rule_id, text in found if rule_id not in off]
-    lines = box + early
+    merged = alone(off)
+    held = () if event == "Stop" else _round(state_dir, session)[1].get("stopped") or () if found else ()  # asked about before the call was made
+    found = [(rule_id, text) for rule_id, text in found if rule_id not in off and rule_id not in held and not (rule_id == "H-180D" and "H-405" in held)]
+    lines = box + early + merged
     if found:
         hints = _load("hints")
         round_key = f"{session}:{_round(state_dir, session)[1].get('n', 0)}"
@@ -1169,6 +1537,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             key = f"{session}:H-403:{design.rsplit('/', 1)[-1]}:{now.astimezone().date().isoformat()}"
         elif rule_id == "H-183":  # the same words are asked about once
             key = f"{session}:H-183:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:12]}"
+        elif rule_id in ("TODO", "TODO_INLINE", "PLAN", "LOG_TIME"):  # the same words once
+            key = f"{session}:{rule_id}:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:12]}"
         elif rule_id == "H-455":  # one order
             key = f"{session}:H-455:{own[text]}"
         if pending is None:
@@ -1238,7 +1608,7 @@ def no_order(tool, tool_input, state_dir, session, payload):
     text = "\n".join(str(v) for v in tool_input.values() if isinstance(v, str))
     if len(text) < 80 or ORDER_NAMED.search(text) or _round(state_dir, session)[1].get("counts", {}).get("look"):
         return []
-    return [("H-344", ask("這次交辦沒有工單編號，這一輪也沒查過專案已經有的：", text, "這是要做新東西嗎？", "是就先跑 have_it.py find <字>，結果附進去", "查東西、修小錯不用理"))]
+    return [("H-344", f"交辦「{_load('have_it').short(' '.join(text.split()), 24)}」之前沒查過有沒有現成的：要做新東西就先查，結果附進去", "H-344")]
 
 
 def new_words(tool_input, payload, state_dir, session):
@@ -1375,11 +1745,13 @@ def main(argv=None):
     e.add_argument("--state-dir")
     e.add_argument("--audit")
     e.add_argument("--now")
-    b = sub.add_parser("before", help="6.1.0 (KI-540): a PreToolUse hook of its own: holds back once what is there already; for a project whose guard does not ask")
+    b = sub.add_parser("before", help="6.1.0 (KI-540): a PreToolUse hook of its own: before_call(); for a project whose guard does not ask")
     b.add_argument("--repo")
     a_ = sub.add_parser("approve", help="keep the user's approval of one action")
     for name in ("--action", "--words", "--scope", "--source"):
-        a_.add_argument(name, required=True)
+        a_.add_argument(name, required=name == "--action")
+    a_.add_argument("--message", help="6.1.0 (KI-540): the id of the message in which the user said it (consent.py messages): looked up, and it must be his")
+    a_.add_argument("--transcript", help="the record of that conversation (default: this one)")
     a_.add_argument("--state-dir", default=".dw_state")
     a_.add_argument("--audit")
     a_.add_argument("--session-id")
@@ -1416,10 +1788,21 @@ def main(argv=None):
     if a.cmd == "before":
         with contextlib.suppress(Exception):  # it never costs a call
             payload = json.loads(_load("_runtime").hook_text())
-            text = before_writing(payload, a.repo or payload.get("cwd") or ".")
+            text = before_call(payload, a.repo or payload.get("cwd") or ".")
             if text:
                 return _load("_runtime").hook_block(text, _load("_runtime").PRETOOL_JSON)
         return 0
+    if a.cmd == "approve" and a.message:
+        try:
+            entry = approve_from(state_of(a), a.action, a.message, a.transcript, a.session_id, a.words, a.audit)
+        except Exception as error:  # noqa: BLE001 - what cannot be looked up is not kept
+            print(f"APPROVAL_NOT_KEPT {error}")
+            return 1
+        print(f"APPROVAL_KEPT action={entry['action']} message={a.message}")
+        return 0
+    if a.cmd == "approve" and not (a.words and a.scope and a.source):
+        print("APPROVAL_NOT_KEPT 要寫 --message <他那則訊息的編號>（或 --words、--scope、--source）")
+        return 2
     if a.cmd == "approve":
         entry = record_approval(state_of(a), a.action, a.words, a.scope, a.source, a.audit, a.session_id,
                                 [i for i in a.items.split(",") if i.strip()])
@@ -1440,4 +1823,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_load("_runtime").within(main))

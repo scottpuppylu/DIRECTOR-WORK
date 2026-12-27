@@ -4,15 +4,15 @@
 
 ### 治理模式（依風險選）
 
-- **小東西**（改錯字、換顏色、調一個數字這類）：不開工單，總監可以自己修，做完看成品，一句話說改了什麼。算不算小由總監判斷；碰到六件先問的事、登記過的核心檔、他說過重要的，都不算小。其他的，一般工作寫 Standard，大事寫 Strict；工單沒寫，派工前補上。（使用者 12-22：「小東西甚至可以讓總監自己修」，6.0.0）
+- **一般工作**一句話就能派：要什麼、怎樣算好；總監也可以自己做，做完看成品，說一句改了什麼。**工單只給大工作**（新設計、換方向、動到登記過的核心檔、要發版、碰到六件先問的事、他說過重要的）**和給使用者看的成品**：Standard，風險高的 Strict，沒寫就派工前補上。（使用者 12-22、12-27，6.1.0）
 - **Direct**：純查詢、文件、沒有風險。
 - **Standard**：一般隔離開發，可以回退。
 - **Strict**：核心邏輯、資料格式、存檔、對外介面、跨分支整合、發布。
-- 流程（小東西不走）：`Baseline → Plan → Isolated Change → Build/Test → 成品檢查 → Evidence → Gate → Checkpoint`。
+- 流程（有工單的才走）：`Baseline → Plan → Isolated Change → Build/Test → 成品檢查 → Evidence → Gate → Checkpoint`。
 
 ### 工單
 
-- 小東西以外一律落檔：`DIRECTOR/orders/WO-<編號>-<短名>.md`，格式見 `templates/WORK_ORDER.md`。訊息只附路徑、一句摘要和必要的決定。
+- 工單落檔：`DIRECTOR/orders/WO-<編號>-<短名>.md`，格式見 `templates/WORK_ORDER.md`。訊息只附路徑、一句摘要和必要的決定。
 - 必填：工單六欄，加上 `PRIMARY_WORKER / MODEL / EFFORT / FALLBACK / GOVERNANCE / BASE_REF / SCOPE / FORBIDDEN / ACCEPTANCE / DELIVERABLES / STOP_RULES`。後面這些缺一樣，`gate_check.py --order` 不過，派不出去；六欄裡純文字的（為什麼做、已經知道什麼、怎麼看成品）空白，總監檢查，不派。表頭每一欄從哪裡來：`templates/work_order/header.md`。
 - BASE_REF 寫 `origin/main @ <commit>`：派工前先 `git fetch`，填 fetch 後遠端分支的最新 commit（2.2.2）。`gate_check.py --order <工單> --repo <專案>` 會自己 fetch 再比：commit 不存在或落後遠端時印 `~ WARN BASE_REF`，加 `--strict-base` 判不過；fetch 失敗或不是 git checkout 會印「not compared with the remote」，不當作通過。故意從舊版開工就在工單寫明理由。開關在 `director_work.json` 的 `"base_ref"`（`check`、`fetch`、`strict`，預設 true／true／false）。
 - 六欄：為什麼做、做成怎樣算好、已經知道什麼、能動和不能動、怎麼看成品、誰做和做到哪先停。目標是接手的人不用猜：為什麼、使用者原話、怎樣算好、不能動什麼、何時停、會影響做法的結論寫在正文；其他細節用資料索引指過去（`templates/work_order/data_index.md`）。已知事實附證據等級（下面「證據等級」那一行）。沒有就寫「沒有，因為…」。索引到的檔案或段落不在、做的人打不開，不派（總監檢查）；工單沒結束前不能清掉那些檔。
@@ -34,7 +34,7 @@
 - 先用 DW 現有的工具（2.3.0）：要檢查、計數、比對、等待、整理狀態之前，先查 `tools/README.md` 有沒有現成的；有就用，沒有才自己寫，並在報告寫為什麼現有工具不夠。工單第 6 欄寫這次要用哪些 DW 工具。
 - 工具分工表（5.0.0）：專案有指定或已付費的工具時，在 `DECISION_REGISTER.md` 或專案規則檔寫一張工具分工表（哪類工作用哪個工具、誰決定的）。找現成候選、核准做法前先看這張表；表上有工具的工作不另寫腳本代替（`docs/10` 第 167 條）。操作軟體時，有程式介面（API、命令列、腳本介面）就先用程式介面，不動使用者的桌面；沒有介面才用畫面點擊，並在報告寫為什麼。
 - 製作類工單的第一步固定是「既有資產盤點」：未合併的分支（`git log --all -- <路徑>`）、需求方提供過的檔案、舊報告。盤點結果寫進 gate 報告。盤點不只看專案內：RESEARCH_CLASS = NEEDS_RESEARCH 的工單另外交 C0 既有做法調查（`templates/WORK_ORDER.md`），交了才准開第 1 輪（4.0.0）。
-- 規格審查：Strict 和 Standard 工單放上待決頁前必做，Direct 不做；做法和紀錄格式照 `templates/SPEC_REVIEW.md`（Desktop 見 `docs/11`）。花費高過它省下的返工時報 PO，要不要降回選用由 PO 決定。
+- 規格審查：有工單的（Strict 和 Standard）開工前必做，一句話派的不用；做法和紀錄格式照 `templates/SPEC_REVIEW.md`（Desktop 見 `docs/11`）。
 - 多個 AI 一起做外部研究（4.0.0，R-10）：開始前凍結一份快照（檔名、行數、sha256 列成清單），寫一張專案身分卡（專案做什麼、限制、已決定的事、不要碰的東西），每個 AI 拿同一份背景和快照（`templates/EXTERNAL_RESEARCH_PROMPT.md`），問的角度可以不同。每個 AI 先各自獨立回答，之後才互相看對方的答案。
   - 彙整（`templates/RESEARCH_CONSOLIDATION.md`）：每一輪列出來源檔和閱讀狀態 `READ_FULL`／`READ_PARTIAL`／`NOT_READ`；還有 `NOT_READ` 就不下結論。
   - 每條結論標 `立即修`、`先建模型` 或 `等資料`；`等資料` 的先補資料，再開實作工單。一般工單的結論也照這三類標（報告的 `CONCLUSION_CLASS:`）。
@@ -58,7 +58,7 @@
 - 不用記工具名字：派工前跑 `tools/dw.py dispatch <工單>`，交件跑 `dw.py done <報告> <工單>`，測試前跑 `dw.py pretest`；另有 `start`、`list`、`health`、`usage`（`tools/README.md`）。最後會寫哪些沒查。改版再派會列出放鬆了哪些驗收；連派三次沒回應先查原因，有回應在 DIRECTOR_LOG 補 `ACK <工單>`。
 - 派「做新東西」的工單前先查有沒有做過：`dispatch_check.py --order` 會自動跑 `have_it.py`，把找到的檔案、未合併的分支和紀錄寫進工單。要重做，寫一行 `已有的東西: N/A <原因>`。
 - 使用者說不做的，在決策登記寫 `停做：關鍵字`；再出現在工單或待辦時會提醒，是不是同一件事由總監讀了判斷；還在跑的相關工單先列出來再停。使用者說要重新做，寫 `重啟：關鍵字`。
-- 叫別人動手改專案的檔案，就算派工，要先有工單；用聊天、`start_session` 或子代理交辦都一樣。派出去沒寫工單時 `rule_hints.py` 會提醒。工作線或子代理改到專案的檔案、對不到派出去還沒完成的工單，`hook_guard.py` 每個對話停一次（`NO_ORDER`，6.0.0）：正式的工作補工單，小東西或使用者剛交代的寫一句再做一次就執行；總監會收到一行。登記過的核心檔（`director_work.json` 的 `runtime.roles.core_files`，使用者說過重要的也寫進去）沒有工單就一直停，總監也一樣。查資料、寫文件、跑測試、總監自己改小東西不停。
+- 改到工單沒列的檔不停，收尾時說一行多做了什麼，總監會收到。登記過的核心檔（`director_work.json` 的 `runtime.roles.core_files`，使用者說過重要的也寫進去）沒有工單就停，總監也一樣（`hook_guard.py`，`NO_ORDER`）。大工作派出去沒寫工單時 `rule_hints.py` 會提醒。
 
 ### 檢查要說查了什麼（6.0.0，KI-348）
 

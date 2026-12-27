@@ -12,15 +12,15 @@
 | 1 | 取得規則包，記版本；讀 README、本檔、每輪必讀的四份 docs | — |
 | 2 | 盤點專案（唯讀），第 3 步後寫進 `DIRECTOR_STATE.md` | — |
 | 3 | 建 `DIRECTOR/`（不進 git），`tools/install.py` 裝工具 | — |
-| 4 | 專案 `CLAUDE.md` 最上方加總監段落 | git 身分、push |
+| 4 | 專案 `CLAUDE.md` 最上方加總監段落 | push |
 | 5 | 登記 PO 指示，寫總監自己的 RESUME_STATE | — |
 | 6 | 待決頁：網頁發布並置頂、本機帳、備援、`setup_check` | 不要網頁時改用本機帳 |
-| 7 | 壓縮門檻 40 萬：開第一位 worker 前，只設那位 worker 的資料夾 | `.gitignore` 要不要改 |
+| 7 | 壓縮門檻 40 萬：開第一位 worker 前，只設那位 worker 的資料夾 | — |
 | 8 | 量固定成本基準（不花額度） | — |
-| 9 | 列無關 plugin | 要關哪些 |
+| 9 | 關無關的 plugin（只在這個專案） | 影響別的專案的 |
 | 10 | 記憶索引大小 | — |
 | 11 | 機制清單 `GUARDS.md` 和 `guard_check.py` | — |
-| 12 | 工作線編制草案 | 第一批開幾條線 |
+| 12 | 工作線編制，開第一批 | 超出方案或要付費 |
 | 13 | 先跑 `setup_check` 再送第一份回報 | — |
 | 14 | 談需求、寫專案初衷卡，鎖卡才派工 | 確認卡、同意開工 |
 
@@ -116,7 +116,7 @@ DIRECTOR/
 1. 把 `templates/AGENTS.md`（各平台共用的規則，4.0.0）填好，放進專案根目錄的 `AGENTS.md`（已經有就加在最上方，原內容一字不刪）。再把 `templates/CLAUDE_PROJECT_SECTION.md`（只放 Claude Code 專屬的，用一行 `@AGENTS.md` 匯入共用規則）填好，加在專案 `CLAUDE.md` 的最上方，原內容一字不刪。其他平台怎麼讀 `AGENTS.md` 見各變體。
 2. 把所有 `<...>` 換掉：`<RULES>`、總監名稱、`<DIRECTOR>` 位置、待決頁位置、回報語言（寫進 `director_work.json` 的 `language.user` 和 `language.label`，這是唯一的設定；規則檔「語言」行、INDEX 的「回報語言」照抄 label，`doctor.py` 比對三處是否一致，不一致印 `~ WARN LANG_MISMATCH`）、成品怎麼看、`<輸出位置>`。還不知道的寫「待 PO 指定（OD-xx）」。`<RULES>` 是本機路徑，不想讓它進版控，就把這段放進 `CLAUDE.local.md`，同一步跑 `python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO> --add CLAUDE.local.md`，把它加進 git 的 exclude 檔（要印 `BOOTSTRAP_REPO: DONE`）。`AGENTS.md` 也寫了 `<RULES>` 時同樣處理（`--add AGENTS.md`），或把那幾行改寫成不含本機路徑。
    - 白話（4.0.0，P-PLAIN）：把 `templates/PO_GLOSSARY.md` 複製到專案根目錄或 `DIRECTOR/`，由總監維護。`lang_check.py --plain` 的門檻在 `director_work.json` 的 `language.plain`，不寫就用預設：`long_sentence` 60（一句最多幾個字，中日韓一字算一個、英文一個詞算一個）、`english_ratio` 0.4 和 `english_min_units` 10（一句至少 10 個單位、英文詞占四成以上就提醒）。
-3. 本機 commit 可以，但 repo 沒設 git 身分時不要自己改設定：PO 給過身分就用 `git -c user.name=... -c user.email=...`；沒給就暫用 `Director (Claude Code) <director@example.invalid>`，開待決題請 PO 指定。**push 要 PO 核准**。CLAUDE.md 保持精簡，細節指向 DIRECTOR/ 的檔案。
+3. 本機 commit 可以，但 repo 沒設 git 身分時不要自己改設定：PO 給過身分就用 `git -c user.name=... -c user.email=...`；沒給就暫用 `Director (Claude Code) <director@example.invalid>`，回報列一行。**push 要 PO 核准**。CLAUDE.md 保持精簡，細節指向 DIRECTOR/ 的檔案。
 
 ## 5. 決策登記與總監的 RESUME_STATE
 
@@ -152,7 +152,7 @@ DIRECTOR/
 2. 報告模式：`python -I -X utf8 <WS>/DIRECTOR/tools/setup_project_settings.py --repo <REPO> --config <WS>/DIRECTOR/director_work.json`
 3. 確認每個 worktree 都是 `MISSING` 或 `OK`。`NOT_IGNORED` 代表 `.claude/settings.local.json` 會被 commit；沒有 `.gitignore` 的新 repo 一定會這樣。處理：
    - 先把 `.claude/settings.local.json` 和 `DIRECTOR/` 加進 git 的 exclude 檔（只在本機、不進版控，所有 worktree 共用）：`python -I -X utf8 <WS>/DIRECTOR/tools/bootstrap_repo.py --repo <REPO>`，要印 `BOOTSTRAP_REPO: DONE`。不要手打 `echo ... >> <REPO>/.git/info/exclude`：`<REPO>` 是 linked worktree 時 `.git` 是檔案，那個路徑不存在。重跑報告模式要變成 `MISSING`。
-   - 在待決頁開一題：要不要改成寫進 `.gitignore`（這會改 repo，要 commit）。PO 回覆前不動 `.gitignore`。
+   - exclude 檔就夠了，不用為這件事改 `.gitignore`，也不用問。
 4. 寫入：同一行加 `--apply`。再跑一次報告模式，要全部 `OK`。
 5. 驗證生效（不花額度）：`python -I -X utf8 <WS>/DIRECTOR/tools/context_probe.py --cwd <REPO> --json-out <WS>/DIRECTOR/research/probe-<日期>.json`（約 20 秒，會啟動一次完整的 claude CLI）。預期 `maxTokens: 400000`、`autoCompactThreshold` 約 367000（40 萬減去預留緩衝；25 萬時實測是 217000，40 萬的數字照同樣的緩衝推算，CLI 改版可能略有不同）；`autocompactSource` 說明是哪個鍵生效。
    設定只對之後開的 session 生效，建置中的這個 session 看不到。總監換到下一個 session 時再確認自己的上下文視窗：Desktop 上用 `get_usage` 看 `contextWindow` 是不是 400000（`docs/11`）；找不到能看的工具才寫 NOT_VERIFIED，列進風險。
@@ -165,14 +165,14 @@ DIRECTOR/
 2. `usage_report.py --since <建置當天日期>`。新專案只會看到建置 session 自己的紀錄：數字另列、不當基準，建置前的歷史記 UNKNOWN。印 `NO_DATA` 時記 UNKNOWN，不記 0。`--since` 是 UTC 日期，時區比 UTC 快的地方（例如 +08:00 早上 8 點前）要填前一天；建置 session 不是從 `<REPO>` 開的，加 `--project-dir <建置 session 的專案資料夾>`（命名規則見第 0 步）。
 3. 結果寫進 `DIRECTOR/BASELINE_METRICS.md`（`templates/DIRECTOR_FILES.md`），日期從 `date` 讀。之後每週複查用同一套指令比較（`docs/04`）。
 
-## 9. 無關 plugin 清單（問 PO）
+## 9. 關無關的 plugin
 
 1. 從第 8 步的探測結果，列出跟本專案無關的 plugin：名稱（`name@marketplace`）、估計每次呼叫多少 token、為什麼無關、是**使用者自己裝的**還是**桌面版 / claude.ai 帶進來的**。
    - `claude plugin list --json` 的 `id` 就是 `name@marketplace`。看 `scope`：`user` 是使用者裝的，`synced` 是桌面版 / claude.ai 帶進來的；`enabled: false` 的跳過。
    - `claude plugin details <id>` 估 token，用完整 id（短名稱不一定查得到）。在迴圈裡呼叫 `claude` 要加 `</dev/null`，不然它會吃掉迴圈的輸入。
    - `details` 的數字是估計（ESTIMATED），常比探測實測大，因為探測裡的 skill 清單會被截短。真正省多少，以關閉前後兩次探測的差為準。
    - 使用者層 MCP server 另列一類：工具是延後載入的，每次呼叫固定付的只有它的說明文字（探測的 MCP 那幾列）。
-2. 放上待決頁讓 PO 勾。PO 勾完才寫進 `director_work.json` 的 `plugins_off`，跑 `--apply`，再探測一次確認數字下降。
+2. 總監自己挑，寫進 `director_work.json` 的 `plugins_off`（只關這個專案的，隨時開得回來），跑 `--apply`，再探測一次確認數字下降，回報列一行關了哪些。使用者層的要問。
 3. 桌面版 / claude.ai 帶進來的 plugin 和 connector，只能在 claude.ai 設定關，而且會影響所有專案和之後所有新 session 的預設（專案設定能不能關，未實測）。只列出來，由 PO 決定，總監不動手。
 
 ## 10. 記憶索引
@@ -184,9 +184,9 @@ DIRECTOR/
 
 把建好的每個機制（壓縮設定、背景計時器、排程任務、監看程序）寫成一張表：擁有者、中斷會怎樣、怎麼檢查、重建指令。放在 `DIRECTOR/GUARDS.md`（`templates/DIRECTOR_FILES.md`）。檢查用 DW 的 `tools/guard_check.py`（通用版，第 3 步 `install.py` 一起裝進 `DIRECTOR/tools`，不用自己寫）：`python -I -X utf8 <WS>/DIRECTOR/tools/guard_check.py all --director <WS>/DIRECTOR --repo <REPO>`。它查規則登記表、只寫成文字的規則、回頭的教訓（有已知問題總表時加 `--ledger`），加上 `setup_project_settings.py` 報告模式全部 `OK`、`git -C <REPO> check-ignore -q .claude/settings.local.json` exit 0、`setup_check.py <WS>/DIRECTOR` exit 0（待決頁網址與置頂，第 6 步）和每個 worktree 的 `round_check.py`。專案自己的機制在 GUARDS.md 的「怎麼檢查」欄寫 `` `run: 指令` ``，`all` 逐列跑；沒寫的印 NOTE，由人看。沒有寫進表的機制，不算建好。壓縮設定一設完就寫進表（指令見第 7 步「時點」）。
 
-## 12. 工作線編制草案（問 PO）
+## 12. 工作線編制
 
-在 `ACTIVE_WORKSTREAMS.md` 寫草案：要幾條 worker 線、各做什麼、要不要總管和清理員、各線的模型和 effort（`docs/05`）。第 2 步記下沒有產品方向時，草案寫成假設，等第 14 步初衷卡鎖定後再定。**開新 session 會花額度，第一批由 PO 同意後才開。** 小白模式由總監照 `docs/05` 定第一批並登記 DD；開線的同意併進第 14 步那一則回覆（卡片對，請開助手），不另外問第二次。
+在 `ACTIVE_WORKSTREAMS.md` 寫草案：要幾條 worker 線、各做什麼、要不要總管和清理員、各線的模型和 effort（`docs/05`）。第 2 步記下沒有產品方向時，草案寫成假設，等第 14 步初衷卡鎖定後再定。第一批由總監照 `docs/05` 定、登記 DD 後就開，回報列一行；超出方案或要付費才問。小白模式開線的同意併進第 14 步那一則回覆（卡片對，請開助手），不另外問第二次。
 
 開 worker 的提示加一句：暫存檔放工單的 `WORK_DIR/tmp`（做法見 `docs/02`「暫存檔」）。
 
@@ -200,7 +200,7 @@ DIRECTOR/
 2. 建了什麼：DIRECTOR 位置、CLAUDE.md 段落（是否已 commit）、待決頁網址和「已置頂在你的側邊欄」（`PO_PAGE_PINNED: no` 或 `PO_PAGE_URL: NONE` 時照實寫原因）、本機帳 `PO_PENDING.md`。
 3. 驗證結果：壓縮門檻（報告模式 OK 與探測數字）、固定成本基準、記憶索引大小。沒驗證的照實寫 NOT_VERIFIED。
 4. 和本專案既有規則的衝突點，以及你照哪一邊做。
-5. 待決頁上要 PO 處理的項目代號與一句話摘要（plugin 清單、工作線編制、git 身分……）。
+5. 待決頁上要 PO 處理的項目代號與一句話摘要（沒有就寫「沒有」；總監照預設做了的 plugin、工作線、git 身分在這裡各列一行）。
 6. 下一步：PO 回覆後要做的第一件事。專案還沒有鎖定的初衷卡時，下一步就是第 14 步。
 
 小白模式只寫三句白話（`docs/12` 第二節），技術細節留在檔案，待決頁網址照樣附上；快速路徑下這三句併進第 14 步那一則。

@@ -37,6 +37,7 @@ import os
 import pathlib
 import re
 import sys
+import tempfile
 import threading
 
 DEFAULTS = {
@@ -972,6 +973,93 @@ def read_hook_input(stream=None):
 
 
 PRETOOL_JSON = "pretool-json"  # 5.0.0 C4B B4
+
+
+# ---- 6.1.0 (KI-543): the one way out for what a tool prints. Another tool takes it up with its last line: sys.exit(<_runtime>.within(main)) ----
+
+OUT_MOST, OUT_MUST, OUT_FILES = 1500, 12, 40  # characters of one run in front of the agent; lines that say what is wrong or to do next, each whole; files kept
+WHOLE_OUT = "DW_WHOLE_OUT"  # set for the programs a DW program starts: they read each other's text, so only the first one is made short. `all`: never short
+MUST_SAY = re.compile(r"(?:^|[\s:：|~-])(?:FAIL(?:ED)?|ERROR|BLOCKED|BLOCK|STOP(?:PED)?|REFUSED|INVALID|NOT_RUN|NOT_KEPT|BROKEN|NEXT|Traceback)(?![\w=])|\b\w*Error: |下一步|擋下|"
+                      r"^\s*(?:FIX|TODO)\b")
+os.environ.setdefault(WHOLE_OUT, str(os.getpid()))
+
+
+def shorter(text, where, must=None, most=OUT_MOST):
+    """TEXT as the agent gets it: whole when it has MOST characters or less. Else the last line first (a tool ends with its result), then the lines that say what is
+    wrong or to do next, none of them cut, OUT_MUST at most and the others counted, then as much of the beginning as there is room for; and WHERE all of it is. Ten times
+    the data gives no longer text."""
+    if len(text) <= most:
+        return text
+    lines = text.rstrip("\n").split("\n")
+    end = lines[-1]
+    marks = [n for n, line in enumerate(lines[:-1]) if (must or MUST_SAY).search(line)]
+    say = [lines[n] for n in marks[:OUT_MUST]]
+    foot = f"~ 全文 {len(lines)} 行在 {where}" + (f"；要處理的另有 {len(marks) - len(say)} 行，從第 {marks[len(say)] + 1} 行起" if len(marks) > len(say) else "")
+    out, room = [end, *say], most - len(foot) - sum(len(line) + 1 for line in (end, *say)) - 1
+    for n, line in enumerate(lines[:-1]):
+        if len(line) + 1 > room:
+            break
+        if n not in marks[:OUT_MUST]:
+            out.append(line)
+            room -= len(line) + 1
+    return "\n".join([*out, foot]) + "\n"
+
+
+def within(main, name=None, must=None):
+    """Run MAIN and print shorter() of what it printed; what it returns. All of it is in a file of the project's state folder while the program runs, so a killed
+    one leaves it there. As it is: --json, --hook and what begins like JSON (programs read it), and a run that another DW program or a test started. The same text
+    a second time in one conversation, with nothing wrong in it, is one line."""
+    name = name or pathlib.Path(sys.argv[0]).stem
+    if os.environ.get(WHOLE_OUT) != str(os.getpid()) or os.environ.get("CI") or any(re.match(r"--?(?:json|hook)", a) or a in ("hook", "event", "-h", "--help") for a in sys.argv[1:]):
+        return main()
+    try:
+        folder = (project_state(os.getcwd()) or pathlib.Path(tempfile.gettempdir()) / "dw_state")
+        ready_state_dir(folder)
+        folder = folder / "out"
+        folder.mkdir(exist_ok=True)
+        for old in sorted(folder.glob("*.txt"), key=lambda p: p.stat().st_mtime)[:-OUT_FILES]:
+            old.unlink()
+        path = folder / f"{name}-{datetime.datetime.now().strftime('%m%d-%H%M%S')}-{os.getpid()}.txt"
+        kept = open(path, "w+", encoding="utf-8", newline="\n")
+    except OSError:
+        return main()
+    real, kept.reconfigure = sys.stdout, lambda **more: None
+    sys.stdout = kept
+    try:
+        return main()
+    finally:
+        sys.stdout = real
+        with contextlib.suppress(Exception):
+            real.reconfigure(encoding="utf-8")
+        kept.flush()
+        kept.close()
+        text = path.read_text(encoding="utf-8", errors="replace")
+        said = text if text[:1] in "{[" else shorter(text, path.as_posix(), must)
+        if said is text:
+            with contextlib.suppress(OSError):
+                path.unlink()
+        real.write(once_said(folder, name, text, said, path) if said is not text else said)
+        real.flush()
+        if said is not text:  # behind `| grep` or `| tail` the line that says where the whole text is would be lost
+            with contextlib.suppress(Exception):
+                print(f"~ {name} 印得太長，縮短了；全文：{path.as_posix()}", file=sys.stderr)
+
+
+def once_said(folder, name, text, said, path):
+    """One line in place of SAID when this conversation got the very same TEXT from this tool before and nothing in it is wrong or to do."""
+    talk = next((os.environ[k] for k in ("DW_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID") if os.environ.get(k)), "")
+    if not talk or MUST_SAY.search(text):
+        return said
+    book, mark = folder / "same.json", hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    try:
+        data = json.loads(book.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    key, before = f"{talk}:{name}", data.get(f"{talk}:{name}")
+    data = {**{k: v for k, v in list(data.items())[-30:] if k != key}, key: [mark, path.as_posix()]}
+    with contextlib.suppress(OSError):
+        book.write_text(json.dumps(data), encoding="utf-8")
+    return f"{text.rstrip().splitlines()[-1]}\n~ 和上次印的一樣，全文在 {path.as_posix()}\n" if before and before[0] == mark else said
 
 
 def pretool_answer(**fields):

@@ -1181,6 +1181,9 @@ class Release:
             raise Stop(f"requests or put-off work with no result: {', '.join(found['stops'])}",
                        "give each a result (done and what shows it / not done and why / who and the version, order or day that wakes it), or "
                        "release a test version (1.2.0-beta.1)")
+        now, before, kept = module.said_again_times(self.director, self.repo, getattr(self, "tag", None))  # 6.1.0 (KI-542): so that he sees whether it gets less
+        if kept and getattr(self, "notes", None) and "重講" not in self.notes:
+            self.notes = self.notes.rstrip() + f"\n\n使用者重講同一件事的次數：這一版 {now} 次，上一版 {before} 次。\n"
         self.step("requests", "WARN" if found["warnings"] else "OK", f"{found['rows']} request(s) of the user, {found['warnings']} "
                   f"kind(s) of open point against {self.target[:12]}")
 
@@ -1563,4 +1566,7 @@ def cadence_step(job, config_path, reason, today=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    spec = importlib.util.spec_from_file_location("dw_release_runtime", HERE / "_runtime.py")
+    runtime = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runtime)
+    sys.exit(runtime.within(main))
