@@ -83,6 +83,7 @@ name whose number is not one of its ki entries is `~ WARN REG_KI_NAME`.
        OLD's own self-test on the tools of this version: what it caught before it still catches. A group that differs needs a
        row of kind "old test" ("by": our own test that shows the same for certain, run when the old one fails by chance). Last lines
        `KEPT_BEHAVIOUR: PASS|FAIL`, then the groups.
+       KI-552: OLD's tools can write into a real project above the temporary folder, so there nothing starts: `KEPT_BEHAVIOUR: NOT_CHECKED`, exit 2.
        KI-419: that self-test also runs on OLD's own tools, and every call it makes of a tool is written down for both: the bad
        examples are the calls OLD stopped (a failing exit code, a hook answer deny / block / ask). `FOUNDATION: PASS|FAIL
        stopped_by_old=n stopped_by_new=n let_through=n allowed=n not_compared=n; passed_by_old=n stopped_now=n not_seen=n`: one call
@@ -1200,13 +1201,20 @@ def old_tests(a, repo):
     of the old code finds none in the new code: that says nothing about what the tool does, and is counted as old_code. A check that passes
     or fails by chance names our own test of the same thing in `by`: it counts as explained only when that test passes here and now (KI-498).
     With --looks-at a line `OLD_SEEN {name, state, from, looks}` says which files of both versions the group looked at. A group that looked at
-    nothing that differs between the versions, and not into git, makes the same calls of the old tools: they are not run a second time (KI-513)."""
+    nothing that differs between the versions, and not into git, makes the same calls of the old tools: they are not run a second time (KI-513).
+    KI-552: below a real project nothing is run."""
+    tools = SUITE
     try:
         old_tree, new_tree = tree_of(a.kept, repo), tree_of(repo, repo)
         rows = explained_rows(old_tree, new_tree)[0]
         wrong_rows = list(looser_problems(rows, new_tree))
     except (OSError, ValueError, tarfile.TarError) as error:
         print(f"KEPT_BEHAVIOUR: NOT_CHECKED {error}")
+        return 2
+    old = b"def wide(" not in old_tree.get("tools/_runtime.py", b"")  # before KI-521 its tools took any DIRECTOR above the folder they ran in
+    there = tools().project_over(tempfile.gettempdir(), old)
+    if there:
+        print(f"KEPT_BEHAVIOUR: NOT_CHECKED {tools().not_below(there, old)}")
         return 2
     said = {}
     for r in rows:
@@ -1217,7 +1225,6 @@ def old_tests(a, repo):
     if a.looks_at and (not program or os.name == "nt"):
         print("KEPT_BEHAVIOUR: NOT_CHECKED --looks-at needs Linux and strace")
         return 2
-    tools = SUITE
 
     def left_of(name, fails):
         """(the failed checks nothing explains, how many mutations look for old code)."""

@@ -12511,6 +12511,25 @@ def away_from_home():
     os.environ.update(HOME=home, USERPROFILE=home)
 
 
+def project_over(folder, old=False):
+    """KI-552: the DIRECTOR of a real project that what runs in FOLDER would take for its own, or None. OLD: tools from before 6.1.0 run there; they
+    also take one at the top of a disk (KI-521), so any DIRECTOR above counts."""
+    folder = pathlib.Path(folder).resolve()
+    if not old:
+        runtime = load_tool_240("_runtime")
+        found = runtime.project_state(folder) or runtime.project_config(folder)[0]
+        return found and found.parent
+    return next((d for place in (folder, *folder.parents) for d in (place, place / "DIRECTOR")
+                 if any((d / name).is_file() for name in ("DIRECTOR_LOG.md", "director_work.json")) or d.name == "DIRECTOR" and any(d.glob("*/director_work.json"))), None)
+
+
+def not_below(there, old=False):
+    """What a run that would write into THERE says instead of starting."""
+    fine = [p for p in (pathlib.Path(os.environ.get("LOCALAPPDATA") or "/", "Temp"), pathlib.Path("/tmp")) if p.is_dir() and not project_over(p, old)]
+    return (f"暫存資料夾 {pathlib.Path(tempfile.gettempdir()).as_posix()} 的上層有真的專案 {there.as_posix()}，測試會改到或刪掉它的紀錄，所以沒有開始（KI-552）。"
+            f"把 TMP 和 TEMP 設到上層沒有 DIRECTOR 的資料夾再跑{f'（例如 {fine[0].as_posix()}）' if fine else ''}，或推上去在雲端跑")
+
+
 def step_back():
     """6.0.0 KI-379: a test run gives way to the work of the user: below normal priority, and what it starts takes it over."""
     try:
@@ -47736,6 +47755,10 @@ def main(argv=None):
     elif ONLY == "install" or (ONLY is None and installed_copy() and not WORKER):  # 5.1.0 KI-307
         ONLY = None
         return install_only()
+    there = None if WORKER else project_over(tempfile.gettempdir())
+    if there:
+        print(f"selftest: NOT_RUN {not_below(there)}")
+        return 2
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="director_work_selftest_")).resolve()
     QUEUE = []
     try:
