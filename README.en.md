@@ -895,7 +895,7 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
 </picture>
 </p>
 
-Each command went through the whole check 100 times, measured from the start of the program to its end; about 38 ms of that is Python starting up. Windows 11, Python 3.11.9, 16 threads, 2026-12-27. Every single run is in [`check_times.json`](templates/readme/check_times.json).
+Each command went through the whole check 100 times, measured from the start of the program to its end; about 38 ms of that is Python starting up. Windows 11, Python 3.11.9, 16 threads, 2026-12-27; the guard has changed since, to be measured again. Every single run is in [`check_times.json`](templates/readme/check_times.json).
 
 <a id="p23"></a>
 

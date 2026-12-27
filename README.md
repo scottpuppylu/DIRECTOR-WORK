@@ -890,7 +890,7 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
 </picture>
 </p>
 
-每種指令都走完整的檢查跑 100 次，從程式啟動算到結束，其中 Python 自己啟動約 38 毫秒。Windows 11、Python 3.11.9、16 執行緒，2026-12-27。每一次的數字在 [`check_times.json`](templates/readme/check_times.json)。
+每種指令都走完整的檢查跑 100 次，從程式啟動算到結束，其中 Python 自己啟動約 38 毫秒。Windows 11、Python 3.11.9、16 執行緒，2026-12-27，守門之後改過，待重量。每一次的數字在 [`check_times.json`](templates/readme/check_times.json)。
 
 <a id="p23"></a>
 
