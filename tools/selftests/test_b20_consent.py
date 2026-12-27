@@ -485,7 +485,7 @@ def test_b20_496_a_yes_for_one_time_taken_back_elsewhere(tmp):
         language, state, side = load_tool_240("lang_check"), k.repo / "DIRECTOR" / ".dw_state", k.home / "wt-old"
         for top in (k.repo, side):
             (top / "DIRECTOR").mkdir()
-            _write_text(top / "DIRECTOR" / "director_work.json", json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}}))
+            _write_text(top / "DIRECTOR" / "director_work.json", json.dumps({"language": {"user": "zh-Hant-TW", "label": "繁體中文"}, "runtime": {"hints": {"off": ["H-559"]}}}))  # the list of what is there is no matter of this test
 
         def tells(text, name, **more):
             """What the hook says when he sends TEXT in the conversation NAME; afterwards the text stands in it."""

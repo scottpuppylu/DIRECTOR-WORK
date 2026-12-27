@@ -6848,6 +6848,22 @@
       "expect": "ten times the data does not print more; errors and the next step are whole, the rest is in a file that is named"
     },
     {
+      "name": "test_610_529_ways_that_are_named_are_there",
+      "ki": "KI-559",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "before the first new script, table, plan or work that goes out, one short list comes once in a conversation: DW's tools by the need they answer, the project's own commands, scripts, lists and past orders; talk, reading and small changes get nothing; later one line; a line of work gets only what it can use; after a compaction the line says how to see it again, and the warning about corrections without a check is not said anew; a hundred times the tools make it no longer"
+    },
+    {
+      "name": "test_610_559_what_can_start_now_is_said_at_a_dispatch",
+      "ki": "KI-559",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a dispatch names the plan's rows that wait for nothing and are not out yet, those that touch one file apart; no depends_on column, no line"
+    },
+    {
       "name": "test_610_545_a_better_way_before_he_is_asked",
       "ki": "KI-545",
       "added": "6.1.0",

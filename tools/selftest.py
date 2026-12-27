@@ -40361,7 +40361,8 @@ C3L5_HINT_NOW = "2026-12-12T15:45:00+08:00"
 def c3l5_hint_repo(tmp, name, hints=None, language=None, roles=None, files=None):
     """A small project: director_work.json (runtime.hints / roles, language) and record files."""
     folder = c3l5_dir(tmp, name)
-    config = {"runtime": {"hints": hints or {}, "roles": roles or {}}}
+    hints = {**(hints or {}), "off": [*(hints or {}).get("off", []), "H-559"]}  # the list of what is there has its own test (test_610_529)
+    config = {"runtime": {"hints": hints, "roles": roles or {}}}
     if language:
         config["language"] = language
     files = dict(files or {})
