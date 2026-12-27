@@ -1007,21 +1007,20 @@ def at_prompt(payload, director, state):
 
 
 def the_list(tool, given, command, payload, repo, session, handed):
-    """KI-559: (the whole list or "", the row that reminds of it or None) at the moments when something new begins: a script or a table that is not there yet, a plan, work
+    """KI-559: the row that reminds of the list, or None, at the moments when something new begins: a script or a table that is not there yet, a plan, work
     that goes to somebody (an order, a subagent, a message that may say "yes, write one"). Known by what the call is, never by its words; each moment once a round. The list
-    came with the user's first message; after a compaction the first of these moments brings it back. A conversation that never had it (it began before the update) gets it
-    with the user's next message, not in the middle of the work."""
+    came with the user's first message; after a compaction the row says how to see it again: the whole of it each time was more than all other reminders together. A
+    conversation that never had it (it began before the update) gets it with the user's next message, not in the middle of the work."""
     have, state = _load("have_it"), _load("_runtime").project_state(repo)
     if state is None or payload.get("agent_id"):
-        return "", None
+        return None
     out = handed or SEND_TOOLS.match(tool) or re.search(r"\bdw\.py[\"']?\s+dispatch\b", command)
     kind = "out" if out else "new" if quietly(have.new_things, given, command, payload.get("cwd") or repo) else \
         "plan" if WRITE_TOOLS.match(tool) and re.search(r"(?:^|[/\\_])PLAN[^/\\]*\.md$", _path_of(given), re.I) else ""
     if not kind or not have.list_given(state, session, ever=True):
-        return "", None
-    if not have.list_given(state, session):
-        return have.give_list(state, session, state.parent, have.repo_of(state.parent)), None
-    return "", ("H-559", have.LIST_AGAIN, f"559:{kind}:{_round(state, session)[1].get('n', 0)}")
+        return None
+    there = have.list_given(state, session)
+    return ("H-559", have.LIST_AGAIN if there else have.LIST_LOST, f"559:{kind}:{_round(state, session)[1].get('n', 0)}")
 
 
 def simple_parts(command, shell):
@@ -1334,8 +1333,8 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
             one += quietly(first_look, repo, handed, "", True, payload.get("transcript_path"))
             one += [("H-545", BETTER_WORK, "545")] if one else []  # joins what is said anyway, never a line of its own
         if "H-559" not in off:
-            whole, row = quietly(the_list, tool, tool_input, command, payload, repo, session, handed, instead=("", None))
-            box, one = box + [whole] if whole else box, one + [row] if row else one
+            row = quietly(the_list, tool, tool_input, command, payload, repo, session, handed, instead=None)
+            one += [row] if row else []
         sent_now = _round(state_dir, session)[1].get("counts", {}).get("sent", 0) + 1 if SEND_TOOLS.match(tool) else 0
         if sent_now > int(conf.get("message_limit") or 8):
             found.append(("H-178M", f"這是這一輪第 {sent_now} 則跨 session 訊息（上限 {int(conf.get('message_limit') or 8)}）：剩下的寫進檔案，一次講完；對方正在等的回覆照送"))
@@ -1594,13 +1593,12 @@ def three_lines(lines, payload, repo, state_dir, pending):
     notices = _load("notices")
     state = notices.home(repo) or pathlib.Path(state_dir or _load("_runtime").state_home(repo))
     who = str(payload.get("agent_id") or payload.get("session_id") or "-")
-    whole = [line for line in lines if line.startswith("現成的：")]  # KI-559: have_it.LIST_HEAD; it has a limit of its own and is of no use in pieces
-    shown, left = notices.few(state, who, sorted((line for line in lines if line not in whole), key=lambda line: not line.startswith("HINT ")))
+    shown, left = notices.few(state, who, sorted(lines, key=lambda line: not line.startswith("HINT ")))
     if pending is None:
         notices.keep_rest(state, who, left)
     else:
         pending.append({"rest": left, "box": str(state), "session": who})
-    return whole + shown
+    return shown
 
 
 def delivered(pending, state_dir):

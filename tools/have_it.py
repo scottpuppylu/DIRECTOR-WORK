@@ -451,6 +451,7 @@ def spoken(row, most=200):
 
 LIST_HEAD = "現成的：照意思挑，有就用或改它，沒有才做新的（tools/名稱.py，用法加 --help；全部：dw.py have）"
 LIST_AGAIN = "先對一下前面那份「現成的」：有就用或改它，交給別人做也一樣；沒有才做新的"
+LIST_LOST = "「現成的」清單在壓縮時不見了：先跑 dw.py have \"要做的事\" 再看一次，有就用或改它，交給別人做也一樣"
 LIST_WAYS = "做法：主動發想 docs/01、談需求 docs/12、派工 docs/02、驗收 docs/07、記住他說的 docs/06b、省額度 docs/04、教訓 docs/10"
 LIST_MOMENTS = "dw.py dispatch 工單｜done 報告 工單｜list｜usage｜pretest｜health：派工前、交件、還沒做的、額度、送測前、設定，各一次查完"
 LIST_DW, LIST_OWN, LIST_ORDERS = 720, 780, 700  # token_size() of DW's part, of the project's and of its past orders; ten times as many make none of them longer

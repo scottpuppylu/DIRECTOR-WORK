@@ -557,7 +557,7 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     names has to be there, every tool a person runs has its line (KI-559), and without the documents it says where their text is.
 
     KI-559, 2026-12-27: three times in one day the thing was there and was made again, for the words of the request were not its words. Nothing is matched: the list is put
-    before the reader, with his first message and again after a compaction, and one line reminds of it when something new begins. The programs are loaded once; one call of
+    before the reader, with his first message, and one line reminds of it, or after a compaction says how to see it, when something new begins. The programs are loaded once; one call of
     each kind goes through the real hook."""
     have, table = load_tool_240("have_it"), load_tool_240("tool_use").table()
     root, named = TOOLS.parent, "\n".join((have.LIST_WAYS, have.LIST_MOMENTS.replace("｜", " dw.py ")))
@@ -575,7 +575,7 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     code, out = u610_have(project, "幫我設計一套檢查流程", apart)
     check("529: a general request gets the ways that are installed", code == 0 and "done 報告 工單" in out and "RULES_TEXT.jsonl，搜檔名" in out, (code, out[:900]))
     hints = u610_rules()
-    files = {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/ASSET_INDEX.tsv": "a\tb\n", "DIRECTOR/orders/WO-8_faces.md": "# WO-8 每位隊友自己的臉\n", "DIRECTOR/orders/WO-9_LOOKS.md": "# WO-9 — XX-LOOKS-001\n\n**可以自己換的髮型**\n",
+    files = {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/RESUME_STATE.md": "PROGRESS: x\nDOING: x\nNEXT_STEP: x\nCOMMS: x\n", "DIRECTOR/ASSET_INDEX.tsv": "a\tb\n", "DIRECTOR/orders/WO-8_faces.md": "# WO-8 每位隊友自己的臉\n", "DIRECTOR/orders/WO-9_LOOKS.md": "# WO-9 — XX-LOOKS-001\n\n**可以自己換的髮型**\n",
              **{f"DIRECTOR/orders/WO-SYNC-{n}.md": f"# WO-SYNC-{n} 把規則同步到第 {n} 版\n" for n in (31, 32)},
              "engine/CHECKS.md": U610_TABLE, "engine_old/CHECKS.md": U610_TABLE.replace("One match again", "One more match"), "notes/prices.md": "| Name | Purpose |\n|---|---|\n| Bob | sells the balls |\n| Eve | buys them |\n",
              "tools/board.py": '"""誰先用顯示卡：排隊、輪到誰、多久沒動。\n\nMore of it.\n"""\n', "tools/test_board.py": '"""測試"""\n', "tools/board.bak_1.py": '"""舊的"""\n', "tools/note.sh": "#!/bin/sh\n# back up the records\n"}
@@ -613,8 +613,15 @@ def test_610_529_ways_that_are_named_are_there(tmp):
         check(f"559: {what}: nothing", "H-559" not in event(tool, given) and "現成的" not in event(tool, given), event(tool, given))
     hints.said_anew(state, "l-1")  # as resume_inject.py does after a compaction
     check("559: after a compaction not with the message", "現成的" not in prompt("繼續", "l-1"), "")
-    back = u610_event(root, "PreToolUse", "Agent", {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"}, "l-1")  # the real hook: in one piece
-    check("559: but when something new begins", "照意思挑" in back and "Matches full of what hardly happens" in back, back)
+    back = u610_event(root, "PreToolUse", "Agent", {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"}, "l-1")
+    check("559: but when something new begins: one line that says how to see it", have.LIST_LOST in back and "照意思挑" not in back, back)
+    notices = load_tool_240("notices")
+    for source in ("startup", "compact"):
+        notices.post(state, "project", "")
+        notices.post(state, "project", "~ WARN CORRECTION_NO_CHECK US-01：講過兩次\n~ WARN RESULT_OPEN R-1：還沒決定")
+        start = u610_hook("resume_inject.py", ["--file", root / "DIRECTOR" / "RESUME_STATE.md", "--sources", "startup,compact"],
+                          {"hook_event_name": "SessionStart", "source": source, "session_id": f"s-{source}", "cwd": str(root)}, root)[2]
+        check(f"559: {source}: the warning about the rules is said when a conversation begins, not after each compaction", "RESULT_OPEN" in start and ("CORRECTION_NO_CHECK" in start) == (source == "startup"), start)
     code, out = u610_have(root, "寫一個會亂下命令的比賽產生器")
     check("559: the question with other words shows it too", code == 0 and "Matches full of what hardly happens" in out, out[:1500])
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "dw.py"), "have", "--repo", str(root)], capture_output=True, encoding="utf-8", errors="replace", cwd=root)
