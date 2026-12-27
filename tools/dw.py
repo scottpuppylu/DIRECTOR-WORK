@@ -9,7 +9,7 @@ found, and says what was not looked at. The tools keep their names and options; 
                                                            what the project has and what could be put together (--map: all of it, KI-390)
   python -I -X utf8 tools/dw.py usage [--days 7]           where the tokens went, looking again at logs, standing still
   python -I -X utf8 tools/dw.py have "what you want to do"  is it there already (KI-529): DW's own rules, documents, tools and templates, the project's
-                                                           ways of working, what the user said, files and branches; the name of a subject lists all of it
+                                                           ways of working, what the user said, files and branches
   python -I -X utf8 tools/dw.py pretest [CHANGED ...]      the checks the project set up, before a test on a shared machine
 
   --repo DIR (default: here)   --config director_work.json   --all: everything each tool prints   --dry-run: only name the calls
@@ -299,16 +299,14 @@ def main(argv=None):
     ap.add_argument("--all", action="store_true", help="everything each tool prints")
     ap.add_argument("--dry-run", action="store_true", help="only name the calls")
     ap.add_argument("--fresh", action="store_true", help="pretest: also run the checks that passed on the same content before")
-    ap.add_argument("--chose", metavar="WHAT", help="have: which way you took when a writing was held back because it is there already, and why")
-    ap.add_argument("--chosen", action="store_true", help="have: how often that was, and what came of it")
     ap.add_argument("--map", action="store_true", help="health: every rule, tool, test, list and document with its kind, purpose and state")
     a = ap.parse_args(argv)
     if a.map and a.what != "health":
         ap.error("--map goes with health")
     if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
         ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
-    if a.what == "have" and not " ".join(a.files).strip() and not a.dry_run and not a.chosen and not a.chose:
-        ap.error("have needs what you want to do, or the name of a subject")
+    if a.what == "have" and not " ".join(a.files).strip() and not a.dry_run:
+        ap.error("have needs what you want to do")
     if a.files and a.what not in ("dispatch", "done", "pretest", "have"):
         ap.error(f"{a.what} takes no file")
     runtime, repo = _load("_runtime"), pathlib.Path(a.repo).resolve()
@@ -324,20 +322,8 @@ def main(argv=None):
         if a.dry_run:
             print(f"已經有的: have_it.py have() {' '.join(a.files)}".rstrip())
             return 0
-        if a.chose or a.chosen:
-            if director is None:
-                print("DW have: NOT_CHECKED 這裡沒有 DIRECTOR 資料夾：用 --repo 指到專案")
-                return 2
-            have, home = _load("have_it"), runtime.project_state(repo) or pathlib.Path(director) / ".dw_state"
-            if a.chose:
-                last = next((r["asked"] for r in reversed(have.chosen_rows(home)) if r.get("asked")), None)
-                have.kept_choice(home, said=" ".join(a.chose.split())[:have.WHY_MOST], **{"for": last})
-                print("DW have: KEPT")
-            else:
-                print("\n".join(have.choices(home)))
-            return 0
         result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
-        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE_ALIKE' if result['topics'] else 'NONE'} found={result['found']}"]))
+        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
         return 0
     if director is None:
         print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))
@@ -400,17 +386,13 @@ def main(argv=None):
                 skipped += [f"工單是不是升級前的（{line.split('ORDER_FIELDS ')[1].split('：')[0]}）" for line in lacks if "NOT_CHECKED ORDER_FIELDS" in line]
             if code or any(BAD.search(line) for line in text.splitlines()):
                 todo.append(what)
-    try:  # 6.1.0 (KI-540): the rules no program can check, those of the work at hand, before it goes out
-        hints, orders = _load("rule_hints"), "\n".join(pathlib.Path(f).read_text(encoding="utf-8-sig", errors="replace") for f in files if pathlib.Path(f).is_file()) if files else ""
-        moment = {"dispatch": "before_dispatch", "done": "stop", "usage": "weekly", "health": "weekly", "start": "start"}.get(a.what)
-        his = _load("have_it").his_near(orders, director) if a.what == "dispatch" else []
-        for n, (key, words, times, _, date) in enumerate(his):
-            print(("他說過的（先對這幾句）：\n" if not n else "") + f"- {words[:200]}（{key}{'，' + date if date else ''}{f'，講過 {times} 次' if times > 1 else ''}）")
-        rows = hints.at_hand(moment, orders, runtime.project_state(repo), "dw", once=False) if moment else []
-        for n, (rule, words, where) in enumerate(rows):
-            print(("這種工作的規則（程式查不出來，自己對一次）：\n" if not n else "") + f"- {words}（{where}）")
-    except Exception as error:  # noqa: BLE001 - the checks above stand without it
-        skipped.append(f"這種工作的規則（{type(error).__name__}）")
+    if a.what == "dispatch" and director:  # 6.1.0 (KI-542): before it goes out
+        try:
+            hints, orders = _load("rule_hints"), "\n".join(pathlib.Path(p).read_text(encoding="utf-8-sig", errors="replace") for p in files if pathlib.Path(p).is_file())
+near = hints.first_look(repo, orders, files[0] if files else "")
+            print("".join(f"{line}\n" for line in [hints.one_text(None, "dw", [*near, ("H-545", hints.BETTER_WORK, "545")] if near else [], orders)] if line), end="")
+        except Exception as error:  # noqa: BLE001 - the checks above stand without it
+            skipped.append(f"他說過的和已經有的（{type(error).__name__}）")
     for line in _load("check_scope").lines(f"dw {a.what}", [(len(ran), "項：" + "、".join(ran) if ran else "項")], skipped):
         print(line)
     if todo:

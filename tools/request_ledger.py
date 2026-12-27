@@ -1569,7 +1569,7 @@ def correction_rows(text):
 
 
 def said_before(director, prompt, least=0.5):
-    """KI-343: one line when the user's new message is much like a row of 使用者糾正過的事, or None. Only the letters are
+    """KI-343: (id, sentence) when the user's new message is much like a row of 使用者糾正過的事 or a decision of his, or None. Only the letters are
     compared (the share of the row's two-letter pieces the message has), no phrase like 講過 is looked for."""
     if not isinstance(prompt, str) or not prompt.strip() or prompt.lstrip().startswith("<"):
         return None
@@ -1599,7 +1599,7 @@ def said_before(director, prompt, least=0.5):
         same = [r[0] for r in have.his_near(said, director, 4) if r[0] != ident][:3]
     except Exception:  # noqa: BLE001 - the line itself is what counts
         pass
-    return (f"HINT H-343: 這句話和他講過的 {ident} 很像（「{said[:60]}」，已 {times} 次，記在 {where}）。是同一件事就說清楚：上次記了，這次為什麼沒用上"
+    return ident, (f"這句話和他講過的 {ident} 很像（「{said[:60]}」，已 {times} 次，記在 {where}）。是同一件事就說清楚：上次記了，這次為什麼沒用上"
             + (f"（檢查 {how} 沒抓到）" if not blank(how) else "") + f"；同類的一起改{'：' + '、'.join(same) if same else ''}；再跑 have_it.py again {ident} 記一次。不是就不用理")
 
 

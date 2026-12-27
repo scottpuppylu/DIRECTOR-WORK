@@ -2836,7 +2836,7 @@ def acceptance_gap(value, folder, orders=()):
     lines, number = said.splitlines(), int(named.group(2) or 0)
     if number and not (number <= len(lines) and lines[number - 1].strip()):
         return f"names line {number} of {named.group(1)}, where nothing is written"
-    told = other_order(lines[number - 1], orders) if number else None
+    told = other_order(lines[number - 1], orders) if 0 < number <= len(lines) else None
     return f"names line {number} of {named.group(1)}, which is about {told}" if told else None
 
 

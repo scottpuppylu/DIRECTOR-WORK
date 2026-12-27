@@ -2072,7 +2072,7 @@
       "added": "5.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.0 KI-180: 總監一輪改檔沒派工提醒 H-180P；寫 DISPATCH 前沒查重提醒 H-180D；工人改檔、有派工、先查重不提醒"
+      "expect": "5.0.0 KI-180（6.1.0 改）: 不再叫人先查重、不再唸沒派工；同樣的工作第二次派出去，程式自己找到上一次並停一次"
     },
     {
       "name": "test_ki_181_build_without_go_reminds",
@@ -3180,7 +3180,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "work handed over in a chat with no order and no lookup this round gets one hint, never a block."
+      "expect": "work handed out in a chat: the program looks what is there and names it once; nothing for a reader or when nothing is near"
     },
     {
       "name": "test_ki_348_what_was_looked_at",
@@ -6500,46 +6500,6 @@
       "expect": "a walk that stopped at its limit is named under NOT_CHECKED"
     },
     {
-      "name": "test_610_529_every_part_has_a_subject",
-      "ki": "KI-529",
-      "added": "6.1.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "a tool, template, chapter or rule without a subject in TOPICS.json, a subject naming what is gone and an old RULES_TEXT.jsonl fail"
-    },
-    {
-      "name": "test_610_529_the_opening_says_what_there_is",
-      "ki": "KI-529",
-      "added": "6.1.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "a new conversation and each compaction get the subjects in few words, first how many moments are wired, what is missing and what is missed by it"
-    },
-    {
-      "name": "test_610_529_a_passage_a_program_wrote",
-      "ki": "KI-529",
-      "added": "6.1.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "python adds a section to PLAN.md, a row to the decisions, a memory file: the model gets the passage, what is most like it and one question"
-    },
-    {
-      "name": "test_610_529_what_is_not_asked",
-      "ki": "KI-529",
-      "added": "6.1.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "a ticked box, a state file, what git brought, a text put back and a project that turned it off are not asked about; four a round"
-    },
-    {
-      "name": "test_610_529_nothing_alike_is_not_shown_as_alike",
-      "ki": "KI-529",
-      "added": "6.1.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "words with nothing alike: said so, with the nearest subjects and their tools to choose from, not three lines that have nothing to do with it"
-    },
-    {
       "name": "test_610_540_asked_before_it_is_written",
       "ki": "KI-540",
       "added": "6.1.0",
@@ -6562,6 +6522,94 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "product code, notes of how things stand, decisions of the user, changed lines, what points to the existing one: never held back"
+    },
+    {
+      "name": "test_610_540_a_new_reminder_says_its_moment",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a reminder that is not in the list at the head of rule_hints.py with its moment turns the rule check red"
+    },
+    {
+      "name": "test_610_540_a_yes_to_one_thing_is_none_to_another",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an action beyond the approved scope waits for the user's yes, also when sent again, worded otherwise or given to a subagent; a real yes or a smaller scope passes"
+    },
+    {
+      "name": "test_610_540_before_work_is_handed_over",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the same work handed out a second time is held back once; an order with no file or no check is one line"
+    },
+    {
+      "name": "test_610_540_more_than_was_asked_holds_nothing_back",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file no order names, or another mistake fixed on the way, never stops; one line at the end"
+    },
+    {
+      "name": "test_610_540_said_before_the_writing_not_at_the_end",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what a record file will show is said before it is written and not again after it"
+    },
+    {
+      "name": "test_610_540_what_goes_against_his_words",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a change against the user's own decision is held back once with his words; a later word of his passes; creative work nothing is against is never held back"
+    },
+    {
+      "name": "test_610_542_every_request_has_an_end_at_release",
+      "ki": "KI-542",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a version for the user stops while a request has neither proof, a later word nor his agreement to wait"
+    },
+    {
+      "name": "test_610_542_one_text_with_a_limit",
+      "ki": "KI-542",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "all that is said at one call is one line: three sentences, 300 characters, each once a conversation"
+    },
+    {
+      "name": "test_610_542_what_he_said_comes_first",
+      "ki": "KI-542",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "his words on the matter come with his message, before anything is done; what he had to say twice stands first at a start; background work that ended is told to him"
+    },
+    {
+      "name": "test_610_543_what_a_tool_prints_has_a_limit",
+      "ki": "KI-543",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "ten times the data does not print more; errors and the next step are whole, the rest is in a file that is named"
+    },
+    {
+      "name": "test_610_545_a_better_way_before_he_is_asked",
+      "ki": "KI-545",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a choice for the user is held back once a round: is there a better way first; with work that goes out it only joins what is said anyway"
     }
   ]
 }

@@ -548,7 +548,7 @@ COUNTS = {"rows": 0, "sentences": 0}
 
 # ---- 6.1.0 (KI-529): the words of the rules in one file, and a subject for every part ----
 
-TEXTS, TOPICS, REGISTRY = "tools/RULES_TEXT.jsonl", "tools/TOPICS.json", "/".join(BASE_FILE)
+TEXTS, REGISTRY = "tools/RULES_TEXT.jsonl", "/".join(BASE_FILE)
 CLAUSE = re.compile(r"\s*(?:[-*+]|\d+[.)]|\|)\s*\S")
 
 
@@ -618,7 +618,7 @@ def text_rows(repo):
         if not words and path.is_file():
             words = plain_words(((ast.get_docstring(ast.parse(path.read_text(encoding="utf-8-sig"))) or "").strip().splitlines() or [name])[0])
         rows.append([f"tools/{name}.py", "工具", "", words or name])
-    for rel in (name for name in parts(repo)["templates"] if "#" not in name):
+    for rel in sorted(p.relative_to(repo).as_posix() for p in (repo / "templates").rglob("*") if p.is_file()):
         text = (repo / rel).read_text(encoding="utf-8-sig", errors="replace")
         heads = [plain_words(h) for h in re.findall(r"(?m)^#{1,3}\s+(.+)$", text)][:4] if rel.endswith(".md") else [plain_words(text[:160])]
         rows.append([rel, "範本", "", "；".join(h for h in heads if h)[:200] or rel])
@@ -637,58 +637,11 @@ def files_within(path):
     return out
 
 
-def parts(repo):
-    """{kind: [name]} of everything DW has that somebody may look for: what TOPICS.json must give a subject."""
-    repo = pathlib.Path(repo)
-    hints = (repo / "tools" / "rule_hints.py").read_text(encoding="utf-8-sig") if (repo / "tools" / "rule_hints.py").is_file() else ""
-    guard = repo / "tools" / "guard_rules.json"
-    return {
-        "sections": [f"{p.relative_to(repo).as_posix()}#{title}" for p in text_files(repo) for title in dict.fromkeys(t for _, t, words in sections(p) if words)],
-        "rules": [r["id"] for r in json.loads((repo / REGISTRY).read_text(encoding="utf-8-sig"))["rules"]],
-        "tools": [f"tools/{name}.py" for name in sorted(json.loads((repo / "tools" / "TOOL_WHEN.json").read_text(encoding="utf-8-sig"))["tools"])],
-        "templates": [name for p in sorted((repo / "templates").rglob("*"), key=lambda p: p.relative_to(repo).as_posix()) if p.is_file() for rel in [p.relative_to(repo).as_posix()]
-                      for name in [rel, *(f"{rel}#{title}" for _, title, _ in files_within(p))]],
-        "guards": [g["id"] for g in json.loads(guard.read_text(encoding="utf-8-sig"))["rules"]] if guard.is_file() else [],
-        "hints": sorted(set(re.findall(r"(?m)^  (H-\w+)\s+\d+\s", hints.split('"""')[1] if '"""' in hints else ""))),
-    }
-
-
-def topic_list(repo):
-    """[(group, topic)] of TOPICS.json."""
-    data = json.loads((pathlib.Path(repo) / TOPICS).read_text(encoding="utf-8-sig"))
-    return [(group["name"], topic) for group in data["groups"] for topic in group["topics"]]
-
-
-def topic_problems(repo):
-    """What has no subject, what a subject names that is not there, and a RULES_TEXT.jsonl that is not what the documents say now. [] for a repo
-    without TOPICS.json (a project; an older rule pack)."""
-    repo = pathlib.Path(repo)
-    if not (repo / TOPICS).is_file():
-        return []
-    have, out, held = parts(repo), [], set()
-    every = {name for names in have.values() for name in names}
-    rows = text_rows(repo)
-    source = {r["id"]: r["source"] for r in json.loads((repo / REGISTRY).read_text(encoding="utf-8-sig"))["rules"]}
-    names = [topic["name"] for _, topic in topic_list(repo)]
-    out += [f"TOPIC_TWICE {name}" for name in sorted({n for n in names if names.count(n) > 1})]
-    for _, topic in topic_list(repo):
-        for item in topic.get("items", []):
-            held.add(item)
-            if item not in every:
-                out.append(f"TOPIC_GONE 主題「{topic['name']}」寫了 {item}，但是沒有這一項：改名了就改 {TOPICS}")
-        for first in topic.get("first", []):
-            place, _, begin = first.partition("|")
-            hits = [r for r in rows if r[0].rpartition(":")[0] == place and r[3].startswith(begin)]
-            if len(hits) != 1:
-                out.append(f"TOPIC_GONE 主題「{topic['name']}」要先列的一句，{place} 裡開頭是「{begin}」的有 {len(hits)} 句（要剛好 1 句）")
-    for kind, items in have.items():
-        for item in items:
-            if item not in held and not (kind == "rules" and source.get(item) in held):  # a rule goes with its section
-                out.append(f"TOPIC_MISSING {item} 沒有主題，查「已經有了嗎」時主題清單裡看不到它：在 {TOPICS} 放進一個主題")
-    path = repo / TEXTS
-    if not path.is_file() or path.read_text(encoding="utf-8") != as_lines(rows):
-        out.append(f"RULES_TEXT_OLD {TEXTS} 和文件現在的內容不一樣：跑 python -I -X utf8 tools/rules_registry.py texts --write")
-    return out
+def texts_old(repo):
+    """What stands in RULES_TEXT.jsonl is what the documents say now. [] where the pack itself is not (a project)."""
+    path = pathlib.Path(repo) / TEXTS
+    return [f"RULES_TEXT_OLD {TEXTS} 和文件現在的內容不一樣：跑 python -I -X utf8 tools/rules_registry.py texts --write"] if path.is_file() and path.read_text(
+        encoding="utf-8") != as_lines(text_rows(repo)) else []
 
 
 def as_lines(rows):
@@ -701,68 +654,30 @@ def write_texts(repo):
     return len(rows)
 
 
-SAID_WHEN = "tools/SAID_WHEN.json"
-HOLDS = ("wrong", "against", "yes")  # the user, 2026-12-27: held back only for what is wrong, asked about only what goes against his words
-STEP = {"start": 0, "before_write": 1, "before_dispatch": 1, "before_ask": 1, "before_run": 1, "after": 2, "stop": 3}  # what comes before what in one round
-REMINDER = re.compile(r"[\"'(](H-\d+[A-Z]?)[\"']|HINT (H-\d+[A-Z]?|[A-Z][A-Z_]{3,}):|(?:append\(|= \(|\+ |why\": )f?\"(N\d+|TODO\w*|TIME\w*|LOG_TIME|PLAN)(?=[: ])")
-POSTED = re.compile(r"\bpost\(.*?,\s*f?\"(\w+)(?=[\":])")
+REMINDER = re.compile(r"[\"'(](H-\d+[A-Z]?)[\"']|HINT (H-\d+[A-Z]?)")
+MOMENT = re.compile(r"\b(?:SessionStart|UserPromptSubmit|PreToolUse|PostToolUse|Stop)\b")
 
 
-def reminders_in(repo):
-    """{id: the file} of what the programs beside this one say to a model by themselves, as they are written there: a hint (H-...), a word of the check
-    before a stop, a source of notices.py."""
-    out = {}
-    for path in sorted((pathlib.Path(repo) / "tools").glob("*.py")):
-        if path.name in ("selftest.py", "hints.py", "rules_registry.py"):
-            continue
-        text = path.read_text(encoding="utf-8-sig", errors="replace")
-        found = [a or b or (c if path.name == "stop_gate.py" else "") for a, b, c in REMINDER.findall(text)] + [f"notice:{name}" for name in POSTED.findall(text)]
-        out.update({name: path.name for name in found if name and name not in out})
-    return out
-
-
-def said_when_problems(repo):
-    """6.1.0 (KI-540): a reminder, a tool or a rule nobody said the moment of, and a row of something that is not there. [] without SAID_WHEN.json."""
-    repo = pathlib.Path(repo)
-    if not (repo / SAID_WHEN).is_file() or not (repo / TOPICS).is_file():
+def unsaid_moments(repo):
+    """6.1.0 (KI-540): the reminders (H-...) that a program says to a model and that the list at the head of rule_hints.py does not give a moment for."""
+    tools = pathlib.Path(repo) / "tools"
+    if not (tools / "rule_hints.py").is_file():
         return []
-    data = json.loads((repo / SAID_WHEN).read_text(encoding="utf-8-sig"))
-    there = {"reminders": reminders_in(repo), "tools": json.loads((repo / "tools" / "TOOL_WHEN.json").read_text(encoding="utf-8-sig"))["tools"],
-             "rules": {r["id"]: r for r in json.loads((repo / REGISTRY).read_text(encoding="utf-8-sig"))["rules"]}}
-    out = []
-    for part, names in there.items():
-        rows = data.get(part, {})
-        out += [f"SAID_WHEN_MISSING {part} {name}: 沒寫什麼時候說。填 {SAID_WHEN}：最早什麼時候能知道、現在什麼時候說、哪一類（a～e）" for name in names if name not in rows]
-        out += [f"SAID_WHEN_GONE {part} {name}: 沒有這一項了，從 {SAID_WHEN} 拿掉" for name in rows if name not in names and part != "reminders"]
-        for name, row in rows.items():
-            if part == "reminders":
-                kind, known, now, why, line = (row.get(k) for k in ("kind", "known", "now", "why", "line"))
-                if line not in data["lines"]:
-                    out.append(f"SAID_WHEN_LINE {part} {name}: 沒寫屬於哪一句（line：{'、'.join(data['lines'])}）")
-                elif (row.get("stops") or kind == "a") and (line not in HOLDS or not row.get("case")):
-                    out.append(f"SAID_WHEN_STOP {part} {name}: 會停，但不屬於改錯、違背或原本就要他同意的，或沒寫真的出過的事（case）：改成只說")
-                if kind not in ("a", "b", "c", "e") or known not in data["moments"] or now not in data["moments"]:
-                    out.append(f"SAID_WHEN_BAD {part} {name}: 類別要是 a、b、c、e，時機要是 moments 裡的一個")
-                elif STEP.get(known, 9) < STEP.get(now, 9) and (kind == "a" or why not in data.get("reasons", {})):
-                    out.append(f"SAID_WHEN_LATE {part} {name}: {known} 就能知道，到 {now} 才說。往前搬；真的不行就在 why 寫 reasons 裡的一個理由（a 類一定要搬）")
-                continue
-            kind, line, *moments = [*row, "", ""][:max(2, len(row))]
-            if line not in data["lines"]:
-                out.append(f"SAID_WHEN_LINE {part} {name}: 沒寫屬於哪一句（第二格：{'、'.join(data['lines'])}）")
-            if kind not in ("a", "b", "c", "d", "e") or not moments or any(m not in data["moments"] and m not in data["reminders"] for m in moments):
-                out.append(f"SAID_WHEN_BAD {part} {name}: 要寫 [類別 a～e, 屬於哪一句, 時機]，時機要是 moments 裡的一個")
-            elif kind == "a" and (data["reminders"].get(moments[-1]) or {}).get("kind") != "a":
-                out.append(f"SAID_WHEN_UNASKED {part} {name}: 寫成動手前停一次，卻沒寫是哪一個提醒去問（最後一格放 a 類提醒的編號）")
-    under = {name for subject in data.get("subjects", []) for name in [*subject.get("rules", []), *subject.get("tools", [])]}
-    return out + [f"SAID_WHEN_UNSHOWN {part} {name}: 只能靠人判斷的（d 類），卻不在 subjects 的任何一個主題下，沒有時機會印出來" for part in ("tools", "rules")
-                  for name, row in data[part].items() if row[:1] == ["d"] and name not in under]
+    listed, now = set(), []
+    for line in (ast.get_docstring(ast.parse((tools / "rule_hints.py").read_text(encoding="utf-8-sig")), clean=False) or "").splitlines():
+        head = re.match(r"  ((?:H-\w+|[A-Z][A-Z_]+)(?:, [A-Z][\w-]+)*) +\d+ ", line)
+        now = head[1].split(", ") if head else now if line.startswith("     ") else []
+        listed |= set(now) if MOMENT.search(line) else set()
+    said = {name: path.name for path in sorted(tools.glob("*.py")) if path.name not in ("selftest.py", "hints.py", "rules_registry.py")
+            for pair in REMINDER.findall(path.read_text(encoding="utf-8-sig", errors="replace")) for name in pair if name}
+    return [f"REMINDER_NO_MOMENT {name}（{at}）：在 rule_hints.py 開頭那張表寫它什麼時候說；能在動手前知道的就在動手前說" for name, at in said.items() if name not in listed]
 
 
 def check(repo, changed_since=None, ids_path=None):
     """Problems of the registries; with changed_since also the added / changed sentences nobody registered."""
     rows, problems = load(repo)
     problems += id_problems(repo, ids_path)
-    problems += topic_problems(repo) + said_when_problems(repo)
+    problems += unsaid_moments(repo) + texts_old(repo)
     COUNTS.update(rows=len(rows), sentences=0)  # 5.0.0 C3W R-1: the verdict line says how much was read
     COUNTS["proof"] = proof_line(rows) if any("proof" in row for row in rows) else ""  # nobody tried any: nothing to say
     purposes, tests = purpose_ids(repo), suite_tests(repo)
@@ -801,14 +716,14 @@ def main(argv=None):
     p.add_argument("--repo", default=".")
     p.add_argument("--changed-since", metavar="REV")
     p.add_argument("--ids", metavar="FILE", help="the rule-id registry to use (default tools/RULE_IDS.json)")
-    p = sub.add_parser("texts", help="6.1.0: whether tools/RULES_TEXT.jsonl says what the documents say, and every part has a subject in tools/TOPICS.json")
+    p = sub.add_parser("texts", help="6.1.0: whether tools/RULES_TEXT.jsonl says what the documents say")
     p.add_argument("--repo", default=".")
     p.add_argument("--write", action="store_true", help="write RULES_TEXT.jsonl anew from the documents")
     a = ap.parse_args(argv)
     if a.cmd == "texts":
         if a.write:
             print(f"~ {TEXTS}: {write_texts(a.repo)} rows")
-        problems = topic_problems(a.repo)
+        problems = texts_old(a.repo)
         print("\n".join([*problems, f"RULES_TEXT: {'FAIL' if problems else 'PASS'} problems={len(problems)}"]))
         return 1 if problems else 0
     try:

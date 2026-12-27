@@ -443,8 +443,7 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
         old = load("check_future_time").stale_header(text, moment)
         if old:
             out.append(f"~ WARN RESUME_HEADER_OLD 開頭四行停在 {old[0]}，下面已經記到 {old[1]}：先看下面最新一段，再把開頭改成現況")
-        line = load("request_ledger").start_line(path.resolve().parent, config)
-        out += [line] if line else []
+        first, waiting = len(out), False
         call = json.loads(stdin_text) if stdin_text.strip() else None
         notices = load("notices")
         state = notices.home(path.resolve().parent)
@@ -453,14 +452,11 @@ def project_lines_of(path, text, config=None, now=None, stdin_text=""):
                 notices.forget(state, str(call.get("session_id") or "-"))
             out += notices.told(state, str(call.get("session_id") or "-"), call.get("source") == "compact")  # KI-511
             out += notices.take(state, str(call.get("session_id") or "-"))
-            out += what_is_there(path.resolve().parent, str(call.get("session_id") or ""), call.get("source") == "compact", call.get("transcript_path"))
-            session = str(call.get("session_id") or "-")
+            waiting = any(re.match(r"~ (?:WARN|NOTE) ", line) for text in out[first:] for line in text.splitlines())
             if call.get("source") != "compact":  # 6.1.0 (KI-540): known now, and not only when the round is over
                 out += known_now(path.resolve().parent)
-            if call.get("source") in ("compact", "resume"):
-                rules = load("rule_hints")
-                rows = rules.at_hand("start", "", state, session, once=False)
-                out += ["接續後先做：" + rules.rule_words(rows)] if rows else []
+        line = None if waiting else load("request_ledger").start_line(path.resolve().parent, config)  # the same findings once, not in two forms
+        out[first:first] = [line] if line else []
         if isinstance(call, dict) and state is not None and call.get("source") != "compact" and not call.get("agent_id"):  # KI-394: another one takes over
             out += taken_over(path.resolve().parent, str(call.get("session_id") or ""))
         if isinstance(call, dict) and call.get("source") == "compact" and call.get("transcript_path"):  # KI-360
@@ -483,23 +479,6 @@ def known_now(director):
         spec.loader.exec_module(module)
         return [f"~ WARN {line if len(line) < 260 else line[:259] + '…'}" for line in module.start_lines(director)[:5]]
     except Exception:  # noqa: BLE001 - the check before a stop says it all the same
-        return []
-
-
-def what_is_there(director, session, again=False, transcript=None):
-    """6.1.0 (KI-529): [the subjects under which what DW and the project have can be looked up], once a conversation and after each compaction."""
-    try:
-        def load(name):
-            spec = importlib.util.spec_from_file_location(f"dw_resume_{name}", pathlib.Path(__file__).with_name(name + ".py"))
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module
-        have, director = load("have_it"), pathlib.Path(director)
-        if not again:  # what others wrote before this conversation is not asked about in it
-            have.added(director, have.repo_of(director), load("_runtime").project_state(director) or director / ".dw_state", transcript, quiet=True)
-        line = have.start_text(director, load("dw").settings_of(have.repo_of(director)), session, again)
-        return [line] if line else []
-    except Exception:  # noqa: BLE001 - a hook never fails
         return []
 
 

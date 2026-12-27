@@ -40456,27 +40456,18 @@ def test_ki_178_start_session_not_po_round_reminds(tmp):
 
 
 def test_ki_180_edit_without_dispatch_reminds(tmp):
-    """5.0.0 KI-180 (lessons 48, 117): a director session (runtime.roles) that edited files in a round and wrote no
-    DISPATCH gets HINT H-180P at Stop; a DISPATCH line written with no `dispatch_check.py --dup` run in the round gets
-    HINT H-180D. A worker session editing files, a round with a DISPATCH, or a dup check before it: nothing."""
+    """5.0.0 KI-180 (lessons 48, 117), 6.1.0: nobody is told any more to look for work that was done before (H-180D) or that no order went out (H-180P): the program looks
+    itself when work is handed out, and does it again when the same words come (H-543); what was changed beyond an order is H-455."""
     repo = c3l5_hint_repo(tmp, "k180", roles={"director_sessions": ["dir-1"]})
-    edit = lambda sid, path="src/a.py", text="x = 1": c3l5_hint(repo, "PostToolUse", session_id=sid, tool_name="Edit",
-                                                               tool_input={"file_path": path, "new_string": text})
+    edit = lambda sid, path="src/a.py", text="x = 1": c3l5_hint(repo, "PostToolUse", session_id=sid, tool_name="Edit", tool_input={"file_path": path, "new_string": text})  # noqa: E731
     edit("dir-1")
-    out = c3l5_hint(repo, "Stop", session_id="dir-1")
-    check("ki180 director edited code, no DISPATCH: reminded", len(out) == 1 and "H-180P" in out[0], out)
-    edit("wk-1")
-    check("ki180 a worker editing code: quiet", c3l5_hint(repo, "Stop", session_id="wk-1") == [])
-    dispatch = "DISPATCH WO-007 rev=1 sha=" + "a" * 64 + " | class=dev effort=high"
-    out = edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch)
-    check("ki180 DISPATCH with no dup check: reminded", len(out) == 1 and "H-180D" in out[0], out)
-    edit("dir-1")
-    check("ki180 a round with a DISPATCH: no H-180P", c3l5_hint(repo, "Stop", session_id="dir-1") == [])
-    c3l5_hint(repo, "PostToolUse", session_id="dir-1", tool_name="Bash",
-              tool_input={"command": "python -I -X utf8 tools/dispatch_check.py --dup \"title\""})
-    check("ki180 dup check first: no H-180D", edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch) == [])
-    c3l5_hint(repo, "Stop", session_id="dir-1")
-    c3l5_once("ki180 H-180D", repo, "H-180D", lambda: edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", dispatch), stop=False)
+    check("ki180 director edited code, no DISPATCH: quiet", c3l5_hint(repo, "Stop", session_id="dir-1") == [])
+    check("ki180 DISPATCH with no dup check: quiet", edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", "DISPATCH WO-007 rev=1 sha=" + "a" * 64 + " | class=dev effort=high") == [])
+    hints = load_tool_240("rule_hints")
+    work = {"prompt": "修第二關載入時的當機：先重現，再找出是哪一張貼圖沒有放掉，修好後連續載入十次，把紀錄存到輸出資料夾，回報用了哪些檔案。"}
+    call = {"hook_event_name": "PreToolUse", "session_id": "dir-1", "cwd": str(repo), "tool_name": "Agent", "tool_input": work}
+    first, second = hints.before_call(call, repo), hints.before_call(call, repo)
+    check("ki180 the program finds the same work handed out before", first == "" and "H-543" in second, (first, second))
 
 
 def test_ki_181_build_without_go_reminds(tmp):
@@ -41301,7 +41292,7 @@ def test_c3w_hook1_rule_hints_wired(tmp):
     (PostToolUse): the message over the limit gives HINT H-178M and the audit line is still written; stop_gate --hook
     stop: a due CHECK_AT gives HINT H-176. A reminder never changes a decision: a blocked command and a blocked stop give
     the same exit code with the hints on and off (runtime.hints.off), and a hint that cannot load costs nothing."""
-    ids = ["H-176", "H-178S", "H-178M", "H-179", "H-180P", "H-180D", "H-181", "H-182", "H-183", "H-185", "H-177"]
+    ids = ["H-176", "H-178S", "H-178M", "H-179", "H-181", "H-182", "H-183", "H-185", "H-177", "H-545"]
     log = "CHECK_AT 2026-12-11T09:00:00+08:00 stop_gate.max_blocks\n"
     runtime = {"hints": {"message_limit": 1, "director_log": "DIRECTOR_LOG.md"},
                "stop_gate": {"todo_file": "RESUME_STATE.md", "wake_file": "RESUME_STATE.md", "state_dir": "state"}}
@@ -44121,27 +44112,22 @@ def test_ki_343_said_before(tmp):
 
 
 def test_ki_344_work_with_no_order(tmp):
-    """6.0.0 KI-344: work handed over in a chat with no order and no lookup this round gets one hint, never a block."""
-    root = p520_project(tmp / "ki344")
+    """6.0.0 KI-344: work handed over in a chat with no order. 6.1.0 (KI-540, KI-541): nobody is told to look any more, the program looks and names what is there; an order is
+    for big work only."""
+    root = p520_project(tmp / "ki344", {"DIRECTOR/PLAN.md": "# 計劃\n\n- 主選單畫面已經做好，在 ui/menu.py，有開始、設定、離開三個按鈕\n"})
     long = "請做一個新的主選單畫面，要有開始、設定、離開三個按鈕，做好之後把截圖存到輸出資料夾，並且回報你用了哪些檔案和多少時間，" * 2
 
-    def said(module, state, tool, prompt, session="s", before=None, **more):
-        if before:
-            module.hook_lines("PostToolUse", {"tool_name": "Bash", "tool_input": {"command": before}, "session_id": session}, root, state_dir=state)
-        return any("H-344" in l for l in module.hook_lines("PreToolUse", {"tool_name": tool, "tool_input": {"prompt": prompt, **more}, "session_id": session},
-                                                           root, state_dir=state))
+    def said(module, prompt, session, **more):
+        return "PLAN.md:3" in "".join(module.hook_lines("PreToolUse", {"tool_name": "Agent", "tool_input": {"prompt": prompt, **more}, "session_id": session, "cwd": str(root)}, root))
 
     def wrong(module, tag):
-        state = lambda n: tmp / "ki344" / f"state{tag}{n}"  # noqa: E731
-        return [name for name, got, want in (
-            ("no order", said(module, state(1), "Agent", long), True), ("a second time in the round", said(module, state(1), "Agent", long), False),
-            ("an order", said(module, state(2), "Agent", "WO-12 " + long), False), ("looked first", said(module, state(3), "Agent", long,
-             before="python tools/have_it.py find 選單"), False), ("a small thing", said(module, state(4), "Agent", "修一個錯字"), False),
-            ("a reader", said(module, state(5), "Agent", long, subagent_type="Explore"), False)) if got != want]
-    check("ki344 the hint", not (left := wrong(load_tool_240("rule_hints"), "a")), left)
-    module = mutant(TOOLS / "rule_hints.py", [('return [("H-344", ', 'return [][:0] and [("H-344", ')], "ki344")
+        return [name for name, got, want in (("what is there", said(module, long, tag + "1"), True), ("a second time", said(module, long, tag + "1"), False),
+                                             ("something else", said(module, "把音效檔全部轉成單聲道，再放回原來的資料夾", tag + "2"), False),
+                                             ("a reader", said(module, long, tag + "3", subagent_type="Explore"), False)) if got != want]
+    check("ki344 the program looks", not (left := wrong(load_tool_240("rule_hints"), "a")), left)
+    module = mutant(TOOLS / "rule_hints.py", [("one += quietly(first_look, repo, handed", "one += [] and quietly(first_look, repo, handed")], "ki344")
     if module:
-        killed("ki344 the hint", wrong(module, "b"))
+        killed("ki344 the look", wrong(module, "b"))
 
 
 def test_ki_348_what_was_looked_at(tmp):
@@ -44212,7 +44198,7 @@ def test_ki_359_reminders_reach_the_agent(tmp):
     notices.post(state, "x", "新的事")
     out = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "resume_inject.py"), "--file", str(root / "DIRECTOR" / "RESUME_STATE.md")],
                          input=json.dumps({"source": "resume", "session_id": "s8"}).encode(), capture_output=True, timeout=120).stdout.decode("utf-8")
-    check("ki359 the start of a session hands them out", "新的事" in out and "OPEN_RESULTS" in out, out)
+    check("ki359 the start of a session hands them out, the open requests once", "新的事" in out and ("OPEN_RESULTS" in out) != ("REQUEST_OVERDUE" in out.replace("OPEN_RESULTS: REQUEST_OVERDUE", "")), out)
 
 
 def test_ki_359_a_round_without_a_stop_hook(tmp):

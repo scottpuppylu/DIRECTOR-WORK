@@ -1679,21 +1679,27 @@ def start_lines(base, now=None):
     return [*out, *([f"H-176: 設定改動 {due[0][0]} 的複查（{due[0][1]}）到期了：現在查一次，記一行 CHECKED {due[0][0]}"] if due else [])]
 
 
-def written_lines(base, fresh, now):
-    """6.1.0 (KI-540): the lines about the files FRESH, written just now, that hold the to-do list, the plan or the log: what the check before a stop would
-    say about how they are written."""
-    config = rt.config_for(base)
-    (settings, base), names = rt.load_runtime(config), {os.path.normcase(str(p.resolve())) for p in fresh}
-    mine = lambda path: path is not None and os.path.normcase(str(pathlib.Path(path).resolve())) in names  # noqa: E731
-    gate, out = settings["stop_gate"], []
-    if gate.get("todo_file") and mine(rt.at(base, gate["todo_file"])):
-        text = rt.at(base, gate["todo_file"]).read_text(encoding="utf-8-sig", errors="replace")
-        out += [line for line in item_reminders(todo_items(settings, base, now)[0] or [], gate, now, text)[0] if line.startswith("TODO")]
-    if config:
-        plan = sibling("plan_rows_check")
-        rows = [line for line in plan_lines(config) if any(mine(p) for p in plan.configured(config))]
-        out += [f"PLAN: 計畫表有 {len(rows)} 列看不出現在怎樣：{rows[0].lstrip('✗ ')}"] if rows else []
-    return out + [line for line in log_time_reminders(settings, base, now) if mine(next((p for p in fresh if p.name == line.split()[1].rstrip(":")), None))]
+def written_lines(state, place, text, now):
+    """6.1.0 (KI-540): the lines about the to-do list, the plan or the log that PLACE is, with TEXT in it: what the check before a stop would say of it."""
+    config = rt.config_for(state)
+    (settings, base), gate = rt.load_runtime(config), None
+    same = lambda path: path is not None and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(place))  # noqa: E731
+    gate, plan = settings["stop_gate"], sibling("plan_rows_check")
+    logs = [name for name in ("dispatch_log", "todo_file", "wake_file") if gate.get(name) and same(rt.at(base, gate[name]))]
+    planned = bool(config) and any(same(p) for p in plan.configured(config))
+    if not logs and not planned:
+        return []
+    with tempfile.TemporaryDirectory(dir=rt.ready_state_dir(state)) as tmp:
+        copy = pathlib.Path(tmp) / pathlib.Path(place).name
+        copy.write_text(text, encoding="utf-8")
+        rows = [line for found in plan.check_files([str(copy)]).values() for line in found] if planned else []
+        out = [f"PLAN: 計畫表有 {len(rows)} 列看不出現在怎樣：{rows[0].lstrip('✗ ')}"] if rows else []
+        settings["stop_gate"] = gate = {**{k: v for k, v in gate.items() if k not in ("dispatch_log", "todo_file", "wake_file")}, **{name: str(copy) for name in logs}}
+        settings["restart"], settings["leftovers"] = {**settings["restart"], "dispatch_log": None}, {**settings["leftovers"], "resume_file": None}
+        if "todo_file" in logs:
+            out += [line for line in item_reminders(todo_items(settings, base, now)[0] or [], gate, now, text)[0] if line.startswith("TODO")]
+        out += log_time_reminders(settings, base, now)
+    return [(line.split(" ", 1)[0].strip(":"), line.partition(" ")[2]) for line in out]
 
 
 def timer_reminders(settings, base, now):
