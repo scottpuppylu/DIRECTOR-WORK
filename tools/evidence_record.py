@@ -797,12 +797,14 @@ def cmd_verify(a):
 
 def newer_at_remote(gate, repo, candidate):
     """Has the remote more on the candidate's branch than what is under review? One line for a branch that is there (gate_check.py asks the remote as it does
-    for the BASE_REF of an order), and what could not be asked. Never a stop: the review of this commit is still true."""
+    for the BASE_REF of an order), and what could not be asked; nothing where there is no remote. Never a stop: the review of this commit is still true."""
     out, fetched = [], {}
     remotes = git_trusted(repo, "remote").split()
+    if not remotes:
+        return []
     for row in git_trusted(repo, "for-each-ref", "--points-at", candidate, "--format=%(refname:short) %(upstream:short)", "refs/heads").splitlines()[:3]:
         name, _, follows = row.partition(" ")
-        name, notes = follows or f"{'origin' if 'origin' in remotes else (remotes or ['origin'])[0]}/{name}", []
+        name, notes = follows or f"{'origin' if 'origin' in remotes else remotes[0]}/{name}", []
         gate.base_ref_problems(f"BASE_REF = {name} @ {candidate}", repo, dict(gate.BASE_DEFAULTS), notes, fetched)
         said = " ".join(notes)
         behind = re.search(r"is (\d+) commit\(s\) behind (\S+)", said)

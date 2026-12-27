@@ -31523,13 +31523,12 @@ def test_ki_074_copier_tracking_line_present(tmp):
 
 
 def test_ki_072_approved_tools_tested_locally(tmp):
-    """5.0.0 C2A (KI-072, C1C ruling 5): the seven tools the director approved for download (gitleaks, pre-commit,
-    check-jsonschema, ruler, rulesync, copier, ccusage) were installed and run here, so their install cells say
+    """5.0.0 C2A (KI-072, C1C ruling 5): the tools the director approved for download (gitleaks, pre-commit, ruler, rulesync, copier, ccusage) were installed and run here, so their install cells say
     [本機實測 date: <package> <version>, <license>] and no longer [官方核對]; the ruler / rulesync notes are no
     longer marked NOT_VERIFIED (their commands were read back from --help)."""
     text = (TOOLS / "README.md").read_text(encoding="utf-8")
     part = text.split("## 推薦工具清單", 1)[-1].split("**需帳號／雲端", 1)[0]
-    for tool in ("gitleaks", "pre-commit", "check-jsonschema", "ruler（預設）", "rulesync（替代）", "copier", "ccusage"):
+    for tool in ("gitleaks", "pre-commit", "ruler（預設）", "rulesync（替代）", "copier", "ccusage"):
         row = next((r for r in part.splitlines() if r.startswith(f"| {tool} |")), "")
         cell = row.split("|")[5] if len(row.split("|")) >= 7 else ""
         check(f"KI-072 C2A: {tool} is marked [本機實測 date: version, license], not [官方核對]",

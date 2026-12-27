@@ -65,6 +65,37 @@ def unfilled(value):
     return blank(value) or PLACEHOLDER.search(CODE.sub("", value)) is not None
 
 
+def split_cells(line):
+    r"""The cells of a table row: `|` splits, except inside a backtick code span or escaped as `\|` (which becomes `|`).
+    The same rule as _common.split_cells; kept here so this tool runs on its own in a user's project."""
+    cells, cell, fence, i = [], [], 0, 0
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|") and not line.endswith("\\|"):
+        line = line[:-1]
+    while i < len(line):
+        ch = line[i]
+        if ch == "`":
+            run = len(line[i:]) - len(line[i:].lstrip("`"))
+            fence = 0 if fence == run else (run if fence == 0 else fence)
+            cell.append("`" * run)
+            i += run
+            continue
+        if ch == "\\" and i + 1 < len(line) and line[i + 1] == "|":
+            cell.append("|")
+            i += 2
+            continue
+        if ch == "|" and not fence:
+            cells.append("".join(cell).strip())
+            cell = []
+        else:
+            cell.append(ch)
+        i += 1
+    cells.append("".join(cell).strip())
+    return cells
+
+
 def header_value(text, key):
     """The value of a `KEY = value` header line without its ` #` comment, or None when the line is missing."""
     m = re.search(rf"^[ \t]*{re.escape(key)}[ \t]*=[ \t]*(.*)$", text, re.M)
@@ -90,15 +121,12 @@ def rules_held(text, order_path=None):
     return False, "NOT_CHECKED DW_RULES: 工單沒有寫 DW 版本，或寫法認不得，4.0.0 以後的檢查只提醒、不算通過。補一行 DW_RULES = <版本>"
 
 
-def runtime(name="_runtime"):
+def runtime():
     import importlib.util
-    spec = importlib.util.spec_from_file_location(f"dw{name}", pathlib.Path(__file__).with_name(f"{name}.py"))
+    spec = importlib.util.spec_from_file_location("dw_runtime", pathlib.Path(__file__).with_name("_runtime.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-split_cells = runtime("_common").split_cells
 
 
 def c0_section(text):
