@@ -191,8 +191,8 @@ def test_610_540_a_word_before_the_work(tmp):
         if item.is_file() and item.suffix in (".py", ".json") and item.name != "selftest.py":
             shutil.copy(item, tools / item.name)
     source = (tools / "hook_guard.py").read_text(encoding="utf-8")
-    check("610 540 the place to register", source.count("\nBEFORE_WORK = []\n") == 1)
-    _write_text(tools / "hook_guard.py", source.replace("\nBEFORE_WORK = []\n", '\nBEFORE_WORK = [("before_610", "look")]\n'))
+    check("610 540 the place to register", source.count('\nBEFORE_WORK = [("rule_hints", "before_work")]\n') == 1)
+    _write_text(tools / "hook_guard.py", source.replace('\nBEFORE_WORK = [("rule_hints", "before_work")]\n', '\nBEFORE_WORK = [("before_610", "look")]\n'))
     _write_text(tools / "before_610.py", BEFORE_610)
     talk = k.talks / "one.jsonl"
     line = lambda command, **more: k.line(command, tools=tools, **{"talk": talk, **more})  # noqa: E731
@@ -297,3 +297,22 @@ def test_610_551_the_guard_is_what_is_written(tmp):
         killed("610 551 a commit of the guard goes by unseen", not hits(lines[1], wrong))
     git("add", "tools/guard_rules.json")
     check("610 551 staged before: the commit takes it in", hits("git commit -m x"))
+
+
+def test_610_540_through_the_guard(tmp):
+    """The connection: hook_guard.py asks rule_hints.before_work(). Case 1: another set of rules for what is there already is held back before it is written, with the line that is
+    there; the second time it goes. Nothing an agent does all day is held."""
+    k = Undo610(tmp / "through")
+    f502_write(k.repo, {"DIRECTOR/director_work.json": json.dumps({"schema_version": 1}), "DIRECTOR/PLAN.md": "# 計劃\n\n1. 第二關的地圖\n"})
+    talk, plan = k.talks / "through.jsonl", str(k.repo / "DIRECTOR/PLAN.md")
+    write = lambda: k.hook("Write", {"file_path": plan, "content": f"# 計劃\n\n1. 第二關的地圖\n2. 總監發想制度：每件事都要先發想再動手，沒有發想紀錄不准派工\n"}, talk=talk)  # noqa: E731
+    first, second = write(), write()
+    check("540 guard: held before it is written, with what is there", first[0] == 2 and "PURPOSE.md:" in first[1] and "先發想再動手" in first[1], first)
+    check("540 guard: the second time it goes", second[0] == 0 and "H-540" not in second[1], second)
+    usual = [("Bash", {"command": c}) for c in ("git status", "ls", "python -m pytest -q", "git commit -m x", "echo hi > out.txt")] + [("Read", {"file_path": plan})] + \
+        [("Write", {"file_path": str(k.repo / "src/new.py"), "content": "x = 1\n"}), ("Edit", {"file_path": plan, "old_string": "1. 第二關的地圖", "new_string": "1. 第二關的地圖，入口在左下角"})]
+    held = [(c, said) for c in usual if (said := k.hook(*c, talk=talk))[0]]
+    check(f"540 guard: none of {len(usual)} everyday calls is held", not held, held)
+    ask = {"questions": [{"question": "存檔提醒要哪一種？", "options": [{"label": "每分鐘跳出來"}, {"label": "完全不提醒"}]}]}
+    once, again = k.hook("AskUserQuestion", ask, talk=talk), k.hook("AskUserQuestion", ask, talk=talk)
+    check("540 guard: a choice for him waits once for a better way", once[0] == 2 and "H-545" in once[1] and again[0] == 0, (once, again))

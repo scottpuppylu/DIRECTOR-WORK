@@ -9302,7 +9302,7 @@ def main():
 # the conversation: transcript_path, session_id, agent_id, cwd) and gives None (nothing to say) or {"text": all that is to be said, "stop": True to hold the call
 # this once, "key": what it is about}. Each key is told once in a conversation, and again after a compaction. It only adds: no answer of it lets a call go that
 # the guard stops. An error in it is nothing said.
-BEFORE_WORK = []
+BEFORE_WORK = [("rule_hints", "before_work")]
 
 
 def before_work(call):

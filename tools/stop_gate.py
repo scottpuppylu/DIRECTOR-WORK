@@ -1702,6 +1702,41 @@ def second_registry_lines(settings, base):
     return lines
 
 
+def start_lines(base, now=None):
+    """6.1.0 (KI-540): what the last check before a stop used to be the first to say and a start can see already: timers nobody closed, items whose time has
+    come, a second timer registry, a changed setting whose review is due."""
+    now = now or datetime.datetime.now().astimezone()
+    settings, base = rt.load_runtime(rt.config_for(base))
+    out = timer_reminders(settings, base, now) + [line for line in item_reminders(todo_items(settings, base, now)[0] or [], settings["stop_gate"], now, "")[0] if line.startswith("TIME:")]
+    hints = sibling("rule_hints")
+    log = hints._director_log(pathlib.Path(base), hints.settings(base)[0])
+    due = hints.due_reviews(hints._tail_lines(log), now) if log else []
+    return [*out, *([f"H-176: 設定改動 {due[0][0]} 的複查（{due[0][1]}）到期了：現在查一次，記一行 CHECKED {due[0][0]}"] if due else [])]
+
+
+def written_lines(state, place, text, now):
+    """6.1.0 (KI-540): the lines about the to-do list, the plan or the log that PLACE is, with TEXT in it: what the check before a stop would say of it."""
+    config = rt.config_for(state)
+    (settings, base), gate = rt.load_runtime(config), None
+    same = lambda path: path is not None and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(place))  # noqa: E731
+    gate, plan = settings["stop_gate"], sibling("plan_rows_check")
+    logs = [name for name in ("dispatch_log", "todo_file", "wake_file") if gate.get(name) and same(rt.at(base, gate[name]))]
+    planned = bool(config) and any(same(p) for p in plan.configured(config))
+    if not logs and not planned:
+        return []
+    with tempfile.TemporaryDirectory(dir=rt.ready_state_dir(state)) as tmp:
+        copy = pathlib.Path(tmp) / pathlib.Path(place).name
+        copy.write_text(text, encoding="utf-8")
+        rows = [line for found in plan.check_files([str(copy)]).values() for line in found] if planned else []
+        out = [f"PLAN: 計畫表有 {len(rows)} 列看不出現在怎樣：{rows[0].lstrip('✗ ')}"] if rows else []
+        settings["stop_gate"] = gate = {**{k: v for k, v in gate.items() if k not in ("dispatch_log", "todo_file", "wake_file")}, **{name: str(copy) for name in logs}}
+        settings["restart"], settings["leftovers"] = {**settings["restart"], "dispatch_log": None}, {**settings["leftovers"], "resume_file": None}
+        if "todo_file" in logs:
+            out += [line for line in item_reminders(todo_items(settings, base, now)[0] or [], gate, now, text)[0] if line.startswith("TODO")]
+        out += log_time_reminders(settings, base, now)
+    return [(line.split(" ", 1)[0].strip(":"), line.partition(" ")[2]) for line in out]
+
+
 def timer_reminders(settings, base, now):
     """5.1.0 (KI-294): the REMIND lines of a closing about timers nobody closed; never a block."""
     path = timer_path(settings, base)

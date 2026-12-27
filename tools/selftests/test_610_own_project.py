@@ -257,11 +257,11 @@ def test_610_552_no_old_tests_below_a_project(tmp):
         check(f"ki552 {place}: the old tests do not start", code == 2 and "KEPT_BEHAVIOUR: NOT_CHECKED" in said and there.as_posix() in said and "TMP" in said and "雲端" in said, (code, said[-600:]))
     check("ki552 the project is as it was, nothing is left in the folder", all_521(top) == before and not any((top / "loose/temp").iterdir()), sorted(set(all_521(top)) ^ set(before)))
     with at_home_521(top):
-        wrong = places_552(load_tool_240("selftest"), top)
+        wrong = places_552(load_tool_240("_runtime"), top)
         check("ki552 which project it is", not wrong, wrong)
         for name, swaps in (("only the nearest folder is looked at", [("for place in (folder, *folder.parents) for d in", "for place in (folder,) for d in")]),
-                            ("the top of a disk is left out", [("    if not old:\n        runtime = load_tool_240(\"_runtime\")", "    if True:\n        runtime = load_tool_240(\"_runtime\")")])):
-            module = mutant(TOOLS / "selftest.py", swaps, "ki552_suite")
+                            ("the top of a disk is left out", [("    if not old:\n        found = project_state(folder)", "    if True:\n        found = project_state(folder)")])):
+            module = mutant(TOOLS / "_runtime.py", swaps, "ki552_runtime")
             if module is not None:
                 killed(f"ki552 {name}", places_552(module, top))
 

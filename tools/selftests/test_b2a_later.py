@@ -108,8 +108,9 @@ def test_b2a_no_result_does_not_go_to_the_user(tmp):
     release = load_tool_240("release")
     root, director = b2a_later(tmp, "ship", ())
     f502_write(root, {"DIRECTOR/orders/WO-1.md": "WO-1\nDW_RULES = 6.0.0\n"})
+    _write_text(director / "DECISION_REGISTER.md", "| 編號 | 日期 | 決定 |\n|---|---|---|\n| PO-7 | 2026-12-01 | 「音樂下一版再換」 |\n")  # 6.1.0 (KI-542): put off with his yes
     p520_commit(root, "order")
-    good, bad = "| R-1 | 換音樂 | 開場聽得到 | 未生效 | | 甲 | 2099-01-01 |\n", "| R-1 | 換音樂 | 開場聽得到 | 未生效 | | | 2099-01-01 |\n"
+    good, bad = "| R-1 | 換音樂 | 開場聽得到 | 未生效 | PO-7 | 甲 | 2099-01-01 |\n", "| R-1 | 換音樂 | 開場聽得到 | 未生效 | | | 2099-01-01 |\n"
 
     def step(version, rows):
         if rows is None:
@@ -126,6 +127,7 @@ def test_b2a_no_result_does_not_go_to_the_user(tmp):
     got = {name: step(version, rows) for name, version, rows in (
         ("owned", "1.1.0", good), ("nobody", "1.1.0", bad), ("a platform version", "1.1.0-cld.1", bad), ("a test version", "1.1.0-beta.1", bad), ("no table", "1.1.0", None))}
     check("b2a 342 an owner and a date goes out", got["owned"] in ("OK", "WARN"), got)
+    check("542: an owner and a date, and nothing of his that it may wait: stops", "REQUEST_NOT_AGREED" in step("1.1.0", good.replace("PO-7", "")))
     check("b2a 342 nobody owns it: stops, the platform versions too", "REQUEST_INCOMPLETE" in got["nobody"] and "REQUEST_INCOMPLETE" in got["a platform version"], got)
     check("b2a 342 a test version is told", got["a test version"] == "WARN", got)
     check("b2a 342 work handed out and no table: nobody looked", "REQUESTS_NONE" in got["no table"], got)

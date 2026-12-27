@@ -533,7 +533,7 @@ def test_b20_496_a_yes_for_one_time_taken_back_elsewhere(tmp):
                 said = tells("你做到哪了", f"w-{len(str(side))}", cwd=str(side))
                 check("b20 496: where he wrote himself it is said, in a worktree too", "G-1 git push origin main" in said, said)
                 said = tells("<task-notification>done</task-notification>", "c-0")
-                check("b20 496: a text the host wrote is not his", said == "", said)
+                check("b20 496: a text the host wrote is not his", "G-1" not in said and "H-343" not in said, said)
             said = end(said if no and kind != "not used" else out)
             check(f"b20 496 {kind}: that line ends it", "結束的核准：G-1" in said and (no or first) in said, said)
             talk(b)
@@ -761,7 +761,7 @@ def test_b20_509_words_taken_back_are_no_yes_again(tmp):
 
 
 # ---- 6.1.0, KI-535: he says once that several repositories need no asking any more ----
-F610_SAID = "對，長期有效：推送、標籤和發版都包含，一樣要檢查全過、沒有個資才會推"
+F610_SAID = "好，這幾個以後都不用再問：推送、標籤、發版都算，條件是檢查通過，而且沒有個人資料"
 F610_LIST = "要不要長期？範圍是 acme/shop 和 acme/shop-cli 這兩個版本庫"
 F610_PERSON = "jane.roe" + "@" + "gmail.com"  # nobody; put together here, so that the scan of this file finds no address
 F610_CHECK = "python tools/check.py"

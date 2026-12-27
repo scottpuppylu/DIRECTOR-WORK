@@ -4849,7 +4849,7 @@ def research_notes_400(base, notes):
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        sys.exit(RUNTIME.within(main, must=re.compile(RUNTIME.MUST_SAY.pattern + r"|^(?:DISPATCH|BRIEF_LOCKED) ")))
     except UnicodeDecodeError as error:  # 2.2: one line and NOT_RUN (exit 2), never a traceback
         print(f"GATE_CHECK: NOT_RUN {not_utf8(error)}")
         sys.exit(2)

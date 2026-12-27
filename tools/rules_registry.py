@@ -546,10 +546,138 @@ def id_problems(repo, ids_path=None):
 COUNTS = {"rows": 0, "sentences": 0}
 
 
+# ---- 6.1.0 (KI-529): the words of the rules in one file, and a subject for every part ----
+
+TEXTS, REGISTRY = "tools/RULES_TEXT.jsonl", "/".join(BASE_FILE)
+CLAUSE = re.compile(r"\s*(?:[-*+]|\d+[.)]|\|)\s*\S")
+
+
+def plain_words(line):
+    """A line of a document as words: no list sign, no bold marks, no comment; a link is its text."""
+    line = re.sub(r"<!--.*?-->|<br\s*/?>", " ", line)
+    line = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", line)
+    line = re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?", "", line)
+    return re.sub(r"\s+", " ", line.replace("**", "").strip().strip("|").replace("|", "｜")).strip()
+
+
+def text_files(repo):
+    return [*sorted((repo / "docs").glob("*.md")), *(p for p in (repo / "PURPOSE.md", repo / "BOOTSTRAP.md") if p.is_file())]
+
+
+def sections(path):
+    """[(line number, heading, clause or None)]: every heading of a document (clause None) and every clause below it, code blocks left out."""
+    out, title, fence = [], "", False
+    for n, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        elif fence:
+            continue
+        elif re.match(r"#{1,4}\s", line):
+            title = line.lstrip("#").strip()
+            out.append((n, title, None))
+        elif not re.fullmatch(r"[\s|:-]*", line) and not line.lstrip().startswith("<!--"):
+            words = plain_words(line)
+            if len(words) >= (12 if CLAUSE.match(line) else 30):
+                out.append((n, title, words))
+    return out
+
+
+def readme_words(repo):
+    """{tool: what tools/README.md says it does}, its first sentences."""
+    out = {}
+    for line in (repo / "tools" / "README.md").read_text(encoding="utf-8-sig").splitlines():
+        found = re.match(r"\|\s*`(\w+)\.py[^`]*`(?:[^|`]|`[^`]*`)*\|\s*((?:[^|`]|`[^`]*`)+)\|", line)  # a | inside `code` ends no cell
+        if found and found[1] not in out:
+            words = plain_words(re.sub(r"^\d+\.\d+\.\d+ `--[^。]*。", "", found[2].strip()))  # an option that came later is not what the tool is
+            out[found[1]] = words if len(words) <= 220 else words[:219] + "…"
+    return out
+
+
+def text_rows(repo):
+    """The rows of RULES_TEXT.jsonl: [where, heading, rule id, words] of the documents, the registered rules, the tools and the templates."""
+    repo, rows, at = pathlib.Path(repo), [], {}
+    for path in text_files(repo):
+        rel = path.relative_to(repo).as_posix()
+        for n, title, words in sections(path):
+            if words:
+                rows.append([f"{rel}:{n}", title, "", words])
+                at.setdefault(rel, []).append(rows[-1])
+    pairs = lambda text: {text[n:n + 2] for n in range(len(text) - 1)}  # noqa: E731
+    for rule in json.loads((repo / REGISTRY).read_text(encoding="utf-8-sig"))["rules"]:
+        place, _, title = str(rule["source"]).partition("#")
+        mine, words = pairs(rule["sentence"]), plain_words(rule["sentence"])
+        same = max(at.get(place, []), key=lambda r: len(mine & pairs(r[3])), default=None)
+        if same and not same[2] and len(mine & pairs(same[3])) >= 0.7 * len(mine):
+            same[2] = rule["id"]  # the sentence as the document has it
+        else:
+            rows.append([place, title, rule["id"], words])
+    says, table = readme_words(repo), json.loads((repo / "tools" / "TOOL_WHEN.json").read_text(encoding="utf-8-sig"))["tools"]
+    for name in sorted(table):
+        path = repo / "tools" / f"{name}.py"
+        words = says.get(name)
+        if not words and path.is_file():
+            words = plain_words(((ast.get_docstring(ast.parse(path.read_text(encoding="utf-8-sig"))) or "").strip().splitlines() or [name])[0])
+        rows.append([f"tools/{name}.py", "工具", "", words or name])
+    for rel in sorted(p.relative_to(repo).as_posix() for p in (repo / "templates").rglob("*") if p.is_file()):
+        text = (repo / rel).read_text(encoding="utf-8-sig", errors="replace")
+        heads = [plain_words(h) for h in re.findall(r"(?m)^#{1,3}\s+(.+)$", text)][:4] if rel.endswith(".md") else [plain_words(text[:160])]
+        rows.append([rel, "範本", "", "；".join(h for h in heads if h)[:200] or rel])
+        rows += [[f"{rel}:{n}", title, "", words] for n, title, words in files_within(repo / rel)]
+    return rows
+
+
+def files_within(path):
+    """[(line, file name, words)] of a template that holds several files, each under a heading with its name (KI-529: the list of ideas was there and no
+    question found it)."""
+    lines, out = path.read_text(encoding="utf-8-sig", errors="replace").splitlines() if path.suffix == ".md" else [], []
+    at = [(n, m) for n, line in enumerate(lines) for m in [re.match(r"##\s+([\w.-]+\.(?:md|jsonl?|html|txt|ya?ml)\b.*)", line)] if m]
+    for n, m in at:
+        body = " ".join(line.strip(" |#") for line in lines[n + 1:n + 9] if line.strip(" |#`-") and not line.startswith(("```", "## ")))
+        out.append((n + 1, re.match(r"[\w.-]+", m[1])[0], plain_words(f"範本 {m[1]}：{body}")[:220]))
+    return out
+
+
+def texts_old(repo):
+    """What stands in RULES_TEXT.jsonl is what the documents say now. [] where the pack itself is not (a project)."""
+    path = pathlib.Path(repo) / TEXTS
+    return [f"RULES_TEXT_OLD {TEXTS} 和文件現在的內容不一樣：跑 python -I -X utf8 tools/rules_registry.py texts --write"] if path.is_file() and path.read_text(
+        encoding="utf-8") != as_lines(text_rows(repo)) else []
+
+
+def as_lines(rows):
+    return "".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n" for row in rows)
+
+
+def write_texts(repo):
+    rows = text_rows(repo)
+    (pathlib.Path(repo) / TEXTS).write_bytes(as_lines(rows).encode("utf-8"))
+    return len(rows)
+
+
+REMINDER = re.compile(r"[\"'(](H-\d+[A-Z]?)[\"']|HINT (H-\d+[A-Z]?)")
+MOMENT = re.compile(r"\b(?:SessionStart|UserPromptSubmit|PreToolUse|PostToolUse|Stop)\b")
+
+
+def unsaid_moments(repo):
+    """6.1.0 (KI-540): the reminders (H-...) that a program says to a model and that the list at the head of rule_hints.py does not give a moment for."""
+    tools = pathlib.Path(repo) / "tools"
+    if not (tools / "rule_hints.py").is_file():
+        return []
+    listed, now = set(), []
+    for line in (ast.get_docstring(ast.parse((tools / "rule_hints.py").read_text(encoding="utf-8-sig")), clean=False) or "").splitlines():
+        head = re.match(r"  ((?:H-\w+|[A-Z][A-Z_]+)(?:, [A-Z][\w-]+)*) +\d+ ", line)
+        now = head[1].split(", ") if head else now if line.startswith("     ") else []
+        listed |= set(now) if MOMENT.search(line) else set()
+    said = {name: path.name for path in sorted(tools.glob("*.py")) if path.name not in ("selftest.py", "hints.py", "rules_registry.py")
+            for pair in REMINDER.findall(path.read_text(encoding="utf-8-sig", errors="replace")) for name in pair if name}
+    return [f"REMINDER_NO_MOMENT {name}（{at}）：在 rule_hints.py 開頭那張表寫它什麼時候說；能在動手前知道的就在動手前說" for name, at in said.items() if name not in listed]
+
+
 def check(repo, changed_since=None, ids_path=None):
     """Problems of the registries; with changed_since also the added / changed sentences nobody registered."""
     rows, problems = load(repo)
     problems += id_problems(repo, ids_path)
+    problems += unsaid_moments(repo) + texts_old(repo)
     COUNTS.update(rows=len(rows), sentences=0)  # 5.0.0 C3W R-1: the verdict line says how much was read
     COUNTS["proof"] = proof_line(rows) if any("proof" in row for row in rows) else ""  # nobody tried any: nothing to say
     purposes, tests = purpose_ids(repo), suite_tests(repo)
@@ -588,7 +716,16 @@ def main(argv=None):
     p.add_argument("--repo", default=".")
     p.add_argument("--changed-since", metavar="REV")
     p.add_argument("--ids", metavar="FILE", help="the rule-id registry to use (default tools/RULE_IDS.json)")
+    p = sub.add_parser("texts", help="6.1.0: whether tools/RULES_TEXT.jsonl says what the documents say")
+    p.add_argument("--repo", default=".")
+    p.add_argument("--write", action="store_true", help="write RULES_TEXT.jsonl anew from the documents")
     a = ap.parse_args(argv)
+    if a.cmd == "texts":
+        if a.write:
+            print(f"~ {TEXTS}: {write_texts(a.repo)} rows")
+        problems = texts_old(a.repo)
+        print("\n".join([*problems, f"RULES_TEXT: {'FAIL' if problems else 'PASS'} problems={len(problems)}"]))
+        return 1 if problems else 0
     try:
         problems = check(a.repo, a.changed_since, a.ids)
     except CannotRun as error:
@@ -606,4 +743,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(_load("_runtime").within(main))

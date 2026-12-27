@@ -2072,7 +2072,7 @@
       "added": "5.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "5.0.0 KI-180: 總監一輪改檔沒派工提醒 H-180P；寫 DISPATCH 前沒查重提醒 H-180D；工人改檔、有派工、先查重不提醒"
+      "expect": "5.0.0 KI-180（6.1.0 改）: 不再叫人先查重、不再唸沒派工；同樣的工作第二次派出去，程式自己找到上一次並停一次"
     },
     {
       "name": "test_ki_181_build_without_go_reminds",
@@ -3180,7 +3180,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "work handed over in a chat with no order and no lookup this round gets one hint, never a block."
+      "expect": "work handed out in a chat: the program looks what is there and names it once; nothing for a reader or when nothing is near"
     },
     {
       "name": "test_ki_348_what_was_looked_at",
@@ -4084,7 +4084,7 @@
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "seven words, each runs the tools of its moment, says first what is due, ends the same way and names what it did not look at."
+      "expect": "eight words, each runs the tools of its moment, says first what is due, ends the same way and names what it did not look at."
     },
     {
       "name": "test_b2b2_one_broken_tool_does_not_stop_the_rest",
@@ -6754,6 +6754,166 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "不相干的話不擋測試分支；登記不同意後每個版本庫都停；主線沒讀完照樣停"
+    },
+    {
+      "name": "test_610_530_after_a_call_the_model_gets_the_reminder",
+      "ki": "KI-530",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "with the base alone a reminder after a tool call is handed to the model as additionalContext, not as plain text"
+    },
+    {
+      "name": "test_610_532_one_question_finds_what_dw_itself_has",
+      "ki": "KI-532",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "dw.py have finds DW's own clauses, the project's rules, what the user said and stopped; an older DW copy is left out; says what was not looked at"
+    },
+    {
+      "name": "test_610_532_a_limit_reached_is_said",
+      "ki": "KI-532",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a walk that stopped at its limit is named under NOT_CHECKED"
+    },
+    {
+      "name": "test_610_540_asked_before_it_is_written",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a rule very like one that is there is held back once before it is written, with the words of what is there; the next writing passes; nothing is asked twice"
+    },
+    {
+      "name": "test_610_540_a_tool_that_is_there",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a new tool like one of DW or of the project is held back once, by name and purpose"
+    },
+    {
+      "name": "test_610_540_what_is_not_held_back",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "product code, notes of how things stand, decisions of the user, changed lines, what points to the existing one: never held back"
+    },
+    {
+      "name": "test_610_540_a_new_reminder_says_its_moment",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a reminder that is not in the list at the head of rule_hints.py with its moment turns the rule check red"
+    },
+    {
+      "name": "test_610_540_a_yes_to_one_thing_is_none_to_another",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "an action beyond the approved scope waits for the user's yes, also when sent again, worded otherwise or given to a subagent; a real yes or a smaller scope passes"
+    },
+    {
+      "name": "test_610_540_before_work_is_handed_over",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the same work handed out a second time is held back once; an order with no file or no check is one line"
+    },
+    {
+      "name": "test_610_540_more_than_was_asked_holds_nothing_back",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file no order names, or another mistake fixed on the way, never stops; one line at the end"
+    },
+    {
+      "name": "test_610_540_said_before_the_writing_not_at_the_end",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what a record file will show is said before it is written and not again after it"
+    },
+    {
+      "name": "test_610_540_what_goes_against_his_words",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a change against the user's own decision is held back once with his words; a later word of his passes; creative work nothing is against is never held back"
+    },
+    {
+      "name": "test_610_542_every_request_has_an_end_at_release",
+      "ki": "KI-542",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a version for the user stops while a request has neither proof, a later word nor his agreement to wait"
+    },
+    {
+      "name": "test_610_542_one_text_with_a_limit",
+      "ki": "KI-542",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "all that is said at one call is one line: three sentences, 300 characters, each once a conversation"
+    },
+    {
+      "name": "test_610_542_what_he_said_comes_first",
+      "ki": "KI-542",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "his words on the matter come with his message, before anything is done; what he had to say twice stands first at a start; background work that ended is told to him"
+    },
+    {
+      "name": "test_610_543_what_a_tool_prints_has_a_limit",
+      "ki": "KI-543",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "ten times the data does not print more; errors and the next step are whole, the rest is in a file that is named"
+    },
+    {
+      "name": "test_610_545_a_better_way_before_he_is_asked",
+      "ki": "KI-545",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a choice for the user is held back once a round: is there a better way first; with work that goes out it only joins what is said anyway"
+    },
+    {
+      "name": "test_610_540_held_back_only_when_it_is_sure",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a new tool that only sounds like another one gets a line and no stop; the same tool in other words is held back with the passages both hold"
+    },
+    {
+      "name": "test_610_544_no_git_what_is_written_over_is_kept",
+      "ki": "KI-544",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in a project without git the version of before is put into the recycle folder when a file is written over, by six ways, and comes back"
+    },
+    {
+      "name": "test_610_540_through_the_guard",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "through hook_guard.py: a second set of rules is held back once with what is there, and no everyday call is"
     },
     {
       "name": "test_610_552_no_old_tests_below_a_project",

@@ -8,6 +8,8 @@ found, and says what was not looked at. The tools keep their names and options; 
   python -I -X utf8 tools/dw.py health                     the set-up: guards, settings, folders, which guards this project has wired and which not;
                                                            what the project has and what could be put together (--map: all of it, KI-390)
   python -I -X utf8 tools/dw.py usage [--days 7]           where the tokens went, looking again at logs, standing still
+  python -I -X utf8 tools/dw.py have "what you want to do"  is it there already (KI-529): DW's own rules, documents, tools and templates, the project's
+                                                           ways of working, what the user said, files and branches
   python -I -X utf8 tools/dw.py pretest [CHANGED ...]      the checks the project set up, before a test on a shared machine
 
   --repo DIR (default: here)   --config director_work.json   --all: everything each tool prints   --dry-run: only name the calls
@@ -171,6 +173,8 @@ def plan(what, args, repo, director, config, days, fresh=False):
     conf = ["--config", str(config)] if config else []
     index = own("anti_repeat_file", director) or director / "-"
     issues = ("問題總表", "known_issues_check", [str(ledger), "--root", str(director)] if ledger.is_file() else no_ledger)
+    if what == "have":
+        return []  # one question, answered by have_it.have() itself
     if what == "start":
         return [("接續檔", "resume_inject", ["--file", str(resume), *conf] if resume else Skip("沒有 RESUME_STATE.md")),
                 ("要求和到期的事", "request_ledger", ["waits", "--director", str(director), *conf]),
@@ -435,8 +439,8 @@ def shown(text, everything=False, whole=False):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=["start", "dispatch", "list", "done", "health", "usage", "pretest"])
-    ap.add_argument("files", nargs="*", help="dispatch: the orders; done: the report and its order; pretest: the changed files")
+    ap.add_argument("what", choices=["start", "dispatch", "list", "done", "health", "usage", "pretest", "have"])
+    ap.add_argument("files", nargs="*", help="dispatch: the orders; done: the report and its order; pretest: the changed files; have: what you want to do")
     ap.add_argument("--repo", default=".", help="a folder of the project (default: here)")
     ap.add_argument("--config", help="its director_work.json (default: found)")
     ap.add_argument("--days", type=int, default=7, help="usage: the last N days (default 7)")
@@ -455,7 +459,9 @@ def main(argv=None):
         ap.error("--map goes with health")
     if a.what == "dispatch" and not a.files or a.what == "done" and len(a.files) != 2:
         ap.error("dispatch needs the order file(s); done needs REPORT ORDER")
-    if a.files and a.what not in ("dispatch", "done", "pretest"):
+    if a.what == "have" and not " ".join(a.files).strip() and not a.dry_run:
+        ap.error("have needs what you want to do")
+    if a.files and a.what not in ("dispatch", "done", "pretest", "have"):
         ap.error(f"{a.what} takes no file")
     runtime, repo = _load("_runtime"), pathlib.Path(a.repo).resolve()
     try:
@@ -464,6 +470,15 @@ def main(argv=None):
         print(f"DW {a.what}: NOT_CHECKED {error}")
         return 2
     director = runtime.tool_home(repo, config)
+    if a.what == "have":
+        state = None if director else runtime.project_state(repo)  # a DIRECTOR folder in a folder that is no checkout
+        director = director or (state.parent if state else None)
+        if a.dry_run:
+            print(f"已經有的: have_it.py have() {' '.join(a.files)}".rstrip())
+            return 0
+        result = _load("have_it").have(" ".join(a.files), director, repo if director else None)
+        print("\n".join([*result["lines"], f"DW have: {'FOUND' if result['found'] else 'NONE'} found={result['found']}"]))
+        return 0
     if director is None:
         print(f"DW {a.what}: NOT_CHECKED " + (runtime.no_project(repo) or "這裡沒有 director_work.json，也沒有 DIRECTOR 資料夾：用 --repo 指到專案"))
         return 2
@@ -536,6 +551,13 @@ def main(argv=None):
                 why = [line.strip(" -~") for line in shown(text) if not line.startswith(("FAIL match", "NOW:"))]
                 details.append(f"{what}：{(why or [''])[0][:110]}" + (f"（共 {len(why) - 1} 行）" if len(why) > 2 else ""))
     FOUND.update(todo=details, failed=broken)
+    if a.what == "dispatch" and director:  # 6.1.0 (KI-542): before it goes out
+        try:
+            hints, orders = _load("rule_hints"), "\n".join(pathlib.Path(p).read_text(encoding="utf-8-sig", errors="replace") for p in files if pathlib.Path(p).is_file())
+            near = hints.first_look(repo, orders, files[0] if files else "")
+            print("".join(f"{line}\n" for line in [hints.one_text(None, "dw", [*near, ("H-545", hints.BETTER_WORK, "545")] if near else [], orders)] if line), end="")
+        except Exception as error:  # noqa: BLE001 - the checks above stand without it
+            skipped.append(f"他說過的和已經有的（{type(error).__name__}）")
     for line in _load("check_scope").lines(f"dw {a.what}", [(len(ran), "項：" + "、".join(ran) if ran else "項")], skipped):
         print(line)
     if todo:
@@ -546,4 +568,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     os.environ.setdefault("PYTHONUTF8", "1")
-    sys.exit(main())
+    sys.exit(_load("_runtime").within(main))

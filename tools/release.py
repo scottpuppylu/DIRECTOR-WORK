@@ -98,7 +98,7 @@ Steps, in order; each prints `STEP <name>: OK | FAIL | SKIP | PLAN ...`, and a F
              (default zh-Hant-TW): a file that is to a large part in another script is a
              `~` line and `STEP lang: WARN`. Never stops
   plain      4.0.0 (P-PLAIN), dry run only: `lang_check.py --plain` on the 「PO 版」 part of the CHANGELOG section (a
-             heading with PO 版 or 給 PO inside it): `~` lines and `STEP plain: WARN`; no such part is SKIP. Never stops
+             heading with PO 版 or 給 PO inside it): `~` lines and `STEP plain: WARN`; no such part is WARN too. Never stops
   requests   6.0.0 (KI-342, KI-347): request_ledger.py on <director>/REQUESTS.md against the commit that goes out: a request
              whose commit is not in it, a switch that is off and nobody decided, a result nobody decided, an item of a list of
              put-off work with no end. `~` lines. What has no result (request_ledger.NO_RESULT: no owner, past its date, nobody
@@ -1144,7 +1144,7 @@ class Release:
         settings = (module.load_config(config_path)[0] if config_path else None) or module.default_settings()
         notes = module.plain_notes(self.notes or "", settings, "CHANGELOG.md", glossary_from=self.repo)
         if not module.po_part(self.notes or "").strip():
-            self.step("plain", "SKIP", "the CHANGELOG section has no 「PO 版」 part (a heading with PO 版 or 給 PO)")
+            self.step("plain", "WARN", "the CHANGELOG section has no 「PO 版」 part (a heading with PO 版 or 給 PO): write one first, for a reader who does not program; never stops")
             return
         for note in notes:
             print(f"  ~ {note[len('WARN '):]}")
@@ -1181,6 +1181,9 @@ class Release:
             raise Stop(f"requests or put-off work with no result: {', '.join(found['stops'])}",
                        "give each a result (done and what shows it / not done and why / who and the version, order or day that wakes it), or "
                        "release a test version (1.2.0-beta.1)")
+        now, before, kept = module.said_again_times(self.director, self.repo, getattr(self, "tag", None))  # 6.1.0 (KI-542): so that he sees whether it gets less
+        if kept and getattr(self, "notes", None) and "重講" not in self.notes:
+            self.notes = self.notes.rstrip() + f"\n\n使用者重講同一件事的次數：這一版 {now} 次，上一版 {before} 次。\n"
         self.step("requests", "WARN" if found["warnings"] else "OK", f"{found['rows']} request(s) of the user, {found['warnings']} "
                   f"kind(s) of open point against {self.target[:12]}")
 
@@ -1563,4 +1566,7 @@ def cadence_step(job, config_path, reason, today=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    spec = importlib.util.spec_from_file_location("dw_release_runtime", HERE / "_runtime.py")
+    runtime = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runtime)
+    sys.exit(runtime.within(main))
