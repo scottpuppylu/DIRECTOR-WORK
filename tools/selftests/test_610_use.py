@@ -548,9 +548,17 @@ def test_610_545_a_better_way_before_he_is_asked(tmp):
     check("545: the same work a second time: another way first", "先換做法" in "".join(again), again)
 
 
+U610_TABLE = ("# How to check the engine\n\n| What | Command | Passes when |\n|---|---|---|\n| Everything short (5 min) | `bash all.sh` | `ALL SAME` |\n"
+              "| Matches full of what hardly happens, with new seeds | `check wild <out> <first>` | `0 differ` |\n| One match again | `check one <match>` | |\n")
+
+
 def test_610_529_ways_that_are_named_are_there(tmp):
     """KI-529, ten runs in Codex: "design a way of checking" is like no rule in its words, so the answer names what is installed. Every document and every call it
-    names has to be there, every tool a person runs has its line (KI-559), and without the documents it says where their text is."""
+    names has to be there, every tool a person runs has its line (KI-559), and without the documents it says where their text is.
+
+    KI-559, 2026-12-27: three times in one day the thing was there and was made again, for the words of the request were not its words. Nothing is matched: the list is put
+    before the reader, with his first message and again after a compaction, and one line reminds of it when something new begins. The programs are loaded once; one call of
+    each kind goes through the real hook."""
     have, table = load_tool_240("have_it"), load_tool_240("tool_use").table()
     root, named = TOOLS.parent, "\n".join((have.LIST_WAYS, have.LIST_MOMENTS.replace("｜", " dw.py ")))
     calls = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "dw.py"), "--help"], capture_output=True, encoding="utf-8", errors="replace").stdout
@@ -566,28 +574,23 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     project = u610_project(tmp, "u529w", {"DIRECTOR/PLAN.md": "# 計劃\n"})
     code, out = u610_have(project, "幫我設計一套檢查流程", apart)
     check("529: a general request gets the ways that are installed", code == 0 and "done 報告 工單" in out and "RULES_TEXT.jsonl，搜檔名" in out, (code, out[:900]))
-
-
-U610_TABLE = ("# How to check the engine\n\n| What | Command | Passes when |\n|---|---|---|\n| Everything short (5 min) | `bash all.sh` | `ALL SAME` |\n"
-              "| Matches full of what hardly happens, with new seeds | `check wild <out> <first>` | `0 differ` |\n| One match again | `check one <match>` | |\n")
-
-
-def test_610_559_what_is_there_is_chosen_by_its_meaning(tmp):
-    """KI-559, 2026-12-27: three times in one day the thing was there and was made again, for the words of the request were not its words. Nothing is matched: the list
-    is put before the reader, with his first message and again after a compaction, and one line reminds of it when something new begins."""
-    have, hints = load_tool_240("have_it"), u610_rules()
+    hints = u610_rules()
     files = {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/ASSET_INDEX.tsv": "a\tb\n", "DIRECTOR/orders/WO-8_faces.md": "# WO-8 每位隊友自己的臉\n",
              "engine/CHECKS.md": U610_TABLE, "engine_old/CHECKS.md": U610_TABLE.replace("One match again", "One more match"), "notes/prices.md": "| Name | Purpose |\n|---|---|\n| Bob | sells the balls |\n| Eve | buys them |\n",
              "tools/board.py": '"""誰先用顯示卡：排隊、輪到誰、多久沒動。\n\nMore of it.\n"""\n', "tools/test_board.py": '"""測試"""\n', "tools/board.bak_1.py": '"""舊的"""\n', "tools/note.sh": "#!/bin/sh\n# back up the records\n"}
     root = u610_project(tmp, "u559l", files)
     os.utime(root / "engine_old" / "CHECKS.md", (1, 1))
+    state = root / "DIRECTOR" / ".dw_state"
+    prompt = lambda text, session: "\n".join(hints.at_prompt({"session_id": session, "cwd": str(root), "prompt": text}, root / "DIRECTOR", state))  # noqa: E731
+    event = lambda tool, given, session="l-1": "\n".join(hints.for_event("PreToolUse", {"tool_name": tool, "tool_input": given, "session_id": session, "cwd": str(root)}, root))  # noqa: E731
     told = u610_prompt(root, "排好幾件工作，看哪些可以同時開工", "l-1")
     check("559: the first message brings the list: DW's tools by the need", all(w in told for w in ("completion 計畫做到幾成、誰等誰、哪些能同時開工", "check_inventory", "照意思挑", "主動發想 docs/01")), told)
     check("559: the project's own: its table of commands, its scripts, its lists", all(w in told for w in ("engine/CHECKS.md（3）", "Matches full of what hardly happens", "board.py 誰先用顯示卡", "note.sh back up the records", "ASSET_INDEX.tsv")), told)
     check("559: not an older copy, a test, a backup, a table about something else", not any(w in told for w in ("engine_old", "test_board", "bak_1", "sells the balls")), told)
-    check("559: once in a conversation", "現成的" not in u610_prompt(root, "繼續", "l-1"), "")
-    check("559: nor when the host speaks", "現成的" not in u610_prompt(root, "<task-notification>\n<status>completed</status>\n</task-notification>", "l-2"), "")
-    event = lambda tool, given, session="l-1", **more: u610_event(root, "PreToolUse", tool, given, session)  # noqa: E731
+    check("559: once in a conversation", "現成的" not in prompt("繼續", "l-1"), "")
+    check("559: nor when the host speaks", "現成的" not in prompt("<task-notification>\n<status>completed</status>\n</task-notification>", "l-2"), "")
+    u610_prompt(root, "開始", "r-1")
+    check("559: through the real hook", have.LIST_AGAIN in u610_event(root, "PreToolUse", "SendMessage", {"to": "引擎", "message": "好，另寫一個"}, "r-1"), "")
     table = "| 項目 | 做到哪 |\n|---|---|\n| 選單 | 一半 |\n"
     for n, (what, tool, given) in enumerate((("a new script", "Write", {"file_path": str(root / "src" / "watch.py"), "content": "x = 1\n"}),
                                              ("by a command", "Bash", {"command": "cat > watch2.py <<'EOF'\nx = 1\nEOF"}),
@@ -596,25 +599,26 @@ def test_610_559_what_is_there_is_chosen_by_its_meaning(tmp):
                                              ("a subagent", "Agent", {"prompt": "寫一個會亂下命令的比賽產生器，跑一百場，把停住的場次列出來。"}),
                                              ("yes to somebody who wants to write one", "SendMessage", {"to": "引擎", "message": "好，另寫一個"}),
                                              ("an order", "Bash", {"command": "python tools/dw.py dispatch DIRECTOR/orders/WO-8_faces.md"}))):
-        u610_prompt(root, "開始", f"m-{n}")
+        prompt("開始", f"m-{n}")
         first, second = event(tool, given, f"m-{n}"), event(tool, given, f"m-{n}")
         check(f"559: {what}: one line, once a round", "HINT H-559" in first and have.LIST_AGAIN in first and "completion" not in first and "H-559" not in second, (first, second))
     for what, tool, given in (("a file that is there", "Edit", {"file_path": str(root / "src" / "app.py"), "old_string": "x = 1", "new_string": "x = 2"}),
                               ("a page", "Write", {"file_path": str(root / "docs" / "story.md"), "content": "從前從前\n"}),
                               ("looking", "Bash", {"command": "grep -n x src/app.py"})):
         check(f"559: {what}: nothing", "H-559" not in event(tool, given) and "現成的" not in event(tool, given), event(tool, given))
-    hints.said_anew(root / "DIRECTOR" / ".dw_state", "l-1")  # as resume_inject.py does after a compaction
-    check("559: after a compaction not with the message", "現成的" not in u610_prompt(root, "繼續", "l-1"), "")
+    hints.said_anew(state, "l-1")  # as resume_inject.py does after a compaction
+    check("559: after a compaction not with the message", "現成的" not in prompt("繼續", "l-1"), "")
     back = event("Agent", {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"})
     check("559: but when something new begins", "照意思挑" in back and "Matches full of what hardly happens" in back, back)
     code, out = u610_have(root, "寫一個會亂下命令的比賽產生器")
     check("559: the question with other words shows it too", code == 0 and "Matches full of what hardly happens" in out, out[:1500])
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "dw.py"), "have", "--repo", str(root)], capture_output=True, encoding="utf-8", errors="replace", cwd=root)
     check("559: without words: all of it, the orders too", done.returncode == 0 and "quota_report" in done.stdout and "WO-8_faces 每位隊友自己的臉" in done.stdout, done.stdout[-900:])
-    quiet = u610_project(tmp, "u559q", files, {"runtime": {"hints": {"off": ["H-559"]}}})
-    check("559: a project that does not want it", "現成的" not in u610_prompt(quiet, "開始", "q-1"), "")
     many = "".join(f"| Check number {n} of the engine, everything that belongs to it | `check n{n}` | |\n" for n in range(400))
-    big = u610_project(tmp, "u559b", {"engine/CHECKS.md": U610_TABLE + many, **{f"tools/tool_{n}.py": f'"""第 {n} 支工具：把第 {n} 種紀錄整理成表。"""\n' for n in range(150)}})
+    big = tmp / "u559b"  # no checkout: found by a walk
+    for rel, text in {"DIRECTOR/director_work.json": "{}", "engine/CHECKS.md": U610_TABLE + many, **{f"tools/tool_{n}.py": f'"""第 {n} 支工具：把第 {n} 種紀錄整理成表。"""\n' for n in range(150)}}.items():
+        (big / rel).parent.mkdir(parents=True, exist_ok=True)
+        (big / rel).write_text(text, encoding="utf-8")
     most = have.LIST_DW + have.LIST_OWN + 60
     long = have.ways(big / "DIRECTOR", big)
     check("559: a hundred times the tools, no longer", have.token_size(long) <= most and "還有" in long and "tools/（150）" in long and "engine/CHECKS.md（403）" in long, (have.token_size(long), long[-900:]))
@@ -627,36 +631,35 @@ def test_610_559_what_is_there_is_chosen_by_its_meaning(tmp):
             said = {"no limit": lambda m: m.token_size(m.ways(big / "DIRECTOR", big)) <= most, "an older copy": lambda m: "engine_old" not in m.ways(root / "DIRECTOR", root),
                     "any table": lambda m: "sells the balls" not in m.ways(root / "DIRECTOR", root)}[what]
             killed(f"559 {what}", said(have) and not said(broken))
+    (root / "DIRECTOR" / "director_work.json").write_text(json.dumps({"runtime": {"hints": {"off": ["H-559"]}}}), encoding="utf-8")
+    check("559: a project that does not want it", "現成的" not in prompt("開始", "q-1") and "H-559" not in event("SendMessage", {"to": "引擎", "message": "好"}, "q-1"), "")
 
 
 def test_610_559_what_can_start_now_is_said_at_a_dispatch(tmp):
     """KI-559, 2026-12-27: work that could go at the same time was put in one queue, with completion.py READY_NOW there all along. A dispatch reads the plan's own
-    column; the request in plain words shows the tool; without the column nothing is said."""
+    column; without the column nothing is said."""
     head = "| WO | 目標 | 可能動到的檔 | 依賴 | 負責 |\n|---|---|---|---|---|\n"
     rows = ("| WO-1 ✅ | 地基 | `src/base.py` | — | 甲 |\n| WO-2 | 地圖 | `src/map.py` | WO-1 | 甲 |\n| WO-3 | 聲音 | `src/sound.py` | WO-1 | 乙 |\n"
             "| WO-4 | 地圖的門 | `src/map.py` | WO-1 | 乙 |\n| WO-5 | 合起來試 | — | WO-2、WO-3 | 甲 |\n| WO-6 | 選單 | `src/menu.py` | WO-1 | 丙 |\n")
     order = {f"DIRECTOR/orders/WO-{n}_x.md": f"# WO-{n} 做一件事\n\nLANG: zh-TW\nWORK_ORDER_ID: WO-{n}\n" for n in (2, 6)}
     log = f"# 紀錄\n\nDISPATCH WO-6_x rev=1 sha={'a' * 64}\n"
+    root = u610_project(tmp, "u559", {"DIRECTOR/PLAN.md": "# 計畫\n\n" + head + rows, "DIRECTOR/DIRECTOR_LOG.md": log, **order})
+    spec_brief_300(root / "DIRECTOR")  # without an approved brief nothing goes out
 
-    def said(name, plan, tool="dw.py", **more):
-        root = u610_project(tmp, name, {"DIRECTOR/PLAN.md": plan, "DIRECTOR/DIRECTOR_LOG.md": log, **order}, **more)
-        spec_brief_300(root / "DIRECTOR")  # without an approved brief nothing goes out
-        args = ["dw.py", "dispatch", "DIRECTOR/orders/WO-2_x.md", "--repo", str(root)] if tool == "dw.py" else [tool, "DIRECTOR/PLAN.md"]
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / args[0]), *args[1:]], capture_output=True, encoding="utf-8", errors="replace", cwd=root, timeout=180)
+    def said(tool, *args):
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / tool), *args], capture_output=True, encoding="utf-8", errors="replace", cwd=root, timeout=180)
         return done.returncode, done.stdout + done.stderr
-    _, out = said("u559", "# 計畫\n\n" + head + rows)
+    _, out = said("dw.py", "dispatch", "DIRECTOR/orders/WO-2_x.md", "--repo", str(root))
     now = [line for line in out.splitlines() if "READY_NOW" in line]
     check("559: the dispatch names what else can start, not what is out, done or waiting", len(now) == 2 and "：WO-3 要等的" in now[0], (now, out[-900:]))
     check("559: what touches the same file comes after", len(now) == 2 and "：WO-4 也不用等誰" in now[1], now)
-    _, out = said("u559n", "# 計畫\n\n" + head.replace("依賴", "備註") + rows)
-    check("559: without the column nothing is said", "READY_NOW" not in out and "計畫裡能同時開工的（" not in out, out[-900:])
-    _, out = said("u559e", "# 計畫\n\n" + head + rows.replace("WO-2、WO-3", "—").replace("| WO-1 |", "| — |"))
-    check("559: a column nobody filled says nothing", "READY_NOW" not in out, out[-900:])
-    code, out = said("u559c", "# 計畫\n\n" + head + rows, "completion.py")
+    dispatch = load_tool_240("dispatch_check")
+    for what, plan in (("without the column", head.replace("依賴", "備註") + rows), ("a column nobody filled", head + rows.replace("WO-2、WO-3", "—").replace("| WO-1 |", "| — |"))):
+        (root / "DIRECTOR" / "PLAN.md").write_text("# 計畫\n\n" + plan, encoding="utf-8")
+        check(f"559: {what} nothing is said", dispatch.ready_now(root / "DIRECTOR", ["WO-2_x.md"]) == [], dispatch.ready_now(root / "DIRECTOR", ["WO-2_x.md"]))
+    (root / "DIRECTOR" / "PLAN.md").write_text("# 計畫\n\n" + head + rows, encoding="utf-8")
+    code, out = said("completion.py", "DIRECTOR/PLAN.md")
     check("559: a plan without scores is read by the tool itself", code == 0 and "READY_NOW: WO-2 (0), WO-3 (0), WO-4 (0), WO-6 (0)" in out and "BLOCKED WO-5 (0): waits for WO-2, WO-3" in out, out)
-    root = u610_project(tmp, "u559h", {"DIRECTOR/PLAN.md": "# 計畫\n"})
-    _, out = u610_have(root, "排好幾件工作，看哪些可以同時開工")
-    check("559: the words of that day show the tool", "completion.py" in out, out[:900])
     module = load_tool_240("completion")
     plan = root / "scored.md"
     plan.write_text("| ID | score | evidence | 依賴 |\n|---|---|---|---|\n| A | 100 | | |\n| B | 0 | | A |\n", encoding="utf-8")

@@ -6848,7 +6848,7 @@
       "expect": "ten times the data does not print more; errors and the next step are whole, the rest is in a file that is named"
     },
     {
-      "name": "test_610_559_what_is_there_is_chosen_by_its_meaning",
+      "name": "test_610_529_ways_that_are_named_are_there",
       "ki": "KI-559",
       "added": "6.1.0",
       "layer": "base",
@@ -6861,7 +6861,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "a dispatch names the plan's rows that wait for nothing and are not out yet, those that touch one file apart; no depends_on column, no line; the request in plain words shows completion.py"
+      "expect": "a dispatch names the plan's rows that wait for nothing and are not out yet, those that touch one file apart; no depends_on column, no line"
     },
     {
       "name": "test_610_545_a_better_way_before_he_is_asked",
