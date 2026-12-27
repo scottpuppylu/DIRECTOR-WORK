@@ -2367,7 +2367,57 @@ def writes_file(name, rest):
     return name == "git" and positional("git", rest)[:1] in [[w] for w in GIT_WRITES]
 
 
-def self_write(commands, names, targets=()):
+def written_guard(name, rest, commands, guarded, cwd):
+    """The words of a copy or of sed / perl -i that name a guard file it writes (KI-551), not one it only reads: cp hook_guard.py backup/ and
+    sed -i "s/hook_guard.py:1/hook_guard.py:2/" notes.md change no guard. What cannot be told counts, as before."""
+    words = [name, *rest]
+    if name == "ln" or not (name in COPY_VERBS or name in ("sed", "gsed", "perl")) or option_outputs(name, rest):
+        return words
+    written = written_words(name, [w for w in rest if not re.match(r"[\d&]*>\S", w)], cwd)
+    if name not in COPY_VERBS:
+        return words if any(re.search(r"[$`]", w) for w in written) else written
+    if not written or any(re.search(r"[$`]", w) for w in rest) or not os.path.isabs(written[0]) and any(n.lower() in CD_WORDS for n, _ in commands):
+        return words
+    kept = lambda p: p in guarded or os.path.lexists(p) and load_runtime().git_folders(os.path.dirname(p))[0]  # noqa: E731 - in use, or part of a project
+    return written[:1] + [w for w in written[1:] if kept(arg_path(w, cwd))]
+
+
+def commits_guard(commands, guarded, cwd):
+    """Does a git commit of this line take in a change of the guard in use (KI-551)? Seen from what git holds: staged already, or changed and named by an
+    add or by the commit itself. A name in the message or in another command of the line says nothing."""
+    if not any(name == "git" and positional("git", rest)[:1] == ["commit"] for name, rest in commands):
+        return False
+    folder, added = rule_path(cwd or os.getcwd(), None), []
+    for name, rest in commands:
+        words = [str(w) for w in rest]
+        if name.lower() in CD_WORDS:
+            folder = arg_path(words[-1], folder) if words and folder else None
+        step = positional("git", words)[:1] if name == "git" else []
+        if step not in (["add"], ["commit"]):
+            continue
+        place = git_place(words, folder)
+        near = [g for g in guarded if place and os.path.isdir(place) and os.path.lexists(g)
+                and load_runtime().git_folders(place)[0] == load_runtime().git_folders(os.path.dirname(g))[0] is not None]
+        after = words[[w.lower() for w in words].index(step[0]) + 1:]
+        after = [w for k, w in enumerate(after) if not (k and step == ["commit"] and re.fullmatch(
+            r"-[a-zA-Z]*[mFCct]|--(message|file|author|date|template|reuse-message|reedit-message|fixup|squash|trailer|cleanup)", after[k - 1]))]
+        everything = any(re.fullmatch(r"--all|--update|-[a-z]*[aA][a-zA-Z]*|-u", w) for w in after) and not (step == ["add"] and any(not w.startswith("-") for w in after))
+        paths = [arg_path(w, place) for w in after if not w.startswith("-")] if near else []
+        for g in near:
+            taken = everything or any(g == p or g.startswith(p.rstrip("/") + "/") or fnmatch.fnmatchcase(g, p) for p in paths)
+            if step == ["add"]:
+                added += [g] if taken else []
+                continue
+            staged = lambda *how: git_text(os.path.dirname(g), *how, "--", g)  # noqa: E731
+            if taken or g in added:
+                if staged("status", "--porcelain"):
+                    return True
+            elif not paths and staged("diff", "--cached", "--name-only"):
+                return True
+    return False
+
+
+def self_write(commands, names, targets=(), guarded=(), cwd=None):
     """True when a command writes a guarded file (named by file name in any word): a write verb that names it, a >
     whose target names it, or a .NET write call ([IO.File]::WriteAllText) on a line that names it. A > with no target
     in its command (>| splits there) counts when the line names the file. targets: redirect_targets of the raw line,
@@ -2380,10 +2430,10 @@ def self_write(commands, names, targets=()):
         return True
     for name, rest in commands:
         words = [name] + list(rest)
-        if named(words) and writes_file(name, rest):
+        if named(words) and writes_file(name, rest) and named(written_guard(name, rest, commands, guarded, cwd)):
             return True
         for k, word in enumerate(words):
-            if redirect_word(word):
+            if redirect_word(word) and not (getattr(word, "quoted", False) and re.search(r"\s", word)):  # a text such as a commit message is no redirect (KI-551)
                 target = word.rsplit(">", 1)[1] or (words[k + 1] if k + 1 < len(words) else None)
                 if named([target]) if target is not None else line_named:
                     return True
@@ -6433,7 +6483,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     # 5.0.0 KI-219: what code written in the command writes is a write of the line; a computed path is a guess
     source = resolve_names(full, shell)[0] if shell_call and isinstance(full, str) else command
     inline, guessed = inline_writes(source, shell, None if source != command else commands, cwd) if shell_call else ([], [])
-    if tool in WRITE_TOOLS and target in guarded or self_write(commands, names, line_targets + inline):
+    if tool in WRITE_TOOLS and target in guarded or self_write(commands, names, line_targets + inline, guarded, cwd) or shell_call and commits_guard(commands, guarded, cwd):
         hits.append((SELF_RULE["decision"][base_profile(profile)], "G00", SELF_RULE["reason"]))
     elif guessed and self_write([], names, guessed):
         word = next(w for w in guessed if self_write([], names, [w]))

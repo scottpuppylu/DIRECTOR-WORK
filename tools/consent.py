@@ -79,7 +79,8 @@ there need no asking any more. Compared is the address of the repository, not th
 subagent of the same host finds it. The program checks that each repository stands in his words or in what he answered, and prints one sentence for him to
 see. Each step still needs a pass for that very commit (`checked`): the check named in the scope was run in that checkout after the commit was there and
 did not fail, or `gh run view` says so for it ("workflow NAME"), and release.py's scan finds nothing private in the commits the remote does not have yet.
-What he said later is read once for all of them, and 不同意 or 不確定 ends it in all of them. Never in a scope: force, deleting, making something public, paying,
+What he said later is read once for all of them, and 不同意 or 不確定 ends it in all of them. A push of test branches only does not wait for that reading
+(KI-550): when he takes it back, the director records 不同意 at once, and it stops everywhere. Never in a scope: force, deleting, making something public, paying,
 another repository. Limits: which steps his words mean is read by the director; the check is the one the director names, so he shows him the sentence; a file
 that is not committed and lies there during the check is not noticed when it is gone afterwards; binary files are not looked into; the two config folders
 of two accounts are two hosts.
@@ -1915,15 +1916,15 @@ def use_scope(book, grant, action, call, folders, known, now=None):
         no = withdrawn(one)
         if no is not None and (parse(no.get("at") or "") is None or parse(no["at"]) >= parse(grant["at"])):
             raise NoConsent(f"他同意過範圍（{grant['id']}），可是後來對這一步說過別的：{cell_line(no) if no else one['state']}。{ASK_AGAIN}")
-    other = elsewhere(book, grant, call)
-    waiting = [] if other else unread(book, grant)
-    if other or waiting:
+    tried = action["kind"] == "push" and not (action.get("facts") or {}).get("tags") and all(trial(grant["action"], n) for n in action["names"])
+    other = elsewhere(book, grant, call)  # also for a test branch: the conversation has to be known here, so that a no read there ends this one
+    waiting = [] if other or tried else unread(book, grant)
+    if (other or waiting) and not tried:  # KI-550: words nobody read yet do not hold up a test branch; a judgement 不同意 or 不確定 does, for all of them
         other = other or unread_text(book, waiting, not call.get("agent_id"), f"--session {book['session']}{at_home(book, grant)} ")
         save(book)
         raise NoConsent(other)
     try:
         alone(call, action)
-        tried = action["kind"] == "push" and not (action.get("facts") or {}).get("tags") and all(trial(grant["action"], n) for n in action["names"])
         if tried and main_line(action["folder"], action["url"]) in (None, *action["names"]):
             raise NoConsent(f"範圍同意 {grant['id']} 只含{TRIAL}：{'、'.join(action['names'])} 是那邊的主線，或遠端沒有回答哪一支是主線。先問使用者")
         if not tried:

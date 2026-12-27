@@ -6738,6 +6738,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "寫不進去的資料夾讓守門一直重試、永遠不回答"
+    },
+    {
+      "name": "test_610_551_the_guard_is_what_is_written",
+      "ki": "KI-551",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "只提到守門檔名的指令不算改守門；真的寫入或提交守門檔照樣擋"
+    },
+    {
+      "name": "test_610_550_words_about_something_else",
+      "ki": "KI-550",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "不相干的話不擋測試分支；登記不同意後每個版本庫都停；主線沒讀完照樣停"
     }
   ]
 }

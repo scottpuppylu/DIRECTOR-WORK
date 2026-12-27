@@ -1140,6 +1140,39 @@ def test_610_535_test_branches(tmp):
         os.environ.pop("GIT_SSH_COMMAND") if kept is None else os.environ.update(GIT_SSH_COMMAND=kept)
 
 
+def test_610_550_words_about_something_else(tmp):
+    """KI-550: what he says about something else does not hold up a test branch of any repository of the group; a recorded no stops all of them at once, and the
+    main line waits until his words are read."""
+    with f610_scope_room(tmp, "f610_550") as (k, talk):
+        far, ssh, repos = k.home / "far.git", k.home / "ssh.py", (k.shop, k.cli, k.other)
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(far)], check=True, capture_output=True)
+        _write_text(ssh, f"import subprocess, sys\nsys.exit(subprocess.call(['git', 'upload-pack', {far.as_posix()!r}]))\n")
+        kept = os.environ.get("GIT_SSH_COMMAND")
+        os.environ.update(GIT_ALLOW_PROTOCOL="file:ssh", GIT_SSH_COMMAND=f'"{pathlib.Path(sys.executable).as_posix()}" "{ssh.as_posix()}"')
+        k.git(k.shop, "push", "-q", str(far), "main")
+        names = ("acme/shop", "acme/shop-cli", "acme/other")
+        for repo, name in zip(repos, names):
+            k.git(repo, "remote", "set-url", "origin", "git" + f"@github.com:{name}.git")
+            k.git(repo, "branch", "wip/one")
+        scope = ("scope", *(w for n in names for w in ("--repo", n)), "--do", "測試分支", "--do", "推送", "--branch", "wip/*", "--check", F610_CHECK)
+        code, out, _ = k.agree("對，這三個以後都直接推，main 要檢查全過", f"要不要以後 {'、'.join(names)} 的 wip/ 測試分支都直接推？main 檢查全過就推？", scope=scope)
+        k.tested(k.shop, "main")
+        check("610 550 (recorded, and the main line goes when his words are read)", *((code == 0 and k.go("git push origin main", k.shop)[0], out)))
+        pushed = lambda: [k.go("git push origin wip/one", repo) for repo in repos]  # noqa: E731
+        for conversation in "ab":
+            talk(conversation, k.user("順便看一下今天的天氣", 0))
+            said = pushed()
+            check(f"610 550 {conversation}: other words of his: every test branch goes", all(went for went, _ in said), said)
+            went, out = k.go("git push origin main", k.shop)
+            check(f"610 550 {conversation}: the main line waits until they are read", not went and "天氣" in out, out)
+        code, out = k.command("read", "--upto", talk("b", k.user("先不要推", 0)), "--verdict", "不同意", cwd=k.cli)
+        for conversation in "ba":
+            talk(conversation)
+            said = pushed()
+            check(f"610 550 {conversation}: his no is recorded once: all of them stop", code == 0 and not any(went for went, _ in said) and all("先不要推" in text for _, text in said), (out, said))
+        os.environ.pop("GIT_SSH_COMMAND") if kept is None else os.environ.update(GIT_SSH_COMMAND=kept)
+
+
 def test_610_539_tags_nobody_named(tmp):
     """KI-539: push.followTags sent tags along that he had not named, also with a yes to one push."""
     with f610_scope_room(tmp, "f610_539") as (k, talk):

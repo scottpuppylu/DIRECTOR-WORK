@@ -250,3 +250,41 @@ def test_610_543_a_closed_folder_answers_at_once(tmp):
     finally:
         os.open = was
     check("610 543 a closed folder: one try, then it says so", (said, len(tries)) == ("PermissionError", 1), (said, len(tries)))
+
+
+def test_610_551_the_guard_is_what_is_written(tmp):
+    """KI-551: a change of the guard is seen from the files a line writes or commits, not from the names it mentions."""
+    top = tmp / "w610_551"
+    f502_write(top, {"tools/guard_rules.json": (TOOLS / "guard_rules.json").read_text(encoding="utf-8"), "tools/hook_guard.py": "x\n", "notes.md": "hook_guard.py:1\n"})
+    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], cwd=top, check=True, capture_output=True)  # noqa: E731
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-q", "-m", "x")
+    (tmp / "w610_551_out").mkdir()
+    out, rules = (tmp / "w610_551_out").as_posix(), top / "tools/guard_rules.json"
+    guard = load_tool_240("hook_guard")
+    data = guard.load_rules(str(rules))
+
+    def hits(command, module=guard):
+        call = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(top)}
+        return any(h[1] == "G00" for h in module.decide(data, "worker", call, str(rules)))
+    message = 'git commit -q -m "words for tools/guard_rules.json\n\nCo-Authored-By: A <a@example.invalid>"'
+    seen = f"git diff --stat -- tools/guard_rules.json | tail -1; git add -A; {message}; git log -1"
+    (top / "notes.md").write_text("new\n", encoding="utf-8")
+    for name, line in (("looked at, and something else committed", seen), ("another file edited, its name in the edit", "sed -i 's/guard_rules.json:1/guard_rules.json:2/' notes.md"),
+                       ("copied away", f"cp tools/guard_rules.json {out}/"), ("added alone", "git add tools/guard_rules.json")):
+        check(f"610 551 {name}: no change of the guard", not hits(line), line)
+    for line in (f"cp {out}/guard_rules.json tools/", f"cp {out}/x tools/guard_rules.json", "sed -i s/deny/none/ tools/guard_rules.json", "echo '{}' > tools/guard_rules.json",
+                 f"cd tools && cp {out}/guard_rules.json ."):
+        check(f"610 551 {line.replace(out, 'OUT')}: still a change of the guard", hits(line), line)
+    rules.write_text(rules.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+    lines = (seen, "git commit -qam x", "git add tools && git commit -m x", "git commit -m x -- tools/guard_rules.json", "cd tools && git add . && git commit -m x")
+    for line in lines:
+        check(f"610 551 changed: {line[:60]}: the commit takes it in", hits(line), line)
+    for line in ("git add notes.md && git commit -m x", "git commit -m x -- notes.md", "git commit -m x"):
+        check(f"610 551 changed, not in this commit: {line}", not hits(line), line)
+    wrong = mutant(TOOLS / "hook_guard.py", [("or shell_call and commits_guard(commands, guarded, cwd)", "")], "w610_551")
+    if wrong is not None:
+        killed("610 551 a commit of the guard goes by unseen", not hits(lines[1], wrong))
+    git("add", "tools/guard_rules.json")
+    check("610 551 staged before: the commit takes it in", hits("git commit -m x"))
