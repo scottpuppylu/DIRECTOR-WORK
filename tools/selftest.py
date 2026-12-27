@@ -44623,7 +44623,6 @@ def test_ki_352_own_record_and_one_conversation(tmp):
     """6.0.0 KI-352: spec_gate approve --from-chat finds this conversation's own record; words that are in no conversation are no
     approval (test_b1_words_of_an_earlier_conversation has the older ones), nor are the agent's own; a switch-off written for one conversation
     (KI-354) is not one for another; the memory folder is no project file for the hook (KI-353)."""
-    old = {k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID")}
     stories = {"said here": ([ki031_agent("卡：……這樣對嗎？"), ki031_user("核准規格")], "verified=true"),
                "said nowhere": ([ki031_user("繼續上次的工作"), ki031_agent("好")], "NO_USER_WORDS"),
                "only the agent said it": ([ki031_user("你好"), ki031_agent("核准規格")], "SELF_APPROVAL")}
@@ -44639,7 +44638,7 @@ def test_ki_352_own_record_and_one_conversation(tmp):
         ki031_transcript(home / "projects" / "p" / "sess-352.jsonl", entries)
         os.environ.update(CLAUDE_CONFIG_DIR=str(home), CLAUDE_CODE_SESSION_ID="sess-352")
         return brief
-    try:
+    with env_patch(pop=("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_SESSION_ID")):
         for label, (_, word) in stories.items():
             code, out = run("spec_gate.py", "approve", "--brief", told(label, "tool"), "--from-chat")
             check(f"ki352 {label}: {word}", word in out and (code == 0) == (word == "verified=true"), out)
@@ -44657,9 +44656,6 @@ def test_ki_352_own_record_and_one_conversation(tmp):
         module = mutant(TOOLS / "spec_gate.py", [('if data.get("only_session") and', "if False and")], "ki354_all")
         if module:
             killed("ki354 the switch is one for every conversation", module.switched_off(brief, lines) is not None)
-    finally:
-        for key, value in old.items():
-            os.environ.pop(key, None) if value is None else os.environ.update({key: value})
     note = pathlib.Path.home() / ".claude" / "projects" / "some-project" / "memory" / "note.md"
     call = {"tool_name": "Write", "tool_input": {"file_path": str(note), "content": "x"}, "cwd": str(tmp)}
     for mode in ("remind", "block"):

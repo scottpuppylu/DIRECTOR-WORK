@@ -1077,7 +1077,7 @@ def git_reason(args):
         if action == "push" and not any(a in ("-m", "--message") or a.startswith("--message=") for a in rest):
             return "git stash push 要加 -m 一個不重複的名字（docs/08）"
     if sub == "worktree" and rest[:1] in (["remove"], ["prune"]):
-        return ours("刪工作樹要使用者同意（docs/08）；自己在這段對話用 --detach 開的、裡面沒有還沒提交的檔就不用問。Allowed: 用資料夾名問他；同意後登記（tools/consent.py grant），再跑 `git worktree remove PATH`")
+        return ours("刪工作樹要使用者同意（docs/08）。Allowed: 用資料夾名問他；同意後登記（tools/consent.py grant），再跑 `git worktree remove PATH`")
     if sub == "branch" and {"-d", "-D", "--delete"} & set(rest):
         return ours("刪分支要使用者同意（docs/08）。Allowed: 用完整名字問他（刪本機分支 NAME？）；同意後登記（tools/consent.py grant），再跑 `git branch -d NAME`（還沒合併用 -D）")
     if sub in ("filter-branch", "filter-repo") and not {"--analyze", "--dry-run", "--help", "-h"} & set(rest):
