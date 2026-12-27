@@ -6453,7 +6453,15 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "a missing section is written behind what is there with NEXT_STEP as its first item, a missing file or an item without owner or date is said once in the next round, none stops; an item with both, or work not checked, stops and asks for the full answer; the second stop is one line"
+      "expect": "a missing section is written behind what is there with DOING and NEXT_STEP as its first items, a missing file or an item without owner or date is said once in the next round, none stops; an item with both, or work not checked, stops and asks for the full answer; the second stop is one line"
+    },
+    {
+      "name": "test_610_558_words_that_take_nothing_back",
+      "ki": "KI-558",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "read --verdict 沒收回: later words about something else are kept without quoting them, the record names the words of the yes itself; all of it must have been shown first; 不同意 and 不確定 end it as before; it is no answer for grant or judged."
     },
     {
       "name": "test_f610_522_nothing_to_say_is_nothing",

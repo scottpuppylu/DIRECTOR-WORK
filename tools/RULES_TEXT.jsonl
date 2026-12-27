@@ -428,7 +428,7 @@
 ["docs/06b_on_demand_procedures.md:187","使用者的同意（6.0.0，KI-351、KI-372）","","按選項卡回答也算，記他選的那一項和當時的問題；問句、否定、別人轉述不算。他說過「先不要」，前面的同意就停用。"]
 ["docs/06b_on_demand_procedures.md:188","使用者的同意（6.0.0，KI-351、KI-372）","","規則檔寫了免問只當線索：程式只列出可能相關的話，總監讀過、確定他真的說過才登記，登記後告訴他一次；找不到就問他一次「以後這種都不用問，對嗎？」。只認專案最上層、他自己的規則檔；下載套件裡的、別的專案的副本、DW 裝進去的那段都不算。"]
 ["docs/06b_on_demand_procedures.md:189","使用者的同意（6.0.0，KI-351、KI-372）","","記錄：`consent.py messages` 找編號，`consent.py grant --message 編號 -- 指令`。使用者回的是前面的清單或選項卡時，加 `--context 編號` 或 `--list 清單檔`。工作線和子代理自己不能記；要做的動作回報總監，由總監那個對話做。"]
-["docs/06b_on_demand_procedures.md:190","使用者的同意（6.0.0，KI-351、KI-372）","","之後使用者又說話，動作前會停一次並列出全部沒讀的話；讀完跑一次 `consent.py read --upto 編號 --verdict 同意｜不同意｜不確定`，對所有進行中的核准都算。"]
+["docs/06b_on_demand_procedures.md:190","使用者的同意（6.0.0，KI-351、KI-372）","","之後使用者又說話，動作前會停一次並列出全部沒讀的話；讀完跑一次 `consent.py read --upto 編號 --verdict 沒收回｜不同意｜不確定`，進行中的核准都算。"]
 ["docs/06b_on_demand_procedures.md:191","使用者的同意（6.0.0，KI-351、KI-372）","","怎麼登記見 `tools/README.md`「PO 核准後的放行」；做完、改了、取消或東西變了就結束。看得懂就不要再問使用者；真的不確定而且救不回來，用選項卡問一次。"]
 ["docs/06b_on_demand_procedures.md:192","使用者的同意（6.0.0，KI-351、KI-372）","","總監讀錯意思，程式抓不到。補救：原話留紀錄，`gate_check.py --final` 會列出依哪句話做了哪些事，收尾報告照抄。"]
 ["docs/06b_on_demand_procedures.md:196","程序衛生（2.5.0）","","停背景工作要連子程序一起看，只停自己的。 停掉背景工作後，它開的子程序可能還在跑。先依完整命令列列出程序樹（Windows：`Get-CimInstance Win32_Process ｜ Select ProcessId,ParentProcessId,CommandLine`；Linux：`ps -eo pid,ppid,args`），只停自己啟動的那棵樹的 PID，不依名稱停程序（同名的可能是別人的，或是常駐服務）。（收件匣 L-063）"]

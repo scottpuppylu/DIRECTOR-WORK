@@ -1212,3 +1212,50 @@ def test_610_541_who_records(tmp):
         running(chat, "python tools/consent.py " + " ".join(map(str, line)))
         code, out = run("consent.py", *line)
         check("610 541 the director runs it while a subagent works: recorded", code == 0 and "GRANTED" in out, out)
+
+
+def test_610_558_words_that_take_nothing_back(tmp):
+    """KI-558: words about something else after a yes were kept as "同意：(those words)", which reads as if they were the yes. `read --verdict 沒收回` keeps the
+    words of the yes itself; he is still read first, all of it, and a no still ends it."""
+    k, _ = b20_room(tmp, "b20stands")
+    try:
+        long_one = "".join(f"第 {n} 段：首頁的背景說明，只是把背景講清楚。" for n in range(40)) + "最後一句是晚餐。"
+        for n, said in enumerate(("首頁的字再大一點", "What should we eat tonight?", "夕食は何にしますか。", long_one)):
+            ident = k.start_again(k.user("推 main"))
+            k.command("grant", "--message", ident, *PUSH_B20)
+            later = k.say(k.user(said, .2))
+            went, out = k.push()
+            check(f"610 558 {n}: he is read first, and the line to run names the answer", not went and said[:12] in out and "--verdict 沒收回" in out, out)
+            if said is long_one:
+                code, out = k.command("read", "--upto", later, "--verdict", "沒收回")
+                check("610 558: not before all of it was shown", code == 1 and "沒看過" in out and not k.push()[0], out)
+                k.command("show"), k.command("show")
+            code, out = k.command("read", "--upto", later, "--verdict", "沒收回")
+            check(f"610 558 {n}: kept without a sentence of his, resting on the yes", code == 0 and "沒收回：依據仍是原本的「推 main」" in out and said[:12] not in out and "同意：" not in out, out)
+            check(f"610 558 {n}: and the push goes", k.push()[0])
+            code, out = k.command("status")
+            check(f"610 558 {n}: the record says so later too", "沒收回：依據仍是原本的「推 main」" in out and f"同意：「{said[:12]}" not in out, out)
+        for verdict in ("不同意", "不確定"):
+            ident = k.start_again(k.user("推 main"))
+            k.command("grant", "--message", ident, *PUSH_B20)
+            k.command("read", "--upto", k.say(k.user("首頁的字再大一點", .3)), "--verdict", "沒收回")
+            code, out = k.command("read", "--upto", k.say(k.user("先不要推", .2)), "--verdict", verdict)
+            check(f"610 558 a real no after it ({verdict}): ended", code == 0 and "結束的核准：G-1" in out and not k.push()[0], out)
+            code, out = k.command("grant", "--message", ident, *PUSH_B20)
+            check(f"610 558 a real no after it ({verdict}): the old yes is not taken again", code == 1 and "REFUSED" in out, out)
+        consent = load_tool_240("consent")
+        try:
+            consent.cell("沒收回", "推 main", "m", "x")
+            check("610 558: it is no answer to a question", False)
+        except consent.NoConsent:
+            check("610 558: it is no answer to a question", True)
+        module = mutant(TOOLS / "consent.py", [("    return agreed(row) or isinstance(row, dict) and row", "    return isinstance(row, dict) or row")], "b20_558_all")
+        killed("610 558 every answer goes on", module is None or module.withdrawn({"state": "open", "last": {"judgement": "不同意"}}) is None)
+        module = mutant(TOOLS / "consent.py", [("    if verdict != STANDS:", "    if True:")], "b20_558_words")
+        try:
+            kept = module and module.read_cell("沒收回", None, {"id": "m", "text": "晚餐"}, [], "", [], None)
+        except module.NoConsent:
+            kept = None
+        killed("610 558 the answer is not known", kept is None)
+    finally:
+        k.open()

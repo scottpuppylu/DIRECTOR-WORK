@@ -275,7 +275,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
   - 停下時先給能反悔的那一行（6.1.0，KI-544）：刪專案裡的檔給 `delete_guard.py --trash`，丟掉沒提交的修改給 `git stash push`，照抄就跑、不用問。
   - 怎麼記：`consent.py messages` 列出 PO 的話和編號，`consent.py grant --message <編號> -- git push origin main` 記一筆。原話由程式從對話紀錄抄，不是 AI 打的。只有總監能記；工作線能用的只有長期同意，只說過一次的由使用者說話的那個對話執行。只是讀檔、查字而提到 `consent.py` 的 bash 指令不提醒（6.1.0，KI-517）：每一段都認得、沒寫檔、沒交給別的程式才算。看不出會不會執行的，提醒模式（`remind`）同一個對話只講一次、壓縮後再講一次；確定會執行的每次都講，`block` 模式照擋。
   - hook 查什麼（全是事實）：那則真的是 PO 送的、內容沒變；指令、repo、遠端（連網址）、分支都和記錄一樣；要刪的分支之後沒有新提交；記錄之後 PO 說過的話都讀過。
-  - PO 後來又說話：hook 停一次，把沒讀的全部列出來；總監讀完跑一次 `consent.py read --upto <編號> --verdict 同意|不同意|不確定`，對所有進行中的核准都算（5.1.0 的 `仍有效|改了|取消` 照樣認得）。
+  - PO 後來又說話：hook 停一次，把沒讀的全部列出來；總監讀完跑一次 `consent.py read --upto <編號> --verdict 沒收回|不同意|不確定`，進行中的核准都算（5.1.0 的 `仍有效|改了|取消` 照樣認得）。
   - 他在別的對話收回（6.0.0，KI-489、KI-496）：他在任何一個對話說話時，`lang_check.py --hook prompt` 列出別的對話記的、還用得出去的同意，每筆每個對話一次；那裡的 `status` 隨時查得到。收回：`consent.py read --session <記同意的對話> --from <他說話的對話> --grant G-1 --verdict 不同意`。程式不看他說了什麼，也不因為他說了話就擋。
   - 刪除（本地分支、遠端分支、worktree）要點名：名稱在 PO 那則、`--context` 引用的訊息（選項卡、AI 列的清單），或 `--list` 清單檔裡。清單檔會記雜湊，PO 說完後改過就不算。
   - 同意那一格（6.0.0，KI-408）：判斷只有一種寫法，由 `consent.cell()` 產生，四個平台版共用，別的工具不准自己寫一份。欄位：`judgement`（同意／不同意／不確定）、`words`（依據他哪一句原話，程式核對真的在訊息裡）、`message`（訊息編號）、`covers`（涵蓋範圍）、`note`、`at`。只有「同意」放行；不同意、不確定都要再問使用者。
