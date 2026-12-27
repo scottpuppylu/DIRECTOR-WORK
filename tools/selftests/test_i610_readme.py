@@ -18,7 +18,7 @@ def i610_readme_copy(tmp, name, change=None, variant=False):
     (folder / "VERSION").write_text("6.1.0\n", encoding="utf-8")
     if (root / "README_REPO.json").is_file():
         shutil.copy2(root / "README_REPO.json", folder / "README_REPO.json")
-        for guide in root.glob("adapters/*/README.md"):  # a platform's page sends the reader to its own guide
+        for guide in (*root.glob("adapters/*/README.md"), *root.glob("adapters/*/REGRESSIONS.json")):  # a platform's page sends the reader to its own guide; its tests hold its own claims
             (folder / guide.relative_to(root)).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(guide, folder / guide.relative_to(root))
     if variant:
@@ -173,6 +173,14 @@ def test_610_a_platform_changes_words_only(tmp):
     spoiled = mutant(TOOLS / "base_sync_check.py", [("if files.get(path) == text.encode(\"utf-8\")}", "}")], "i610_made_any")
     if spoiled is not None:
         killed("readme platform: taken as made without looking at the bytes", "README.md" in spoiled.made_pages(files))
+    (folder / "README_REPO.json").write_text(json.dumps({"measured": {"read_files": 77}}), encoding="utf-8")
+    check("readme platform: its own measured number", "開場固定讀 77 份文件" in load_tool_240("readme_build").of_folder(folder)[1]["README.md"])
+    module, says = load_tool_240("readme_check"), json.loads((folder / "templates/readme/claims.json").read_text(encoding="utf-8"))["claims"][0]["says"]
+    for name, own, want in (("said in another way, with a test", ["三步開始", "test_ki_003_registered_test_removed_fails"], ""), ("said in another way, not on the page", ["不在頁上的話", "test_ki_003_registered_test_removed_fails"], "does not say '不在頁上的話'"),
+                            ("with a test nobody has", ["三步開始", "test_x"], "test_x is not a registered test"), ("without a test", ["三步開始"], "no test for")):
+        (folder / "README_REPO.json").write_text(json.dumps({"claims": {says: own}}), encoding="utf-8")
+        found = module.claim_problems(lambda path: (folder / path).read_text(encoding="utf-8") if (folder / path).is_file() else None)
+        check(f"readme platform: a claim {name}", any(want in p for p in found) if want else not found, found)
     (folder / "README_REPO.json").write_text(json.dumps({"words": {"end": {"hh": ["x", "x"]}}}), encoding="utf-8")
     expect("readme platform: a word that is not in the picture is an error", "readme_build.py", 2, "--repo", folder, says="README_BUILD: INVALID ValueError")
 
@@ -240,6 +248,8 @@ def test_610_readme_counts(tmp):
     expect("readme 610: and the page that says the old number is stale", "readme_build.py", 1, "--repo", folder, says="STALE README.md")
     here = TOOLS.parent / "templates/readme"
     raw, told = json.loads((here / "check_times.json").read_text(encoding="utf-8")), json.loads((here / "measured.json").read_text(encoding="utf-8"))["values"]
+    own = TOOLS.parent / "README_REPO.json"  # a platform's START.md has a line or two more
+    told.update(json.loads(own.read_text(encoding="utf-8")).get("measured", {}) if own.is_file() else {})
     for name, key in (("git status", "status"), ("npm test", "npm"), ("git push", "push")):
         runs = sorted(raw[name])
         found = [statistics.median(runs), runs[int(len(runs) * 0.9)], runs[-1]]
@@ -266,6 +276,11 @@ def test_610_readme_moments(tmp):
     figure = (TOOLS.parent / "templates/readme/figures/moments-wide.svg").read_text(encoding="utf-8")
     stop = next(k for k, v in words.items() if v[0] == "會停")
     check("readme 610: two of them stop", figure.count("{{" + stop + "}}") == 2, figure.count("{{" + stop + "}}"))
+    own = TOOLS.parent / "README_REPO.json"  # a platform has moments of its own: each has to stand in its adapter
+    changed = json.loads(own.read_text(encoding="utf-8")).get("words", {}).get("moments", {}) if own.is_file() else {}
+    adapter = "\n".join(p.read_text(encoding="utf-8") for p in TOOLS.parent.glob("adapters/*/*") if p.suffix in (".py", ".json"))
+    lost = [w for w in ({**words, **changed}[k] for k in words) for w in [w if isinstance(w, str) else w[0]] if changed and re.fullmatch(r"[A-Za-z][A-Za-z_ -]+", w) and w.split()[-1] not in adapter]
+    check("readme 610: a platform's own moments stand in its adapter", not lost, lost)
 
 
 I610_README_MENTIONS = {  # file: how many lines name README.md / README.en.md, and why that is no order to an AI to read the page

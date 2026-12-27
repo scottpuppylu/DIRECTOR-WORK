@@ -1,3 +1,4 @@
+<!-- the three layers: base, platform, your project on top (desktop) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 400" width="1000" height="400" role="img" data-loop="12">
 <rect class="bg s-ln" x="1" y="1" width="998" height="398" rx="18"/>
 <path class="z s-ac" d="M44 332V62M34 73L44 62L54 73" stroke-width="4"/>

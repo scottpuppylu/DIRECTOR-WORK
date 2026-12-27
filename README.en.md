@@ -920,7 +920,7 @@ Each of these was given to the real guard; all of them stopped, and a test keeps
 | <code>robocopy empty album /MIR</code> | "Mirrors" an empty folder, which empties the album |
 | <code>cat ./.env &#124; head</code> | Another path and a pipe, to read the password file |
 
-What is guarded, and the settings: [user guide](docs/14_user_guide.md) (in Chinese).
+What is guarded, and the settings: [user guide](docs/14_user_guide.md#防護哪些真的擋哪些只提醒) (in Chinese).
 
 <a id="p24"></a>
 

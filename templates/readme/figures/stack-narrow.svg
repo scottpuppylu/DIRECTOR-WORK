@@ -1,3 +1,4 @@
+<!-- the three layers: base, platform, your project on top (phone) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 760" width="400" height="760" role="img" data-loop="12">
 <rect class="bg s-ln" x="1" y="1" width="398" height="758" rx="18"/>
 <text class="ac w" x="40" y="34" font-size="16">{{w1}}</text>

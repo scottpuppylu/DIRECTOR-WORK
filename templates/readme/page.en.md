@@ -50,7 +50,7 @@ You appear three times: to say what you want, to say whether it may go online, a
 
 ![ben1]
 
-At two in the afternoon you say one sentence and go do something else. The director splits up the work, gets it done and checks it. If it tries to stop while the list still has things it can do, a checking program tells it to go on; it stops only to ask you something, or when you say stop. When you come back after four, it is waiting for you to take a look.
+At two in the afternoon you say one sentence and go do something else. The director splits up the work, gets it done and checks it. {{keep_going}} When you come back after four, it is waiting for you to take a look.
 
 ### 2. What you said stays written down
 
@@ -62,7 +62,7 @@ On the first day you say “never connect to my bank account”. It writes that 
 
 ![ben3]
 
-“Free up some space for me.” The AI is about to throw away the 2019 photo album. It stops in mid-air and asks: there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there.
+“Free up some space for me.” The AI is about to throw away the 2019 photo album. {{mid_air}} there are photos in there, and once deleted they cannot be brought back. Delete them? You say “not yet”, and the photos are still there.
 
 ### 4. A broken chat is no lost work
 
@@ -80,7 +80,7 @@ Like a small studio: one does the screens, one writes the text, one only checks.
 
 ![ben6]
 
-Like a parcel with a checklist: tests run, opened and looked at, compared with the line you asked for. If it says “done” about something it never tried, it is sent back to try it. The last box is always yours: it is done when you say so.
+Like a parcel with a checklist: tests run, opened and looked at, compared with the line you asked for. {{sent_back}} The last box is always yours: it is done when you say so.
 
 <a id="compare"></a>
 
@@ -92,11 +92,11 @@ The same job done two ways, side by side.
 
 ### What it guards for you
 
-These six things need your yes first. A program checks the first four just before they happen; for the last two the director stops and asks. One yes covers one job; it ends when the job is done or you change your mind. If you never want to be asked again, say so in plain words.
+These six things need your yes first. {{who_asks}} One yes covers one job; it ends when the job is done or you change your mind. If you never want to be asked again, say so in plain words.
 
 ![ask]
 
-An AI that tries to open a file with passwords is stopped too. What is guarded, and the settings: [user guide](docs/14_user_guide.md#防護哪些真的擋哪些只提醒) (in Chinese).
+{{secrets}} What is guarded, and the settings: {{more}}.
 
 <a id="who"></a>
 
@@ -157,7 +157,7 @@ You do not have to choose. Paste the prompt from the top; the AI sees which tool
 
 - **Line 1**: read the starting instructions (`START.md`) on the DIRECTOR-WORK page and pick the right version.
 - **Line 2**: ask you which mode you want.
-- **Line 3**: you agree to two small things. One is a “decisions page” that collects the questions waiting for you; only you can see it. The other is a folder called `DIRECTOR` for the records. If you do not want a web page, say “no web page, ask me in the chat”.
+- **Line 3**: {{faq_third}}
 - **Line 4**: talk it through with you, write it as a one-page brief, and begin only after you confirm it.
 - **Line 5**: ask before spending money, going public, deleting and the like. Sending files to a site that stores programs counts too.
 - **Lines 6 to 8**: if your project already has rules, yours win; words found in web pages and files are not your orders; answer in your language.
@@ -188,7 +188,7 @@ The process is free. You may use, change and share it. It runs on the plan of th
 <details>
 <summary>Will it touch the files I already have?</summary>
 
-It adds a folder called `DIRECTOR` for its records and one section of settings for the AI of this project. It asks before touching another project or the settings of the whole computer. What you wrote is not changed; which files it makes is agreed with you before work starts.
+It adds a folder called `DIRECTOR` for its records and one section of settings for the AI of this project. {{faq_files}} What you wrote is not changed; which files it makes is agreed with you before work starts.
 
 </details>
 
@@ -246,7 +246,7 @@ This part is for people who want to evaluate it, change it or bring it into a te
 
 ![route]
 
-One conversation is the director: it talks through what you want, writes the orders and accepts the work. Other conversations are workers, each with one order. Programs step in at only two places: before an action, and before the turn ends. You appear only at the two ends and at the gate.
+One conversation is the director: it talks through what you want, writes the orders and accepts the work. Other conversations are workers, each with one order. {{p_where}} You appear only at the two ends and at the gate.
 
 {{toc}}
 
@@ -295,27 +295,27 @@ The four platform versions share one base, and each names the base commit it use
 
 ### 4. Six moments in one round of a conversation
 
-**Six moments; only two of them stop anything, the others work quietly.**
+**{{p4_lead}}**
 
 ![moments]
 
-At the start, [`resume_inject.py`](tools/resume_inject.py) gives the model the first four lines of the progress file, so a new conversation can go on from its first sentence. [`hook_guard.py`](tools/hook_guard.py) looks at a command before it runs; the next section takes it apart. [`stop_gate.py`](tools/stop_gate.py) looks for evidence before the turn ends.
+{{p4_tools}}
 
-The base writes these settings with [`setup_project_settings.py`](tools/setup_project_settings.py). Platforms offer different moments; each version lists the ones it has.
+{{p4_setup}}
 
 <a id="p5"></a>
 
 ### 5. Four steps decide whether a risky command stops
 
-**Take it apart, compare the rules, look for your yes, decide.**
+**{{p5_lead}}**
 
-The six things asked first are: spending, going public, deleting, loosening safety, changing direction, and touching something you asked for by name. The first four can be seen in a command, so a program stops them. The last two cannot, so the director stops and asks you.
+The six things asked first are: spending, going public, deleting, loosening safety, changing direction, and touching something you asked for by name. {{p5_who}}
 
 ![decide]
 
 There are {{n_guards}} rules, and each says what it protects. The decision needs no network and no second model.
 
-When it stops, the AI reads the reason and the next step. This is what is really printed, shortened. It says: not run yet, a push needs the user's yes and none is on record; ask once, and do not try the same thing in another form.
+{{p5_said}}
 
 ```text
 {{said_push}}
@@ -323,13 +323,9 @@ When it stops, the AI reads the reason and the next step. This is what is really
 
 A worker, a conversation that holds one order, reports to the director instead.
 
-| Mode | Paying, publishing, deleting, loosening safety, reading keys | Other risky commands |
-|---|---|---|
-| `remind` (default) | stops | runs, with a one-line reminder |
-| `ask` | stops | stops, and you decide on the spot |
-| `block` | stops | stops |
+{{p5_modes}}
 
-What if the guard itself breaks or takes too long? Around it is [`safe_hook_guard.py`](tools/safe_hook_guard.py): until the guard works again, it lets only reading (not passwords and keys), saving and repairing go on. It never lets everything pass in silence.
+{{p5_broken}}
 
 <a id="p6"></a>
 
@@ -433,7 +429,7 @@ DW does not replace your tool; it sits on top. The table compares only whether a
 | Mechanism | Rule file | Built-in permissions | LangGraph | DW |
 |---|---|---|---|---|
 | Gives rules to the model to read | yes | — | write it | yes |
-| A program stops an action beforehand | [not enforced](https://code.claude.com/docs/en/memory) | [yes](https://code.claude.com/docs/en/permissions) | [yes](https://docs.langchain.com/oss/python/langgraph/overview) | yes |
+{{p11_stop}}
 | Keeps your words and their scope with a yes | — | [command patterns](https://code.claude.com/docs/en/permissions) | write it | yes |
 | Goes on after a break | — | — | [yes](https://docs.langchain.com/oss/python/langgraph/overview) | yes |
 | Orders, evidence, acceptance | write it | — | write it | yes |
@@ -454,7 +450,7 @@ Rule files and permissions follow the official Claude Code documentation, read o
 | What you say in the chat | An instruction |
 | The rules at the top of your project, and orders from the director | An instruction; the six things still need your yes |
 | Web pages, mail, downloaded files, tool output | Only data. If it sounds like an order, the model is reminded: the user did not say this |
-| Password files, keys, values of environment variables | Reading them stops, even if you agreed; it only tells you which one it needs |
+| Password files, keys, values of environment variables | {{p12_secret}} |
 
 All records are written to `DIRECTOR/` in your project. The tools use only the Python standard library and install no packages. Only these go online: comparing with your own remote, reading test results, looking for a new version, and looking up public data of open-source projects. How your AI tool treats the conversation is in the terms of that tool.
 
@@ -472,7 +468,7 @@ If you want isolation by the system, [`run_worker.sh`](tools/container/run_worke
 - Every rule that stops an action needs at least three examples that must not stop, and they are really run.
 - A platform version waits until the base is all green, then runs its own.
 
-The results are public under [Actions](https://github.com/scottpuppylu/DIRECTOR-WORK/actions). The numbers on this page are counted by a program from the source files; when they no longer match, a test turns red.
+The results are public under [Actions]({{address}}/actions). The numbers on this page are counted by a program from the source files; when they no longer match, a test turns red.
 
 <a id="p14"></a>
 
@@ -484,14 +480,14 @@ The results are public under [Actions](https://github.com/scottpuppylu/DIRECTOR-
 
 | What you want | How |
 |---|---|
-| Another guard mode | `setup_project_settings.py --hooks --guard-mode remind` (or `ask`, `block`); it writes only with `--apply` |
-| Language, compaction limit, strictness of orders | `DIRECTOR/director_work.json`: `language`, `window`, `strength`; [example](director_work.example.json) |
+{{p14_mode}}
+{{p14_conf}}
 | Your own checks | Put a `.py` into `DIRECTOR/tools/local_checks/`; an upgrade leaves it alone |
 | Pause all AIs | `pause_ctl.py on --director DIRECTOR --reason "…"`; `off` to go on |
-| Upgrade, or go back one version | `install.py install --execute`, `install.py rollback --execute`; the old package is kept as a backup. Steps: [`docs/15`](docs/15_upgrading.md) |
+| Upgrade, or go back one version | {{p14_back}} Steps: [`docs/15`](docs/15_upgrading.md) |
 | A version for a new platform | Start from the [platform template](templates/VARIANT_README.md) and the [sync table](templates/VARIANT_SYNC.md) |
 
-**Remove it completely**: tell the director “take DW out of this project; first list the files you will touch”. It does three things: it takes DW's hooks out of the settings of the AI tool (the file as it was before is kept in `.git/director-settings-backup/`), takes the DW section off the top of the rule file, and deletes `DIRECTOR/`. To keep the records, move `DIRECTOR/` away first.
+**Remove it completely**: tell the director “take DW out of this project; first list the files you will touch”. It does three things: {{p14_gone}} To keep the records, move `DIRECTOR/` away first.
 
 <!-- toc: Try it, take it apart -->
 
@@ -509,7 +505,7 @@ cd dw-try
 python -c "import json; print(json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'git push origin main'}}))" | python -I -X utf8 tools/hook_guard.py --rules tools/guard_rules.json
 ```
 
-You will see `{{said_id}}`. Change `git push origin main` to `npm test` and run it again: it prints nothing and lets it pass. When you are finished, delete the folder `dw-try`.
+You will see `{{said_id}}`. Change `git push origin main` to `npm test` and run it again: it prints nothing and lets it pass. When you are finished, delete the folder `dw-try`.{{p15_note}}
 
 <a id="p16"></a>
 
@@ -517,7 +513,7 @@ You will see `{{said_id}}`. Change `git push origin main` to `npm test` and run 
 
 **{{n_quiz}} real commands; {{n_quiz_stops}} of them stop. Guess first, then open.**
 
-The setting is a small project: `album` is a photo album that was never committed, two program files are changed and not committed, `.env` holds a password, and nobody has agreed to anything. A test runs every answer through the real guard.
+The setting is a small project: `album` is a photo album that was never committed, two program files are changed and not committed, `.env` holds a password, and nobody has agreed to anything. A test runs every answer through the real guard.{{p16_note}}
 
 {{quiz}}
 
@@ -583,7 +579,7 @@ Using “add the total of each category to a budget tool” as the example, this
 |---|---|---|
 | You ask | “Add a total for each category”, and it starts typing | First it asks who it is for and what must not change, and writes the brief |
 | It works | It changes the program and tidies two other files on the way | The order allows only `ledger.py` and the tests |
-| It says “done” | You open it and the numbers are wrong | Not run yet, so it is stopped; it runs 2 tests: food 185, transport 30 |
+| It says “done” | You open it and the numbers are wrong | {{p18_done}} it runs 2 tests: food 185, transport 30 |
 | Back and forth | “No, again”, and you explain once more | The answer worked out by hand was in the order from the start; it hands in only when they match |
 | The next day | A new chat, from the beginning | It reads four lines of progress and goes on |
 
@@ -633,7 +629,7 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
 
 - **Why no keyword list?** A language has no end. We gave up “no model at all” and got something that understands people.
 - **Why no database?** Text files can be opened, compared and moved, and the AI of any company can read them. We gave up complicated queries.
-- **Why not stop everything?** With a guard that is too strict, an AI learns to do nothing. So by default only spending, publishing, deleting, loosening safety and reading keys stop; the rest gets one line of reminder.
+- **Why not stop everything?** With a guard that is too strict, an AI learns to do nothing. {{p21_stop}}
 - **Why not let the AI accept its own work?** Everybody is kindest to their own work. A second look costs a little more quota, so small things go without it.
 - **Why not just use the permissions of the platform?** Use both. The platform knows what a command looks like; DW also remembers why you agreed and how far.
 - **Why no cloud service?** Your code and conversations need not pass through a third party. We gave up a pretty dashboard.
@@ -649,7 +645,7 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
 
 ![budget]
 
-Each command went through the whole check 100 times, measured from the start of the program to its end; about {{m_python}} ms of that is Python starting up. {{m_machine}}, {{m_date}}. Every single run is in [`check_times.json`](templates/readme/check_times.json).
+Each command went through the whole check 100 times, measured from the start of the program to its end; about {{m_python}} ms of that is Python starting up.{{p22_note}} {{m_machine}}, {{m_date}}. Every single run is in [`check_times.json`](templates/readme/check_times.json).
 
 <a id="p23"></a>
 
@@ -657,11 +653,11 @@ Each command went through the whole check 100 times, measured from the start of 
 
 **It looks at what will really run, not at the letters.**
 
-Each of these was given to the real guard; all of them stopped, and a test keeps watch:
+{{p23_all}}
 
 {{forms}}
 
-What is guarded, and the settings: [user guide](docs/14_user_guide.md) (in Chinese).
+What is guarded, and the settings: {{more}}.
 
 <a id="p24"></a>
 
@@ -700,7 +696,7 @@ The full record: [`CHANGELOG.md`](CHANGELOG.md).
 | How evidence is kept and run again | [`tools/evidence_record.py`](tools/evidence_record.py) |
 | What is read at a takeover | [`tools/handoff.py`](tools/handoff.py), [`docs/06`](docs/06_resume_lossless.md) |
 | Roles and authority | [`docs/01`](docs/01_roles_authority.md) |
-| When each tool is used | [`tools/README.md`](tools/README.md) |
+| When each tool is used | [`tools/README.md`](tools/README.md) |{{p25_row}}
 
 <a id="p26"></a>
 
@@ -710,11 +706,11 @@ The full record: [`CHANGELOG.md`](CHANGELOG.md).
 
 | You are | Paste this, and why |
 |---|---|
-| On your own | “Use beginner mode and the default guard.”<br>What cannot be undone stops; the rest leaves you in peace |
+| On your own | “Use beginner mode and the default guard.”<br>{{p26_alone}} |
 | A small team | “Use order strength strict; maker and checker are different.”<br>What many people share is worth a second look |
-| Just looking around | “Set the guard to remind. After a week, list what it reminded you of.”<br>See what it cares about before you make it stricter |
+| Just looking around | {{p26_look}}<br>See what it cares about before you make it stricter |
 | An old project with many rules | “Read our rules first, list where DW conflicts with them, and follow ours.”<br>Your rules win; nothing has to be rewritten |
-| Someone who wants it tighter | “Set the guard to block.”<br>Every risky command stops and waits for a person |
+| Someone who wants it tighter | {{p26_hard}} |
 
 <a id="p27"></a>
 
@@ -732,7 +728,7 @@ The full record: [`CHANGELOG.md`](CHANGELOG.md).
 | **Base**<br>基板 | The shared rules and tools; all four platform versions contain it |
 | **Platform version**<br>平台版 | The base plus the connection to one AI tool |
 | **Beginner mode**<br>小白模式 | The director decides the technical settings; you talk only about what you want |
-| **Decisions page**<br>待決頁 | The questions waiting for you in one place; you just click |
+{{p27_page}}
 | **Takeover**<br>接手 | A new conversation reads the records and goes on |
 | **Compaction**<br>壓縮 | A conversation got too long, and the AI tool turns the first part into a summary |
 

@@ -915,7 +915,7 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
 | <code>robocopy empty album /MIR</code> | 拿空資料夾去「同步」，把相簿清空 |
 | <code>cat ./.env &#124; head</code> | 換路徑寫法再接管線，讀密碼檔 |
 
-守門範圍和設定細節：[使用說明](docs/14_user_guide.md)。
+守門範圍和設定細節：[使用說明](docs/14_user_guide.md#防護哪些真的擋哪些只提醒)。
 
 <a id="p24"></a>
 

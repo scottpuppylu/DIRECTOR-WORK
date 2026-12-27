@@ -8,7 +8,8 @@
 
 Sources, all in templates/readme/ :
   repo.json      what differs between the repos; a repo's own README_REPO.json in its top folder goes over it, and its `words`
-                 {picture: {key: [中文, English]}} goes over text.json: a platform changes a few words, never a drawing
+                 {picture: {key: [中文, English]}} goes over text.json: a platform changes a few words, never a drawing; its `measured` goes
+                 over measured.json, and its `claims` {sentence of claims.json: [the sentence there, test, ...]} are read by readme_check.py
   page.md        the page: a line `@zh` / `@en` starts text of one language, `@@` goes back to both; `{{name}}` is a value of
                  repo.json; `![name]` is one picture (its alternative text is `alt` in text.json)
                  `page.en.md` is the English page (KI-537: a page this long is easier to write as two; readme_check.py holds them together)
@@ -169,7 +170,7 @@ def facts(read, source, lang="zh"):
         out["forms"] = told(["| 換成這種寫法 | 其實是 |", "| Written like this | What it really is |"], lang) + "\n|---|---|\n" + "\n".join(
             f"| <code>{html.escape(f['show'], quote=False).replace('|', '&#124;')}</code> | {told(f['about'], lang)} |" for f in data(here + "quiz.json")["forms"])
     if any(name.startswith("m_") for name in wanted):
-        out.update({"m_" + key: str(told(value, lang) if isinstance(value, list) else value) for key, value in data(here + "measured.json")["values"].items()})
+        out.update({"m_" + key: str(told(value, lang) if isinstance(value, list) else value) for key, value in {**data(here + "measured.json")["values"], **json.loads(read("README_REPO.json") or "{}").get("measured", {})}.items()})
     if "toc" in wanted:
         rows, now = [], None
         for line in source.split("\n"):

@@ -1,3 +1,4 @@
+<!-- several workers: who may touch which file, handing in, merging (desktop) -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 478" width="1000" height="478" role="img">
 <rect class="bg s-ln" x="1" y="1" width="998" height="476" rx="18"/>
 <path class="z s-mu" d="M344 74C400 74 400 196 452 196" stroke-width="2.5"/>

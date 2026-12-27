@@ -22,7 +22,8 @@ What it checks (a `## ` heading inside a ``` block does not count):
               every picture and link in the repo is there and a picture has alternative text; pictures keep to PICTURE_KB / PAGE_KB (what one reader loads);
               the start prompt stands before every picture and every folded part; before the place `pro` neither the text nor the words in
               the pictures use a word of the trade (TRADE; the start prompt may) (KI-537);
-              templates/readme/claims.json: every sentence it lists is on the page and its tests are registered, and every benefit and every
+              templates/readme/claims.json: every sentence it lists (or what `claims` of README_REPO.json puts there: a platform that keeps the
+              promise in another way names its own tests) is on the page and its tests are registered, and every benefit and every
               part for professionals has a line there (KI-537);
               START.md begins with the section of templates/readme/choose.md, word for word (so it is the same in the five repos);
               the pages and pictures are what readme_build.py makes from templates/readme/;
@@ -46,6 +47,7 @@ import sys
 import tarfile
 
 SERIES = ("DIRECTOR-WORK", "cld-DIRECTOR-WORKER", "dsh-DIRECTOR-WORKER", "cdx-DIRECTOR-WORKER", "agy-DIRECTOR-WORKER")
+ADAPTERS = ("claude", "codex", "deepseek", "antigravity")  # adapters/<name>/REGRESSIONS.json: the tests a platform adds
 SERIES_SECTION = "所屬系列"
 SHARED_SECTIONS = ("跨變體借用", "換手提示詞", "版號規則", "CHANGELOG", "致謝")  # base and variant (audit 300 section 4)
 VARIANT_SECTIONS = ("新增", "沿用上游", "拿掉", "跨變體借用", "安裝", "換手提示詞", "版號規則", "CHANGELOG", "致謝")
@@ -234,7 +236,13 @@ def claim_problems(get):
         return ["MISSING templates/readme/claims.json or tools/REGRESSIONS.json: nothing says which test holds a promise of the page"]
     claims, known, problems = json.loads(claims), {t["name"] for t in json.loads(tests)["tests"]}, []
     text = re.sub(r"\]\([^)]*\)|[\[`*]", "", text)
+    own = json.loads(get("README_REPO.json") or "{}").get("claims", {})
+    problems += [f"BAD README_REPO.json claims: claims.json has no {says!r}" for says in own if says not in {one["says"] for one in claims["claims"]}]
+    for adapter in ADAPTERS if own else ():
+        known |= {t["name"] for t in json.loads(get(f"adapters/{adapter}/REGRESSIONS.json") or '{"tests": []}')["tests"]}
     for one in claims["claims"]:
+        if one["says"] in own:
+            one = {"says": own[one["says"]][0], "tests": own[one["says"]][1:]}
         if one["says"] not in text:
             problems.append(f"BAD claims.json: the page does not say {one['says']!r} any more")
         problems += [f"BAD claims.json: {test} is not a registered test ({one['says'][:20]})" for test in one["tests"] if test not in known]
