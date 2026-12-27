@@ -454,6 +454,17 @@ LIST_AGAIN = "先對一下前面那份「現成的」：有就用或改它，交
 LIST_ASK = "先看「現成的」清單：dw.py have \"要做的事\"；有就用或改它，交給別人做也一樣"
 LINE_WAYS = "dw.py done 報告 工單：交件前一次查完｜dw.py pretest：送測前；做法：驗收 docs/07"
 LIST_WAYS = "做法：主動發想 docs/01、談需求 docs/12、派工 docs/02、驗收 docs/07、記住他說的 docs/06b、省額度 docs/04、教訓 docs/10"
+# What somebody gets who asks by himself (dw.py have): each way with what it does and the call for it, in place of the index above. 2026-12-27, trials with a real model: with
+# these lines it built on the checks that are installed, with the index alone it had read the same list and wrote its own from nothing.
+WAYS = (
+    "這些做法已經裝好、每天在用；要訂的是其中一種就接著用，只補缺的：",
+    "- 發想：每一步先想有沒有更好的做法，大事先查別人怎麼做再提案（PURPOSE.md、docs/01、docs/06b）",
+    "- 談需求：BRIEF.md 每項寫「怎麼算做到」，使用者確認才開工（docs/12）",
+    "- 派工：工單寫範圍和驗收條件，`dw.py dispatch 工單`（docs/02）",
+    "- 檢查、驗收：`dw.py done 報告 工單` 逐條對；測試前 `dw.py pretest`；成品要真的打開看（docs/07）",
+    "- 記住他說的：要求在 REQUESTS.md、決定在 DECISION_REGISTER.md，`dw.py list` 列出還沒做的（docs/02）",
+    "- 續接、額度、教訓：docs/06、docs/04、docs/10",
+)
 LIST_MOMENTS = "dw.py dispatch 工單｜done 報告 工單｜list｜usage｜pretest｜health：派工前、交件、還沒做的、額度、送測前、設定，各一次查完"
 LIST_DW, LIST_OWN, LIST_ORDERS = 720, 780, 700  # token_size() of DW's part, of the project's and of its past orders; ten times as many make none of them longer
 COMMAND_HEAD = re.compile(r"指令|命令|怎麼跑|執行|用法|commands?\b|usage\b|how to run", re.I)
@@ -661,6 +672,12 @@ def ways(director=None, repo=None, whole=False, line=None):
         out.append(head + "；".join(said) + (f"；還有 {len(rows) - len(said)} 個在檔裡" if len(said) < len(rows) else ""))
         left -= token_size(out[-1])
     return "\n".join(filter(None, [*out, last, "" if line else past_orders(director, whole)]))
+
+
+def with_ways(text):
+    """The answer to somebody who asks: TEXT (the list, or the line that reminds of it) with WAYS in place of the index."""
+    full = "\n".join(WAYS)
+    return text.replace(LIST_WAYS, full) if LIST_WAYS in text else f"{text}\n{full}"
 
 
 LIST_MARK, LIST_EVER = "559", "559 ever"  # in said_lines.json: a compaction clears the first (rule_hints.said_anew), not the second

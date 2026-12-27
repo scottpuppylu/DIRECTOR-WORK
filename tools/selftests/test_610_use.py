@@ -561,7 +561,7 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     before the reader once, when something new begins; later one line reminds of it, or after a compaction says how to see it. The programs are loaded once; one call of
     each kind goes through the real hook."""
     have, table = load_tool_240("have_it"), load_tool_240("tool_use").table()
-    root, named = TOOLS.parent, "\n".join((have.LIST_WAYS, have.LIST_MOMENTS.replace("｜", " dw.py ")))
+    root, named = TOOLS.parent, "\n".join((have.LIST_WAYS, have.LIST_MOMENTS.replace("｜", " dw.py "), *have.WAYS))
     calls = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "dw.py"), "--help"], capture_output=True, encoding="utf-8", errors="replace").stdout
     missing = [d for d in re.findall(r"docs/(\d+\w?)", named) if not list((root / "docs").glob(f"{d}_*.md"))] + [c for c in re.findall(r"dw\.py (\w+)", named) if f"dw.py {c}" not in calls]
     check("529: every document and call the list names is there", named.count("docs/") >= 6 and named.count("dw.py ") >= 6 and not missing, missing)
@@ -575,6 +575,15 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     project = u610_project(tmp, "u529w", {"DIRECTOR/PLAN.md": "# 計劃\n"})
     code, out = u610_have(project, "幫我設計一套檢查流程", apart)
     check("529: a general request gets the ways that are installed", code == 0 and "done 報告 工單" in out and "RULES_TEXT.jsonl，搜檔名" in out, (code, out[:900]))
+    needs = ("檢查、驗收：`dw.py done 報告 工單` 逐條對；測試前 `dw.py pretest`；成品要真的打開看", "已經裝好、每天在用；要訂的是其中一種就接著用，只補缺的", "BRIEF.md 每項寫「怎麼算做到」")
+    check("529: with what each does, not only where it is written (three trials read the index alone and wrote their own)", all(w in out for w in needs), out[:1500])
+    told_before = have.with_ways(have.LIST_AGAIN)  # he had the list already
+    check("529: also to somebody who had the list, and never the index beside them", all(w in told_before for w in needs) and have.LIST_WAYS not in out, told_before)
+    whole = apart / "dw.py"
+    source = whole.read_text(encoding="utf-8")
+    whole.write_text(source.replace("have.with_ways(", "("), encoding="utf-8")
+    killed("529 the ways themselves", source.count("have.with_ways(") == 2 and not all(w in u610_have(project, "幫我設計一套檢查流程", apart)[1] for w in needs))
+    whole.write_text(source, encoding="utf-8")
     hints = u610_rules()
     files = {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/RESUME_STATE.md": "PROGRESS: x\nDOING: x\nNEXT_STEP: x\nCOMMS: x\n", "DIRECTOR/ASSET_INDEX.tsv": "a\tb\n", "DIRECTOR/orders/WO-8_faces.md": "# WO-8 每位隊友自己的臉\n", "DIRECTOR/orders/WO-9_LOOKS.md": "# WO-9 — XX-LOOKS-001\n\n**可以自己換的髮型**\n",
              **{f"DIRECTOR/orders/WO-SYNC-{n}.md": f"# WO-SYNC-{n} 把規則同步到第 {n} 版\n" for n in (31, 32)},
