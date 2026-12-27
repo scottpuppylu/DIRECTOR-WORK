@@ -606,6 +606,8 @@ def test_610_529_ways_that_are_named_are_there(tmp):
           "照意思挑" not in event("SendMessage", {"to": "引擎", "message": "好，另寫一個"}, "l-00"), "")
     told = u610_event(root, "PreToolUse", "Agent", {"prompt": "排好幾件工作，看哪些可以同時開工，寫成一張表。"}, "l-1")  # the real hook: in one piece
     check("559: the first work that goes out brings the list: DW's tools by the need", all(w in told for w in ("completion 計畫做到幾成、誰等誰、哪些能同時開工", "check_inventory", "照意思挑", "主動發想 docs/01")), told)
+    check("529: that list too says what is installed and how work is proved, and so does the form of an order (nine replayed conversations: nobody who got work was told)",
+          "已裝好、每天在用，接著用，只補缺的" in told and "檢查和驗收 docs/07（done 逐條對、先 pretest" in told and "`dw.py done 報告 工單`" in (TOOLS.parent / "templates/WORK_ORDER.md").read_text(encoding="utf-8"), told[-900:])
     check("559: the project's own: its table of commands, its scripts, its lists", all(w in told for w in ("engine/CHECKS.md（3）", "Matches full of what hardly happens", "board.py 誰先用顯示卡", "note.sh back up the records", "ASSET_INDEX.tsv")), told)
     check("559: what was made before: by its title, by the line under a title that is only a code, a series once", "orders/（4）" in told and "每位隊友自己的臉" in told and
           "可以自己換的髮型" in told and told.count("把規則同步") == 1, told)
