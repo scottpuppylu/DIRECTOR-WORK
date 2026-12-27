@@ -20450,7 +20450,7 @@ def test_runtime_guards_400(tmp):
           out + err)
     code, out, err = gate("no heading here\n", {"session_id": "s9", "last_assistant_message": "x"})
     check("n16: a list without its heading is given one and stops nothing (6.1.0 KI-555)",
-          code == 0 and "TODO_UNKNOWN" not in out + err and rs.read_text(encoding="utf-8") == "no heading here\n## TODO\n", out + err)
+          code == 0 and "TODO_UNKNOWN" not in out + err and rs.read_text(encoding="utf-8") == "no heading here\n\n## TODO\n", out + err)
     tasks = d / "tasks.json"
     tasks.write_text(json.dumps({"todos": [{"content": "json task", "status": "in_progress"}]}), encoding="utf-8")
     config(usage={"file": "usage.json"}, stop_gate={"todo_json": "tasks.json", "wake_file": "RS.md", "state_dir": "state"})
@@ -20504,8 +20504,8 @@ def test_runtime_guards_400(tmp):
             ("n17_no_wake", [("    missing = [w for w in need if w not in wakes] if need is not None else [] if wakes else "
                               "[\"any one (5h or week)\"]", "    missing = []")],
              "BLOCKED_ON_PO", todo, "PASS"),
-            ("n16_all_done_ignored", [("    if not open_items and not blocked:", "    if False:")], "x",
-             "## TODO\n- [x] a\n", "BLOCK")):
+            ("n16_all_done_ignored", [("    if not open_items and not blocked:", "    if False:"),
+                                      ("    if not due and not blocked:", "    if False:")], "x", "## TODO\n- [x] a\n", "BLOCK")):
         module = mutant(TOOLS / "stop_gate.py", swaps, name)
         if module is None:
             continue
@@ -41235,7 +41235,7 @@ def c3w_project(tmp, name, runtime=None, extra=None, files=None):
 
 
 C3W_DONE = "# RESUME\n## TODO\n- [x] all done\n"
-C3W_OPEN = "# RESUME\n## TODO\n- [ ] item two\n"
+C3W_OPEN = "# RESUME\n## TODO\n- [ ] item two owner=WO-1 due=2026-12-20\n"
 
 
 def test_c3w_hook1_rule_hints_wired(tmp):

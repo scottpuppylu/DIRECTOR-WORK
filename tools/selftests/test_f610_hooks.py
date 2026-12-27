@@ -448,21 +448,22 @@ def test_f610_556_a_busy_pc_opens_nothing(tmp):
         return done.returncode, "HOOK_BUSY" in done.stdout + done.stderr, time.monotonic() - began
     repo = f610_repo(tmp / "f610_556_repo")
     _write_text(repo / "a.txt", "not saved")
-    code, busy, took = late(folder / "safe_hook_guard.py", "git reset --hard HEAD~1")
-    check("f610 556 five seconds of a slow start are part of the six", (code, busy) == (2, True) and took < 10.5, (code, busy, took))
-    check("f610 556 the same, counted from after the start", late(f556_copy(folder / "old", {"safe_hook_guard.py": ("answer_by - under_way())", "answer_by)")}, folder) / "safe_hook_guard.py", "git reset --hard HEAD~1")[2] > 10.5)
+    f502_write(repo, {"new.txt": "n"})
+    old = f556_copy(folder / "old", {"safe_hook_guard.py": ("answer_by - under_way())", "answer_by)")}, folder)
     # the whole guard, with one thing that never answers
     git = {"hook_guard.py": ("    left = min(GIT_WAIT, ", "    time.sleep(60)\n    left = min(GIT_WAIT, ")}
     hints = {"rule_hints.py": ("    off, book = set(settings(repo)", "    import time\n    time.sleep(60)\n    off, book = set(settings(repo)")}
     first = {"rule_hints.py": ('    looked = talk.pop("looked", None)\n', '    looked = talk.pop("looked", None)\n    import time\n    time.sleep(60)\n')}
-    f502_write(repo, {"new.txt": "n"})
     rows, bad = [], ("git reset --hard HEAD~1", "git clean -fd")
     for name, change, want in (("git", git, (2, 0)), ("the other reminders", hints, (2, 0)), ("the user's yes", first, (2, 2))):
         tools = f556_copy(tmp / ("f610_556_" + name.split()[-1]), change)
         rows += [(name, line, code, tools / "safe_hook_guard.py") for lines, code in zip((bad, ("npm test",)), want) for line in lines]
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(6) as pool:
+        started = [pool.submit(late, where / "safe_hook_guard.py", bad[0]) for where in (folder, old)]
         for (name, line, code, _), got in zip(rows, pool.map(lambda row: late(row[3], row[1], "9", "pass"), rows)):
             check(f"f610 556 {name} hangs: {line}: {'stops' if code else 'goes'}", got[0] == code and got[2] < 40, got)
+        (code, busy, took), before = started[0].result(), started[1].result()
+    check("f610 556 five seconds of a slow start are part of the six", (code, busy) == (2, True) and took < 10.5 < before[2], (code, busy, took, before))
     guard, real = load_tool_240("hook_guard"), subprocess.run
     guard.ROUND.update(asked={}, until=time.monotonic() - 1)
     try:

@@ -178,7 +178,7 @@ def look(tool, given, talk):
         raise RuntimeError("x")
     for word, stop in (("ONCE", True), ("SAY", False)):
         if word in said:
-            return {"text": f"{word}: 他說過「先做首頁」（{tool}, {sorted(talk)}）", "stop": stop, "key": word}
+            return {"text": f"{word}: 他說過「先做首頁」（{tool}, {sorted(set(talk) - {'looked'})}）", "stop": stop, "key": word}
 '''
 
 
