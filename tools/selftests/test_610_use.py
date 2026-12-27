@@ -118,7 +118,10 @@ def u610_start(root, source="startup", session="s-1"):
 
 def u610_work(root, tool, tool_input, session="s-1", **more):
     """What rule_hints.py gives the guard before the call: None or {"text", "stop", "key"}."""
-    return load_tool_240("rule_hints").before_work(tool, tool_input, {"transcript_path": str(root / "talk" / f"{session}.jsonl"), "session_id": session, "agent_id": None, "cwd": str(root), **more})
+    talk = root / "talk" / f"{session}.jsonl"
+    talk.parent.mkdir(exist_ok=True)
+    talk.touch()
+    return load_tool_240("rule_hints").before_work(tool, tool_input, {"transcript_path": str(talk), "session_id": session, "agent_id": None, "cwd": str(root), **more})
 
 
 def u610_before(root, tool, tool_input, session="s-1", **more):
@@ -186,6 +189,8 @@ def test_610_540_held_back_only_when_it_is_sure(tmp):
     said = u610_work(root, "Write", fast, "s-8")
     check("540s: no stop", not said or not said["stop"], said)
     told = u610_before(root, "Write", pack, "s-9")
+    lost = u610_work(root, "Write", pack, "s-10", transcript_path=str(root / "gone.jsonl"))
+    check("540s: a conversation nobody can remember: nothing is held, and it does not say so", lost and not lost["stop"] and "沒有停" in lost["text"] and "再做一次" not in lost["text"], lost)
     check("540s: why, in the words of both", "兩邊都寫到" in told and "檔名帶版本編號" in told.partition("兩邊都寫到")[2] and "tools/build.py" in told, told)
 
 
@@ -295,7 +300,7 @@ def test_610_540_a_yes_to_one_thing_is_none_to_another(tmp):
     """H-185S: not whether somebody thought of it but whether he agreed: doing it again is no yes. Only his own message is."""
     root = u610_project(tmp, "u540y", {"DIRECTOR/PLAN.md": "# 計劃\n"}, {"runtime": {"hints": {"approval_patterns": [r"^\s*send_report\b"]}}})
     talk = root / "talk" / "y-1.jsonl"
-    talk.parent.mkdir()
+    talk.parent.mkdir(exist_ok=True)
     row = lambda ident, role, text: json.dumps({"type": role, "uuid": ident, "timestamp": "2026-12-27T01:00:00Z", "sessionId": "y-1", "origin": {"kind": "human"} if role == "user" else None,  # noqa: E731
                                                 "message": {"role": role, "content": text}}, ensure_ascii=False) + "\n"
     talk.write_text(row("user-0001", "user", "週報寄給小組就好") + row("asst-0001", "assistant", "老闆那邊也可以寄"), encoding="utf-8")

@@ -40465,7 +40465,8 @@ def test_ki_180_edit_without_dispatch_reminds(tmp):
     check("ki180 DISPATCH with no dup check: quiet", edit("dir-1", "DIRECTOR/DIRECTOR_LOG.md", "DISPATCH WO-007 rev=1 sha=" + "a" * 64 + " | class=dev effort=high") == [])
     hints = load_tool_240("rule_hints")
     work = {"prompt": "修第二關載入時的當機：先重現，再找出是哪一張貼圖沒有放掉，修好後連續載入十次，把紀錄存到輸出資料夾，回報用了哪些檔案。"}
-    talk = {"transcript_path": None, "session_id": "dir-1", "agent_id": None, "cwd": str(repo)}
+    (repo / "talk.jsonl").touch()
+    talk = {"transcript_path": str(repo / "talk.jsonl"), "session_id": "dir-1", "agent_id": None, "cwd": str(repo)}
     first, second = hints.before_work("Agent", work, talk), hints.before_work("Agent", work, talk)
     check("ki180 the program finds the same work handed out before", first is None and second["stop"] and "H-543" in second["text"], (first, second))
 

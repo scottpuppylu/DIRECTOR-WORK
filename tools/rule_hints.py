@@ -975,11 +975,12 @@ def before_work(tool, given, talk):
         return None
     off, book = set(settings(repo)[0].get("off") or []), _read_json(state / STOPPED, {})
     found = [row for row in questions(tool, given, command, payload, repo, state, now) if row[0] not in off and not any(f"{session}:{key}" in book for key in row[1])]
-    stop = any(row[3] for row in found)
+    sure = any(row[3] for row in found)
+    stop = sure and os.path.isfile(str(talk.get("transcript_path") or ""))  # else the guard cannot remember what it said and holds nothing back
     if not found or stop and _round(state, session)[1].get("counts", {}).get("stops", 0) >= STOPS:
         _handed(state, handed_text(tool, given, payload) and (agent_prompt(tool, given) or str(given.get("prompt") or "")), now)
         return None
-    text, said, end = "還沒做，先看一眼：" if stop else "", [], "。看過再做一次就會執行" if stop else ""
+    text, said, end = "還沒做，先看一眼：" if stop else "沒有停，回頭看一眼：" if sure else "", [], "。看過再做一次就會執行" if stop else ""
     for rule_id, _, words, _ in sorted(found, key=lambda row: (not row[3], RANK.get(row[0], 3))):
         if not said or len(text + words + end) < SAY_MOST - 40:
             text, said = text + ("；" if said else "") + words, [*said, rule_id]
