@@ -29861,8 +29861,8 @@ def ki312_wrong(setup, doctor):
     """KI-312: which tool names the matchers of a setup module take, as a doctor module reads them."""
     wrong = []
     covered = ("Bash", "PowerShell", "mcp__terminal__run_in_terminal", "mcp__shell-server__Run_Command", "mcp__x__start_process",
-               "mcp__x__EXEC", "mcp__unity__execute_code")
-    free = ("mcp__docs__read_page", "mcp__tracker__create_issue", "Read", "WebFetch", "Grep")
+               "mcp__x__EXEC", "mcp__unity__execute_code", "AskUserQuestion", "Agent", "Task")  # the last three: 6.1.0 (KI-545, KI-559)
+    free = ("mcp__docs__read_page", "mcp__tracker__create_issue", "Read", "WebFetch", "Grep", "TaskOutput", "TaskStop")
     for name, protect in (("plain", None), ("protect", pathlib.Path("D" ":/x"))):
         matcher = setup.hook_entry(protect)["matcher"]
         wrong += [f"{name}: {t} not covered" for t in covered + (("Write", "Edit") if protect else ()) if not doctor.matches(matcher, t)]
