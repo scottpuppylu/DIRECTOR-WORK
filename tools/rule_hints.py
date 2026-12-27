@@ -987,33 +987,37 @@ def first_look(repo, text, path="", there=False, transcript=None):
 
 def at_prompt(payload, director, state):
     """[one line] with the user's message, before anything is done: he said it before (H-343), what he said about it, what is there already. When the host itself
-    writes that background work ended: say so to him."""
+    writes that background work ended: say so to him. The list of what is there comes with the first message, also with one another conversation sent: that is how a
+    line of work begins."""
     text, have = str(payload.get("prompt") or "").strip(), _load("have_it")
     if text.startswith("<task-notification>"):
         rows = [("H-186", "背景工作有結果了：主動跟使用者說一句做到哪、還差什麼；沒變化不用說", "")]
-    elif not text or text.startswith("<"):
+    elif not text:
         return []
+    elif text.startswith("<"):
+        rows = []
     else:
         again = _load("request_ledger").said_before(director, text)
         rows = [("H-343", again[1], again[0])] if again else []
         rows += [r for r in quietly(have.first_look, text, director, have.repo_of(director)) if not again or r[2] != again[0]]
     session = str(payload.get("session_id") or "-")
-    line = one_text(state, session, rows, text)
-    first = not text.startswith("<") and "H-559" not in (settings(payload.get("cwd") or ".")[0].get("off") or []) and not have.list_given(state, session, ever=True)
+    line = one_text(state, session, rows, text) if rows else ""
+    first = not text.startswith("<task-notification>") and "H-559" not in (settings(payload.get("cwd") or ".")[0].get("off") or []) and not have.list_given(state, session, ever=True)
     return [t for t in (line, quietly(have.give_list, state, session, director, have.repo_of(director), instead="") if first else "") if t]
 
 
 def the_list(tool, given, command, payload, repo, session, handed):
     """KI-559: (the whole list or "", the row that reminds of it or None) at the moments when something new begins: a script or a table that is not there yet, a plan, work
     that goes to somebody (an order, a subagent, a message that may say "yes, write one"). Known by what the call is, never by its words; each moment once a round. The list
-    came with the user's first message; after a compaction the first of these moments brings it back."""
+    came with the user's first message; after a compaction the first of these moments brings it back. A conversation that never had it (it began before the update) gets it
+    with the user's next message, not in the middle of the work."""
     have, state = _load("have_it"), _load("_runtime").project_state(repo)
     if state is None or payload.get("agent_id"):
         return "", None
     out = handed or SEND_TOOLS.match(tool) or re.search(r"\bdw\.py[\"']?\s+dispatch\b", command)
     kind = "out" if out else "new" if quietly(have.new_things, given, command, payload.get("cwd") or repo) else \
         "plan" if WRITE_TOOLS.match(tool) and re.search(r"(?:^|[/\\_])PLAN[^/\\]*\.md$", _path_of(given), re.I) else ""
-    if not kind:
+    if not kind or not have.list_given(state, session, ever=True):
         return "", None
     if not have.list_given(state, session):
         return have.give_list(state, session, state.parent, have.repo_of(state.parent)), None
@@ -1590,12 +1594,13 @@ def three_lines(lines, payload, repo, state_dir, pending):
     notices = _load("notices")
     state = notices.home(repo) or pathlib.Path(state_dir or _load("_runtime").state_home(repo))
     who = str(payload.get("agent_id") or payload.get("session_id") or "-")
-    shown, left = notices.few(state, who, sorted(lines, key=lambda line: not line.startswith("HINT ")))
+    whole = [line for line in lines if line.startswith("現成的：")]  # KI-559: have_it.LIST_HEAD; it has a limit of its own and is of no use in pieces
+    shown, left = notices.few(state, who, sorted((line for line in lines if line not in whole), key=lambda line: not line.startswith("HINT ")))
     if pending is None:
         notices.keep_rest(state, who, left)
     else:
         pending.append({"rest": left, "box": str(state), "session": who})
-    return shown
+    return whole + shown
 
 
 def delivered(pending, state_dir):

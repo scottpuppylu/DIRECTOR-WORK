@@ -575,7 +575,8 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     code, out = u610_have(project, "幫我設計一套檢查流程", apart)
     check("529: a general request gets the ways that are installed", code == 0 and "done 報告 工單" in out and "RULES_TEXT.jsonl，搜檔名" in out, (code, out[:900]))
     hints = u610_rules()
-    files = {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/ASSET_INDEX.tsv": "a\tb\n", "DIRECTOR/orders/WO-8_faces.md": "# WO-8 每位隊友自己的臉\n",
+    files = {"DIRECTOR/PLAN.md": "# 計劃\n", "DIRECTOR/ASSET_INDEX.tsv": "a\tb\n", "DIRECTOR/orders/WO-8_faces.md": "# WO-8 每位隊友自己的臉\n", "DIRECTOR/orders/WO-9_LOOKS.md": "# WO-9 — XX-LOOKS-001\n\n**可以自己換的髮型**\n",
+             **{f"DIRECTOR/orders/WO-SYNC-{n}.md": f"# WO-SYNC-{n} 把規則同步到第 {n} 版\n" for n in (31, 32)},
              "engine/CHECKS.md": U610_TABLE, "engine_old/CHECKS.md": U610_TABLE.replace("One match again", "One more match"), "notes/prices.md": "| Name | Purpose |\n|---|---|\n| Bob | sells the balls |\n| Eve | buys them |\n",
              "tools/board.py": '"""誰先用顯示卡：排隊、輪到誰、多久沒動。\n\nMore of it.\n"""\n', "tools/test_board.py": '"""測試"""\n', "tools/board.bak_1.py": '"""舊的"""\n', "tools/note.sh": "#!/bin/sh\n# back up the records\n"}
     root = u610_project(tmp, "u559l", files)
@@ -586,7 +587,11 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     told = u610_prompt(root, "排好幾件工作，看哪些可以同時開工", "l-1")
     check("559: the first message brings the list: DW's tools by the need", all(w in told for w in ("completion 計畫做到幾成、誰等誰、哪些能同時開工", "check_inventory", "照意思挑", "主動發想 docs/01")), told)
     check("559: the project's own: its table of commands, its scripts, its lists", all(w in told for w in ("engine/CHECKS.md（3）", "Matches full of what hardly happens", "board.py 誰先用顯示卡", "note.sh back up the records", "ASSET_INDEX.tsv")), told)
+    check("559: what was made before: by its title, by the line under a title that is only a code, a series once", "orders/（4）" in told and "每位隊友自己的臉" in told and
+          "可以自己換的髮型" in told and told.count("把規則同步") == 1, told)
     check("559: not an older copy, a test, a backup, a table about something else", not any(w in told for w in ("engine_old", "test_board", "bak_1", "sells the balls")), told)
+    check("559: a line of work that another conversation begins has it too", "現成的" in prompt('<cross-session-message from="a">做選單</cross-session-message>', "l-3"), "")
+    check("559: not in the middle of a conversation that began without it", "現成的" not in event("SendMessage", {"to": "引擎", "message": "好"}, "l-0"), "")
     check("559: once in a conversation", "現成的" not in prompt("繼續", "l-1"), "")
     check("559: nor when the host speaks", "現成的" not in prompt("<task-notification>\n<status>completed</status>\n</task-notification>", "l-2"), "")
     u610_prompt(root, "開始", "r-1")
@@ -608,7 +613,7 @@ def test_610_529_ways_that_are_named_are_there(tmp):
         check(f"559: {what}: nothing", "H-559" not in event(tool, given) and "現成的" not in event(tool, given), event(tool, given))
     hints.said_anew(state, "l-1")  # as resume_inject.py does after a compaction
     check("559: after a compaction not with the message", "現成的" not in prompt("繼續", "l-1"), "")
-    back = event("Agent", {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"})
+    back = u610_event(root, "PreToolUse", "Agent", {"prompt": "把選單的圖示換成新的一套，大小照舊，做完截圖。"}, "l-1")  # the real hook: in one piece
     check("559: but when something new begins", "照意思挑" in back and "Matches full of what hardly happens" in back, back)
     code, out = u610_have(root, "寫一個會亂下命令的比賽產生器")
     check("559: the question with other words shows it too", code == 0 and "Matches full of what hardly happens" in out, out[:1500])
@@ -616,14 +621,15 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     check("559: without words: all of it, the orders too", done.returncode == 0 and "quota_report" in done.stdout and "WO-8_faces 每位隊友自己的臉" in done.stdout, done.stdout[-900:])
     many = "".join(f"| Check number {n} of the engine, everything that belongs to it | `check n{n}` | |\n" for n in range(400))
     big = tmp / "u559b"  # no checkout: found by a walk
-    for rel, text in {"DIRECTOR/director_work.json": "{}", "engine/CHECKS.md": U610_TABLE + many, **{f"tools/tool_{n}.py": f'"""第 {n} 支工具：把第 {n} 種紀錄整理成表。"""\n' for n in range(150)}}.items():
+    for rel, text in {"DIRECTOR/director_work.json": "{}", "engine/CHECKS.md": U610_TABLE + many, **{f"tools/tool_{n}.py": f'"""第 {n} 支工具：把第 {n} 種紀錄整理成表。"""\n' for n in range(150)},
+                      **{f"DIRECTOR/orders/WO-{n}_part.md": f"# WO-{n} 第 {n} 個關卡的地圖和音樂都重新做一次\n" for n in range(300)}}.items():
         (big / rel).parent.mkdir(parents=True, exist_ok=True)
         (big / rel).write_text(text, encoding="utf-8")
-    most = have.LIST_DW + have.LIST_OWN + 60
+    most = have.LIST_DW + have.LIST_OWN + have.LIST_ORDERS + 60
     long = have.ways(big / "DIRECTOR", big)
-    check("559: a hundred times the tools, no longer", have.token_size(long) <= most and "還有" in long and "tools/（150）" in long and "engine/CHECKS.md（403）" in long, (have.token_size(long), long[-900:]))
+    check("559: a hundred times the tools, no longer", have.token_size(long) <= most and re.search(r"還有 \d", long) and "tools/（150）" in long and "orders/（300）" in long and "engine/CHECKS.md（403）" in long, (have.token_size(long), long[-900:]))
     text = have.ways(root / "DIRECTOR", root)
-    check("559: every tool stands in it while there is room", have.token_size(text) <= most and "還有" not in text, text)
+    check("559: every tool stands in it while there is room", have.token_size(text) <= most and not re.search(r"還有 \d", text), text)
     for what, old, new in (("no limit", "if room < 0 and not whole:", "if False:"), ("an older copy", "if not any(len(set(rows) & set(other)) * 2", "if not any(False and len(set(rows) & set(other)) * 2"),
                            ("any table", "or runs is None and (name is None or not names):", "or False:")):
         broken = mutant(TOOLS / "have_it.py", [(old, new)], f"have_559_{what.replace(' ', '_')}")

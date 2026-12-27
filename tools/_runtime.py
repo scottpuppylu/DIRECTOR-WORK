@@ -1028,8 +1028,8 @@ def shorter(text, where, must=None, most=OUT_MOST):
 
 def within(main, name=None, must=None, most=OUT_MOST):
     """Run MAIN and print shorter() of what it printed; what it returns. All of it is in a file of the project's state folder while the program runs, so a killed
-    one leaves it there. MOST: a list that has a limit of its own is not cut again. As it is: --json, --hook and what begins like JSON (programs read it), and a run that another DW program or a test started. The same text
-    a second time in one conversation, with nothing wrong in it, is one line."""
+    one leaves it there. As it is: --json, --hook and what begins like JSON (programs read it), and a run that another DW program or a test started. The same text
+    a second time in one conversation, with nothing wrong in it, is one line. MOST: a list that has a limit of its own is not cut again."""
     name = name or pathlib.Path(sys.argv[0]).stem
     if os.environ.get(WHOLE_OUT) != str(os.getpid()) or os.environ.get("CI") or any(re.match(r"--?(?:json|hook)", a) or a in ("hook", "event", "-h", "--help") for a in sys.argv[1:]):
         return main()

@@ -453,7 +453,7 @@ LIST_HEAD = "現成的：照意思挑，有就用或改它，沒有才做新的�
 LIST_AGAIN = "先對一下前面那份「現成的」：有就用或改它，交給別人做也一樣；沒有才做新的"
 LIST_WAYS = "做法：主動發想 docs/01、談需求 docs/12、派工 docs/02、驗收 docs/07、記住他說的 docs/06b、省額度 docs/04、教訓 docs/10"
 LIST_MOMENTS = "dw.py dispatch 工單｜done 報告 工單｜list｜usage｜pretest｜health：派工前、交件、還沒做的、額度、送測前、設定，各一次查完"
-LIST_DW, LIST_OWN = 720, 780  # token_size() of DW's part and of the project's; ten times as many tools make neither longer
+LIST_DW, LIST_OWN, LIST_ORDERS = 720, 780, 700  # token_size() of DW's part, of the project's and of its past orders; ten times as many make none of them longer
 COMMAND_HEAD = re.compile(r"指令|命令|怎麼跑|執行|用法|commands?\b|usage\b|how to run", re.I)
 NAME_HEAD, FOR_HEAD = re.compile(r"名稱|工具|腳本|name\b|tools?\b|scripts?\b", re.I), re.compile(r"用途|做什麼|說明|purpose|what\b|description", re.I)
 KEPT_LIST = re.compile(r"inventory|leftover|unused|catalog|asset_index|installed|盤點|清單|清冊", re.I)
@@ -559,8 +559,9 @@ def own_sources(director, repo):
             continue
         if rows:
             found.append((where(folder) + "/", max(at for at, _ in rows), [r for _, r in rows]))
+    documents = md_files(repo, director)  # before the clock starts: git alone may take that long on a busy computer
     end = time.monotonic() + WALK_SECONDS
-    for at, path in md_files(repo, director):
+    for at, path in documents:
         if time.monotonic() > end:
             break
         with contextlib.suppress(OSError):
@@ -572,6 +573,42 @@ def own_sources(director, repo):
         if not any(len(set(rows) & set(other)) * 2 >= min(len(rows), len(other)) for _, _, other in out):  # an older copy of the same table
             out.append((place, at, rows))
     return out
+
+
+def past_orders(director, whole=False):
+    """One line with what was made here before: each order by its number and its title, or by its file's name when the title is only a code; those that differ in a number
+    at the end are one. All of them shorter before some are left out, the one changed last first. WHOLE: a line for each."""
+    folder = director / "orders" if director else None
+    files = sorted((p for p in folder.glob("*.md") if not NOT_IN_USE.search(p.name)), key=lambda p: -p.stat().st_mtime) if folder and folder.is_dir() else []
+    begin = re.sub(r"[^-_]*$", "", os.path.commonprefix([p.stem for p in files])) if len(files) > 1 else ""
+    rows = {}
+    for path in files:
+        stem, top = path.stem, [x.strip() for x in read(path)[:4000].splitlines() if x.strip()][:4]
+        title, said = next((x for x in top if x.startswith("#")), ""), ""
+        for line in top[:next((n for n, x in enumerate(top) if x.startswith("```")), 4)]:  # a title that is only a code: the line under it says what it is
+            said = said or clause(re.sub(r"\b[A-Z]+(?:[-_][A-Z0-9]+)+\b", " ", line.replace(stem, " ")).strip("# \t:：—–-"), 40)
+            said = said if sum(c > "\u3000" for c in said) >= 4 else ""
+        if whole:
+            rows[stem] = f"{stem} {said or cut_to(' '.join(title.lstrip('#').replace(stem, '').split()), 40)}"
+            continue
+        name = stem.removeprefix(begin)
+        number = re.match(r"\d+\w*(?=[-_]|$)", name)
+        same = re.sub(r"[-_]?\d+$", "", name) or name
+        words = f"{number[0] if number else same} {said}" if said else re.sub(r"[-_]+", " ", name if number else same)
+        rows.setdefault(name if number else same, " ".join(words.split()))
+    if not rows or whole:
+        return "\n".join(["做過的工單：", *rows.values()]) if rows else ""
+    rows, head = list(rows.values()), f"做過的工單 {folder.name}/（{len(files)}）："
+    room = LIST_ORDERS - token_size(head) - 12
+    most = next((m for m in range(24, 7, -1) if sum(min(m, token_size(row)) + 1.4 for row in rows) <= room), 8)
+    said = []
+    for row in rows:
+        row = cut_to(row, most)
+        room -= token_size(row) + 1.4
+        if room < 0:
+            break
+        said.append(row)
+    return head + "；".join(said) + (f"；還有 {len(rows) - len(said)} 件：dw.py have" if len(said) < len(rows) else "")
 
 
 def ways(director=None, repo=None, whole=False):
@@ -612,11 +649,7 @@ def ways(director=None, repo=None, whole=False):
             said.append(row)
         out.append(head + "；".join(said) + (f"；還有 {len(rows) - len(said)} 個在檔裡" if len(said) < len(rows) else ""))
         left -= token_size(out[-1])
-    if whole and director:
-        orders = [f"{p.stem} {cut_to(' '.join(re.sub(r'^#+', '', line).replace(p.stem, '').split()), 40)}" for p in sorted((director / "orders").glob("*.md")) if not NOT_IN_USE.search(p.name)
-                  for line in [next((x for x in read(p).splitlines() if x.startswith("#")), "")]]
-        last = "\n".join(filter(None, [last, *(["做過的工單："] + orders if orders else [])]))
-    return "\n".join(out + ([last] if last else []))
+    return "\n".join(filter(None, [*out, last, past_orders(director, whole)]))
 
 
 LIST_MARK, LIST_EVER = "559", "559 ever"  # in said_lines.json: a compaction clears the first (rule_hints.said_anew), not the second
