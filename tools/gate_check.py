@@ -282,12 +282,18 @@ The fixed words come from vocabulary.json next to this file.
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 import pathlib
 import re
 import sys
 
+_SPEC = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+_COMMON = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_COMMON)
+load_common = lambda: _COMMON  # noqa: E731 - atomic writes, trash (4.0.0 N6, N7)
+parse_list, split_cells, not_utf8 = _COMMON.parse_list, _COMMON.split_cells, _COMMON.not_utf8
 VOCAB = json.loads((pathlib.Path(__file__).resolve().parent / "vocabulary.json").read_text(encoding="utf-8"))
 RESUME_HEADER = tuple(VOCAB["resume_header"])
 ORDER_FIELDS = ("ISSUED_BY", "PRIMARY_WORKER", "MODEL / EFFORT", "FALLBACK", "GOVERNANCE", "BASE_REF")
@@ -482,23 +488,6 @@ def filled(name, value, problems):
     return False
 
 
-def parse_list(text, key):
-    """Items of a `KEY:` line followed by `- item` lines; None when the key is missing. ` #` starts a comment; an item
-    written in backticks (`- `a #b.txt``) is taken as it is, so a name holding ` #` round-trips (S02)."""
-    lines = text.splitlines()
-    for n, line in enumerate(lines):
-        if re.fullmatch(rf"\s*{key}\s*[:：]\s*", line):
-            items = []
-            for item in lines[n + 1:]:
-                m = re.match(r"\s*-\s+(.*)", item)
-                if not m:
-                    break
-                quoted = re.fullmatch(r"`([^`]+)`(?:\s+#.*)?\s*", m.group(1))
-                items.append(quoted.group(1) if quoted else re.split(r"\s+#", m.group(1))[0].strip())
-            return items
-    return None
-
-
 def comment_notes(text, notes):
     """An item cut at ` #` may be a name that holds ` #` (S02): say what was kept, and how to keep the rest. Only when a
     character follows the `#` (`a #1.txt`); `# text`, with a space, is read as an ordinary comment."""
@@ -531,36 +520,6 @@ def check_paths(key, text, problems, notes, roots=()):
                 problems.append(f"{key}: too broad: {item}")
             elif item.startswith(("/", "..")) or re.match(r"[A-Za-z]:", item):
                 problems.append(f"{key}: must be relative to the repo root: {item}")
-
-
-def split_cells(line):
-    r"""The cells of a table row: `|` splits, except inside a backtick code span or escaped as `\|` (which becomes `|`)."""
-    cells, cell, fence, i = [], [], 0, 0
-    line = line.strip()
-    if line.startswith("|"):
-        line = line[1:]
-    if line.endswith("|") and not line.endswith("\\|"):
-        line = line[:-1]
-    while i < len(line):
-        ch = line[i]
-        if ch == "`":
-            run = len(line[i:]) - len(line[i:].lstrip("`"))
-            fence = 0 if fence == run else (run if fence == 0 else fence)
-            cell.append("`" * run)
-            i += run
-            continue
-        if ch == "\\" and i + 1 < len(line) and line[i + 1] == "|":
-            cell.append("|")
-            i += 2
-            continue
-        if ch == "|" and not fence:
-            cells.append("".join(cell).strip())
-            cell = []
-        else:
-            cell.append(ch)
-        i += 1
-    cells.append("".join(cell).strip())
-    return cells
 
 
 def ac_table(text, problems=None):
@@ -934,15 +893,6 @@ def carried_notes(ac, name, bound, binding, notes):
         elif now != was:
             notes.append(f"BRIEF_STALE {key} {b} {ac}: {name} was recorded for REVISION {bound['rev']} under the old "
                          f"condition of {b} and carried over by EVIDENCE_EQUIVALENT: 舊條件驗過，新條件待重驗")
-
-
-def load_common():
-    """tools/_common.py loaded by path: atomic writes, trash (4.0.0 N6, N7)."""
-    import importlib.util  # noqa: PLC0415
-    spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def write_snapshot(data, folder, name):
@@ -4537,30 +4487,6 @@ def main():
 # 6.0.0 (KI-411): what was not looked at has its own mark `?`: `~` is something seen that needs a look
 NOT_LOOKED_AT = ("NOT_CHECKED GOVERNANCE", "NOT_CHECKED EVIDENCE", "NOT_CHECKED DW_RULES", "NOT_CHECKED PLAN",
                  "NOT_CHECKED KNOWN_ISSUES", "NOT_CHECKED ANTI_REPEAT")
-
-
-def not_utf8(error, argv=None):
-    """2.2 (v2.1.0 known issue): one line, never a traceback, for an input file that is not UTF-8 text. It names the
-    file when it is on the command line or in a folder there (text files only: .md .json .jsonl .txt .log)."""
-    import itertools
-    named = []
-    for arg in (sys.argv[1:] if argv is None else argv):
-        path = pathlib.Path(arg)
-        try:
-            files = [path] if path.is_file() else (list(itertools.islice(
-                (p for p in path.rglob("*") if p.suffix.lower() in (".md", ".json", ".jsonl", ".txt", ".log")
-                 and ".git" not in p.parts), 2000)) if path.is_dir() else [])
-        except (OSError, ValueError):
-            files = []
-        for file in files:
-            try:
-                file.read_bytes().decode("utf-8")
-            except UnicodeDecodeError:
-                named.append(str(file))
-            except OSError:
-                pass
-    where = f" ({', '.join(dict.fromkeys(named[:3]))})" if named else ""
-    return f"a file is not UTF-8 text{where}: {error.reason} at byte {error.start}; save it as UTF-8 and run again"
 
 
 DECISION_ID = re.compile(r"\**((?:PO|DD|OD|TODO|RULE|CARRY)-\d+)\**$")

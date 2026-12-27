@@ -68,13 +68,11 @@ Python 3.9 以上，只用標準函式庫。一律用 `python -I -X utf8 <tool> 
 | `selftest.py` | 用正反案例測 gate_check、trace_report、metrics_report、scope_check、evidence_record、hook_guard（含 `--review`，用假的 claude）、pause_ctl、audit_log、doctor（假的 claude 版本、暫存的設定層）和 `--hooks`、`--runtime-guard` 安裝；查用詞、必讀文件大小、`PURPOSE.md` 結構和 CHANGELOG 的「對齊初衷」。5.1.0 `--quick`、`--changed [基準]` 只跑一部分，不能當發版證據 | 只寫暫存資料夾，結束刪除 | 不花 |
 | `reset_time.py`（4.0.0） | 額度重置後什麼時候醒：依序讀平台官方欄位、額度訊息裡的時間、用量工具算的值（標「推算」），印 `RESET_AT: <UTC 時間> wake_at=<重置 + 3 分鐘> local=<同一時間的本機時間>`（5.1.0 起兩種並列）；都讀不到印 `RESET_AT: UNKNOWN poll_every=1800s`。5.1.0（KI-323）：緩衝依序看 `--margin <秒>`、專案的 `runtime.stop_gate.wake_margin_min`（分鐘，`--config` 可指定設定檔）、預設 3 分鐘。其他工具 import `wake_plan()` | 不寫 | 不花 |
 | `repeat_groups.py`（4.0.0） | 新測試連跑幾次（預設 3）：selftest 組名或 `-- <命令>`，每次是新的程序；結果不同印 `REPEAT: FLAKY`，都過印 PASS，都一樣失敗印 FAIL | 只寫暫存資料夾，結束刪除 | 不花 |
-| `heavy_run.py`（6.0.0，KI-480） | 吃資源的指令：`where` 說該送雲端還是本機跑；`here` 看實際 CPU、記憶體，放得下就一起跑，`--alone` 量速度用的獨占；`minutes` 說以前跑多久；`cloud`、`cloud-wait` 把現在的檔做成快照、先過隱私掃描，只印出要推的指令、不自己推 | 快照和本機排隊清單 | 不花 |
 | `tool_use.py`（5.1.0） | 哪些工具真的有在用（KI-319）：hook 自動記下跑過的工具，`doctor.py`、setup、`install.py` 列出屬於派工／收尾／發版／接續步驟卻沒跑過或沒安裝的。時機表是 `tools/TOOL_WHEN.json`。6.0.0（KI-385、386）：直接跑時另列全部工具多久沒用（從對話紀錄算，hook 沒裝也看得到；別的工具內部呼叫的看不到，會說明），和到期的 `DUE_ACK`、`DUE_REVIEW`、`DUE_TIMER`；工作途中也會提醒到期的 | `<狀態資料夾>/tool_use/` 每支工具一個小檔 | 不花 |
 | `request_ledger.py`（6.0.0，KI-347、342、343、348、458、465、466、469） | 使用者要求的事有沒有進到他真正拿到的版本：讀 `DIRECTOR/REQUESTS.md`（一條要求一列），對照交付版本的提交（看內容不看標題；撤回、不見、後來改過的會列；KI-445～447）、開關、檢查（`--run`；正式發版自動跑，只認交付版，並拿掉修改再跑一次）；寫不做的，查附的開關、檢查或「沒有 `字` 在 `資料夾`」。只提醒：列被刪掉、一直延期、沒人做、工單結案沒交代、更好的做法沒人回（有 k 編號的寫「看過 k… 原因」就不再問）。另查每個工作樹放著沒提交的檔（KI-373）、`requests.switch_patterns` 找到的程式碼開關（KI-374）、表更新後使用者說的話（KI-375，`seen --upto` 記已看過）。派工、收工、發版、接續自動跑；`init` 產生空表。另有：`left --order` 列指派給一張單的要求和決定；`waits` 把等同一個原因的合成一組（KI-396，`WAITS_SAME`）；狀態檔和正本不一致的列出來（KI-394，`COPY_DIFFERS`，只看待辦方框和狀態欄，`requests.copies` 可加檔）；`handover` 印交件三段草稿（KI-399），另列他沒寫下落的話（KI-511，`placed` 記） | exit 0（只提醒）；沒有任何可查的 3 | 不寫（`init` 只寫不存在的表） |
 | `have_it.py`（6.0.0，KI-340、341） | 先查做過的東西：`find 詞` 查檔案、未併入分支、紀錄；`order 工單` 查這張要新做的東西並寫進工單；`stopped` 找停做卻又出現的工作；`siblings 工單` 最像的三個同類檔（KI-392）；`lessons` 照要改的檔和工作內容挑以前的結論、`--foundation` 列地基全部；`decisions 檔案` 引用的決定和當時的原話並排（KI-420）；`told` 使用者定過的全部（KI-511，開場自動給）。索引在別處寫設定的 `have_it.lessons`；登記表欄名不同寫 `have_it.decided` | exit 0；查不到東西可查 1；沒有索引 2 | `order` 由 dispatch_check 寫進工單 |
 | `consent.py`（6.0.0，KI-351、372） | 使用者的同意：`messages` 列訊息編號，`grant --message <編號> -- <指令>` 記錄核准（原話由程式照抄），`read --upto <編號> --verdict 同意／不同意／不確定` 記下後來的訊息讀過了，`show` 印出還沒顯示過的原話，`done` 結束，`status` 列出核准和執行紀錄。`tool mcp__伺服器__工具 <類別>`（KI-410）：看過的外掛工具由總監登記一次；寫 `mcp__伺服器` 就整個伺服器一次登記。判斷都記在同一份 `judgements.json`，格式見下面「同意那一格」。`hook_guard.py` 只查事實：真的是使用者說的、原話沒變、對象一致、後來的話都讀過。`.git` 寫不進去時（KI-440，例如 Codex 的沙箱）改記在專案狀態資料夾，輸出多一行 `紀錄印`；兩處都讀，內容不同以較嚴的為準；狀態資料夾誰都能寫，所以那裡的同意、讀過和放寬的判斷，要在使用者的對話紀錄裡找得到印出那行的執行才算；結束也印一行，對話紀錄裡找得到就算結束，紀錄被刪或改回也一樣；對話紀錄讀不到就沒有同意 | exit 0；不成立、兩處都寫不進去 1 | git 資料夾的 `dw-consents/`；寫不進去時 `.dw_state/dw-consents/` |
 | `notices.py`（6.0.0，KI-359、388、395） | 提醒的統一出口。Stop hook 的文字送不到模型，所以先放這裡，由下一次工具呼叫交出去；一次最多 3 行，這次動作的提醒先說，再來是使用者說的話、收尾、其他，沒說完的下次接著說，不會丟；沒事不印。同一個問題隔天還在、沒人接，加一句請總監處理或用 `answer 代碼 --text "…"` 寫明；`report` 列每個檢查說過幾天、處理掉幾次，說過 5 天以上都沒人處理的給建議，不自動關 | exit 0；`answer` 對不到代碼 2 | 狀態資料夾的 `notices.json`、`notices_rest.json`、`problems.json`、`hints_count.json` |
-| `series_check.py`（6.0.0，KI-345、350、368） | 一個改動、五個版本：`callers --since 版次` 列出回傳格式、參數或常數變了的函式和五版裡叫用它的每一行；`tests` 先跑各版自己的測試再合補丁；`version` 找改了內容卻沒換版號的補丁 | `tests` 有失敗、`version` 有沒版號的補丁 exit 1 | 不寫 |
 | `wait_for.py`（6.0.0，KI-361） | 等背景工作：完成檔出現、程序結束、log 太久沒動、到最長時間，哪個先到就結束並說明是哪一個；用背景執行，結束就是通知 | exit 0 做完、3 程序沒了卻沒有完成檔、4 沒動靜、5 時間到 | 不寫 |
 | `heard.py`（6.0.0，KI-375） | 共用函式庫：`REQUESTS.md` 上次更新之後使用者又說了什麼。只比時間，不看措辭；結束回合時讀新增的對話，放進待送信箱，下一輪開頭送出，每則一次。總監用 `request_ledger.py seen` 記已看過。工作線和子代理不提 | — | 狀態資料夾的 `requests_heard.json` |
 | `check_scope.py`（6.0.0，KI-348） | 共用函式庫：檢查要說查了什麼、沒查什麼；0 項＝檢查壞了；專案檢查可寫 `SCOPE` 宣告範圍 | — | — |
@@ -1534,7 +1532,7 @@ hook 的共同格式（不分平台）：stdin 讀一個 JSON；擋下 = exit 2�
 | `stop_gate.py`（4.0.0，N16、N17、N2） | `--hook stop`：讀待辦（`todo_json` 平台任務清單，或 `todo_file` 的 `TODO` 段勾選框），只有 `BLOCKED_ON_PO`、用量到停止線、全部做完三種可以停，在等背景工作、等使用者開 session 或操作都不算；寫了負責人和期限（`owner=`、`due=`）又還能做的項目就擋一次並寫出下一項，每次擋都提醒最後一則仍要完整回答使用者；6.1.0（KI-555）：沒寫負責人或期限的不擋，下一輪開頭列一次（寫了 `WAITING_ON: <工單、執行編號、PID、檔案、網址或時間> CHECK_BY: <ISO 時間>` 的，時間到之前不算能做的；看不出在等哪一個就擋一次，附一段可照抄的；`BLOCKED` 或 `卡住：` 可加 `UNBLOCK_AT: <ISO 時間>`（6.0.0：內文只是提到「卡住」不算，會提示怎麼標），時間一到變回能做的，沒寫時間照舊算卡住、只列一行 `~ NOTE`；`- [-]` 另計為取消，最後沒有用括號寫原因就提醒；行中間的 `- [ ]` 提醒 `TODO_INLINE line <n>`），`stop_hook_active` 或同一則訊息再來只提醒；6.0.0（KI-443）：範本裡照原樣沒改過的那一行不算待辦，改了任何一個字就算；待辦清單壞了讀不到才擋一次（`TODO_UNKNOWN`），合法停止時只警告；6.1.0（KI-555）：檔案沒有 `TODO` 段由程式在最後補上並把 `NEXT_STEP` 放成第一件，沒有檔案不擋、下一輪開頭講一次；沒有要說的就印 0 字；還有這種未完成工作就要有未來的 `WAKE_AT`：`wake_windows` 預設 `"auto"` 只要用量紀錄裡有的窗（5h、week），讀不到用量紀錄有一個就算、一個都沒有也不擋（`~ WARN WAKE_WINDOWS_UNKNOWN`），寫成清單就照清單。5.1.0：每週重置過了還沒寫下一次，用「上次 + 7 天」推算，標「推算」、不寫進檔案，只提醒；完全讀不到重置時間才擋。`wake --window W --reset <官方值> [--margin 2|3] [--write]` 或 `wake --from-usage`（5.0.0 只做用量紀錄裡有的窗，其他印 `WINDOW_ABSENT`）：印並寫 `RESET_AT` / `WAKE_AT`；讀不到印 `RESET_AT: UNKNOWN` 和 30 分鐘後的 `WAKE_AT ... poll=30m`（每行最後加 `local=<本機時間帶時差>`；`UNBLOCK_AT`／`CHECK_BY` 的數字和 `RESET_AT` 一樣、時區不同，就合併成一行提醒，不擋）（重置時間交給 `reset_time.py` 讀：0 或過去的時間算讀不到，ISO 沒寫時區當本機時間） | `--hook` 寫狀態檔；`wake --write` 只換掉該視窗的兩行 |
 | `stop_gate.py` N13（6.0.0 改看事實） | `--hook stop`：讀對話紀錄（這一輪的起點之後，含已結束的子代理）：改過成品、之後沒有成功跑過或開起來看過，停一次，同一次修改不再停；寫一行 `沒測：原因` 放行。git 忽略的檔、git 外的檔也算成品。沒改東西、改錯字、`DIRECTOR/` 紀錄（裡面的程式算成品）、git 沒收的文件、執行輸出和 `.bak` 備份、系統暫存和 `scratchpad` 裡的草稿、新開的空資料夾都不停；草稿在那裡跑過、看過，再複製或搬到位，算驗證過，沒跑過就算改了成品。發訊息和平台自己的工具不算看過成品。相對檔名照那一行 `cd` 到的資料夾找。程式自己寫到 git 外的檔看不到，只知道它跑過。字只補事實看不到的兩種（讀不到對話、貼了沒跑過的輸出）：最後一則回覆現在宣稱做完了（中文、英文；哪些句子算不算在 `samples/done_claim_sentences.json`，`runtime.stop_gate.done_claim` 可換）卻沒有實際輸出（``` 輸出段，或寫到的檔案真的存在），擋一次，請模型自己判斷；同一則訊息再來就放行。`done_needs_output: false` 關掉 | 寫狀態檔（和上一列同一個） |
 
-建置資料夾的 `run_groups.py <repo> --parallel N <組...>`：FUNC 測試組同時跑（最多 N 個，也不超過預設的 `func_max_parallel`），輸出和依組名順序一個一個跑完全相同（`dwlock.merge_group_output`）。每組在自己的程序裡先拿一個 FUNC 位子（`dwlock.try_acquire`），PERF 在跑就等；`--lock-config <設定檔>` 指定鎖資料夾，`--lock-wait <秒>` 是最久等多久（預設 7200）。整套 selftest 是 FUNC：`python -I -X utf8 dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 selftest.py`。測試：`test_runtime_guards_400`（每條規則都有突變測試；整樹停止的測試只停自己開的睡眠程序）。
+整套 selftest 是 FUNC：`python -I -X utf8 dwlock.py run --class FUNC --purpose selftest -- python -I -X utf8 selftest.py`。測試：`test_runtime_guards_400`（每條規則都有突變測試；整樹停止的測試只停自己開的睡眠程序）。
 
 ## 4.0.0 執行期防護補完（B8c）
 
@@ -1596,16 +1594,12 @@ hook 的共同格式（不分平台）：stdin 讀一個 JSON；擋下 = exit 2�
 ## format_check.py（4.0.0 B7，N5：檢查工具自己先被檢查）
 
 ```text
-python -I -X utf8 tools/format_check.py config director_work.json [--engine auto|stdlib|external]
-python -I -X utf8 tools/format_check.py report REPORT.md [--engine ...]
-python -I -X utf8 tools/format_check.py dispatch DIRECTOR_LOG.md [--engine ...]
+python -I -X utf8 tools/format_check.py config director_work.json
 python -I -X utf8 tools/format_check.py samples [--dir tools/samples] [--only <id> ...]
 ```
 
-- 三種格式定義放 `tools/schemas/`（JSON Schema 寫法）：`director_work.schema.json`（設定檔各段的型別和範圍，含 `runtime`）、`task_report.schema.json`（TASK REPORT 必填欄位；`RESULT` 只能是 `vocabulary.json` 的 `report_results`，selftest 會比對兩邊一樣；EVIDENCE 不能只寫 NONE；`PAGES` 要寫成 `n/n`）、`dispatch_record.schema.json`（DISPATCH 行：`rev` 至少 1、`sha` 64 位十六進位、`effort` 只能 off～max）。
-- `report` 用 `gate_check.py` 讀報告的同一套規則讀成一個物件（每行 `KEY: value`，HEAD 取標頭那行）；`dispatch` 每一行 DISPATCH 各查一次，看起來像 DISPATCH 卻讀不出工單編號的行也算錯。只查格式；報告的規則（範圍、證據、N13 實際輸出）還是 `gate_check.py --report` 查。
-- 輸出：每個問題一行 `  - <位置> <欄位路徑>: <原因>`，最後一行 `FORMAT: OK|FAIL <種類> <檔案> engine=<stdlib|check-jsonschema>`；有問題 exit 1，檔案讀不到或參數不對 exit 2。
-- `--engine`：預設 `auto`，PATH 上有 `check-jsonschema` 就用它（把物件寫成暫存 JSON 交給它，用完刪掉），沒有就用內建的小驗證器（只看 type、enum、const、required、properties、items、minimum、maximum、minLength、pattern）。`external` 沒有 check-jsonschema 就 exit 2。不安裝任何東西。
+- 格式定義放 `tools/schemas/director_work.schema.json`（JSON Schema 寫法）：設定檔各段的型別和範圍，含 `runtime`。用 `_common.schema_problems` 查。
+- 輸出：每個問題一行 `  - <位置> <欄位路徑>: <原因>`，最後一行 `FORMAT: OK|FAIL <種類> <檔案>`；有問題 exit 1，檔案讀不到或參數不對 exit 2。
 - `samples`：跑 `tools/samples/MANIFEST.json` 的每個案例，每案一個好樣本、一個壞樣本；好樣本要 exit `good_exit`（預設 0），壞樣本要 exit `bad_exit`（預設 1），有寫 `good_says` / `bad_says` 時輸出裡要有那段字。每次都把樣本和 `files`、`good_files` / `bad_files` 複製到新的暫存資料夾，在那裡用同一個 Python（`-I -X utf8`）跑；參數裡的 `{sample}` 換成複製後的樣本、`{dir}` 換成暫存資料夾、`{text}` 換成樣本內容；`"stdin": true` 把樣本從 stdin 餵進去。repo 不能用真名存的檔（例如會被殘留掃描當成半截下載的 `.partial`）寫成 `["存的名字", "暫存資料夾裡的名字"]`。每案一行 `SAMPLE OK|FAIL <id> good|bad exit=<n>`，最後 `SAMPLES: PASS n/n`（exit 0）或 `SAMPLES: FAIL k of n`（exit 1）。
 - 新增一個檢查（任何讀檔或讀 hook 輸入的 4.0.0 檢查）就在 MANIFEST 加一個案例和一對樣本；要 git repo 或要連續呼叫好幾次的檢查（資源回收筒還原、worktree 合併清單、迴圈偵測、發版節奏）留在 selftest。
 - 為什麼是新檔：既有工具沒有一個依格式定義檢查，也沒有一個跑固定樣本；`gate_check.py` 已經超過 3,000 行，不再往裡塞。測試：`test_safety_400`（每個樣本案例好壞各一次，加上突變測試）。
@@ -1850,7 +1844,6 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 | send2trash | BSD-3 | 刪除改成丟進系統資源回收筒 | `delete_guard.py --trash` 偵測到就用，沒有就搬到 `.dw_trash/` | `python -m pip install -U send2trash` [本機實測 2026-12-11：Send2Trash 1.8.3，BSD License] |
 | gitleaks | MIT | 提交前掃密碼、金鑰 | `templates/pre-commit-gitleaks.yaml`；官方 README 說它功能已完整、之後只修安全問題，維護者轉往 Betterleaks | pre-commit 片段見範本；`brew install gitleaks`、docker（`zricethezav/gitleaks`）；Windows 用官方 GitHub Releases 的執行檔 [本機實測 2026-12-12：gitleaks 8.30.1，MIT License；`gitleaks version`、`gitleaks dir` 掃一個資料夾 exit 0。README 沒有寫 Windows 套件管理器的指令，所以不寫] ；CI 用 gitleaks-action（見 `.github/workflows/selftest.yml`） |
 | pre-commit | MIT | 每次提交前自動跑一串檢查 | 放 gitleaks 和專案自己的檢查 | `pip install pre-commit` [本機實測 2026-12-12：pre-commit 4.7.0，MIT；在新 repo 用 local hook 跑 `pre-commit run --all-files` exit 0] |
-| check-jsonschema | Apache-2.0 | 用 JSON Schema 驗設定檔和報告 | `format_check.py` 偵測到就用，沒有用內建的小驗證器 | `pipx install check-jsonschema` [本機實測 2026-12-12：check-jsonschema 0.40.0，Apache Software License（套件資料沒寫版號）；合格檔 exit 0、不合格檔 exit 1] |
 | psutil | BSD-3-Clause | 列程序、停整棵程序樹 | `pause_ctl.py stop`、`_runtime.py` 偵測到就用 | `python -m pip install -U psutil` [本機實測 2026-12-11：psutil 5.9.8，BSD-3-Clause] |
 | ruler（預設） | MIT | 從一份 `AGENTS.md` 產生各平台的規則檔 | 見下面〈ruler 和 rulesync〉 | `npm install -g @intellectronica/ruler`（要 Node 20.19 以上）[本機實測 2026-12-12：@intellectronica/ruler 0.3.46，MIT；Node 24.14.1 跑 `--version`、`--help` exit 0] |
 | rulesync（替代） | MIT | 同上，支援的平台更多 | 同上 | `npm install -g rulesync` [本機實測 2026-12-12：rulesync 46.0.0，MIT；`--version`、`--help` exit 0] |
@@ -1887,7 +1880,7 @@ DW 的工具只用 Python 標準庫；下面的工具**不會自動安裝**，�
 - **收尾豁免上限（B8c）。** `usage.exempt_pct`（例如 5）：過了停止線，收尾工作最多再用這麼多點；到 `stop_pct + exempt_pct` 只放行讀檔、寫狀態檔和 `usage.final_allow` 列的指令，其他都擋（`USAGE_EXEMPT_SPENT`）。不設就沒有上限，和以前一樣。
 - **喚醒計時要登記（B8c）。** 自己排的喚醒或檢查用 `stop_gate.py timer-add --id <名> --at <ISO 時間> --what <做什麼>` 登記，做完跑 `timer-done --id <名>`；`wake --write` 會自動登記。`stop_gate.py leftovers` 列出還沒做完的計時（時間已過的印 `TIMER_PAST`），結束前收乾淨。過期超過一天還沒結案的印 `TIMER_OVERDUE`，收尾檢查也會合併提醒一行（不擋）；漏帶 `--config` 而在工作區另外寫出的第二份登記檔，裡面還有沒結案的計時就印 `TIMER_FILE <資料夾>`（5.1.0，KI-294）。
 - **平台設定有沒有填（B8c）。** `_runtime.py --config director_work.json --check` 列出只有平台知道的設定（打字紀錄、用量檔、帳號、豁免、鎖登記、計時登記）哪些沒填；沒填的功能印 `NOT_AVAILABLE`，不當成通過。
-- **並行上限只管 dwlock 的工作（設計限制）。** `func_max_parallel` 只數經過 `dwlock.py`（或 `run_groups.py`）拿位子的工作；平台自己開的子代理、背景指令、別的工具開的程序它看不到，也不擋。要算進去就用 `dwlock.py run` 包起來。原因：DW 看不到也不該去管平台的排程，猜別人的程序會誤擋或誤停。
+- **並行上限只管 dwlock 的工作（設計限制）。** `func_max_parallel` 只數經過 `dwlock.py`拿位子的工作；平台自己開的子代理、背景指令、別的工具開的程序它看不到，也不擋。要算進去就用 `dwlock.py run` 包起來。原因：DW 看不到也不該去管平台的排程，猜別人的程序會誤擋或誤停。
 
 ## 用量數字怎麼交叉核對（從 docs/04 搬來）
 

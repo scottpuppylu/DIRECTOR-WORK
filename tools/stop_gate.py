@@ -80,12 +80,10 @@ read only (it never deletes, frees or stops anything):
                          NOT_AVAILABLE note; unreadable: a WARN note (notes are not counted).
   TIMER_FILE <folder> ... (KI-294) a second registry of the workspace (a run without --config) with timers still open, also a REMIND; a folder
                          with its own director_work.json is left alone
-  PROC <pid> alive       a PID in runtime.stop_tree.pid_file that still runs (stop it with pause_ctl.py stop, or drop
-                         the line when it is meant to keep running)
+  PROC <pid> alive       a PID in runtime.stop_tree.pid_file that still runs (pause_ctl.py stop, or drop the line when it is meant to run on)
   DUP_HEADING <heading> x<n>   the same heading twice in runtime.leftovers.resume_file (merge them)
   NO_OWNER <n> ...       open items without owner= and due=, on one line (whatever they are about)
-  RESUME_BIG <bytes>     the resume file is over runtime.leftovers.resume_max_bytes: move old parts with
-                         resume_archive.py (L-400-06)
+  RESUME_BIG <bytes>     the resume file is over runtime.leftovers.resume_max_bytes: move old parts with resume_archive.py (L-400-06)
   Last line `LEFTOVERS: CLEAN` (exit 0) or `LEFTOVERS: FOUND n` (exit 1), after a `NOW:` line from the clock.
 
 wake: prints `RESET_AT: <ISO> window=<w>` and `WAKE_AT: <reset + 2-3 min> window=<w>` from the platform's official reset value, read by

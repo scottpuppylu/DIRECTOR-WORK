@@ -886,6 +886,7 @@ def record(log, suite, args, program=None):
         suite_names = sys._getframe(1).f_globals
         if prefix == "director_work_selftest_" and "LOOKING" in suite_names:  # KI-505: its main() begins; it says itself when a group starts, as with --looks-at
             suite_names["LOOKING"] = lambda name: os.access(f"/dw-selftest-group/{name}", os.F_OK)
+            suite_names.get("STARTED", set()).add("safe_hook_guard.py")  # KI-556: it ends its process itself when its time is over, and counts from when that began
             if callable(suite_names.get("answer")):
                 suite_names["answer"] = answers(suite_names["answer"])
         return make(suffix, prefix, dir)
@@ -1770,6 +1771,7 @@ def main(argv=None):
             if suite_path not in suites:
                 try:
                     suites[suite_path] = load_suite(suite_path)
+                    getattr(suites[suite_path], "away_from_home", lambda: None)()  # as its own main()
                 except Exception as error:  # noqa: BLE001 - the suite itself is broken
                     print(f"FAIL {suite_path.name}: cannot be loaded ({type(error).__name__}: {error})")
                     print("REGRESS: FAIL tests=0 run=0 failed=0 skipped=0 other_layer=0")

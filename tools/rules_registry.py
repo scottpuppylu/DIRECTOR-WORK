@@ -71,6 +71,7 @@ import ast
 import collections
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import sys
@@ -244,10 +245,21 @@ def proof_problems(row):
     return out
 
 
-def proof_line(rows):
-    """6.0.0 (KI-467): how many judgment rules anybody has tried."""
+def model_now():
+    """The model of this conversation, as its own record names it, or None."""
+    try:
+        talk = _load("consent").transcript_of(os.environ.get("CLAUDE_CODE_SESSION_ID"))
+        return [c["model"] for c in _load("transcript_reader").usage_calls(talk) if c.get("model") and not (c.get("meta") or {}).get("sidechain")][-1]
+    except Exception:  # noqa: BLE001 - no conversation, or a platform that does not say
+        return None
+
+
+def proof_line(rows, model=None):
+    """6.0.0 (KI-467): how many judgment rules anybody has tried. 6.1.0: and which of the proofs are of another model than MODEL: to be tried again."""
     count = collections.Counter(r["proof"].get("result") if isinstance(r.get("proof"), dict) else "untested" for r in rows if r.get("form") == "judgment")
-    return (f"RULE_PROOF judgment={sum(count.values())} " + " ".join(f"{k}={count[k]}" for k in (*PROOF_RESULTS, "untested") if count[k]))
+    old = [str(r.get("id")) for r in rows if isinstance(r.get("proof"), dict) and r["proof"].get("model") != model]
+    return (f"RULE_PROOF judgment={sum(count.values())} " + " ".join(f"{k}={count[k]}" for k in (*PROOF_RESULTS, "untested") if count[k])
+            + (f"；現在用 {model}，別的模型試過的要重試：{'、'.join(old)}" if model and old else "" if model else "；不知道現在用哪個模型，證明過期沒有沒查"))
 
 
 def row_problems(row, repo, purposes, tests):
@@ -673,13 +685,13 @@ def unsaid_moments(repo):
     return [f"REMINDER_NO_MOMENT {name}（{at}）：在 rule_hints.py 開頭那張表寫它什麼時候說；能在動手前知道的就在動手前說" for name, at in said.items() if name not in listed]
 
 
-def check(repo, changed_since=None, ids_path=None):
+def check(repo, changed_since=None, ids_path=None, model=None):
     """Problems of the registries; with changed_since also the added / changed sentences nobody registered."""
     rows, problems = load(repo)
     problems += id_problems(repo, ids_path)
     problems += unsaid_moments(repo) + texts_old(repo)
     COUNTS.update(rows=len(rows), sentences=0)  # 5.0.0 C3W R-1: the verdict line says how much was read
-    COUNTS["proof"] = proof_line(rows) if any("proof" in row for row in rows) else ""  # nobody tried any: nothing to say
+    COUNTS["proof"] = proof_line(rows, model or model_now()) if any("proof" in row for row in rows) else ""  # nobody tried any: nothing to say
     purposes, tests = purpose_ids(repo), suite_tests(repo)
     seen = {}
     for row in rows:
@@ -716,6 +728,7 @@ def main(argv=None):
     p.add_argument("--repo", default=".")
     p.add_argument("--changed-since", metavar="REV")
     p.add_argument("--ids", metavar="FILE", help="the rule-id registry to use (default tools/RULE_IDS.json)")
+    p.add_argument("--model", help="the model in use: proofs of another one are named (default: the one of this conversation)")
     p = sub.add_parser("texts", help="6.1.0: whether tools/RULES_TEXT.jsonl says what the documents say")
     p.add_argument("--repo", default=".")
     p.add_argument("--write", action="store_true", help="write RULES_TEXT.jsonl anew from the documents")
@@ -727,7 +740,7 @@ def main(argv=None):
         print("\n".join([*problems, f"RULES_TEXT: {'FAIL' if problems else 'PASS'} problems={len(problems)}"]))
         return 1 if problems else 0
     try:
-        problems = check(a.repo, a.changed_since, a.ids)
+        problems = check(a.repo, a.changed_since, a.ids, a.model)
     except CannotRun as error:
         print(f"NOT_RUN {error}")
         return 2

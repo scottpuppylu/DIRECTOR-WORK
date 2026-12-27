@@ -115,7 +115,7 @@
 - Worker 在 gate 完成、卡住、需要裁決、要偏離工單時回報，一個 gate 只送**一則完整**的 TASK REPORT（`templates/TASK_REPORT.md`）。
 - 暫存檔放工單的 `WORK_DIR`，不放 scratchpad 或系統暫存資料夾：那裡總監看不到、重跑不到，session 結束可能就沒了（L-053）；RAN 寫的也是 `WORK_DIR` 裡的路徑。設好環境變數 `WORK_DIR`，DW 工具會自己放到 `WORK_DIR/tmp`；自寫的指令在同一個呼叫裡加 `TMPDIR=<WORK_DIR>/tmp`（只 export TEMP 在 Git Bash 沒用）。
 - 交件前 worker 跑三支工具，把結論行貼進 TASK REPORT：`tools/scope_check.py`（改動有沒有超出工單）、`tools/gate_check.py`（欄位和用詞）、`tools/evidence_record.py`（驗收指令留下重跑指令和產物雜湊）。`CHECK_LOOSER` 列出的逐項寫為什麼放寬，總監看過寫 `看過 k… 原因`。AUTO 條件在最後一次 commit 之後記錄，ACCEPTANCE 表的證據欄寫紀錄的 `.json` 檔名；總監用 `gate_check.py --match 報告 工單 --evidence-dir 證據資料夾` 核對紀錄真的 exit 0、HEAD 相同。
-- 總監審查前先 fetch，確認遠端沒有更新的版本（沒網路寫沒查到）；自己重跑 `scope_check.py`、`evidence_record.py verify 紀錄 --rerun --order 工單 --dispatch-log DIRECTOR_LOG.md --repo <候選 commit 的乾淨 worktree> --candidate <40 位>` 和 `gate_check.py --match 報告 工單 --dispatch-log DIRECTOR_LOG.md`，不只看報告怎麼寫。`--rerun` 跑的是工單 `CHECKS:` 裡核准的指令，不是 worker 寫在紀錄裡的；紀錄的指令不同或不是在候選 commit 記的，都算不符。它在候選 commit 的 tree 複製出來的暫存資料夾裡跑，仍會執行候選 commit 的測試碼，不是沙箱；`--repo` 用 `git worktree add --detach` 開的乾淨目錄。worker 記證據時加 `--order 工單`，紀錄就綁住工單版次；工單改版後要沿用舊證據，總監在 DIRECTOR_LOG 寫整行 `EVIDENCE_EQUIVALENT <WO-ID> rev=<舊> sha=<舊雜湊> to rev=<新>`，否則 Strict 失敗。Strict 工單再加 `--evidence-dir 證據資料夾 --candidate <git rev-parse worker 分支>`，少一個就失敗：報告、證據紀錄和裁決的 `CANDIDATE_HEAD` 都要指向同一個 commit。只有 `verify --rerun` 才算重跑驗證；`--match --evidence-dir` 和不加 `--rerun` 的 `verify` 只是讀 worker 自己寫的紀錄，`--rerun-recorded` 跑的也是紀錄裡寫的指令。`--match` 檢查每條驗收條件都有結果、狀態符合類型、PASS 附證據、工單雜湊和派工紀錄相符；不給 `--dispatch-log` 就只能和工單現在的樣子比。工具通過只代表格式、範圍和檔案對得上，不代表做對了；下面四階段照做。
+- 總監審查前自己重跑 `scope_check.py`、`evidence_record.py verify 紀錄 --rerun --order 工單 --dispatch-log DIRECTOR_LOG.md --repo <候選 commit 的乾淨 worktree> --candidate <40 位>` 和 `gate_check.py --match 報告 工單 --dispatch-log DIRECTOR_LOG.md`，不只看報告怎麼寫。`--rerun` 跑的是工單 `CHECKS:` 裡核准的指令，不是 worker 寫在紀錄裡的；紀錄的指令不同或不是在候選 commit 記的，都算不符。它在候選 commit 的 tree 複製出來的暫存資料夾裡跑，仍會執行候選 commit 的測試碼，不是沙箱；`--repo` 用 `git worktree add --detach` 開的乾淨目錄。worker 記證據時加 `--order 工單`，紀錄就綁住工單版次；工單改版後要沿用舊證據，總監在 DIRECTOR_LOG 寫整行 `EVIDENCE_EQUIVALENT <WO-ID> rev=<舊> sha=<舊雜湊> to rev=<新>`，否則 Strict 失敗。Strict 工單再加 `--evidence-dir 證據資料夾 --candidate <git rev-parse worker 分支>`，少一個就失敗：報告、證據紀錄和裁決的 `CANDIDATE_HEAD` 都要指向同一個 commit。只有 `verify --rerun` 才算重跑驗證；`--match --evidence-dir` 和不加 `--rerun` 的 `verify` 只是讀 worker 自己寫的紀錄，`--rerun-recorded` 跑的也是紀錄裡寫的指令。`--match` 檢查每條驗收條件都有結果、狀態符合類型、PASS 附證據、工單雜湊和派工紀錄相符；不給 `--dispatch-log` 就只能和工單現在的樣子比。工具通過只代表格式、範圍和檔案對得上，不代表做對了；下面四階段照做。
 - AC 用 git：`CHECKS:` 的程式寫裸名稱會被 `--rerun` 擋，git 是例外，只准唯讀子指令。只確認鎖定的測試檔沒被改，用 `TESTS_LOCKED` 就好。哪些子指令和選項可以：`tools/README.md`〈驗收條件要用 git 時〉。
 - 總監審查四階段：
   1. 對照原始需求逐項核對，不接受 worker 自行縮減的驗收條件。REVIEW 條件交給獨立審查（`docs/07`），PO 條件放上待決頁。
@@ -174,8 +174,8 @@
 - 豁免要有期限和觸發條件：`tools/waiver.py add` 寫 `--until` 和 `--watch`；卡在整合的分支用 `block` 記，不要一直等。細節在 `tools/README.md`〈收尾範本和豁免期限〉。
 - 工具：`tools/pause_ctl.py on|off|status` 管暫停旗標，worker 的 `hook_guard.py --pause-flag` 在每個工具呼叫前檢查它；停完用 `pause_ctl.py procs` 依 CPU 增量確認沒有殘留（見 `tools/README.md`）。
 
-- 一個修正要放進好幾個版本時（6.0.0，KI-345、KI-350）：先跑 `series_check.py callers --since <上一版 tag> --repo 名稱=資料夾`，看誰在讀回傳格式變了的函式；再跑 `series_check.py tests` 讓每個版本先過自己的測試，才開始合。
-- 改到使用者會裝到的內容就要有自己的版號（KI-368）：已安裝的專案只比版號，同一個版號的補丁它們收不到。`series_check.py version` 會列出沒換版號的補丁；臨時補丁也給下一個 PATCH 號，不要沿用原版號。
+- 一個修正要放進好幾個版本時（KI-345、KI-350）：先查各版本誰在讀改過的函式，每個版本先過自己的測試，才開始合。
+- 改到使用者會裝到的內容就要有自己的版號（KI-368）：已安裝的專案只比版號，同一個版號的補丁它們收不到。臨時補丁也給下一個 PATCH 號，不要沿用原版號。
 - 動到必讀文件，推送前跑 `python -I -X utf8 tools/selftest.py --docs`（一分鐘內，含必讀大小的餘量；KI-350、KI-362）。量餘量只用這一個指令。
 
 ### 常駐服務（5.0.0）

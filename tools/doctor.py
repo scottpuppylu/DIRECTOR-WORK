@@ -870,22 +870,24 @@ def health_main(a):
 
 def block_overrides(log):
     """5.0.0 (KI-188): WARN for a rule whose stops were mostly run anyway as they were (2 or more, at least half): a
-    false-block suspect to look at (docs/07). INFO for the others. Exit 0, or 2 when the log cannot be read."""
+    false-block suspect to look at (docs/07). INFO for the others. HOOK_BUSY (6.1.0, KI-556), stopped because the time was over, is meant to be run
+    again: WARN when that is more than one call in a thousand. Exit 0, or 2 when the log cannot be read."""
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(pathlib.Path(__file__).with_name("rules_purpose_check.py")),
                            "overrides", "--log", str(log)], capture_output=True, encoding="utf-8")
     if done.returncode != 0:
         print(f"BLOCK_OVERRIDES: NOT_RUN {(done.stdout + done.stderr).strip()[-200:]}")
         return 2
-    warned = 0
+    warned, calls = 0, int((re.search(r"(?m)^CALLS (\d+)$", done.stdout) or [0, 0])[1])
     for line in done.stdout.splitlines():
         m = re.match(r"OVERRIDES (\S+) stops=(\d+) overridden=(\d+)$", line)
         if not m:
             continue
         rule, stops, over = m.group(1), int(m.group(2)), int(m.group(3))
-        suspect = over >= 2 and 2 * over >= stops
+        late = rule == "HOOK_BUSY"
+        suspect = stops > max(1, (calls + stops) / 1000) if late else over >= 2 and 2 * over >= stops
         warned += suspect
         print(f"{'WARN' if suspect else 'INFO':24} BLOCK_OVERRIDES {rule}: stopped {stops}, run anyway as they were {over}"
-              + ("; false-block suspect: check the rule's purpose and example_allow (docs/07)" if suspect else ""))
+              + (f"; not judged in time, in {calls + stops} calls" + "; more than 1 in 1000: find out what the guard waits for" * suspect if late else "; false-block suspect: check the rule's purpose and example_allow (docs/07)" if suspect else ""))
     print(f"BLOCK_OVERRIDES: {'WARN' if warned else 'OK'} suspects={warned}")
     return 0
 
