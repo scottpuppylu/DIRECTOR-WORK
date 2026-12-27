@@ -563,3 +563,43 @@ def test_610_529_ways_that_are_named_are_there(tmp):
     project = u610_project(tmp, "u529w", {"DIRECTOR/PLAN.md": "# 計劃\n"})
     code, out = u610_have(project, "幫我設計一套檢查流程", apart)
     check("529: a general request gets the ways that are installed", code == 0 and "dw.py done" in out and "RULES_TEXT.jsonl，搜檔名" in out, (code, out[:900]))
+
+
+def test_610_559_what_can_start_now_is_said_at_a_dispatch(tmp):
+    """KI-559, 2026-12-27: work that could go at the same time was put in one queue, with completion.py READY_NOW there all along. A dispatch reads the plan's own
+    column; the request in plain words shows the tool; without the column nothing is said."""
+    head = "| WO | 目標 | 可能動到的檔 | 依賴 | 負責 |\n|---|---|---|---|---|\n"
+    rows = ("| WO-1 ✅ | 地基 | `src/base.py` | — | 甲 |\n| WO-2 | 地圖 | `src/map.py` | WO-1 | 甲 |\n| WO-3 | 聲音 | `src/sound.py` | WO-1 | 乙 |\n"
+            "| WO-4 | 地圖的門 | `src/map.py` | WO-1 | 乙 |\n| WO-5 | 合起來試 | — | WO-2、WO-3 | 甲 |\n| WO-6 | 選單 | `src/menu.py` | WO-1 | 丙 |\n")
+    order = {f"DIRECTOR/orders/WO-{n}_x.md": f"# WO-{n} 做一件事\n\nLANG: zh-TW\nWORK_ORDER_ID: WO-{n}\n" for n in (2, 6)}
+    log = f"# 紀錄\n\nDISPATCH WO-6_x rev=1 sha={'a' * 64}\n"
+
+    def said(name, plan, tool="dw.py", **more):
+        root = u610_project(tmp, name, {"DIRECTOR/PLAN.md": plan, "DIRECTOR/DIRECTOR_LOG.md": log, **order}, **more)
+        args = ["dw.py", "dispatch", "DIRECTOR/orders/WO-2_x.md", "--repo", str(root)] if tool == "dw.py" else [tool, "DIRECTOR/PLAN.md"]
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / args[0]), *args[1:]], capture_output=True, encoding="utf-8", errors="replace", cwd=root, timeout=180)
+        return done.returncode, done.stdout + done.stderr
+    _, out = said("u559", "# 計畫\n\n" + head + rows)
+    now = [line for line in out.splitlines() if "READY_NOW" in line]
+    check("559: the dispatch names what else can start, not what is out, done or waiting", len(now) == 2 and "：WO-3 要等的" in now[0], (now, out[-900:]))
+    check("559: what touches the same file comes after", len(now) == 2 and "：WO-4 也不用等誰" in now[1], now)
+    _, out = said("u559n", "# 計畫\n\n" + head.replace("依賴", "備註") + rows)
+    check("559: without the column nothing is said", "READY_NOW" not in out and "計畫裡能同時開工的（" not in out, out[-900:])
+    _, out = said("u559e", "# 計畫\n\n" + head + rows.replace("WO-2、WO-3", "—").replace("| WO-1 |", "| — |"))
+    check("559: a column nobody filled says nothing", "READY_NOW" not in out, out[-900:])
+    code, out = said("u559c", "# 計畫\n\n" + head + rows, "completion.py")
+    check("559: a plan without scores is read by the tool itself", code == 0 and "READY_NOW: WO-2 (0), WO-3 (0), WO-4 (0), WO-6 (0)" in out and "BLOCKED WO-5 (0): waits for WO-2, WO-3" in out, out)
+    root = u610_project(tmp, "u559h", {"DIRECTOR/PLAN.md": "# 計畫\n"})
+    _, out = u610_have(root, "排好幾件工作，看哪些可以同時開工")
+    check("559: the words of that day show the tool", "completion.py" in out, out[:900])
+    module = load_tool_240("completion")
+    plan = root / "scored.md"
+    plan.write_text("| ID | score | evidence | 依賴 |\n|---|---|---|---|\n| A | 100 | | |\n| B | 0 | | A |\n", encoding="utf-8")
+    check("559: a 100 without its evidence lets nothing start", module.start_now(plan, ["A.md"]) == [], module.start_now(plan, ["A.md"]))
+    for name, old, new in (("same file", "busy |= r[\"files\"]", "pass"), ("handed out", "if r[\"id\"] not in out:", "if True:"),
+                           ("no column", "if not any(r[\"depends_on\"] for r in rows):\n        return []\n    ready, _, wrong", "ready, _, wrong")):
+        broken = mutant(TOOLS / "completion.py", [(old, new)], f"completion_559_{name.replace(' ', '_')}")
+        if broken is not None:
+            plans = {"same file": rows.replace("| `src/map.py` | WO-1 | 乙", "| `src/sound.py` | WO-1 | 乙"), "handed out": rows, "no column": rows.replace("WO-2、WO-3", "—").replace("| WO-1 |", "| — |")}
+            plan.write_text(head + plans[name], encoding="utf-8")
+            killed(f"559 {name}", broken.start_now(plan, ["WO-2_x.md"]) != module.start_now(plan, ["WO-2_x.md"]))

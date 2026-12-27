@@ -1221,7 +1221,7 @@ python -I -X utf8 completion.py <完成度表.md|.json> [--previous 上週.json]
 - 100 要有證據路徑（存在、非空），沒有就算 75 並印 WARN：分數背後要有實際行為的紀錄。`visibility` 高的項目寫延後（after alpha、延後、later）要有 `decision`，否則 WARN。`visibility` 是玩家看不看得到，只收 high／medium／low（高／中／低）；P0／P1／P2 是嚴重度，不寫在這一欄。
 - 證據寫相對路徑時，從完成度表所在的資料夾算起，不是從你下指令的地方；`--root DIR` 改起點。找不到時訊息會寫出實際去哪個資料夾找（5.1.0，KI-333）。
 - `--previous` 多印 `prev` 和 `delta` 欄；`--save` 寫快照（schema `completion-v1`）。不是每輪必讀：被問進度或每週跑。
-- 2.4.0（L10）：可加 `depends_on / 依賴 / 前置` 欄（ID 用 `;`、`,` 或空白分開；JSON 用 list）。有任何一列填了，就多印 `depends_on` 欄、`READY_NOW:`（還沒到 100、依賴全部算 100 的項目；被壓成 75 的 100 不算完成）和每個卡住項目一行 `BLOCKED <ID> (<分數>): waits for ...`。依賴的 ID 不在表裡、或依賴繞成一圈，印 WARN（`--strict` 會 exit 1）。沒有這一欄的舊表，輸出和 2.3.0 一模一樣。概念來自 steveyegge/beads（MIT），沒有複製程式碼。
+- 2.4.0（L10）：可加 `depends_on / 依賴 / 前置` 欄（ID 用 `;`、`,`、`、` 或空白分開；JSON 用 list；計畫檔沒有分數欄也能用，打 ✅ 算做完，6.1.0 KI-559）。有任何一列填了，就多印 `depends_on` 欄、`READY_NOW:`（還沒到 100、依賴全部算 100 的項目；被壓成 75 的 100 不算完成）和每個卡住項目一行 `BLOCKED <ID> (<分數>): waits for ...`。依賴的 ID 不在表裡、或依賴繞成一圈，印 WARN（`--strict` 會 exit 1）。沒有這一欄的舊表，輸出和 2.3.0 一模一樣。概念來自 steveyegge/beads（MIT），沒有複製程式碼。
 
 ## gate_check.py --feasibility（2.3.0，N2）
 

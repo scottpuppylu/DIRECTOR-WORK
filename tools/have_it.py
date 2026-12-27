@@ -445,7 +445,7 @@ def spoken(row, most=200):
 WAYS = (
     "- 發想：每一步先想有沒有更好的做法，大事先查別人怎麼做再提案（PURPOSE.md、docs/01、docs/06b）",
     "- 談需求：BRIEF.md 每項寫「怎麼算做到」，使用者確認才開工（docs/12）",
-    "- 派工：工單寫範圍和驗收條件，`dw.py dispatch 工單`（docs/02）",
+    "- 派工：工單寫範圍和驗收條件，`dw.py dispatch 工單`（docs/02）；誰等誰、哪些能同時開工：PLAN.md「依賴」欄，`completion.py PLAN.md`（docs/05）",
     "- 檢查、驗收：`dw.py done 報告 工單` 逐條對；測試前 `dw.py pretest`；成品要真的打開看（docs/07）",
     "- 記住他說的：要求在 REQUESTS.md、決定在 DECISION_REGISTER.md，`dw.py list` 列出還沒做的（docs/06b）",
     "- 續接、額度、教訓：docs/06、docs/04、docs/10",

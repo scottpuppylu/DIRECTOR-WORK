@@ -544,7 +544,8 @@ def main(argv=None):
             print("\n".join(shown(text, a.all, a.what == "start" and tool == "resume_inject" or a.what == "dispatch" and tool in ("have_it", "gate_check"))) or "（沒有要說的）")
             if a.what == "dispatch" and tool == "dispatch_check":  # KI-457: how many parts an order lacks is always said, also when it is not held
                 lacks = [line for line in text.splitlines() if re.search(r"ORDER_FIELDS .*少 \d+ 項", line)]
-                print("".join(f"{line}\n" for line in lacks if a.all is False and line not in shown(text)), end="")
+                now = [line for line in text.splitlines() if line.startswith("READY_NOW ")]  # KI-559: what else can start is no fault, and is said
+                print("".join(f"{line}\n" for line in [*lacks, *now] if a.all is False and line not in shown(text)), end="")
                 skipped += [f"工單是不是升級前的（{line.split('ORDER_FIELDS ')[1].split('：')[0]}）" for line in lacks if "NOT_CHECKED ORDER_FIELDS" in line]
             if code or any(BAD.search(line) for line in text.splitlines()):
                 todo.append(what)
