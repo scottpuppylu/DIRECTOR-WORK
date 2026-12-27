@@ -97,6 +97,45 @@ def test_610_544_deletes_go_to_the_recycle_folder(tmp):
                 killed(f"610 544 {name}", module.asks_first(names[seen]) is None)
 
 
+def test_610_573_the_folder_the_line_goes_to(tmp):
+    """KI-573: a line that changes its folder still stops, and is given the way to the recycle folder, for the file of the folder it really runs in. Where that
+    is not sure (two changes, a variable, one that may not happen, a script that could move it) nothing is offered: a file of the same name lies in each place."""
+    k = Undo610(tmp / "undo_moves")
+    f502_write(k.repo, {"x.dat": "top", "sub/x.dat": "sub", "sub/in/x.dat": "in", "go.sh": "cd sub\n"})
+    other = k.top / "other"
+    f502_write(other, {"x.dat": "other", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"})
+    subprocess.run(["git", "init", "-q", str(other)], check=True, capture_output=True)
+    files = {"top": k.repo / "x.dat", "sub": k.repo / "sub/x.dat", "in": k.repo / "sub/in/x.dat", "other": other / "x.dat"}
+    for line, takes in (("rm x.dat; cd sub", "top"), ("cd sub; rm x.dat; cd ..", "sub"), ("echo a; cd sub; rm x.dat", "sub"), ("cd sub && rm x.dat && cd in", "sub"), ("echo a && cd sub && rm x.dat", "sub"),
+                        ("cd sub || exit 1; rm x.dat; cd in", "sub"), (f'cd "{other.as_posix()}"; rm x.dat', "other"), (f'cd "{other.as_posix()}"; rm x.dat; cd "{k.repo.as_posix()}"', "other")):
+        code, text = k.line(line)
+        way = given_610(text)
+        check(f"610 573 {line[:30]} ({takes}): stopped with a line to copy", code == 2 and way and "--trash" in way, text)
+        if not way:
+            continue
+        went, moved = k.line(way), k.do(way)
+        check(f"610 573 {line[:30]} ({takes}): that line runs without a question and takes this file alone", went == (0, "") and moved.returncode == 0
+              and [n for n, p in files.items() if not p.exists()] == [takes], (went, moved.stdout, moved.stderr))
+        back = next(iter(re.findall(r"找回：(.+)", moved.stdout)), "python -c 1")
+        check(f"610 573 {line[:30]} ({takes}): it comes back", k.line(back)[0] == 0 and k.do(back).returncode == 0 and files[takes].read_text(encoding="utf-8") == takes, back)
+    calls = {}
+    for line in ("cd sub; cd in; rm x.dat", "D=sub; cd $D; rm x.dat; cd ..", "false && cd sub; rm x.dat", "false || cd sub; rm x.dat", "(cd sub); rm x.dat", "cd sub | cat; rm x.dat", "cd sub & rm x.dat", "{ false && cd sub; }; rm x.dat",
+                 "if false; then\ncd sub\nfi\nrm x.dat", "for f in a; do cd sub; done; rm x.dat", ". ./go.sh; cd sub; rm x.dat; cd ..", "rm x.dat; cd sub; rm x.dat", "cd sub; popd; rm x.dat", "cd gone; rm x.dat; cd .."):
+        code, text = k.line(line)
+        calls[line] = k.call("Bash", {"command": line})
+        check(f"610 573 not sure, stopped, nothing offered: {line!r}", code == 2 and not given_610(text) and "HOOK_ERROR" not in text, text)
+    for name, line, old, new in (("one that may not happen", "false && cd sub; rm x.dat", 'if before and pieces[before[0][0]][0] == "&&" and any(', "if False and any("),
+                                 ("two changes", "cd sub; cd in; rm x.dat", "len(before) > 1 or before and", "before and"), ("a script", ". ./go.sh; cd sub; rm x.dat; cd ..", "elif first in UNSEEN:", "elif False:"),
+                                 ("only in brackets", "(cd sub); rm x.dat", "if os.path.isdir(folder) and goes_there(command, shell) else", "if os.path.isdir(folder) else"),
+                                 ("deletes in two folders", "rm x.dat; cd sub; rm x.dat", " or before[0][0] > took[0][0]", "")):
+        module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_moves")
+        if module is not None:
+            module.DELETE_CHECK["skip"] = []
+            with env_patch(dict.fromkeys(("HOME", "USERPROFILE"), str(k.home))):
+                said = module.asks_first(calls[line])
+                killed(f"610 573 {name}", said is not None and given_610(said[2]))
+
+
 def test_610_544_work_is_put_aside_first(tmp):
     """What git would throw away for good: the stop gives the line that puts it aside; then the line as it was goes through and the work can be had back. A force
     push has no such way."""

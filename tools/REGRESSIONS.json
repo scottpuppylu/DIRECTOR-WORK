@@ -7078,6 +7078,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a notices.json that cannot be read now is read once more and never written over as if it were empty; a refused write is tried once more"
+    },
+    {
+      "name": "test_610_573_the_folder_the_line_goes_to",
+      "ki": "KI-573",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a delete on a line that changes its folder still stops and is given the way to the recycle folder of the folder it runs in; where that is not sure, nothing is offered; a cd in brackets or in a pipe is not taken for one that stays (KI-575)"
+    },
+    {
+      "name": "test_610_574_its_own_files_outside_every_project",
+      "ki": "KI-574",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file this conversation made outside every project still stops and is given the way to a recycle folder on the same disk; for anybody else's nothing is offered"
     }
   ]
 }
