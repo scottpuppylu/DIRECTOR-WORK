@@ -6914,6 +6914,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "through hook_guard.py: a second set of rules is held back once with what is there, and no everyday call is"
+    },
+    {
+      "name": "test_610_552_no_old_tests_below_a_project",
+      "ki": "KI-552",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "上層有真的專案時，舊版的測試一題都不跑：結束碼 2，說出是哪個專案、換到哪裡跑，專案的檔案一個都沒變（2026-12-27 舊題刪掉真專案同意紀錄的真實事故）"
+    },
+    {
+      "name": "test_610_552_no_run_below_a_project",
+      "ki": "KI-552",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "暫存資料夾在真的專案裡時，selftest 不開跑、不寫任何檔（和舊題同一條規則）"
     }
   ]
 }
