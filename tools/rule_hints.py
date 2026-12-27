@@ -932,9 +932,11 @@ def keep_old(tool, given, command, cwd, state, session):
         if name.lower() in ("cp", "mv", "copy", "move", "copy-item", "move-item", "tee") and rest:
             names += [rest[-1], *(f"{rest[-1]}/{pathlib.PurePath(r).name}" for r in rest[:-1])]
     common, book = _load("_common"), _read_json(state / KEPT_OLD, {})
-    for path in dict.fromkeys(pathlib.Path(os.path.normpath(pathlib.Path(cwd) / have.here(n.strip("\"'")))) for n in names):
-        key = f"{session}:{os.path.normcase(path)}"
-        if key in book or not path.is_file() or top not in path.parents or {common.TRASH_DIR, state.name} & set(path.parts):
+    below = _load("_runtime").below
+    for given_name in dict.fromkeys(pathlib.Path(os.path.normpath(pathlib.Path(cwd) / have.here(n.strip("\"'")))) for n in names):
+        path = below(top, given_name) if given_name.is_file() else None
+        key = f"{session}:{os.path.normcase(path)}" if path else ""
+        if path is None or key in book or {common.TRASH_DIR, state.name} & set(path.parts):
             continue
         try:
             if path.stat().st_size > KEEP_MOST:

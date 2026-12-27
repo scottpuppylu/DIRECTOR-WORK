@@ -7198,6 +7198,54 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a conversation the sandbox does not let the program read is named as that, not as a folder nothing can be written in"
+    },
+    {
+      "name": "test_610_598_the_old_version_is_kept",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in a project with no git that was opened through a link, a link to a folder of it or a short name, the version before a write is kept once and comes back in its real place; a file beside the project, one in the recycle folder and a new one are not kept"
+    },
+    {
+      "name": "test_610_598_what_is_written_into_the_list",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the to-do list is known and gets the same reminder however the project was opened; a file of that name in another folder does not"
+    },
+    {
+      "name": "test_610_598_what_is_work",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "what the check before an answer takes for work is the same however the project was opened, with git and without"
+    },
+    {
+      "name": "test_610_598_a_new_tool_of_the_project",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a new script of a project in a folder called temp brings the list of what is there, also through a link; a draft beside the project does not"
+    },
+    {
+      "name": "test_610_598_a_rule_that_is_there",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a rule written a second time into a paper of the Director is held back once, also through a link; a paper of that name in another folder is not"
+    },
+    {
+      "name": "test_610_598_one_way_to_the_whole_name",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a file that is not there yet gets its whole name, a link in the project stays a part of it, and where the system cannot tell the name stays as given, with no error"
     }
   ]
 }
