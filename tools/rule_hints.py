@@ -855,6 +855,17 @@ def not_checked_yet(state, orders):
 BETTER = "先想：有沒有比這幾個都好、或讓他不用選的做法？有就當第一個選項；小事自己決定"
 BETTER_WORK = "先想：有沒有更好的做法，或讓這個問題不會發生的做法？有就改派那個"
 ASKS = {"AskUserQuestion", "request_user_input"}  # the tools that put a choice to the user: Claude Code, Codex
+ASK_HIM = "還沒問：先問他"  # how a stop of the guard that waits for his yes ends: the beginning of NOT_YET in hook_guard.py
+
+
+def sent_to_him(path):
+    """6.1.0 (KI-545): did the guard stop something since the user last spoke, and say that he is to be asked? Then that question goes to him at once."""
+    for m in reversed(read_messages(path, TAIL_BYTES) if path else []):
+        if is_user(m):
+            return False
+        if m.get("role") == "tool" and (m.get("meta") or {}).get("is_error") and "BLOCKED by hook_guard [" in str(m.get("content")) and ASK_HIM in str(m.get("content")):
+            return True
+    return False
 
 
 def handed_before(state, text):
@@ -877,7 +888,7 @@ def questions(tool, given, command, payload, repo, state, now):
         again = handed_before(state, agent_prompt(tool, given) or handed)
         if again:
             out.append(("H-543", [f"543:{digest(handed)}"], f"{again[0]} 交辦過一樣的事：「{line(again[1], 40)}」，那一次的結果還在；上次沒修好就先換做法，不要原樣再派"))
-    if tool in ASKS and not _round(state, str(payload.get("session_id") or "-"))[1].get("counts", {}).get("asked"):  # KI-545
+    if tool in ASKS and not _round(state, str(payload.get("session_id") or "-"))[1].get("counts", {}).get("asked") and not quietly(sent_to_him, payload.get("transcript_path")):  # KI-545
         asked = _load("transcript_reader").question_text(given.get("questions") or [])
         out += [(rule_id, [f"544:{key}"], words) for rule_id, words, key in quietly(first_look, repo, asked) if rule_id == "H-544"]
         out.append(("H-545", [f"545:{digest(asked)}"], BETTER))

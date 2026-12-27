@@ -353,6 +353,29 @@ def test_610_540_through_the_guard(tmp):
     ask = {"questions": [{"question": "存檔提醒要哪一種？", "options": [{"label": "每分鐘跳出來"}, {"label": "完全不提醒"}]}]}
     once, again = k.hook("AskUserQuestion", ask, talk=talk), k.hook("AskUserQuestion", ask, talk=talk)
     check("540 guard: a choice for him waits once for a better way", once[0] == 2 and "H-545" in once[1] and again[0] == 0, (once, again))
+    # what the guard stopped and sent to him: that question goes at once, the next one after his answer waits as ever
+    talk = k.talks / "sent.jsonl"
+    push = lambda: {"questions": [{"question": "要推到 origin 的 main 嗎？", "options": [{"label": "推"}, {"label": "先不推"}]}]}  # noqa: E731
+    stop = k.hook("Bash", {"command": "git push origin main"}, talk=talk)
+
+    def says(role, content, **more):
+        with open(talk, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": role, "uuid": uuid.uuid4().hex, "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "message": {"role": role, "content": content}, **more}, ensure_ascii=False) + "\n")
+    result = lambda text, wrong: [{"type": "tool_result", "tool_use_id": "p1", "is_error": wrong, "content": text}]  # noqa: E731
+    says("assistant", [{"type": "tool_use", "id": "p1", "name": "Bash", "input": {"command": "git push origin main"}}])
+    says("user", result(stop[1], True))
+    sent = k.hook("AskUserQuestion", push(), talk=talk)
+    check("545 guard: a stop that sends him the question does not stop the question", stop[0] == 2 and load_tool_240("rule_hints").ASK_HIM in stop[1] and sent == (0, ""), (stop, sent))
+    says("user", "先不推，存檔提醒加上去", origin={"kind": "human"})
+    later = k.hook("AskUserQuestion", ask, talk=talk), k.hook("AskUserQuestion", ask, talk=talk)
+    check("545 guard: he has spoken since: a question waits once, as ever", later[0][0] == 2 and "H-545" in later[0][1] and later[1][0] == 0, later)
+    for name, text, wrong in (("a command that failed", "error: failed to push", True), ("the words in a file that was read", stop[1], False)):
+        talk = k.talks / f"other-{wrong}.jsonl"
+        k.call("Bash", {}, talk=talk)
+        says("assistant", [{"type": "tool_use", "id": "p1", "name": "Bash", "input": {"command": "cat notes"}}])
+        says("user", result(text, wrong))
+        held = k.hook("AskUserQuestion", push(), talk=talk)
+        check(f"545 guard: {name} is no such stop", held[0] == 2 and "H-545" in held[1], held)
 
 
 def test_610_556_a_branch_by_another_name(tmp):
