@@ -640,6 +640,7 @@ def test_610_559_what_can_start_now_is_said_at_a_dispatch(tmp):
 
     def said(name, plan, tool="dw.py", **more):
         root = u610_project(tmp, name, {"DIRECTOR/PLAN.md": plan, "DIRECTOR/DIRECTOR_LOG.md": log, **order}, **more)
+        spec_brief_300(root / "DIRECTOR")  # without an approved brief nothing goes out
         args = ["dw.py", "dispatch", "DIRECTOR/orders/WO-2_x.md", "--repo", str(root)] if tool == "dw.py" else [tool, "DIRECTOR/PLAN.md"]
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / args[0]), *args[1:]], capture_output=True, encoding="utf-8", errors="replace", cwd=root, timeout=180)
         return done.returncode, done.stdout + done.stderr
