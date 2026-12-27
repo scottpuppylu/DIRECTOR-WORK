@@ -4516,7 +4516,7 @@ def files_under(path):
 def goes_there(command, shell):
     """Does the line's first command, a cd, change the folder of the rest? KI-575: not one in ( ), in a pipe, sent to the background or in an if."""
     pieces = [(sep, text.strip()) for sep, text in top_segments(FD_DUP.sub(" ", command), shell)]
-    at = next((k for k, (_, text) in enumerate(pieces) if text), 0)
+    at = next((k for k, (_, text) in enumerate(pieces) if text and any(True for _ in simple_commands(text, shell))), 0)  # A=x; before it runs nothing
     return bool(pieces) and (pieces[at][1].split() or [""])[0].lower() in CD_WORDS and not any(sep in ("(", "{") for sep, _ in pieces[:at + 1]) \
         and (at + 1 >= len(pieces) or pieces[at + 1][0] not in ("|", "&"))
 
@@ -4534,6 +4534,12 @@ def delete_folder(commands, cwd, command, shell):
 
 OPENS = {"if", "then", "else", "elif", "for", "while", "until", "do", "case", "select", "function", "!"}  # what follows may not happen
 UNSEEN = {".", "source", "eval", "iex", "invoke-expression", "&", "popd", "pop-location", "alias"}  # may change the folder, and does not say to what
+
+
+def worked_out(data, command, shell, cwd, home):
+    """Does a delete of the line get a name from a command, rm $(...)? What it takes is only known when it runs: no way is offered (KI-574)."""
+    hidden = re.compile(r"\$\(" if shell == "powershell" else r"\$\(|`")
+    return any(hidden.search(text) and names_taken(data, list(simple_commands(FD_DUP.sub(" ", text), shell)), cwd, home) for _, text in top_segments(command, shell))
 
 
 def delete_spot(data, command, shell, cwd, home):
@@ -7877,7 +7883,7 @@ def asked_about(call, data=None, profile="worker", hits=None, notes=(), config=N
         said = ask_text(category, why + ("" if NOT_LET in why else not_let(notes)),
                         needs_yes(command, shell, cwd, data, profile, [x["match"] for x in data["rules"] if x.get("id") == rule], home))
         spot = category == "delete" and ((base, named) if base else delete_spot(data, command, shell, cwd, home))
-        if spot and spot[1] and not any(" --verdict " in n for n in notes):  # he said more since his yes: that is read first
+        if spot and spot[1] and not worked_out(data, command, shell, cwd, home) and not any(" --verdict " in n for n in notes):  # he said more since his yes: that is read first
             line, stays = trash_line(call, spot[1], spot[0])
             said = undo_text("刪掉就沒有了", line, f"會搬到{stays}的回收處（.dw_trash），同一支程式會印出找回的那一行；清空回收處要他同意。", said) if line else (
                 said.replace("查不到紀錄。", f"查不到紀錄。不能改搬到回收處：{stays}。", 1) if stays else said)

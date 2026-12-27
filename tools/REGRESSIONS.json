@@ -7094,6 +7094,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a file this conversation made outside every project still stops and is given the way to a recycle folder on the same disk; for anybody else's nothing is offered"
+    },
+    {
+      "name": "test_610_576_what_cannot_be_read_is_named",
+      "ki": "KI-576",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a conversation the sandbox does not let the program read is named as that, not as a folder nothing can be written in"
     }
   ]
 }

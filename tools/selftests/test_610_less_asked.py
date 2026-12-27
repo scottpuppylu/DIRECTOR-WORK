@@ -89,7 +89,7 @@ def room_541(top):
     go, stop = True, False
     cases = {
         "its own folder": (f"rm -rf {pad}/run1", go), "with quotes and a redirect": (f'rm -rf "{pad}/run1" 2>/dev/null', go), "after a cd": (f"cd {pad} && rm -rf run1", go),
-        "a cd that does not stay": (f"(cd {pad}); rm -rf run1", stop), "a cd in a pipe": (f"cd {pad} | cat; rm -rf run1", stop),
+        "a cd after a name is set": (f"S=x; cd {pad} && rm -rf run1", go), "a cd that does not stay": (f"(cd {pad}); rm -rf run1", stop), "a cd in a pipe": (f"cd {pad} | cat; rm -rf run1", stop),
         "a name given on the line": (f"S={pad}; rm -rf $S/run1", go), "files a wildcard takes": (f"rm -f {pad}/shot_*.png", go), "in a folder with a blank": (f'rm -r "{pad}/with write"', go),
         "test output of the project": ("rm -rf out/new", go), "made by a subagent that has ended": (f"rm -rf {pad}/agents", go), "two at once": (f"rm -rf {pad}/run1 {pad}/agents", go),
         "one of another in it": (f"rm -rf {pad}/mixed", stop), "one of two is another's": (f"rm -rf {pad}/run1 {pad}/nobody", stop), "made while nobody's call ran": (f"rm -rf {pad}/nobody", stop),

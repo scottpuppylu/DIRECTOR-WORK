@@ -680,6 +680,14 @@ def no_room(where=""):
             "換寫法或再記一次都沒有用")
 
 
+def no_way(error):
+    """What to say of a PermissionError: KI-576: a conversation the sandbox of the platform does not let this program read is no folder it cannot write in."""
+    where = str(error.filename or "")
+    if not where or {".git", FOLDER, _runtime().STATE_DIR_NAME} & set(pathlib.PurePath(where).parts):
+        return no_room(where or error)
+    return (f"讀不到這一份紀錄：{where}（{type(error).__name__}，平台的沙箱可能不讓讀）。在沙箱外把同一行再跑一次；還是不行，就告訴使用者這一步還沒記下、卡在哪一份")
+
+
 @functools.lru_cache(maxsize=1)
 def _runtime():
     return _load("_runtime")
@@ -3581,7 +3589,7 @@ def main(argv=None):
         print(f"CONSENT: REFUSED {error}")
         return 1
     except (NoRoom, PermissionError) as error:
-        print(f"CONSENT: REFUSED {error if isinstance(error, NoRoom) else no_room(error.filename or error)}。什麼都沒記下")
+        print(f"CONSENT: REFUSED {error if isinstance(error, NoRoom) else no_way(error)}。什麼都沒記下")
         return 1
 
 

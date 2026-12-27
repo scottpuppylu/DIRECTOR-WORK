@@ -1216,6 +1216,38 @@ def test_610_565_two_repositories_one_conversation(tmp):
             killed("610 565 one book for a conversation", good != look(broken) and good[0] == 2)
 
 
+def test_610_576_what_cannot_be_read_is_named(tmp):
+    """KI-576: a conversation that may not be read (the sandbox of a platform) is named as that, with what to do; a records folder that cannot be written in
+    says so as before. Refused in both, and nothing is recorded."""
+    with f610_scope_room(tmp, "f610_576_read") as (k, talk):
+        ident = talk("a", k.user("推 main"))
+        chat, module = k.transcript, load_tool_240("consent")
+        import builtins
+        real = open
+
+        def said(shut):
+            def opened(path, *args, **more):
+                if isinstance(path, (str, os.PathLike)) and shut(pathlib.Path(path)):
+                    raise PermissionError(13, "Permission denied", str(path))
+                return real(path, *args, **more)
+            out = io.StringIO()
+            out.reconfigure = lambda **more: None
+            builtins.open = io.open = opened
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = module.main(["messages", "--session", chat.stem, "--transcript", str(chat), "--cwd", str(k.shop)])
+            finally:
+                builtins.open = io.open = real
+            return code, out.getvalue()
+        code, out = said(lambda p: p.name == chat.name)
+        check("610 576 a conversation that may not be read: named, with what to do", code == 1 and "讀不到這一份紀錄" in out and chat.name in out and "在沙箱外" in out and FULL_B20 not in out, (code, out))
+        for place, want in ((k.shop / ".git" / "dw-consents" / "x.json", True), (k.shop / "DIRECTOR" / ".dw_state" / "dw-consents" / "x.json", True), (chat, False)):
+            text = module.no_way(PermissionError(13, "Permission denied", str(place)))
+            check(f"610 576 {'a records folder' if want else 'a conversation'}: the right reason", (FULL_B20 in text) == want and ("讀不到這一份紀錄" in text) != want, text)
+        check("610 576 no name of a file: as before", FULL_B20 in module.no_way(PermissionError(13, "Permission denied")))
+        check("610 576 nothing was recorded", ident and not list(k.shop.rglob("dw-consents/*.json")))
+
+
 def test_610_541_who_records(tmp):
     """KI-541 1: consent.py run by a subagent records nothing, however its line was written; the director's own run does."""
     with f610_scope_room(tmp, "f610_541_who") as (k, talk):
