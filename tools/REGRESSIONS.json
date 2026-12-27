@@ -6453,7 +6453,15 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "a missing section is written behind what is there with NEXT_STEP as its first item, a missing file or an item without owner or date is said once in the next round, none stops; an item with both, or work not checked, stops and asks for the full answer; the second stop is one line"
+      "expect": "a missing section is written behind what is there with DOING and NEXT_STEP as its first items, a missing file or an item without owner or date is said once in the next round, none stops; an item with both, or work not checked, stops and asks for the full answer; the second stop is one line"
+    },
+    {
+      "name": "test_610_558_words_that_take_nothing_back",
+      "ki": "KI-558",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "read --verdict 沒收回: later words about something else are kept without quoting them, the record names the words of the yes itself; all of it must have been shown first; 不同意 and 不確定 end it as before; it is no answer for grant or judged."
     },
     {
       "name": "test_f610_522_nothing_to_say_is_nothing",
@@ -6950,6 +6958,78 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "git update-ref 刪分支和 git branch -D 問同一題；自己這段對話建的、內容主線或遠端都有的不問，少一樣就問"
+    },
+    {
+      "name": "test_610_readme_two_pages",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the two README pages have the same places, headings, pictures and code blocks, the start prompt first, links and pictures that are there and rows for the five repos; START.md picks a version in the words of choose.md; the maintainers' sections are still asked for where they moved; a repo on an older base is checked as before"
+    },
+    {
+      "name": "test_610_readme_is_made",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "README.md, README.en.md and the pictures are what templates/readme gives, compared by default and written with --write; a phone gets the narrow picture and a desktop never does, also with a fixed GitHub theme"
+    },
+    {
+      "name": "test_610_a_platform_changes_words_only",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a platform changes the title, texts and words in a picture through README_REPO.json, never the template; a misspelt word is INVALID; base_sync_check takes a page that is made from the template and stops one edited by hand"
+    },
+    {
+      "name": "test_610_start_is_read_first",
+      "ki": "KI-527",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the must-read chain begins with START.md, with README.md where there is no START.md; a map file without the map is no pass"
+    },
+    {
+      "name": "test_610_readme_quiz",
+      "ki": "KI-537",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every command the page shows as stopped or not disturbed gives that answer from the real hook_guard.py; every other form it lists is stopped"
+    },
+    {
+      "name": "test_610_readme_counts",
+      "ki": "KI-537",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "numbers on the page are counted from guard_rules, REGRESSIONS, TOOL_WHEN, check_times.json and the must-read chain; an old number is red"
+    },
+    {
+      "name": "test_610_readme_pictures_are_whole_at_every_moment",
+      "ki": "KI-537",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "stopped at any moment of its movement, a README picture shows every word, card and tick; readme_build refuses a source in which they come and go"
+    },
+    {
+      "name": "test_610_readme_moments",
+      "ki": "KI-537",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "the picture of one round names the moments setup_project_settings.py wires; two of them say they stop"
+    },
+    {
+      "name": "test_610_no_ai_is_sent_to_the_readme",
+      "ki": "KI-537",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "every line an AI reads that names README.md is known with its reason; no tool tells an AI to read it"
     }
   ]
 }

@@ -67,6 +67,17 @@ def test_f610_555_a_stop_is_no_bookkeeping(tmp):
         check(f"f610 555 no section ({name}): goes, and it is written behind what was there", (code, out) == (0, "")
               and path.read_bytes() == was + f"{end}{end}## TODO{end}- [ ] 存檔和讀檔{end}".encode("utf-8"), f"{code} {out} {path.read_bytes()}")
         check(f"f610 555 no section ({name}): said in the next round, once", "程式在最後補上了" in said and f610_stop(top, F610_READ, "x")[0] == 0 and "補上了" not in later(top), said)
+    for n, (name, head, items) in enumerate((("both", "DOING: 首頁的搜尋\nNEXT_STEP: 存檔和讀檔\n", ["首頁的搜尋", "存檔和讀檔"]), ("the other way round", "NEXT_STEP: 存檔和讀檔\n- **DOING**：首頁的搜尋\n", ["首頁的搜尋", "存檔和讀檔"]),
+                                             ("the same thing", "DOING: 存檔\nNEXT_STEP: 存檔\n", ["存檔"]), ("DOING alone", "DOING: 首頁的搜尋\nNEXT_STEP:\n別的事\n", ["首頁的搜尋"]), ("not filled in", "DOING: <正在做什麼>\nNEXT_STEP: NONE\n", []))):
+        top = f610_project(tmp, f"named_{n}", head)
+        code, out = f610_stop(top, [f610_edit(top), ran], "答案是 B", "s")
+        text, said = (top / "DIRECTOR/RS.md").read_text(encoding="utf-8"), later(top)
+        check(f"f610 555 what is being done and what is next ({name})", (code, out) == (0, "") and text == head + "\n## TODO\n" + "".join(f"- [ ] {x}\n" for x in items) and all(x in said for x in items), f"{code} {out} {text!r} {said}")
+    top = f610_project(tmp, "named_kill", "DOING: 首頁的搜尋\nNEXT_STEP: 存檔和讀檔\n")
+    module = mutant(TOOLS / "stop_gate.py", [('found.get("DOING"), ', "")], "f610_555_doing")
+    if module is not None:
+        module.add_todo(*load_tool_240("_runtime").load_runtime(str(top / "DIRECTOR/director_work.json")))
+    killed("f610 555 what is being done is left out", module is None or "- [ ] 首頁的搜尋" not in (top / "DIRECTOR/RS.md").read_text(encoding="utf-8"))
     for name, text in (("a list under another heading", "# x\n## 之後\n- [ ] a\n"), ("one with it", "## TODO 待辦\n- a\n")):
         top = f610_project(tmp, "own_" + name[-2:], text)
         check(f"f610 555 {name}: not touched", f610_stop(top, F610_READ, "x")[0] == 0 and (top / "DIRECTOR/RS.md").read_text(encoding="utf-8") == text)

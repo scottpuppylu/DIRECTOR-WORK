@@ -1304,7 +1304,7 @@ def handed_out(transcript):
 
 NOTHING_DUE = "nothing on the to-do list has both an owner and a date, or there is no list"
 LAST_WORD = "最後一則仍要完整回答使用者：先前的答案和要他決定的事再寫一次，不要只說補了什麼。"
-NEXT_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**NEXT_STEP\**\s*[:：]\s*(?P<text>.*?)(?:\s+Before:.*)?$", re.M)
+NEXT_LINE = re.compile(r"^\s*(?:[-*]\s*)?\**(?P<name>DOING|NEXT_STEP)\**[^\S\n]*[:：]\**[^\S\n]*(?P<text>.*?)(?:\s+Before:.*)?$", re.M)
 
 
 def is_due(item):
@@ -1314,7 +1314,7 @@ def is_due(item):
 
 
 def add_todo(settings, base):
-    """6.1.0 (KI-555): a to-do file without the section gets it at its end, with NEXT_STEP as the first item; nothing that is there is touched. One with
+    """6.1.0 (KI-555): a to-do file without the section gets it at its end, with DOING and NEXT_STEP as its first items; nothing that is there is touched. One with
     `- [ ]` under another heading has its list already. The line that says so, or ""."""
     gate = settings["stop_gate"]
     path, heading = rt.at(base, gate["todo_file"]), gate["todo_heading"]
@@ -1323,13 +1323,13 @@ def add_todo(settings, base):
         lines = raw.decode("utf-8-sig").splitlines()
         if gate.get("todo_json") or os.environ.get(rt.SAMPLE_ENV) or any(CHECKBOX.match(x) or x.startswith("#") and heading.lower() in x.lower() for x in lines):
             return ""
-        step = NEXT_LINE.search("\n".join(lines))
-        step = "" if step is None or step["text"].startswith("<") or NO_REASON.fullmatch(step["text"]) else step["text"].strip()[:200]
+        found = {m["name"]: m["text"].strip()[:200] for m in reversed(list(NEXT_LINE.finditer("\n".join(lines))))}  # the first of each
+        named = list(dict.fromkeys(x for x in (found.get("DOING"), found.get("NEXT_STEP")) if x and not x.startswith("<") and not NO_REASON.fullmatch(x)))
         with open(path, "ab") as out:
-            out.write("\n".join(["" if raw.endswith(b"\n") else "\n", f"## {heading}", *([f"- [ ] {step}"] if step else []), ""]).replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8"))
+            out.write("\n".join(["" if raw.endswith(b"\n") else "\n", f"## {heading}", *(f"- [ ] {x}" for x in named), ""]).replace("\n", "\r\n" if b"\r\n" in raw else "\n").encode("utf-8"))
     except (OSError, UnicodeDecodeError):
         return ""
-    return f"TODO: {path.name} 沒有 `## {heading}`，程式在最後補上了" + (f"，NEXT_STEP「{short_list([step])}」放成第一件，做完了就改 `- [x]`" if step else "")
+    return f"TODO: {path.name} 沒有 `## {heading}`，程式在最後補上了" + (f"，正在做和下一步放進去了：{short_list(named)}；做完了就改 `- [x]`" if named else "")
 
 
 def closing(message, settings, base, now, transcript=None):

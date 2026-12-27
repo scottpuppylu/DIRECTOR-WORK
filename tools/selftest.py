@@ -1272,7 +1272,13 @@ def test_purpose():
 
 # 3.0.0 (G5, must-read slimming): README.md and BOOTSTRAP.md keep a short part in the must-read chain and the rest
 # moved word for word to docs/14 and docs/13, so a needle about either file is looked up in both parts.
-DOC_PARTS = {"README.md": ("README.md", "docs/14_user_guide.md"), "BOOTSTRAP.md": ("BOOTSTRAP.md", "docs/13_bootstrap_details.md")}
+DOC_PARTS = {"README.md": ("README.md", "START.md", "docs/14_user_guide.md"), "BOOTSTRAP.md": ("BOOTSTRAP.md", "docs/13_bootstrap_details.md")}
+
+
+def start_file(root):
+    """6.1.0 (KI-527): the file an AI reads first, with the file map: START.md, or README.md in a repo from before it."""
+    root = pathlib.Path(root)
+    return root / ("START.md" if (root / "START.md").is_file() else "README.md")
 
 
 def doc_text(root, name):
@@ -1288,10 +1294,10 @@ def test_readme_prompt_first():
     text = doc_text(TOOLS.parent, "README.md")
     own = (TOOLS.parent / "README.md").read_text(encoding="utf-8")
     total += 1  # 3.0.0 (G5): doc_text joins README and docs/14; the start prompt must stay in the must-read half
-    if "```text\n你是這個專案的「總監」" not in own:
+    if "```text\n請當這個專案的總監" not in own:
         failures.append("README: the start prompt must be in README.md itself (the must-read part), not only docs/14")
     total += 1
-    prompt = text.find("```text\n你是這個專案的「總監」")
+    prompt = text.find("```text\n請當這個專案的總監")
     what = text.find("\n## 這是什麼")
     if prompt < 0 or what < 0 or prompt > what:
         failures.append("README: the start prompt text block must come before '## 這是什麼'")
@@ -1305,7 +1311,7 @@ def test_chat_to_product(tmp):
     global total
     root = TOOLS.parent
     wanted = [("BOOTSTRAP.md", "一般模式還是小白模式"), ("BOOTSTRAP.md", "## 14. 談需求、寫專案初衷卡"),
-              ("README.md", "0. 先問我要用一般模式還是小白模式"), ("README.md", "`docs/12_chat_to_product.md`"),
+              ("README.md", "2. 先問我要一般模式還是小白模式，我選了再開始其餘建置"), ("README.md", "`docs/12_chat_to_product.md`"),
               ("docs/12_chat_to_product.md", "## 為什麼"), ("docs/12_chat_to_product.md", "--decisions <WS>/DIRECTOR/BRIEF.md"),
               ("templates/BRIEF.md", "**第一版由使用者確認才開工。**"),
               ("templates/BRIEF.md", "縮小他的決定權，先問他"), ("templates/BRIEF.md", "| B-1 |"),
@@ -1459,7 +1465,7 @@ def test_must_read_size():
     global total
     total += 1
     root = TOOLS.parent
-    files = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", (root / "README.md").read_text(encoding="utf-8"), re.M)
+    files = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", start_file(root).read_text(encoding="utf-8"), re.M)
     size = sum(len((root / f).read_bytes().replace(b"\r\n", b"\n")) for f in files)
     if not files or size > MUST_READ_LIMIT:
         failures.append(f"must-read docs {files}: {size} bytes, limit {MUST_READ_LIMIT}; trim them or explain the new limit")
@@ -1474,9 +1480,9 @@ def test_must_read_reasons():
     wanted += [("docs/10_lessons_learned.md", ten, f"### {title}") for title in ("01 角色與權限", "03 溝通", "06 無損續航", "08 安全規則")]
     for doc in ("01_roles_authority", "03_communication", "06_resume_lossless", "08_safety_rules"):
         text = (root / f"docs/{doc}.md").read_text(encoding="utf-8")
-        wanted.append(("README.md", (root / "README.md").read_text(encoding="utf-8"), f"| `docs/{doc}.md` |"))
+        wanted.append(("README.md", start_file(root).read_text(encoding="utf-8"), f"| `docs/{doc}.md` |"))
     # 6.0.0 (KI-414): the pointer to the reasons is one row of the README map, not a section in each must-read doc
-    wanted.append(("README.md", (root / "README.md").read_text(encoding="utf-8"), "| `docs/10_lessons_learned.md` | 教訓、規則的理由 |"))
+    wanted.append(("README.md", start_file(root).read_text(encoding="utf-8"), "| `docs/10_lessons_learned.md` | 教訓、規則的理由 |"))
     template = (root / "templates/RESUME_STATE.md").read_text(encoding="utf-8")
     for field in ("ORDER:", "SESSION:", "WORKTREE / BRANCH / BASE / HEAD:", "LAST_VERIFIED_CHECKPOINT:", "COMPLETED_STEPS:", "（證據：",
                   "背景程序 PID", "啟動時間", "輸出路徑", "完成判定方式", "自己設的計時器", "等待程序",
@@ -8426,7 +8432,7 @@ def killed(name, wrong):
 
 
 PO_PAGE_WANTED = [
-    ("README.md", "建置時就把待決頁做成我的 Claude 私人頁面並置頂"), ("README.md", "選擇題和成品截圖放在同一個待決頁"),
+    ("README.md", "我同意你先發布一頁只有我看得到的「待決頁」並置頂"), ("README.md", "選擇題和成品截圖放在同一個待決頁"),
     ("BOOTSTRAP.md", '`{"db": {}, "user": {}, "assets": {}, "comments": {}}`'), ("BOOTSTRAP.md", "`icon` 用 `checklist`"),
     ("BOOTSTRAP.md", "`pin: true`"), ("BOOTSTRAP.md", "PO_PAGE_URL: <網址>"), ("BOOTSTRAP.md", "PO_PAGE_PINNED: yes"),
     ("BOOTSTRAP.md", "PO_PAGE_URL: NONE reason=<原因>"), ("BOOTSTRAP.md", "PO_PAGE_PINNED: no reason=<原因>"),
@@ -16010,13 +16016,13 @@ def test_chain_size_300(tmp):
     sentence); the resident docs stay within 8 KB; every other doc is listed in the README map with when to read it;
     R4 (plain words) and D9 (two failures of one call: write why first) are merged into existing lines."""
     root = TOOLS.parent
-    readme = (root / "README.md").read_text(encoding="utf-8")
+    readme = start_file(root).read_text(encoding="utf-8")
     resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
     check("g5: four resident docs", resident == ["docs/01_roles_authority.md", "docs/03_communication.md",
                                                  "docs/06_resume_lossless.md", "docs/08_safety_rules.md"], str(resident))
     size = sum(len((root / f).read_bytes().replace(b"\r\n", b"\n")) for f in resident)
     check("g5: resident rules within 8 KB", size <= 8192, str(size))
-    chain = [root / "README.md", root / "BOOTSTRAP.md"] + [root / f for f in resident]
+    chain = [start_file(root), root / "BOOTSTRAP.md"] + [root / f for f in resident]
     code, out = run("memory_size_check.py", "--chain", *chain)
     check("plan 6.9-2: the chain is within 24 KB (memory_size_check --chain)", code == 0 and "CHAIN: PASS" in out,
           out.strip().splitlines()[-1] if out.strip() else out)
@@ -16075,7 +16081,7 @@ def test_chain_size_300(tmp):
           got["broken"][0] is None and "cannot be read" in str(got["broken"][1]), str(got["broken"]))
     boot = doc_text(root, "BOOTSTRAP.md")
     check("review 5-2: the beginner reads docs/12a, not the whole docs/12, before the talk",
-          "| 1 | 讀 README、本檔、`docs/12a`，和每輪必讀的" in boot and "小白模式另讀 12a" in readme
+          "| 1 | 讀 `START.md`、本檔、`docs/12a`，和每輪必讀的" in boot and "小白模式另讀 12a" in readme
           and "小白模式另讀 12；" not in readme)
     short = (root / "docs/12a_before_brief.md").read_text(encoding="utf-8")
     check("review 5-2: docs/12a keeps the first question and the three reply states",
@@ -19954,6 +19960,8 @@ def govern_docs_missing(root):
     """[(file, phrase)] of GOVERN_DOCS_400 that are not in the repo at ROOT; what the base's CHANGELOG says is read where a platform's repo keeps it."""
     texts = {name: upstream_300(root)[1] if name == "CHANGELOG.md" else (root / name).read_text(encoding="utf-8") if (root / name).is_file() else ""
              for name in {n for n, _ in GOVERN_DOCS_400}}
+    if (root / "START.md").is_file():  # 6.1.0 (KI-527): the file map of the README is there now
+        texts["README.md"] += (root / "START.md").read_text(encoding="utf-8")
     return [(name, phrase) for name, phrase in GOVERN_DOCS_400 if wanted_here(root, name, phrase) not in texts[name]]
 
 
@@ -21580,7 +21588,7 @@ def test_trace_gaps_400(tmp):
     check("gaps 4.0.0: the frozen list says frozen is not verified correct, the README map names docs/07 section 5a",
           "凍結代表「不准無意中改變」，不代表「已驗證正確」（docs/07 第 5 節" in
           (TOOLS.parent / "templates" / "FROZEN_LIST.md").read_text(encoding="utf-8")
-          and "修正上限、第 5a 節領域審查 |" in (TOOLS.parent / "README.md").read_text(encoding="utf-8"), "FROZEN_LIST, README")
+          and "修正上限、第 5a 節領域審查 |" in start_file(TOOLS.parent).read_text(encoding="utf-8"), "FROZEN_LIST, README")
     check("gaps 4.0.0: tools/README says why AC_UNITLESS stays a WARN under --strict",
           "只有 `AC_UNITLESS` 仍印 WARN" in (TOOLS / "README.md").read_text(encoding="utf-8"), "tools/README.md")
 
@@ -21851,9 +21859,9 @@ def test_safety_400(tmp):
 
     # ---- N10: the must-read chain with AGENTS.md imported ----
     root = TOOLS.parent
-    readme = (root / "README.md").read_text(encoding="utf-8")
+    readme = start_file(root).read_text(encoding="utf-8")
     resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
-    chain_files = [root / "README.md", root / "BOOTSTRAP.md"] + [root / f for f in resident]
+    chain_files = [start_file(root), root / "BOOTSTRAP.md"] + [root / f for f in resident]
     section = TEMPLATES / "CLAUDE_PROJECT_SECTION.md"
     check("n10: the Claude section imports the shared rules on a line of its own",
           "@AGENTS.md" in section.read_text(encoding="utf-8").splitlines() and (TEMPLATES / "AGENTS.md").is_file())
@@ -21866,7 +21874,7 @@ def test_safety_400(tmp):
     (gone / "CLAUDE.md").write_text("\n".join(["## 總監制（Director mode）：Claude Code", "@AGENTS.md", ""]),
                                     encoding="utf-8")
     expect("n10: an import that is not there is MISSING, never a silent pass", "memory_size_check.py", 1, "--chain",
-           root / "README.md", "--rules-file", gone / "CLAUDE.md", says=["NOT_FOUND", "CHAIN: MISSING"])
+           start_file(root), "--rules-file", gone / "CLAUDE.md", says=["NOT_FOUND", "CHAIN: MISSING"])
     module = mutant(TOOLS / "memory_size_check.py", [("                for target in imports_of(raw):",
                                                       "                for target in []:")], "n10_no_import")
     if module is not None:
@@ -22344,7 +22352,18 @@ def test_variant_sync_400(tmp):
                b8a_main(m, "--variant", var, "--sync", root / "nope.md", "--latest", "4.0.0")[0] != 2)
     (var / "README.md").write_text("# variant\n", encoding="utf-8")
     expect("B8a: --base and --sync together, the worse exit wins and both lines print", t, 1, "--base", base, *s,
-           "--latest", "4.0.0", says=["BASE_SYNC: FAIL", "VARIANT_SYNC: OK"])
+           "--latest", "4.0.0", says=["BASE_SYNC: FAIL", "VARIANT_SYNC: OK", "an override the README does not name"])
+    (var / "START.md").write_text("# start\n", encoding="utf-8")  # 6.1.0 (KI-527): the README is for people then
+    (var / "README.md").write_text("# variant\n\n`README.md` `VERSION`\n", encoding="utf-8")
+    expect("KI-527: with a START.md a row in the table of VARIANT_SYNC.md names an override", t, 1, "--base", base, *s,
+           "--latest", "4.0.0", lacks="does not name")
+    kept_table = table.read_text(encoding="utf-8")
+    table.write_text(kept_table.replace("| `VERSION` |", "| VERSION |") + "\n`VERSION` in a sentence is no row\n", encoding="utf-8")
+    expect("KI-527: a word in a sentence, or in the README, does not", t, 1, "--base", base, *s,
+           "--latest", "4.0.0", says="README      VERSION: an override the table of VARIANT_SYNC.md does not name")
+    table.write_text(kept_table, encoding="utf-8")
+    (var / "START.md").unlink()
+    (var / "README.md").write_text("# variant\n", encoding="utf-8")
     expect("B8a: neither --base nor --sync cannot run", t, 2, "--variant", var)
 
 
@@ -22889,7 +22908,7 @@ BASE_HISTORY = "無：已併進基板（`CHANGELOG.md` 3.0.0）。"  # 6.0.0: th
 # 4.0.0 B8d: what stays in the must-read file: the rule sentence and the pointer to the moved details
 SLIM_KEPT = (
     ("README.md", "**沒寫過程式就選小白模式。**"), ("README.md", "`docs/14`「一般模式和小白模式」"),
-    ("README.md", BASE_HISTORY),
+    ("docs/15_upgrading.md", BASE_HISTORY),  # 6.1.0 (KI-527): the README is for people
     ("BOOTSTRAP.md", "不寫任何檔"), ("BOOTSTRAP.md", "只寫 `<WS>/DIRECTOR/`"), ("BOOTSTRAP.md", "`DIRECTOR/.gitignore`"),
     ("BOOTSTRAP.md", "`docs/13`「快速路徑第 1、2 點」"),
     ("docs/03_communication.md", "術語、英文、代號第一次出現附白話"), ("docs/03_communication.md", "見 `docs/06b`"),
@@ -22959,6 +22978,8 @@ def test_must_read_slim_400(tmp):
     texts = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
              for p in [*root.glob("docs/*.md"), root / "README.md", root / "BOOTSTRAP.md",
                        root / "templates/AGENTS.md", root / "templates/CLAUDE_PROJECT_SECTION.md"] if p.is_file()}
+    if start_file(root).name != "README.md":  # 6.1.0 (KI-527): the must-read part of the README is there now
+        texts["README.md"] += start_file(root).read_text(encoding="utf-8")
     misses = slim_pointer_misses(texts)
     check("b8d: every docs pointer in the must-read files lands on a heading", not misses, "; ".join(misses))
     count = sum(len(SLIM_POINTER.findall(texts.get(n, ""))) for n in SLIM_MUST_READ)
@@ -22968,7 +22989,7 @@ def test_must_read_slim_400(tmp):
     missing = slim_moved_missing(texts)
     check("b8d: every moved passage is in its new doc under its heading", not missing, "; ".join(missing))
     # the beginner chain keeps 1,024 B free (B8d goal; the 24,576 limit itself is unchanged)
-    code, out = run("memory_size_check.py", "--chain", "README.md", "BOOTSTRAP.md", "docs/01_roles_authority.md",
+    code, out = run("memory_size_check.py", "--chain", start_file(root).name, "BOOTSTRAP.md", "docs/01_roles_authority.md",
                     "docs/03_communication.md", "docs/06_resume_lossless.md", "docs/08_safety_rules.md",
                     "docs/12a_before_brief.md", "--rules-file", "templates/CLAUDE_PROJECT_SECTION.md", cwd=root)
     free = slim_chain_free(out)
@@ -23828,16 +23849,16 @@ def test_version_mark_docs_400b8g(tmp):
     mark as the rule (a variant's own README is its own: only the shared documents are read there)."""
     root = TOOLS.parent
     variant = (root / "BASE_VERSION").is_file()
-    names = ([] if variant else ["README.md"]) + ["BOOTSTRAP.md", "tools/README.md"] + sorted(
+    names = ([] if variant else ["README.md", "START.md"]) + ["BOOTSTRAP.md", "tools/README.md"] + sorted(
         f"docs/{p.name}" for p in (root / "docs").glob("*.md"))
     stale = {name: b8g_old_mark_lines((root / name).read_text(encoding="utf-8"))
              for name in names if (root / name).is_file()}
     stale = {name: lines for name, lines in stale.items() if lines}
     check("version B8g: no base document gives X.Y.Z-<label>.N as the variant version rule", not stale, repr(stale))
     if not variant:
-        rule = [line for line in (root / "README.md").read_text(encoding="utf-8").splitlines()
+        rule = [line for line in (root / "docs/15_upgrading.md").read_text(encoding="utf-8").splitlines()  # 6.1.0 (KI-527)
                 if line.startswith("基板 `X.Y.Z`；變體")]
-        check("version B8g: README's rule says X.Y.Z+<標籤>.N and that the old - versions stay valid",
+        check("version B8g: docs/15's rule says X.Y.Z+<標籤>.N and that the old - versions stay valid",
               len(rule) == 1 and "`X.Y.Z+<標籤>.N`" in rule[0] and "舊 `-`" in rule[0], repr(rule))
     doctor = load_tool_240("doctor")
     check("version B8g: doctor's message names the + mark",
@@ -32065,9 +32086,9 @@ def test_ki_066_must_read_margin_crlf_2k(tmp):
     memory_size_check --chain prints crlf_bytes (LF bytes + one per line end) and margin (limit - crlf_bytes), a
     warning line under 2,048, and --min-margin BYTES makes a margin under BYTES FAIL. Every rule with a mutation."""
     root = TOOLS.parent
-    readme = (root / "README.md").read_text(encoding="utf-8")
+    readme = start_file(root).read_text(encoding="utf-8")
     resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", readme, re.M)
-    normal = ["README.md", "BOOTSTRAP.md", *resident]
+    normal = [start_file(root).name, "BOOTSTRAP.md", *resident]
     for label, files in (("normal", normal), ("beginner", normal + ["docs/12a_before_brief.md"])):
         code, out = run("memory_size_check.py", "--chain", *files, "--rules-file", "templates/CLAUDE_PROJECT_SECTION.md",
                         "--min-margin", 2048, cwd=root)
@@ -32103,13 +32124,13 @@ def test_ki_066_must_read_margin_crlf_2k(tmp):
     (ws / "AGENTS.md").write_bytes(agents)
     expect("ki-066: setup_check is quiet when the project's chain keeps 2 KB free", "setup_check.py", 0, ws / "DIRECTOR",
            lacks="CHAIN_MARGIN")
-    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 1200 + b"\n")
+    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 3400 + b"\n")  # 6.1.0: START.md is shorter than the README was
     expect("ki-066: setup_check notes a project chain under 2 KB free, without failing", "setup_check.py", 0,
            ws / "DIRECTOR", says=["OK   setup", "  ~ CHAIN_MARGIN margin=", "as a CRLF checkout, under 2048"])
     (ws / "AGENTS.md").unlink()
     expect("ki-066: setup_check measures nothing without a project rule file", "setup_check.py", 0, ws / "DIRECTOR",
            lacks="CHAIN_MARGIN")
-    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 1200 + b"\n")
+    (ws / "AGENTS.md").write_bytes(agents + b"- " + b"x" * 3400 + b"\n")  # 6.1.0: START.md is shorter than the README was
     module = mutant(TOOLS / "setup_check.py", [("    check_chain_margin(folder, notes)  # 5.0.0 (KI-066): a note, never a failure\n", "")],
                     "ki066_setup_check_not_called")
     if module is not None:
@@ -36761,8 +36782,8 @@ def pb2_must_read_wrong(module, tmp, label):
                 return globals()["call_main"](module, *args)
         except SystemExit as stop:
             return stop.code, ""
-    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", (root / "README.md").read_text(encoding="utf-8"), re.M)
-    files = [str(root / n) for n in ("README.md", "BOOTSTRAP.md", *resident, "docs/12a_before_brief.md")]
+    resident = re.findall(r"^\| `(docs/[^`]+)` \|.*\*\*每輪必讀\*\*", start_file(root).read_text(encoding="utf-8"), re.M)
+    files = [str(root / n) for n in (start_file(root).name, "BOOTSTRAP.md", *resident, "docs/12a_before_brief.md")]
     rules = str(root / "templates" / "CLAUDE_PROJECT_SECTION.md")
     summary = lambda out: next((line for line in out.splitlines() if line.startswith("CHAIN: ")), "")
     code, out = call_main(module, "--must-read", root, "--beginner", "--rules-file", rules, "--min-margin", 2048)
@@ -41178,7 +41199,8 @@ def test_ki_256_bootstrap_readme_agree():
         fixed = [w for w in ("依序", "一步做完", "照順序做") if w in text]
         check(f"KI-256: the {name} has no fixed step order", not fixed, fixed)
     check("KI-256: BOOTSTRAP keeps the order only where steps depend on each other", "有依賴的步驟照順序" in head)
-    check("KI-256: the README start prompt still names the every-round chain", "docs/01、03、06、08" in prompt)
+    check("KI-256: the README start prompt sends the AI to START.md, which names the every-round chain",  # 6.1.0 (KI-527)
+          "START.md" in prompt and "每輪必讀" in c3l7_read("START.md"))
 
 
 def c3l7_map_problems(root):
@@ -41186,8 +41208,8 @@ def c3l7_map_problems(root):
     files may share a row), and every file a row names exists. Only table rows count; the first cell's `paths` and
     every link target are checked for existence."""
     root = pathlib.Path(root)
-    readme = (root / "README.md").read_text(encoding="utf-8")
-    part = c3l7_section(readme, "## 檔案地圖")
+    readme = start_file(root).read_text(encoding="utf-8")
+    part = c3l7_section(readme, "## 檔案地圖" if "## 檔案地圖" in readme else "## 3. 檔案地圖")
     named, must_exist = set(), set()
     for line in part.splitlines():
         if not line.startswith("|"):
@@ -41217,17 +41239,23 @@ def test_ki_255_readme_map(tmp):
         (copy / n).write_text("x", encoding="utf-8")
     for d in ("templates", "tools", "adapters"):
         (copy / d).mkdir(exist_ok=True)
-    readme = c3l7_read("README.md").replace("\r\n", "\n")
+    first = start_file(TOOLS.parent).name  # 6.1.0 (KI-527): the map is in START.md
+    readme = c3l7_read(first).replace("\r\n", "\n")
+    for named in re.findall(r"(?m)^\| `(adapters/[^`]+\.md)` \|", readme):  # 6.1.0 (KI-527): a platform's map has its own guide too
+        (copy / named).parent.mkdir(parents=True, exist_ok=True)
+        (copy / named).write_text("x", encoding="utf-8")
     row15 = re.search(r"(?m)^\| `docs/15_upgrading\.md` \|.*\n?", readme)
     check("KI-255: the base map has a docs/15 row to mutate", bool(row15), "mutation setup")
     if not row15:
         return
     dropped = readme.replace(row15.group(0), "")
+    (copy / "README.en.md").write_text("x", encoding="utf-8")
     (copy / "README.md").write_text(dropped, encoding="utf-8")
+    (copy / first).write_text(dropped, encoding="utf-8")
     check("KI-255: a README map without docs/15 is caught",
           "not in the map: docs/15_upgrading.md" in c3l7_map_problems(copy), "mutation drop")
     merged = re.sub(r"(?m)^\| `docs/14_user_guide\.md` \|", "| `docs/14_user_guide.md`、`docs/15_upgrading.md` |", dropped)
-    (copy / "README.md").write_text(merged, encoding="utf-8")
+    (copy / first).write_text(merged, encoding="utf-8")
     check("KI-255: docs/15 sharing the docs/14 row is not blocked", not c3l7_map_problems(copy),
           c3l7_map_problems(copy))
     (copy / "docs" / "15_upgrading.md").unlink()

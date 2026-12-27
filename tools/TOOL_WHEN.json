@@ -60,6 +60,7 @@
     "proc_tree": {"when": "on_demand", "for": "開出去的程式全部收乾淨", "in": "wait_for"},
     "quota_report": {"when": "on_demand", "for": "額度花在哪一條線", "in": "usage"},
     "ran_line": {"when": "stop", "for": "照時鐘記下跑過的指令", "in": "evidence_record"},
+    "readme_build": {"when": "maintainer"},
     "readme_check": {"when": "maintainer"},
     "regress_all": {"when": "maintainer"},
     "release": {"when": "release", "for": "發新版", "in": "maintainer"},
