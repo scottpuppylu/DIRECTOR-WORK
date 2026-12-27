@@ -306,7 +306,7 @@ hook_guard.py --rules <tools>/guard_rules.json --profile worker|director [--prot
 - MCP 的終端工具（5.1.0 KI-312）：`mcp__*` 工具的輸入有文字欄位 `command`（`args` 清單會接在後面）時，和 Bash／PowerShell 用同一套檢查，核准過的 push 也一樣放行；沒有 `command` 的 MCP 工具照舊，不多做任何事。hook 的 matcher 要包含該工具才會呼叫到。
 - G50–G52 對總監也是 deny：讀到的機密會留在對話紀錄裡，誰讀都一樣。需要憑證時回報要哪一個、做什麼用。
 - G50 只看讀取工具；寫 `.credentials.json` 仍由 G40 處理。
-- G50–G52 擋不到的（寫進限制；分兩次指令的見上面）：`grep -r` 不指定檔案時掃到 `.env`；`python -c`、`node -e` 這類直譯器讀檔；`$X` 間接展開的變數名；指令輸出本身帶出的 token（例如程式把 token 印到 log）。輸出遮罩屬於下一批。5.0.0 KI-220 之後仍看不到的：算不出來的 `$(...)`、`while read`、開頭是變數的指令只在這一行寫出機密檔名時才擋，而且只對 G50（機密）這類規則猜；寫入目標是算不出來的名稱（`echo x > $G`、`> $(cat name)`）不猜；`ls 資料夾` 的輸出當成資料夾本身；`xargs` 前面是算不出來的指令時不猜；PowerShell 的 `$(...)` / `(...)` 不計算，只猜。
+- G50–G52 擋不到的（寫進限制；分兩次指令的見上面）：`grep -r` 不指定檔案時掃到 `.env`；寫在指令裡的 Python 讀檔 6.1.0 起看得到（KI-563，和 `cat` 用同一份檔名；`-c`、here-document、`uv run python`、管線都算；要跑了才知道讀哪個檔的，這一行有寫出機密檔名就擋），看不到的是 `python x.py` 的檔案內容、程式碼再叫別的程式去讀、執行時才決定而且這一行沒寫出的檔名；`node -e` 這類別的直譯器讀檔；`$X` 間接展開的變數名；指令輸出本身帶出的 token（例如程式把 token 印到 log）。輸出遮罩屬於下一批。5.0.0 KI-220 之後仍看不到的：算不出來的 `$(...)`、`while read`、開頭是變數的指令只在這一行寫出機密檔名時才擋，而且只對 G50（機密）這類規則猜；寫入目標是算不出來的名稱（`echo x > $G`、`> $(cat name)`）不猜；`ls 資料夾` 的輸出當成資料夾本身；`xargs` 前面是算不出來的指令時不猜；PowerShell 的 `$(...)` / `(...)` 不計算，只猜。
 - 仍然只是安全帶：寫進腳本再執行、變數拼出來的指令、編碼過的指令看不到（Claude Code 文件也說 Bash 權限規則不是安全邊界）。
 - 間接執行看不到：`python -c "import subprocess; ..."`、`node -e` 裡用 `child_process` 這類在程式裡再叫別的程式（git、cp），自己寫的腳本裡呼叫 git 或寫檔。這類情況由容器路線處理（容器裡沒有 token、沒有 push 權限），hook 不再追。
 - G02 擋不到的：用環境變數帶設定（`GIT_CONFIG_PARAMETERS`、`GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n`）、直接改 `.git/config` 或用 `include.path` 引入的 alias。G02 會多擋只讀的 `git config get alias.p`（新語法）和不帶值的 `git config alias.p`，寧可多擋。

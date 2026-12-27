@@ -2062,27 +2062,43 @@ def last_calls(path):
     return [(one, one.get("id") not in over) for one in calls]
 
 
+WAITS = (0, .5, 1, 2, 3, 4, 5)  # seconds between the looks of run_by_agent
+
+
 def run_by_agent(*talks):
-    """Which subagent runs this program now, or "" (6.1.0, KI-541). Only the director records what the user meant. The hook stops the line that surely
-    does so; what it cannot tell from the text is looked up here, where it is a fact: whose call has begun and has no answer yet. Files of TALKS."""
-    names, guard = ("consent.py", pathlib.Path(command()[0]).name), _load("hook_guard")
+    """(which subagent runs this program now, or ""; is that sure) (6.1.0, KI-541). Only the director records what the user meant. The hook stops the line
+    that surely does so; what it cannot tell from the text is looked up here, where it is a fact: whose call has begun and has no answer yet. Files of TALKS.
+    KI-562: a host writes a call down only when the whole message with it is out, seconds after it began, so a subagent busy with something else is no
+    answer before the conversation the user writes in had that time; and when it stays unclear nothing is recorded, but nobody is named as the one."""
+    names, guard, parse = ("consent.py", pathlib.Path(command()[0]).name), _load("hook_guard"), _runtime().parse_iso
     kind = lambda one: "powershell" if one["name"] == "PowerShell" else "bash"  # noqa: E731
     alone = lambda one: one["input"].get("run_in_background") or one["name"] not in guard.SHELL_TOOLS or re.search(r"(?<![&>])&(?![&>\d])|Start-", one["input"]["command"])  # noqa: E731
+    left = lambda one: (at := parse(one.get("at") or "")) and (datetime.datetime.now(datetime.timezone.utc) - at).total_seconds() > 1200  # noqa: E731 - no call waits that long: the subagent was ended in it
     for path in dict.fromkeys(str(p) for p in talks if p):
         fresh = datetime.datetime.now().timestamp() - 3600 * HOURS
         agents = [p for p in with_agents(path)[1:] if os.path.getmtime(p) > fresh]
         if not agents:
             continue
-        for wait in (0, 0.5, 1, 2):  # the host may write a call down a moment after it began
+        read, who = {}, []
+        for n, wait in enumerate(WAITS):
+            if n > 3 and not who:
+                break  # nobody at work is seen: a terminal of the user, or a run in the background
             time.sleep(wait)
+            for p in agents:
+                size = os.path.getsize(p)
+                if read.get(p, (None,))[0] != size:  # many long files: only what grew is read again
+                    read[p] = size, [(one, runs, guard.consent_run(one["input"]["command"], kind(one)) if runs or alone(one) else None) for one, runs in last_calls(p) if not (runs and left(one))]
             mine = [one for one, runs in last_calls(path) if runs]
+            sure = [p for p, (_, calls) in read.items() for one, runs, records in calls if records and (runs or not mine and alone(one))]
+            if sure:
+                return pathlib.Path(sure[0]).stem, True
             if any(name in one["input"]["command"] for one in mine for name in names):
+                who = []
                 break  # the conversation the user writes in runs it itself
-            calls = [(p, one, runs) for p in agents for one, runs in last_calls(p)]
-            who = [p for p, one, runs in calls if runs or not mine and alone(one) and guard.consent_run(one["input"]["command"], kind(one))]
-            if who:
-                return pathlib.Path(who[0]).stem
-    return ""
+            who = [p for p, (_, calls) in read.items() if any(runs for _, runs, _ in calls)]
+        if who:
+            return pathlib.Path(who[0]).stem, False
+    return "", False
 
 
 def was_checked(row):
@@ -3381,9 +3397,9 @@ def main(argv=None):
         for name in {a.session, os.environ.get("CLAUDE_CODE_SESSION_ID")}:
             with contextlib.suppress(NoConsent, OSError):
                 talks.append(transcript_of(name))
-        agent = run_by_agent(*talks)
+        agent, sure = run_by_agent(*talks)
         if agent:
-            print(f"CONSENT: REFUSED 現在是子代理（{agent}）在跑，什麼都沒記下：使用者的話由總監讀、由總監登記，把那則訊息和這一行回報給他。"
+            print(f"CONSENT: REFUSED {f'現在是子代理（{agent}）在跑' if sure else f'看不出是誰在跑（主對話沒有這一行，子代理（{agent}）正在做事）'}，什麼都沒記下：使用者的話由總監讀、由總監登記，把那則訊息和這一行回報給他。"
                   f"是總監自己要登記：在主對話單獨跑這一行，指令裡看得到 {called()}，不要放背景")
             return 1
     lost = _runtime().no_project(a.cwd) if a.cmd in ("grant", "judged", "tool", "small", "read") and git_folder(a.cwd) is None else ""
