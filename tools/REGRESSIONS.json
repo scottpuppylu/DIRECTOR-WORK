@@ -6626,6 +6626,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "a new tool that only sounds like another one gets a line and no stop; the same tool in other words is held back with the passages both hold"
+    },
+    {
+      "name": "test_610_544_no_git_what_is_written_over_is_kept",
+      "ki": "KI-544",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in a project without git the version of before is put into the recycle folder when a file is written over, by six ways, and comes back"
     }
   ]
 }

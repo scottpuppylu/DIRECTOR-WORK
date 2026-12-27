@@ -522,6 +522,38 @@ def test_610_534_accepted_is_believed_when_the_record_says_so(tmp):
             killed(f"534 {what}", wrong(module))
 
 
+def test_610_544_no_git_what_is_written_over_is_kept(tmp):
+    """KI-541, KI-544: a folder without git is no reason to stop; then nothing brings a file back that is written over, so the program keeps the version of before."""
+    ways = {"Write": ("Write", {"file_path": "notes.txt", "content": "new"}), "Edit": ("Edit", {"file_path": "notes.txt", "old_string": "old", "new_string": "new"}), "a redirection": ("Bash", {"command": "echo new > notes.txt"}),
+            "a copy over it": ("Bash", {"command": "cp other.txt notes.txt"}), "a move into its folder": ("Bash", {"command": "mv in/notes.txt ."}),
+            "a script": ("Bash", {"command": "python - <<'EOF'\nopen('notes.txt', 'w').write('new')\nEOF"})}
+    hints, common = load_tool_240("rule_hints"), load_tool_240("_common")
+
+    def plain(name, files):
+        root = u610_project(tmp, name, files)
+        (root / ".git").rename(root / "was_git")
+        return root
+    for n, (what, (tool, given)) in enumerate(ways.items()):
+        root = plain(f"u544_{n}", {"notes.txt": "old words\n", "other.txt": "x\n", "in/notes.txt": "y\n"})
+        said = [u610_work(root, tool, given, "n-1"), u610_work(root, tool, given, "n-1")]
+        kept = [e for e in common.trash_entries(root) if pathlib.PurePath(e["original"]).name.startswith("notes.txt.old-")]
+        check(f"544 {what}: goes on unasked, one old version", said == [None, None] and len(kept) == 1, (said, kept))
+        (root / "notes.txt").write_text("new", encoding="utf-8")
+        if kept:
+            common.restore(root, original=kept[0]["original"])
+        back = list(root.glob("notes.txt.old-*"))
+        check(f"544 {what}: it comes back beside the new one", [p.read_text(encoding="utf-8") for p in back] == ["old words\n"] and (root / "notes.txt").read_text(encoding="utf-8") == "new", back)
+    root = plain("u544_none", {"notes.txt": "old\n"})
+    calls = [("Write", {"file_path": "new.txt", "content": "x"}), ("Bash", {"command": "grep old notes.txt"}), ("Read", {"file_path": "notes.txt"})]
+    check("544 nothing is written over: nothing is kept", [u610_work(root, *c, "n-2") for c in calls] == [None] * 3 and not common.trash_entries(root), common.trash_entries(root))
+    check("544 a subagent's too", u610_work(root, "Write", {"file_path": "notes.txt", "content": "x"}, "n-3", agent_id="a") is None and len(common.trash_entries(root)) == 1, common.trash_entries(root))
+    hints.KEEP_MOST = 1
+    said = hints.before_work("Write", {"file_path": "notes.txt", "content": "x"}, {"session_id": "n-4", "cwd": str(root), "transcript_path": None, "agent_id": None})
+    check("544 one that cannot be kept waits", bool(said) and said["stop"] and "找不回來" in said["text"], said)
+    root = u610_project(tmp, "u544_git", {"notes.txt": "old\n"})
+    check("544 with git nothing is copied", u610_work(root, "Write", {"file_path": "notes.txt", "content": "x"}, "n-5") is None and not common.trash_entries(root), common.trash_entries(root))
+
+
 def test_610_545_a_better_way_before_he_is_asked(tmp):
     """2026-12-27: the user was given two poor choices, asked for a better way himself, and only then was one thought of. Said before the question is seen."""
     root = u610_project(tmp, "u545", {"DIRECTOR/PLAN.md": "# 計劃\n\n1. 第二關的地圖\n", "DIRECTOR/orders/WO-1.md": "# WO-1\n"})

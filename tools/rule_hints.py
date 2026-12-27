@@ -94,6 +94,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 
@@ -842,6 +843,7 @@ STOPS = 2  # a round: how often a call is held back for one question
 
 
 STOPPED = "asked_first.json"  # {what was asked before a call was made: when}
+KEPT_OLD = "kept_old.json"
 HANDED = "handed_out.json"  # the beginnings of what was handed to others, the latest last
 WO = re.compile(r"\bWO-[\w.-]*\w")
 
@@ -917,6 +919,38 @@ def handed_text(tool, given, payload):
     return "\n".join(str(v) for v in given.values() if isinstance(v, str))
 
 
+KEEP_MOST = 50 * 1024 * 1024  # a larger file is not copied while a hook runs
+
+
+def keep_old(tool, given, command, cwd, state, session):
+    """KI-544 for a project with no git: what is written over cannot be had back, so the version of before this conversation is put into the recycle folder first, as
+    NAME.old-TIME (delete_guard.py --trash-list, --restore), and nobody is asked. "" or why a file could not be kept."""
+    top, have = state.parent.parent, _load("have_it")
+    if not command and not WRITE_TOOLS.match(tool) or any((p / ".git").exists() for p in (top, *top.parents)):
+        return ""
+    names = [str(given.get(k)) for k in ("file_path", "path", "notebook_path") if given.get(k)] if not command else \
+        [m[1] for m in have.REDIRECT.finditer(command)] + (have.NAMED.findall(command) if have.WRITES.search(command) else [])
+    for name, *rest in (part.split() for part in simple_parts(command, "powershell" if tool == "PowerShell" else "bash")) if command else ():
+        if name.lower() in ("cp", "mv", "copy", "move", "copy-item", "move-item", "tee") and rest:
+            names += [rest[-1], *(f"{rest[-1]}/{pathlib.PurePath(r).name}" for r in rest[:-1])]
+    common, book = _load("_common"), _read_json(state / KEPT_OLD, {})
+    for path in dict.fromkeys(pathlib.Path(os.path.normpath(pathlib.Path(cwd) / have.here(n.strip("\"'")))) for n in names):
+        key = f"{session}:{os.path.normcase(path)}"
+        if key in book or not path.is_file() or top not in path.parents or {common.TRASH_DIR, state.name} & set(path.parts):
+            continue
+        try:
+            if path.stat().st_size > KEEP_MOST:
+                raise OSError("too large")
+            old = path.with_name(f"{path.name}.old-{datetime.datetime.now():%m%d-%H%M%S}")
+            shutil.copy2(path, old)
+            common.trash(old, top, use_system=False)
+        except OSError:
+            return f"這個專案沒有 git，{path.name} 蓋掉就找不回來，程式也沒能留下舊版：先自己複製一份"
+        book[key] = 1
+        _write_json(state / KEPT_OLD, dict(list(book.items())[-400:]))
+    return ""
+
+
 def before_work(tool, given, talk):
     """6.1.0 (KI-540): None or {"text", "stop", "key"}, for BEFORE_WORK of hook_guard.py, which says it once and in one message with its own stop. TALK: transcript_path, session_id,
     agent_id, cwd. Held back once: what goes against the user's own words, what is made or handed out a second time for sure, and a question to him nobody thought about (what comes
@@ -927,13 +961,18 @@ def before_work(tool, given, talk):
     waits = beyond_the_yes(payload, repo)
     if waits:
         return {"text": waits, "stop": True, "key": f"yes:{datetime.datetime.now().timestamp()}"}
-    if talk.get("agent_id") or not isinstance(given, dict):
+    if not isinstance(given, dict):
         return None
     command = str(given.get("command") or "") if tool in ("Bash", "PowerShell") else ""
     state = _load("_runtime").project_state(repo) if command or WRITE_TOOLS.match(tool) or START_TOOLS.match(tool) or tool in ASKS or tool in agent_tools() else None
     if state is None:
         return None
     now, session = _now(None), str(talk.get("session_id") or "-")
+    lost = keep_old(tool, given, command, repo, state, session)
+    if lost:
+        return {"text": lost, "stop": True, "key": f"old:{lost}"}
+    if talk.get("agent_id"):
+        return None
     off, book = set(settings(repo)[0].get("off") or []), _read_json(state / STOPPED, {})
     found = [row for row in questions(tool, given, command, payload, repo, state, now) if row[0] not in off and not any(f"{session}:{key}" in book for key in row[1])]
     stop = any(row[3] for row in found)
