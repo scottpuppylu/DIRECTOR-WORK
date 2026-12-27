@@ -440,6 +440,16 @@ def spoken(row, most=200):
     return f"- {row[0]}{f'（{row[2]}）' if row[2] and row[2] not in row[0] else ''} {short(row[3], most)}"
 
 
+# 6.1.0 (KI-529, ten runs in Codex): what is told when the words of a request are too general to be like any rule ("a way of checking"): the ways of working every project with
+# DW has, each with the call that does it. A table of contents for the reader to judge by, never matched against the request.
+WAYS = (
+    "- 發想：每一步先想有沒有更好的做法，大事先查別人怎麼做再提案（PURPOSE.md、docs/01、docs/06b）",
+    "- 談需求：BRIEF.md 每項寫「怎麼算做到」，使用者確認才開工（docs/12）",
+    "- 派工：工單寫範圍和驗收條件，`dw.py dispatch 工單`（docs/02）",
+    "- 檢查、驗收：`dw.py done 報告 工單` 逐條對；測試前 `dw.py pretest`；成品要真的打開看（docs/07）",
+    "- 記住他說的：要求在 REQUESTS.md、決定在 DECISION_REGISTER.md，`dw.py list` 列出還沒做的（docs/06b）",
+    "- 續接、額度、教訓：docs/06、docs/04、docs/10",
+)
 LIKE = 2.0  # closest(): with less than this in common the words are not alike, and a line shown as like it only misleads
 
 
@@ -457,8 +467,8 @@ def have(asked, director=None, repo=None, most=6, transcript=None):
     else:
         outside.append("DW 自己的規則和文件（工具旁邊沒有 RULES_TEXT.jsonl：重跑 install.py）")
     out += ["DW 自己的（字面最像的在前；細節打開那一行）："] + [spoken(r) for r in near] if near else [
-        "DW 自己的：字面上沒有很像的，不代表沒有。看標題挑一份打開，或換兩三種說法再查：" + "；".join(dict.fromkeys(f"{r[0].rpartition(':')[0]} {r[1]}" for r in rows if re.match(r"docs/\d+\w*\.md:|PURPOSE", r[0]) and not any(
-            q[0].rpartition(":")[0] == r[0].rpartition(":")[0] for q in rows[:rows.index(r)])))]
+        "DW 自己的：字面上沒有很像的，不代表沒有。這些做法已經裝好、每天在用；要訂的是其中一種就接著用，只補缺的：", *WAYS,
+        *(["docs 沒有裝在這裡：內文在 tools/RULES_TEXT.jsonl，搜檔名"] if rows and not (HERE.parent / "docs").is_dir() else [])]
     found = len(near)
     if director or repo:
         director = pathlib.Path(director) if director else None

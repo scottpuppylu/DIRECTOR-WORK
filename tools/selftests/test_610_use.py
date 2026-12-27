@@ -61,7 +61,7 @@ def test_610_532_one_question_finds_what_dw_itself_has(tmp):
         "DIRECTOR/DW-5.1.0/PURPOSE.md": "# 舊版\n\n草地顏色舊版規則\n", "DIRECTOR/DW-5.1.0/docs/01_old.md": "# 舊版\n\n草地顏色舊版規則\n",
         "src/grass_color.py": "x = 1\n"})
     code, out = u610_have(root, "你要一直發想，先把制度定下來")
-    check("532: nothing alike in the words: said so, with the titles to choose from", code == 0 and "看標題挑一份" in out and "docs/01_roles_authority.md" in out and len(out) < 1500, (code, out[:900]))
+    check("532: nothing alike in the words: said so, with the ways of working to choose from", code == 0 and "不代表沒有" in out and "docs/01" in out and "dw.py done" in out and len(out) < 1500, (code, out[:900]))
     code, out = u610_have(root, "動手前先發想：有沒有更好的做法")
     check("532: the clause that was there", code == 0 and "docs/01_roles_authority.md:12 " in out, (code, out[:900]))
     code, out = u610_have(root, "草地 顏色 grass_color")
@@ -546,3 +546,20 @@ def test_610_545_a_better_way_before_he_is_asked(tmp):
     check("545: it joins what is said anyway, once a conversation", "更好的做法" in gone[0] and "更好的做法" not in gone[1], gone)
     again = u610_before(root, "Agent", work, "a-6"), u610_before(root, "Agent", work, "a-6")
     check("545: the same work a second time: another way first", "先換做法" in "".join(again), again)
+
+
+def test_610_529_ways_that_are_named_are_there(tmp):
+    """KI-529, ten runs in Codex: "design a way of checking" is like no rule in its words, so the answer names what is installed. Every document and every call it
+    names has to be there, and without the documents it says where their text is."""
+    have = load_tool_240("have_it")
+    root, named = TOOLS.parent, "\n".join(have.WAYS)
+    calls = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "dw.py"), "--help"], capture_output=True, encoding="utf-8", errors="replace").stdout
+    missing = [d for d in re.findall(r"docs/(\d+\w?)", named) if not list((root / "docs").glob(f"{d}_*.md"))] + [c for c in re.findall(r"dw\.py (\w+)", named) if f"dw.py {c}" not in calls]
+    check("529: every document and call the list names is there", named.count("docs/") >= 6 and not missing, missing)
+    apart = tmp / "apart" / "tools"
+    apart.mkdir(parents=True)
+    for path in [p for p in TOOLS.glob("*.*") if p.is_file()]:
+        (apart / path.name).write_bytes(path.read_bytes())
+    project = u610_project(tmp, "u529w", {"DIRECTOR/PLAN.md": "# 計劃\n"})
+    code, out = u610_have(project, "幫我設計一套檢查流程", apart)
+    check("529: a general request gets the ways that are installed", code == 0 and "dw.py done" in out and "RULES_TEXT.jsonl，搜檔名" in out, (code, out[:900]))
