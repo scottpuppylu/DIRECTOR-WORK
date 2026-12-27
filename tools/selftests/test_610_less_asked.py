@@ -59,10 +59,13 @@ def room_541(top):
     k.path("boss").write_text("", encoding="utf-8")
     put_541(k.pad / "there_before", "a.txt")
     put_541(k.repo, "src/keep.txt")
-    put_541(k.repo / "out", "once.txt", "old.txt")
-    for argv in (["add", "-A", "-f"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x"], ["rm", "-q", "-f", "out/once.txt"],
-                 ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "y"]):
-        subprocess.run(["git", "-C", str(k.repo), *argv], check=True, capture_output=True)
+    put_541(k.repo / "out", "old.txt")
+    git = lambda *argv: subprocess.run(["git", "-C", str(k.repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *argv], check=True, capture_output=True, encoding="utf-8").stdout.strip()  # noqa: E731
+    git("add", "-A", "-f")  # out/once.txt is in the history alone: Windows gives a file made again under its old name the old creation time
+    git("update-index", "--add", "--cacheinfo", f"100644,{git('hash-object', '-w', 'src/keep.txt')},out/once.txt")
+    git("commit", "-q", "-m", "x")
+    git("rm", "-q", "--cached", "out/once.txt")
+    git("commit", "-q", "-m", "y")
     time.sleep(4.5)
     pad = k.pad.as_posix()
     for name in ("run1", "mixed", "links", "repo_in_it", "reported", "named", "running", "both", "for_agent", "moved_in"):

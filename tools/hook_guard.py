@@ -2408,12 +2408,10 @@ def commits_guard(commands, guarded, cwd):
             if step == ["add"]:
                 added += [g] if taken else []
                 continue
-            staged = lambda *how: git_text(os.path.dirname(g), *how, "--", g)  # noqa: E731
-            if taken or g in added:
-                if staged("status", "--porcelain"):
+            how = ("status", "--porcelain") if taken or g in added else () if paths else ("diff", "--cached", "--name-only")
+            with contextlib.suppress(GitSilent):  # no answer, or no git here: the write itself was looked at before
+                if how and git_text(os.path.dirname(g), *how, "--", g):
                     return True
-            elif not paths and staged("diff", "--cached", "--name-only"):
-                return True
     return False
 
 
