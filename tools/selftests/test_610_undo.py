@@ -67,14 +67,14 @@ def test_610_544_deletes_go_to_the_recycle_folder(tmp):
         check(f"610 544 {name}: all of it comes back as it was", backs and set(backs) == {(0, 0)} and {p: (k.repo / p).read_bytes() for p in files} == before, backs)
     check("610 544 git does not see the recycle folder", ".dw_trash" not in k.run("git", "status", "--porcelain").stdout)
     (k.home / "Documents").mkdir()
-    f502_write(k.repo, {"evidence/shot.png": "x", "DIRECTOR/orders/WO-001.md": "證據：evidence/shot.png\n", "src/used.py": "x", "notes/plan.txt": "x", "DIRECTOR/RESUME_STATE.md": "證據在 notes/\n", "RESUME_a.md": "x"})
+    f502_write(k.repo, {"evidence/shot.png": "x", "DIRECTOR/orders/WO-001.md": "證據：evidence/shot.png\n", "src/used.py": "x", "notes/plan.txt": "x", "DIRECTOR/DIRECTOR_STATE.md": "x\n", "DIRECTOR/RESUME_STATE.md": "證據在 notes/\n", "RESUME_a.md": "x"})
     f502_write(k.home, {"Documents/信.txt": "x"})
     f502_write(k.top, {"outside.txt": "x"})
     _write_text(k.talks / "other.jsonl", json.dumps({"type": "assistant", "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "cwd": str(k.repo), "message": {"role": "assistant", "content": [
         {"type": "tool_use", "id": "t", "name": "Edit", "input": {"file_path": str(k.repo / "src/used.py"), "old_string": "x", "new_string": "y"}}]}}) + "\n")
     subprocess.run(["git", "init", "-q", str(k.repo / "inner")], check=True, capture_output=True)
     stay = {"outside the project": k.top / "outside.txt", "a personal folder": k.home / "Documents" / "信.txt", "another conversation uses it": k.repo / "src/used.py", "an order names it": k.repo / "evidence/shot.png",
-            "a resume file names its folder": k.repo / "notes/plan.txt", "a record of the project": k.repo / "DIRECTOR/DIRECTOR_LOG.md", "a resume file": k.repo / "RESUME_a.md", "another repository": k.repo / "inner"}
+            "a resume file names its folder": k.repo / "notes/plan.txt", "a record of the project": k.repo / "DIRECTOR/DIRECTOR_STATE.md", "a resume file": k.repo / "RESUME_a.md", "another repository": k.repo / "inner"}
     move = f'python -I -X utf8 "{(TOOLS / "delete_guard.py").as_posix()}" --trash '
     for name, path in stay.items():
         code, text = k.line(f'rm -rf "{path.as_posix()}"')

@@ -2089,7 +2089,7 @@ def private_in(folder, rev, texts):
 
 
 def check_ran(path, check, commit, since, top):
-    """{"command", "when"} of the last run of CHECK that says something about COMMIT, when it passed; else NoConsent.
+    """{"command", "when"} of the last run of CHECK (of two in one second, the one written later) that says something about COMMIT, when it passed; else NoConsent.
     A check of this PC: the line begins the command, it ran in this checkout, nothing on the line hides that it failed, and it began after SINCE, when
     COMMIT was checked out. One in the cloud ("workflow NAME"): the answer of `gh run view` names the workflow, this commit and success."""
     guard, runtime, parse = _load("hook_guard"), _runtime(), _load("_runtime").parse_iso
@@ -2131,7 +2131,7 @@ def check_ran(path, check, commit, since, top):
             else:
                 good, told = "NOT_CHECKED" not in text and began is not None and began >= since, "最後一次開始跑的時候還不是這一版（或結果裡有 NOT_CHECKED）"
             runs.append((at or since, "最後一次沒有過" if one.get("failed") is not False else "" if good else told, {"command": line[:300], "when": one.get("at") or ""}))
-    _, why, last = max(runs, key=lambda r: r[0]) if runs else (None, why, None)
+    _, why, last = max(reversed(runs), key=lambda r: r[0]) if runs else (None, why, None)
     if why:
         raise NoConsent(f"檢查「{check}」不算過：{why}")
     return last
