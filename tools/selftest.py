@@ -11378,6 +11378,13 @@ def never_git(facts):
     return {name for name, row in facts.items() if row[1] and row[1] == marks.get(name)}
 
 
+def without_use(gits, facts):
+    """The groups a round does not run a second time without git: never_git(), and those that no log it read saw looking for it, on Windows and on Linux (6.1.0,
+    KI-561: never_git() forgets what it knows of a group when any tool it names changes, so 1,001 of 1,097 ran again and 559 look for git). Whether that is
+    still so is seen in the same round, where they all run with git: cloud_count()."""
+    return never_git(facts) | {name for name, seen in gits.items() if set(seen) == {"win32", "linux"} and set().union(*seen.values()) == {"no"}}
+
+
 def split_groups(names, count, facts):
     """--part: count lists that take about as long as each other; the longest group first, to the list with the least so far."""
     known = sorted(facts[name][0] for name in names if name in facts)
@@ -11553,6 +11560,7 @@ def look_run(groups):
         LOOKING = lambda name: os.access(f"/dw-selftest-group/{name}", 0)  # noqa: E731
         by_name, given = {test.__name__: (test, args) for test, args in groups}, os.fdopen(os.dup(0), encoding="utf-8")
         os.dup2(os.open(os.devnull, os.O_RDONLY), 0)  # the groups get no input
+        keep_ready()
         for line in given:
             test, args = by_name[line.strip()]
             sys.stdout.flush()
@@ -11633,6 +11641,7 @@ CLOUD_WAIT = 780  # seconds to wait for the run of the base that was pushed toge
 RELEASE_WAIT = 2400  # the same for a release round
 RELEASE_TEXT = re.compile(r"(?:[^/]+/)*[^/]+\.md|VERSION|BASE_VERSION")  # a change of these alone does not run everything
 OTHER_PYTHONS = {"windows": ("3.9",), "linux": ("3.11", "3.12")}  # for the groups of a tool the platform has its own copy of
+AGAIN = {"windows": "again 3.9", "linux": "again"}  # where the new tests run two more times: 6.1.0 (KI-561) on one Python of each system, so 4 runs of each on Windows and 5 on Linux
 OLD_JUDGES = re.compile(r"tools/(?:regress_all\.py|KEPT\.json)|adapters/[^/]+/KEPT\.json")  # what says whether a test of the previous release passed
 
 
@@ -11651,12 +11660,12 @@ def plain_log(raw):
 
 
 def log_runs(text):
-    """[(system, Python, without git, [(state, group, seconds)])] of every self-test run in a job log, one after the other."""
+    """[(system, Python, without git, [(state, group, seconds, whether it looked for git)])] of every self-test run in a job log, one after the other."""
     pieces, out = re.split(r"^(?=RUN_ON )", text, flags=re.M), []
     for before, piece in zip(pieces, pieces[1:]):
         where = re.match(r"RUN_ON (\w+) python=(\d+\.\d+)", piece)
         if where:
-            out.append((*where.groups(), re.search(r"^WITHOUT_GIT groups=", before, re.M) is not None, [row[:3] for row in ended_groups(piece)]))
+            out.append((*where.groups(), re.search(r"^WITHOUT_GIT groups=", before, re.M) is not None, ended_groups(piece)))
     return out
 
 
@@ -11670,7 +11679,7 @@ def cloud_run(repo, run, api):
     run, from its logs; None for a run that had no job `plan` (somebody's single commands under the same name: they may have run other files than
     those of the commit) and when a log is missing. A run whose red jobs were started again has the logs of each attempt by themselves."""
     import zipfile
-    out, planned, times = {"results": {}, "looks": {}, "old": {}}, False, getattr(api, "times", {}).setdefault(repo, {})
+    out, planned, times, gits = {"results": {}, "looks": {}, "old": {}}, False, getattr(api, "times", {}).setdefault(repo, {}), getattr(api, "gits", {})
     for path in logs_of(repo, run):
         try:
             with zipfile.ZipFile(io.BytesIO(api(path) or b"")) as pack:
@@ -11680,10 +11689,12 @@ def cloud_run(repo, run, api):
         for text in texts:
             planned = planned or re.search(r"^(?:CLOUD|RELEASE)_PLAN ", text, re.M) is not None
             for system, python, without, ended in log_runs(text):
-                for _, name, seconds in ended:
+                for _, name, seconds, git in ended:
                     times.setdefault((system, python, without), {}).setdefault(name, int(seconds))
+                    if not without:
+                        gits.setdefault(name, {}).setdefault(system, set()).add(git)
                 if not without:
-                    out["results"].setdefault((system, python), {}).update((name, state) for state, name, _ in ended)
+                    out["results"].setdefault((system, python), {}).update((name, state) for state, name, *_ in ended)
             for name, paths in re.findall(r"^LOOKS (test_\w+) (\[.*\])[ \t]*$", text, re.M):
                 out["looks"][name] = sorted({*out["looks"].get(name, ()), *json.loads(paths)})  # with git and without it
             out["old"].update((row["name"], row) for row in log_lines(text, "OLD_SEEN"))
@@ -11746,8 +11757,9 @@ def phases_ended(leg, text):
 def cloud_count(api=cloud_api, env=os.environ, sleep=time.sleep):
     """--cloud-count, the last job of try.yml and of a release round: all the plan chose has ended in this run, each name once, and
     nothing else. A plan that chose names which do not exist stopped every part after 16 seconds, and the run looked fast (2026-12-26). Red
-    also when that cannot be read."""
-    place, want, got, wrong = f"repos/{env.get('GITHUB_REPOSITORY')}/actions", {}, {}, 0
+    also when that cannot be read. 6.1.0 (KI-561), of a release round: also red when a group that was left out without git looked for git with it, and
+    when the machines worked longer than ROUND_MINUTES together."""
+    place, want, got, wrong, looked, took = f"repos/{env.get('GITHUB_REPOSITORY')}/actions", {}, {}, 0, {}, collections.Counter()
     plans = {leg: env.get(f"PLAN_{leg.upper()}") for leg in CLOUD}
     known = set() if any(plans.values()) else {name for name, (_, text) in group_texts(suite_source(TOOLS)).items() if text}
     for leg in CLOUD:
@@ -11757,8 +11769,9 @@ def cloud_count(api=cloud_api, env=os.environ, sleep=time.sleep):
         except (AttributeError, ValueError, SystemExit) as error:
             print(f"CLOUD_COUNT {leg}: FAIL {error}")
             wrong += 1
-    legs = {job["id"]: leg[1] for job in json.loads(api(f"{place}/runs/{env.get('GITHUB_RUN_ID')}/jobs?per_page=100") or b"{}").get("jobs", [])
-            if (leg := re.match(r"(?:chosen-)?(windows|linux) \(", job["name"]))}
+    jobs = json.loads(api(f"{place}/runs/{env.get('GITHUB_RUN_ID')}/jobs?per_page=100") or b"{}").get("jobs", [])
+    legs = {job["id"]: leg[1] for job in jobs if (leg := re.match(r"(?:chosen-)?(windows|linux) \(", job["name"]))}
+    legs.update((job["id"], "fast") for job in jobs if job["name"] == "fast" and ("linux", "3.12") in want)  # what it ran there no machine ran again
 
     def log_of(number):
         for wait in (0, 10, 20, 40):  # the log of a job is there a moment after its end
@@ -11769,8 +11782,14 @@ def cloud_count(api=cloud_api, env=os.environ, sleep=time.sleep):
         return ""
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         for leg, text in zip(legs.values(), pool.map(log_of, legs)):
-            for phase, names in phases_ended(leg, text):
-                got.setdefault((leg, phase), []).extend(names)
+            for phase, names in phases_ended("linux" if leg == "fast" else leg, text):
+                got.setdefault(("linux" if leg == "fast" else leg, phase), []).extend(names if leg != "fast" else [name for name in names if name in want.get(("linux", phase), ())])
+            for system, _, without, ended in log_runs(text):
+                for _, name, seconds, git in ended:
+                    took[name] += int(seconds)
+                    if git == "yes" and not without:
+                        looked.setdefault(system, set()).add(name)
+            took.update({row["name"]: row.get("seconds") or 0 for row in log_lines(text, "OLD_SEEN")})
     for leg, phase in sorted({*want, *got}):
         chosen, ended = want.get((leg, phase), set()), got.get((leg, phase), [])
         missing, more = sorted(chosen - set(ended)), sorted(set(ended) - chosen)
@@ -11778,7 +11797,40 @@ def cloud_count(api=cloud_api, env=os.environ, sleep=time.sleep):
         wrong += not good
         print(f"CLOUD_COUNT {leg} {phase}: {'OK' if good else 'FAIL'} planned={len(chosen)} ended={len(ended)}"
               + (f" never ended: {', '.join(missing[:20])}" if missing else "") + (f" not planned: {', '.join(more[:20])}" if more else ""))
+    for leg, (system, *_) in CLOUD.items():
+        now = sorted((looked.get(system, set()) & want.get((leg, "first"), set())) - want.get((leg, "without"), set())) if any(plans.values()) else []
+        if now:
+            print(f"CLOUD_COUNT {leg} without git: FAIL {len(now)} group(s) look for git now and did not run without it: {', '.join(now[:20])}. Start the round again: the next plan reads this log")
+            wrong += 1
+    if any(plans.values()):
+        wrong += not round_in_time(jobs, took, api, env)
     return 1 if wrong or not want else 0
+
+
+ROUND_MINUTES = 120  # 6.1.0 (KI-561): what all machines of a round may work together. GitHub runs 20 at a time, so 120 is what still ends within ten minutes
+
+
+def round_in_time(jobs, took, api, env):
+    """Says how long this round took and how much its machines worked; False when that is more than ROUND_MINUTES, with the groups that take longer than in the
+    newest green round: tests get slower a little at a time, and nobody saw it before the round took twice as long."""
+    at = lambda text: datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    done = [(at(job["started_at"]), at(job["completed_at"]), at(job.get("created_at") or job["started_at"])) for job in jobs if job.get("started_at") and job.get("completed_at") and job.get("conclusion") != "skipped"]
+    if not done:
+        print("ROUND_TIME: FAIL nobody could tell how long the machines worked")
+        return False
+    work, wait = sum((end - start).total_seconds() for start, end, _ in done) / 60, (max(end for _, end, _ in done) - min(made for *_, made in done)).total_seconds() / 60
+    print(f"ROUND_TIME: {'OK' if work <= ROUND_MINUTES else 'FAIL'} {work:.0f} minutes of machines (at most {ROUND_MINUTES}), {len(done)} machines, {wait:.1f} minutes from the start to the last one")
+    if work <= ROUND_MINUTES:
+        return True
+    here, seen, before = env.get("GITHUB_REPOSITORY", ""), Answers(api), collections.Counter()
+    runs = json.loads(api(f"repos/{here}/actions/workflows/selftest.yml/runs?per_page=30") or b"{}").get("workflow_runs", [])
+    last = next((run for run in runs if green_round(run) and str(run["id"]) != env.get("GITHUB_RUN_ID") and cloud_run(here, run, seen)), None)
+    for told in seen.times.get(here, {}).values():
+        before.update(told)
+    more = sorted(((took[name] - before[name], name) for name in took if took[name] > before[name]), reverse=True)[:15]
+    print(f"  longer than in round {last['id']}:" if last else "  no green round to compare with; the longest:", ", ".join(f"{name} +{seconds} s" for seconds, name in more))
+    print("  Make these faster (one preparation for several checks, fewer programs started), or put a test that shows the same into one with it. The limit is not raised for them")
+    return False
 
 
 def base_green_unmet(root, base, names, runs, changes, api, mine, history=False):
@@ -11822,10 +11874,11 @@ SMALL = {"kept": 18, "registry": 9, "manual steps": 1, "browser": 3}  # one proc
 
 class Answers:
     """What GitHub says. ahead(): these questions are asked now, all at the same time, and answered from there once: a plan asked thirteen, one after
-    the other, and that was half of its minute. times: the seconds of each group in the logs that were read, the newest log first."""
+    the other, and that was half of its minute. times: the seconds of each group in the logs that were read, the newest log first. gits: {group: {system:
+    whether it looked for git}} there."""
 
     def __init__(self, api):
-        self.api, self.asked, self.times = api, {}, {}
+        self.api, self.asked, self.times, self.gits = api, {}, {}, {}
         self.pool = concurrent.futures.ThreadPoolExecutor(16)
 
     def ahead(self, paths):
@@ -11866,9 +11919,9 @@ def python_in(leg, phase):
 def every_phase(leg, names, never):
     """{phase: names} of a round that leaves nothing out."""
     groups, new, small = set(names["groups"]), set(names["new"]), {"registry", "manual steps"}
-    plan = {"first": groups, "again": new, "without": groups - never, "small": small}
+    plan = {"first": groups, AGAIN[leg]: new, "without": groups - never, "small": small}
     for python in OTHER_PYTHONS[leg]:
-        plan.update({python: groups, f"again {python}": new, f"small {python}": small})
+        plan.update({python: groups, f"small {python}": small})
     return {**plan, "small": small | {"kept", "browser"}, "old": {*names["old"], "orders"}} if leg == "linux" else plan
 
 
@@ -11982,6 +12035,8 @@ def release_machines(plan, api, env, notes):
     for _, told in sorted(api.times.items(), key=lambda x: x[0] != here):  # those of this repo before those of the base
         for where, seconds in told.items():
             times[where] = {**seconds, **times.get(where, {})}
+    # what the job `fast` runs beside this one, on the same system and Python, no machine runs again (6.1.0, KI-561); `counted` reads its log too
+    whole, plan = plan, {leg: {phase: names - fast_groups() if (leg, phase) == ("linux", "3.12") else names for phase, names in phases.items()} for leg, phases in plan.items()}
     units = {leg: {phase: {name: group_seconds(leg, phase, name, times, facts) for name in sorted(names)}
                    for phase, names in sorted(phases.items(), key=lambda x: (python_in(leg, x[0]) == "3.9", x[0] == "small", x[0]))} for leg, phases in plan.items()}
     try:
@@ -12009,7 +12064,7 @@ def release_machines(plan, api, env, notes):
         rows = [{"part": f"{k}/{len(parts)}", "pythons": "\n".join(sorted({"3.12", *(python_in(leg, phase) for phase in one)}, key=lambda x: (x == "3.12", x))), "plan": packed(one)} for k, one in enumerate(parts, 1)]
         if any(len(row["plan"]) > 30_000 for row in rows):
             raise ValueError(f"{leg}: the part of one machine is too long for a variable")
-        out[leg], out[f"plan_{leg}"] = json.dumps(rows), packed(plan[leg])
+        out[leg], out[f"plan_{leg}"] = json.dumps(rows), packed(whole[leg])
     notes.append(f"machines: {len(machines['windows'])} Windows and {len(machines['linux'])} Linux, about {seconds / 60:.1f} minutes for {sum(work.values()) / 60:.0f} minutes of work; {rounds} round(s) share {ROOM}, {busy} other job(s) run or wait")
     return out
 
@@ -12080,7 +12135,7 @@ def everything(root, api, env, notes):
                 notes.append(f"times: as in round {run['id']}")
     except Exception as error:  # noqa: BLE001 - the table of times is there too
         notes.append(f"times: as in {GROUP_FACTS.name}, no log could be read ({type(error).__name__})")
-    names, never = release_lists(root)[0], never_git(group_facts())
+    names, never = release_lists(root)[0], without_use(getattr(api, "gits", {}), group_facts())
     return {leg: every_phase(leg, names, never) for leg in CLOUD}
 
 
@@ -12173,9 +12228,9 @@ def release_choice(root, api, env, sleep, notes, done):
     tools = {name for path in said for name in json.loads(path.read_text(encoding="utf-8")).get("overrides", ()) if name.startswith("tools/")}
     seen = {**looks["groups"], **met}
     looked = {name for name, text in texts.items() if set(seen.get(name, tools)) & tools or any(pathlib.PurePosixPath(x).name in text or pathlib.PurePosixPath(x).stem in tools_named(text) for x in tools)}
-    never, plan = never_git(facts), {}
+    never, plan = without_use(getattr(api, "gits", {}), facts), {}
     for leg in CLOUD:
-        plan[leg] = {"first": need[leg], "again": new, "without": need[leg] - never, **{python: need[leg] & looked for python in OTHER_PYTHONS[leg]}}
+        plan[leg] = {"first": need[leg], AGAIN[leg]: new, "without": need[leg] - never, **{python: need[leg] & looked for python in OTHER_PYTHONS[leg]}}
         plan[leg].update({"old": old | {"orders"}, "small": {"kept", "registry", "manual steps", "browser"}} if leg == "linux" else {})  # these are in no group: they run whatever changed
         plan[leg] = {phase: chosen for phase, chosen in plan[leg].items() if chosen}
         notes += [f"  {leg} {phase}, {len(chosen)}: {', '.join(sorted(re.sub('^test_', '', name) for name in chosen))}" for phase, chosen in plan[leg].items()]
@@ -12224,6 +12279,14 @@ def path_without_git(folder):
     return os.pathsep.join(out)
 
 
+def git_itself(path):
+    """That PATH with the folder of git's own program first: Git for Windows starts it behind the small cmd\\git.exe, two programs for each call (61 ms, alone 32);
+    the self-test makes 35,000 (6.1.0, KI-561)."""
+    found = shutil.which("git", path=path)
+    own = pathlib.Path(found).parent.parent / "mingw64" / "bin" if found else None
+    return os.pathsep.join([str(own), path]) if own and (own / "git.exe").is_file() else path
+
+
 def release_phases(leg, plan, env, folder):
     """[(phase, name or None, command, environment)]: what this machine does. The names go to the commands, so that the log says them."""
     tools = lambda name: str(TOOLS / name)  # noqa: E731
@@ -12270,7 +12333,8 @@ def release_phases(leg, plan, env, folder):
                                              path=path_without_git(folder) if phase == "without" else None)))
         else:
             raise SystemExit(f"selftest: nobody knows the phase {phase!r} of this plan")
-    return [(phase, name, command, more if phase == "3.9" else {**more, **faster}) for phase, name, command, more in out]
+    return [(phase, name, command, more if phase == "3.9" else {**more, **faster, **({"PATH": git_itself(more["PATH"])} if faster and phase == "first" else {})})
+            for phase, name, command, more in out]
 
 
 def processor_time():
@@ -12474,6 +12538,16 @@ def learn(logs):
     return 0 if groups else 1
 
 
+def keep_ready():
+    """6.1.0 KI-561: Python keeps 512 patterns ready and throws the oldest away; one answer of the guard uses 700, so a process that answers many calls made
+    all of them again each time (54 ms a call, now 17). And what is loaded by now is not looked through again at each collection of garbage."""
+    for name in ("_MAXCACHE", "_MAXCACHE2"):
+        if hasattr(re, name):
+            setattr(re, name, 1 << 20)
+    gc.collect()
+    gc.freeze()
+
+
 def group_result(test, args):
     """Run one group: {name, total, failures, skipped, ran, seconds} of it alone."""
     start, marks = time.monotonic(), (total, len(failures), len(skipped), len(RAN_GROUPS), len(OTHER_TEXTS))
@@ -12504,6 +12578,7 @@ def worker_loop(groups):
     nothing = os.open(os.devnull, os.O_RDWR)
     for fd in (0, 1, 2):
         os.dup2(nothing, fd)
+    keep_ready()
     for line in given:
         out.write(json.dumps(group_result(*names[line.strip()]), ensure_ascii=False) + "\n")
         out.flush()
@@ -12637,6 +12712,7 @@ def run_groups(groups):
                 yield got
             return
         if JOBS == 1:
+            keep_ready()
             for test, args in groups:
                 yield group_result(test, args)
             return
@@ -43151,7 +43227,7 @@ FOUNDATION = ("test_hook_rules", "test_guard_modes", "test_gate", "test_acceptan
               "test_b1_a_change_no_order_covers_stops_once", "test_b2a_one_command_reads_the_whole_order",
               "test_b2a_done_is_read_from_what_was_done", "test_b2a_what_python_does_is_asked_like_the_plain_command")
 FEW = 25  # --near: a file that more groups than this name brings only those that name what changed in it
-RUNNER = {"ended_groups", "project_marks", "in_pieces", "start_of_suite", "STARTER", "git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "pick_groups", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "worker_loop", "run_jobs", "run_groups", "docs_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level", "named_in", "words_in",
+RUNNER = {"ended_groups", "project_marks", "in_pieces", "start_of_suite", "STARTER", "git_watch", "group_facts", "group_marks", "digest_of", "never_git", "split_groups", "groups_of_this_run", "pick_groups", "learn", "smart_run", "can_answer", "answer", "guarded", "died", "step_back", "stop_tree", "progress", "group_result", "keep_ready", "worker_loop", "run_jobs", "run_groups", "docs_groups", "check", "expect", "run", "skip", "only_groups", "tier_plan", "changed_groups", "near_groups", "group_texts", "top_level", "named_in", "words_in",
           "main_groups", "git_lines", "git_files", "suite_files", "suite_source", "suite_joined", "extra_groups"}  # a change here can change every result
 
 

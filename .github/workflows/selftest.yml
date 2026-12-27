@@ -122,8 +122,9 @@ jobs:
           command -v strace > /dev/null || sudo apt-get install -y -q strace
           python -I -X utf8 tools/selftest.py --release-part linux ${{ matrix.part }}
 
+  # 6.1.0 (KI-561): `fast` counts too: what it ran on Python 3.12 is not run again. Red as well when all machines together worked longer than two hours
   counted:
-    needs: [plan, chosen-windows, chosen-linux]
+    needs: [fast, plan, chosen-windows, chosen-linux]
     if: ${{ !cancelled() && needs.plan.outputs.mode == 'chosen' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

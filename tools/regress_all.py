@@ -128,6 +128,7 @@ import contextlib
 import difflib
 import fnmatch
 import functools
+import gc
 import hashlib
 import importlib.util
 import inspect
@@ -755,6 +756,16 @@ def strength(code, out):
     return max([{"deny": 2, "block": 2, "ask": 1}.get(s, 0) for s in said] or [0])
 
 
+def keep_ready():
+    """6.1.0 (KI-561), as selftest.keep_ready(), for a suite that has none (that of an earlier version): all the patterns stay ready, 512 are too few for one
+    answer of the guard, and what is loaded by now is not looked through at each collection of garbage."""
+    for name in ("_MAXCACHE", "_MAXCACHE2"):
+        if hasattr(re, name):
+            setattr(re, name, 1 << 20)
+    gc.collect()
+    gc.freeze()
+
+
 def suite_program(raw, path, pieces):
     """6.1.0 (KI-513): the compiled program of a self-test suite, for the 1,960 processes that each run one group of it: every one compiled the
     whole file again. The digest is that of the file it was made from."""
@@ -773,6 +784,8 @@ def run_suite(suite, program=None):
     module.__file__ = str(suite)
     names = module.__dict__
     for code in codes:
+        if code is codes[-1]:
+            keep_ready()
         if code is codes[-1] and callable(names.get("never_git")):  # the last piece starts it
             real = names["never_git"]
             names["never_git"] = functools.wraps(real)(lambda facts: set() if sys._getframe(1).f_code.co_name == "run_groups" else real(facts))
@@ -1772,6 +1785,7 @@ def main(argv=None):
                 try:
                     suites[suite_path] = load_suite(suite_path)
                     getattr(suites[suite_path], "away_from_home", lambda: None)()  # as its own main()
+                    keep_ready()
                 except Exception as error:  # noqa: BLE001 - the suite itself is broken
                     print(f"FAIL {suite_path.name}: cannot be loaded ({type(error).__name__}: {error})")
                     print("REGRESS: FAIL tests=0 run=0 failed=0 skipped=0 other_layer=0")
