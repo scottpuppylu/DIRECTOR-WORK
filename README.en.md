@@ -594,7 +594,7 @@ Models are divided too. Judgement goes to the strongest one; finding files, coun
 
 **Only a few short documents are read at the start, and when nothing is wrong it prints nothing.**
 
-At the start it reads 6 documents, 16,477 bytes, about 8,200 tokens (2 bytes counted as one). The limit is 24,576 bytes; above it a test turns red. When there is nothing to say, it prints not one word.
+At the start it reads 6 documents, 16,339 bytes, about 8,200 tokens (2 bytes counted as one). The limit is 24,576 bytes; above it a test turns red. When there is nothing to say, it prints not one word.
 
 What really uses your quota is your work: how many things are done, how many AIs run, how often a check is repeated. The director does small things itself and does not start another AI for them.
 

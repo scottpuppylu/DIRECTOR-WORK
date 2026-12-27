@@ -11,7 +11,7 @@ def i610_readme_copy(tmp, name, change=None, variant=False):
         shutil.copy2(root / part, folder / part)
     for part in ("templates", "assets/readme", "docs"):
         shutil.copytree(root / part, folder / part, dirs_exist_ok=True)
-    for part in {t.partition("#")[0] for t in re.findall(r"\]\((tools/[^)\s]+)\)", (root / "README.md").read_text(encoding="utf-8"))} | {
+    for part in {t.partition("#")[0] for t in re.findall(r"\]\(((?:tools|adapters)/[^)\s]*[^)\s/])\)", (root / "README.md").read_text(encoding="utf-8"))} | {
             "tools/REGRESSIONS.json", "tools/guard_rules.json", "tools/TOOL_WHEN.json", "tools/RULES_REGISTRY.json"}:  # KI-537: what the page links to and counts from
         if (root / part).name not in {p.name for p in (root / part).parent.iterdir()}:  # KI-537: Windows finds a wrong upper or lower case letter, Linux does not
             raise FileNotFoundError(f"{part}: no file with exactly this name")
