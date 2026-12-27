@@ -3248,7 +3248,10 @@
     },
     {
       "name": "test_ki_372_facts_not_words",
-      "ki": ["KI-372", "KI-351"],
+      "ki": [
+        "KI-372",
+        "KI-351"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -3352,7 +3355,11 @@
     },
     {
       "name": "test_ki_345_series_check",
-      "ki": ["KI-345", "KI-350", "KI-368"],
+      "ki": [
+        "KI-345",
+        "KI-350",
+        "KI-368"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -3966,7 +3973,10 @@
     },
     {
       "name": "test_b2a_what_is_like_it_and_what_was_found_before",
-      "ki": ["KI-420", "KI-392"],
+      "ki": [
+        "KI-420",
+        "KI-392"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -4744,7 +4754,10 @@
     },
     {
       "name": "test_fix10_a_mark_before_the_call",
-      "ki": ["KI-018", "KI-433"],
+      "ki": [
+        "KI-018",
+        "KI-433"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -4752,7 +4765,10 @@
     },
     {
       "name": "test_fix10_every_hook_reads_the_same_way",
-      "ki": ["KI-018", "KI-433"],
+      "ki": [
+        "KI-018",
+        "KI-433"
+      ],
       "added": "6.0.0",
       "layer": "base",
       "suite": "tools/selftest.py",
@@ -6476,6 +6492,270 @@
       "expect": "C2, C3, C4, C6, C7: the fixed values of a field, open boxes, the ABSENT field and the marks [x] / DONE; what is written in other words stays in sight."
     },
     {
+      "name": "test_f610_522_only_talk_is_let_go",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "no to-do file and a conversation that only read: 0 characters in Chinese, English and Japanese; a changed file, an agent, a message, a background job, a writing line, a new commit, a broken to-do file or a conversation that cannot be read whole still stops"
+    },
+    {
+      "name": "test_f610_522_nothing_to_say_is_nothing",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "everything done: the hook prints nothing; asked by hand it answers; a call that hands out work is seen, words about it are not"
+    },
+    {
+      "name": "test_f610_515_changed_and_not_checked_in_any_language",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a changed file with no run or look since stops in Chinese, English, Japanese and Spanish; the words for done ask the model to judge and never stop twice"
+    },
+    {
+      "name": "test_f610_515_what_is_waited_for_can_be_pointed_at",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "WAITING_ON counts for an order, a run, a PID, a file, an address or a time; a person or a bare word in any language stops once with a line to copy"
+    },
+    {
+      "name": "test_f610_515_the_reminders_read_no_words",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "items without a holder are one line; a reset time is compared by its digits; a corrected log line and a cancelled item are read by their brackets"
+    },
+    {
+      "name": "test_f610_522_a_report_is_checked_by_itself",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "writing a report with ORDER: and RESULT: starts its check in the background; the stop says running, what it found once, or that this version is not checked"
+    },
+    {
+      "name": "test_f610_522_what_the_result_is_worth",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a result counts only for the same report, order and commit; clean says nothing; running, cut off and not checked are never a pass"
+    },
+    {
+      "name": "test_f610_522_the_background_check_ends",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a tool that hangs is named as not looked at, and the program it started is gone"
+    },
+    {
+      "name": "test_f610_522_a_failed_check_is_one_line",
+      "ki": "KI-522",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "lines a tool printed inside a failed check are not counted as failed checks of their own; a suite that lists them with a dash is still read"
+    },
+    {
+      "name": "test_f610_533_each_tool_is_asked_about",
+      "ki": "KI-533",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "seen on 6.0.1 with calls 2.2 s apart: create_api_key stopped, apply_migration ran unasked; each acting tool of a server nobody registered comes back once, a registered server is silent, and a guard that is not done in time stops what acts and lets reading go on"
+    },
+    {
+      "name": "test_f610_535_one_yes_for_several_repositories",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "他說一次長期同意，每個版本庫、每個分支、每個資料夾都要重記，接手的總監查不到"
+    },
+    {
+      "name": "test_f610_535_what_stays_stopped",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "範圍同意不准多放：範圍外的版本庫、強制推送、刪除、公開、檢查沒過、有個資、改口後都要擋"
+    },
+    {
+      "name": "test_f610_535_the_cloud_ran_the_check",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "雲端檢查要是這個提交、這個流程、結果成功才算"
+    },
+    {
+      "name": "test_f610_535_a_yes_nobody_gave",
+      "ki": "KI-535",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "用不是他說的話、沒提到的版本庫、手寫的紀錄登記範圍同意，都要擋"
+    },
+    {
+      "name": "test_f610_538_a_message_of_pictures_alone",
+      "ki": "KI-538",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "只有圖片的訊息整則被略過，圖裡寫不要推也不會停"
+    },
+    {
+      "name": "test_610_541_its_own_temporary_files",
+      "ki": "KI-541",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "自己建的暫存檔也要問；反過來，別人的檔、進過 git 的、連結、整個暫存根目錄不准放行"
+    },
+    {
+      "name": "test_610_541_a_yes_ends_with_the_thing",
+      "ki": "KI-541",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "同意過 12 小時就失效，隔天接著做同一件又要問；用過、改過、改口的不准再用"
+    },
+    {
+      "name": "test_610_535_test_branches",
+      "ki": "KI-541",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "他點名過的版本庫，每次推測試分支都要問；主線、標籤、發版不准跟著放行"
+    },
+    {
+      "name": "test_610_541_who_records",
+      "ki": "KI-541",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "只是提到 consent.py 的指令也提醒；子代理真的去登記要照擋"
+    },
+    {
+      "name": "test_610_539_tags_nobody_named",
+      "ki": "KI-539",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "逐筆同意的推送，把 followTags 夾帶的標籤一起推出去"
+    },
+    {
+      "name": "test_610_a_run_leaves_nothing_outside",
+      "ki": "KI-521",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "測試在測試資料夾以外留下檔案"
+    },
+    {
+      "name": "test_610_515_a_status_is_one_word",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "狀態寫「不做會出事，要先修」被當成結案"
+    },
+    {
+      "name": "test_610_q26_no_model_is_written_down",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "規則檔寫死小模型的名字"
+    },
+    {
+      "name": "test_610_deploys_wait_for_a_yes",
+      "ki": "KI-533",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "vercel、firebase、netlify、fly 部署到公開網站沒有停"
+    },
+    {
+      "name": "test_610_544_deletes_go_to_the_recycle_folder",
+      "ki": "KI-544",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "刪專案的檔只能問人或刪掉；別人的檔、證據、清空回收處不准跟著放行"
+    },
+    {
+      "name": "test_610_544_work_is_put_aside_first",
+      "ki": "KI-544",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "沒提交的修改被丟掉，救不回來"
+    },
+    {
+      "name": "test_610_504_remind_mode_still_stops_the_six",
+      "ki": "KI-504",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "只提醒模式遇到六件先問的事沒有停，或平常動作被停"
+    },
+    {
+      "name": "test_610_540_a_word_before_the_work",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "動手前的提醒和守門自己的停連停兩次，或出錯時擋住工作"
+    },
+    {
+      "name": "test_610_543_a_stop_is_short",
+      "ki": "KI-543",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "擋下的說明一大段、每次整段重複"
+    },
+    {
+      "name": "test_610_543_his_words_page_by_page",
+      "ki": "KI-543",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "他的話一次全印，或沒印完就算看過"
+    },
+    {
+      "name": "test_610_543_a_closed_folder_answers_at_once",
+      "ki": "KI-543",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "寫不進去的資料夾讓守門一直重試、永遠不回答"
+    },
+    {
+      "name": "test_610_551_the_guard_is_what_is_written",
+      "ki": "KI-551",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "只提到守門檔名的指令不算改守門；真的寫入或提交守門檔照樣擋"
+    },
+    {
+      "name": "test_610_550_words_about_something_else",
+      "ki": "KI-550",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "不相干的話不擋測試分支；登記不同意後每個版本庫都停；主線沒讀完照樣停"
+    },
+    {
       "name": "test_610_530_after_a_call_the_model_gets_the_reminder",
       "ki": "KI-530",
       "added": "6.1.0",
@@ -6612,14 +6892,6 @@
       "expect": "a choice for the user is held back once a round: is there a better way first; with work that goes out it only joins what is said anyway"
     },
     {
-      "name": "test_610_534_accepted_is_believed_when_the_record_says_so",
-      "ki": "KI-534",
-      "added": "6.1.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "已驗收 in a report goes only with a record that names that order; every other form stops with --strict"
-    },
-    {
       "name": "test_610_540_held_back_only_when_it_is_sure",
       "ki": "KI-540",
       "added": "6.1.0",
@@ -6634,6 +6906,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "in a project without git the version of before is put into the recycle folder when a file is written over, by six ways, and comes back"
+    },
+    {
+      "name": "test_610_540_through_the_guard",
+      "ki": "KI-540",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "through hook_guard.py: a second set of rules is held back once with what is there, and no everyday call is"
     }
   ]
 }

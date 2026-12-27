@@ -1081,6 +1081,16 @@ def order_examples(tmp, new_tree, was, note, jobs=1, sides=("old", "dw")):
         (names[n], ' / '.join(old[n][1])[:300]) for n in stops if not new[n][0]]
 
 
+def failed_checks(text):
+    """What a self-test says failed, one line each. A check may print what a tool said, whole, and those lines can begin with "- " too: they are
+    read only from a suite that has no FAIL lines."""
+    for mark in ("FAIL ", "- "):
+        found = [line.strip()[len(mark):] for line in text.splitlines() if line.strip().startswith(mark)]
+        if found:
+            return found
+    return []
+
+
 def suite_code(tree):
     """[the self-test of that version, and the files of selftests/ it runs too]."""
     return [tree.get(DEFAULT_SUITE, b"")] + [tree[file] for file in sorted(tree) if re.fullmatch(re.escape(EXTRA_SUITES) + r"test_\w+\.py", file)]
@@ -1253,7 +1263,7 @@ def old_tests(a, repo):
                                   env=env, timeout=a.timeout,
                                   stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace")
             last = ([None] + list(re.finditer(r"^selftest: (\d+)/(\d+) passed", done.stdout or "", re.M)))[-1]  # its own line; a failed check may quote that of another run
-            fails = [re.sub(r"^\s*(?:- |FAIL )", "", l) for l in (done.stdout or "").splitlines() if re.match(r"\s*(?:- |FAIL )", l)]
+            fails = failed_checks(done.stdout or "")
             if not last:
                 fails.append("no result: " + ((done.stderr or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][:300])
             calls = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]

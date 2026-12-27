@@ -253,10 +253,9 @@
    "read_exit": "review_pack"
   },
   "SELF_ACCEPTANCE": {
-   "basis": "words",
-   "basis_on": "PO_ACCEPTANCE 欄指到的檔和行在不在；沒有這一欄時才看 ART_PASS／已驗收 的字",
-   "other_languages": "ART_PASS 是 DW 的標記，每種語言一樣；「已驗收」只認得中文、英文。平常只提醒",
-   "read_exit": "report_words"
+   "basis": "fact",
+   "basis_on": "驗收紀錄在不在、是不是這份成品的：PO_ACCEPTANCE 欄指到的檔和行；沒有這一欄時自己找 PO_ACCEPTANCE.json 和總監日誌。ART_PASS／已驗收 的字只決定要不要找",
+   "other_languages": "ART_PASS 是 DW 的標記，每種語言一樣；「已驗收」只認得中文、英文。平常只提醒"
   },
   "N13": {
    "basis": "fact",
@@ -373,7 +372,7 @@
    "basis": "fact",
    "basis_on": "待辦的核取方塊、WAITING_ON／CHECK_BY／UNBLOCK_AT 的時間、喚醒檔",
    "other_languages": "same",
-   "field_words": "卡住： 是 BLOCKED 的中文寫法，專案可以用 blocked_mark 換成自己的；SENT／SCHEDULED 只用在提醒",
+   "field_words": "卡住： 是 BLOCKED 的中文寫法，專案可以用 blocked_mark 換成自己的；等的東西看有沒有編號、檔案、網址或時間，不看字",
    "code": [
     "tools/stop_gate.py:closing",
     "tools/stop_gate.py:item_state",

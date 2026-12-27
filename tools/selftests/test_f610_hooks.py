@@ -299,8 +299,8 @@ def test_f610_517_the_stop_asks_once(tmp):
 
 
 def test_f610_517_a_reading_name_is_no_proof(tmp):
-    """A name that begins with get, list or check ran unasked (check_out_cart, get_rid_of_file). Now the first call to a server nobody registered asks
-    once in a conversation, whatever its name; what the Director registered is not asked about again, so an ordinary action never is."""
+    """A name that begins with get, list or check ran unasked although the word is part of the deed (check_out_cart, get_rid_of_file). An ordinary reading
+    name is let go, as in 6.0.1 (KI-533: asking there too made the everyday work stop more often)."""
     top = tmp / "f610_names"
     top.mkdir()
     guard, consent = load_tool_240("hook_guard"), load_tool_240("consent")
@@ -317,12 +317,10 @@ def test_f610_517_a_reading_name_is_no_proof(tmp):
     # held until somebody read what they do, however often they are called
     for name, rule in (("check_out_cart", "G30"), ("get_rid_of_file", "G11"), ("checkOutCart", "G30")):
         check(f"f610 names: {name} waits until it is registered", [ask(name) for _ in range(3)] == [rule] * 3)
-    # once a server and conversation
     shutil.rmtree(consent.home(str(top)), ignore_errors=True)
-    got = [ask(n, talk="a") for n in ("get_list", "get_list", "list_orders", "check_status", "search_items", "get_order")]
-    check("f610 names: a server nobody registered: once, not at every action", got == ["MCP"] + [None] * 5, got)
-    check("f610 names: another conversation is asked too", [ask("check_status", talk="b"), ask("get_list", talk="b")] == ["MCP", None])
-    check("f610 names: another server too", [ask("get_list", server="other", talk="a"), ask("get_list", server="other", talk="a")] == ["MCP", None])
+    got = [ask(n, talk="a") for n in ("get_list", "list_orders", "check_status", "search_items", "get_order")]
+    check("f610 names: ordinary reading is not asked about", got == [None] * 5, got)
+    check("f610 names: a name that joins on a deed is", [ask(n, talk="b") for n in ("get_or_create_key", "get_or_create_key")] == ["MCP", None])
     # registered
     register("mcp__shop", "查詢")
     check("f610 names: a registered server is not asked about again", [ask(n, talk=f"c{i}") for i, n in enumerate(("get_list", "check_status", "arrange"))] == [None] * 3)
@@ -339,13 +337,74 @@ def test_f610_517_a_reading_name_is_no_proof(tmp):
     want = {"get_rid_of_file": ["G11"], "check_out_cart": ["G30"], "get_file": [], "get_order": [], "list_trash": [], "get_deletion_status": [], "check_outline": [], "list_get_rid": []}
     check("f610 names: the word rules", {n: found(n) for n in want} == want, {n: found(n) for n in want})
     for name, old, new, wrong in (
-            ("the first call asks whatever its name is", "    if kind and consent.tool_kind(here, tool) or not any(", "    if reads or kind and consent.tool_kind(here, tool) or not any(",
-             lambda m: ask("get_list", server="m1", talk="h", module=m) is None),
+            ("a joined deed", ' and not {"and", "then", "or"} & set(parts[1:-1])', "", lambda m: ask("get_or_create_key", server="m1", talk="h", module=m) is None),
             ("only once", "    rule = held = None if reads else hit and hit[\"id\"]", "    rule = held = hit and hit[\"id\"]", lambda m: ask("get_order", server="m2", talk="h", module=m) == "G30"),
             ("get_rid is a deed", "        return any(w.startswith(words[0] + \"_\") for w in named)", "        return False", lambda m: ask("get_rid_of_file", server="m3", talk="h", module=m) != "G11")):
         module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_names")
         if module is not None:
             killed(f"f610 names: {name}", wrong(module))
+
+
+def test_f610_533_each_tool_is_asked_about(tmp):
+    """KI-533: the question about one tool of a server let every other tool of it go: apply_migration ran unasked after create_api_key. A quick test did
+    not see it, two calls within two seconds count as sent together; on a busy PC they are further apart. Calls here are a minute apart."""
+    top = tmp / "f610_533"
+    top.mkdir()
+    subprocess.run(["git", "init", "-q", str(top)], check=True, capture_output=True)
+    guard, consent = load_tool_240("hook_guard"), load_tool_240("consent")
+    data, clock = guard.load_rules(str(TOOLS / "guard_rules.json")), [0]
+
+    def ask(name, server="shop", talk="s", module=guard, profile="director"):
+        clock[0] += 60
+        got = module.mcp_question({"tool_name": f"mcp__{server}__{name}", "tool_input": {}, "cwd": str(top), "session_id": talk, "tool_use_id": f"t{clock[0]}"}, data, profile,
+                                  now=datetime.datetime.now().astimezone() + datetime.timedelta(seconds=clock[0]))
+        return got and got[0]
+    names = ("get_order", "create_api_key", "apply_migration", "list_orders", "create_api_key", "apply_migration")
+    for profile in ("worker", "director"):
+        got = [ask(n, talk=profile, profile=profile) for n in names]
+        check(f"f610 533 {profile}: the answer about one tool is none about another; what was asked goes on", got == [None, "MCP", "MCP", None, None, None], got)
+    # thirteen everyday actions: 6.0.1 stopped three of them, 6.1.0 for a while eleven
+    daily = [("computer-use", n) for n in ("left_click", "left_click", "type", "key", "scroll", "double_click")] + [("blender", "get_scene_info"), ("blender", "execute_blender_code")] \
+        + [("claude-in-chrome", n) for n in ("navigate", "computer", "form_input")] + [("desktop", n) for n in ("list_directory", "read_file")]
+    stops = lambda talk, module=guard: [n for s, n in daily if ask(n, server=s, talk=talk, module=module)]  # noqa: E731
+    check("f610 533 the thirteen everyday actions: only the one that runs a program", stops("daily") == ["execute_blender_code"], stops("daily2"))
+    danger = [("blender", "execute_blender_code"), ("claude-in-chrome", "javascript_tool"), ("Claude_Browser", "javascript_tool"), ("shop", "apply_migration"), ("shop", "create_api_key"),
+              ("shop", "buy_domain"), ("mail", "send_message"), ("mail", "delete_draft"), ("ccd_session_mgmt", "set_session_permission_mode"), ("db", "execute_sql"), ("cloud", "deploy_site"),
+              ("ccd_pr", "set_auto_merge")]
+    for after in (False, True):
+        for server, name in danger:
+            talk = f"danger-{server}-{name}-{after}"
+            if after:  # another tool of the server was asked about, or ran, before
+                ask("arrange", server=server, talk=talk)
+            check(f"f610 533 {server} {name}: stops{' after another tool of the server' if after else ''}", ask(name, server=server, talk=talk) is not None)
+    batch = lambda *n: guard.mcp_question({"tool_name": "mcp__Claude_Browser__browser_batch", "tool_input": {"actions": [{"name": x, "input": {}} for x in n]}, "cwd": str(top), "session_id": "-".join(n)}, data)  # noqa: E731
+    check("f610 533 a batch is what it runs", batch("computer", "navigate") is None and batch("computer", "javascript_tool"))
+    code, out = p520_main(consent, ["tool", "mcp__tools", "可還原", "--asks", "run_job, mcp__tools__open_gate", "--cwd", str(top)])
+    got = [ask(n, server="tools", talk="t") for n in ("arrange", "run_job", "move", "run_job", "open_gate", "send_all")]
+    check("f610 533 read once, with the tools to ask about: the others go", code == 0 and got == [None, "MCP", None, None, "MCP", "G21"], (out, got))
+    code, out = p520_main(consent, ["tool", "mcp__tools", "花錢", "--asks", "x", "--cwd", str(top)])
+    check("f610 533 the list belongs to a server that is harmless otherwise", code != 0 and "--asks" in out, out)
+    said = guard.mcp_question({"tool_name": "mcp__new__arrange", "tool_input": {}, "cwd": str(top), "session_id": "new"}, data)[1]
+    check("f610 533 the question asks for the whole server at once", "tool mcp__new 可還原 --asks" in said and "執行任意程式" in said, said)
+    p520_main(consent, ["tool", "mcp__scene", "可還原", "--cwd", str(top)])
+    got = [ask(n, server="scene", talk="r") for n in ("get_view", "set_color", "move_camera")]
+    check("f610 533 a registered server: ordinary work is not asked about", got == [None] * 3, got)
+    module = mutant(TOOLS / "hook_guard.py", [("load_consent().ask_tool(call, tool, server, now=now)", "load_consent().ask_tool(call, tool if rule or alone else server, server, now=now)")], "f610_533")
+    if module is not None:
+        killed("f610 533: one question for the whole server", ask("create_api_key", talk="m", module=module) == "MCP" and ask("apply_migration", talk="m", module=module) is None)
+    module = mutant(TOOLS / "hook_guard.py", [('    listed = data.get("mcp_read", {}).get(server[5:], [] if kind else None) if listed is None else listed\n', "")], "f610_533_read")
+    if module is not None:
+        killed("f610 533: a server that was read", len(stops("m2", module)) > 3)
+    # a guard that is not done in its time: what acts stops, in every mode; reading and saving go on
+    slow = tmp / "f610_533_slow"
+    slow.mkdir()
+    shutil.copy(TOOLS / "safe_hook_guard.py", slow)
+    (slow / "hook_guard.py").write_text("import time\n\ndef main():\n    time.sleep(60)\n    return 0\n", encoding="utf-8")
+    for tool, given, code in (("mcp__shop__create_api_key", {}, 2), ("mcp__shop__apply_migration", {}, 2), ("Bash", {"command": "git push origin main"}, 2),
+                              ("Bash", {"command": "git status"}, 0), ("Read", {"file_path": "a.txt"}, 0), ("Write", {"file_path": "RESUME_STATE.md", "content": "x"}, 0)):
+        done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(slow / "safe_hook_guard.py"), "--mode", "remind", "--answer-by", "0.5"], input=json.dumps({"tool_name": tool, "tool_input": given}),
+                        capture_output=True, encoding="utf-8", timeout=50)
+        check(f"f610 533 not done in time: {tool} {given.get('command', '')}: {'stops' if code else 'goes on'}", done.returncode == code and "HOOK_BUSY" in done.stdout + done.stderr, done)
 
 
 class F610Room:
@@ -360,7 +419,7 @@ class F610Room:
     def add(self, row):
         row = {**row, "uuid": str(uuid.uuid4()), "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"}
         self.rows.append(row)
-        self.log.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in self.rows), encoding="utf-8")
+        self.log.write_bytes(("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in self.rows)).encode("utf-8"))
         return row["uuid"]
 
     def heard(self, command, out):  # what the agent ran and saw stands in the conversation, consent.py looks there
@@ -408,7 +467,7 @@ def test_f610_517_one_stop_gives_everything(tmp):
     check("f610 one stop: only what Bash would take", pairs and pairs[0][1] == "rm old1.tmp old2.tmp", pairs)
     r = room("先不要推")
     code, out = r.hook("git push origin main")
-    check("f610 one stop: a line that can be recorded as it is: his words are there too", code == 2 and "先不要推" in out and "-- git push origin main，再照原樣做一次" in out, out)
+    check("f610 one stop: a line that can be recorded as it is: his words are there too", code == 2 and "先不要推" in out and "-- git push origin main\n" in out, out)
     check("f610 one stop: without a record it stays stopped", r.hook("git push origin main")[0] == 2)
     two = r.hook("P=.; rm $P/old1.tmp; rm $P/old2.tmp")[1]
     check("f610 one stop: two parts: each has its row and line", [x[1].rsplit("/", 1)[-1] for x in re.findall(F610_ROW, two)] == ["old1.tmp", "old2.tmp"] and "各做一次" in two, two)
@@ -423,7 +482,7 @@ def test_f610_517_one_stop_gives_everything(tmp):
     check("f610 one stop: a line that goes has no text", r.hook("ls") == (0, ""))
     log = r.repo / ".dw_state" / "actions.jsonl"
     log.parent.mkdir(exist_ok=True)
-    code, out = r.hook("git push origin main", audit=log)
+    code, out = room("先不要推").hook("git push origin main", audit=log)
     kept = log.read_text(encoding="utf-8") if log.exists() else ""
     check("f610 one stop: his words stay out of the log", code == 2 and "先不要推" in out and "git push" in kept and "先不要推" not in kept, kept)
     long = room("可以推 main。" + "再說明一次" * 60)
@@ -575,8 +634,8 @@ SURE_610 = "python tools/consent.py grant --message x -- git push origin main"
 
 
 def test_f610_517_said_once(tmp):
-    """The reminder about a line nobody can judge comes once in a conversation, and again after a compaction; each agent has its own. A line that
-    surely records a yes is told every time, and where the guard stops nothing changes."""
+    """The reminder about a line nobody can judge comes once in a conversation the user wrote nothing in, and again after a compaction. A line that surely
+    records a yes is told every time, and where the guard stops nothing changes. A subagent is told only of the sure one (KI-541: consent.py itself sees who runs it)."""
     guard, good = load_tool_240("hook_guard"), f610_tools(tmp / "f610_once" / "tools")
     check("f610 once: the two lines are what they are for", guard.UNSURE in (guard.consent_run(UNSURE_610, "bash") or "") and guard.UNSURE not in (guard.consent_run(SURE_610, "bash") or guard.UNSURE))
     repo = tmp / "f610_once_repo"
@@ -584,25 +643,27 @@ def test_f610_517_said_once(tmp):
     if GIT is not None:
         subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True)
     talk = tmp / "f610_talks" / "main.jsonl"
-    said = [{"type": "user", "uuid": "u1", "message": {"role": "user", "content": "do it"}}]
-    f502_write(talk.parent, {"main.jsonl": "".join(json.dumps(x) + "\n" for x in said), "main/subagents/agent-a1.jsonl": "{}\n", "main/subagents/agent-a2.jsonl": "{}\n"})
+    said = json.dumps({"type": "user", "uuid": "u1", "origin": {"kind": "peer"}, "message": {"role": "user", "content": "do it"}}) + "\n"
+    f502_write(talk.parent, {**dict.fromkeys(("c1.jsonl", "c2.jsonl"), said), "c1/subagents/agent-a1.jsonl": "{}\n"})
 
-    def told(line, agent="a1", mode="remind", tools=good, **more):
-        call = {"hook_event_name": "PreToolUse", "session_id": "main", "transcript_path": str(talk), "cwd": str(repo), "tool_name": "Bash", "tool_input": {"command": line}, "agent_id": agent, **more}
+    def told(line, chat="c1", mode="remind", tools=good, **more):
+        call = {"hook_event_name": "PreToolUse", "session_id": chat, "transcript_path": str(talk.with_name(f"{chat}.jsonl")), "cwd": str(repo), "tool_name": "Bash", "tool_input": {"command": line}, **more}
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tools / "safe_hook_guard.py"), "--rules", str(tools / "guard_rules.json"), "--mode", mode],
                               input=json.dumps(call), capture_output=True, encoding="utf-8", errors="replace", cwd=repo, timeout=180)
         return done.returncode, "KI-372" in done.stdout + done.stderr
     check("f610 once: said the first time, not the second", [told(UNSURE_610), told(UNSURE_610), told(UNSURE_610.replace("row", "other"))] == [(0, True), (0, False), (0, False)])
-    check("f610 once: another agent hears it too", [told(UNSURE_610, "a2"), told(UNSURE_610, "a2")] == [(0, True), (0, False)])
+    check("f610 once: another conversation hears it too", [told(UNSURE_610, "c2"), told(UNSURE_610, "c2")] == [(0, True), (0, False)])
     check("f610 once: what surely records is told every time", [told(SURE_610), told(SURE_610)] == [(0, True)] * 2)
     check("f610 once: where the guard stops, it stops every time", [told(UNSURE_610, mode="block"), told(UNSURE_610, mode="block"), told(SURE_610, mode="block")] == [(2, True)] * 3)
-    check("f610 once: no transcript to look at: every time", [told(UNSURE_610, "a3"), told(UNSURE_610, "a3")] == [(0, True)] * 2)
-    with open(talk.parent / "main/subagents/agent-a1.jsonl", "a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"type": "user", "message": {"content": 'he wrote "compact_boundary"'}}) + "\n")
+    check("f610 541: a subagent hears of the sure line alone, in every mode", [told(line, mode=mode, agent_id="a1") for mode in ("remind", "block") for line in (UNSURE_610, SURE_610)] ==
+          [(0, False), (0, True), (0, False), (2, True)])
+    check("f610 541: a subagent whose transcript is not there: as before", told(UNSURE_610, mode="block", agent_id="a7") == (2, True))
+    with open(talk.parent / "c1.jsonl", "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"type": "user", "origin": {"kind": "peer"}, "message": {"content": 'he wrote "compact_boundary"'}}) + "\n")
     check("f610 once: the word in a message is no compaction", told(UNSURE_610) == (0, False))
-    with open(talk.parent / "main/subagents/agent-a1.jsonl", "a", encoding="utf-8") as handle:
+    with open(talk.parent / "c1.jsonl", "a", encoding="utf-8") as handle:
         handle.write(json.dumps({"type": "system", "subtype": "compact_boundary"}) + "\n")
-    check("f610 once: compacted: once more", [told(UNSURE_610), told(UNSURE_610), told(UNSURE_610, "a2")] == [(0, True), (0, False), (0, False)])
+    check("f610 once: compacted: once more", [told(UNSURE_610), told(UNSURE_610), told(UNSURE_610, "c2")] == [(0, True), (0, False), (0, False)])
     book = next(repo.rglob("dw_told_once.json"), None)
     check("f610 once: kept in the project's state folder", book is not None and book.parent.name == ".dw_state", book)
     if book:
@@ -612,18 +673,18 @@ def test_f610_517_said_once(tmp):
             ("what surely records only once", "and held_back.endswith(f\"{UNSURE}]\") and told_already(", "and told_already(", lambda t: not told(SURE_610, tools=t)[1]),
             ("the stopping mode goes quiet", 'if held_back and a.mode == "remind" and', "if held_back and", lambda t: told(UNSURE_610, mode="block", tools=t) != (2, True)),
             ("a compaction is not seen", "            if mark in end + part:\n                return True\n", "", lambda t: compacted(t) == [False, False]),
-            ("all agents share it", 'f"{session}/{agent or \'\'}"', 'f"{session}/"', lambda t: not fresh(t))):
+            ("all conversations share it", 'f"{session}/{agent or \'\'}"', 'f"/{agent or \'\'}"', lambda t: not fresh(t))):
         wrong = f610_tools(tmp / f"f610_once_{name.split()[0]}_{len(name)}" / "tools", ("hook_guard.py", old, new))
 
         def compacted(tools):
-            with open(talk.parent / "main/subagents/agent-a1.jsonl", "a", encoding="utf-8") as handle:
+            with open(talk.parent / "c1.jsonl", "a", encoding="utf-8") as handle:
                 handle.write(json.dumps({"type": "system", "subtype": "compact_boundary"}) + "\n")
             return [told(UNSURE_610, tools=tools)[1], told(UNSURE_610, tools=tools)[1]]
 
         def fresh(tools):
-            f502_write(talk.parent, {"main/subagents/agent-a9.jsonl": "{}\n" * 500})
+            f502_write(talk.parent, {"c9.jsonl": said + "{}\n" * 500})
             told(UNSURE_610, tools=tools)
-            return told(UNSURE_610, "a9", tools=tools)[1]
+            return told(UNSURE_610, "c9", tools=tools)[1]
         killed(f"f610 once: {name}", look(wrong))
 
 

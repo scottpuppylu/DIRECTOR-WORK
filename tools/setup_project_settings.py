@@ -2,9 +2,8 @@
 
 Writes only <worktree>/.claude/settings.local.json of the chosen repo's worktrees. Never touches user-level
 settings (~/.claude/...). Without --apply it only reports.
-5.0.0 (C1C ruling 4): it also runs ci_timeout.py on the --repo worktree: the project's "ci": {"timeout_minutes"} goes
-into every job of .github/workflows (CI_TIMEOUT lines; no workflows = no lines; not set = DW default 90 for a job
-that has none, and a NOTE that the number can be tuned).
+It also shows what ci_timeout.py would change in the project's .github/workflows (CI_TIMEOUT lines) and never writes there: they are the
+project's own files (6.1.0, KI-504).
 
 Per worktree it prints one of:
   OK           already set
@@ -1559,8 +1558,14 @@ def main():
             problems += 1
         else:
             problems += tested(wt, "SET", want if wt_hooks else None, extra)
-    # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes into this worktree's workflows (tracked files: --repo only)
-    problems += load_tool("ci_timeout").run(repo, cfg_path, a.apply)
+    # 5.0.0 (C1C ruling 4): the project's ci.timeout_minutes; 6.1.0 (KI-504): its workflows are its own files, here it is only shown what would change
+    said = []
+    left = load_tool("ci_timeout").run(repo, cfg_path, False, said.append)
+    wrong = sum(line.startswith("CI_TIMEOUT BAD_CONFIG") for line in said)
+    problems += wrong
+    if left > wrong:
+        said.append(f"CI_TIMEOUT NOT_CHANGED .github/workflows 是專案自己的檔，安裝不改；要照上面 {left} 行改，專案同意後跑：python tools/ci_timeout.py --repo \"{repo.as_posix()}\" --apply")
+    print("\n".join(said) + "\n" * bool(said), end="")
     idle = no_effect(a, [c for c in guarded if c], profile, protect) if guarded else []  # 5.1.0 (KI-304)
     for option, needs in idle:
         print(f"NO_EFFECT   {option} was given, but nothing was set for it: it needs {needs}"
