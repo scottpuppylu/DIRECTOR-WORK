@@ -735,6 +735,7 @@
   {"kind": "check", "name": "ki180 dup check first: no H-180D", "changed": "H-180D 拿掉了，不會再出現；程式派工前自己查（ki180 the program finds the same work handed out before）", "because": "KI-540：程式自己查，不再叫總監去查"},
   {"kind": "check", "name": "ki180 a round with a DISPATCH: no H-180P", "changed": "H-180P 拿掉了，不會再出現；工單外的改動由 H-455 說", "because": "KI-540：多改不停"},
   {"kind": "check", "name": "ki180 a worker editing code: quiet", "changed": "H-180P 拿掉了，誰改檔都不會出現", "because": "KI-540：多改不停"},
+  {"kind": "section", "name": "docs/01_roles_authority.md#總監可以自己決定（事後記錄）", "now": "docs/01_roles_authority.md#總監可以自己決定", "because": "KI-557：標題短一點，必讀的檔有上限；「記一行」寫在同一節裡，內容還在"},
   {"kind": "section", "name": "docs/13_bootstrap_details.md#12. 工作線編制草案（問 PO）", "now": "docs/13_bootstrap_details.md#12. 工作線編制", "because": "KI-541：編制由總監自己定，不用問（使用者決定：小事由總監決定，大事才問他）；內容還在"},
   {"kind": "section", "name": "docs/13_bootstrap_details.md#9. 無關 plugin 清單（問 PO）", "now": "docs/13_bootstrap_details.md#9. 關無關的 plugin", "because": "KI-541：只關這個專案的、關了開得回來，總監自己定；內容還在"},
   {"kind": "old test", "name": "test_b20_496_a_yes_for_one_time_taken_back_elsewhere", "checks": ["b20 496: a text the host wrote is not his"], "because": "KI-540：背景工作有結果時提醒 AI 主動說一句進度（H-186）；平台寫的字照樣不算使用者說的、不動任何同意"},
