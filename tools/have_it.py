@@ -453,7 +453,8 @@ LIST_HEAD = "現成的：照意思挑，有就用或改它，沒有才做新的�
 LIST_AGAIN = "先對一下前面那份「現成的」：有就用或改它，交給別人做也一樣；沒有才做新的"
 LIST_ASK = "先看「現成的」清單：dw.py have \"要做的事\"；有就用或改它，交給別人做也一樣"
 LINE_WAYS = "dw.py done 報告 工單：交件前一次查完｜dw.py pretest：送測前；做法：驗收 docs/07"
-LIST_WAYS = "做法：主動發想 docs/01、談需求 docs/12、派工 docs/02、驗收 docs/07、記住他說的 docs/06b、省額度 docs/04、教訓 docs/10"
+LIST_WAYS = ("做法（已裝好、每天在用，接著用，只補缺的）：主動發想 docs/01、談需求 docs/12、派工 docs/02、檢查和驗收 docs/07（done 逐條對、先 pretest、打開成品看）、"
+             "記住他說的 docs/02、省額度 docs/04、教訓 docs/10")
 # What somebody gets who asks by himself (dw.py have): each way with what it does and the call for it, in place of the index above. 2026-12-27, trials with a real model: with
 # these lines it built on the checks that are installed, with the index alone it had read the same list and wrote its own from nothing.
 WAYS = (
