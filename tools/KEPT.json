@@ -165,54 +165,6 @@
    "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
   },
   {
-   "kind": "tool",
-   "name": "tools/lang_vocab_gen.py",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "report",
-   "name": "tools/lang_vocab_gen.py LANG_VOCAB",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "exit code",
-   "name": "tools/lang_vocab_gen.py 0",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "exit code",
-   "name": "tools/lang_vocab_gen.py 1",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "exit code",
-   "name": "tools/lang_vocab_gen.py 2",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "option",
-   "name": "tools/lang_vocab_gen.py --check",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "option",
-   "name": "tools/lang_vocab_gen.py --opencc",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
-   "kind": "option",
-   "name": "tools/lang_vocab_gen.py --vocab",
-   "changed": "字表和詞表拿掉了，產生它的工具跟著拿掉",
-   "because": "KI-514：語言檢查不再靠字表或詞表，也不擋任何東西，由模型照前後文判斷（裁決 DD-4129：程式不再靠字詞清單判斷意思）"
-  },
-  {
    "kind": "report",
    "name": "tools/lang_check.py LANG_SCRIPT",
    "changed": "不再點名簡體字",
