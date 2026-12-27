@@ -431,6 +431,89 @@ def test_f610_533_each_tool_is_asked_about(tmp):
         check(f"f610 533 not done in time: {tool} {given.get('command', '')}: {'stops' if code else 'goes on'}", done.returncode == code and "HOOK_BUSY" in done.stdout + done.stderr, done)
 
 
+def test_f610_556_a_busy_pc_opens_nothing(tmp):
+    """KI-556: the platform counts from when it starts the hook, and runs the call unchecked when its time ends. The guard counts from there too and answers before
+    half of it: what cannot be undone stops, whatever the guard was waiting for; what it had judged harmless goes, though the other reminders hang."""
+    safe, setup = load_tool_240("safe_hook_guard"), load_tool_240("setup_project_settings")
+    check("f610 556 under half of what the platform waits", safe.ANSWER_BY < setup.SECONDS["hook_guard.py"] / 2, (safe.ANSWER_BY, setup.SECONDS))
+    check("f610 556 the start of the process is known", 0 < safe.under_way() < 7200, safe.under_way())
+    folder = tmp / "f610_556"
+    folder.mkdir()
+    shutil.copy(TOOLS / "safe_hook_guard.py", folder)
+    (folder / "hook_guard.py").write_text("import time\n\ndef main():\n    time.sleep(60)\n", encoding="utf-8")
+
+    def late(starter, line, by="6", before="time.sleep(5)", mode="remind"):
+        code, began = f"import runpy, sys, time; {before}; sys.argv = [{str(starter)!r}, '--mode', {mode!r}, '--profile', 'worker', '--answer-by', {by!r}]; runpy.run_path(sys.argv[0], run_name='__main__')", time.monotonic()
+        done = REAL_RUN([sys.executable, "-I", "-X", "utf8", "-c", code], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": line}, "cwd": str(repo), "session_id": "s"}), capture_output=True, encoding="utf-8", timeout=120)
+        return done.returncode, "HOOK_BUSY" in done.stdout + done.stderr, time.monotonic() - began
+    repo = f610_repo(tmp / "f610_556_repo")
+    _write_text(repo / "a.txt", "not saved")
+    code, busy, took = late(folder / "safe_hook_guard.py", "git reset --hard HEAD~1")
+    check("f610 556 five seconds of a slow start are part of the six", (code, busy) == (2, True) and took < 10.5, (code, busy, took))
+    check("f610 556 the same, counted from after the start", late(f556_copy(folder / "old", {"safe_hook_guard.py": ("answer_by - under_way())", "answer_by)")}, folder) / "safe_hook_guard.py", "git reset --hard HEAD~1")[2] > 10.5)
+    # the whole guard, with one thing that never answers
+    git = {"hook_guard.py": ("    left = min(GIT_WAIT, ", "    time.sleep(60)\n    left = min(GIT_WAIT, ")}
+    hints = {"rule_hints.py": ("    off, book = set(settings(repo)", "    import time\n    time.sleep(60)\n    off, book = set(settings(repo)")}
+    first = {"rule_hints.py": ('    looked = talk.pop("looked", None)\n', '    looked = talk.pop("looked", None)\n    import time\n    time.sleep(60)\n')}
+    f502_write(repo, {"new.txt": "n"})
+    rows, bad = [], ("git reset --hard HEAD~1", "git clean -fd")
+    for name, change, want in (("git", git, (2, 0)), ("the other reminders", hints, (2, 0)), ("the user's yes", first, (2, 2))):
+        tools = f556_copy(tmp / ("f610_556_" + name.split()[-1]), change)
+        rows += [(name, line, code, tools / "safe_hook_guard.py") for lines, code in zip((bad, ("npm test",)), want) for line in lines]
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        for (name, line, code, _), got in zip(rows, pool.map(lambda row: late(row[3], row[1], "9", "pass"), rows)):
+            check(f"f610 556 {name} hangs: {line}: {'stops' if code else 'goes'}", got[0] == code and got[2] < 40, got)
+    guard, real = load_tool_240("hook_guard"), subprocess.run
+    guard.ROUND.update(asked={}, until=time.monotonic() - 1)
+    try:
+        said = guard.overwrite_text(["checkout", "--", "."], repo)
+        guard.ROUND.clear()
+        guard.subprocess.run = lambda argv, *a, **k: subprocess.CompletedProcess(argv, 128, "", "fatal: out of memory")
+        failed = guard.git_loses(["checkout", "--", "."], repo)
+    finally:
+        guard.subprocess.run = real
+        guard.ROUND.clear()
+    check("f610 556 all questions to git have one time together", "看不到是哪些檔案" in said, said)
+    check("f610 556 git that ends with an error is not a folder without a repository", failed != "", failed)
+
+
+def test_f610_556_while_the_pc_is_busy(tmp):
+    """Four times what cannot be undone and twice an ordinary line, as the platform starts them. In the workflow `repeat` 50 runs of it are 200 on a computer with
+    eight times the work it has cores for; anywhere else the computer is as busy as it is."""
+    repo, heavy = f610_repo(tmp / "f610_556_busy"), os.environ.get("GITHUB_WORKFLOW") == "repeat"
+    _write_text(repo / "a.txt", "not saved")
+    f502_write(repo, {"new.txt": "n"})
+    burn = [subprocess.Popen([sys.executable, "-I", "-c", "import time\nend = time.time() + 300\nwhile time.time() < end: pass"]) for _ in range(8 * (os.cpu_count() or 1) if heavy else 0)]
+    took = {}
+    try:
+        for tool, line, code in (*(("safe_hook_guard", x, 2) for x in ("git reset --hard HEAD~1", "sh -c 'git reset --hard HEAD~1'", "git clean -fd", "git push --force origin main")),
+                                 *[("safe_hook_guard", "npm test", 0)] * 2, ("hook_guard", "git reset --hard HEAD~1", 2)):
+            began = time.monotonic()
+            done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(TOOLS / f"{tool}.py"), "--rules", str(TOOLS / "guard_rules.json"), "--mode", "remind", "--profile", "worker"],
+                            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": line}, "cwd": str(repo), "session_id": "s"}), capture_output=True, encoding="utf-8", timeout=300)
+            took.setdefault(f"{tool}:{code}", []).append(round(time.monotonic() - began, 1))
+            check(f"f610 556 busy: {line}: {'stops' if code else 'goes'} ({tool})", done.returncode == code, (done.returncode, done.stdout[-300:], done.stderr[-300:], took))
+    finally:
+        for one in burn:
+            one.kill()
+            one.wait()
+    check("f610 556 busy: an answer within half of what the platform waits", max(t for name, all_of in took.items() if name.startswith("safe") for t in all_of) < 45, took)
+    print("MEASURED", json.dumps(took))
+
+
+def f556_copy(folder, changes, source=None):
+    """The tools in FOLDER with {file: (old, new)} changed."""
+    folder.mkdir()
+    for path in (source or TOOLS).glob("*.*"):
+        if path.is_file() and path.suffix in (".py", ".json", ".jsonl"):
+            shutil.copy(path, folder)
+    for name, (old, new) in changes.items():
+        text = (folder / name).read_text(encoding="utf-8")
+        check(f"f610 556 {name}: the line to change is there", text.count(old) == 1, old)
+        (folder / name).write_text(text.replace(old, new), encoding="utf-8")
+    return folder
+
+
 class F610Room:
     """A project and its conversation: the hook as it is installed, and consent.py as the Director runs it. Nothing is pushed or deleted."""
 

@@ -6724,7 +6724,7 @@ KEPT_BRANCHES = {"main", "master", "trunk"}  # with init.defaultBranch and each 
 BRANCH_DELETE = {"-d", "-D", "--delete"}
 
 
-GIT_WAIT = 10  # seconds: a hook has little time; consent.py, which the Director runs, gives git more
+GIT_WAIT = 10  # seconds for one question, twice that for all of one call (KI-556): a hook has little time; consent.py, which the Director runs, gives git more
 ROUND = {}  # "asked": what git said while one call is looked at (judged, released); nothing runs in between, so the same question is asked once
 # (KI-387; 6.1.0, KI-517: for the whole call, not only the user's yes). It ends with the call: the next one asks anew
 
@@ -6739,10 +6739,13 @@ def git_text(folder, *args):
     asked, question = ROUND.get("asked"), (str(folder), args)
     if asked is not None and question in asked:
         return asked[question]
+    left = min(GIT_WAIT, ROUND.get("until", float("inf")) - time.monotonic())
     try:
+        if left <= 0:
+            raise subprocess.TimeoutExpired("git", 0)
         # no optional locks: a question must not stand in the way of a git command that works in the same folder
         done = subprocess.run(["git", "--no-optional-locks", "-C", str(folder), *args], capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=GIT_WAIT, stdin=subprocess.DEVNULL)
+                              timeout=left, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         raise GitSilent(f"git did not answer `git {args[0]}` in {GIT_WAIT} seconds (the PC is busy), so this could not be checked "
                         "and nothing was let through: run the same command again") from None
@@ -6981,7 +6984,7 @@ def one_round(look):
     def inside(*args, **kwargs):
         if "asked" in ROUND:
             return look(*args, **kwargs)
-        ROUND["asked"] = {}
+        ROUND.update(asked={}, until=time.monotonic() + 2 * GIT_WAIT)
         try:
             return look(*args, **kwargs)
         finally:
@@ -7157,8 +7160,8 @@ def overwrites(rest, folder):
 
 
 def git_said(folder, said, cut):
-    """The names of a git answer; None: no answer, though there is a repository."""
-    if said is None and folder is not None and git_text(folder, "rev-parse", "--show-toplevel") is None:
+    """The names of a git answer; None: no answer, though there is a repository (by its files: a git that failed once fails at that question too, KI-556)."""
+    if said is None and folder is not None and not load_runtime().git_folders(folder)[0]:
         return []
     return None if said is None else [line[cut:].strip() for line in said.splitlines() if line.strip()]
 
@@ -9303,6 +9306,7 @@ def main():
 # this once, "key": what it is about}. Each key is told once in a conversation, and again after a compaction. It only adds: no answer of it lets a call go that
 # the guard stops. An error in it is nothing said.
 BEFORE_WORK = [("rule_hints", "before_work")]
+JUDGED = {}  # KI-556: "said": (exit code, stdout, stderr) of this call; "whole": nothing is left that could stop it for good, so this is the answer when the time ends
 
 
 def before_work(call):
@@ -9310,7 +9314,7 @@ def before_work(call):
     out = []
     for module, function in BEFORE_WORK:
         try:
-            said = getattr(load_consent()._load(module), function)(call.get("tool_name"), call.get("tool_input") or {}, {k: call.get(k) for k in ("transcript_path", "session_id", "agent_id", "cwd")})
+            said = getattr(load_consent()._load(module), function)(call.get("tool_name"), call.get("tool_input") or {}, {"looked": lambda: JUDGED.update(whole=True), **{k: call.get(k) for k in ("transcript_path", "session_id", "agent_id", "cwd")}})
             if said and str(said["text"]).strip():
                 key = f"before:{module}:{said.get('key') or said['text']}"
                 if not told_already(call, key):
@@ -9366,6 +9370,7 @@ def checked(a, seen):
     if BEFORE_WORK and not a.only:
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
             code = judged(a, seen)
+        JUDGED.update(said=(code, out.getvalue(), err.getvalue()), whole=code == 2)
         code = joined(a, seen, code, out.getvalue(), err.getvalue())
     else:
         code = judged(a, seen)

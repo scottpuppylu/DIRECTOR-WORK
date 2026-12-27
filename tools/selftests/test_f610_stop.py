@@ -36,9 +36,9 @@ def f610_stop(root, calls, message, session="s", tools=None):
     return f610_stop_again(root, f610_talk(root, calls) if calls is not None else "", message, session, tools)
 
 
-def f610_stop_again(root, path, message, session="s", tools=None):
+def f610_stop_again(root, path, message, session="s", tools=None, **more):
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str((tools or TOOLS) / "stop_gate.py"), "--hook", "stop"], capture_output=True, encoding="utf-8", cwd=root, timeout=180,
-                          input=json.dumps({"hook_event_name": "Stop", "session_id": session, "cwd": str(root), "transcript_path": str(path), "last_assistant_message": message}))
+                          input=json.dumps({"hook_event_name": "Stop", "session_id": session, "cwd": str(root), "transcript_path": str(path), "last_assistant_message": message, **more}))
     return done.returncode, done.stdout + done.stderr
 
 
@@ -46,38 +46,46 @@ def f610_edit(root):
     return ("Edit", {"file_path": str(root / "app.py"), "old_string": "return 1", "new_string": "return 2", "writes": ["app.py"]}, "ok", False)
 
 
-def test_f610_522_only_talk_is_let_go(tmp):
-    """KI-522: no to-do file and a conversation that only read says nothing, in any language; one thing done, or one thing unknown, stops as before."""
-    root, ran = f610_project(tmp, "talk_only"), ("Bash", {"command": "python -m pytest -q"}, "3 passed", False)
+def test_f610_555_a_stop_is_no_bookkeeping(tmp):
+    """KI-555: a missing section is written by the program; a missing file or an item nobody was given is said once in the next round. Work somebody was given
+    and work that was not checked still stop, and the last message has to answer the user, not to tell of the list."""
+    root, ran, notices = f610_project(tmp, "talk_only"), ("Bash", {"command": "python -m pytest -q"}, "3 passed", False), load_tool_240("notices")
+    later = lambda top, session="s": "\n".join(notices.take(notices.home(top), session, 9))  # noqa: E731
     for lang, say in F610_SAY.items():
         for n, calls in enumerate(([], F610_READ)):
             code, out = f610_stop(root, calls, say, f"{lang}{n}")
-            check(f"f610 522 only talk ({lang}, {len(calls)} calls): 0 characters", (code, out) == (0, ""), f"{code} {out!r}")
-    for n, (what, calls) in enumerate({
-            "no conversation to read": None, "a file changed": [f610_edit(root), ran], "an agent started": [("Agent", {"prompt": "x", "description": "x"}, "ok", False)],
-            "a message sent": [("SendMessage", {"to": "w", "message": "x"}, "ok", False)], "a tool nobody knows": [("mcp__a__b", {}, "ok", False)],
-            "something in the background": [("Bash", {"command": "ls", "run_in_background": True}, "id", False)],
-            "a line that writes": [("Bash", {"command": "echo a > app.py"}, "", False)], "a line that runs a program": [("Bash", {"command": "python x.py"}, "", False)],
-            "git that writes": [("Bash", {"command": "git commit -m x"}, "", False)], "a command inside another": [("Bash", {"command": "echo $(touch a)"}, "", False)]}.items()):
-        code, out = f610_stop(root, calls, F610_SAY["zh"], f"n{n}")
-        check(f"f610 522 {what}: stopped", code == 2 and "TODO_UNKNOWN" in out, f"{code} {out[-300:]}")
-        if calls is not None:
-            check(f"f610 522 {what}: the same message again goes", f610_stop_again(root, root / "talk.jsonl", F610_SAY["zh"], f"n{n}")[0] == 0)
-    p520_git(root, "commit", "-q", "--allow-empty", "-m", "new")
-    check("f610 522 a new commit: stopped", f610_stop(root, F610_READ, "x", "c1")[0] == 2)
-    broken = f610_project(tmp, "talk_broken", "# notes\n")
-    check("f610 522 a to-do file without its section: stopped", f610_stop(broken, F610_READ, "x")[0] == 2)
-    path = f610_talk(root, F610_READ)
-    os.utime(root / ".git/logs/HEAD", (time.time() - 9000,) * 2)
-    path.write_text(json.dumps({"type": "system", "subtype": "compact_boundary"}, separators=(",", ":")) + "\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
-    check("f610 522 a conversation with its beginning cut off: stopped", f610_stop_again(root, path, "x", "cut")[0] == 2)
-    rt = load_tool_240("_runtime")
-    settings, base = rt.load_runtime(str(root / "DIRECTOR/director_work.json"))
-    write = f610_talk(root, [("Bash", {"command": "echo a > app.py"}, "", False)], "talk_w.jsonl")
-    for name, swap, talk in (("any line only reads", ("    line = str(did.given.get(\"command\") or \"\")\n", "    return True\n    line = \"\"\n"), write),
-                             ("a cut conversation is whole", ('if b\'"compact_boundary"\' in raw or b\'"isCompactSummary"\' in raw:', "if False:"), path)):
-        module = mutant(TOOLS / "stop_gate.py", [swap], "f610_talk_" + name.split()[1])
-        killed("f610 522 " + name, module is None or module.only_talk(settings, base, str(talk)))
+            check(f"f610 522 only talk ({lang}, {len(calls)} calls): 0 characters", (code, out, later(root, f"{lang}{n}")) == (0, "", ""), f"{code} {out!r}")
+    for name in ("first", "again"):
+        code, out = f610_stop(root, [f610_edit(root), ran], f"x {name}", "w")
+        check(f"f610 555 no file, work done ({name}): goes, said once later", (code, out) == (0, "") and ("TODO_UNKNOWN" in later(root, "w")) == (name == "first"), f"{code} {out}")
+    for name, end in (("lf", "\n"), ("crlf", "\r\n")):
+        top = f610_project(tmp, f"bare_{name}", "x\n")
+        path, was = top / "DIRECTOR/RS.md", f"# 進度{end}NEXT_STEP: 存檔和讀檔{end}最後一行".encode("utf-8")
+        path.write_bytes(was)
+        code, out = f610_stop(top, [f610_edit(top), ran], "答案是 B", "s")
+        said = later(top)
+        check(f"f610 555 no section ({name}): goes, and it is written behind what was there", (code, out) == (0, "")
+              and path.read_bytes() == was + f"{end}{end}## TODO{end}- [ ] 存檔和讀檔{end}".encode("utf-8"), f"{code} {out} {path.read_bytes()}")
+        check(f"f610 555 no section ({name}): said in the next round, once", "程式在最後補上了" in said and f610_stop(top, F610_READ, "x")[0] == 0 and "補上了" not in later(top), said)
+    for name, text in (("a list under another heading", "# x\n## 之後\n- [ ] a\n"), ("one with it", "## TODO 待辦\n- a\n")):
+        top = f610_project(tmp, "own_" + name[-2:], text)
+        check(f"f610 555 {name}: not touched", f610_stop(top, F610_READ, "x")[0] == 0 and (top / "DIRECTOR/RS.md").read_text(encoding="utf-8") == text)
+    top = f610_project(tmp, "given", "## TODO\n- [ ] 地圖\n- [ ] 音效 owner=WO-2\n")
+    check("f610 555 items nobody was given: goes, listed later", f610_stop(top, F610_READ, "x") == (0, "") and "2 件還沒做完的沒寫負責人或期限：地圖" in later(top))
+    f502_write(top, {"DIRECTOR/RS.md": "## TODO\n- [ ] 地圖\n- [ ] 音效 owner=WO-2 due=2026-12-30\n"})
+    code, out = f610_stop(top, F610_READ, "先做 A 還是 B？", "d")
+    check("f610 555 one somebody was given: stopped, and the answer has to be said again", code == 2 and "接著做：音效" in out and "最後一則仍要完整回答使用者" in out, f"{code} {out}")
+    code, out = f610_stop_again(top, top / "talk.jsonl", "補好了", "d", stop_hook_active=True)
+    check("f610 555 the stop after it: short", code == 0 and "接著做" not in out and "N16 和上次說的一樣" in out and len(out) < 300, f"{code} {out}")
+    f502_write(top, {"DIRECTOR/RS.md": "# x\n"})
+    code, out = f610_stop(top, [f610_edit(top)], F610_DONE["zh"], "e")
+    check("f610 555 not checked: stopped as before", code == 2 and "N13" in out and "最後一則仍要完整回答使用者" in out, f"{code} {out}")
+    rt, bare = load_tool_240("_runtime"), "## TODO\n- [ ] 地圖\n"
+    settings, base = rt.load_runtime(str(top / "DIRECTOR/director_work.json"))
+    for name, swap, text in (("every item counts", ("[t for t in open_items if is_due(t)]", "open_items"), bare), ("a missing section stops", ("if legal is None and gap:", "if False:"), "# x\n")):
+        f502_write(top, {"DIRECTOR/RS.md": text})
+        module = mutant(TOOLS / "stop_gate.py", [swap], "f610_555_" + name.split()[1])
+        killed("f610 555 " + name, module is None or module.closing("x", settings, base, rt.now_utc())["state"] == "BLOCK")
 
 
 def test_f610_522_nothing_to_say_is_nothing(tmp):

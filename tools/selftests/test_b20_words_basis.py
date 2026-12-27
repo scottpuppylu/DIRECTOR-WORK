@@ -63,7 +63,7 @@ def test_b20_words_the_form_of_a_reminder(tmp):
     stop(late.format(1))
     check("b20 send given once", not any("TIME:" in text for text in notices.take(state, "s", 9)))
     check("b20 send the line was changed: said again", "TIME:" in stop(late.format(2)) and any("TIME:" in text for text in notices.take(state, "s", 9)))
-    out = stop("- [ ] 做登入頁", "讀完了", stop_hook_active=True)
+    out = stop("- [ ] 做登入頁 owner=WO-1 due=2099-12-31", "讀完了", stop_hook_active=True)
     check("b20 send a stop that was let go waits for the model", "already blocked once" in out and any("N16" in text for text in notices.take(state, "s", 9)), out)
     stop("- [x] a", "ok")
     said = "The page is ready and every button works now, please open it and have a look at the new layout when you have time."

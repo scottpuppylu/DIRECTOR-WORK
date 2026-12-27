@@ -114,8 +114,8 @@ also when the tools folder is gone, so it never stops a compaction. --no-resume-
 (AGENTS lines; the text is also in templates/agents/). A definition of that name the project or the user has, or one of ours somebody
 changed, is left as it is. --no-agents takes out the two this tool wrote and remembers it for this repository; --agents undoes that.
 6.0.0 (KI-476): each hook this tool writes says how long it may take ("timeout", seconds: 90 for the guard and stop_gate.py, 60 for the
-others; without it Claude Code waits 600), and a guard that may stop a call (--protect, mode ask or block) has "onFailure": "block" without
-a profile too: cut off or broken, it stops the call. An older installation shows MISSING (hook timeout / hooks.PreToolUse matcher) and
+others; without it Claude Code waits 600), and the guard has "onFailure": "block" (6.1.0, KI-556: in the remind mode and without
+a profile too): cut off or broken, it stops the call. An older installation shows MISSING (hook timeout / hooks.PreToolUse matcher) and
 --apply adds them; a "timeout" that is there stays, and so does an "onFailure" somebody set by hand on a guard without a profile.
 --no-guard-review (5.0.0 KI-033) takes an installed --review off (config guard_review: false); without either flag
 an installed one is kept. --apply also sets core.longpaths=true in each repository's own git config when it is not
@@ -156,7 +156,7 @@ INJECT_MATCHER = "Read|WebFetch|WebSearch|Bash|PowerShell|Grep|mcp__.*"
 # 5.1.0 (KI-312): a command the hook stops in Bash ran in an MCP terminal. Not mcp__.*: that starts the hook for every call
 SHELL_MATCHER = ("Bash|PowerShell|mcp__.*([Tt]erminal|TERMINAL|[Pp]rocess|PROCESS|[Ss]hell|SHELL|[Cc]ommand|COMMAND|[Ee]xec|EXEC).*")
 HOOK = {"matcher": SHELL_MATCHER, "hooks": [{"type": "command", "command":
-        f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{SAFE.as_posix()}"'}]}
+        f'"{pathlib.Path(sys.executable).as_posix()}" -I -X utf8 "{SAFE.as_posix()}"', "onFailure": "block"}]}  # KI-556: it stops the six kinds in every mode
 # 6.0.0 (KI-476): how long a hook may take, in seconds. Only programs this tool writes as hooks; another tool of this folder in a hook of the project keeps what it has
 SECONDS = {"safe_hook_guard.py": 90, "hook_guard.py": 90, "stop_gate.py": 90, "audit_log.py": 60, "resume_inject.py": 60, "handoff.py": 60,
            "inject_scan.py": 60, "lang_check.py": 60}
@@ -204,9 +204,8 @@ def hook_entry(protect, profile=None, pause=None, audit=None, review=False, sess
     or, with a guard profile, one that checks every tool call against the rules file and blocks when it fails.
     With audit, hook_guard also logs its decisions there. A mode other than remind adds --mode. With loop (2.4.0,
     needs audit) it also reminds of loops (--loop-guard) and sees every tool (matcher *). 5.0.0 (C2W): only (rule ids,
-    comma list) adds --only: the hook checks those rules alone (the beginner install: G54). 6.0.0 (KI-476): an entry
-    that stops or asks has "onFailure": "block" without a profile too."""
-    stops = {"onFailure": "block"} if protect or mode in ("ask", "block") else {}
+    comma list) adds --only: the hook checks those rules alone (the beginner install: G54). 6.1.0 (KI-556): each has
+    "onFailure": "block": in every mode the guard stops what cannot be undone, so one that was cut off lets nothing through."""
     log = f' --audit "{audit.as_posix()}"' if audit else ""
     if loop and audit:
         log += " --loop-guard" + (f' --loop-config "{loop_config.as_posix()}"' if loop_config else "")
@@ -214,16 +213,16 @@ def hook_entry(protect, profile=None, pause=None, audit=None, review=False, sess
     if not protect and not profile:
         if base + log == HOOK["hooks"][0]["command"]:
             return HOOK
-        return {"matcher": "*" if "--loop-guard" in log else HOOK["matcher"], "hooks": [dict({"type": "command", "command": base + log}, **stops)]}
+        return {"matcher": "*" if "--loop-guard" in log else HOOK["matcher"], "hooks": [dict(HOOK["hooks"][0], command=base + log)]}
     command = base + (f' --protect "{protect.as_posix()}"' if protect else "")
     if not profile:
         return {"matcher": "*" if "--loop-guard" in log else SHELL_MATCHER + "|Write|Edit",
-                "hooks": [dict({"type": "command", "command": command + log}, **stops)]}
+                "hooks": [dict(HOOK["hooks"][0], command=command + log)]}
     command += f' --rules "{RULES.as_posix()}" --profile {profile}' + (f" --only {only}" if only else "")
     command += f' --pause-flag "{pause.as_posix()}"' if pause else ""
     command += f' --sessions "{sessions.as_posix()}"' if sessions else ""
     command += " --review" if review else ""
-    return {"matcher": "*", "hooks": [{"type": "command", "command": command + log, "onFailure": "block"}]}
+    return {"matcher": "*", "hooks": [dict(HOOK["hooks"][0], command=command + log)]}
 
 
 def quick(script):
@@ -884,16 +883,11 @@ def with_limits(data, script=""):
     return data
 
 
-def failure_of(command):
-    """The onFailure this tool writes for a hook_guard command."""
-    return "block" if profile_arg(command) or protect_arg(command) or mode_arg(command) in ("ask", "block") else None
-
-
 def keep_failure(want, entry):
     """6.0.0 (KI-476): WANT with the onFailure somebody set by hand on the installed entry. With a profile it is always block, as before."""
     hook = guard_hook(entry) if entry else None
     if want is None or hook is None or "onFailure" not in hook or profile_arg(want["hooks"][0]["command"]) \
-            or hook["onFailure"] == failure_of(str(hook["command"])):
+            or hook["onFailure"] == "block":
         return want
     return dict(want, hooks=[dict(want["hooks"][0], onFailure=hook["onFailure"])])
 

@@ -20407,7 +20407,7 @@ def test_runtime_guards_400(tmp):
         return rg_hook_400("stop_gate.py", ["--hook", "stop", "--config", cfg, "--now", "2026-12-04T12:00:00Z"],
                            payload)
 
-    todo = "# STATE\n## TODO\n- [x] done one\n- [ ] item two\n- [ ] item three BLOCKED on review\n"
+    todo = "# STATE\n## TODO\n- [x] done one\n- [ ] item two owner=WO-1 due=2026-12-20\n- [ ] item three BLOCKED on review\n"
     wake = "WAKE_AT: 2026-12-04T16:02:00Z window=5h\nWAKE_AT: 2026-12-08T09:02:00Z window=week\n"
     code, out, err = gate(todo, {"session_id": "s1", "last_assistant_message": "done for now"})
     check("n16: open doable work and no legal stop blocks, naming the next item; n17 asks for the wake time",
@@ -20449,8 +20449,8 @@ def test_runtime_guards_400(tmp):
           code == 0 and "STOP_GATE: REMIND" in out and "N2: WO-9 交出去了" in out and "OVERDUE WO-1" in out,
           out + err)
     code, out, err = gate("no heading here\n", {"session_id": "s9", "last_assistant_message": "x"})
-    check("n16: an unreadable todo list blocks once (5.0.0 KI-045; was: warns and passes)",
-          code == 2 and "~ WARN TODO_UNKNOWN" in out and "TODO_UNKNOWN: the todo list cannot be read" in err, out + err)
+    check("n16: a list without its heading is given one and stops nothing (6.1.0 KI-555)",
+          code == 0 and "TODO_UNKNOWN" not in out + err and rs.read_text(encoding="utf-8") == "no heading here\n## TODO\n", out + err)
     tasks = d / "tasks.json"
     tasks.write_text(json.dumps({"todos": [{"content": "json task", "status": "in_progress"}]}), encoding="utf-8")
     config(usage={"file": "usage.json"}, stop_gate={"todo_json": "tasks.json", "wake_file": "RS.md", "state_dir": "state"})
@@ -20466,7 +20466,7 @@ def test_runtime_guards_400(tmp):
     check("n17 wake: reset + 2 min from the official value; unreadable is RESET_AT UNKNOWN and a 30-min poll",
           code == code2 == 0 and "RESET_AT: 2026-12-04T16:00:00Z window=5h" in text
           and "WAKE_AT: 2026-12-04T16:02:00Z window=5h" in text and "RESET_AT: UNKNOWN window=week" in text
-          and "WAKE_AT: 2026-12-04T12:30:00Z window=week poll=30m" in text and "- [ ] item two" in text, text)
+          and "WAKE_AT: 2026-12-04T12:30:00Z window=week poll=30m" in text and "- [ ] item two owner=WO-1" in text, text)
     run("stop_gate.py", "wake", "--window", "5h", "--reset", "2026-12-04T17:00:00Z", "--margin", "3", "--write",
         "--config", cfg, "--now", "2026-12-04T12:00:00Z")
     text = rs.read_text(encoding="utf-8")
@@ -20498,7 +20498,7 @@ def test_runtime_guards_400(tmp):
     sg = load_tool_240("stop_gate")
     at = datetime.datetime(2026, 12, 4, 12, tzinfo=datetime.timezone.utc)
     for name, swaps, message, body, want_wrong in (
-            ("n16_no_block", [("    if open_items and legal is None:", "    if False:")], "x", todo + wake, "PASS"),
+            ("n16_no_block", [("    if due and legal is None:", "    if False:")], "x", todo + wake, "PASS"),
             ("n16_no_marker", [("    if marker in (message or \"\") or marker in todo_text:", "    if False:")],
              "BLOCKED_ON_PO", todo + wake, "BLOCK"),
             ("n17_no_wake", [("    missing = [w for w in need if w not in wakes] if need is not None else [] if wakes else "
@@ -28253,65 +28253,49 @@ KI045_USAGE = {"rate_limits": {"five_hour": {"used_percentage": 40, "resets_at":
 
 
 def test_ki_045_todo_unknown_blocks_once(tmp):
-    """5.0.0 (KI-045, WO-410-20): a todo list stop_gate cannot read (no TODO heading, no file, a broken task list) is
-    not "all done": the stop hook BLOCKs once with TODO_UNKNOWN and says to add the `## TODO` section; the same
-    message again or stop_hook_active only reminds. Counter-examples that must not block: a readable list that is all
-    done, an unreadable list with BLOCKED_ON_PO, an unreadable list with usage at the stop line, a readable platform
-    task list. Mutation tested."""
-    d, cfg, hook, evaluate = ki045_gate(tmp, "ki045_unknown", KI045_USAGE)
-    no_heading = "# STATE\nnothing listed here\n" + KI045_WAKE
-    code, out, err = hook(no_heading, {"session_id": "a1", "last_assistant_message": "stopping here"})
-    check("ki 045: no TODO heading blocks, says why and what to add",
-          code == 2 and "STOP_GATE: BLOCK" in err and "TODO_UNKNOWN: the todo list cannot be read" in err
-          and "no `TODO` heading" in err and "add a `## TODO` section" in err and "~ WARN TODO_UNKNOWN" in out,
-          out + err)
-    code, out, err = hook(None, {"session_id": "a1", "last_assistant_message": "stopping here"})
+    """5.0.0 (KI-045, WO-410-20): a todo list stop_gate cannot read (a broken task list) is not "all done": the stop hook BLOCKs
+    once with TODO_UNKNOWN; the same message again or stop_hook_active only reminds. Counter-examples that must not block: a list that is
+    all done, a broken one at a legal stop, a file that is not there or has no heading yet (6.1.0, KI-555: test_f610_stop.py). Mutation tested."""
+    d, cfg, hook, evaluate = ki045_gate(tmp, "ki045_unknown", KI045_USAGE, todo_json="tasks.json")
+    broken = "{broken"
+
+    def stop(name, message="x", **more):
+        return hook(KI045_WAKE, {"session_id": name, "last_assistant_message": message, **more})
+
+    _write_text(d / "tasks.json", broken)
+    code, out, err = stop("a1", "stopping here")
+    check("ki 045: a task list that is not JSON blocks", code == 2 and "STOP_GATE: BLOCK" in err and "todo_json" in err
+          and "TODO_UNKNOWN: the todo list cannot be read" in err and "~ WARN TODO_UNKNOWN" in out, out + err)
+    code, out, err = stop("a1", "stopping here")
     check("ki 045: the same message again only reminds (blocked once)",
           code == 0 and "STOP_GATE: REMIND (already blocked once)" in out, out + err)
-    code, out, err = hook(None, {"session_id": "a2", "last_assistant_message": "x", "stop_hook_active": True})
+    code, out, err = stop("a2", stop_hook_active=True)
     check("ki 045: stop_hook_active only reminds", code == 0 and "already blocked once" in out, out + err)
-    (d / "RS.md").unlink()
-    code, out, err = hook(None, {"session_id": "a3", "last_assistant_message": "x"})
-    check("ki 045: a todo file that is not there blocks too", code == 2 and "TODO_UNKNOWN" in err
-          and "FileNotFoundError" in err, out + err)
-    # counter-examples: must not block
-    code, out, err = hook("## TODO\n- [x] a\n- [x] b\n", {"session_id": "a4", "last_assistant_message": "x"})
-    check("ki 045 counter: a readable list that is all done passes", code == 0 and out + err == "", out + err)
-    code, out, err = hook(no_heading, {"session_id": "a5", "last_assistant_message": "BLOCKED_ON_PO: need a choice"})
+    code, out, err = stop("a5", "BLOCKED_ON_PO: need a choice")
     check("ki 045 counter: an unreadable list with BLOCKED_ON_PO passes with the warning",
           code == 0 and "STOP_GATE: PASS legal stop: BLOCKED_ON_PO | todo unknown" in out and "~ WARN TODO_UNKNOWN" in out,
           out + err)
     stop_usage = json.loads(json.dumps(KI045_USAGE))
     stop_usage["rate_limits"]["five_hour"]["used_percentage"] = 90
     _write_text(d / "usage.json", json.dumps(stop_usage))
-    code, out, err = hook(no_heading, {"session_id": "a6", "last_assistant_message": "x"})
+    code, out, err = stop("a6")
     check("ki 045 counter: an unreadable list with usage at the stop line passes", code == 0
           and "legal stop: usage 90% at or over the stop line | todo unknown" in out, out + err)
     _write_text(d / "usage.json", json.dumps(KI045_USAGE))
     _write_text(d / "tasks.json", json.dumps({"todos": [{"content": "t", "status": "completed"}]}))
-    jd, jcfg, jhook, _ = ki045_gate(tmp, "ki045_json", KI045_USAGE, todo_json="tasks.json")
-    _write_text(jd / "tasks.json", json.dumps({"todos": [{"content": "t", "status": "completed"}]}))
-    code, out, err = jhook("no heading needed here\n", {"session_id": "a7", "last_assistant_message": "x"})
+    code, out, err = stop("a7")
     check("ki 045 counter: a readable platform task list (todo_json) passes with no heading in the file",
           code == 0 and out + err == "", out + err)
-    _write_text(jd / "tasks.json", "{broken")
-    code, out, err = jhook(None, {"session_id": "a8", "last_assistant_message": "x"})
-    check("ki 045: a task list that is not JSON blocks", code == 2 and "TODO_UNKNOWN" in err and "todo_json" in err,
-          out + err)
-    path = TOOLS / "stop_gate.py"
-    for label, swaps, text, message, want_wrong in (
+    _write_text(d / "tasks.json", broken)
+    for label, swaps, message, want in (
+            ("the module itself", [], "x", "BLOCK"),
             ("the TODO_UNKNOWN block taken out (the old 'warn and pass')",
-             [('        return {"state": "BLOCK", "notes": notes, "why"', '        return {"state": "PASS", "notes": notes, "why"')],
-             no_heading, "x", "PASS"),
-            ("legal stops ignored when the list cannot be read",
-             [("        legal = legal_stop(message, settings, base, now, marker, todo_text)\n        if legal is not None:",
-               "        legal = None\n        if legal is not None:")],
-             no_heading, "BLOCKED_ON_PO: need a choice", "BLOCK")):
-        module = mutant(path, swaps, "stop_gate_ki045")
-        killed(f"ki 045: {label}", module is None or evaluate(module, text, message)["state"] == want_wrong)
-    real = mutant(path, [], "stop_gate_ki045_real")
-    check("ki 045: in process the real module blocks the unreadable list",
-          real is not None and evaluate(real, no_heading, "x")["state"] == "BLOCK")
+             [('        return {"state": "BLOCK", "notes": notes, "why"', '        return {"state": "PASS", "notes": notes, "why"')], "x", "PASS"),
+            ("legal stops ignored when the list cannot be read", [("        legal, gap = legal_stop(message, settings, base, now, marker, todo_text), ", "        legal, gap = None, ")],
+             "BLOCKED_ON_PO: need a choice", "BLOCK")):
+        module = mutant(TOOLS / "stop_gate.py", swaps, "stop_gate_ki045")
+        got = module is None or evaluate(module, KI045_WAKE, message)["state"] == want
+        killed(f"ki 045: {label}", got) if swaps else check("ki 045: in process the real module blocks the unreadable list", module and got)
 
 
 def test_ki_045_template_has_todo(tmp):
@@ -28337,9 +28321,9 @@ def test_ki_045_template_has_todo(tmp):
           str(got))
     guide = (TOOLS.parent / "docs" / "14_user_guide.md").read_text(encoding="utf-8")
     check("ki 045 docs/14: no 'an unreadable todo list only warns'; it blocks once",
-          "讀不到用量或待辦清單時只警告" not in guide and "讀不到待辦清單（沒有 `## TODO` 段）不算做完，收尾**擋一次**" in guide)
+          "讀不到用量或待辦清單時只警告" not in guide and "待辦清單壞了讀不到不算做完，收尾**擋一次**" in guide)
     procedures = (TOOLS.parent / "docs" / "06b_on_demand_procedures.md").read_text(encoding="utf-8")
-    check("ki 045 docs/06b: an unreadable todo list is not all done", "讀不到待辦清單（RESUME_STATE 沒有 `## TODO` 段）不算全部做完"
+    check("ki 045 docs/06b: an unreadable todo list is not all done", "待辦清單壞了讀不到不算全部做完"
           in procedures)
 
 
@@ -28431,8 +28415,8 @@ def test_ki_045_wait_for_user_not_valid_stop(tmp):
     check("ki 045 wait: stop_gate's docstring and docs/06b list it as not a reason",
           "or for the user to open a session or\nact, is not one" in source.replace("\r\n", "\n")
           and "等使用者開 session 或操作都不算理由" in procedures)
-    module = mutant(TOOLS / "stop_gate.py", [("    if open_items and legal is None:",
-                                              "    if open_items and legal is None and not re.search(r\"(?i)waiting for "
+    module = mutant(TOOLS / "stop_gate.py", [("    if due and legal is None:",
+                                              "    if due and legal is None and not re.search(r\"(?i)waiting for "
                                               "the user|等使用者\", message or \"\"):")], "stop_gate_ki045_wait")
     killed("ki 045 wait: a 'waiting for the user' exception would pass",
            module is None or evaluate(module, todo, "等使用者開 session 再繼續。")["state"] == "PASS")
@@ -28458,14 +28442,14 @@ def test_ki_288_dispatched_items_are_waiting(tmp):
           code == 2 and "N17" in err and "N16" not in err, out + err)
     for n, (name, line) in enumerate((
             ("CHECK_BY has passed", held.replace("13:00", "11:59")),
-            ("no CHECK_BY", "- [ ] fix A WAITING_ON: WO-7 worker\n"),
-            ("an unreadable CHECK_BY", "- [ ] fix A WAITING_ON: WO-7 CHECK_BY: 2026-13-44T99:00\n"),
-            ("CHECK_BY says only later", "- [ ] fix A WAITING_ON: WO-7 CHECK_BY: later\n"),
+            ("no CHECK_BY", "- [ ] fix A WAITING_ON: WO-7 worker owner=WO-1 due=2026-12-20\n"),
+            ("an unreadable CHECK_BY", "- [ ] fix A owner=WO-1 due=2026-12-20 WAITING_ON: WO-7 CHECK_BY: 2026-13-44T99:00\n"),
+            ("CHECK_BY says only later", "- [ ] fix A owner=WO-1 due=2026-12-20 WAITING_ON: WO-7 CHECK_BY: later\n"),
             ("it waits for the user", "- [ ] fix A WAITING_ON: 使用者 CHECK_BY: 2026-12-04T13:00:00Z\n"),
             ("it waits for the user (English)", "- [ ] fix A WAITING_ON: the user CHECK_BY: 2026-12-04T13:00:00Z\n"))):
         code, out, err = hook(todo(line), {"session_id": f"o{n}", "last_assistant_message": "x"})
         check(f"ki 288 counter: {name}: the item is still open", code == 2 and "接著做：fix A" in err, out + err)
-    code, out, err = hook(todo(held, "- [ ] item B\n"), {"session_id": "h3", "last_assistant_message": "x"})
+    code, out, err = hook(todo(held, "- [ ] item B owner=WO-1 due=2026-12-20\n"), {"session_id": "h3", "last_assistant_message": "x"})
     check("ki 288 counter: an item nobody has yet blocks, and the reason says how to mark a dispatched one",
           code == 2 and "接著做：item B" in err and "WAITING_ON: <工單或工作> CHECK_BY:" in err, out + err)
     _write_text(d / "tasks.json", json.dumps([{"content": "fix A WAITING_ON: WO-7 CHECK_BY: 2026-12-04T13:00:00Z",
@@ -28572,7 +28556,7 @@ def test_ki_290_week_reset_inferred(tmp):
     only a 30-minute poll still block. Mutation tested."""
     week_only = {"rate_limits": {"seven_day": {"used_percentage": 20, "resets_at": 1796745600}}}
     d, cfg, hook, evaluate = ki045_gate(tmp, "ki290", week_only)
-    todo, say = "## TODO\n- [ ] next owner=WO-1\n", "BLOCKED_ON_PO: a choice"
+    todo, say = "## TODO\n- [ ] next owner=WO-1 due=2026-12-20\n", "BLOCKED_ON_PO: a choice"
     old = "RESET_AT: 2026-11-30T09:00:00Z window=week\nWAKE_AT: 2026-11-30T09:02:00Z window=week\n"
 
     def stop(name, text, message=say):
@@ -30101,8 +30085,8 @@ def test_ki_046_no_5h_window_not_blocked(tmp):
     check("ki 046: an unreadable usage record: one future WAKE_AT is enough, with a WARN", code == 0
           and "~ WARN WAKE_WINDOWS_UNKNOWN" in out and "STOP_GATE: PASS" in out, out + err)
     code, out, err = hook(todo, {"session_id": "k5", "last_assistant_message": "BLOCKED_ON_PO: a choice"})
-    check("ki 046: an unreadable usage record and no WAKE_AT blocks", code == 2
-          and "window(s) any one (5h or week)" in err, out + err)
+    check("ki 046: an unreadable usage record and no WAKE_AT: only the WARN (6.1.0 KI-555)", code == 0
+          and "~ WARN WAKE_WINDOWS_UNKNOWN" in out, out + err)
     ld, lcfg, lhook, _ = ki045_gate(tmp, "ki046_list", week_only, wake_windows=["5h", "week"])
     code, out, err = lhook(todo + week_wake, {"session_id": "k6", "last_assistant_message": "BLOCKED_ON_PO: a choice"})
     check("ki 046: an explicit list is used as written (5h asked even on a week-only plan)", code == 2
