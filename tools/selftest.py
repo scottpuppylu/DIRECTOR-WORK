@@ -11695,6 +11695,8 @@ def cloud_run(repo, run, api):
             return None
         for text in texts:
             planned = planned or re.search(r"^(?:CLOUD|RELEASE)_PLAN ", text, re.M) is not None
+            for said in re.findall(r"^ROUND_TIME: (OK|WARN|FAIL) \d", text, re.M):
+                out["long"] = said != "OK"
             for system, python, without, ended in log_runs(text):
                 for _, name, seconds, git in ended:
                     times.setdefault((system, python, without), {}).setdefault(name, int(seconds))
@@ -11818,26 +11820,39 @@ ROUND_MINUTES = 120  # 6.1.0 (KI-561): what all machines of a round may work tog
 
 
 def round_in_time(jobs, took, api, env):
-    """Says how long this round took and how much its machines worked; False when that is more than ROUND_MINUTES, with the groups that take longer than in the
-    newest green round: tests get slower a little at a time, and nobody saw it before the round took twice as long."""
+    """Says how long this round took and how much its machines worked. More than ROUND_MINUTES: the groups that take longer than in the newest green round that
+    was not too long, for tests get slower a little at a time, and nobody saw it before the round took twice as long. False when the round before was too long
+    as well: one alone can be a slow hour of GitHub. A round of a few groups says nothing about that, and one nobody can read excuses nothing."""
     at = lambda text: datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
     done = [(at(job["started_at"]), at(job["completed_at"]), at(job.get("created_at") or job["started_at"])) for job in jobs if job.get("started_at") and job.get("completed_at") and job.get("conclusion") != "skipped"]
     if not done:
         print("ROUND_TIME: FAIL nobody could tell how long the machines worked")
         return False
     work, wait = sum((end - start).total_seconds() for start, end, _ in done) / 60, (max(end for _, end, _ in done) - min(made for *_, made in done)).total_seconds() / 60
-    print(f"ROUND_TIME: {'OK' if work <= ROUND_MINUTES else 'FAIL'} {work:.0f} minutes of machines (at most {ROUND_MINUTES}), {len(done)} machines, {wait:.1f} minutes from the start to the last one")
+    says = f"{work:.0f} minutes of machines (at most {ROUND_MINUTES}), {len(done)} machines, {wait:.1f} minutes from the start to the last one"
     if work <= ROUND_MINUTES:
+        print(f"ROUND_TIME: OK {says}")
         return True
-    here, seen, before = env.get("GITHUB_REPOSITORY", ""), Answers(api), collections.Counter()
+    here, last, twice, before = env.get("GITHUB_REPOSITORY", ""), None, None, collections.Counter()
     runs = json.loads(api(f"repos/{here}/actions/workflows/selftest.yml/runs?per_page=30") or b"{}").get("workflow_runs", [])
-    last = next((run for run in runs if green_round(run) and str(run["id"]) != env.get("GITHUB_RUN_ID") and cloud_run(here, run, seen)), None)
-    for told in seen.times.get(here, {}).values():
-        before.update(told)
+    for run in [run for run in runs if run["status"] == "completed" and run["conclusion"] != "cancelled" and run.get("event") in ("push", "workflow_dispatch") and str(run["id"]) != env.get("GITHUB_RUN_ID")][:6]:
+        seen = Answers(api)
+        told = cloud_run(here, run, seen)
+        if not told or len({*told["old"]}.union(*told["results"].values())) < 0.9 * len(took):
+            continue
+        twice = told.get("long") if twice is None else twice
+        if green_round(run) and not told.get("long"):
+            last = run
+            for seconds in seen.times.get(here, {}).values():
+                before.update(seconds)
+        if last and twice is not None:
+            break
+    print(f"ROUND_TIME: {'WARN' if twice is False else 'FAIL'} {says}")
     more = sorted(((took[name] - before[name], name) for name in took if took[name] > before[name]), reverse=True)[:15]
     print(f"  longer than in round {last['id']}:" if last else "  no green round to compare with; the longest:", ", ".join(f"{name} +{seconds} s" for seconds, name in more))
-    print("  Make these faster (one preparation for several checks, fewer programs started), or put a test that shows the same into one with it. The limit is not raised for them")
-    return False
+    print("  Make these faster (one preparation for several checks, fewer programs started), or put a test that shows the same into one with it. The limit is not raised for them"
+          + ("; the round before was within it, so this one is not red; a second one in a row is" if twice is False else ""))
+    return twice is False
 
 
 def base_green_unmet(root, base, names, runs, changes, api, mine, history=False):

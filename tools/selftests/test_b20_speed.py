@@ -525,7 +525,7 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         logs = {"windows": [("first", some["first"]), ("again", some["again"]), ("without", some["without"]), ("again 3.9", some["again"])], "linux": [("first", some["first"]), ("3.11", some["3.11"]), ("old", some["old"]), ("small", some["small"]), ("without", some["without"])]}
         plans = {f"PLAN_{leg.upper()}": packed(dict(phases)) for leg, phases in logs.items()}
 
-        def counted(change=None, minutes=30, git=("test_gate",), slow={}, fast=("test_gate", "test_not_planned"), **more):
+        def counted(change=None, minutes=30, git=("test_gate",), slow={}, fast=("test_gate", "test_not_planned"), rounds=(), **more):
             def log(leg):
                 if leg == "fast":
                     yield from [f"RUN_ON linux python=3.12.1 jobs=4 groups={len(fast)}", *(f"[{k}/{len(fast)}] ok {name} 1/1 0s" for k, name in enumerate(fast, 1))]
@@ -551,9 +551,16 @@ def test_b20_speed_the_parts_of_a_release(tmp):
                     return json.dumps({"jobs": [{"id": 9, "name": "plan"}, {"id": 3, "name": "fast"}, *({"id": n, "name": f"chosen-{leg} (1/1)", "created_at": at(0), "started_at": at(1), "completed_at": at(1 + minutes)}
                                                 for n, leg in ((1, "windows"), (2, "linux")) if minutes is not None)] if minutes is not None else [{"id": 1, "name": "chosen-windows (1/1)"}, {"id": 2, "name": "chosen-linux (1/1)"}]}).encode()
                 if path.endswith("per_page=30"):
-                    return b"{}"
+                    return json.dumps({"workflow_runs": [{"id": n, "status": "completed", "conclusion": end, "event": "workflow_dispatch", "created_at": now} for n, (end, *_) in enumerate(rounds, 100)]}).encode()
+                if path.endswith("/logs") and "/runs/" in path:
+                    _, word, names, seconds = rounds[int(path.split("/")[-2]) - 100]
+                    pack = io.BytesIO()
+                    with zipfile.ZipFile(pack, "w") as z:
+                        z.writestr("1_a.txt", "\n".join(["RELEASE_PLAN chosen", f"RUN_ON win32 python=3.12.1 jobs=4 groups={len(names)}", *(f"[{k}/{len(names)}] ok {name} 1/1 {seconds}s started=0 inside=0 git=no" for k, name in enumerate(sorted(names), 1)),
+                                                         *([f"ROUND_TIME: {word} 99 minutes of machines"] if word else [])]) + "\n")
+                    return pack.getvalue()
                 return "".join(f"2026-12-26T04:00:00.1Z {line}\r\n" for line in log({"1": "windows", "2": "linux", "3": "fast"}[re.search(r"/jobs/(\d)/", path)[1]])).encode()
-            out = io.StringIO()
+            out, now = io.StringIO(), datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             with contextlib.redirect_stdout(out):
                 return cloud_count(api, {**plans, **more}, lambda s: None), out.getvalue()
         check("b20 499 count: all that was chosen has ended", counted()[0] == 0 and "windows again: OK planned=2 ended=2" in counted()[1], counted())
@@ -569,6 +576,13 @@ def test_b20_speed_the_parts_of_a_release(tmp):
         check("ki561 a round says how long its machines worked", "ROUND_TIME: OK 60 minutes of machines (at most 120), 2 machines, 31.0 minutes" in got[1], got)
         got = counted(minutes=61, slow={"test_scope": 400, "test_gate": 3})
         check("ki561 the machines worked too long: red, and the groups that made it long, the longest first", got[0] == 1 and "ROUND_TIME: FAIL 122 minutes" in got[1] and re.search(r"test_scope \+800 s, test_gate \+15 s", got[1]), got)
+        whole = {name for phases in logs.values() for _, chosen in phases for name in chosen if name.startswith("test_")}
+        for what, rounds, want in (("the round before was within the limit: said, not red", [("success", "OK", whole, 1)], "WARN"), ("the round before was too long as well: red", [("success", "WARN", whole, 1), ("success", "OK", whole, 1)], "FAIL"),
+                                   ("red before, red again", [("failure", "FAIL", whole, 1), ("success", "OK", whole, 1)], "FAIL"), ("a round of one group excuses nothing", [("success", "OK", {"test_gate"}, 1), ("success", "WARN", whole, 1)], "FAIL"),
+                                   ("a round that was stopped excuses nothing", [("cancelled", "OK", whole, 1)], "FAIL"), ("a round that said no time excuses nothing", [("success", None, whole, 1)], "FAIL")):
+            got = counted(minutes=61, slow={"test_scope": 400}, rounds=rounds)
+            check(f"ki561 too long, {what}", got[0] == int(want == "FAIL") and f"ROUND_TIME: {want} 122 minutes" in got[1] and "test_scope +" in got[1], got)
+        check("ki561 it compares with a round that was not too long itself", "longer than in round 101:" in counted(minutes=61, rounds=[("success", "WARN", whole, 1), ("success", "OK", whole, 1)])[1])
         check("ki561 nobody can tell how long: red", counted(minutes=None)[0] == 1 and "nobody could tell" in counted(minutes=None)[1], counted(minutes=None))
         got = counted(git=("test_gate", "test_scope"))
         check("ki561 a group left out without git looks for git: red", got[0] == 1 and "windows without git: FAIL 1 group(s)" in got[1] and "test_scope" in got[1], got)
