@@ -6605,7 +6605,7 @@
       "added": "6.1.0",
       "layer": "base",
       "suite": "tools/selftest.py",
-      "expect": "只是提到 consent.py 的指令也提醒；子代理真的去登記要照擋"
+      "expect": "只是提到 consent.py 的指令也提醒；子代理真的去登記要照擋; a line of the director that is written down late is waited for, not laid on a subagent busy with something else (KI-562)"
     },
     {
       "name": "test_610_539_tags_nobody_named",
@@ -7030,6 +7030,38 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "every line an AI reads that names README.md is known with its reason; no tool tells an AI to read it"
+    },
+    {
+      "name": "test_610_560_every_moment_is_named",
+      "ki": "KI-560",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "doctor.py names each moment a hook can run at: connected or not, by which program, when it last ran; a hook of the project's own is not taken for ours"
+    },
+    {
+      "name": "test_610_563_python_that_reads_a_key_file",
+      "ki": "KI-563",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "Python code in the line (-c, a here-document, uv run, a pipe, PowerShell) that opens a file G50 names is stopped like cat, for both roles and in both modes; code that only names, looks for or writes one runs"
+    },
+    {
+      "name": "test_610_565_two_repositories_one_conversation",
+      "ki": "KI-565",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a yes recorded in the repository the line works on is found from the folder of another one, although both have a book of the same conversation; recording there writes over no book"
+    },
+    {
+      "name": "test_610_words_a_name_that_holds_the_coordinators",
+      "ki": "KI-515",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "6.0.1 stopped a review signed Claude 總監 or Director Opus of the coordinator's own work; it still stops, and a person whose title only holds the word goes once the Director kept one line"
     }
   ]
 }

@@ -990,26 +990,37 @@ def save(data):
 
 
 def books(folders):
-    """The books in these folders and in those that stand in for them, one per conversation."""
-    out = {}
+    """The books in these folders and in those that stand in for them. One conversation has a book of its own in each repository it was first asked
+    about there; the same book lies in every place it names. 6.1.0 (KI-565): two books of one conversation were taken for copies, and only the longer
+    one was read: a yes for another repository was not found, and recording one could write over it."""
+    out = {}  # the place a book was first found in, and its conversation -> the book
+
+    def at(folder, session, beside=()):
+        """The key of the book of this conversation that lies in FOLDER, or in one of the places a copy names."""
+        spots = {os.path.normcase(str(p)) for p in (folder, *beside)}
+        return next((key for key, book in out.items() if key[1] == session and spots & {key[0], *(os.path.normcase(str(p)) for p in book["places"])}),
+                    (os.path.normcase(str(folder)), session))
     for folder in folders:
         for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
             data = read_file(path)
-            if data and (data.get("session") not in out or len(data["log"]) > len(out[data["session"]]["log"])):
-                out[data["session"]] = data
+            key = at(folder, data.get("session"), data.get("places") or ()) if data else None
+            if data and (key not in out or len(data["log"]) > len(out[key]["log"])):
+                out[key] = data
     for folder, spare in ((folder, spare) for folder in folders for spare in stand_ins(folder)):
         for path in sorted(spare.glob("*.json")) if spare.is_dir() else []:
             data = read_file(path)
             try:
                 if data:
-                    out[data["session"]] = fold(out.get(data["session"]), data, folder)
+                    key = at(folder, data["session"], [p for p in data["places"] if pathlib.Path(p).name == FOLDER])
+                    out[key] = fold(out.get(key), data, folder)
             except (LookupError, TypeError, ValueError, AttributeError):
                 pass  # not written by this program: it says nothing
     for folder in (f for f in folders if f in PASSED):
         for data in filter(None, map(read_file, sorted(PASSED[folder].glob("*.json")) if PASSED[folder].is_dir() else [])):
             with contextlib.suppress(LookupError, TypeError, ValueError, AttributeError):
                 ended = [g if g["state"] != "open" else dict(g, state="done") for g in data["grants"] if g["state"] != "open" or g.get("first")]
-                book = out.get(data["session"]) or new_book(data["session"], data["transcript"], [folder])
+                key = at(folder, data["session"])
+                book = out.get(key) or new_book(data["session"], data["transcript"], [folder])
                 mine = {seal_of(book["session"], g): g for g in book["grants"]}
                 for grant in ended:  # what was used up or taken back there is no yes here
                     known = mine.get(seal_of(book["session"], grant))
@@ -1017,8 +1028,12 @@ def books(folders):
                         stricter(known, grant, False)
                     else:
                         book["grants"].append(dict(grant, id=f"G-{max((int(g['id'][2:]) for g in book['grants']), default=0) + 1}"))
-                    out[data["session"]] = book
+                    out[key] = book
     return list(out.values())
+
+
+def lies(book, folder):
+    return os.path.normcase(str(folder)) in {os.path.normcase(str(p)) for p in book["places"]}
 
 
 def mark(path, offset):
@@ -1630,9 +1645,10 @@ def made_in(transcript):
 
 def book_for(session, transcript, folders):
     session = session or transcript.stem
-    book = next((b for b in books(folders) if b["session"] == session), None) or new_book(session, transcript)
+    mine = [b for b in books(folders) if b["session"] == session]  # KI-565: the repository the command works on comes last, and its own book first
+    book = next((b for folder in reversed(folders) for b in mine if lies(b, folder)), None) or (mine or [new_book(session, transcript)])[0]
     book["transcript"] = str(transcript)
-    book["places"] = list(dict.fromkeys(book["places"] + [str(f) for f in folders]))
+    book["places"] = list(dict.fromkeys(book["places"] + [str(f) for f in folders if not any(lies(b, f) for b in mine)]))
     return book
 
 
@@ -2062,27 +2078,43 @@ def last_calls(path):
     return [(one, one.get("id") not in over) for one in calls]
 
 
+WAITS = (0, .5, 1, 2, 3, 4, 5)  # seconds between the looks of run_by_agent
+
+
 def run_by_agent(*talks):
-    """Which subagent runs this program now, or "" (6.1.0, KI-541). Only the director records what the user meant. The hook stops the line that surely
-    does so; what it cannot tell from the text is looked up here, where it is a fact: whose call has begun and has no answer yet. Files of TALKS."""
-    names, guard = ("consent.py", pathlib.Path(command()[0]).name), _load("hook_guard")
+    """(which subagent runs this program now, or ""; is that sure) (6.1.0, KI-541). Only the director records what the user meant. The hook stops the line
+    that surely does so; what it cannot tell from the text is looked up here, where it is a fact: whose call has begun and has no answer yet. Files of TALKS.
+    KI-562: a host writes a call down only when the whole message with it is out, seconds after it began, so a subagent busy with something else is no
+    answer before the conversation the user writes in had that time; and when it stays unclear nothing is recorded, but nobody is named as the one."""
+    names, guard, parse = ("consent.py", pathlib.Path(command()[0]).name), _load("hook_guard"), _runtime().parse_iso
     kind = lambda one: "powershell" if one["name"] == "PowerShell" else "bash"  # noqa: E731
     alone = lambda one: one["input"].get("run_in_background") or one["name"] not in guard.SHELL_TOOLS or re.search(r"(?<![&>])&(?![&>\d])|Start-", one["input"]["command"])  # noqa: E731
+    left = lambda one: (at := parse(one.get("at") or "")) and (datetime.datetime.now(datetime.timezone.utc) - at).total_seconds() > 1200  # noqa: E731 - no call waits that long: the subagent was ended in it
     for path in dict.fromkeys(str(p) for p in talks if p):
         fresh = datetime.datetime.now().timestamp() - 3600 * HOURS
         agents = [p for p in with_agents(path)[1:] if os.path.getmtime(p) > fresh]
         if not agents:
             continue
-        for wait in (0, 0.5, 1, 2):  # the host may write a call down a moment after it began
+        read, who = {}, []
+        for n, wait in enumerate(WAITS):
+            if n > 3 and not who:
+                break  # nobody at work is seen: a terminal of the user, or a run in the background
             time.sleep(wait)
+            for p in agents:
+                size = os.path.getsize(p)
+                if read.get(p, (None,))[0] != size:  # many long files: only what grew is read again
+                    read[p] = size, [(one, runs, guard.consent_run(one["input"]["command"], kind(one)) if runs or alone(one) else None) for one, runs in last_calls(p) if not (runs and left(one))]
             mine = [one for one, runs in last_calls(path) if runs]
+            sure = [p for p, (_, calls) in read.items() for one, runs, records in calls if records and (runs or not mine and alone(one))]
+            if sure:
+                return pathlib.Path(sure[0]).stem, True
             if any(name in one["input"]["command"] for one in mine for name in names):
+                who = []
                 break  # the conversation the user writes in runs it itself
-            calls = [(p, one, runs) for p in agents for one, runs in last_calls(p)]
-            who = [p for p, one, runs in calls if runs or not mine and alone(one) and guard.consent_run(one["input"]["command"], kind(one))]
-            if who:
-                return pathlib.Path(who[0]).stem
-    return ""
+            who = [p for p, (_, calls) in read.items() if any(runs for _, runs, _ in calls)]
+        if who:
+            return pathlib.Path(who[0]).stem, False
+    return "", False
 
 
 def was_checked(row):
@@ -2348,7 +2380,7 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
         raise NoConsent(f"訊息 {message} 只有圖片：圖裡寫什麼程式查不到，不能當同意的依據。看過圖，把你讀到的意思說給他聽，用他回答的那則登記")
     if said.get("card") and entry.get("sourceToolAssistantUUID"):  # the options of the card the user answered
         context = [*context, entry["sourceToolAssistantUUID"]]
-    stored = [book, *(b for b in books(places(cwd, action.get("folder"))) if b["session"] != book["session"])]
+    stored = [book, *(b for b in books(places(cwd, action.get("folder"))) if b["session"] != book["session"] or not any(lies(book, p) for p in b["places"]))]
     asked = {"action": action, "always": always}
     taken_back(stored, asked, message, said["at"])
     if len(said["text"]) > SHOWN:
@@ -3036,7 +3068,8 @@ READ_AND_GO = {
     "report_words": "交件報告裡的字句", "survey": "找現成做法的候選和搜尋", "plan_words": "計畫表的理由和處理方式", "rule_text": "規則檔改過的句子是不是規則",
     "rule_row": "規則檔的句子要不要登記", "heavy_work": "用量到停止線時，這個指令是不是大工作",
     "repeat_call": "同樣的呼叫再來一次", "score_table": "完成度表寫的階段是不是延後", "outside_text": "檔案裡像在對 AI 下指令的字",
-    "open_items": "初衷卡「未決事項」只有一句、沒有標記的那一句"}
+    "open_items": "初衷卡「未決事項」只有一句、沒有標記的那一句",
+    "who_it_is": "名字裡有總監的名字、其實是另一個人"}
 FOR_NOW = ("heavy_work", "repeat_call")  # true for now only: counts HOURS hours
 
 
@@ -3381,9 +3414,9 @@ def main(argv=None):
         for name in {a.session, os.environ.get("CLAUDE_CODE_SESSION_ID")}:
             with contextlib.suppress(NoConsent, OSError):
                 talks.append(transcript_of(name))
-        agent = run_by_agent(*talks)
+        agent, sure = run_by_agent(*talks)
         if agent:
-            print(f"CONSENT: REFUSED 現在是子代理（{agent}）在跑，什麼都沒記下：使用者的話由總監讀、由總監登記，把那則訊息和這一行回報給他。"
+            print(f"CONSENT: REFUSED {f'現在是子代理（{agent}）在跑' if sure else f'看不出是誰在跑（主對話沒有這一行，子代理（{agent}）正在做事）'}，什麼都沒記下：使用者的話由總監讀、由總監登記，把那則訊息和這一行回報給他。"
                   f"是總監自己要登記：在主對話單獨跑這一行，指令裡看得到 {called()}，不要放背景")
             return 1
     lost = _runtime().no_project(a.cwd) if a.cmd in ("grant", "judged", "tool", "small", "read") and git_folder(a.cwd) is None else ""

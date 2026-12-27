@@ -1192,6 +1192,29 @@ def test_610_539_tags_nobody_named(tmp):
         check("610 539 nothing to take along: it goes", *say(push))
 
 
+def test_610_565_two_repositories_one_conversation(tmp):
+    """KI-565: each repository has its own book of a conversation. They were taken for copies of one, and only the longer one was read: a yes recorded for the
+    repository the line works on was not found from another folder. The real case: the pushes of three test branches from one conversation."""
+    with f610_scope_room(tmp, "f610_565") as (k, talk):
+        ident = talk("a", k.user("兩個庫的 main 都可以推，以後不用問"))
+        words, push, there = ["grant", "--always", "--words", "兩個庫的 main 都可以推，以後不用問", "--message", ident, "--"], ["git", "push", "origin", "main"], f'git -C "{k.cli.as_posix()}" push origin main'
+        book = lambda repo: json.loads(next((repo / ".git" / "dw-consents").glob("a.json")).read_text(encoding="utf-8"))  # noqa: E731
+        said = [k.command(*words, *push, cwd=repo)[1] for repo in (k.shop, k.cli)]
+        for _ in range(3):
+            k.go("git push origin main", k.shop)  # the longer book is the one of the folder the conversation is in
+        check("610 565 the set-up: a yes in each, the longer record in the first", len(book(k.shop)["log"]) > len(book(k.cli)["log"]) and [len(book(r)["grants"]) for r in (k.shop, k.cli)] == [1, 1], said)
+        went, out = k.go(there, k.shop)
+        check("610 565 from the folder of the other repository: found, and its use is counted there", went and sum(r.get("grant") == "G-1" and "ran" in r for r in book(k.cli)["log"]) == 1, (out, book(k.cli)["log"]))
+        code, out = k.command(*words, "git", "-C", k.cli.as_posix(), "push", "origin", "dev", cwd=k.shop) if k.git(k.cli, "branch", "dev") is not None else (1, "")
+        texts = [[g["action"]["names"] for g in book(r)["grants"]] for r in (k.shop, k.cli)]
+        check("610 565 one more recorded from there: it goes into its own book, and no book is written over", code == 0 and texts == [[["main"]], [["main"], ["dev"]]], (out, texts))
+        source = str(k.transcript)
+        look = lambda module: [len([b for b in module.books(module.places(str(k.shop), str(k.cli))) if b["session"] == "a"]), module.book_for("a", pathlib.Path(source), module.places(str(k.shop), str(k.cli)))["places"]]  # noqa: E731
+        good, broken = look(k.consent), mutant(TOOLS / "consent.py", [("if key[1] == session and spots &", "if key[1] == session or spots &")], "610 565")
+        if broken is not None:
+            killed("610 565 one book for a conversation", good != look(broken) and good[0] == 2)
+
+
 def test_610_541_who_records(tmp):
     """KI-541 1: consent.py run by a subagent records nothing, however its line was written; the director's own run does."""
     with f610_scope_room(tmp, "f610_541_who") as (k, talk):
@@ -1200,15 +1223,36 @@ def test_610_541_who_records(tmp):
         sub = chat.with_suffix("") / "subagents" / "agent-w1.jsonl"
         sub.parent.mkdir(parents=True)
 
-        def running(path, line, begun=()):
+        def running(path, line, ago=0):
             rows = [json.loads(x) for x in chat.read_text(encoding="utf-8").splitlines()] if path == chat else [{"type": "user", "uuid": "p", "timestamp": k.at(.1), "message": {"role": "user", "content": "go"}}]
-            rows.append({"type": "assistant", "uuid": uuid.uuid4().hex, "timestamp": k.at(0), "message": {"role": "assistant", "content": [{"type": "tool_use", "id": uuid.uuid4().hex, "name": "Bash", "input": {"command": line}}]}})
+            rows.append({"type": "assistant", "uuid": uuid.uuid4().hex, "timestamp": k.at(ago), "message": {"role": "assistant", "content": [{"type": "tool_use", "id": uuid.uuid4().hex, "name": "Bash", "input": {"command": line}}]}})
             _write_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
         line = ["grant", "--session", chat.stem, "--transcript", chat, "--cwd", k.shop, "--message", ident, "--", "git", "push", "origin", "main"]
-        for how in ("python tools/consent.py grant --message x -- git push origin main", "bash do_it.sh"):
-            running(sub, how)
-            code, out = run("consent.py", *line)
-            check(f"610 541 a subagent runs `{how[:24]}`: refused, nothing written", code != 0 and "子代理（agent-w1）" in out and not list(k.shop.rglob("dw-consents/*.json")), out)
+        running(sub, "python tools/consent.py grant --message x -- git push origin main")
+        code, out = run("consent.py", *line)
+        check("610 541 a subagent runs it: refused, nothing written", code != 0 and "現在是子代理（agent-w1）在跑" in out and not list(k.shop.rglob("dw-consents/*.json")), out)
+        own = "python tools/consent.py " + " ".join(map(str, line))
+
+        def looked(module, late=None):
+            """What the look says when the line of the director is written down before look number LATE; the waiting itself is left out."""
+            before, looks = chat.read_text(encoding="utf-8"), []
+            module.time = types.SimpleNamespace(sleep=lambda s: looks.append(s) or (running(chat, own) if len(looks) == late else None))
+            try:
+                return module.run_by_agent(chat)
+            finally:
+                _write_text(chat, before)
+        consent = load_tool_240("consent")
+        running(sub, "python tools/consent.py read --upto x --verdict 同意")
+        check("610 562 both run it: the subagent's is not covered by the director's", looked(consent, 1) == ("agent-w1", True))
+        running(sub, "python tools/consent.py read --upto x --verdict 同意", .5)
+        check("610 562 a subagent that was ended in the middle of it half an hour ago runs nothing", looked(consent, 1) == ("", False))
+        running(sub, "bash do_it.sh")
+        check("610 541 a subagent runs a file that may do it: refused, and not said to be sure", looked(consent) == ("agent-w1", False), looked(consent))
+        check("610 562 the director's line comes late while a subagent does something else: his", looked(consent, 5) == ("", False), looked(consent, 5))
+        hasty = mutant(TOOLS / "consent.py", [("            who = [p for p, (_, calls) in read.items() if any(runs for _, runs, _ in calls)]\n",
+                                               "            who = [p for p, (_, calls) in read.items() if any(runs for _, runs, _ in calls)]\n            if who:\n                break\n")], "610 562")
+        if hasty is not None:
+            killed("610 562 decided at the first look", looked(hasty, 5) != ("", False))
         running(chat, "python tools/consent.py " + " ".join(map(str, line)))
         code, out = run("consent.py", *line)
         check("610 541 the director runs it while a subagent works: recorded", code == 0 and "GRANTED" in out, out)
