@@ -120,6 +120,8 @@ def test_610_544_work_is_put_aside_first(tmp):
     check("610 544 only what the line would take is put aside", way.endswith("-- b"), way)
     code, text = k.line("git reset --hard HEAD~1")
     check("610 544 one that takes a commit off the branch too is asked about", code == 2 and not given_610(text), text)
+    said = {c: k.line(c) for c in ("cd $TOP/x; git checkout -q .", "cd $TOP; git reset --hard", "cd $TOP; git clean -fd")}
+    check("610 571 in a folder the line does not write out: stopped with a reason, no failure of the hook", all(code == 2 and "HOOK_ERROR" not in text and not given_610(text) for code, text in said.values()), said)
     code, text = k.line("git push --force origin main")
     check("610 544 a force push has no such way", code == 2 and not given_610(text), text)
     block = Undo610(tmp / "undo_block", "block", "worker")

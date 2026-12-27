@@ -4923,8 +4923,10 @@ def keep_line(rest, folder):
     if sub == "reset" and any(not str(a).startswith("-") and str(a) != "HEAD" for a in args):  # it takes commits off the branch too: that is asked about
         return ""
     place, common = git_place(rest, folder), load_common()
-    paths = [] if sub == "reset" or not place else [str(a) for a in args if not str(a).startswith("-") and os.path.lexists(os.path.join(place, str(a)))]
-    words = [common.shell_word(w) for w in ([str(place).replace("\\", "/")] if place else [None]) + (paths or ["."] * (sub == "clean"))]
+    if not place:  # KI-571: after `cd $NAME`; which folder that is, no line can say
+        return ""
+    paths = [] if sub == "reset" else [str(a) for a in args if not str(a).startswith("-") and os.path.lexists(os.path.join(place, str(a)))]
+    words = [common.shell_word(w) for w in [str(place).replace("\\", "/")] + (paths or ["."] * (sub == "clean"))]
     if None in words:
         return ""
     return " ".join([f"git -C {words[0]} stash push", *["-u"] * (sub == "clean"), f"-m dw-{datetime.datetime.now():%m%d-%H%M%S}", *["--", *words[1:]][:len(words) if words[1:] else 0]])
