@@ -1057,12 +1057,7 @@ NO_DRY = lambda word: len(word) > 5 and "--no-dry-run".startswith(word)  # noqa:
 
 
 def git_reason(args):
-    i = 0
-    while i < len(args) and args[i].startswith("-"):
-        i += 2 if args[i] in GIT_OPTS_WITH_VALUE else 1
-    if i >= len(args):
-        return None
-    sub, rest = args[i], args[i + 1:]
+    sub, rest = git_split(args)
     if sub == "push":
         return ours("推送要使用者同意（docs/08）：先問他推到哪個遠端、哪個分支；他同意後登記（tools/consent.py grant），再跑 `git push REMOTE BRANCH`")
     if sub == "reset" and "--hard" in rest:
@@ -6795,7 +6790,7 @@ def release_action(words):
             return None, "write it without git options other than -C" if {"push", "worktree", "branch"} & set(words) else None
         folders.append(words[i + 1])
         i += 2
-    sub, rest = (words[i], words[i + 1:]) if i < len(words) else ("", [])
+    sub, rest = by_ref(words[i], words[i + 1:]) if i < len(words) else ("", [])
     if sub == "branch" and BRANCH_DELETE & set(rest):
         names = [w for w in rest if not w.startswith("-")]
         if set(rest) - set(names) - BRANCH_DELETE - {"-q", "--quiet"} or not names or any(
@@ -6871,13 +6866,15 @@ def when_said(stamp):
     return when if when.tzinfo else None
 
 
-def branch_refs(action):
+def branch_refs(action, safe=None):
     """"" when git can delete these branches and nothing of the repository speaks against it, or why not."""
     folder, remote = action["folder"], action.get("remote")
     lines = [x.split(" ") for x in (git_text(folder, "for-each-ref", "--format=%(objectname) %(refname) %(symref)") or "").splitlines()]
     refs = {x[1]: x[0] for x in lines if len(x) > 1}
     kept = KEPT_BRANCHES | {(git_text(folder, "config", "init.defaultBranch") or "main").lower()} | {
         x[2].split("/", 3)[3].lower() for x in lines if len(x) > 2 and re.match(r"refs/remotes/[^/]+/", x[2])}
+    if safe is not None:
+        safe |= kept
     action["refs"] = {n: f"refs/remotes/{remote}/{n}" if action.get("gone") else f"refs/heads/{n}" for n in action["names"]}
     for name, ref in action["refs"].items():
         if name.lower() in kept:
@@ -6892,12 +6889,14 @@ def branch_refs(action):
     return ""
 
 
-def only_here(action):
-    """The branches of a deletion whose commits no other branch here holds (a squash merge looks like this too)."""
+def only_here(action, safe=None):
+    """The branches of a deletion whose commits no other branch here holds (a squash merge looks like this too). SAFE: of the local ones only these count,
+    for the next command of the line may delete any other."""
     out = []
     for name, ref in (action.get("refs") or {}).items():
         holders = (git_text(action["folder"], "for-each-ref", "--contains", ref, "--format=%(refname)", "refs/heads", "refs/remotes") or "").splitlines()
-        if not any(h != f"refs/heads/{name}" and not re.fullmatch(rf"refs/remotes/[^/]+/{re.escape(name)}", h) for h in holders):
+        if not any(h != f"refs/heads/{name}" and not re.fullmatch(rf"refs/remotes/[^/]+/{re.escape(name)}", h)
+                   and (safe is None or h.startswith("refs/remotes/") or h[11:].lower() in safe) for h in holders):
             out.append(name)
     return out
 
@@ -6911,14 +6910,27 @@ def own_tree(call, path):
     if git_text(path, "symbolic-ref", "-q", "HEAD") or not git_text(path, "for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads", "refs/remotes"):
         return False
     with contextlib.suppress(OSError, ValueError):
-        made = os.lstat(os.path.join(path, ".git")).st_mtime
-        for one in (agent_calls(call) or ([],))[0]:
-            if one["ok"] and one["tool"] in SHELL_TOOLS and one["from"] - OWN_SLACK <= made <= one["to"] + OWN_SLACK:
-                shell = "powershell" if one["tool"] == "PowerShell" else "bash"
-                for name, rest in simple_commands(resolve_names(str(one["input"].get("command")), shell)[0], shell):
-                    sub, args = git_split(rest) if name == "git" else ("", [])
-                    if sub == "worktree" and args[:1] == ["add"] and path.rsplit("/", 1)[-1] in [rule_path(str(a), "/").rsplit("/", 1)[-1] for a in args[1:]]:
-                        return True
+        return git_made(call, os.lstat(os.path.join(path, ".git")).st_mtime, lambda sub, args: sub == "worktree" and args[:1] == ["add"] and path.rsplit("/", 1)[-1] in [
+            rule_path(str(a), "/").rsplit("/", 1)[-1] for a in args[1:]])
+    return False
+
+
+def own_branch(call, folder, name):
+    """May this branch go unasked, when the main branch or a remote has all its commits (only_here)? Its log began in a finished call of this agent that names it."""
+    began = re.search(r"@\{(\d+)\}$", git_text(folder, "reflog", "show", "--date=unix", "--format=%gd", f"refs/heads/{name}") or "")
+    with contextlib.suppress(OSError, ValueError):
+        return began is not None and git_made(call, int(began[1]), lambda sub, args: sub in ("branch", "checkout", "switch", "worktree") and name in args)
+    return False
+
+
+def git_made(call, made, fits):
+    """Did a finished git command of this agent that FITS(subcommand, words) run when this was made?"""
+    for one in (agent_calls(call) or ([],))[0]:
+        if one["ok"] and one["tool"] in SHELL_TOOLS and one["from"] - OWN_SLACK <= made <= one["to"] + OWN_SLACK:
+            shell = "powershell" if one["tool"] == "PowerShell" else "bash"
+            for name, rest in simple_commands(resolve_names(str(one["input"].get("command")), shell)[0], shell):
+                if name == "git" and fits(*git_split(rest)):
+                    return True
     return False
 
 
@@ -6941,7 +6953,10 @@ def action_facts(action, call=None):
         action["at"] = {n: heads.get(f"refs/{'tags' if n in action['tags'] else 'heads'}/{n}", "") for n in action["names"]}  # 6.0.0 (KI-418): the user agreed to what was there
         return ""
     if action["kind"] == "branch":
-        return branch_refs(action)
+        kept = set()
+        why = branch_refs(action, kept)
+        action["own"] = not why and call is not None and not action.get("gone") and not only_here(action, kept) and all(own_branch(call, action["folder"], n) for n in action["names"])
+        return why
     action["path"] = arg_path(action["names"][0], action["folder"])
     trees = [rule_path(line[9:], None) for line in (git_text(action["folder"], "worktree", "list", "--porcelain") or "").splitlines()
              if line.startswith("worktree ")]
@@ -7000,7 +7015,7 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
     words |= {"git", "rsync", "robocopy"} if data else set()  # 6.0.0 (KI-475)
     asked = isinstance(command, str) and words and re.search(rf"(?i)(?<![\w-])(?:{'|'.join(sorted(words))})(?![\w-])", command)
     if not isinstance(command, str) or not asked and not re.search(
-            r"\b(?:push|worktree)\b|\bbranch\b[^\n;|&]*\s(?:-d|-D|--delete)(?![\w-])", command):
+            r"\b(?:push|worktree|update-ref)\b|\bbranch\b[^\n;|&]*\s(?:-d|-D|--delete)(?![\w-])", command):
         return command, [], []
     pieces = release_pieces(command, shell, call.get("cwd") if isinstance(call.get("cwd"), str) else None)
     if asked:
@@ -8479,7 +8494,17 @@ def git_split(rest):
     i = 0
     while i < len(rest) and rest[i].startswith("-"):
         i += 2 if rest[i] in GIT_OPTS_WITH_VALUE else 1
-    return (rest[i].lower(), list(rest[i + 1:])) if i < len(rest) else ("", [])
+    return by_ref(rest[i].lower(), list(rest[i + 1:])) if i < len(rest) else ("", [])
+
+
+def by_ref(sub, args):
+    """`git update-ref` that takes a branch or a tag away is `git branch -D NAME` or `git tag -d NAME` in other words (6.1.0) and is judged as that. What
+    it reads with --stdin is not on the line: taken for a branch without a name."""
+    at = next((k for k, a in enumerate(args) if str(a).startswith("refs/")), len(args))
+    ref = re.match(r"refs/(heads|tags)/(.+)", str(args[at])) if args[at:] else None
+    if sub != "update-ref" or "--stdin" not in args and not (ref and ("-d" in args or re.fullmatch("0{40,64}", str((args[at + 1:] or [""])[0])))):  # a new value of zeros deletes too
+        return sub, args
+    return ("tag", ["-d", ref[2]]) if ref and ref[1] == "tags" else ("branch", ["-D", *([ref[2]] if ref else [])])
 
 
 def danger_line(name, rest):

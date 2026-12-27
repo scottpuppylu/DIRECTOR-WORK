@@ -1603,10 +1603,15 @@ def said_before(director, prompt, least=0.5):
             + (f"（檢查 {how} 沒抓到）" if not blank(how) else "") + f"；同類的一起改{'：' + '、'.join(same) if same else ''}；再跑 have_it.py again {ident} 記一次。不是就不用理")
 
 
-def check_corrections(director, repo_folder):
-    """KI-343: (rows said twice or more with no check, number of rows)."""
+def check_corrections(director, repo_folder, checks=None):
+    """KI-343: (rows said twice or more with no check, number of rows). CHECKS, for a version for the user: a check written as `command` commit has to fail
+    without that commit (Checks.sees), or the long words about the mistake must stay."""
     rows, left = correction_rows(read(director / LESSONS)), []
     for ident, _, times, how in rows:
+        command, fix = re.search(r"`([^`]+)`", how), re.findall(r"\b[0-9a-f]{7,40}\b", re.sub(r"`[^`]*`", "", how))
+        if checks and command and fix and (got := checks.sees(command[1], fix))[0] != "yes":
+            left.append(f"{ident}（{'把修正拿掉，檢查照樣過，等於沒守住' if got[0] == 'no' else '試不出檢查有沒有用：' + got[1]}；長的說明先不要縮）")
+            continue
         if times < 2:
             continue
         named = re.findall(r"[\w./\\-]+\.(?:py|sh|ps1|js|ts|cs|json|ya?ml)\b", how)
@@ -2356,6 +2361,7 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
     checks = Checks(checkout, prove, limit if isinstance(limit, (int, float)) and limit > 0 else None) if run else None
     try:
         found, seen = check_requests(rows, checkout, today, checks)
+        corrections, said = check_corrections(director, folder, checks if prove else None)
     finally:
         if checks:
             checks.close()
@@ -2378,7 +2384,6 @@ def look(director, config=None, repo=None, rev=None, today=None, run=False, quic
                 found["HANDOVER_NOT_EMPTY"] = [f"{path.name}（還有 {len(still)} 件，例如 {still[0][2:42]}）"]
     if prove:
         found.update(no_end(rows, found, seen, director, folder))
-    corrections, said = check_corrections(director, folder)
     same = [(who, group) for who, group in waits_together(director, conf) if len(group) > 1]
     have = _load("have_it")
     stopped = have.stopped_work(director, have.project_lines(director))

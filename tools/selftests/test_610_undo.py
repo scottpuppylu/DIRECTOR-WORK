@@ -126,8 +126,9 @@ def test_610_544_work_is_put_aside_first(tmp):
     _write_text(block.repo / "a.txt", "mine")
     way = given_610(block.line("git reset --hard")[1])
     check("610 544 a guard that blocks gives the way too, and lets it through then", way and block.line(way)[0] == 0 and block.do(way).returncode == 0 and block.line("git reset --hard")[0] == 0, way)
-    said = [block.line(c) for c in ("git reset --hard HEAD~1", "sh -c 'git reset --hard HEAD~1'", "git status; git reset --hard HEAD~1")]
-    check("610 544 a guard that blocks still blocks what moves the branch", [code for code, _ in said] == [2] * 3, said)
+    with busy() as heavy:  # KI-556: once, on a busy computer, one of these went; in the workflow `repeat` 50 runs are 300
+        said = [block.line(c) for _ in range(6 if heavy else 1) for c in ("git reset --hard HEAD~1", "sh -c 'git reset --hard HEAD~1'", "git status; git reset --hard HEAD~1")]
+    check("610 544 a guard that blocks still blocks what moves the branch", all(code == 2 for code, _ in said), [one for one in said if one[0] != 2])
 
 
 def test_610_554_a_worktree_of_ones_own(tmp):
@@ -316,3 +317,38 @@ def test_610_540_through_the_guard(tmp):
     ask = {"questions": [{"question": "存檔提醒要哪一種？", "options": [{"label": "每分鐘跳出來"}, {"label": "完全不提醒"}]}]}
     once, again = k.hook("AskUserQuestion", ask, talk=talk), k.hook("AskUserQuestion", ask, talk=talk)
     check("540 guard: a choice for him waits once for a better way", once[0] == 2 and "H-545" in once[1] and again[0] == 0, (once, again))
+
+
+def test_610_556_a_branch_by_another_name(tmp):
+    """`git update-ref` can take a branch away as `git branch -D` does: the same question, the same yes. A branch this agent made, whose commits the main branch
+    has, goes without one; one fact less and it is asked about."""
+    k, now = Undo610(tmp / "own_branch"), lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
+    k.run("git", "branch", "theirs")
+    ways = ("git branch -D {}", "git branch -d {}", "git update-ref -d refs/heads/{}", "git update-ref refs/heads/{} " + "0" * 40)
+    for line in (*(w.format("theirs") for w in ways), "printf 'delete refs/heads/theirs\\n' | git update-ref --stdin", "git -C . update-ref --no-deref -d refs/heads/theirs"):
+        code, text = k.line(line)
+        check(f"610 556 {line[:60]}: asked about as a branch", code == 2 and "分支" in text, (code, text))
+    calm = [k.line(line) for line in ("git update-ref refs/heads/theirs HEAD", "git update-ref -d refs/remotes/o/x", "git update-ref refs/heads/new HEAD " + "0" * 40)]
+    check("610 556 what takes no branch away is not asked about", all(code == 0 for code, _ in calm), calm)
+
+    def goes(name, make="git branch {}", change=None, line=ways[0], talk=None):
+        talk, began = talk or k.talks / f"{name}.jsonl", now()
+        k.do(make.format(name))
+        rows = [{"type": "assistant", "timestamp": began, "message": {"content": [{"type": "tool_use", "id": "t", "name": "Bash", "input": {"command": make.format(name)}}]}},
+                {"type": "user", "timestamp": now(), "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}]}}]
+        _write_text(talk, "".join(json.dumps(dict(row, cwd=str(k.repo))) + "\n" for row in rows))
+        change and change()
+        return k.line(line.format(name), talk=k.talks / f"{name}.jsonl")[0] == 0
+    mine = [goes(f"mine{n}", line=line) for n, line in enumerate(ways)]
+    check("610 556 made here, its commits on another branch: goes, in every spelling", mine == [True] * 4, mine)
+    k.run("git", "remote", "add", "origin", k.repo.as_posix())
+    k.run("git", "update-ref", "refs/remotes/origin/mine0", "HEAD")
+    alone = lambda: (k.run("git", "commit", "-q", "--allow-empty", "-m", "only here"), k.run("git", "checkout", "-q", "-"))  # noqa: E731
+    both = lambda: k.run("git", "branch", "beside", "pair")  # noqa: E731 - the second deletion of a line would take the last branch that has it
+    left = {"a commit no other branch has": goes("lone", "git checkout -q -b {}", alone), "only another branch has it": goes("pair", "git checkout -q -b {}", lambda: (alone(), both())),
+            "the one of a remote": k.line("git push origin --delete mine0", talk=k.talks / "mine0.jsonl")[0] == 0, "made in another conversation": goes("other", talk=k.talks / "else.jsonl"),
+            "the main branch": k.line("git update-ref -d refs/heads/" + k.run("git", "branch", "--show-current").stdout.strip())[0] == 0}
+    check("610 556 one fact less: it stops", not any(left.values()), left)
+    module = mutant(TOOLS / "hook_guard.py", [("    return by_ref(rest[i].lower(), list(rest[i + 1:])) if", "    return (rest[i].lower(), list(rest[i + 1:])) if")], "f610_556_branch")
+    if module is not None:
+        killed("610 556 another way to say it", not module.git_loses(["update-ref", "-d", "refs/heads/theirs"], str(k.repo)))

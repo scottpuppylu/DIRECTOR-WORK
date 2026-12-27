@@ -442,8 +442,11 @@ def test_f610_556_a_busy_pc_opens_nothing(tmp):
     shutil.copy(TOOLS / "safe_hook_guard.py", folder)
     (folder / "hook_guard.py").write_text("import time\n\ndef main():\n    time.sleep(60)\n", encoding="utf-8")
 
+    log = tmp / "f610_556_log.jsonl"
+    shutil.copy(TOOLS / "audit_log.py", folder)
+
     def late(starter, line, by="6", before="time.sleep(5)", mode="remind"):
-        code, began = f"import runpy, sys, time; {before}; sys.argv = [{str(starter)!r}, '--mode', {mode!r}, '--profile', 'worker', '--answer-by', {by!r}]; runpy.run_path(sys.argv[0], run_name='__main__')", time.monotonic()
+        code, began = f"import runpy, sys, time; {before}; sys.argv = [{str(starter)!r}, '--mode', {mode!r}, '--profile', 'worker', '--answer-by', {by!r}, '--audit', {str(log)!r}]; runpy.run_path(sys.argv[0], run_name='__main__')", time.monotonic()
         done = REAL_RUN([sys.executable, "-I", "-X", "utf8", "-c", code], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": line}, "cwd": str(repo), "session_id": "s"}), capture_output=True, encoding="utf-8", timeout=120)
         return done.returncode, "HOOK_BUSY" in done.stdout + done.stderr, time.monotonic() - began
     repo = f610_repo(tmp / "f610_556_repo")
@@ -463,6 +466,8 @@ def test_f610_556_a_busy_pc_opens_nothing(tmp):
         for (name, line, code, _), got in zip(rows, pool.map(lambda row: late(row[3], row[1], "9", "pass"), rows)):
             check(f"f610 556 {name} hangs: {line}: {'stops' if code else 'goes'}", got[0] == code and got[2] < 40, got)
         (code, busy, took), before = started[0].result(), started[1].result()
+    said = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    check("f610 556 a stop for want of time is in the action log", any(x.get("rule") == "HOOK_BUSY" and x["result"]["status"] == "deny" for x in said), said)
     check("f610 556 five seconds of a slow start are part of the six", (code, busy) == (2, True) and took < 10.5 < before[2], (code, busy, took, before))
     guard, real = load_tool_240("hook_guard"), subprocess.run
     guard.ROUND.update(asked={}, until=time.monotonic() - 1)
@@ -481,12 +486,10 @@ def test_f610_556_a_busy_pc_opens_nothing(tmp):
 def test_f610_556_while_the_pc_is_busy(tmp):
     """Four times what cannot be undone and twice an ordinary line, as the platform starts them. In the workflow `repeat` 50 runs of it are 200 on a computer with
     eight times the work it has cores for; anywhere else the computer is as busy as it is."""
-    repo, heavy = f610_repo(tmp / "f610_556_busy"), os.environ.get("GITHUB_WORKFLOW") == "repeat"
+    repo, took = f610_repo(tmp / "f610_556_busy"), {}
     _write_text(repo / "a.txt", "not saved")
     f502_write(repo, {"new.txt": "n"})
-    burn = [subprocess.Popen([sys.executable, "-I", "-c", "import time\nend = time.time() + 300\nwhile time.time() < end: pass"]) for _ in range(8 * (os.cpu_count() or 1) if heavy else 0)]
-    took = {}
-    try:
+    with busy():
         for tool, line, code in (*(("safe_hook_guard", x, 2) for x in ("git reset --hard HEAD~1", "sh -c 'git reset --hard HEAD~1'", "git clean -fd", "git push --force origin main")),
                                  *[("safe_hook_guard", "npm test", 0)] * 2, ("hook_guard", "git reset --hard HEAD~1", 2)):
             began = time.monotonic()
@@ -494,12 +497,49 @@ def test_f610_556_while_the_pc_is_busy(tmp):
                             input=json.dumps({"tool_name": "Bash", "tool_input": {"command": line}, "cwd": str(repo), "session_id": "s"}), capture_output=True, encoding="utf-8", timeout=300)
             took.setdefault(f"{tool}:{code}", []).append(round(time.monotonic() - began, 1))
             check(f"f610 556 busy: {line}: {'stops' if code else 'goes'} ({tool})", done.returncode == code, (done.returncode, done.stdout[-300:], done.stderr[-300:], took))
-    finally:
-        for one in burn:
-            one.kill()
-            one.wait()
     check("f610 556 busy: an answer within half of what the platform waits", max(t for name, all_of in took.items() if name.startswith("safe") for t in all_of) < 45, took)
     print("MEASURED", json.dumps(took))
+
+
+def test_f610_556_one_answer(tmp):
+    """The guard is ready just when its time is over: one of the two answers, whole, with the exit code that belongs to it; never both, never half of one. In the
+    workflow `repeat` 50 runs are 300 on a busy computer. And a test never runs the starter in its own process: it would end that."""
+    check("f610 556 the starter has a process of its own in a test", can_answer([sys.executable, "-I", "-X", "utf8", str(TOOLS / "safe_hook_guard.py")], {"capture_output": True}) is None)
+    guard = """import atexit, json, sys, time, __main__
+JUDGED = {}
+
+def main():
+    given = json.load(sys.stdin)
+    if given["form"] == "exit2":
+        JUDGED.update(whole=True, said=(2, "", "BLOCKED judged\\n"))
+    atexit.register(time.sleep, 0.5)
+    time.sleep(max(0, given["ready"] - __main__.under_way()))
+    print(json.dumps({"by": "guard"})) if given["form"] == "json" else print("BLOCKED guard", file=sys.stderr)
+    return 0 if given["form"] == "json" else 2
+"""
+    whole = tmp / "f610_556_one"
+    whole.mkdir()
+    shutil.copy(TOOLS / "safe_hook_guard.py", whole)
+    (whole / "hook_guard.py").write_text(guard, encoding="utf-8")
+    both = f556_copy(tmp / "f610_556_both", {"safe_hook_guard.py": ("        if once.acquire(blocking=False):  # else", "        if True:  # else")}, whole)
+    f610_swap(both / "safe_hook_guard.py", "    timer.cancel()\n", "")
+
+    def asked(folder, form, by, early):
+        how = ["--hook", "pre-tool", "--hook-format", "pretool-json"] if form == "json" else []
+        done = REAL_RUN([sys.executable, "-I", "-X", "utf8", str(folder / "safe_hook_guard.py"), *how, "--answer-by", str(by)], capture_output=True, encoding="utf-8", timeout=120,
+                        input=json.dumps({"form": form, "ready": by - early, "tool_name": "Bash", "tool_input": {"command": "git push origin main"}}))
+        try:
+            fine = isinstance(json.loads(done.stdout), dict) and (done.returncode, done.stderr) == (0, "") if form == "json" else \
+                (done.returncode, done.stdout, done.stderr.count("BLOCKED"), done.stderr.count("\n")) == (2, "", 1, 1)
+        except ValueError:
+            fine = False
+        return fine, "guard" if re.search('"guard"|BLOCKED guard', done.stdout + done.stderr) else "time", (done.returncode, done.stdout, done.stderr)
+    with busy() as heavy, concurrent.futures.ThreadPoolExecutor(6) as pool:
+        rows = [(form, 15 if heavy else 3, random.uniform(-0.04, 0.04)) for form in ("json", "exit2") * 3]
+        got = list(pool.map(lambda row: asked(whole, *row), rows))
+    check("f610 556 one answer, whole, with its exit code", all(fine for fine, _, _ in got), [(row, said) for row, (fine, _, said) in zip(rows, got) if not fine])
+    print("MEASURED", json.dumps({"answered": [who for _, who, _ in got]}))
+    killed("f610 556 both of them answer", not asked(both, "json", 3, 0.2)[0])
 
 
 def f556_copy(folder, changes, source=None):

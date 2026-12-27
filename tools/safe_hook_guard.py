@@ -330,6 +330,18 @@ def under_way():
         return 0
 
 
+def count(argv, raw):
+    """KI-556: a stop for want of time is a line of the action log like any other stop; doctor.py --block-overrides says when they are more than one call in a thousand."""
+    try:
+        spec = importlib.util.spec_from_file_location("dw_audit_log_late", HERE / "audit_log.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.LOCK_WAIT_S = 5
+        module.append_entry(module.expand(argv[argv.index("--audit") + 1]), module.decision_entry(json.loads(raw), "deny", "HOOK_BUSY", "no answer in time"))
+    except Exception:  # noqa: BLE001 - no log, or not now: the answer is given
+        pass
+
+
 def main():
     argv = sys.argv[1:]
     if argv[:1] in (["-h"], ["--help"]):
@@ -362,7 +374,10 @@ def main():
         judged = getattr(sys.modules.get("dw_hook_guard_main"), "JUDGED", {})
         said = judged["said"] if judged.get("whole") else instead(raw, argv, "", late=answer_by)
         if once.acquire(blocking=False):  # else the guard has its answer
-            os._exit(answer(*said))
+            code = answer(*said)
+            if "BLOCKED by hook_guard [HOOK_BUSY]" in said[1] + said[2]:
+                count(argv, raw)
+            os._exit(code)
         if not ended.is_set():  # the timer and the alarm came together: the other one answers, and going back into the pattern would hold it up
             threading.Event().wait()
     timer = threading.Timer(answer_by, late)

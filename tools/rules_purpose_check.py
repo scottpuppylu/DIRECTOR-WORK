@@ -407,6 +407,7 @@ def overrides(log, block_log):
         else:
             ran = bool(entry.get("tool_use_id")) and any(e.get("tool_use_id") == entry.get("tool_use_id") for e in later)
         over[rule] = over.get(rule, 0) + ran
+    print(f"CALLS {sum(e.get('kind') in ('result', 'failure') for e in entries)}")
     for rule in sorted(stops):
         print(f"OVERRIDES {rule} stops={stops[rule]} overridden={over.get(rule, 0)}")
     return 0

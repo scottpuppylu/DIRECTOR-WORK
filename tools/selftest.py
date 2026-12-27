@@ -195,7 +195,7 @@ LAST_RUN = {"stderr": ""}  # 4.0.0 B9e: run() keeps the stderr of its last call,
 # file, arguments, input, folder and environment, in a fresh module, with the same bytes back. What starts, watches or ends
 # processes itself, or hands its own output on, is still started (STARTED), and so is everything with --real.
 REAL, REAL_RUN = False, subprocess.run
-STARTED = {"dwlock.py", "ran_line.py", "pause_ctl.py", "selftest.py", "proc_tree.py", "regress_all.py", "repeat_groups.py"}
+STARTED = {"safe_hook_guard.py", "dwlock.py", "ran_line.py", "pause_ctl.py", "selftest.py", "proc_tree.py", "regress_all.py", "repeat_groups.py"}
 INSIDE_KEYS = {"cwd", "capture_output", "stdout", "stderr", "stdin", "input", "encoding", "errors", "text", "universal_newlines", "env",
                "timeout", "check"}
 CODE = {}  # (path, time, size) -> compiled
@@ -238,6 +238,19 @@ def smart_run(argv, *rest, **more):
     if more.get("check"):
         done.check_returncode()
     return done
+
+
+@contextlib.contextmanager
+def busy():
+    """KI-556: in the workflow `repeat` the computer gets eight times the work it has cores for while this holds (True); elsewhere it is as busy as it is."""
+    heavy = os.environ.get("GITHUB_WORKFLOW") == "repeat"
+    burn = [subprocess.Popen([sys.executable, "-I", "-c", "import time\nend = time.time() + 300\nwhile time.time() < end: pass"]) for _ in range(8 * (os.cpu_count() or 1) if heavy else 0)]
+    try:
+        yield heavy
+    finally:
+        for one in burn:
+            one.kill()
+            one.wait()
 
 
 def answer(script, argv, given, cwd, env):
@@ -1639,15 +1652,6 @@ def test_submodule_ignore(tmp):
     git(outer, "config", "diff.ignoreSubmodules", "all")
     expect("submodule ignore=all does not hide a staged forbidden gitlink (S04)", "scope_check.py", 1, "--order", order,
            "--repo", outer, says=["FORBIDDEN vendor/lib", "staged=1", "forbidden=1"])
-
-
-def test_shared_code():
-    global total
-    total += 1
-    blocks = [re.search(r"^def parse_list.*?(?=^\S)", (TOOLS / tool).read_text(encoding="utf-8"), re.M | re.S)
-              for tool in ("gate_check.py", "scope_check.py")]
-    if not all(blocks) or blocks[0].group() != blocks[1].group():
-        failures.append("parse_list differs between gate_check.py and scope_check.py; keep the two copies identical")
 
 
 # what Python 3.9 does not have: a keyword of a call, a name of a module, a module (6.0.0: also outside tools/)
@@ -4777,7 +4781,7 @@ def test_ran_line_225(tmp):
     total += 1
     if code != 0 or os.path.normcase(out.splitlines()[0].strip()) != os.path.normcase(str(work / "tmp")):
         failures.append(f"B9: with WORK_DIR set, ran_line's command did not get WORK_DIR/tmp: {out!r} {err!r}")
-    for tool in ("evidence_record", "release", "browser_check"):
+    for tool in ("_common",):
         spec = importlib.util.spec_from_file_location(f"{tool}_temp_225", TOOLS / f"{tool}.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -9486,6 +9490,18 @@ def test_rerun_tree_modes_v220(tmp):
     expect("modes 2.2: a plain tree reruns and prints its EVIDENCE_RERUN line", "evidence_record.py", 0, "verify", record,
            "--rerun", "--order", order, "--dispatch-log", log, "--repo", repo, "--candidate", plain,
            says=["EVIDENCE_VERIFY: OK", f"LOG_LINE: EVIDENCE_RERUN WO-001 AC-1 candidate={plain} result=ok record=plain.json"])
+    # 6.1.0: somebody pushed to the candidate's branch before the review: the program asks the remote, nobody has to remember to
+    review = ("verify", record, "--rerun", "--order", order, "--dispatch-log", log, "--repo", repo, "--candidate", plain)
+    far = root / "far.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(far)], check=True, capture_output=True)
+    git("remote", "add", "origin", far.as_posix())
+    git("push", "-q", "origin", "main")
+    expect("610 review: the remote has nothing newer", "evidence_record.py", 0, *review, says="origin/main 沒有更新的版本", lacks="WARN CANDIDATE_BEHIND")
+    git("push", "-q", "origin", git("commit-tree", f"{plain}^{{tree}}", "-p", plain, "-m", "newer") + ":refs/heads/main")
+    git("update-ref", "refs/remotes/origin/main", plain)
+    expect("610 review: the remote has one more: said, no stop", "evidence_record.py", 0, *review, says=["WARN CANDIDATE_BEHIND origin/main 比這個候選多 1 個提交", "EVIDENCE_VERIFY: OK"])
+    git("remote", "set-url", "origin", (root / "gone.git").as_posix())
+    expect("610 review: the remote does not answer: not called unchanged", "evidence_record.py", 0, *review, says="origin/main 沒查到", lacks="沒有更新的版本")
 
 
 def test_required_final_v220(tmp):
@@ -12573,6 +12589,15 @@ def run_jobs(names, jobs):
             yield got
 
 
+def jobs_that_fit(jobs, free=None):
+    """KI-549: the tests took the memory of what else runs on the computer. 1.5 GB for each group at a time and 2 GB for the others, or fewer groups at a time."""
+    free = load_tool_240("dwlock").free_memory_gb() if free is None else free
+    fits = jobs if free is None else min(jobs, max(1, int((free - 2) / 1.5)))
+    if fits < jobs:
+        print(f"JOBS {jobs} -> {fits}: 剩餘記憶體 {free:.1f} GB，一次少跑幾組；整套請在 GitHub 跑", flush=True)
+    return fits
+
+
 def outside_files():
     """KI-521: {file: size and time} where a tool that takes the wrong project for its own would write: the records in this repository and in every folder
     above the temporary one, and what lies in a DIRECTOR there."""
@@ -12588,7 +12613,8 @@ def outside_files():
 
 def run_groups(groups):
     """Run what main() named, one by one or --jobs at a time, and add the results up; the line on the time."""
-    before = outside_files()
+    global JOBS
+    before, JOBS = outside_files(), jobs_that_fit(JOBS) if len(groups) > 20 else JOBS
     start, times, late, names, facts_of_times, stale = time.monotonic(), [], [], [test.__name__ for test, _ in groups], group_facts(), []
     facts = never_git(facts_of_times) if len(names) > 1 else set()  # 6.1.0 (KI-513): it reads this whole file and every tool; one group alone has no use for it
     print(f"RUN_ON {sys.platform} python={sys.version.split()[0]} jobs={JOBS} groups={len(names)}{' looks-at' * LOOK}", flush=True)
@@ -21604,23 +21630,14 @@ def test_safety_400(tmp):
     swapped = d / "samples_swapped"
     copy_samples(swapped, "config_good.json", "config_bad.json")
     (swapped / "MANIFEST.json").write_text(json.dumps({"cases": [
-        {"id": "swapped", "tool": "format_check.py", "args": ["config", "{sample}", "--engine", "stdlib"],
+        {"id": "swapped", "tool": "format_check.py", "args": ["config", "{sample}"],
          "good": "config_bad.json", "bad": "config_good.json"}]}), encoding="utf-8")
     expect("n5: a sample pair given the wrong way round fails the runner", "format_check.py", 1, "samples", "--dir",
            swapped, says="SAMPLES: FAIL 2 of 2")
-    fc_bad = d / "report_result_word.md"
-    fc_bad.write_text((samples / "report_good.md").read_text(encoding="utf-8").replace("RESULT: PASS", "RESULT: DONE"),
-                      encoding="utf-8")
-    expect("n5: a RESULT word outside the vocabulary is the only problem of this report", "format_check.py", 1,
-           "report", fc_bad, "--engine", "stdlib", says="$.RESULT: one of PASS", lacks="$.HEAD")
     module = mutant(TOOLS / "format_check.py", [("            good = done.returncode == want and (not says or says in out)",
                                                  "            good = not says or says in out")], "n5_exit_ignored")
     if module is not None:
         killed("n5: the samples runner would not look at the exit code", module.run_samples(swapped)[0] == 0)
-    module = mutant(TOOLS / "format_check.py", [('    if "enum" in schema and value not in schema["enum"]:',
-                                                 "    if False:")], "n5_no_enum")
-    if module is not None:
-        killed("n5: a RESULT outside the vocabulary would pass the format", module.check("report", fc_bad, "stdlib")[0] == 0)
 
     # ---- N6: atomic writes, the NOW line, the closing check ----
     common = load_tool_240("_common")
@@ -26940,6 +26957,10 @@ def test_ki_188_overridden_block_counted(tmp):
                     + "\n", encoding="utf-8")
     expect("ki188 overrides: doctor WARN for a suspect rule", "doctor.py", 0, "--block-overrides", log2,
            says=["WARN", "BLOCK_OVERRIDES G20: stopped 2, run anyway as they were 2", "BLOCK_OVERRIDES: WARN suspects=1"])
+    for late, calls, said in ((2, 1500, "WARN suspects=1"), (2, 2500, "OK suspects=0"), (1, 5, "OK suspects=0")):  # KI-556: not judged in time: more than one in a thousand
+        log2.write_text("".join(entry("decision", "Bash", "npm test", f"b{n}", "deny", "HOOK_BUSY") + "\n" for n in range(late))
+                        + (entry("result", "Bash", "ls", "r") + "\n") * calls, encoding="utf-8")
+        expect(f"ki556 {late} stops for want of time in {calls} calls", "doctor.py", 0, "--block-overrides", log2, says=[f"HOOK_BUSY: stopped {late}", said])
 
 
 def test_ki_188_new_block_states_why_not_remind(tmp):
@@ -44909,46 +44930,6 @@ def test_ki_370_local_checks_are_looked_at(tmp):
     check("ki370 doctor --local-checks", code == 0 and "LOCAL_CHECKS: files=" in out, out)
 
 
-def test_ki_345_series_check(tmp):
-    """6.0.0 KI-345: series_check names every line in the other repos that reads an answer whose form changed, runs each repo's own
-    tests (KI-350) and finds a patch that kept the old version (KI-368)."""
-    base = f502_write(tmp / "ki345" / "base", {
-        "VERSION": "1.0.0\n", "tools/alpha.py": "KEYS = (1,)\ndef answer(x):\n    return x, 1\ndef same(x):\n    return x\n",
-        "tools/beta.py": "import alpha\nprint(alpha.answer(1), alpha.same(2))\n", "tools/selftest.py": "print('ok')\n"})
-    for args in (("init", "-q"), ("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "one"), ("tag", "v1.0.0")):
-        rel_git(base, *args)
-    other = f502_write(tmp / "ki345" / "cld", {"tools/beta.py": (base / "tools" / "beta.py").read_text(encoding="utf-8"),
-                                               "adapters/claude/hook.py": "tool = load('alpha')\ngot, n = tool.answer(1)\nprint(tool.KEYS, tool.same(1))\n",
-                                               "adapters/claude/selftest_claude.py": "import sys\nprint('FAIL one')\nsys.exit(1)\n"})
-    f502_write(base, {"tools/alpha.py": "KEYS = (1, 2)\ndef answer(x):\n    y = x\n    return y\ndef same(x):\n    y = x\n    return x\n"})
-    shutil.copy2(TOOLS / "series_check.py", base / "tools" / "series_check.py")
-    shutil.copy2(TOOLS / "proc_tree.py", base / "tools" / "proc_tree.py")
-    shutil.copy2(TOOLS / "_runtime.py", base / "tools" / "_runtime.py")
-
-    def go(*args, tool=base / "tools" / "series_check.py"):
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(tool), *map(str, args)], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace")
-        return done.returncode, done.stdout + done.stderr
-    code, out = go("callers", "--since", "v1.0.0", "--repo", f"cld={other}")
-    check("ki345 the caller of the changed answer and constant is named, the unchanged one is not",
-          code == 0 and "alpha.answer (RETURN) <- cld:adapters/claude/hook.py:2" in out and "alpha.KEYS (VALUE) <- cld" in out
-          and "alpha.same" not in out and "alpha.answer (RETURN) <- base:tools/beta.py" in out, out)
-    check("ki345 a file that is the base's own comes with the sync; the repos not given are said", "<- cld:tools/beta.py" not in out
-          and "1 the same as the base's" in out and "NOT_CHECKED callers: the repos dsh, cdx, agy" in out, out)
-    code, out = go("tests", "--repo", f"cld={other}")
-    check("ki350 a repo whose own tests fail stops the patch", code == 1 and "PASS base" in out and "FAIL cld adapters/claude/selftest_claude.py" in out
-          and "FAIL one" in out, out)
-    code, out = go("version")
-    check("ki368 changed after its tag with the old version", code == 1 and "PATCH_WITHOUT_VERSION base" in out, out)
-    f502_write(base, {"VERSION": "1.0.1\n"})
-    code, out = go("version")
-    check("ki368 a version of its own is no patch without one; nothing to compare with yet, so it is not called a pass", code == 3 and "not tagged yet" in out
-          and "PATCH_WITHOUT_VERSION" not in out, out)
-    module = mutant(TOOLS / "series_check.py", [('("RETURN", was[2], is_now[2])', '("RETURN", 0, 0)')], "ki345")
-    if module:
-        killed("ki345 a changed answer is not seen", module.changed(base, "v1.0.0")[0].get("alpha", {}).get("answer") != "RETURN")
-
-
 def test_ki_362_docs_run(tmp):
     """6.0.0 KI-362: selftest --docs is a fixed list of groups that exist, and measures the must-read chain with the rules file and
     the beginner page."""
@@ -45326,6 +45307,9 @@ def test_ki_379_many_groups_at_a_time(tmp):
     # once with this very file, not a small one
     done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(SELFTEST_FILE), "--jobs", "2", "--only", "test_table,test_evidence_log_v220"], capture_output=True, encoding="utf-8")
     check("ki379 the real self-test, two groups at a time", done.returncode == 0 and "GROUPS 2/2 jobs=2" in done.stdout and done.stdout.count(" ok test_") == 2, done.stdout[-500:])
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        fits = [jobs_that_fit(10, free) for free in (64, 7, 1)]
+    check("ki549 fewer groups at a time when the memory is short, and it says so", fits == [10, 3, 1] and said.getvalue().count("JOBS 10 -> ") == 2, (fits, said.getvalue()))
     code, out = f502_tier_run(repo, "--jobs", "0")
     check("ki379 --jobs 0 is an error", code == 2, out[-300:])
 
@@ -46513,7 +46497,7 @@ def test_ki_161_new_defaults_give_way(tmp):
 # JSON object, S a stamp with no source, C a pre-tr config; "0" at the front: this one may end with 0 (it says what it did not do).
 P520_NOTHING = """audit_log verify --log N;audit_log verify --log X;check_future_time scan N;check_future_time scan X;check_inventory handoff --director E
 check_inventory code --plan N --repo E;check_inventory code --plan X --repo E;0 dispatch_check --order X;dispatch_check --log X;evidence_record verify N;evidence_record verify E
-flag_check --flags J --log X;flag_check --flags N --log N;format_check config N;format_check report X;format_check samples --dir E;frozen_check --root E X;frozen_check --root E N
+flag_check --flags J --log X;flag_check --flags N --log N;format_check config N;format_check samples --dir E;frozen_check --root E X;frozen_check --root E N
 gate_check --resume N;gate_check --order X;gate_check --report X;gate_check --test-request X;gate_check --resume X;guard_claims --repo E;handoff verify --director E --repo E
 hash_check compare --expected J --actual J;hash_check compare --expected N --actual N;hash_check fresh --stamp S;hash_check fresh --stamp N;install check --to E;lang_check X;lang_check N
 lesson_ids_check --docs X;manual_step_scan E;manual_step_scan N;memory_size_check --file N;memory_size_check --kind resume --glob E/*.md;pack_check check E
@@ -46552,25 +46536,6 @@ def test_ki_411_nothing_checked_is_no_pass(tmp):
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         for line, good, out in pool.map(one, P520_NOTHING.replace("\n", ";").split(";")):
             check(f"ki411 {line}", good, out)
-    # KI-503: series_check compares the repository it lies in too, and that one gets the tag of its VERSION when it goes out. So it is copied
-    # into two folders of our own, one without and one with that tag.
-    for tagged in (False, True):
-        home = d / f"tag_{tagged}"
-        (home / "tools").mkdir(parents=True)
-        for name in ("series_check.py", "_runtime.py", "_common.py"):
-            shutil.copyfile(TOOLS / name, home / "tools" / name)
-        rel_git(home, "init", "-q", "-b", "main")
-        for key, value in (("user.name", "selftest"), ("user.email", "selftest@example.invalid")):
-            rel_git(home, "config", key, value)
-        rel_commit(home, "1.0.0")
-        if tagged:
-            rel_git(home, "tag", "v1.0.0")
-        done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(home / "tools" / "series_check.py"), "version", "--repo", f"a={d / 'empty'}"],
-                              cwd=home, capture_output=True, stdin=subprocess.DEVNULL, timeout=120)
-        out = (done.stdout + done.stderr).decode("utf-8", "replace")
-        check(f"ki503 series_check version, {'a' if tagged else 'no'} tag for the VERSION: {'compared' if tagged else 'nothing checked'}",
-              (done.returncode == 0 and "OK base 1.0.0: as tagged" in out and "NOT_CHECKED a" in out) if tagged else
-              (done.returncode not in (0, 1) and not re.search(r"\b(?:PASS|OK)\b", out) and "NOT_CHECKED base 1.0.0" in out), f"exit {done.returncode}: {out[-300:]}")
     f502_write(d, {"own/CLAUDE.md": "沒東西可查時當作通過\n", "own/director_work.json": json.dumps({"project_rules": [
         {"rule": "nothing_checked", "use": "off", "source": "CLAUDE.md:1"}]}), "own/a.json": "{}"})
     rel_git(d / "own", "init", "-q")  # its own repository, whatever lies around the folder of the tests
@@ -47668,7 +47633,6 @@ def main(argv=None):
         guarded(test_chat_to_product, tmp)
         guarded(test_scope, tmp)
         guarded(test_submodule_ignore, tmp)
-        guarded(test_shared_code)
         guarded(test_py39_newline, tmp)
         guarded(test_vocabulary)
         guarded(test_onboarding_v210, tmp)
@@ -48335,7 +48299,6 @@ def main(argv=None):
         guarded(test_ki_366_mask_leaves_program_text, tmp)
         guarded(test_ki_367_renamed_folder_and_layers, tmp)
         guarded(test_ki_370_local_checks_are_looked_at, tmp)
-        guarded(test_ki_345_series_check, tmp)
         guarded(test_ki_362_docs_run, tmp)
         guarded(test_ki_357_ledger_nobody_keeps, tmp)
         guarded(test_ki_373_work_in_no_commit, tmp)

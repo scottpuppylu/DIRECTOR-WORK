@@ -78,6 +78,7 @@ def child(repo, groups):
     s = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(tools))
     spec.loader.exec_module(s)
+    getattr(s, "away_from_home", lambda: None)()  # as the suite's own main(): two runs at a time wrote into the home folder of the user, and one took the other's row away
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="dw_repeat_")).resolve()
     try:
         for name in groups:

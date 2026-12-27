@@ -82,21 +82,7 @@ safety = importlib.util.module_from_spec(_spec)  # 3.0.0 B4: order_limits / prot
 _spec.loader.exec_module(safety)
 
 
-def parse_list(text, key):
-    """Items of a `KEY:` line followed by `- item` lines; None when the key is missing. ` #` starts a comment; an item
-    written in backticks (`- `a #b.txt``) is taken as it is, so a name holding ` #` round-trips (S02)."""
-    lines = text.splitlines()
-    for n, line in enumerate(lines):
-        if re.fullmatch(rf"\s*{key}\s*[:：]\s*", line):
-            items = []
-            for item in lines[n + 1:]:
-                m = re.match(r"\s*-\s+(.*)", item)
-                if not m:
-                    break
-                quoted = re.fullmatch(r"`([^`]+)`(?:\s+#.*)?\s*", m.group(1))
-                items.append(quoted.group(1) if quoted else re.split(r"\s+#", m.group(1))[0].strip())
-            return items
-    return None
+parse_list, not_utf8 = _common.parse_list, _common.not_utf8
 
 
 def orders_in(director):
@@ -808,30 +794,6 @@ def main():
           + ("" if required is None else f" missing={len(missing)}") + (" oversize=1" if oversize else "")
           + (f" shared=1 others={len(others)}" if shared else ""))
     return 1 if hits else 0
-
-
-def not_utf8(error, argv=None):
-    """2.2 (v2.1.0 known issue): one line, never a traceback, for an input file that is not UTF-8 text. It names the
-    file when it is on the command line or in a folder there (text files only: .md .json .jsonl .txt .log)."""
-    import itertools
-    named = []
-    for arg in (sys.argv[1:] if argv is None else argv):
-        path = pathlib.Path(arg)
-        try:
-            files = [path] if path.is_file() else (list(itertools.islice(
-                (p for p in path.rglob("*") if p.suffix.lower() in (".md", ".json", ".jsonl", ".txt", ".log")
-                 and ".git" not in p.parts), 2000)) if path.is_dir() else [])
-        except (OSError, ValueError):
-            files = []
-        for file in files:
-            try:
-                file.read_bytes().decode("utf-8")
-            except UnicodeDecodeError:
-                named.append(str(file))
-            except OSError:
-                pass
-    where = f" ({', '.join(dict.fromkeys(named[:3]))})" if named else ""
-    return f"a file is not UTF-8 text{where}: {error.reason} at byte {error.start}; save it as UTF-8 and run again"
 
 
 if __name__ == "__main__":

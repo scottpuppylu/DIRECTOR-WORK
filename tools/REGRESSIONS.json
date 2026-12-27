@@ -3354,18 +3354,6 @@
       "expect": "a project check that cannot be loaded, has no check(gate, context) or names a gate that does not exist is named; a good one is listed with its gates."
     },
     {
-      "name": "test_ki_345_series_check",
-      "ki": [
-        "KI-345",
-        "KI-350",
-        "KI-368"
-      ],
-      "added": "6.0.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "series_check names every line in the other repos that reads an answer whose form changed, runs each repo's own tests (KI-350) and finds a patch that kept the old version (KI-368)."
-    },
-    {
       "name": "test_ki_362_docs_run",
       "ki": "KI-362",
       "added": "6.0.0",
@@ -4501,14 +4489,6 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "an order that adds a tool, test, rule, template or list hears the nearest of its kind; one line answers; other orders hear nothing."
-    },
-    {
-      "name": "test_b3c_the_same_code_stays_the_same",
-      "ki": "KI-389",
-      "added": "6.0.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "functions kept in two tools on purpose stay identical."
     },
     {
       "name": "test_b3c_branches_are_tried_before_the_merge",
@@ -5988,30 +5968,6 @@
       "expect": "WO-600-40: this file read in pieces is the same as in one, line numbers too; a cut inside a text is noticed; a worker starts from it."
     },
     {
-      "name": "test_b20_heavy_who_may_start",
-      "ki": "KI-480",
-      "added": "6.0.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "WO-600-40: the measured load decides; whoever fits goes; nobody waits for ever; a measurement is alone."
-    },
-    {
-      "name": "test_b20_heavy_runs_and_frees",
-      "ki": "KI-480",
-      "added": "6.0.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "WO-600-40: the exit code is the command's own, two at once see each other, a killed one frees its place."
-    },
-    {
-      "name": "test_b20_heavy_the_cloud",
-      "ki": "KI-480",
-      "added": "6.0.0",
-      "layer": "base",
-      "suite": "tools/selftest.py",
-      "expect": "WO-600-40: tests go to the cloud when the project has one; what is sent is the folder as it is, scanned first, and nothing is pushed."
-    },
-    {
       "name": "test_b20_page_port_file_is_waited_for",
       "ki": "KI-477",
       "added": "6.0.0",
@@ -6962,6 +6918,22 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "電腦忙的時候，救不回來的動作四種寫法都停、平常動作照做，都在 45 秒內回答；工作流程 repeat 跑 50 次就是 200 次"
+    },
+    {
+      "name": "test_f610_556_one_answer",
+      "ki": "KI-556",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "守門剛好在時限那一刻算完：只有一份答案，讀得出來，結束碼對得上；測試不會在自己的程序裡跑會結束程序的啟動檔"
+    },
+    {
+      "name": "test_610_556_a_branch_by_another_name",
+      "ki": "KI-556",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "git update-ref 刪分支和 git branch -D 問同一題；自己這段對話建的、內容主線或遠端都有的不問，少一樣就問"
     }
   ]
 }
