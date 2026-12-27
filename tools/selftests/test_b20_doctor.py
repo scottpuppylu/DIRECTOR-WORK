@@ -204,7 +204,8 @@ def test_b20_439_a_card_with_gaps(tmp):
 def test_b20_481_the_stop_check_only_reminds(tmp):
     """KI-481: with the user's own yes on record the check before a stop reminds and does not block, in this project alone, until the yes is over. Nothing else gets looser."""
     k, stop, rt, notices = Ki299(tmp), load_tool_240("stop_gate"), load_tool_240("_runtime"), load_tool_240("notices")
-    config = f502_write(k.repo, {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"}) / "DIRECTOR" / "director_work.json"
+    open_item = {"DIRECTOR/RESUME_STATE.md": "## TODO\n- [ ] a owner=WO-1 due=2026-12-20\n"}
+    config = f502_write(k.repo, {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n", **open_item}) / "DIRECTOR" / "director_work.json"
     settings, base = rt.load_runtime(str(config))
     said = [k.user("收工檢查以後不要擋，提醒就好")]
     now, state, turn = datetime.datetime.now().astimezone(), base / ".dw_state", iter(range(99))
@@ -235,7 +236,7 @@ def test_b20_481_the_stop_check_only_reminds(tmp):
     for command in ("git push origin main", "rm -rf sub"):
         code, out = k.hook(said, command)
         check(f"b20 481 it covers nothing else: {command}", code == 2, out[-300:])
-    other = f502_write(k.home / "other", {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n", "DIRECTOR/RESUME_STATE.md": "## TODO\n- [ ] a\n"}) / "DIRECTOR"
+    other = f502_write(k.home / "other", {"DIRECTOR/director_work.json": "{}", "DIRECTOR/DIRECTOR_LOG.md": "# log\n", **open_item}) / "DIRECTOR"
     check("b20 481 another project blocks", blocks(*end(said, at=other)))
     record = k.repo / ".git" / "dw-consents" / "chat.json"
     kept = record.read_bytes()
