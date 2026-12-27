@@ -104,7 +104,7 @@
   "w2": ["項測試", "tests"],
   "w3": ["每次改版都重跑一遍", "Rerun every version"],
   "w4": ["{{m_check}} 秒", "{{m_check}} s"],
-  "w5": ["平常指令檢查一次", "for each check"],
+  "w5": ["平常指令檢查一次", "everyday check"],
   "w6": ["要查同意時約 {{m_check_push}} 秒", "Needs a yes: {{m_check_push}} s"],
   "w7": ["5 版", "5"],
   "w8": ["不用自己挑", "versions"],
