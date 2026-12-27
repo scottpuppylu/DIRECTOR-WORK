@@ -533,7 +533,7 @@ def test_b20_496_a_yes_for_one_time_taken_back_elsewhere(tmp):
                 said = tells("你做到哪了", f"w-{len(str(side))}", cwd=str(side))
                 check("b20 496: where he wrote himself it is said, in a worktree too", "G-1 git push origin main" in said, said)
                 said = tells("<task-notification>done</task-notification>", "c-0")
-                check("b20 496: a text the host wrote is not his", said == "", said)
+                check("b20 496: a text the host wrote is not his", "G-1" not in said and "H-343" not in said, said)
             said = end(said if no and kind != "not used" else out)
             check(f"b20 496 {kind}: that line ends it", "結束的核准：G-1" in said and (no or first) in said, said)
             talk(b)

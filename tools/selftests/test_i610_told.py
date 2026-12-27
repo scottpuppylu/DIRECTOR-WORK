@@ -147,12 +147,15 @@ def test_i610_511_a_register_with_other_columns(tmp):
         if module:
             killed(f"i610 511 {what}", wrong(module))
     notices = load_tool_240("notices")
+    root = i610_project(tmp, "i610 plain", "", register)
+    check("i610 511 PO- numbers in a table with a column for the decision need no settings", [r[0] for r in have.told_rows(root / "DIRECTOR")[0]] == ["PO-01", "PO-02"], have.told_rows(root / "DIRECTOR")[0])
+    register = register.replace("PO-", "HE-")
     root = i610_project(tmp, "i610 nosettings", "", register)
     state = root / "DIRECTOR/.dw_state"
     said = ["".join(notices.told(state, s)) for s in ("a", "a", "b")]
     check("i610 511 columns nobody knows: once", "看不出哪些是使用者定的" in said[0] and said[1:] == ["", ""], said)
     paste = json.JSONDecoder().raw_decode(said[0][said[0].index("{"):])[0]
-    paste["have_it"]["decided"][0]["his"] = ["PO"]
+    paste["have_it"]["decided"][0]["his"] = ["HE"]
     f502_write(root, {"DIRECTOR/director_work.json": json.dumps(paste)})
     text = "".join(notices.told(state, "b"))
     check("i610 511 what it gives to paste works", all(w in text for w in ("首頁放大張的照片", "不付費", "直接跑就好")) and "先用舊圖" not in text, (paste, text))

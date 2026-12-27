@@ -18732,7 +18732,7 @@ def test_plain_check_400(tmp):
         said[name] = buffer.getvalue()
     check("plain 4.0.0: the release dry run warns on the PO version only", "STEP plain: WARN" in said["po"]
           and "OD-12" in said["po"] and "OD-13" not in said["po"], said["po"][-300:])
-    check("plain 4.0.0: no PO version is STEP plain: SKIP", "STEP plain: SKIP" in said["none"], said["none"][-300:])
+    check("plain 4.0.0: no PO version is said, 6.1.0 (Q53): a WARN", "STEP plain: WARN" in said["none"] and "no 「PO 版」" in said["none"], said["none"][-300:])
 
     # in process, for the mutations
     cases = [(PLAIN400_TEXT, None, {("CODE", 3), ("TERM", 6), ("ENGLISH", 9), ("LONG", 10)}),

@@ -389,7 +389,7 @@ def main(argv=None):
     if a.what == "dispatch" and director:  # 6.1.0 (KI-542): before it goes out
         try:
             hints, orders = _load("rule_hints"), "\n".join(pathlib.Path(p).read_text(encoding="utf-8-sig", errors="replace") for p in files if pathlib.Path(p).is_file())
-near = hints.first_look(repo, orders, files[0] if files else "")
+            near = hints.first_look(repo, orders, files[0] if files else "")
             print("".join(f"{line}\n" for line in [hints.one_text(None, "dw", [*near, ("H-545", hints.BETTER_WORK, "545")] if near else [], orders)] if line), end="")
         except Exception as error:  # noqa: BLE001 - the checks above stand without it
             skipped.append(f"他說過的和已經有的（{type(error).__name__}）")

@@ -961,7 +961,7 @@ def at_prompt(payload, director, state):
     writes that background work ended: say so to him."""
     text = str(payload.get("prompt") or "").strip()
     if text.startswith("<task-notification>"):
-        rows = [("H-186", "背景工作有結果了：做完、卡住或會晚，就主動跟使用者說一句做到哪、還差什麼；沒有變化不用說", "")]
+        rows = [("H-186", "背景工作有結果了：主動跟使用者說一句做到哪、還差什麼；沒變化不用說", "")]
     elif not text or text.startswith("<"):
         return []
     else:

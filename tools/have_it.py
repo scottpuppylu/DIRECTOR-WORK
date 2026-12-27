@@ -1065,8 +1065,8 @@ def told_rows(director):
                     if not mine:
                         rest.append(key)
                 else:
-                    mine = cell("種類") == "原則" or re.match(r"PO|使用者", cell("DECIDED_BY"))
-                    what = cell("規則", "PO 原話", "使用者原話", "總監解讀")
+                    mine = cell("種類") == "原則" or re.match(r"PO|使用者", cell("DECIDED_BY")) or key.startswith("PO-") and not any(n.startswith(("種類", "DECIDED_BY")) for n in names)
+                    what = cell("規則", "PO 原話", "使用者原話", "總監解讀", "決定")
                 orig = exact("words") if spec else cell("使用者原話", "PO 原話")
                 seen.add(key)
                 if mine and what:
@@ -1117,8 +1117,9 @@ def told_unread(director, his):
         return f"~ NOTE director_work.json 的 have_it.decided 寫了 {'、'.join(dead)}，但一條使用者的決定都沒讀到：檔在不在、欄名和表頭一不一樣、his 是不是使用者那幾列的開頭"
     tables = [([plan.plain(c) for c in head], [[plan.plain(c) for c in got] for _, got in body]) for head, body in whole_tables(read(path))] if not named else []
     tables = [(head, rows) for head, body in tables if (rows := [got for got in body if re.fullmatch(r"[A-Z]+-\d+", got[0] if got else "")])]
-    if not tables or any(name.startswith(("種類", "DECIDED_BY")) for head, _ in tables for name in head):
-        return None
+    read_now = {r[0] for r in his}
+    if not tables or any(name.startswith(("種類", "DECIDED_BY")) for head, _ in tables for name in head) or any(got[0] in read_now for _, rows in tables for got in rows):
+        return None  # read by its columns, or by the PO- numbers this pack gives his decisions
     longest = [max(range(1, len(head)), key=lambda n: sum(len(r[n]) for r in rows if n < len(r))) for head, rows in tables if len(head) > 1]
     what = list(dict.fromkeys(head[n] for (head, _), n in zip([t for t in tables if len(t[0]) > 1], longest)))
     kinds = list(dict.fromkeys(r[0].split("-")[0] for _, rows in tables for r in rows))
@@ -1134,7 +1135,7 @@ def told_pick(his, rest, index, only=None, chars=TOLD_CHARS, row=TOLD_ROW):
     rows = [r for r in his if only is None or r[0] in only]
     if not rows:
         return None, []
-    head = ("使用者的常用原則" if only is None else "使用者剛定或剛改的") + "，動手前對一次；要改就引他後來說的哪一句："
+    head = ("使用者的常用原則" if only is None else "使用者剛定或剛改的") + "（要改就引他後來的話）："
     room, kept = chars - len(head) - 1, []
     for r in sorted(rows, key=lambda r: (-r[2] if r[2] >= 2 else 0, r[4])):
         line = told_line(r, row)
@@ -1143,7 +1144,7 @@ def told_pick(his, rest, index, only=None, chars=TOLD_CHARS, row=TOLD_ROW):
         kept.append((r[0], line))
         room -= len(line) + 1
     over = [r for r in rows if r[0] not in [k for k, _ in kept]]
-    end = [f"另有 {len(over)} 條，一樣算數：dw.py have \"要做的事\" 會挑出相關的"] if over else []
+    end = [f"另有 {len(over)} 條：dw.py have \"要做的事\""] if over else []
     return "\n".join([head, *(line for _, line in kept), *end]), over
 
 

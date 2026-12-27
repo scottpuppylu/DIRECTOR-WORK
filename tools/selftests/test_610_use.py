@@ -375,6 +375,10 @@ def test_610_542_what_he_said_comes_first(tmp):
     told = u610_prompt(root, "幫我設計一套檢查流程，哪些小問題自己處理、哪些大問題再問", "q-6")
     check("542: with his request, before anything is made", "PO-07" in told and "小問題自己決定" in told, told)
     check("542: a message nothing is about", "HINT" not in u610_prompt(root, "音效改成單聲道", "q-7"), u610_prompt(root, "音效改成單聲道", "q-8"))
+    # the plainest table of decisions, as a small project keeps it: number, date, decision
+    plain = u610_project(tmp, "u542p", {"DIRECTOR/DECISION_REGISTER.md": "# 決定\n\n| 編號 | 日期 | 決定 |\n|---|---|---|\n| PO-03 | 2026-12-24 | 「不要什麼都問我，小問題不用問，大問題再問」 |\n| DD-01 | 2026-12-24 | 地圖用方格 |\n"})
+    told = u610_prompt(plain, "幫我設計一套檢查流程", "q-1")
+    check("542: case 7, a request that shares no word with it: his principle is there before the design", "PO-03" in told and "不要什麼都問我" in told and "DD-01" not in told, told)
     ended = "<task-notification>\n<status>completed</status>\n</task-notification>"
     first, second = u610_prompt(root, ended, "q-9"), u610_prompt(root, ended, "q-9")
     check("Q39: background work ended: say so to him, once", "主動跟使用者說一句" in first and "主動跟使用者說一句" not in second, (first, second))
