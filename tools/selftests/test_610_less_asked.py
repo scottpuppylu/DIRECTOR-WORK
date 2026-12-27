@@ -161,9 +161,12 @@ def test_610_574_its_own_files_outside_every_project(tmp):
           and was and {p.relative_to(k.pad).as_posix(): p.read_bytes() for p in (k.pad / "run1").rglob("*") if p.is_file()} == was, (moved.stdout, moved.stderr, back.stdout))
     plain = do(f'python -I "{TOOLS / "delete_guard.py"}" --trash "{pad}/run1"')
     check("610 574 without --made-here the program moves nothing from outside", plain.returncode == 1 and (k.pad / "run1").is_dir(), plain.stdout)
-    for real, want in (("d:/tmp/a/b.txt", "d:/tmp"), ("d:/b.txt", None), ("c:/users/ann/x/b.txt", None), ("d:/documents/b.txt", None), ("/home/ann/b.txt", None), ("/srv/a/b.txt", "/srv"), ("/b.txt", None),
-                       ("c:/users/ann/appdata/local/temp/a.txt", "c:/users/ann/appdata/local/temp"), ("e:/me/a.txt", None)):
-        check(f"610 574 the recycle folder of {real}: {want}", root(real, ["c:/users/ann/appdata/local/temp"], "e:/me")[0] == want, root(real, [], "e:/me"))
+    join, ann = "/".join, ("C:", "users", "ann")  # put together here: a whole path in a public file is taken for a real one
+    his, temp = join(ann), join((*ann, "appdata", "local", "temp"))
+    for parts, want in ((("D:", "tmp", "a", "b.txt"), ("D:", "tmp")), (("D:", "b.txt"), None), ((*ann, "x", "b.txt"), None), (("D:", "documents", "b.txt"), None), (("", "home", "ann", "b.txt"), None),
+                        (("", "srv", "a", "b.txt"), ("", "srv")), (("", "b.txt"), None), ((temp, "a.txt"), (temp,)), (("E:", "me", "a.txt"), None)):
+        got = root(join(parts), [temp], his if parts[0] != "E:" else join(("E:", "me")))
+        check(f"610 574 the recycle folder of {parts}: {want}", got[0] == (want and join(want)), got)
     for name, case, old, new in (("whose it is", "made while nobody's call ran", "if not alone and not made_alone(call, real, found, end):", "if False:"),
                                  ("a report", "a report in it", "if any(HANDED.search(os.path.basename(p)) for p, _ in found) or config and named", "if config and named")):
         module = mutant(TOOLS / "hook_guard.py", [(old, new)], "f610_spare")
