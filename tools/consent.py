@@ -309,7 +309,8 @@ _READER = []
 def platform_reader():
     """The module of a platform whose transcript is not Claude Code's: "consent_reader": "adapters/<x>/<file>.py" in its
     VARIANT.json. It has spoken(entry) and may have words_of(entry), transcript_of(session), id_of(entry): the id of a line whoever wrote it, when that
-    is not its "uuid"; and WORTH: bytes, one of which stands in every line that spoken() or words_of() can read. One JSON object a line.
+    is not its "uuid"; readable(path): see place_of(), packed_of(session): the name of one that
+    transcript_of() does not find because it is packed; and WORTH: bytes, one of which stands in every line that spoken() or words_of() can read. One JSON object a line.
     6.0.0, for a conversation whose lines are not in Claude Code's form: calls_of(entry): the tool calls and answers a line holds, [] for none, each
     {"id", "name", "input": {"command": ...}, "cwd"} or {"id", "text", "failed": True | False, "at": ISO time} (parts() is the built-in one); and
     same_host(kept, source): are both files conversations this platform itself keeps? Without them the tools say what they could not look at."""
@@ -322,6 +323,22 @@ def platform_reader():
             spec.loader.exec_module(module)
         _READER.append(module)
     return _READER[0]
+
+
+def place_of(path):
+    """Where the conversation PATH can be read now. A platform may pack or move an old one: its reader says so with readable(path) (KI-584); the name that
+    is kept stays PATH. A reader that cannot open it raises OSError, as for a file that is not there."""
+    reader = platform_reader()
+    return reader.readable(str(path)) if hasattr(reader, "readable") else path
+
+
+def length(path):
+    return os.path.getsize(place_of(path))
+
+
+def unread_why(error):
+    """An error of the system is named by its kind; one a platform's reader raised says what it could not do."""
+    return str(error) if error.errno is None and str(error) else type(error).__name__
 
 
 def worth(raw):
@@ -418,7 +435,7 @@ def from_him(said, message, path):
 
 def lines_from(path, start=0):
     """(offset, raw line) of each whole line from START on; a last line that is still being written is left for later."""
-    with open(path, "rb") as fh:
+    with open(place_of(path), "rb") as fh:
         fh.seek(start)
         for raw in fh:
             if not raw.endswith(b"\n"):
@@ -459,7 +476,7 @@ def said_since(path, start, stop=None):
 def said_back(path, enough, since=None):
     """once(said_since(path, 0)[0])[-ENOUGH:] read from the end back, no further than those need (6.0.0, KI-427). When he said less, or
     nothing, that is known only at the start of the file: all of it is read, one line at a time. SINCE: a time; back to a message before it is enough."""
-    end = stop = os.path.getsize(path)
+    end = stop = length(path)
     found, step, parse = [], CHUNK, _load("_runtime").parse_iso
     while stop > 0 and len(once(found)) < enough and not (since and found and (parse(found[0].get("at") or "") or since) < since):
         start = line_at(path, max(0, stop - step))[0]
@@ -488,7 +505,7 @@ def find(path, ident):
     want = str(ident).encode("utf-8")
     if not re.fullmatch(rb"[0-9A-Za-z_-]{8,}", want):
         return None
-    with open(path, "rb") as fh:
+    with open(place_of(path), "rb") as fh:
         end, seen = fh.seek(0, os.SEEK_END), None
         while end > 0:  # from the end: what is cited was mostly said lately
             start = max(0, end - CHUNK)
@@ -515,7 +532,7 @@ def same_id(entry, ident):
 
 def line_at(path, offset):
     """(offset, raw bytes) of the line that holds byte OFFSET."""
-    with open(path, "rb") as fh:
+    with open(place_of(path), "rb") as fh:
         start = offset
         while start > 0:
             back = max(0, start - 65536)
@@ -586,9 +603,9 @@ def cited(record, path):
     """The entry a citation {"id", "offset", "sha"} points at: at its place, else looked for once. NoConsent when it is not
     there or says something else now."""
     try:
-        offset, raw = line_at(path, record["offset"]) if record["offset"] < os.path.getsize(path) else (None, b"")
+        offset, raw = line_at(path, record["offset"]) if record["offset"] < length(path) else (None, b"")
     except OSError as error:
-        raise NoConsent(f"讀不到對話紀錄（{type(error).__name__}）") from None
+        raise NoConsent(f"讀不到對話紀錄（{unread_why(error)}）") from None
     entry = entry_of(raw) if offset == record["offset"] else None
     if not entry or not (entry.get("uuid") == record["id"] or same_id(entry, record["id"])):
         found = find(path, record["id"])
@@ -813,7 +830,7 @@ def printed(mark, size, path, by=None):
         try:
             if real(place) != real(path) and not user_wrote(place):
                 continue
-            start = max(0, os.path.getsize(place) - PROOF if at is None else at - CHUNK // 8)
+            start = max(0, length(place) - PROOF if at is None else at - CHUNK // 8)
             if run_printed(mark, place, start, start + PROOF + CHUNK):
                 _PRINTED[mark, place] = True
                 return True
@@ -831,7 +848,7 @@ def end_mark(session, grant, state):
 def spots(path, words, start, stop):
     """(byte offset, word) of each of WORDS, all of one length, between these bytes of a file."""
     long, keep = len(next(iter(words))), b""
-    with open(path, "rb") as fh:
+    with open(place_of(path), "rb") as fh:
         fh.seek(start)
         while start < stop:
             block = fh.read(min(CHUNK, stop - start))
@@ -860,7 +877,7 @@ def ended_there(book, grant, source):
     swept = grant["swept"] = dict(grant.get("swept") or {})  # how far that was done, in the .git record only
     for place in files:
         try:
-            stop = line_at(place, os.path.getsize(place))[0]
+            stop = line_at(place, length(place))[0]
             start, before = swept.pop(place, None) or (0, "")
             start = start if start <= stop and mark(place, start) == before else 0
             for at, word in spots(place, marks, start, stop):
@@ -874,7 +891,7 @@ def ended_there(book, grant, source):
             swept[place] = [stop, mark(place, stop)]
         except OSError as error:
             if place == own:
-                raise NoConsent(f"讀不到對話紀錄（{type(error).__name__}），看不出這個同意後來有沒有取消，所以不算") from None
+                raise NoConsent(f"讀不到對話紀錄（{unread_why(error)}），看不出這個同意後來有沒有取消，所以不算") from None
     grant["swept"] = dict(list(swept.items())[-HEARD:])
     return ""
 
@@ -887,7 +904,7 @@ def used_there(book, grant):
     asked, when, cost = {}, [], 0
     text = re.compile(r"(?<!-- )" + re.escape(" ".join(str(action.get("text") or "").split())))  # after "-- " it is the run that recorded it
     try:
-        start = line_at(path, size)[0] if type(size) is int and 0 <= size <= os.path.getsize(path) else 0
+        start = line_at(path, size)[0] if type(size) is int and 0 <= size <= length(path) else 0
         for one in calls_in(path, start):
             given = one.get("input") if isinstance(one.get("input"), dict) else {}
             if "name" in one:
@@ -899,7 +916,7 @@ def used_there(book, grant):
                 when.append(one.get("at") or grant["at"])
                 cost += paid if isinstance(paid, (int, float)) and not isinstance(paid, bool) else 0
     except OSError as error:
-        raise NoConsent(f"讀不到對話紀錄（{type(error).__name__}），看不出這個同意用過沒有，所以不算") from None
+        raise NoConsent(f"讀不到對話紀錄（{unread_why(error)}），看不出這個同意用過沒有，所以不算") from None
     if when:
         stricter(grant, {"state": "open", "first": min(when, key=lambda at: _runtime().parse_iso(at) or datetime.datetime.now().astimezone()),
                          **({"used": len(when)} if grant.get("times") else {}), **({"spent": cost} if grant.get("limit") else {})}, False)
@@ -1046,7 +1063,7 @@ def lies(book, folder):
 
 def mark(path, offset):
     """What stands right before byte OFFSET, to see later whether the file is still the same up to there."""
-    with open(path, "rb") as fh:
+    with open(place_of(path), "rb") as fh:
         fh.seek(max(0, offset - 400))
         return hashlib.sha256(fh.read(min(offset, 400))).hexdigest()[:16]
 
@@ -1055,9 +1072,9 @@ def catch_up(book):
     """Read what was added to the conversation since the last look; the user's messages in it join the book."""
     path = book["transcript"]
     try:
-        size = os.path.getsize(path)
+        size = length(path)
     except OSError as error:
-        raise NoConsent(f"讀不到對話紀錄（{type(error).__name__}）") from None
+        raise NoConsent(f"讀不到對話紀錄（{unread_why(error)}）") from None
     if size < book["looked"] or mark(path, book["looked"]) != book.get("mark"):
         # compacted or continued: the place is not the one it was. Find the cited messages again and read on from the first
         rest = [g for g in book["grants"] if g["state"] == "open"]
@@ -1452,7 +1469,7 @@ def look_up_alone(action, call, now=None):
 def talk_in(book, source):
     """What he said in SOURCE, a conversation that is not the one of BOOK: kept in BOOK and read on from where the last look ended."""
     talk = book.setdefault("others", {}).setdefault(pathlib.Path(source).stem, {"looked": 0, "said": []})
-    if talk["looked"] > os.path.getsize(source) or talk["looked"] and mark(source, talk["looked"]) != talk.get("mark"):
+    if talk["looked"] > length(source) or talk["looked"] and mark(source, talk["looked"]) != talk.get("mark"):
         talk.update(looked=0, said=[])
     new, talk["looked"] = said_since(source, talk["looked"]) if talk["looked"] else said_back(source, HEARD)
     talk["mark"], talk["said"] = mark(source, talk["looked"]), once(talk["said"] + new)[-HEARD:]
@@ -1640,7 +1657,7 @@ def look_up(action, call, now=None):
             stamp = (now or datetime.datetime.now().astimezone()).isoformat(timespec="seconds")
             if call.get("look"):  # it is only asked whether it may run: the use is kept for the one that runs it
                 if not looked:
-                    grant["held"] = {"at": stamp, "names": list(action["names"]), "size": os.path.getsize(source), "transcript": source,
+                    grant["held"] = {"at": stamp, "names": list(action["names"]), "size": length(source), "transcript": source,
                                      **({"first": grant["first"]} if grant.get("first") else {}), **({"cost": call["tool_input"][grant["field"]]} if grant.get("limit") else {})}
                 save(book)
                 return grant, ""
@@ -1689,6 +1706,9 @@ def transcript_of(session=None, given=None):
         given = platform_reader().transcript_of(session)
         if given and pathlib.Path(given).is_file():
             return pathlib.Path(given).resolve()
+        given = platform_reader().packed_of(session) if hasattr(platform_reader(), "packed_of") else None
+        if given:
+            return pathlib.Path(given).resolve()  # the name it had: place_of() says where it is read
     top = host_projects()
     found = sorted(top.glob(f"*/{session}.jsonl"), key=lambda p: p.stat().st_mtime) if top.is_dir() else []
     if not found:
@@ -1704,7 +1724,7 @@ def new_book(session, transcript, folders=()):
 def made_in(transcript):
     """Where the run that makes a record will stand, for printed(): how long the conversation is now, and the one it is run from."""
     by = os.environ.get("CLAUDE_CODE_SESSION_ID")
-    return {"size": os.path.getsize(transcript), **({"by": by} if by else {})}
+    return {"size": length(transcript), **({"by": by} if by else {})}
 
 
 def book_for(session, transcript, folders):
@@ -2133,7 +2153,7 @@ def last_calls(path):
     """[(call, is it still running)] of the end of one conversation file."""
     calls, over = [], set()
     with contextlib.suppress(OSError, NotRead):
-        for one in calls_in(path, line_at(path, max(0, os.path.getsize(path) - 4 * CHUNK))[0]):
+        for one in calls_in(path, line_at(path, max(0, length(path) - 4 * CHUNK))[0]):
             given = one.get("input") if isinstance(one.get("input"), dict) else {}
             if "name" in one and isinstance(given.get("command"), str):
                 calls.append(one)
@@ -2186,7 +2206,7 @@ def was_checked(row):
     mark = seal_checked(row)
     for place in with_agents(row["transcript"]):
         with contextlib.suppress(OSError, NotRead):
-            size = os.path.getsize(place)
+            size = length(place)
             start = row["size"] if place == row["transcript"] and type(row.get("size")) is int and 0 <= row["size"] <= size else max(0, size - PROOF)
             if any(run_printed(mark, place, max(0, at - CHUNK), at + CHUNK, "checked") for at, _ in spots(place, [mark.encode()], max(0, start - CHUNK // 8), size)):
                 return True
@@ -2482,7 +2502,7 @@ def grant(message, words, cwd, session=None, transcript=None, context=(), list_f
             text = show_more(book["seen"], texts)
             save(book)
             raise NoConsent(f"先讀他之後在 {name} 說的話；沒有收回的意思，再跑同一行：\n{text}")
-        covered[name] = os.path.getsize(there)
+        covered[name] = length(there)
     taken = [*book["grants"], *(book.get("unproven") or {}).get("grants", ())]
     record = {"id": f"G-{len(taken) + 1}", "state": "open", **made_in(path), "message": dict(cite, at=said["at"]), "action": action, "cell": kept,
               **({"times": times} if times else {}), **({"for": covered} if covered else {}), **({"always": True} if always else {}), **({"after": True} if after else {}),
@@ -3223,7 +3243,7 @@ def judged(cwd, key, judgement, sentence=None, note="", now=None, session=None, 
 def by_run(session, transcript=None):
     """The conversation a judgement is recorded in and how long it is now, for believed(); {} when nobody can tell."""
     try:
-        return {"by": session, "size": os.path.getsize(transcript_of(session, transcript))} if session else {}
+        return {"by": session, "size": length(transcript_of(session, transcript))} if session else {}
     except (NoConsent, OSError):
         return {}
 
@@ -3232,7 +3252,7 @@ def around(cwd, words, session=None):
     """The user's message that holds WORDS in this conversation (this: True) and those just before and after it: facts to read."""
     try:
         path = transcript_of(session or os.environ.get("CLAUDE_CODE_SESSION_ID"))
-        said = once(said_since(path, line_at(path, max(0, os.path.getsize(path) - 4 * CHUNK))[0])[0])
+        said = once(said_since(path, line_at(path, max(0, length(path) - 4 * CHUNK))[0])[0])
     except (NoConsent, OSError):
         return []
     plain = squeezed(words)
@@ -3356,7 +3376,7 @@ def same_answer(call, first):
     if not (isinstance(path, str) and os.path.isfile(path) and ident and first):
         return None
     made = {}
-    for _, raw in lines_from(path, line_at(path, max(0, os.path.getsize(path) - CHUNK // 8))[0]):
+    for _, raw in lines_from(path, line_at(path, max(0, length(path) - CHUNK // 8))[0]):
         for one in (ident, first):
             if b'"tool_use"' in raw and one.encode() in raw and one not in made:
                 message = (entry_of(raw) or {}).get("message")
@@ -3520,7 +3540,7 @@ def main(argv=None):
                     print(f"--session {session} --message {m['id']} {m['at'] or ''} {shown(m['text'], SHOWN)}")
                 print(f"CONSENT: FOUND {len(found)}" + (f"，只列 {a.last} 則（--last）" if len(found) > a.last else ""))
                 return 0 if found else 1
-            size, back = os.path.getsize(path), 4 * CHUNK
+            size, back = length(path), 4 * CHUNK
             while True:  # from the end, further back until there are enough
                 found = once(said_since(path, line_at(path, max(0, size - back))[0])[0])
                 if len(found) >= a.last or back >= size:

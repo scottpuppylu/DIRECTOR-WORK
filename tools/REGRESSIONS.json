@@ -7104,6 +7104,14 @@
       "expect": "a file he named by its way in the project may be deleted by its whole path; another file of that name, a way out and a bare name two files have are asked about"
     },
     {
+      "name": "test_610_584_a_yes_in_a_conversation_that_was_packed",
+      "ki": "KI-584",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "a lasting yes in a conversation the platform packed counts when its reader can open it and it says the same; not when it cannot be opened, says something else or he said more"
+    },
+    {
       "name": "test_610_585_a_pid_given_away_again_has_no_old_children",
       "ki": "KI-585",
       "added": "6.1.0",
