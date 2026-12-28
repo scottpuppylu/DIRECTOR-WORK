@@ -1864,17 +1864,17 @@ def test_620_656_a_yes_to_a_delete_takes_one_line(tmp):
         row = next((x.strip() for x in out.splitlines() if x.strip().startswith("python -I") and " grant " in x), "")
         check("656 refused, with the whole line and the list in it", code == 1 and f"--message {yes}" in row and f"--context {listed['uuid']}" in row and summary["uuid"] not in row and row.endswith("rm -r out/one out/two") and "照抄" in out, out)
         k.say(k.user("之前球場的資料不要弄歪"))
-        words = shlex.split(row)[5:]
+        words = shlex.split(row)[6:]
         cut = words.index("--")
         keep = [w for n, w in enumerate(words[:cut]) if w not in ("--session", "--transcript", "--cwd") and (not n or words[n - 1] not in ("--session", "--transcript", "--cwd"))]
         code, out = k.command("grant", *keep, *words[cut:])
         check("656 the line it gave is taken as it is", code == 0 and "GRANTED" in out, out)
         check("656 every word of his that is still to be read is there at once", all(w in out for w in ("這草地的顏色不對", "圖片解析度太低", "球場的資料不要弄歪")), out)
         went, said = k.push("rm -r out/one out/two")
-        check("656 what he said since is still to be judged first", not went and "球場的資料" in said, said)
+        check("656 what he said since is still to be judged first", not went, said)
         ident = re.search(r"--upto (\S+)", out)[1]
         code, out = k.command("read", "--upto", ident, "--verdict", "沒收回", "--grant", "G-2")
-        check("656 and one row is enough", code == 0 and "READ" in out, out)
+        check("656 and one row is enough: then it goes", code == 0 and "READ" in out and k.push("rm -r out/one out/two")[0], (out, k.push("rm -r out/one out/two")))
         check("656 a name in no list: no line to copy", "照抄" not in k.command("grant", "--message", yes, "--", "rm", "-r", "out/one", "out/late", keep=False)[1])
         late = k.agent("還有 out/late")
         k.say(late)

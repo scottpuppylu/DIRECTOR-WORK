@@ -275,16 +275,17 @@ def room_655(top):
     git("commit", "-q", "-m", "x")
     _write_text(k.repo / "RESUME_theirs.md", "runs/theirs_note 還要用\n")
     time.sleep(4.5)
-    own = ("one", "two", "three", "kept_word", "話 資料", "used", "reported", "ordered", "packed", "theirs_note", "both_notes", "linked", "has_report", "restless")
+    own = ("one", "two", "three", "kept_word", "話 資料", "used", "reported", "ordered", "packed", "theirs_note", "both_notes", "linked", "has_report", "restless", "once")
     for name in own:
         k.ran("a1", f'python tools/sim.py --out "runs/{name}"', lambda name=name: put_541(k.repo / "runs" / name, "a.txt", "deep/b.bin"), ended=False)
+    k.ran("a1", "python tools/sim.py > runs/solo.log", lambda: put_541(k.repo / "runs", "solo.log"), ended=False)
     k.ran("a1", "python tools/sim.py --out evidence/run9", lambda: put_541(k.repo / "evidence/run9", "a.txt"), ended=False)
     k.ran("a1", f"ln -s ../../src {k.repo.as_posix()}/runs/linked/way", lambda: junction_541(k.repo / "runs/linked/way", k.repo / "src"), ended=False)
     k.ran("a1", "python report.py --to runs/has_report", lambda: put_541(k.repo / "runs/has_report", "REPORT_1.md"), ended=False)
 
     def write(who, rel, text, said=None):
-        k.ran(who, "", lambda: _write_text(k.repo / rel, text), tool="Write", ended=False, file_path=str(k.repo / rel), content=text if said is None else said)
-    lines = [f"- runs/{name}：可以刪" for name in own if name not in ("theirs_note", "kept_word")] + ["- runs/kept_word：這份要留，給下一輪比", "- runs/old_one、runs/tracked：以前的", "- evidence/run9：證據", "- runs/late：可以刪"]
+        k.ran(who, "", lambda: f502_write(k.repo, {rel: text}), tool="Write", ended=False, file_path=str(k.repo / rel), content=text if said is None else said)
+    lines = [f"- runs/{name}{'/' if name == 'three' else ''}：可以刪" for name in own if name not in ("theirs_note", "kept_word")] + ["- runs/kept_word：這份要留，給下一輪比", "- runs/old_one、runs/tracked：以前的", "- evidence/run9：證據", "- runs/late：可以刪", "- runs/solo.log：可以刪"]
     write("a1", "RESUME_sim.md", "\n".join(lines) + "\n")
     write("a1", "REPORT_sim.md", "結果在 runs/reported\n")
     write("a1", "DIRECTOR/orders/WO-007.md", "完成條件：看 runs/ordered\n")
@@ -293,11 +294,16 @@ def room_655(top):
     write("other1", "RESUME_other.md", "- runs/both_notes 我也要用\n")
     k.ran("other1", "cat runs/used/a.txt")
     k.ran("a2", "cat RESUME_sim.md", ended=False)  # another one only read the progress file
+    blob = git("hash-object", "-w", "src/keep.txt").stdout.strip()  # runs/once was in the history once; the file itself is not touched
+    git("update-index", "--add", "--cacheinfo", f"100644,{blob},runs/once/a.txt")
+    git("commit", "-q", "-m", "y")
+    git("rm", "-q", "--cached", "runs/once/a.txt")
+    git("commit", "-q", "-m", "z")
     time.sleep(4.5)
     _write_text(k.repo / "RESUME_changed.md", "runs/restless 不要刪\n")  # nobody's call: somebody else changed it
-    return {"its own output": ("runs/one", True), "a second one": ("runs/two", True), "a file in it": ("runs/three/a.txt", True), "the note says keep: shown, not guessed": ("runs/kept_word", True), "a name with a blank": ("runs/話 資料", True),
+    return {"its own output": ("runs/one", True), "a second one": ("runs/two", True), "one file it named itself": ("runs/solo.log", True), "the note says keep: shown, not guessed": ("runs/kept_word", True), "a name with a blank": ("runs/話 資料", True),
             "another line uses it": ("runs/used", False), "a report names it": ("runs/reported", False), "an order names it": ("runs/ordered", False), "a review pack names it": ("runs/packed", False),
-            "the progress file of another line names it": ("runs/theirs_note", False), "two lines name it": ("runs/both_notes", False), "same name, there before": ("runs/old_one", False), "in git": ("runs/tracked", False),
+            "the progress file of another line names it": ("runs/theirs_note", False), "two lines name it": ("runs/both_notes", False), "same name, there before": ("runs/old_one", False), "in git": ("runs/tracked", False), "was in git once": ("runs/once", False), "a file in it that no call of it named": ("runs/three/a.txt", False),
             "a link in it": ("runs/linked", False), "a report in it": ("runs/has_report", False), "evidence": ("evidence/run9", False), "its note was changed by somebody else": ("runs/restless", False), "not there": ("runs/late", False)}, k
 
 
@@ -315,9 +321,9 @@ def test_620_655_its_own_progress_file_does_not_stop_the_move(tmp):
             return {name: (module.asks_first(k.call(f'rm -rf "{path}"', "a1")) or [None, None, ""])[2] for name, (path, _) in cases.items() if not only or name in only}
     guard = load_tool_240("hook_guard")
     said = looked(guard)
-    check("620 655 a delete itself is stopped, every one", all(said.values()), [n for n, text in said.items() if not text])
+    check("620 655 a delete itself is stopped, but for what git gives back and what is not there", {n for n, text in said.items() if not text} == {"in git", "not there"}, [n for n, text in said.items() if not text])
     good, bad = [n for n, (_, may) in cases.items() if may], [n for n, (_, may) in cases.items() if not may]
-    check(f"620 655 its own ({len(good)}): the line that moves it, and what its note says", all("--trash" in (show(said[n]) or "") and "--noted" in show(said[n]) and "RESUME_sim.md:" in said[n] for n in good), {n: said[n] for n in good if not show(said[n])})
+    check(f"620 655 its own ({len(good)}): the line that moves it, and what its note says", all("--trash" in (show(said[n]) or "") and "--noted" in show(said[n]) and "RESUME_sim.md:" in said[n] for n in good), {n: said[n] for n in good if "--noted" not in (show(said[n]) or "") or "RESUME_sim.md:" not in said[n]})
     check("620 655 a note that says keep is there to be read", "這份要留，給下一輪比" in said["the note says keep: shown, not guessed"] and "寫著要留，就不要搬" in said["the note says keep: shown, not guessed"])
     check(f"620 655 the others ({len(bad)}): asked, nothing offered", not any(show(said[n]) for n in bad), {n: said[n] for n in bad if show(said[n])})
     move = f'python -I -X utf8 "{(TOOLS / "delete_guard.py").as_posix()}" --trash '
@@ -353,7 +359,7 @@ def test_620_655_its_own_progress_file_does_not_stop_the_move(tmp):
     for name, case, swap in (("a report counts as a note", "a report names it", ('NOTED, PROGRESS = "--noted", re.compile(r"(?i)^resume.*', 'NOTED, PROGRESS = "--noted", re.compile(r"(?i)^(?:resume|report).*')),
                              ("whose the thing is", "same name, there before", ("    if not made_alone(call, path, found, end) or not made_alone(call, note,", "    if not made_alone(call, note,")),
                              ("whose the note is", "its note was changed by somebody else", ("(note, os.lstat(note))], end, reads=True):\n        return False\n    said = []", "(note, os.lstat(note))], end, reads=True):\n        pass\n    return True\n    said = []")),
-                             ("in git", "in git", ('    if found is None or load_runtime().git_folders(base)[0] and (git_text(base, "ls-files", "--", path) != "" or git_text(base, "log", "--all", "-1", "--format=%h", "--", path) != ""):\n        return False\n    if not made_alone(call, path, found, end) or',
+                             ("in git", "was in git once", ('    if found is None or load_runtime().git_folders(base)[0] and (git_text(base, "ls-files", "--", path) != "" or git_text(base, "log", "--all", "-1", "--format=%h", "--", path) != ""):\n        return False\n    if not made_alone(call, path, found, end) or',
                                                    "    if found is None:\n        return False\n    if"))):
         module = mutant(TOOLS / "hook_guard.py", [swap], "f620_655")
         if module is not None:
