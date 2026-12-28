@@ -89,6 +89,36 @@ def test_610_598_the_old_version_is_kept(tmp):
         through_unlink(tmp, "p598_old")
 
 
+def test_610_598_a_name_in_tmp(tmp):
+    """Git Bash on Windows: /tmp is the temporary folder of the user. A link there to the project: what is written over is kept, a new tool of the project is one."""
+    if os.name != "nt":
+        return check("598 /tmp: only Git Bash on Windows has another name for it", load_tool_240("have_it").here("/tmp/x", True) == "/tmp/x", "")
+    top, ways = through_project(tmp, "p598_tmp", {"src/note.txt": "old words\n"})
+    common, hints, have = load_tool_240("_common"), load_tool_240("rule_hints"), load_tool_240("have_it")
+    if "link" not in ways:
+        return
+    was = {k: os.environ.get(k) for k in ("TEMP", "TMP")}
+    write = lambda hints, tool, name: hints.before_work(tool, {"command": f"echo new > {name}"}, {"session_id": f"{tool} {id(hints)}", "cwd": str(top), "transcript_path": None, "agent_id": None})  # noqa: E731
+    try:
+        os.environ.update(TEMP=str(ways["link"].parent), TMP=str(ways["link"].parent))
+        got = write(hints, "Bash", "/tmp/link/src/note.txt")
+        found = common.trash_entries(top)
+        check("598 /tmp: the old version is kept, nobody is asked", got is None and [pathlib.Path(e["original"]).parent for e in found] == [top / "src"], (got, found))
+        write(hints, "PowerShell", "/tmp/link/src/note.txt")
+        check("598 /tmp: in PowerShell it is a folder of the disk", len(common.trash_entries(top)) == len(found), common.trash_entries(top))
+        new = lambda name, bash=True: [p.name for p in have.new_things({}, f"echo x > {name}", str(top), (top,), bash)]  # noqa: E731
+        check("598 /tmp: a new tool of the project, and one that is thrown away", [new("/tmp/link/src/tool.py"), new("/tmp/tool.py"), new("/tmp/link/src/tool.py", False)] == [["tool.py"], [], []],
+              [new("/tmp/link/src/tool.py"), new("/tmp/tool.py"), new("/tmp/link/src/tool.py", False)])
+        broken = mutant(TOOLS / "rule_hints.py", [(', bool(command) and tool != "PowerShell")', ")")], "p598_tmp")
+        if broken is not None:
+            write(broken, "Bash", "/tmp/link/src/note.txt")
+            killed("598 /tmp: as a folder of the disk", len(common.trash_entries(top)) == len(found))
+    finally:
+        for key, value in was.items():
+            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+        through_unlink(tmp, "p598_tmp")
+
+
 def test_610_598_what_is_written_into_the_list(tmp):
     """The to-do list, the plan and the log are looked at when they are written; through a link they were not known for what they are."""
     line = "# R\n\n## TODO\n一段話 - [ ] 存檔 owner=a due=2099-01-01\n"

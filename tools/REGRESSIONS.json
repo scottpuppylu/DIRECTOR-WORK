@@ -7136,6 +7136,14 @@
       "expect": "a delete whose name goes through a link in a scratch folder is asked about when the thing lies in a project, also by a pattern, after a cd, in PowerShell and with shred; a thing in a scratch folder, a link to another one, a link that leads nowhere and a temporary folder of the system that is a link itself are not"
     },
     {
+      "name": "test_610_598_guard_the_names_of_git_bash",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "on Windows a delete in Git Bash is judged by the file it means: /tmp is the temporary folder of the user and /c/x is a file of drive c, so a link in it that leads into a project is asked about by every way to write it; an ordinary file in /tmp is not, and in PowerShell /tmp stays a folder of the disk"
+    },
+    {
       "name": "test_610_598_guard_the_line_it_prints",
       "ki": "KI-598",
       "added": "6.1.0",
@@ -7222,6 +7230,14 @@
       "layer": "base",
       "suite": "tools/selftest.py",
       "expect": "in a project with no git that was opened through a link, a link to a folder of it or a short name, the version before a write is kept once and comes back in its real place; a file beside the project, one in the recycle folder and a new one are not kept"
+    },
+    {
+      "name": "test_610_598_a_name_in_tmp",
+      "ki": "KI-598",
+      "added": "6.1.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "in Git Bash on Windows a file of the project named through a link in /tmp is kept before it is written over, and a new tool of the project written that way brings the list; a draft in /tmp does not"
     },
     {
       "name": "test_610_598_what_is_written_into_the_list",

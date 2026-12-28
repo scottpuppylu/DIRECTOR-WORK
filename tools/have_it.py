@@ -705,7 +705,7 @@ SAID_LINES = "said_lines.json"  # what a conversation was told: rule_hints.SAID_
 PASSING = {"temp", "tmp", "scratchpad", "$recycle.bin"}  # folders of what is thrown away again
 
 
-def new_things(tool_input, command, cwd, inside=()):
+def new_things(tool_input, command, cwd, inside=(), bash=False):
     """The scripts and tables this call is about to make: files that are not there yet, by where it writes, not by the names its text speaks of. What goes into a temporary
     folder that is not in the project (INSIDE), and a report or notes with a table in it, is no new tool."""
     at, names, text = pathlib.Path(cwd or "."), [], command
@@ -714,9 +714,9 @@ def new_things(tool_input, command, cwd, inside=()):
             return []
         for m in MADE.finditer(_load("hook_guard").strip_heredocs(command) if "<<" in command else command):
             if m["cd"]:
-                at = at / here(m["cd"])
+                at = at / here(m["cd"], bash)
             else:
-                names.append(at / here(m["to"] or m["put"]))
+                names.append(at / here(m["to"] or m["put"], bash))
     else:
         name, _, text = named_in(tool_input, "", cwd)
         names = [at / here(n) for n in name]
@@ -725,7 +725,7 @@ def new_things(tool_input, command, cwd, inside=()):
         table = path.suffix.lower() in (".tsv", ".csv", ".xlsx") or path.suffix.lower() == ".md" and re.search(r"(?m)^\s*\|[\s:|-]*--[\s:|-]*$", text)
         if not (SCRIPT.search(path.name) or table and not NOT_IN_USE.search(path.name)) or path.exists():
             continue
-        if PASSING & {x.lower() for x in path.parts}:
+        if PASSING & {x.lower() for x in path.parts} or bash and pathlib.Path(here("/tmp", True)) in path.parents:
             below = _load("_runtime").below  # KI-598: the project may be open through a link
             if not any(below(top, path) for top in inside if top):
                 continue
@@ -817,8 +817,10 @@ def said_first(text, name):
     return re.sub(r"\s+", " ", f"{pathlib.PurePath(name).stem.replace('_', ' ').replace('-', ' ')} {re.sub(r'(?m)^[ ]*(?:#|//|/?[*]+)', '', found[1]) if found else ''}")[:300].strip()
 
 
-def here(name):
-    """A path as this system has it: Git Bash writes the letter of a drive as the first folder."""
+def here(name, bash=False):
+    """A path as this system has it: Git Bash writes the letter of a drive as the first folder, and (BASH: it is on a line of it) /tmp is the user's temporary one."""
+    if bash and name[:1] == "/":  # KI-598
+        return _load("_runtime").git_bash(name)
     return re.sub(r"^/([A-Za-z])(?=/)", r"\1:", name) if os.name == "nt" else name
 
 

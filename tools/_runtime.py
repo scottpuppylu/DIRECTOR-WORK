@@ -859,6 +859,16 @@ def below(top, path):
     return None
 
 
+def git_bash(text):
+    """KI-598: the path a line of Git Bash names, as Windows has it: /c/x lies on drive c, and /tmp is the temporary folder of the user. Only for such a line:
+    in PowerShell /tmp is a folder of the disk. Anywhere else a path is what it says."""
+    if os.name != "nt" or text[:1] != "/":
+        return text
+    temp = os.environ.get("TMP") or os.environ.get("TEMP") or tempfile.gettempdir()
+    text = re.sub(r"(?i)^/(?:\./|[^/]+/\.\./)*tmp(?=/|$)", lambda _: temp.replace("\\", "/").rstrip("/"), text)
+    return re.sub(r"^/(?:\./|[^/]+/\.\./)*(?:cygdrive/)?([A-Za-z])(?=/|$)", r"\1:", text)
+
+
 def project_state(folder, passed=False):
     """The state folder of the project FOLDER is in: that of its DIRECTOR folder (the one with the log, else with director_work.json), or None.
     Looked for from FOLDER up to the top of its checkout, so a worktree and a repo inside a repo keep their own. KI-521: a wide() folder above that

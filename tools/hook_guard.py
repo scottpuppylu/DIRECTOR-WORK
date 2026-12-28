@@ -4283,21 +4283,45 @@ VALUE_OPTS = {"-erroraction", "-ea", "-warningaction", "-wa", "-filter", "-inclu
               "-maxdepth", "-mindepth", "-mtime", "-newer", "-path", "-iname"}
 
 
-def plain_name(text, cwd):
+@functools.lru_cache(maxsize=1)
+def git_bash():
+    """_runtime.git_bash, loaded once: a delete can name many files."""
+    return load_runtime().git_bash
+
+
+def bash_name(text, cwd):
+    """KI-598: what a Git Bash line on Windows names with TEXT (variables expanded, / separators): its own names (_runtime.git_bash), and a .. behind a link
+    goes up from where the link leads. The guard read /c/x and /tmp/x as folders of the disk it runs on, found nothing there, and asked about nothing."""
+    if os.name != "nt":
+        return text
+    text = git_bash()(text) if text[:1] == "/" else text
+    while (up := re.search(r"(?<=[^/.])/\.\.(?=/|$)", text)) and not re.search(r"[*?$%`]", text[:up.start()]):
+        text = os.path.dirname(os.path.realpath(os.path.join(cwd or os.getcwd(), text[:up.start()]))).replace("\\", "/").rstrip("/") + (text[up.end():] or "/")
+    return text
+
+
+def named_path(word, written, cwd, bash):
+    """arg_path() of a word of a delete that stands as WRITTEN once it is expanded; BASH: on a line of Git Bash."""
+    named = bash_name(written, cwd) if bash else written
+    return arg_path(word if named == written else named, cwd)
+
+
+def plain_name(text, cwd, bash=False):
     """(name, path) of a name whose $ is a character ('~$offer.docx', what Word leaves behind): nothing in it is expanded (KI-437)."""
     written = text.replace("\\", "/")
     if re.search(r"[*?%`\[]", written):
         return written, None
+    text = bash_name(written, cwd) if bash else text
     return written, rule_path("./" + text if re.match(r"~[^/\\]", text) else text, cwd)
 
 
-def names_in(word, ps, cwd):
+def names_in(word, ps, cwd, bash=False):
     """[(name, path or None)] one word of a delete stands for (6.0.0): each name of a PowerShell or cmd list a,b on its own, and the word as it
     is when there is such a file. None: known only when it runs (a variable, a pattern that finds something)."""
     text, parts = str(word), [a for a in getattr(word, "alts", ()) or () if a != word]
     given = len(parts) == 1 and "," not in text  # $f, and the line gave it one value
     if getattr(word, "plain", False):
-        return [plain_name(part, cwd) for part in dict.fromkeys(p for p in parts or [text] if p.strip())]
+        return [plain_name(part, cwd, bash) for part in dict.fromkeys(p for p in parts or [text] if p.strip())]
     if getattr(word, "unknown", False) or ps and not given and (word.startswith("@") or re.search(r"(?i)\$(?!env:|\{env:|home\b)", text)):
         return [(text, None)]
     listed = "," in text or not ps and re.search(r"[;=]", text)
@@ -4309,7 +4333,7 @@ def names_in(word, ps, cwd):
     out = []
     for part in dict.fromkeys([p for p in parts if p.strip()] + [text] * bool(listed and os.path.lexists(arg_path(text, cwd)))):
         written = os.path.expanduser(os.path.expandvars(re.sub(r"\$\{env:(\w+)\}|\$env:(\w+)", lambda v: os.environ.get(v[1] or v[2], v[0]), part, flags=re.I))).replace("\\", "/")
-        full = None if re.search(r"[*?$%`]", written) else arg_path(part, cwd)
+        full = None if re.search(r"[*?$%`]", written) else named_path(part, written, cwd, bash)
         if full and "[" in written and [p for p in glob.glob(full) if arg_path(p, cwd) != full]:
             full = None
         out.append((written, full))
@@ -4345,7 +4369,7 @@ def names_taken(data, commands, cwd, home):
             found = [(" ".join(rest), None)] if words is None or goes_on else [n for w in words if w.strip() or getattr(w, "unknown", False) for n in names_in(w, rest.ps, cwd)]
         else:
             found = delete_targets(data, [(name, rest)], cwd, home)
-            found = [n for w, full in found for n in (names_in(w, False, cwd) if full and re.search(r"[,\[]", w) else [(w, full)])]
+            found = [n for w, full in found for n in (names_in(w, False, cwd, True) if full and re.search(r"[,\[]", w) else [(w, full)])]
         out += found or [(" ".join([name, *rest]), None)]
     return out
 
@@ -4374,13 +4398,13 @@ def delete_targets(data, commands, cwd, home):
             # cannot see, like a wildcard; it is written as those folders / patterns, so a scratch folder still counts
             # 5.1.0 KI-298: S=.../scratchpad; rm -rf "$S/x": the one value the line gives the name
             if getattr(word, "plain", False):
-                out += names_in(word, bool(rest.ps), cwd)
+                out += names_in(word, bool(rest.ps), cwd, not (rest.ps or rest.cmd))
                 continue
             alts = {a for a in getattr(word, "alts", ()) or () if a != word}
             for one in (list(getattr(rest, "piped", ())) or [word]) if word == "{}" else [alts.pop() if len(alts) == 1 else word]:
                 written = os.path.expanduser(os.path.expandvars(re.sub(
                     r"\$env:(\w+)", lambda v: os.environ.get(v.group(1), v.group(0)), one, flags=re.I))).replace("\\", "/")
-                out.append((written, None if re.search(r"[*?$%`]", written) or word == "{}" else arg_path(one, cwd)))
+                out.append((written, None if re.search(r"[*?$%`]", written) or word == "{}" else named_path(one, written, cwd, not (rest.ps or rest.cmd))))
     return out
 
 
@@ -4541,7 +4565,7 @@ def delete_folder(commands, cwd, command, shell):
         return cwd or os.getcwd()
     if len(moves) > 1 or moves[0][0] or len(moves[0][1]) != 1 or re.search(r"[$%`*?]", moves[0][1][0]):
         return None
-    folder = arg_path(moves[0][1][0], cwd)
+    folder = arg_path(bash_name(str(moves[0][1][0]).replace("\\", "/"), cwd) if shell == "bash" else moves[0][1][0], cwd)
     return folder if os.path.isdir(folder) and goes_there(command, shell) else None
 
 
@@ -5087,12 +5111,12 @@ def others_note(others, total, cwd):
     return f"{total} 個檔裡有 {len(short)} 個不是這段對話做的：{' '.join(quote_blank(p) for p in short[:20])}{more}"
 
 
-def lies_in(word, cwd, scratch, follow=False):
+def lies_in(word, cwd, scratch, follow=False, bash=True):
     """KI-598: where the things this word of a delete names really lie, links followed. A link to a file, or one that leads nowhere, is itself what goes,
     so its own folder counts (not with FOLLOW: shred writes over the file behind it); a link to a folder counts as that folder, for some programs go
     into it. What only the shell knows ($NAME) is read as far as it is written, and not at all before SCRATCH(text) names a scratch folder."""
     text, cwd = os.path.expanduser(str(word)).replace("\\", "/"), cwd or os.getcwd()
-    text = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:", text) if os.name == "nt" else text
+    text = bash_name(text, cwd) if bash else text
 
     def real(path):
         if follow or path.endswith("/") or os.path.isdir(os.path.join(cwd, path)):
@@ -5161,7 +5185,7 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
     roots, evidence = temp_places(call or {"cwd": cwd}) if scratch else ([], [])
     if scratch:  # 6.1.0 (KI-598): it has to lie in one too: a link in a scratch folder can lead into a project. The folder of the system may be a link itself
         follow = any(name.lower() == "shred" for name, _ in commands)
-        scratch = all(by_name(real) or any((real + "/").startswith(r + "/") for r in roots) for word, _ in named for real in lies_in(word, base or cwd, by_name, follow))
+        scratch = all(by_name(real) or any((real + "/").startswith(r + "/") for r in roots) for word, _ in named for real in lies_in(word, base or cwd, by_name, follow, shell == "bash"))
     if scratch and call:  # 6.1.0 (KI-541): the whole folder of the system or the project, and evidence, are nobody's scratch
         places = [full or rule_path(os.path.dirname(word), cwd) for word, full in named]
         scratch = not any(p.rstrip("/") in roots or any((p + "/").startswith(e + "/") or (e + "/").startswith(p + "/") for e in evidence) for p in places)
@@ -5175,7 +5199,8 @@ def delete_check(data, hits, commands, cwd, home, now=None, call=None):
         return rest
     files = None
     if named and call and base:
-        files = files_taken([(w, full and arg_path(w, base)) for w, full in (wide if scratch else named)], base)
+        files = files_taken([(w, full and arg_path(w, base)) for w, full in wide] if scratch else [
+            (bash_name(w, base) if shell == "bash" else w, full and named_path(w, w, base, shell == "bash")) for w, full in named], base)
     own, others = (made_by(call, files, cwd) if files else None) or ([], [])
     if scratch:
         others = [p for p in others if not any(under_glob(g, p.replace("\\", "/"), home) for g in cache)]
