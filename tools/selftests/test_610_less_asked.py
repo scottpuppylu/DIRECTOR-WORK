@@ -275,17 +275,16 @@ def room_655(top):
     git("commit", "-q", "-m", "x")
     _write_text(k.repo / "RESUME_theirs.md", "runs/theirs_note 還要用\n")
     time.sleep(4.5)
-    own = ("one", "two", "three", "kept_word", "話 資料", "used", "reported", "ordered", "packed", "theirs_note", "both_notes", "linked", "has_report", "restless", "once")
+    own = ("one", "two", "three", "kept_word", "話 資料", "used", "reported", "ordered", "packed", "theirs_note", "both_notes", "linked", "has_report", "restless", "once", "v1.2")
     for name in own:
         k.ran("a1", f'python tools/sim.py --out "runs/{name}"', lambda name=name: put_541(k.repo / "runs" / name, "a.txt", "deep/b.bin"), ended=False)
-    k.ran("a1", "python tools/sim.py > runs/solo.log", lambda: put_541(k.repo / "runs", "solo.log"), ended=False)
     k.ran("a1", "python tools/sim.py --out evidence/run9", lambda: put_541(k.repo / "evidence/run9", "a.txt"), ended=False)
     k.ran("a1", f"ln -s ../../src {k.repo.as_posix()}/runs/linked/way", lambda: junction_541(k.repo / "runs/linked/way", k.repo / "src"), ended=False)
     k.ran("a1", "python report.py --to runs/has_report", lambda: put_541(k.repo / "runs/has_report", "REPORT_1.md"), ended=False)
 
     def write(who, rel, text, said=None):
         k.ran(who, "", lambda: f502_write(k.repo, {rel: text}), tool="Write", ended=False, file_path=str(k.repo / rel), content=text if said is None else said)
-    lines = [f"- runs/{name}{'/' if name == 'three' else ''}：可以刪" for name in own if name not in ("theirs_note", "kept_word")] + ["- runs/kept_word：這份要留，給下一輪比", "- runs/old_one、runs/tracked：以前的", "- evidence/run9：證據", "- runs/late：可以刪", "- runs/solo.log：可以刪"]
+    lines = [f"- runs/{name}{'/' if name == 'three' else ''}：可以刪" for name in own if name not in ("theirs_note", "kept_word")] + ["- runs/kept_word：這份要留，給下一輪比", "- runs/old_one、runs/tracked：以前的", "- evidence/run9：證據", "- runs/late：可以刪"]
     write("a1", "RESUME_sim.md", "\n".join(lines) + "\n")
     write("a1", "REPORT_sim.md", "結果在 runs/reported\n")
     write("a1", "DIRECTOR/orders/WO-007.md", "完成條件：看 runs/ordered\n")
@@ -301,7 +300,7 @@ def room_655(top):
     git("commit", "-q", "-m", "z")
     time.sleep(4.5)
     _write_text(k.repo / "RESUME_changed.md", "runs/restless 不要刪\n")  # nobody's call: somebody else changed it
-    return {"its own output": ("runs/one", True), "a second one": ("runs/two", True), "one file it named itself": ("runs/solo.log", True), "the note says keep: shown, not guessed": ("runs/kept_word", True), "a name with a blank": ("runs/話 資料", True),
+    return {"its own output": ("runs/one", True), "a second one": ("runs/two", True), "a name with dots": ("runs/v1.2", True), "the note says keep: shown, not guessed": ("runs/kept_word", True), "a name with a blank": ("runs/話 資料", True),
             "another line uses it": ("runs/used", False), "a report names it": ("runs/reported", False), "an order names it": ("runs/ordered", False), "a review pack names it": ("runs/packed", False),
             "the progress file of another line names it": ("runs/theirs_note", False), "two lines name it": ("runs/both_notes", False), "same name, there before": ("runs/old_one", False), "in git": ("runs/tracked", False), "was in git once": ("runs/once", False), "a file in it that no call of it named": ("runs/three/a.txt", False),
             "a link in it": ("runs/linked", False), "a report in it": ("runs/has_report", False), "evidence": ("evidence/run9", False), "its note was changed by somebody else": ("runs/restless", False), "not there": ("runs/late", False)}, k
