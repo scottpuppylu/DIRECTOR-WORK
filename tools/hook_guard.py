@@ -4739,9 +4739,14 @@ def all_in(path, end):
     return out
 
 
+TALKS = object()  # KI-649: where a check keeps the list for its next path, in its own copy of the call; no key of a host is like it
+
+
 def talks_of(call):
     """(the files of this conversation, those of the other ones of the host). A subagent has its own alone; the conversation the user writes in has those of
     its subagents too, but for one that is still at work."""
+    if TALKS in call:
+        return call[TALKS]
     mine, consent = agent_transcript(call), load_consent()
     if mine is None:
         return [], []
@@ -4753,7 +4758,9 @@ def talks_of(call):
         if time.time() - os.path.getmtime(path) > AT_REST or re.search(rb'"stop_reason":\s*"end_turn"', last):
             own.append(path)
     root = next((p for p in top.parents if os.path.normcase(p.name) == "projects"), top.parent)
-    return own, [str(p) for p in root.rglob("*.jsonl") if str(p) not in own and rule_path(str(p), None) not in {rule_path(o, None) for o in own}]
+    same = {rule_path(o, None) for o in own}  # KI-649: once, not again for each file of the host (4,400 files x 86 agents ran out of the 40 s)
+    call[TALKS] = own, [str(p) for p in root.rglob("*.jsonl") if str(p) not in own and rule_path(str(p), None) not in same]
+    return call[TALKS]
 
 
 def names_place(given, folder, path, loose=True):
@@ -4801,7 +4808,7 @@ def made_alone(call, path, found, end):
 def own_temp(call, named, commands, cwd):
     """May this delete go without a question? All of it was made by this conversation, in a temporary folder and not the whole of one, never was in git, has no
     link in it or on the way to it, is no evidence and is named by no report, and nobody else's file lies in it. Not known is no."""
-    end, line = time.monotonic() + TEMP_SECONDS, line_text(call)
+    end, line, call = time.monotonic() + TEMP_SECONDS, line_text(call), dict(call)
     if not named or HIDDEN_NAMES[call.get("tool_name") == "PowerShell"].search(line):
         return False
     try:
@@ -4912,7 +4919,7 @@ def used_by_another(call, path, end):
 def must_stay(call, paths, alone=False):
     """(the project's top, "" or why one of PATHS may not go to its recycle folder without a question). ALONE: the program itself asks; what another
     conversation does was looked at by the hook. Not known is a reason."""
-    end = time.monotonic() + TEMP_SECONDS
+    end, call = time.monotonic() + TEMP_SECONDS, dict(call)
     try:
         top, director = project_folder(call.get("cwd"))
         if top is None:
@@ -4978,7 +4985,8 @@ def spare_root(real, roots, home):
 def spare_place(call, paths, alone=False):
     """KI-574: (the folder whose recycle folder takes PATHS, ""), or (None, why not), for things outside every project: only what this conversation made itself
     and no other one uses. ALONE: the program itself asks; whose they are was looked at by the hook. Not known is a reason."""
-    end, cwd = time.monotonic() + TEMP_SECONDS, call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
+    end, call = time.monotonic() + TEMP_SECONDS, dict(call)
+    cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
     try:
         rt, spots = load_runtime(), set()
         if rt.project_rule("own_scratch", cwd):
