@@ -624,6 +624,8 @@ ROUNDS_602 = {  # KI-602: four versions pushed together on 2026-12-28: when each
     "agy": "39+19 32+123 27+13 79+216 157+285 179+208 285+270 364+125 464+235 491+172 527+167 680+237 724+289 778+623 786+252 916+261 920+212 945+248 965+200 998+245 1044+320 1075+156 1081+156 1124+127 1145+376 1168+274 1194+121 1195+97 1235+185 1255+135 1295+234 1371+82 1410+245 1432+267 1532+68 1557+218 1606+391 1650+305 1658+102 1664+169 1696+209 1740+240 1751+216",
 }
 
+AGAIN_633 = "4+113 4+164 4+9 736+645 845+353 884+484 905+260 1038+399 1113+409 1189+378 1200+188 1245+482 1287+312 1353+363 1390+285 1402+142 1535+210 1570+234 1596+352 1618+302 1678+116 1808+215 1833+393 1852+283 1862+307 1891+196 1908+301 1923+156 1928+159"  # KI-633: a round of agy of the same day, as above (`gitleaks` is third)
+
 
 def test_610_602_a_round_is_as_long_as_by_itself(tmp):
     """Four versions ran at the same time on one account, and each was told that it took half an hour: the machines the others had were counted as its own time. Now a
@@ -661,6 +663,40 @@ def test_610_602_a_round_is_as_long_as_by_itself(tmp):
                              ("a plan that takes long", [(0, 420), (0, 120), (420, 240)], (True, "WARN", 11.0, 11.0, 0.0)), ("nobody else was there: as long as it was", [*small, *[(60, 300)] * 10], (True, "OK", 6.0, 6.0, 0.0))):
         check(f"602 by itself: {what}", told(rows) == want, told(rows))
     check("602 a job that does not say when it was made: when it started counts", told([*small, (60, 630)], made=False)[:3] == (True, "WARN", 11.5), told([*small, (60, 630)], made=False))
+
+    def twice(rows, new=None, made=0, others=0, asked=True):
+        """What is said of a round, and when some of its machines were started again (NEW: their hours), MADE seconds after the start: every job is made anew then, the others
+        keep their hours. ASKED: GitHub says how it was the first time."""
+        at = lambda second: (begun + datetime.timedelta(seconds=second)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        rows = [tuple(map(int, row.split("+"))) for row in rows.split()]
+        ready = sum(rows[0])
+        jobs = lambda rows, tries: [{"name": {0: "plan", 1: "fast"}.get(n, f"chosen ({n})"), "created_at": at(made if tries > 1 else ready * (s >= ready)), "started_at": at(s), "completed_at": at(s + took), "conclusion": "success", "run_attempt": tries}  # noqa: E731
+                                    for n, (s, took) in enumerate(rows)]
+        asks = {"actions/runs/77": {"created_at": at(0)}, "actions/runs/77/attempts/1/jobs?per_page=100": {"jobs": jobs(rows, 1) if asked else []}}
+        now = [(new or {}).get(n, row) for n, row in enumerate(rows)]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            good = round_in_time(jobs(now, 2 if new else 1), collections.Counter(test_gate=9), lambda path: json.dumps(asks.get(path.split("/", 3)[-1], {})).encode(), {"GITHUB_REPOSITORY": "me/repo", "GITHUB_RUN_ID": "77"}, others)
+        said = re.match(r"ROUND_TIME: (OK|WARN|FAIL) ([\d.]+) minutes by itself .*; ([\d.]+) minutes from the start to the last machine, [\d.]+ of them in line behind other rounds( or until it was started again)?; ", out.getvalue())
+        return (good, said[1], float(said[2]), float(said[3]), bool(said[4])) if said else (good, out.getvalue())
+    again = {8: (2312, 491)}, 2269, 60  # what that round was the second time; its plan waited 60 s for the base
+    first, second, next_day, not_told = twice(AGAIN_633, others=60), twice(AGAIN_633, *again), twice(AGAIN_633, {8: (90043, 491)}, 90000, 60), twice(AGAIN_633, *again, asked=False)
+    check("633 the first time", first == (True, "WARN", 11.6, 37.1, False), first)
+    check("633 the one that was red started again: as long as its machines worked, not what lies between", second == (True, "WARN", 11.6, 46.7, True), second)
+    check("633 started again the next day: the same", next_day[:3] == second[:3], next_day)
+    check("633 nobody says how it was the first time: the one that ran again comes last", not_told[:3] == (True, "WARN", 13.0), not_told)
+    whole = {n: (90000 + start, seconds) for n, (start, seconds) in enumerate(tuple(map(int, row.split("+"))) for row in AGAIN_633.split())}
+    check("633 all of it started again: the same", twice(AGAIN_633, whole, 90000, 60)[:3] == first[:3], twice(AGAIN_633, whole, 90000, 60))
+    long = "4+116 4+164 4+9 120+844 140+200"
+    for what, got in (("the first time", twice(long)), ("another one is started again", twice(long, {4: (2010, 200)}, 2000)), ("that one is started again", twice("4+116 4+164 4+9 120+60 140+200", {3: (2010, 844)}, 2000))):
+        check(f"633 a machine that works 14 minutes after a plan of two, {what}: red", got[:3] == (False, "FAIL", 16.0), got)
+    before = mutant(pathlib.Path(__file__).parents[1] / "selftest.py", [('    if again:  # 6.1.0 (KI-633)', '    if False:  # 6.1.0 (KI-633)')], "ki633")
+    now = round_in_time
+    try:
+        twice.__globals__["round_in_time"] = before.round_in_time if before else now
+        killed("633 the time between the two counts as work", before and twice(AGAIN_633, *again)[:3] == (False, "FAIL", 46.7))
+    finally:
+        twice.__globals__["round_in_time"] = now
     wrong = lambda: [name for name, rows in ROUNDS_602.items() if told(rows) != wants[name]]  # noqa: E731
     keep = by_itself
     try:

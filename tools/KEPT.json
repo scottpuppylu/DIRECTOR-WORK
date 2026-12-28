@@ -42,8 +42,20 @@
   {
    "kind": "check",
    "name": "ki425 the check before an action takes two seconds at most",
-   "now": "ki425 the check before an action takes at most six times a plain reading of the conversation",
-   "because": "KI-501：固定 2.0 秒在慢的機器上 2.02 秒就紅；改和同一台機器讀同一份檔的時間比，上限沒有放寬"
+   "now": "ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it",
+   "because": "KI-501、KI-634：看秒數、看倍數在慢的機器上都會紅；改數對話檔讀了幾遍、解析了多少，和現在做的一樣多，多讀一遍就紅"
+  },
+  {
+   "kind": "check",
+   "name": "ki425 the check before an action takes at most six times a plain reading of the conversation",
+   "now": "ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it",
+   "because": "KI-634：電腦忙時量到 6.1 倍就紅；改數對話檔讀了幾遍、解析了多少，多讀一遍就紅"
+  },
+  {
+   "kind": "check",
+   "name": "ki 011: the start time is Unix seconds (within 10 s of time.time())",
+   "now": "ki 011: the start time is Unix seconds (between the moments before and after the start)",
+   "because": "KI-631：電腦忙時晚 10 秒才讀到就紅；改看它落在啟動前後兩個時刻之間，比原來準"
   },
   {
    "kind": "check",

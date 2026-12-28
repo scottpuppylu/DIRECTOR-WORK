@@ -223,7 +223,9 @@ def smart_run(argv, *rest, **more):
     script = None if rest else can_answer(argv, more)
     if script is None:
         CALLS["started"] += 1
-        if SLOW > 1 and (more.get("timeout") or 0) >= 20:
+        if CLOCK:
+            CLOCK(argv, more.pop("timeout", None))
+        elif SLOW > 1 and (more.get("timeout") or 0) >= 20:
             more["timeout"] *= SLOW
         return REAL_RUN(argv, *rest, **more)
     CALLS["inside"] += 1
@@ -239,6 +241,43 @@ def smart_run(argv, *rest, **more):
     if more.get("check"):
         done.check_returncode()
     return done
+
+
+CLOCK = None  # while own_clock() holds: told of each program that is started, with its time limit
+
+
+@contextlib.contextmanager
+def own_clock(takes=lambda argv: 0):
+    """6.1.0 (KI-631, 632): a clock that goes on only by what is slept and by TAKES(argv) seconds for each program, so that what comes out follows from what was done and not from how fast this
+    computer is. A program with a time limit shorter than that is late at once, any other is waited for to its end. For tools that are loaded or answered in this process.
+    Gives its steps: sum() of them is what went by."""
+    global CLOCK
+    kept, steps = (time.time, time.monotonic, time.sleep, CLOCK), []
+
+    def program(argv, limit):
+        steps.append(takes(argv) if limit is None else min(limit + 0.01, takes(argv)))
+        if limit is not None and limit < takes(argv):
+            raise subprocess.TimeoutExpired(argv, limit)
+    time.time, time.monotonic, time.sleep, CLOCK = lambda: kept[0]() + sum(steps), lambda: 1000.0 + sum(steps), steps.append, program
+    try:
+        yield steps
+    finally:
+        time.time, time.monotonic, time.sleep, CLOCK = kept
+
+
+# 6.1.0: these look at a few small files, or ask git one question, through a rule that stops looking after 2 to 10 seconds: here the seconds stand still
+STANDS_STILL = {"test_b20_496_a_yes_for_one_time_taken_back_elsewhere", "test_b20_guard_a_yes_lets_it_go", "test_b20_guard_mirror_copy",
+                "test_fix7_a_scratch_folder_of_another_name", "test_ki_369_own_scratch_folder", "test_ki_375_what_the_user_said_since"}
+
+
+def effort(work):
+    """6.1.0 (KI-634): the processor time WORK takes, counted in a fixed piece of work on this very computer: each the smallest of three, in turns. A slow computer, or another program beside it, does both the same."""
+    def once(job):
+        start = time.process_time()
+        job()
+        return time.process_time() - start
+    rows = [(once(work), once(lambda: sum(range(4_000_000)))) for _ in range(3)]
+    return min(mine for mine, _ in rows) / min(unit for _, unit in rows)
 
 
 @contextlib.contextmanager
@@ -5681,8 +5720,6 @@ FAKE_CLAUDE = '''import json, os, sys, time
 mode = os.environ.get("FAKE_REVIEW_MODE", "block")
 with open(os.environ["FAKE_REVIEW_LOG"], "a", encoding="utf-8") as out:
     out.write(json.dumps({"argv": sys.argv[1:], "guard": os.environ.get("DW_HOOK_REVIEW")}) + "\\n")
-if mode == "sleep":
-    time.sleep(8)
 if mode == "exit1":
     sys.exit(1)
 if mode == "garbage":
@@ -5787,10 +5824,13 @@ def test_review(tmp):
         check(f"{mode} reply keeps the ask as unavailable", done.returncode == 0
               and f"(second-model review unavailable: {says})" in asked(done), done.stdout + done.stderr)
     quick = rules_copy("quick", review=dict(data["review"], timeout_s=1))
-    started = time.time()
-    done = hook(remove, mode="sleep", rules_file=quick)
-    check("a review past timeout_s keeps the ask", done.returncode == 0 and "unavailable: timed out" in asked(done)
-          and time.time() - started < 7, f"{time.time() - started:.1f}s {done.stdout}")
+    seen = len(calls())
+    with own_clock(lambda argv: 2 if str(fake) in map(str, argv) else 0):
+        done = hook(remove, mode="ok", rules_file=quick)
+    check("a review past timeout_s keeps the ask", done.returncode == 0 and "unavailable: timed out" in asked(done) and len(calls()) == seen, done.stdout)
+    with own_clock(lambda argv: 2 if str(fake) in map(str, argv) else 0):
+        done = hook(remove, mode="ok", rules_file=rules_copy("longer", review=dict(data["review"], timeout_s=3)))
+    check("a review within timeout_s is heard", done.returncode == 0 and "no objection" in asked(done), done.stdout)
     done = hook(remove, CLAUDE_CODE_EXECPATH="", PATH=str(empty_path))
     check("no claude at all keeps the ask", done.returncode == 0 and "unavailable: no claude executable" in asked(done),
           done.stdout + done.stderr)
@@ -11279,7 +11319,8 @@ def guarded(test, *args):
             LOOKING(test.__name__)
         # 6.0.0: a group of selftests/ gets a folder of its own: two that wrote the same name failed only when one run held both
         own = pathlib.Path(test.__code__.co_filename).parent.name == "selftests"
-        test(*(pathlib.Path(tempfile.mkdtemp(prefix="g_", dir=a)) if own and isinstance(a, pathlib.Path) else a for a in args))
+        with own_clock() if test.__name__ in STANDS_STILL else contextlib.nullcontext():
+            test(*(pathlib.Path(tempfile.mkdtemp(prefix="g_", dir=a)) if own and isinstance(a, pathlib.Path) else a for a in args))
         RAN_GROUPS.append(test.__name__)  # 5.1.0 KI-331
     except OSError as error:
         if installed_copy() and isinstance(error, FileNotFoundError) \
@@ -11843,10 +11884,19 @@ def round_in_time(jobs, took, api, env, others=0):
     if not done:
         print("ROUND_TIME: FAIL nobody could tell how long it took")
         return False
-    begun = json.loads(api(f"repos/{env.get('GITHUB_REPOSITORY')}/actions/runs/{env.get('GITHUB_RUN_ID')}") or b"{}").get("created_at")  # it waits some seconds before its first job is made
+    place = f"repos/{env.get('GITHUB_REPOSITORY')}/actions/runs/{env.get('GITHUB_RUN_ID')}"
+    begun = json.loads(api(place) or b"{}").get("created_at")  # it waits some seconds before its first job is made
     begun = at(begun) if begun else min(made for _, made, *_ in done)
-    alone, waited = (round(seconds / 60, 1) for seconds in (by_itself(done, begun, others), (max(end for *_, end in done) - begun).total_seconds()))
-    says = (f"{alone} minutes by itself (wanted: {WAIT_MINUTES}, at most {MOST_MINUTES}); {waited} minutes from the start to the last machine, {waited - alone:.1f} of them in line behind other rounds; "
+    again, own = any((job.get("run_attempt") or 1) > 1 for job in jobs), done
+    if again:  # 6.1.0 (KI-633): "re-run failed jobs" makes every job anew, also one that keeps its hours; how long the round stood still until then is no work. One that ran again counts with the time it took now, in the turn it had the first time
+        first = json.loads(api(f"{place}/attempts/1/jobs?per_page=100") or b"{}").get("jobs", [])
+        turns = {job["name"]: at(job["started_at"]) for job in first if job.get("started_at") and job.get("conclusion") != "skipped"}
+        planned = next((end for name, *_, end in done if name == "plan"), None)
+        own = [(name, planned and start >= planned, turns.get(name, start), end - start) for name, _, start, end in done]
+        planned = next((start + took_now for name, _, start, took_now in own if name == "plan"), None)
+        own = [(name, planned if after else begun, start, start + took_now) for name, after, start, took_now in own]
+    alone, waited = (round(seconds / 60, 1) for seconds in (by_itself(own, begun, others), (max(end for *_, end in done) - begun).total_seconds()))
+    says = (f"{alone} minutes by itself (wanted: {WAIT_MINUTES}, at most {MOST_MINUTES}); {waited} minutes from the start to the last machine, {waited - alone:.1f} of them in line behind other rounds{' or until it was started again' * again}; "
             f"{len(done)} machines, {sum((end - start).total_seconds() for *_, start, end in done) / 60:.0f} minutes together")
     if alone <= WAIT_MINUTES:
         print(f"ROUND_TIME: OK {says}")
@@ -23844,10 +23894,9 @@ def test_stop_wait_400b8g(tmp):
     table, left = pc.wait_gone([5, 6], 30, snap, step=0)
     check("stop B8g: waits until the stopped processes are gone, then stops waiting",
           left == [] and table == {} and len(calls) == 3, repr((table, left, len(calls))))
-    started = time.monotonic()
-    table, left = pc.wait_gone([5], 0.3, lambda: {5: (1, 0, "x", "x")}, step=0.05)
-    check("stop B8g: a process that does not end is still reported after the limit",
-          left == [5] and 0.25 <= time.monotonic() - started < 10, repr((left, time.monotonic() - started)))
+    with own_clock() as steps:
+        table, left = pc.wait_gone([5], 10, lambda: {5: (1, 0, "x", "x")})
+    check("stop B8g: a process that does not end is still reported after the limit", left == [5] and 9.9 < sum(steps) < 10.5, repr((left, sum(steps))))
     table, left = pc.wait_gone([5], 30, lambda: {5: (77, 0, "new", "new")}, before={5: (1, 0, "x", "x")}, step=0)
     check("stop B8g: a reused PID (other parent) is not waited for", left == [], repr(left))
     source = (TOOLS / "pause_ctl.py").read_text(encoding="utf-8")
@@ -26920,8 +26969,8 @@ def test_ki_011_pid_create_time(tmp):
         return "ended"
     try:
         p, born, before = sleeper()
-        check("ki 011: the start time is Unix seconds (within 10 s of time.time())",
-              born is not None and abs(born - before) < 10, f"{born} {before}")
+        check("ki 011: the start time is Unix seconds (between the moments before and after the start)",
+              born is not None and before - 1 <= born <= time.time() + 1, f"{born} {before}")
         pc.kill_tree(p.pid, [p.pid], born - 5)
         check("ki 011: a process that started after the table was read (a reused PID) is not ended",
               state(p, 1.5) == "alive")
@@ -29411,6 +29460,16 @@ def ki303_local_wrong(rt, folder):
     import io
     seen, said = io.StringIO(), None
     context = {"text": "hello", "files": ["a"]}
+    hangs = threading.dw_hangs = threading.Event()
+
+    class Runner(threading.Thread):  # out of time is the check that says it hangs, and no other: how fast this computer is decides nothing
+        def join(self, seconds=None):
+            while self.is_alive() and not hangs.is_set():
+                super().join(0.01)
+            if hangs.is_set() and seconds is None:
+                raise RuntimeError("waited for a check that hangs")
+            hangs.clear()
+    rt.threading = types.SimpleNamespace(**{**vars(threading), "Thread": Runner})
     try:
         with contextlib.redirect_stdout(seen):
             said = rt.local_checks("stop_gate", context, folder, seconds=2)
@@ -29460,7 +29519,7 @@ def test_ki_303_local_changes_shown(tmp):
             "b_warn.py": 'def check(gate, context):\n    return [("WARN", "fyi")]\n',
             "c_raises.py": "def check(gate, context):\n    raise ValueError('x')\n", "d_syntax.py": "def check(:\n",
             "e_exit.py": "def check(gate, context):\n    raise SystemExit(2)\n",
-            "f_hangs.py": "import time\ndef check(gate, context):\n    time.sleep(6)\n",
+            "f_hangs.py": "import threading\ndef check(gate, context):\n    threading.dw_hangs.set()\n    threading.Event().wait()\n",
             "g_level.py": 'def check(gate, context):\n    return [("STOP", "x")]\n',
             "h_other.py": 'GATES = ("dispatch_check",)\ndef check(gate, context):\n    return [("BLOCK", "h_other")]\n',
             "i_quiet.py": "def check(gate, context):\n    return None\n", "_helper.py": "raise ValueError('_helper')\n"}.items():
@@ -29469,6 +29528,7 @@ def test_ki_303_local_changes_shown(tmp):
     wrong = ki303_local_wrong(mutant(rt_path, [], "ki303_rt"), folder)
     check("ki303 local checks: block, warn, broken ones only warn", not wrong, str(wrong))
     for name, what, swaps in [
+        ("ki303_waits", "a check that hangs is waited for", [("            runner.join(seconds)\n", "            runner.join()\n")]),
         ("ki303_crash", "a check that exits ends the gate's answer", [("            except BaseException as error:  # noqa: BLE001 - sys.exit() in a check",
                                                                        "            except ValueError as error:  # noqa: BLE001 - sys.exit() in a check")]),
         ("ki303_gates", "GATES is not read", [('if gate in getattr(module, "GATES", (gate,)):', "if True:")]),
@@ -31387,34 +31447,45 @@ def test_ki_063_audit_lock_slow_machine(tmp):
             "tool_input": {"file_path": "missing.txt"}, "error": "File does not exist."}
 
     def append(log):
-        start = time.monotonic()
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "audit_log.py"), "append", "--log", str(log)],
                               input=json.dumps(call), capture_output=True, encoding="utf-8", errors="replace", timeout=120)
-        count = len(log.read_text(encoding="utf-8").splitlines()) if log.is_file() else 0
-        return done, count, time.monotonic() - start
+        return done, len(log.read_text(encoding="utf-8").splitlines()) if log.is_file() else 0, 0
 
-    log = folder / "held.jsonl"
-    lock = pathlib.Path(f"{log}.lock")
-    holder = subprocess.Popen([sys.executable, "-I", "-c",
-                               "import os, sys, time\nopen(sys.argv[1], 'x').close()\nprint('held', flush=True)\n"
-                               "time.sleep(7)\nos.remove(sys.argv[1])\n", str(lock)],
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
-    try:
-        ready = holder.stdout.readline().strip()
-        done, count, took = append(log)
-    finally:
-        holder.wait(timeout=300)
-    check("KI-063: a lock held 7 s by another writer is waited out and the entry is appended",
-          ready == "held" and done.returncode == 0 and count == 1 and took >= 5,
-          f"ready={ready!r} rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
+    def held(log, tool):
+        """APPEND to a log whose lock another writer gives back after 7 seconds of the test's clock: (what TOOL gave, lines, seconds it waited)."""
+        lock = pathlib.Path(f"{log}.lock")
+        lock.write_text("", encoding="utf-8")
+        with own_clock() as steps:
+            wait = time.sleep
+
+            def sleep(seconds):
+                wait(seconds)
+                if sum(steps) >= 7:
+                    lock.unlink(missing_ok=True)
+            time.sleep = sleep
+            got, count, _ = tool(log)
+        return got, count, sum(steps)
+    done, count, took = held(folder / "held.jsonl", append)
+    check("KI-063: a lock held 7 s by another writer is waited out and the entry is appended", done.returncode == 0 and count == 1 and 7 <= took < 8,
+          f"rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
+    short = mutant(TOOLS / "audit_log.py", [("LOCK_WAIT_S = STALE_LOCK_S + 5.0", "LOCK_WAIT_S = 5.0")], "ki063_short")
+
+    def gives_up(log):
+        try:
+            short.append_entry(log, short.event_entry("hint", "H-1", "first", {"status": "shown"}))
+        except short.AuditError as error:
+            return str(error), 0, 0
+        return "", 1, 0
+    killed("KI-063 five seconds as in 4.0.1", short is not None and "still held" in held(folder / "short.jsonl", gives_up)[0])
     stale = folder / "stale.jsonl"
     stale_lock = pathlib.Path(f"{stale}.lock")
     stale_lock.write_text("", encoding="utf-8")
     old = time.time() - audit.STALE_LOCK_S - 30
     os.utime(stale_lock, (old, old))
-    done, count, took = append(stale)
-    check("KI-063: a stale lock (a killed writer) is broken at once", done.returncode == 0 and count == 1 and took < 20,
-          f"rc={done.returncode} lines={count} took={took:.1f}s {done.stderr[-300:]}")
+    with own_clock() as steps:
+        done, count, _ = append(stale)
+    check("KI-063: a stale lock (a killed writer) is broken at once", done.returncode == 0 and count == 1 and not steps,
+          f"rc={done.returncode} lines={count} waited={sum(steps):.1f}s {done.stderr[-300:]}")
 
 
 def test_ki_064_worker_clone_import_isolated(tmp):
@@ -36143,7 +36214,8 @@ KI312_CALLS = [  # (input of mcp__term__run, rule id or None)
 
 def test_ki_337_own_status_line_stays(tmp):
     """5.1.0 (KI-337): a project status line that records the usage also shows what the user's own statusLine command
-    prints, so installing it hides nothing. No command, our own command, a failing or a slow one: the record line."""
+    prints, so installing it hides nothing. No command, our own command, a failing or a slow one: the record line. 6.1.0 (KI-631): on a busy computer
+    the user's command was not done in its 5 seconds; how long it takes is said here now."""
     d = tmp / "ki337"
     d.mkdir()
     cfg, usage = d / "director_work.json", d / "usage.json"
@@ -36153,12 +36225,13 @@ def test_ki_337_own_status_line_stays(tmp):
     stdin = json.dumps({"model": "m1", "rate_limits": {"five_hour": {"used_percentage": 12}}})
     py = pathlib.Path(sys.executable).as_posix()
 
-    def record(command, *more):
+    def record(command, *more, takes=0):
         theirs.write_text(json.dumps({"statusLine": {"type": "command", "command": command}} if command else {}),
                           encoding="utf-8")
         usage.unlink(missing_ok=True)
-        r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "usage_line.py"), "record", "--config",
-                            str(cfg), *more], input=stdin, capture_output=True, text=True, encoding="utf-8")
+        with own_clock(lambda argv: takes):
+            r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(TOOLS / "usage_line.py"), "record", "--config",
+                                str(cfg), *more], input=stdin, capture_output=True, text=True, encoding="utf-8")
         saved = json.loads(usage.read_text(encoding="utf-8")) if usage.is_file() else {}
         return r.returncode, r.stdout.strip(), saved.get("model") == "m1", r.stderr
 
@@ -36172,10 +36245,12 @@ def test_ki_337_own_status_line_stays(tmp):
                           ("a failing command", f'"{py}" -c "raise SystemExit(3)"')):
         got = record(command, *also)
         check(f"ki 337: {name} gives the record line", got[:3] == (0, "USAGE_RECORDED usage.json", True), got)
-    start = time.time()
-    got = record(f'"{py}" -c "import time; time.sleep(20)"', *also)
-    check("ki 337: a slow command does not hold the status line", got[:3] == (0, "USAGE_RECORDED usage.json", True)
-          and time.time() - start < 15, (got, time.time() - start))
+    got = record(own, *also, takes=10)
+    check("ki 337: a slow command does not hold the status line", got[:3] == (0, "USAGE_RECORDED usage.json", True), got)
+    module = mutant(TOOLS / "usage_line.py", [("timeout=5,", "")], "ki337_no_limit")
+    if module is not None:
+        with own_clock(lambda argv: 10):
+            killed("ki337 a slow command is waited for", module.own_status([str(theirs)], stdin) == "MINE m1")
 
 
 def test_ki_321_found_by_name_only(tmp):
@@ -45445,7 +45520,7 @@ def test_ki_379_many_groups_at_a_time(tmp):
     check("ki379 the time and the slowest groups", "GROUPS 3/3 jobs=2" in many[1], many[1])
 
     def dies(how, *args, runner=()):
-        changed = text.replace('    check("zz beta", "beta.py" and True)', f"    {how}").replace("GROUP_SECONDS = 3600", "GROUP_SECONDS = 8")
+        changed = text.replace('    check("zz beta", "beta.py" and True)', f"    {how}").replace("threading.Timer(GROUP_SECONDS, ", "threading.Timer(3 if name == 'test_zz_beta' else GROUP_SECONDS, ")
         for old, new in runner:
             changed = changed.replace(old, new, 1)
         suite.write_text(changed, encoding="utf-8")
@@ -47604,27 +47679,41 @@ how, a = sys.argv[2], json.loads(sys.stdin.read())
 tool = load("consent" if how == "consent" else "spec_gate")
 if how == "consent":
     tool._load("hook_guard"); tool._load("_runtime")
-before, start, cpu = peak(), time.perf_counter(), time.process_time()
+# 6.1.0 (KI-634): what is read of the conversation and what of it is parsed, counted; the time that took was red at 6.1 times a plain reading on a busy machine
+import builtins, io
+big, count, plain_open, plain_loads = a.get("path") or a["call"]["transcript_path"], {"read": 0, "parsed": 0}, open, json.loads
+class Counted(io.FileIO):
+    def readinto(self, buffer):
+        got = super().readinto(buffer)
+        count["read"] += got or 0
+        return got
+    def readall(self):
+        got = super().readall()
+        count["read"] += len(got)
+        return got
+def opened(file, mode="r", buffering=-1, encoding=None, errors=None, newline=None, *more, **named):
+    if not isinstance(file, (str, pathlib.Path)) or pathlib.Path(file).name != pathlib.Path(big).name or set(mode) - set("rbt"):
+        return plain_open(file, mode, buffering, encoding, errors, newline, *more, **named)
+    raw = io.BufferedReader(Counted(file))
+    return raw if "b" in mode else io.TextIOWrapper(raw, encoding, errors, newline)
+def parsed(text, *more, **named):
+    count["parsed"] += len(text)
+    return plain_loads(text, *more, **named)
+builtins.open = io.open = opened
+before = peak()
+json.loads = parsed
 if how == "consent":
     found, why = tool.check(a["action"], a["call"])
 else:
     found, why = tool.chat_evidence(a["words"], a["path"])
-took, cpu = time.perf_counter() - start, time.process_time() - cpu
-grew = (peak() - before) / 1048576
-def once():  # KI-501: what this machine needs for a plain reading of the same file, line by line
-    begun = time.process_time()
-    with open(a["call"]["transcript_path"], "rb") as fh:
-        for raw in fh:
-            json.loads(raw) if len(raw) < 2000 else raw.find(b"feature-x")
-    return time.process_time() - begun
-plain = min(once() for _ in range(3)) if how == "consent" else 0
-print(json.dumps({"ok": bool(found), "sha": (found or {}).get("transcript_sha256") if how == "spec" else None, "why": why or "", "seconds": took, "cpu": cpu, "plain": plain, "grew": grew}))
+grew, size = (peak() - before) / 1048576, pathlib.Path(big).stat().st_size
+print(json.dumps({"ok": bool(found), "sha": (found or {}).get("transcript_sha256") if how == "spec" else None, "why": why or "", "read": count["read"] / size, "parsed": count["parsed"] / size, "grew": grew}))
 '''
 
 
 def test_ki_427_a_huge_conversation(tmp):
     """6.0.0 KI-427: a conversation can be over 2 GB, and a check that held it whole nearly stopped the user's PC. With 200 MB the check before an action
-    and the approval of a card take under 100 MB, the first at most six times the work of a plain reading of that file on the same machine (KI-501: a fixed 2.0 s was red at 2.02 on a slow one), and what the user said right after his yes or at the very end is still seen."""
+    and the approval of a card take under 100 MB, the first reads the file three times at most and parses next to none of it (6.1.0 KI-634: counted; six times the time of a plain reading was red at 6.1 on a busy machine), and what the user said right after his yes or at the very end is still seen."""
     k, _ = p520_consent(tmp, "ki425", steady=True)
     u, drop = k.user, "git branch -D feature-x"
     line = lambda entry: json.dumps(entry, ensure_ascii=False) + "\n"
@@ -47646,7 +47735,7 @@ def test_ki_427_a_huge_conversation(tmp):
     def ask(how, tools=TOOLS, **given):
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", KI425_CHILD, str(tools), how], input=json.dumps(given), capture_output=True, encoding="utf-8",
                               env=dict(os.environ, CLAUDE_CONFIG_DIR=str(k.home / "claude")))
-        return json.loads(done.stdout) if done.returncode == 0 else {"ok": None, "why": done.stderr[-600:], "seconds": 999, "cpu": 999, "plain": 0, "grew": 999}
+        return json.loads(done.stdout) if done.returncode == 0 else {"ok": None, "why": done.stderr[-600:], "read": 999, "parsed": 999, "grew": 999}
     yes, no = u("feature-x 刪掉吧", 3), u("等等，feature-x 先留著", 2)
     before = os.environ.get("CLAUDE_CONFIG_DIR")
     os.environ["CLAUDE_CONFIG_DIR"] = str(k.home / "claude")
@@ -47655,9 +47744,7 @@ def test_ki_427_a_huge_conversation(tmp):
     def look(what, got, want, times=None):
         wrong.extend([(what, got)] if not want(got) else [])
         big.extend([(what, got["grew"])] if got["grew"] > 100 else [])
-        # the time it works itself; how long it waits for its turn on a full machine says nothing about it, unless it is very long
-        limit = (times or 0) * got["plain"]
-        slow.extend([(what, f"cpu {got['cpu']:.2f} s, clock {got['seconds']:.2f} s, a plain reading {got['plain']:.2f} s")] if times and (got["cpu"] > limit or got["seconds"] > 5 * limit) else [])
+        slow.extend([(what, got["read"], got["parsed"])] if times and (got["read"] > times + 0.1 or got["parsed"] > 0.02) else [])
     try:
         action = k.consent.resolve(shlex.split(drop), str(k.repo))
         for what, first, last, want in (("nothing said since", [yes], [], lambda g: g["ok"] is True), ("taken back right after", [yes, no], [], lambda g: g["ok"] is False and "先留著" in g["why"]),
@@ -47668,12 +47755,13 @@ def test_ki_427_a_huge_conversation(tmp):
             ran = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()[1:]]  # the run that recorded it
             path = write("chat", [*first[:1], *ran, *first[1:]], last)
             call = {"tool_name": "Bash", "tool_input": {"command": drop}, "cwd": str(k.repo), "session_id": "chat", "transcript_path": str(path)}
-            look(f"the same conversation, {what}", ask("consent", action=action, call=call), want, 6)
+            look(f"the same conversation, {what}", ask("consent", action=action, call=call), want, 3)
         path = write("chat", [yes, *ran], size=0)
         for what, first, last, want in (("a worker's", [], [], "工作線不能拿來用"), ("he spoke at its start", [no], [], "先留著"), ("he spoke at its end", [], [no], "先留著")):
             other = write("other", first, last)
             call = {"tool_name": "Bash", "tool_input": {"command": drop}, "cwd": str(k.repo), "session_id": "other", "transcript_path": str(other)}
-            look(f"another conversation, {what}", ask("consent", action=action, call=call), lambda g, want=want: g["ok"] is False and want in g["why"], 6)
+            look(f"another conversation, {what}", ask("consent", action=action, call=call), lambda g, want=want: g["ok"] is False and want in g["why"], 2)
+        kept = [*slow]
         for what, first, last, want in (("nothing since", [yes], [], lambda g: g["ok"] is True), ("right after", [yes, no], [], lambda g: "READ_FIRST" in g["why"] and "先留著" in g["why"]),
                                         ("at the end", [yes], [no], lambda g: "READ_FIRST" in g["why"] and "先留著" in g["why"]), ("only the agent", [k.agent("feature-x 刪掉吧")], [], lambda g: "SELF_APPROVAL" in g["why"])):
             look(f"the card, {what}", ask("spec", words="feature-x 刪掉吧", path=str(write("card", first, last))), want)
@@ -47690,13 +47778,23 @@ def test_ki_427_a_huge_conversation(tmp):
         (copy / "transcript_reader.py").write_text(source.replace(anchor, "for n, raw in enumerate(fh.readlines()):"), encoding="utf-8")
         whole = ask("spec", copy, words="feature-x 刪掉吧", path=str(host / "card.jsonl"))
         killed("ki425 the whole file is held", whole["grew"] > 100)
+        (copy / "transcript_reader.py").write_text(source, encoding="utf-8")
+        source, anchor = (copy / "consent.py").read_text(encoding="utf-8"), "        fh.seek(start)\n        for raw in fh:\n            if not raw.endswith("
+        check("ki425 the line the second mutation changes is there", source.count(anchor) == 1)
+        for what, changed in (("every line is parsed", anchor.replace("            if", "            json.loads(raw)\n            if")), ("it is read once more", "        for _ in fh:\n            pass\n" + anchor)):
+            (copy / "consent.py").write_text(source.replace(anchor, changed), encoding="utf-8")
+            write("other", [no] if "parsed" in what else [], [no])  # another file: what was seen of the last one is kept
+            more, slow[:] = ask("consent", copy, action=action, call=call), []
+            look(what, more, lambda g: g["ok"] is False, 2)
+            killed(f"ki425 {what}", slow and more["read"] < 900)
+        slow[:] = kept
     finally:
         os.environ.pop("CLAUDE_CONFIG_DIR", None) if before is None else os.environ.update(CLAUDE_CONFIG_DIR=before)
         for path in host.glob("*.jsonl"):
             path.unlink()
     check("ki425 what he said is seen wherever it stands", not wrong, wrong)
     check("ki425 200 MB of conversation take under 100 MB of memory", not big, big)
-    check("ki425 the check before an action takes at most six times a plain reading of the conversation", not slow, slow)
+    check("ki425 the check before an action reads the conversation three times at most, another one twice, and parses next to nothing of it", not slow, slow)
 
 
 def test_ki_427_the_readers_keep_little(tmp):
