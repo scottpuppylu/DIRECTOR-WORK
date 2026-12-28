@@ -304,7 +304,7 @@ def test_b20_speed_a_release_of_a_variant(tmp):
         got = ask(*rounds, sleep=sleeps.append)
         check(f"b20 499 {what}: everything", got[:2] == whole and "every group on every system and Python" in got[2], got)
     check("b20 499 it waited for the round that runs, not for ever", RELEASE_WAIT <= sum(sleeps) <= RELEASE_WAIT + 60, sum(sleeps))
-    check("b20 499 started by hand: everything", ask(twin, GITHUB_EVENT_NAME="workflow_dispatch")[:2] == whole)
+    check("ki597 started by hand: as after a push, and everything when that is asked for", ask(twin, GITHUB_EVENT_NAME="workflow_dispatch", EVERYTHING="false")[1] == first and ask(twin, GITHUB_EVENT_NAME="workflow_dispatch", EVERYTHING="true")[:2] == whole)
     check("b20 499 GitHub gives no answer: everything", b20_release(copy, {}, plan=lambda root, api, *more: release_plan(root, lambda path: None, *more))[:2] == whole)
     check("b20 499 the logs of both attempts count", ask(b20_round(1, base, attempts=2))[1] == first)
     rounds = {"base": [b20_round(1, base, None)]}
@@ -418,7 +418,7 @@ def test_b20_speed_dealt_to_the_machines(tmp):
         file = tmp / f"out_{len(list(tmp.glob('out_*')))}"
         try:
             with contextlib.redirect_stdout(io.StringIO()) as said:
-                got = release_plan(tmp, Answers(lambda path: None), {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REPOSITORY": "me/DIRECTOR-WORK", "GITHUB_OUTPUT": str(file)}, lambda s: None, deal=True)
+                got = release_plan(tmp, Answers(lambda path: None), {"EVERYTHING": "true", "GITHUB_REPOSITORY": "me/DIRECTOR-WORK", "GITHUB_OUTPUT": str(file)}, lambda s: None, deal=True)
         finally:
             space.update(keep)
         return got, dict(line.split("=", 1) for line in file.read_text(encoding="utf-8").splitlines()), said.getvalue()
@@ -768,6 +768,7 @@ def test_b20_speed_the_two_workflows(tmp):
         parts, of = re.search(r"^        part: \[([\d, ]+)\]", jobs[whole].get("kept", ""), re.M), re.search(r"--old-tests .*--part \$\{\{ matrix\.part \}\}/(\d+)", jobs[whole].get("kept", ""))
         out += [] if parts and of and [int(x) for x in parts[1].split(",")] == list(range(1, int(of[1]) + 1)) else ["old tests that no machine runs"]
         out += [] if re.search(r"- name: new tests, [^\n]*\n +if: [^\n]*outputs\.shown != ''", jobs[whole].get("plan", "")) else ["release.py finds no proof on main"]
+        out += [] if "EVERYTHING: ${{ inputs.everything }}\n" in jobs[whole].get("plan", "") and re.search(r"^  workflow_dispatch:.*\n    inputs:\n      everything:\n", whole, re.M) else ["nobody can ask for everything"]
         out += [] if re.findall(r"--looks-at", whole) and "'2') || '--looks-at'" in whole and "--old-tests --jobs 4 --looks-at" in whole else ["nobody writes down what the groups look at"]
         for system in ("windows", "linux"):
             job = jobs[flow].get(system, "")
@@ -779,7 +780,7 @@ def test_b20_speed_the_two_workflows(tmp):
                                ("a release leaves out what nobody planned", 1, "--jobs 4 --without-git", "--jobs 4 --without-git --pick=+gate"),
                                ("the whole suite beside the chosen part", 1, "&& needs.plan.outputs.mode == '' }}", "}}"), ("nothing runs when the plan gave no answer", 1, "needs.plan.outputs.mode == '' }}", "needs.plan.outputs.mode == 'whole' }}"),
                                ("the count reads another plan", 1, "PLAN_LINUX: ${{ needs.plan.outputs.plan_linux }}", "PLAN_LINUX: ${{ needs.plan.outputs.plan_windows }}"), ("a part of the old tests is on no machine", 1, "part: [1, 2, 3]", "part: [1, 2]"), ("the machines wait for the fast groups", 0, "    needs: plan\n", "    needs: [plan, fast]\n"), ("nobody runs the fast groups", 1, "--fast", "--quick"), ("a machine waits for the fast groups", 1, "    needs: plan\n", "    needs: [plan, fast]\n"), ("the count does not wait for the fast groups", 1, "needs: [fast, plan, ", "needs: [plan, "),
-                               ("a machine does another one's part", 1, "PLAN: ${{ matrix.plan }}", "PLAN: ${{ needs.plan.outputs.plan_windows }}"), ("a machine without its Python", 1, "${{ matrix.pythons }}", "3.12"), ("a green check without its proof", 1, "- name: new tests, shown", "- name: shown")):
+                               ("a machine does another one's part", 1, "PLAN: ${{ matrix.plan }}", "PLAN: ${{ needs.plan.outputs.plan_windows }}"), ("a machine without its Python", 1, "${{ matrix.pythons }}", "3.12"), ("nobody can ask for everything", 1, "inputs.everything }}", "inputs.all }}"), ("a green check without its proof", 1, "- name: new tests, shown", "- name: shown")):
         texts = [flow, whole]
         changed = texts[at].replace(old, new, 1)
         was = texts[at] != changed
