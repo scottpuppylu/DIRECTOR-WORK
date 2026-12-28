@@ -501,7 +501,8 @@ def project_rules(folder, config=None):
     """({name: {"rule", "use", "source"}}, [note]) from `project_rules` of the project's director_work.json. A row takes the place
     of DW's default of that name: "off" (as before 6.0.0), or the project's own words, used in the place of DW's. source: the
     project's file that says so (`CLAUDE.md:12`, `DIRECTOR/DECISION_REGISTER.md DD-012`); without it, with a file or line that is
-    not there, or with a name nobody knows, the row does not count and one note says why."""
+    not there, or with a name nobody knows, the row does not count and one note says why. `off` also takes `instead` (which check does
+    it now), `evidence` (the file that check writes) and `evidence_days` (how old it may be; EVIDENCE_DAYS): rules_off()."""
     try:
         path = pathlib.Path(config or CONFIG_IN_USE or project_config(folder, stops=True)[0] or "")
         rows = json.loads(path.read_text(encoding="utf-8-sig")).get("project_rules") if path.name else None
@@ -524,8 +525,33 @@ def project_rules(folder, config=None):
             notes.append(f"PROJECT_RULE_SOURCE {texts['rule']}: {texts['source']!r} is not a file (or line) of this project; write "
                          "where the user's words or the project's rule stands, such as CLAUDE.md:12; DW's default holds")
         else:
+            texts.update({k: row[k].strip() for k in ("instead", "evidence") if isinstance(row.get(k), str) and row[k].strip()})
+            texts.update({"evidence_days": row["evidence_days"]} if type(row.get("evidence_days")) in (int, float) and row["evidence_days"] > 0 else {})
             valid[texts["rule"]] = texts
     return valid, notes
+
+
+EVIDENCE_DAYS = 3
+
+
+def rules_off(director, config=None, now=None):
+    """6.2.0 (KI-651): [`CODE names：what to do`] for the checks this project switched off (`use: off`): one that does not say which check does it
+    now and what file shows that it ran, and one whose file is not there or was not written for `evidence_days`. Only said: `off` stays off."""
+    director, alone, old = pathlib.Path(director), [], []
+    moment = (now or datetime.datetime.now()).timestamp()
+    for name, row in project_rules(str(director), config)[0].items():
+        if row["use"].lower() != "off":
+            continue
+        if not row.get("instead") or not row.get("evidence"):
+            alone.append(name)
+            continue
+        proof = next((p for p in (director / row["evidence"], director.parent / row["evidence"]) if p.is_file()), None)
+        most = row.get("evidence_days") or EVIDENCE_DAYS
+        if proof is None or moment - proof.stat().st_mtime > most * 86400:
+            old.append(f"{name}（{row['instead'][:40]}：{row['evidence']} " + ("不在）" if proof is None else f"超過 {most:g} 天沒更新）"))
+    return ([f"RULE_OFF_ALONE {'、'.join(alone)}：這些檢查關掉了，沒寫現在由誰查：director_work.json 的 project_rules 那一列補 instead（替代的檢查）和 evidence（它寫出來的檔）；"
+             "沒有替代就打開，或寫先等的原因"] if alone else []) + \
+        ([f"RULE_OFF_PROOF_OLD {'、'.join(old)}：替代的檢查可能沒在跑：跑一次、看為什麼沒寫，或把原來的檢查打開"] if old else [])
 
 
 def project_rule(name, folder, config=None):

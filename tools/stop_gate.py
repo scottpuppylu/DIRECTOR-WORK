@@ -424,6 +424,7 @@ def output_missing(message, settings, base, now=None, transcript=None):
 # ---- 6.0.0 N13 from facts: was something of the work changed, and was anything run or looked at after that. Nothing here reads what a message means. ----
 WRITERS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 DOC_FILES = (".md", ".rst", ".txt")
+TABLE_FILES = (".tsv", ".csv", ".json", ".jsonl")  # like a document: nothing runs one, to read it back is the check
 PROGRAMS = (".py", ".sh", ".ps1", ".bat", ".cmd", ".js", ".ts")
 COPIES = {"cp", "copy", "copy-item", "cpi", "mv", "move", "move-item", "mi"}
 NO_LOOK = re.compile(r"^mcp__ccd_|send_message|start_session")  # tools of the host and of messages: nothing of the work is seen in them
@@ -617,6 +618,24 @@ class Work:
             paths = []
         return paths, runs, folders, before
 
+    def read_back(self, did, files):
+        """6.2.0 (KI-657): those of FILES that the same line shows again after all in it that wrote or ran something: written, then read, in one
+        step. Another file shown is none, nor one shown before it was written, nor a look that gave nothing."""
+        command, shell = did.given.get("command"), "powershell" if did.name == "PowerShell" else "bash"
+        if not isinstance(command, str) or did.failed or did.later or not did.text.strip():
+            return []
+        try:
+            commands = list(self.guard.simple_commands(self.guard.strip_heredocs(command) if shell == "bash" else command, shell))
+            quiet = [n.lower() in LOOKING and not self.guard.writes_file(n, r) for n, r in commands] if shell == "bash" else [bool(SHOWS.match(f"{n} ")) for n, _ in commands]
+            last = max((k for k, only_looks in enumerate(quiet) if not only_looks), default=-1)
+            folders, seen = self.folders(did, commands), set()
+            for name, rest in commands[last + 1:]:
+                if SHOWS.match(f"{name} {' '.join(map(str, rest))} "):
+                    seen |= {pathlib.Path(self.place(w, f)) for w in rest if isinstance(w, str) and not re.search(r"[*?$]", w) for f in folders}
+        except Exception:  # noqa: BLE001 - a line nobody can read shows nothing
+            return []
+        return [f for f in files if f in seen]
+
     def copied(self, did, files):
         """Did this call only copy or move FILES here, their text as it was?"""
         command, shell = did.given.get("command"), "powershell" if did.name == "PowerShell" else "bash"
@@ -699,8 +718,9 @@ def last_change(calls, work, now=None):
         if files:
             if not did.failed and (runs > 1 or runs and "<<" in str(did.given.get("command")) and not re.search(r"(?:^|[\s;&|/])py(?:thon)?[\d.]*(?:\.exe)?\s[^\n|;&]*<<", str(did.given.get("command")))):
                 return None, [], None  # wrote it, then ran it, in one line
-            shown = [f for f in files if any(f.name in text for text in looked)]
-            small = all(f.name.lower().endswith(DOC_FILES) for f in files) or did.name == "Edit" and len(str(did.given.get("new_string") or "")) < DOC_BIG
+            back = work.read_back(did, files)
+            shown = [f for f in files if f in back or any(f.name in text for text in looked)]
+            small = all(f.name.lower().endswith(DOC_FILES + TABLE_FILES) for f in files) or did.name == "Edit" and len(str(did.given.get("new_string") or "")) < DOC_BIG
             return (None, [], None) if small and len(shown) == len(files) else (did, files, waits)
         if did.image and not did.failed or did.name.startswith("mcp__") and not NO_LOOK.search(did.name) and not did.failed:
             return None, [], None  # a picture, a page or an outside tool was looked at after the change

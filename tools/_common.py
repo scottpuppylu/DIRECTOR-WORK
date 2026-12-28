@@ -229,11 +229,11 @@ def _send2trash():
         return None
 
 
-def trash(path, root, use_system=None, now=None):
+def trash(path, root, use_system=None, now=None, **more):
     """Move a file or folder out of the way instead of deleting it. use_system None: the system recycle bin through
     send2trash when it is installed, else the project trash; False: always the project trash
     (<root>/.dw_trash/<UTC stamp>-<n>/<name>, with a line in INDEX.jsonl). Returns {"how", "original", "stored"};
-    raises FileNotFoundError when the path is not there. Never deletes."""
+    raises FileNotFoundError when the path is not there. MORE: what else its line in the index keeps. Never deletes."""
     source = pathlib.Path(path).resolve()
     if not source.exists() and not source.is_symlink():
         raise FileNotFoundError(str(source))
@@ -256,7 +256,7 @@ def trash(path, root, use_system=None, now=None):
         stored = folder / source.name
         os.replace(str(source), str(stored)) if _same_drive(source, folder) else _move(source, stored)
         entry = {"at": stamp.isoformat(timespec="seconds"), "how": "dw_trash", "original": str(source),
-                 "stored": str(stored)}
+                 "stored": str(stored), **more}
         with open(base / TRASH_INDEX, "a", encoding="utf-8", newline="\n") as log:
             log.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return entry

@@ -365,3 +365,21 @@ def test_fix8_a_proof_nobody_saw(tmp):
         module = mutant(TOOLS / "stop_gate.py", [swap], "fix8shown")
         if module:
             killed(f"fix8 proof: {what}", wrong(module))
+
+
+def test_620_657_written_and_read_back_in_one_line(tmp):
+    """KI-657: a table was written and shown again by the same command, and the closing check said that nobody had looked at it."""
+    root, module = b2a_done_project(tmp, "l657"), load_tool_240("stop_gate")
+    f502_write(root, {"data/list.tsv": "a\tb\n", "data/other.tsv": "c\td\n"})
+    write = "python - <<'E'\nopen('data/list.tsv', 'a').write('x\\ty\\n')\nE\n"
+    one = lambda command, out="x\ty", tool="Bash": [(tool, {"command": command, "writes": ["data/list.tsv"]}, out, False)]  # noqa: E731
+    stops = lambda calls, which=module: b2a_done_stops(which, root, calls, "做完了。")[0]  # noqa: E731
+    good = {"tail": one(write + "tail -n 1 data/list.tsv"), "after a cd": one(f"cd {root.as_posix()}/data; echo x >> list.tsv; cat list.tsv"), "through a pipe": one(write + "tail -n 1 data/list.tsv | cut -c1-80"),
+            "its whole path": one(write + f"grep x {root.as_posix()}/data/list.tsv")}
+    bad = {"not shown": one(write), "another file shown": one(write + "tail -n 1 data/other.tsv"), "a file whose name ends the same": one(write + "cat data/other_list.tsv"),
+           "shown before it was written": one("cat data/list.tsv; " + write), "it showed nothing": one(write + "tail -n 1 data/list.tsv", ""), "only listed": one(write + "ls data/list.tsv"),
+           "a program is run, not read": [("Bash", {"command": "echo x=2 > app.py; cat app.py", "writes": ["app.py"]}, "x=2", False)], "written again after the look": one("echo x > data/list.tsv; cat data/list.tsv; " + write)}
+    check("657 written and shown again in one line: looked at", not any(stops(c) for c in good.values()), [n for n, c in good.items() if stops(c)])
+    check("657 everything else is stopped as before", all(stops(c) for c in bad.values()), [n for n, c in bad.items() if not stops(c)])
+    old = mutant(TOOLS / "stop_gate.py", [("            back = work.read_back(did, files)\n", "            back = []\n")], "657")
+    check("657 killed: without it the reading back does not count", old is None or stops(good["tail"], old))

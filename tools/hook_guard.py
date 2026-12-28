@@ -4772,8 +4772,8 @@ def names_place(given, folder, path, loose=True):
     return here.startswith(path.lower() + "/") or bool(ends(parts[-1]) and (loose or ends(parts[-2]) or here.rstrip("/").endswith("/" + parts[-2])))
 
 
-def made_alone(call, path, found, end):
-    """Did this conversation make PATH and all in it, and has no other one a call that names it? FOUND: all_in(PATH)."""
+def made_alone(call, path, found, end, reads=False):
+    """Did this conversation make PATH and all in it, and has no other one a call that names it? FOUND: all_in(PATH). READS: another one may have read it."""
     own, others = talks_of(call)
     spans = []
     for talk in own:
@@ -4800,7 +4800,8 @@ def made_alone(call, path, found, end):
                 entry = json.loads(raw.decode("utf-8", "replace"))
                 for part in (entry.get("message") or {}).get("content") or ():
                     if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") not in ("Agent", "Task", "SendMessage") \
-                            and names_place(part.get("input"), entry.get("cwd"), path, False):
+                            and names_place(part.get("input"), entry.get("cwd"), path, False) \
+                            and not (reads and (part["name"] in ("Read", "Grep", "Glob") or part["name"] == "Bash" and only_reads((part.get("input") or {}).get("command")))):
                         return False
     return True
 
@@ -4866,8 +4867,9 @@ def project_folder(cwd):
     return top, state.parent if state else None
 
 
-def paper_that_names(rel, full, top, director, end):
-    """The first resume file, report or work order of the project that names the file REL (or a thing in it), or, but for a work order, the folder it is in."""
+def paper_that_names(rel, full, top, director, end, own=None):
+    """The first resume file, report or work order of the project that names the file REL (or a thing in it), or, but for a work order, the folder it is in.
+    OWN(paper, [(line number, the line as compared, the line)]): true for one that may be passed over (own_note)."""
     listed = (git_text(top, "-c", "core.quotepath=off", "ls-files", "-co", "--exclude-standard", "--", *PAPER_NAMES) or "").splitlines()
     papers = {str(top / name) for name in listed} | {str(p) for p in top.iterdir() if p.is_file()}
     for folder, dirs, files in os.walk(director) if director else ():
@@ -4881,11 +4883,54 @@ def paper_that_names(rel, full, top, director, end):
     for paper in sorted(p for p in papers if HANDED.search(os.path.basename(p))):
         if time.monotonic() > end:
             return "（紀錄太多，看不完）"
-        text = re.sub(r"[\\/]+", "/", pathlib.Path(paper).read_text(encoding="utf-8-sig", errors="replace")).lower()
+        whole = pathlib.Path(paper).read_text(encoding="utf-8-sig", errors="replace")
+        text = same_line(whole)
         order = os.path.basename(paper).lower().startswith("wo-")
-        if guard.named_in(text, [rel, full]) or not order and any(re.search(rf"(?<![\w.-]){re.escape(a)}(?![\w.-])", text) for a in above):
+        names = lambda part: guard.named_in(part, [rel, full]) or not order and any(re.search(rf"(?<![\w.-]){re.escape(a)}(?![\w.-])", part) for a in above)  # noqa: E731
+        if names(text) and not (own and own(paper, [(n, same_line(line), line) for n, line in enumerate(whole.split("\n"), 1) if names(same_line(line))])):
             return pathlib.Path(paper).name
     return ""
+
+
+def same_line(text):
+    """TEXT as names in it are compared: / for every separator, small letters."""
+    return re.sub(r"[\\/]+", "/", text).lower()
+
+
+NOTED, PROGRESS = "--noted", re.compile(r"(?i)^resume.*\.(?:md|json|txt)$")
+
+
+def own_note(call, path, paper, hits, end):
+    """6.2.0 (KI-655): may PAPER, which names PATH on the lines HITS, be passed over when PATH moves to a recycle folder (never when it is deleted)? Only the
+    progress file of the very conversation that asks: it made the file, changed it last and wrote each of these lines, and no other one has written to it. And
+    PATH itself is its own too: made by it, in no call of another one, never in git, no link. A report, an order, the file of another line: no. Not known: no."""
+    if not PROGRESS.match(os.path.basename(paper)) or not hits:
+        return False
+    found, note, base = all_in(path, end), rule_path(str(paper), None), os.path.dirname(path)
+    if found is None or load_runtime().git_folders(base)[0] and (git_text(base, "ls-files", "--", path) != "" or git_text(base, "log", "--all", "-1", "--format=%h", "--", path) != ""):
+        return False
+    if not made_alone(call, path, found, end) or not made_alone(call, note, [(note, os.lstat(note))], end, reads=True):
+        return False
+    said = []
+    for talk in talks_of(call)[0]:
+        agent = re.fullmatch(r"agent-([\w-]+)", pathlib.Path(talk).stem)
+        known = agent_calls(dict(call, transcript_path=talk, agent_id=agent and agent[1]))
+        said += [" ".join(same_line("\n".join(v for v in c["input"].values() if isinstance(v, str))).split()) for c in (known[0] if known else ()) if c["ok"] and names_place(c["input"], c["cwd"], note)]
+    return time.monotonic() < end and all(any(" ".join(line.split()) in text for text in said) for _, line, _ in hits)
+
+
+def passes(call, path, notes, alone, end):
+    """What paper_that_names() and named_in_papers() ask about each paper: None when none may be passed over (NOTES is None). The lines of one that is go into
+    NOTES, to be read before anything moves. ALONE: the program itself; whose they are was looked at by the hook."""
+    def own(paper, hits):
+        if not (PROGRESS.match(os.path.basename(paper)) and hits if alone else own_note(call, path, paper, hits, end)):
+            return False
+        for n, _, line in hits:
+            text = f"{os.path.basename(paper)}:{n} {' '.join(line.split())[:200]}".replace("<", "〈").replace(">", "〉")
+            if text not in notes:
+                notes.append(text)
+        return True
+    return None if notes is None else own
 
 
 def used_by_another(call, path, end):
@@ -4916,9 +4961,10 @@ def used_by_another(call, path, end):
     return False
 
 
-def must_stay(call, paths, alone=False):
+def must_stay(call, paths, alone=False, notes=None):
     """(the project's top, "" or why one of PATHS may not go to its recycle folder without a question). ALONE: the program itself asks; what another
-    conversation does was looked at by the hook. Not known is a reason."""
+    conversation does was looked at by the hook. NOTES: a list for the lines of its own progress file that name one (passes); None: such a line is a reason too.
+    Not known is a reason."""
     end, call = time.monotonic() + TEMP_SECONDS, dict(call)
     try:
         top, director = project_folder(call.get("cwd"))
@@ -4958,7 +5004,7 @@ def must_stay(call, paths, alone=False):
                 return top, f"{name} 是報告、工單或接續檔"
             if any((full + "/").startswith(e + "/") or (e + "/").startswith(full + "/") for e in evidence):
                 return top, f"{name} 在證據資料夾"
-            paper = paper_that_names(rel, full, top, director, end)
+            paper = paper_that_names(rel, full, top, director, end, passes(call, full, notes, alone, end))
             if paper:
                 return top, f"{paper} 提到 {name}，可能是證據"
             if not alone and used_by_another(call, full, end) is not False:
@@ -4982,9 +5028,9 @@ def spare_root(real, roots, home):
     return "/".join(parts[:2]), ""
 
 
-def spare_place(call, paths, alone=False):
+def spare_place(call, paths, alone=False, notes=None):
     """KI-574: (the folder whose recycle folder takes PATHS, ""), or (None, why not), for things outside every project: only what this conversation made itself
-    and no other one uses. ALONE: the program itself asks; whose they are was looked at by the hook. Not known is a reason."""
+    and no other one uses. ALONE: the program itself asks; whose they are was looked at by the hook. NOTES: as in must_stay(). Not known is a reason."""
     end, call = time.monotonic() + TEMP_SECONDS, dict(call)
     cwd = call.get("cwd") if isinstance(call.get("cwd"), str) else os.getcwd()
     try:
@@ -5012,7 +5058,7 @@ def spare_place(call, paths, alone=False):
                 return None, f"{name} 裡面有連結、版本庫，或太多看不完"
             if any((real + "/").startswith(e + "/") or (e + "/").startswith(real + "/") for e in evidence):
                 return None, f"{name} 在證據資料夾"
-            if any(HANDED.search(os.path.basename(p)) for p, _ in found) or config and named_in_papers([real], [str(pathlib.Path(config).parent)], pads=[spot.rsplit("/", 1)[-1]]) is not None:
+            if any(HANDED.search(os.path.basename(p)) for p, _ in found) or config and named_in_papers([real], [str(pathlib.Path(config).parent)], pads=[spot.rsplit("/", 1)[-1]], own=passes(call, real, notes, alone, end)) is not None:
                 return None, f"{name} 是報告、工單，或被它們提到"
             if not alone and not made_alone(call, real, found, end):
                 return None, f"{name} 不是這段對話自己建的，或別的對話也用過"
@@ -5058,8 +5104,9 @@ def near_name(path, cwd):
         return path.as_posix()
 
 
-def trash_line(call, named, base):
-    """(the line that moves what this delete names into a recycle folder, whose it is), or ("", why must_stay() or spare_place() is against it)."""
+def trash_line(call, named, base, notes=None):
+    """(the line that moves what this delete names into a recycle folder, whose it is), or ("", why must_stay() or spare_place() is against it).
+    NOTES: gets the lines of its own progress file that name it."""
     paths = []
     for word, full in named:
         found = [full] if full else sorted(glob.glob(os.path.join(base, str(word)))) if re.search(r"[*?]", str(word)) and not re.search(r"[$%`{}\[\]]", str(word)) else []
@@ -5068,16 +5115,22 @@ def trash_line(call, named, base):
         paths += [p for p in found if os.path.lexists(p)]
     if not paths:
         return "", ""
-    top, stays = must_stay(dict(call, cwd=base), paths)
+    top, stays = must_stay(dict(call, cwd=base), paths, notes=notes)
     more = "" if top == project_folder(call.get("cwd"))[0] else " --root "
     if stays and (top is None or not any((rule_path(str(p), base) + "/").startswith(rule_path(str(top), None).rstrip("/") + "/") for p in paths)):
-        (top, stays), more = spare_place(call, [os.path.join(base, str(p)) for p in paths]), " --made-here --root "
+        notes.clear() if notes else None
+        (top, stays), more = spare_place(call, [os.path.join(base, str(p)) for p in paths], notes=notes), " --made-here --root "
     root = load_common().shell_word(str(top).replace("\\", "/")) if more and top else ""
     if stays or more and not root:
         return "", stays
     near = [near_name(p, call.get("cwd") or base) for p in paths]
     tool = str(pathlib.Path(__file__).with_name("delete_guard.py")).replace("\\", "/")
-    return f'python -I -X utf8 "{tool}" --trash {load_common().shell_words(near)}{more}{root}', root or "專案"
+    return f'python -I -X utf8 "{tool}" --trash {load_common().shell_words(near)}{f" {NOTED}" if notes else ""}{more}{root}', root or "專案"
+
+
+def noted_text(notes):
+    """KI-655: the lines of the conversation's own progress file, for the stop that offers the recycle folder."""
+    return ("\n你自己的進度檔提到它，先看過這幾行：寫著要留，就不要搬。\n  " + "\n  ".join(notes[:20]) + (f"\n  （還有 {len(notes) - 20} 行，打開檔案看）" if len(notes) > 20 else "")) if notes else ""
 
 
 def keep_line(rest, folder):
@@ -6695,7 +6748,9 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     # 5.0.0 KI-219: what code written in the command writes is a write of the line; a computed path is a guess
     source = resolve_names(full, shell)[0] if shell_call and isinstance(full, str) else command
     inline, guessed = inline_writes(source, shell, None if source != command else commands, cwd) if shell_call else ([], [])
-    if tool in WRITE_TOOLS and target in guarded or self_write(commands, names, line_targets + inline, guarded, cwd) or shell_call and commits_guard(commands, guarded, cwd):
+    # 6.2.0 (KI-646): a copy of the guard in another folder counts by its name here too, as it does in a shell line
+    copied = tool in WRITE_TOOLS and target and target.rsplit("/", 1)[-1].lower() in {"guard_rules.json", "safe_hook_guard.py", own.name.lower()}
+    if tool in WRITE_TOOLS and target in guarded or copied or self_write(commands, names, line_targets + inline, guarded, cwd) or shell_call and commits_guard(commands, guarded, cwd):
         hits.append((SELF_RULE["decision"][base_profile(profile)], "G00", SELF_RULE["reason"]))
     elif guessed and self_write([], names, guessed):
         word = next(w for w in guessed if self_write([], names, [w]))
@@ -8024,19 +8079,30 @@ def asked_about(call, data=None, profile="worker", hits=None, notes=(), config=N
         why = re.sub(r"\S+ 還沒查過能不能刪（KI-165）。.*?過了再刪。?", "", why) if category == "delete" else why  # with his yes it is not looked for
         said = ask_text(category, why + ("" if NOT_LET in why else not_let(notes)),
                         needs_yes(command, shell, cwd, data, profile, [x["match"] for x in data["rules"] if x.get("id") == rule], home))
+        if category == "self" and NO_ROW in said:
+            said = by_hand(said, call, commands, cwd)
+        if category == "delete" and ".dw_trash" in command:
+            said += "\n清空回收處之前，先把裡面有什麼列給他看：" + f'python -I -X utf8 "{pathlib.Path(__file__).with_name("delete_guard.py").as_posix()}" --trash-list'
         spot = category == "delete" and ((base, named) if base else delete_spot(data, command, shell, cwd, home))
         if spot and spot[1] and not worked_out(data, command, shell, cwd, home) and not any(" --verdict " in n for n in notes):  # he said more since his yes: that is read first
-            line, stays = trash_line(call, spot[1], spot[0])
-            said = undo_text("刪掉就沒有了", line, f"會搬到{stays}的回收處（.dw_trash），同一支程式會印出找回的那一行；清空回收處要他同意。", said) if line else (
+            notes = []
+            line, stays = trash_line(call, spot[1], spot[0], notes)
+            said = undo_text("刪掉就沒有了", line, f"會搬到{stays}的回收處（.dw_trash），同一支程式會印出找回的那一行；清空回收處要他同意。{noted_text(notes)}", said) if line else (
                 said.replace("查不到紀錄。", f"查不到紀錄。不能改搬到回收處：{stays}。", 1) if stays else said)
         return rule, SIX[category], said
     for name, rest in commands:  # 6.1.0 (KI-544): the line that moves to the recycle folder, given by the stop above
         moved = trash_words(name, rest, cwd) if not {"--repo", "--refs"} & set(map(str, rest)) else None
         root = trash_root(rest)
         there = [p for p in moved or () if os.path.lexists(p)]
-        stays = "" if not moved else spare_place(call, there)[1] if there and "--made-here" in rest else must_stay(dict(call, cwd=arg_path(root, cwd)) if root else call, there)[1]
+        why = lambda notes: spare_place(call, there, notes=notes)[1] if there and "--made-here" in rest else must_stay(dict(call, cwd=arg_path(root, cwd)) if root else call, there, notes=notes)[1]  # noqa: E731
+        stays = "" if not moved else why([] if NOTED in map(str, rest) else None)
         if stays:
-            return "G10", SIX["delete"], ask_text("delete", f"不能直接搬到回收處：{stays}", [])
+            said, notes = ask_text("delete", f"不能直接搬到回收處：{stays}", []), []
+            if there and not why(notes) and notes:  # KI-655: only its own progress file is against it: the lines first, then the line that goes
+                line = " ".join([f'python -I -X utf8 "{pathlib.Path(__file__).with_name("delete_guard.py").as_posix()}" --trash', load_common().shell_words(there), NOTED,
+                                 *(["--made-here"] if "--made-here" in rest else []), *(["--root", load_common().shell_word(root) or ""] if root else [])])
+                said = undo_text("你自己的進度檔提到它", line, f"只是搬到回收處，救得回來。{noted_text(notes)}", said)
+            return "G10", SIX["delete"], said
     if re.search(r"(?i)\b(?:rsync|robocopy)\b", command):
         values = {}  # R=build; rsync --delete src/ "$R/", or "${R:?}/", which ends the line when R is empty
         for piece in release_pieces(re.sub(r"\$\{(\w+):\?[^{}]*\}", r"${\1}", command), shell, cwd):
@@ -8093,6 +8159,28 @@ NO_ROW, ROW = "這一行的寫法記不了同意。", "他同意過：總監登�
 FOR_GOOD, LASTING = "他說的是以後都不用再問，就在 grant 後面加 --always", ("push", "send", "tag")  # KI-535: the line was copied as printed, and a lasting yes counted once
 
 
+GUARD_NAME = re.compile(r"""[^\s'"`=(),;|<>]*(?:hook_guard\.py|guard_rules\.json)""", re.I)
+
+
+def by_hand(text, call, commands, cwd):
+    """6.2.0 (KI-650): the stop of a shell line that changes the guard: no yes can be recorded for one, so it says who can do it and gives him the line. It
+    promised a row to record, and the next try promised it again. What is stopped is the same as before."""
+    whole = str(((call.get("sent") or call).get("tool_input") or {}).get("command") or "")
+    names = [m for m in GUARD_NAME.findall(whole)]
+    if not names:
+        return text
+    place = lambda word: pathlib.Path(os.path.join(cwd or os.getcwd(), bash_name(word, cwd) if call.get("tool_name") == "Bash" else word)).as_posix()  # noqa: E731
+    copy = next(([str(w) for w in rest if not str(w).startswith("-")] for name, rest in commands if name in COPY_VERBS | {"mv", "move", "move-item"}), [])
+    ready = len(copy) == 2 and GUARD_NAME.search(copy[1]) and not re.search(r"[$`*?]", " ".join(copy))
+    new, old = map(place, copy) if ready else (re.sub(r"(?i)(hook_guard|guard_rules)\.(?:py|json)$", r"\1_new.txt", place(names[-1])), place(names[-1]))
+    quote = lambda path: "'" + path.replace("'", "''" if os.name == "nt" else "'\\''") + "'"  # noqa: E731
+    line = f"Copy-Item -LiteralPath {quote(new)} -Destination {quote(old)}" if os.name == "nt" else f"cp {quote(new)} {quote(old)}"
+    return (text.partition(NO_ROW)[0] + "用指令改守門檔，同意了也登記不了：只有使用者自己能換，不要再試別的寫法。"
+            + ("" if ready else f"先把改好的整份存成 {new}，")
+            + "跟他說改了什麼，請他在自己的終端機"
+            + ("（PowerShell）" if os.name == "nt" else "") + f"執行這一行（工作線、子代理回報總監，由總監轉給他）：\n  {line}")
+
+
 NOT_LET = "（沒放行："
 
 
@@ -8105,7 +8193,7 @@ def not_let(notes):
 NOT_YET = "還沒問：先問他（工作線、子代理回報總監），不要換寫法或工具去做同一件事。"
 
 
-FIRST = {"send": "先做只有他看得到的預覽，給他看過再公開。", "pay": "先把資料和總金額備好，一次問完；等他回答時其他事繼續做。", "config": "先把要改什麼備好，一次問完；等他回答時其他事繼續做。",
+FIRST = {"delete": "問他的時候，把每個完整路徑寫進問題：沒寫，他同意了也登記不起來。", "send": "先做只有他看得到的預覽，給他看過再公開。", "pay": "先把資料和總金額備好，一次問完；等他回答時其他事繼續做。", "config": "先把要改什麼備好，一次問完；等他回答時其他事繼續做。",
          "purpose": "先另開一份試做，兩個成果給他比，再問要不要換。"}
 
 
@@ -9275,10 +9363,10 @@ HANDED = re.compile(r"(?i)^(?:resume|report|task_report|wo-|review|handoff|deliv
 NOT_LOOKED = {".git", "node_modules", "__pycache__", ".venv", "venv", "Library", ".dw_trash"}
 
 
-def named_in_papers(spots, folders, limit=100000, seconds=6, pads=()):
+def named_in_papers(spots, folders, limit=100000, seconds=6, pads=(), own=None):
     """The first report, review pack, resume file or work order in FOLDERS that names one of SPOTS (a place in a scratchpad), a folder it is
     in or a thing in it, or None (AR-128: what a paper points to is evidence, whoever made it). A paper inside one of SPOTS is one too. More than LIMIT files, or SECONDS: says so.
-    A platform whose scratch folder has another name writes it into its VARIANT.json: "scratch_folders": ["scratch"]. PADS: these folders instead."""
+    A platform whose scratch folder has another name writes it into its VARIANT.json: "scratch_folders": ["scratch"]. PADS: these folders instead. OWN: as in paper_that_names()."""
     more = load_consent()._load("variant_info").variant_values("scratch_folders")[0].values()
     pads = dict.fromkeys(pads or ["scratchpad", *(n for names in more if isinstance(names, list) for n in names if isinstance(n, str) and re.fullmatch(r"[\w.-]+", n))])
     own = [[s[m.end() + 1:].rstrip("/").lower().split("/") for pad in pads for m in re.finditer(f"/{re.escape(pad)}(?=/)", s)] for s in spots]  # every one: a home may lie in a folder of that name too
@@ -9304,10 +9392,16 @@ def named_in_papers(spots, folders, limit=100000, seconds=6, pads=()):
                     text = pathlib.Path(folder, name).read_text(encoding="utf-8-sig", errors="replace")
                 except OSError:
                     return str(pathlib.Path(folder, name))
-                for m in said_there.finditer(re.sub(r"\\+", "/", text).lower()):
+                hits, flat = [], re.sub(r"\\+", "/", text).lower()
+                for m in said_there.finditer(flat):
                     said = [p for p in m[1].rstrip("/.,;:*").split("/") if p]
                     if any(said[:len(p)] == p[:len(said)] for p in parts):
-                        return str(pathlib.Path(folder, name))
+                        if own is None:
+                            return str(pathlib.Path(folder, name))
+                        n = flat.count("\n", 0, m.start())
+                        hits.append((n + 1, same_line(text.split("\n")[n]), text.split("\n")[n]))
+                if hits and not own(str(pathlib.Path(folder, name)), hits):
+                    return str(pathlib.Path(folder, name))
     return None
 
 
@@ -9517,7 +9611,8 @@ def order_stop(call, written, roles, worker, config=None):
         notices = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(notices)
         notices.post(loose[0][3][0] / ".dw_state", f"no_order:{call.get('agent_id') or call.get('session_id') or '-'}",
-                     f"NO_ORDER 有人改了 {names}，對不到派出去的工單（KI-344）：是正式的工作就補工單，是小東西就不用理")
+                     f"NO_ORDER 有人改了 {names}，對不到派出去的工單（KI-344）：是正式的工作就補工單，是小東西就不用理",
+                     about={"files": [f[1] for f in loose], "folders": [str(d) for d in loose[0][3]]})
     except Exception:  # noqa: BLE001 - the note is extra, the stop stands
         pass
     return "NO_ORDER", "", (f"這一步還沒執行，每個對話只停這一次：{names} 不在任何一張派出去還沒完成的工單的 SCOPE 裡。"
@@ -9762,7 +9857,7 @@ def main():
 
 
 # 6.1.0 (KI-540): what else has something to say before a call runs: (the tool beside this file, its function). The function gets (the name of the tool, its input,
-# the conversation: transcript_path, session_id, agent_id, cwd) and gives None (nothing to say) or {"text": all that is to be said, "stop": True to hold the call
+# the conversation: transcript_path, session_id, agent_id, cwd, tool_use_id) and gives None (nothing to say) or {"text": all that is to be said, "stop": True to hold the call
 # this once, "key": what it is about}. Each key is told once in a conversation, and again after a compaction. It only adds: no answer of it lets a call go that
 # the guard stops. An error in it is nothing said.
 BEFORE_WORK = [("rule_hints", "before_work")]
@@ -9774,7 +9869,7 @@ def before_work(call):
     out = []
     for module, function in BEFORE_WORK:
         try:
-            said = getattr(load_consent()._load(module), function)(call.get("tool_name"), call.get("tool_input") or {}, {"looked": lambda: JUDGED.update(whole=True), **{k: call.get(k) for k in ("transcript_path", "session_id", "agent_id", "cwd")}})
+            said = getattr(load_consent()._load(module), function)(call.get("tool_name"), call.get("tool_input") or {}, {"looked": lambda: JUDGED.update(whole=True), **{k: call.get(k) for k in ("transcript_path", "session_id", "agent_id", "cwd", "tool_use_id")}})
             if said and str(said["text"]).strip():
                 key = f"before:{module}:{said.get('key') or said['text']}"
                 if not told_already(call, key):

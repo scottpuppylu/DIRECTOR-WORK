@@ -662,7 +662,8 @@ def long_agent(payload, state_dir, now=None):
         return []
     size = f"已經做了 {new['steps']} 步" + (f"、壓縮過 {new['squeezed']} 次" if new["squeezed"] else "")
     notices = _load("notices")
-    notices.post(notices.home(payload.get("cwd") or ".") or state_dir, f"long:{agent}", f"子代理 {agent} {size}。已提醒它做完手上這件、寫交接、結束；下一步開新的子代理接，不要用它接不相干的事（快做完就讓它做完）", now)
+    notices.post(notices.home(payload.get("cwd") or ".") or state_dir, f"long:{agent}", f"子代理 {agent} {size}。已提醒它做完手上這件、寫交接、結束；下一步開新的子代理接，不要用它接不相干的事（快做完就讓它做完）", now,
+                 str(payload["session_id"]) if payload.get("session_id") and pathlib.Path(main).stem == payload["session_id"] else None, {"record": str(path)})
     return [f"HINT H-425 {size}：做完手上這件、寫交接、結束，剩下的寫進交接給下一位。快完成就做完；存檔照常，這行只提醒一次、不擋"]
 
 
@@ -855,6 +856,8 @@ def not_checked_yet(state, orders):
 
 
 BETTER = "先想：有沒有比這幾個都好、或讓他不用選的做法？有就當第一個選項；小事自己決定"
+WHOLE_PATHS = "；問的是刪東西，就把每個完整路徑寫進問題，不然他同意了也登記不起來"  # KI-641
+A_PATH = re.compile(r"[\\/]")
 BETTER_WORK = "先想：有沒有更好的做法，或讓這個問題不會發生的做法？有就改派那個"
 ASKS = {"AskUserQuestion", "request_user_input"}  # the tools that put a choice to the user: Claude Code, Codex
 ASK_HIM = "還沒問：先問他"  # how a stop of the guard that waits for his yes ends: the beginning of NOT_YET in hook_guard.py
@@ -870,12 +873,28 @@ def sent_to_him(path):
     return False
 
 
-def handed_before(state, text):
-    """What was handed out before in the same words, as (when, its beginning); None: nothing."""
+def refused(row):
+    """6.2.0 (KI-640): was the call of ROW stopped or did it fail, so nobody got the work? Seen in the record of its conversation; not known is no."""
+    try:
+        path = pathlib.Path(row["talk"])
+        for line in reversed(_tail_lines(path, 4_000_000)):
+            if row["id"] in line and '"tool_result"' in line:
+                blocks = (json.loads(line).get("message") or {}).get("content")
+                return any(isinstance(b, dict) and b.get("tool_use_id") == row["id"] and b.get("is_error") is True for b in blocks if isinstance(blocks, list))
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
+def handed_before(state, text, call=None):
+    """What was handed out before in the same words, as (when, its beginning); None: nothing. CALL: the host's id of the call in hand: a project may have
+    two guards, and the second one is not to take the note of the first for an earlier dispatch (KI-640)."""
     have, begin = _load("have_it"), text[:600]
     if len(have.pairs(begin)) >= 12:
         for row in reversed(_read_json(state / HANDED, [])):
-            if have.much_the_same(begin, row["text"]) and have.much_the_same(row["text"], begin):
+            if call and row.get("id") == call:
+                continue
+            if have.much_the_same(begin, row["text"]) and have.much_the_same(row["text"], begin) and not (row.get("id") and refused(row)):
                 return row["at"][5:16].replace("T", " "), row["text"]
     return None
 
@@ -887,13 +906,13 @@ def questions(tool, given, command, payload, repo, state, now):
     line = lambda text, most: have.short(" ".join(text.replace("*", "").split()), most)  # noqa: E731
     handed = handed_text(tool, given, payload)
     if handed:
-        again = handed_before(state, agent_prompt(tool, given) or handed)
+        again = handed_before(state, agent_prompt(tool, given) or handed, payload.get("tool_use_id"))
         if again:
             out.append(("H-543", [f"543:{digest(handed)}"], f"{again[0]} 交辦過一樣的事：「{line(again[1], 40)}」，那一次的結果還在；上次沒修好就先換做法，不要原樣再派"))
     if tool in ASKS and not _round(state, str(payload.get("session_id") or "-"))[1].get("counts", {}).get("asked") and not quietly(sent_to_him, payload.get("transcript_path")):  # KI-545
         asked = _load("transcript_reader").question_text(given.get("questions") or [])
         out += [(rule_id, [f"544:{key}"], words) for rule_id, words, key in quietly(first_look, repo, asked) if rule_id == "H-544"]
-        out.append(("H-545", [f"545:{digest(asked)}"], BETTER))
+        out.append(("H-545", [f"545:{digest(asked)}"], BETTER + ("" if A_PATH.search(asked) else WHOLE_PATHS)))
     if handed or WRITE_TOOLS.match(tool) or command and (have.REDIRECT.search(command) or have.WRITES.search(command)):
         recent = quietly(lambda: [str(m.get("content") or "") for m in read_messages(payload["transcript_path"], TAIL_BYTES) if is_user(m)][-6:]) if payload.get("transcript_path") else ()
         said = have.against(tool, given, command, payload.get("cwd"), state.parent, repo, handed, recent)
@@ -972,6 +991,9 @@ def before_work(tool, given, talk):
     lost = keep_old(tool, given, command, repo, state, session)
     if lost:
         return {"text": lost, "stop": True, "key": f"old:{lost}"}
+    left = "" if talk.get("agent_id") else quietly(left_lying, tool, given, payload, repo, state, instead="")
+    if left:  # never the same key: it holds until the warning is dealt with or has a reason to wait
+        return {"text": left, "stop": True, "key": f"left:{datetime.datetime.now().timestamp()}"}
     if looked:  # KI-556: what is left asks for a second look at most; the guard does not wait for it when its time ends
         looked()
     if talk.get("agent_id"):
@@ -981,7 +1003,7 @@ def before_work(tool, given, talk):
     sure = any(row[3] for row in found)
     stop = sure and os.path.isfile(str(talk.get("transcript_path") or ""))  # else the guard cannot remember what it said and holds nothing back
     if not found or stop and _round(state, session)[1].get("counts", {}).get("stops", 0) >= STOPS:
-        _handed(state, handed_text(tool, given, payload) and (agent_prompt(tool, given) or str(given.get("prompt") or "")), now)
+        _handed(state, handed_text(tool, given, payload) and (agent_prompt(tool, given) or str(given.get("prompt") or "")), now, payload)
         return None
     text, said, end = "還沒做，先看一眼：" if stop else "沒有停，回頭看一眼：" if sure else "", [], "。看過再做一次就會執行" if stop else ""
     for rule_id, _, words, _ in sorted(found, key=lambda row: (not row[3], RANK.get(row[0], 3))):
@@ -992,6 +1014,17 @@ def before_work(tool, given, talk):
     _write_json(state / STOPPED, dict([*book.items(), *((f"{session}:{key}", now.isoformat(timespec="seconds")) for row in found for key in row[1])][-400:]))
     hints = _load("hints")
     return {"text": hints.line_of("、".join(said), hints.Ask(text + end)), "stop": stop, "key": "|".join(key for row in found for key in row[1])}
+
+
+def left_lying(tool, given, payload, repo, state):
+    """6.2.0 (KI-651): what is said when work is handed out while a warning of the project lies there for a day; "": go on. Asked only when work goes to
+    somebody who can write, in a conversation that gets the reminders."""
+    if not handed_text(tool, given, payload):
+        return ""
+    roles = settings(repo)[2]
+    if (roles.get("director_sessions") or roles.get("identity_env")) and not _is_director(payload, roles):
+        return ""
+    return _load("notices").left_text(state)
 
 
 def first_look(repo, text, path="", there=False, transcript=None):
@@ -1134,11 +1167,15 @@ def said_anew(state, session, keys=()):
     _write_json(pathlib.Path(state) / SAID_FILE, dict(list(book.items())[-30:]))
 
 
-def _handed(state, text, now):
-    """Keep the beginning of what goes to somebody else."""
+def _handed(state, text, now, payload=None):
+    """Keep the beginning of what goes to somebody else, and which call it is: once, however many guards the project has."""
     if len(text) >= 40:
+        call, rows = (payload or {}).get("tool_use_id"), _read_json(state / HANDED, [])
+        if call and any(row.get("id") == call for row in rows):
+            return
         _load("_runtime").ready_state_dir(state)
-        _write_json(state / HANDED, [*_read_json(state / HANDED, []), {"at": now.astimezone().isoformat(timespec="minutes"), "text": text[:600]}][-60:])
+        _write_json(state / HANDED, [*rows, {"at": now.astimezone().isoformat(timespec="minutes"), "text": text[:600],
+                                             **({"id": call, "talk": str(payload.get("transcript_path") or "")} if call else {})}][-60:])
 
 
 def own_hands(payload, roles):
