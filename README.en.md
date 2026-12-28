@@ -43,7 +43,7 @@ What each line means is in the [questions](#faq). The rule files are in Traditio
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/numbers-en-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/numbers-en-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/numbers-en-wide-dark.svg">
-  <img src="assets/readme/numbers-en-wide-light.svg" alt="Four numbers: more than 900 automatic tests, run again for every version; about 0.2 seconds to check an everyday command, about 0.3 seconds when it needs your yes; five versions, and the same prompt picks one; free and open source." width="100%">
+  <img src="assets/readme/numbers-en-wide-light.svg" alt="Four numbers: more than 900 automatic tests, run again for every version; about 0.1 seconds to check an everyday command, about 0.2 seconds when it needs your yes; five versions, and the same prompt picks one; free and open source." width="100%">
 </picture>
 </p>
 
@@ -598,7 +598,7 @@ Models are divided too. Judgement goes to the strongest one; finding files, coun
 
 **Only a few short documents are read at the start, and when nothing is wrong it prints nothing.**
 
-At the start it reads 6 documents, 16,341 bytes, about 8,200 tokens (2 bytes counted as one). The limit is 24,576 bytes; above it a test turns red. When there is nothing to say, it prints not one word.
+At the start it reads 6 documents, 16,346 bytes, about 8,200 tokens (2 bytes counted as one). The limit is 24,576 bytes; above it a test turns red. When there is nothing to say, it prints not one word.
 
 What really uses your quota is your work: how many things are done, how many AIs run, how often a check is repeated. The director does small things itself and does not start another AI for them.
 
@@ -896,11 +896,11 @@ The lessons are numbered in [`docs/10`](docs/10_lessons_learned.md); each says w
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/budget-en-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/budget-en-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/budget-en-wide-dark.svg">
-  <img src="assets/readme/budget-en-wide-light.svg" alt="Top: a chat of 200,000 tokens in 25 boxes; what is always read at the start fills one, about 4%, and the rest is for your work. Below, three groups of bars in milliseconds: git status, median 149, nine out of ten within 192, slowest 410; npm test 206, 308, 432; git push, which looks for your yes, 281, 333, 410." width="100%">
+  <img src="assets/readme/budget-en-wide-light.svg" alt="Top: a chat of 200,000 tokens in 25 boxes; what is always read at the start fills one, about 4%, and the rest is for your work. Below, three groups of bars in milliseconds: git status, median 128, nine out of ten within 136, slowest 162; npm test 127, 135, 151; git push, which looks for your yes, 158, 169, 179." width="100%">
 </picture>
 </p>
 
-Each command went through the whole check 100 times, measured from the start of the program to its end; about 38 ms of that is Python starting up. Windows 11, Python 3.11.9, 16 threads, 2026-12-27; the guard has changed since, to be measured again. Every single run is in [`check_times.json`](templates/readme/check_times.json).
+Each command went through the whole check 100 times, measured from the start of the program to its end; about 32 ms of that is Python starting up. Windows 11, Python 3.11.9, 16 threads, 2026-12-28. Every single run is in [`check_times.json`](templates/readme/check_times.json).
 
 <a id="p23"></a>
 

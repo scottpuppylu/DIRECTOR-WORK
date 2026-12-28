@@ -40,7 +40,7 @@
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/numbers-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/numbers-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/numbers-zh-wide-dark.svg">
-  <img src="assets/readme/numbers-zh-wide-light.svg" alt="四個數字：超過 900 項自動檢查，每次改版重跑；平常的指令檢查一次約 0.2 秒，要查同意時約 0.3 秒；五個版本，貼同一段話它自己選；0 元，開放原始碼。" width="100%">
+  <img src="assets/readme/numbers-zh-wide-light.svg" alt="四個數字：超過 900 項自動檢查，每次改版重跑；平常的指令檢查一次約 0.1 秒，要查同意時約 0.2 秒；五個版本，貼同一段話它自己選；0 元，開放原始碼。" width="100%">
 </picture>
 </p>
 
@@ -595,7 +595,7 @@ SCOPE:
 
 **開場只讀幾份短文件，沒事的時候一個字都不印。**
 
-開場固定讀 6 份文件，共 16,341 位元組，大約 8,200 token（每 2 位元組算 1 個）。上限是 24,576 位元組，超過檢查就變紅。沒有事要說的時候，它一個字都不印。
+開場固定讀 6 份文件，共 16,346 位元組，大約 8,200 token（每 2 位元組算 1 個）。上限是 24,576 位元組，超過檢查就變紅。沒有事要說的時候，它一個字都不印。
 
 真正用掉額度的是你的工作：做幾件事、開幾個 AI、驗收重跑幾次。小事總監自己做，不多開 AI。
 
@@ -891,11 +891,11 @@ STOP_GATE: BLOCK N13: 改了 app.py 之後（04:37），還沒有跑過、開起
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/budget-zh-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/budget-zh-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/budget-zh-wide-dark.svg">
-  <img src="assets/readme/budget-zh-wide-light.svg" alt="上面一條：一個二十萬 token 的對話，分成二十五格，開場固定讀的只佔一格，大約 4%，其餘都留給你的工作。下面三組長條，一格一毫秒：git status 中位數 149、十次有九次在 192 以內、最慢 410；npm test 206、308、432；git push 要查同意，281、333、410。" width="100%">
+  <img src="assets/readme/budget-zh-wide-light.svg" alt="上面一條：一個二十萬 token 的對話，分成二十五格，開場固定讀的只佔一格，大約 4%，其餘都留給你的工作。下面三組長條，一格一毫秒：git status 中位數 128、十次有九次在 136 以內、最慢 162；npm test 127、135、151；git push 要查同意，158、169、179。" width="100%">
 </picture>
 </p>
 
-每種指令都走完整的檢查跑 100 次，從程式啟動算到結束，其中 Python 自己啟動約 38 毫秒。Windows 11、Python 3.11.9、16 執行緒，2026-12-27，守門之後改過，待重量。每一次的數字在 [`check_times.json`](templates/readme/check_times.json)。
+每種指令都走完整的檢查跑 100 次，從程式啟動算到結束，其中 Python 自己啟動約 32 毫秒。Windows 11、Python 3.11.9、16 執行緒，2026-12-28。每一次的數字在 [`check_times.json`](templates/readme/check_times.json)。
 
 <a id="p23"></a>
 
