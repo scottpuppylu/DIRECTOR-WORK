@@ -1885,7 +1885,7 @@
 ["templates/readme/page.en.md","範本","","{{title}}；Watch it work for 30 seconds；Six things you get；No need to watch it"]
 ["templates/readme/page.md","範本","","{{title}}；看它工作 30 秒；你會得到六個好處；不用盯著它"]
 ["templates/readme/quiz.json","範本","","{ \"_about\": \"what the page asks the reader, [中文, English]; `stops`, `forms` and `said` are what the real guard does and prints in a small project (tools/readme"]
-["templates/readme/repo.json","範本","","{ \"address\": \"https://github.com/scottpuppylu/DIRECTOR-WORK\", \"title\": \"DIRECTOR-WORK\", \"lede\": [\"讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。\", \"One AI acts as you"]
+["templates/readme/repo.json","範本","","{ \"address\": \"https://github.com/scottpuppylu/DIRECTOR-WORK\", \"title\": \"DIRECTOR-WORK\", \"lede\": [\"讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。\\n\\n不綁哪一家 AI。 Clau"]
 ["templates/readme/text.json","範本","","{ \"_about\": \"the words in the pictures of the README pages: {picture: {key: [中文, English]}}; read by tools/readme_build.py\", \"ask\": { \"alt\": [\"六件一定先問你的事：花錢、"]
 ["templates/run_closing.py","範本","","\"\"\"Run-script closing template: ACK first, DONE always, GO re-notified once (DIRECTOR-WORK 2.3.0, N5). Copy this file next to a project's test scripts and wrap"]
 ["templates/settings.runtime-guard.json","範本","","{ \"hooks\": { \"PreToolUse\": [ { \"matcher\": \"*\", \"hooks\": [ { \"type\": \"command\", \"command\": \"\\\"<PYTH"]
