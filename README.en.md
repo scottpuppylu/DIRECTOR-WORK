@@ -6,6 +6,8 @@
 
 One AI acts as your director: it hands out the work, checks it and delivers it. You say what you want and look at the result.
 
+**Not tied to one AI.** Claude Code, OpenAI Codex, Google Antigravity and DeepSeek Harness each have their own version; for any other AI tool there is a general one. You paste the same text and it picks the version. If you change tools halfway, the progress stays with the project. [See a real run, 26 seconds](#p15)
+
 **To start: open a folder with your AI tool, begin a new chat, and paste this.**
 
 <a id="start"></a>
@@ -692,6 +694,12 @@ python -c "import json; print(json.dumps({'tool_name': 'Bash', 'tool_input': {'c
 ```
 
 You will see `BLOCKED by hook_guard [G02]`. Change `git push origin main` to `npm test` and run it again: it prints nothing and lets it pass. When you are finished, delete the folder `dw-try`.
+
+Below is what it really printed; only the typing is done by a script. What should stop, stops. A sentence that only mentions a push goes ahead.
+
+<p><img src="assets/readme/guard-en.svg" alt="A real run of the guard. Goes ahead: npm test, a git commit whose message mentions git push, a psql query that only reads. Stops: git push, git push inside bash -c, DROP DATABASE, reading .env." width="100%"></p>
+
+All five versions carry this same guard. Claude Code, Codex and Antigravity call it by themselves before an action; DeepSeek Harness has no hooks, so there a push is what stops by itself. It is there for slips; it is not a security boundary.
 
 <a id="p16"></a>
 

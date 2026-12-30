@@ -6,6 +6,8 @@
 
 讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。
 
+**不綁哪一家 AI。** Claude Code、OpenAI Codex、Google Antigravity、DeepSeek Harness 各有專屬版本，用別的 AI 工具就拿通用版。貼的是同一段話，它自己選版本；中途換工具，進度跟著專案走。[看 26 秒真的執行畫面](#p15)
+
 **開始：用 AI 工具打開一個資料夾，開新對話，貼上這一段。**
 
 <a id="start"></a>
@@ -689,6 +691,12 @@ python -c "import json; print(json.dumps({'tool_name': 'Bash', 'tool_input': {'c
 ```
 
 你會看到 `BLOCKED by hook_guard [G02]`。把 `git push origin main` 換成 `npm test` 再跑一次：什麼都不印，直接過。試完把 `dw-try` 資料夾刪掉就乾淨了。
+
+下面是它真的跑出來的畫面，只有打字由腳本代勞。該停的停；只是提到推送、不會真的推送的，放行。
+
+<p><img src="assets/readme/guard-zh.svg" alt="守門程式的真實執行畫面。放行：npm test、說明文字裡提到 git push 的 git commit、只查詢的 psql。停下：git push、包在 bash -c 裡的 git push、DROP DATABASE、讀取 .env。" width="100%"></p>
+
+五個版本裝的是同一支守門程式。Claude Code、Codex、Antigravity 會在動手前自動叫它；DeepSeek Harness 沒有掛鉤，自動停的是推送。它防的是手滑，不是安全邊界。
 
 <a id="p16"></a>
 

@@ -1,7 +1,7 @@
 {
  "address": "https://github.com/scottpuppylu/DIRECTOR-WORK",
  "title": "DIRECTOR-WORK",
- "lede": ["讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。", "One AI acts as your director: it hands out the work, checks it and delivers it. You say what you want and look at the result."],
+ "lede": ["讓一個 AI 當總監，替你派工、檢查、交付。你只要說想做什麼，最後看成品。\n\n**不綁哪一家 AI。** Claude Code、OpenAI Codex、Google Antigravity、DeepSeek Harness 各有專屬版本，用別的 AI 工具就拿通用版。貼的是同一段話，它自己選版本；中途換工具，進度跟著專案走。[看 26 秒真的執行畫面](#p15)", "One AI acts as your director: it hands out the work, checks it and delivers it. You say what you want and look at the result.\n\n**Not tied to one AI.** Claude Code, OpenAI Codex, Google Antigravity and DeepSeek Harness each have their own version; for any other AI tool there is a general one. You paste the same text and it picks the version. If you change tools halfway, the progress stays with the project. [See a real run, 26 seconds](#p15)"],
  "alt_release": ["最新版本", "latest release"],
  "alt_tests": ["測試結果", "test status"],
  "alt_license": ["授權：MIT", "licence: MIT"],
@@ -43,7 +43,7 @@
  "p27_page": ["| **待決頁**<br>decisions page | 等你決定的題目放在一起，點選就好 |", "| **Decisions page**<br>待決頁 | The questions waiting for you in one place; you just click |"],
  "p4_tools": ["開場時，[`resume_inject.py`](tools/resume_inject.py) 把進度檔的前四行交給模型，新的對話第一句就接得上。動手前看指令的是 [`hook_guard.py`](tools/hook_guard.py)，下一節把它拆開；收工前查證據的是 [`stop_gate.py`](tools/stop_gate.py)。", "At the start, [`resume_inject.py`](tools/resume_inject.py) gives the model the first four lines of the progress file, so a new conversation can go on from its first sentence. [`hook_guard.py`](tools/hook_guard.py) looks at a command before it runs; the next section takes it apart. [`stop_gate.py`](tools/stop_gate.py) looks for evidence before the turn ends."],
  "faq_files": ["要動到別的專案或整台電腦的設定，會先問你。", "It asks before touching another project or the settings of the whole computer."],
- "p15_note": ["", ""],
+ "p15_note": ["\n\n下面是它真的跑出來的畫面，只有打字由腳本代勞。該停的停；只是提到推送、不會真的推送的，放行。\n\n<p><img src=\"assets/readme/guard-zh.svg\" alt=\"守門程式的真實執行畫面。放行：npm test、說明文字裡提到 git push 的 git commit、只查詢的 psql。停下：git push、包在 bash -c 裡的 git push、DROP DATABASE、讀取 .env。\" width=\"100%\"></p>\n\n五個版本裝的是同一支守門程式。Claude Code、Codex、Antigravity 會在動手前自動叫它；DeepSeek Harness 沒有掛鉤，自動停的是推送。它防的是手滑，不是安全邊界。", "\n\nBelow is what it really printed; only the typing is done by a script. What should stop, stops. A sentence that only mentions a push goes ahead.\n\n<p><img src=\"assets/readme/guard-en.svg\" alt=\"A real run of the guard. Goes ahead: npm test, a git commit whose message mentions git push, a psql query that only reads. Stops: git push, git push inside bash -c, DROP DATABASE, reading .env.\" width=\"100%\"></p>\n\nAll five versions carry this same guard. Claude Code, Codex and Antigravity call it by themselves before an action; DeepSeek Harness has no hooks, so there a push is what stops by itself. It is there for slips; it is not a security boundary."],
  "p16_note": ["", ""],
  "p22_note": ["", ""],
  "p25_row": ["", ""]
