@@ -12,7 +12,7 @@ native() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else printf '
 url=$(printf '%s' "$line" | grep -o 'https://[^ ;]*')
 case $url in "https://github.com/"*"/releases/download/v"*".tar.gz") echo "ok   the address: $url" ;; *) echo "FAIL the address: $url"; bad=1 ;; esac
 run() { # FROM PROJECT [HASH]
-  this=${line/"$url"/"file:///$(native "$1" | sed 's|^/||')/${archive}"}
+  to="file:///$(native "$1" | sed 's|^/||')/${archive}"; this=${line/"$url"/$to}  # the bash of a Mac (3.2) would keep quotes that stand in there
   [ -z "${3:-}" ] || this=$(printf '%s' "$this" | sed "s/[0-9a-f]\{64\}/$3/")
   cd "$2" || return 99
   if [ "$kind" = ps ]; then powershell.exe -NoProfile -ExecutionPolicy Restricted -Command "\$ExecutionContext.SessionState.LanguageMode='ConstrainedLanguage'; $this" 2>&1

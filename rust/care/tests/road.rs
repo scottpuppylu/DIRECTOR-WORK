@@ -221,6 +221,109 @@ fn an_empty_folder_without_git() {
     }
 }
 
+/// LINK becomes a second name of FOLDER: what /var is to /private/var on a Mac, and a short name or a junction on Windows.
+fn link(folder: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(folder, link).unwrap();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        assert!(Command::new("cmd.exe").raw_arg(format!("/d /c mklink /J \"{}\" \"{}\"", link.display(), folder.display())).output().unwrap().status.success());
+    }
+}
+
+/// One folder with two names, without git and with: what was put in under one name is known, kept, changed and taken out under the other.
+#[test]
+fn one_folder_with_two_names() {
+    for (platform, git) in [("cld", false), ("cld", true), ("dsh", false), ("agy", false)] {
+        let mut lab = Lab::new(&format!("names {platform} {git}"));
+        if platform == "dsh" {
+            lab.path = std::env::var_os("PATH").unwrap();
+        }
+        let (one, two) = (lab.pack(platform, "1.0", "other"), lab.pack(platform, "2.0", "other"));
+        link(&lab.base, &lab.base.join("other name"));
+        let names = [lab.base.join("other name/e"), lab.base.join("e")];
+        fs::create_dir_all(&names[1]).unwrap();
+        lab.root = names[1].clone();
+        if git {
+            lab.git(&["init", "-q"]);
+        }
+        let zero = lab.snap();
+        for first in [0, 1] {
+            let what = format!("{platform}, git {git}, first the {}", ["link", "folder"][first]);
+            lab.root = names[first].clone();
+            let said = lab.ok(&["install", "--pack", &one]);
+            assert!(last_line(&said, platform), "{what}: {said}");
+            lab.talked();
+            lab.root = names[1 - first].clone();
+            assert_eq!(lab.look(platform), [], "{what}");
+            let file = lab.root.join("DIRECTOR/mine.txt");
+            if git {
+                lab.ok(&["install", "--hide", &file.to_string_lossy()]);
+                lab.root = names[first].clone();
+                let said = lab.ok(&["install", "--hide", &file.to_string_lossy()]);
+                assert!(said.contains("DW_HIDE: DONE"), "{what}: {said}");
+                lab.root = names[1 - first].clone();
+            }
+            lab.ok(&["install", "--pack", &two]);
+            assert_eq!(lab.look(platform), [], "{what}: the new version");
+            let wired = lab.snap();
+            lab.root = names[first].clone();
+            lab.ok(&["install", "--undo"]);
+            assert!(lab.uses() == "1.0" && lab.snap() == wired, "{what}: the hooks are there once");
+            let said = lab.ok(&["remove"]);
+            assert!(!said.contains("拿掉 0 條"), "{what}: {said}");
+            assert_eq!(lab.snap(), zero, "{what}");
+        }
+    }
+}
+
+/// The hooks of 6.x in every way the folder can be written: each is turned or taken out, none is left beside those of 7, and the way back gives the same bytes.
+#[test]
+fn six_in_every_way_it_can_be_written() {
+    let program = exe("stand_in");
+    let mut ways = vec!["DIRECTOR/tools", "./DIRECTOR/tools", "$CLAUDE_PROJECT_DIR/DIRECTOR/tools", "{root}/DIRECTOR/tools", "{root}/x/../DIRECTOR/tools", "{link}/p/DIRECTOR/tools"];
+    if cfg!(windows) || cfg!(target_os = "macos") {
+        ways.extend(["director/TOOLS", "{root}/director/tools"]);
+    }
+    if cfg!(windows) {
+        ways.push("DIRECTOR\\tools");
+    }
+    for (n, way) in ways.into_iter().enumerate() {
+        let lab = Lab::new(&format!("six {n}"));
+        link(&lab.base, &lab.base.join("other name"));
+        fs::create_dir_all(lab.root.join("DIRECTOR/tools")).unwrap();
+        fs::create_dir_all(lab.root.join(".claude")).unwrap();
+        fs::create_dir_all(lab.root.join("x")).unwrap();
+        let root = lab.place().project;
+        let folder = way.replace("{root}", &disk::flat(&root)).replace("{link}", &disk::flat(&lab.base.join("other name")));
+        let old = json!({"type": "command", "command": format!("\"{folder}/{program}\" other \"{}\"", disk::flat(&root))});
+        let his = json!({"type": "command", "command": "echo /somebody/DIRECTOR/tools/his.py"});
+        let text = json!({"z": 1, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [old, his]}]}}).to_string();
+        let files = [".claude/settings.local.json", ".claude/settings.json"].map(|f| lab.root.join(f));
+        files.iter().for_each(|f| fs::write(f, &text).unwrap());
+        let zero = lab.snap();
+        let count = |want: disk::Whose| {
+            let mut all = [0, 0];
+            for (n, f) in files.iter().enumerate() {
+                disk::each(&disk::json(f).unwrap().unwrap(), "", &mut |_, h| all[n] += usize::from(disk::whose(h, &root.join("DIRECTOR")) == want));
+            }
+            all
+        };
+        assert_eq!((count(disk::Whose::Old), count(disk::Whose::Other)), ([1, 1], [1, 1]), "{way}");
+        let pack = lab.pack("cld", "1.0", "other");
+        let said = lab.ok(&["install", "--pack", &pack]);
+        assert!(last_line(&said, "cld"), "{way}: {said}");
+        assert_eq!((count(disk::Whose::Old), count(disk::Whose::Other)), ([0, 0], [1, 1]), "{way}: {said}");
+        assert!(count(disk::Whose::Dw)[0] >= 1, "{way}");
+        lab.ok(&["install", "--undo"]);
+        assert!(lab.snap() == zero, "{way}: byte for byte");
+        lab.ok(&["install", "--pack", &pack]);
+        lab.ok(&["remove"]);
+        assert_eq!((count(disk::Whose::Old), count(disk::Whose::Dw), count(disk::Whose::Other)), ([0, 0], [0, 0], [1, 1]), "{way}");
+    }
+}
+
 /// 6.x was there, 7 came, the settings were changed since: all hooks of both go, what is his stays, and the files of 6.x go by their own list.
 #[test]
 fn remove_takes_six_with_it() {
@@ -522,15 +625,16 @@ fn forbid(file: &Path) {
     }
 }
 
-/// The program of the pack does not start here: refused, empty, half of it. Nothing is changed, it is said in plain words, and there is a way that works.
+/// The program of the pack does not start here: refused, empty, cut off. (Half of it is no question on Linux: what is loaded stands in the first half, so it still starts and
+/// still stops what it must. A download that came half is stopped by the list of the pack and by the hash in the line of the page, whether it starts or not.) Nothing is changed, it is said in plain words, and there is a way that works.
 #[test]
 fn a_program_that_does_not_start_changes_nothing() {
     let whole = fs::read(built(&exe("dw"))).unwrap();
     let other = fs::read(built(&format!("examples/{}", exe("stand_in")))).unwrap(); // it runs, and is not dw
-    for (n, what) in ["refused", "empty", "half", "another"].into_iter().enumerate() {
+    for (n, what) in ["refused", "empty", "torn", "another"].into_iter().enumerate() {
         let lab = Lab::new(what);
         let good = lab.pack("cld", "1.0", "other");
-        let bytes = match what { "empty" => &[][..], "half" => &whole[..whole.len() / 2], "another" => &other[..], _ => &whole[..] };
+        let bytes = match what { "empty" => &[][..], "torn" => &whole[..65536], "another" => &other[..], _ => &whole[..] };
         let bad = lab.pack_of("cld", &format!("2.{n}"), "other", bytes);
         if what == "refused" {
             forbid(&Path::new(&bad).join(exe("dw")));

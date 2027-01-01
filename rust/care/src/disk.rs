@@ -20,6 +20,29 @@ pub fn flat(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+/// Two names of one folder? /var and /private/var, RUNNER~1 and runneradmin, a link and where it leads, other capitals: the system is asked, not the letters.
+pub fn same(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!((fs::metadata(a), fs::metadata(b)), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
+    }
+    #[cfg(not(unix))]
+    fs::canonicalize(a).ok().is_some_and(|a| fs::canonicalize(b).is_ok_and(|b| a == b))
+}
+
+/// The name git gives the folder once there is a git in it: no link, no short name of Windows.
+fn real(path: PathBuf) -> PathBuf {
+    let Ok(found) = fs::canonicalize(&path) else { return path };
+    if !cfg!(windows) {
+        return found;
+    }
+    match found.to_str().and_then(|t| t.strip_prefix(r"\\?\")) {
+        Some(t) if t.as_bytes().get(1) == Some(&b':') => t.into(),
+        _ => path, // a folder of the network, under the letter the user gave it
+    }
+}
+
 /// For the test of an install that is killed: a debug build ends before its n-th change. A release build knows no such word.
 pub fn step() {
     #[cfg(debug_assertions)]
@@ -108,13 +131,12 @@ pub fn place(project: &Path, director: Option<&Path>) -> Result<Place, String> {
     if !given.is_dir() {
         return Err(format!("{} 不是資料夾", given.display()));
     }
-    let project = git_ok(&given, &["rev-parse", "--show-toplevel"]).filter(|t| !t.is_empty()).map(PathBuf::from).unwrap_or(given);
+    let project = git_ok(&given, &["rev-parse", "--show-toplevel"]).filter(|t| !t.is_empty()).map(PathBuf::from).unwrap_or_else(|| real(given));
     let director = match director {
         Some(d) => std::path::absolute(d).map_err(|e| why(d, e))?,
         None => project.join("DIRECTOR"),
     };
     let git = git_ok(&project, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).map(PathBuf::from);
-    let same = |a: &Path, b: &Path| fs::canonicalize(a).ok().is_some_and(|a| fs::canonicalize(b).ok() == Some(a));
     let mut trees: Vec<PathBuf> = git_ok(&project, &["worktree", "list", "--porcelain"]).unwrap_or_default().lines()
         .filter_map(|l| l.strip_prefix("worktree ")).map(PathBuf::from).filter(|t| t.is_dir() && !same(t, &project) && git_ok(t, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true")).collect();
     trees.push(project.clone());
@@ -150,14 +172,41 @@ pub enum Whose {
 }
 
 pub fn whose(hook: &Value, director: &Path) -> Whose {
-    let (text, folder) = (said(hook), flat(director));
-    let (text, folder) = if cfg!(windows) { (text.to_lowercase(), folder.to_lowercase()) } else { (text, folder) };
-    let has = |below: &str| text.contains(&format!("{folder}/{below}"));
-    if has("dw/guard.") {
+    let mut text = said(hook);
+    let project = flat(director.parent().unwrap_or(director));
+    for name in ["\"$CLAUDE_PROJECT_DIR\"", "\"${CLAUDE_PROJECT_DIR}\"", "${CLAUDE_PROJECT_DIR}", "$env:CLAUDE_PROJECT_DIR", "$CLAUDE_PROJECT_DIR", "%CLAUDE_PROJECT_DIR%"] {
+        text = text.replace(name, &project);
+    }
+    let below = |part: &str| ends_of(&text, part).iter().any(|head| written_so(head, director) || starts_of(head).any(|path| same(&Path::new(&project).join(path), director)));
+    if below("/dw/guard.") {
         Whose::Dw
-    } else if has("tools/") || has("adapters/") || text.contains(" director/tools/") || text.contains("\"director/tools/") {
+    } else if below("/tools/") || below("/adapters/") {
         Whose::Old
     } else {
         Whose::Other
     }
+}
+
+/// Would `dw switch` know this hook of DW 6.x and turn it into its own? It knows the two ways 6.2.0 writes the folder: the whole path, and DIRECTOR/ alone.
+pub fn turns(hook: &Value, director: &Path) -> bool {
+    let text = said(hook);
+    ["/tools/", "/adapters/"].iter().any(|part| ends_of(&text, part).iter().any(|head| written_so(head, director)))
+}
+
+/// What stands before PART, each time it is there; capitals do not count where they do not for files.
+fn ends_of<'a>(text: &'a str, part: &str) -> Vec<&'a str> {
+    let like = if cfg!(any(windows, target_os = "macos")) { text.to_ascii_lowercase() } else { text.to_string() };
+    like.match_indices(part).filter_map(|(n, _)| text.get(..n)).collect()
+}
+
+/// Every path HEAD can end with. Where one begins is not known: a path may hold blanks, and no quotes.
+fn starts_of(head: &str) -> impl Iterator<Item = &str> {
+    let begins = |c: char| c.is_whitespace() || "\"'=;(&|,".contains(c);
+    head.char_indices().filter_map(move |(n, c)| if begins(c) { head.get(n + c.len_utf8()..) } else { None }).chain([head]).filter(|p| !p.is_empty() && !p.contains(['"', '\'']))
+}
+
+fn written_so(head: &str, director: &Path) -> bool {
+    let whole = flat(director);
+    let like = |a: &str, b: &str| if cfg!(windows) { a.to_lowercase() == b.to_lowercase() } else { a == b };
+    starts_of(head).any(|path| like(path, &whole) || like(path, "DIRECTOR"))
 }

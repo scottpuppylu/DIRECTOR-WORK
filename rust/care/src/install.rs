@@ -1,7 +1,7 @@
 //! dw install: the first time, and every new version. Says what it is going to change, does it, looks whether it works, and goes back by itself when it does not.
 //! It writes into the project only, never into the settings of the user (they hold for every project: that step is the user's own).
 //! The version itself is put in by `dw switch` of the version that comes (store.rs of dw); here is what stands around it.
-use crate::disk::{Place, Whose, each, flat, git, git_ok, json, place, put, read, sha, step, whose, why, written};
+use crate::disk::{Place, Whose, each, flat, git, git_ok, json, place, put, read, sha, step, turns, whose, why, written};
 use crate::{Words, health, hide};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -166,13 +166,18 @@ pub fn merge(has: &mut Value, new: &Value) {
     }
 }
 
-/// Where the hooks of a working folder stand now: does one go through dw already, or is one of DW 6.x there?
-fn wired(platform: &str, settings: &[&str], at: &Place, tree: &Path) -> Result<Whose, String> {
-    let mut found = Whose::Other;
+/// Where the hooks of a working folder stand now: does one go through dw already, or is one of DW 6.x there? And would dw turn all of those into its own?
+fn wired(platform: &str, settings: &[&str], at: &Place, tree: &Path) -> Result<(Whose, bool), String> {
+    let (mut found, mut all) = (Whose::Other, true);
     let mut look = |h: &Value| match whose(h, &at.director) {
         Whose::Dw => found = Whose::Dw,
-        Whose::Old if found == Whose::Other => found = Whose::Old,
-        _ => {}
+        Whose::Old => {
+            all &= platform == "dsh" || turns(h, &at.director);
+            if found == Whose::Other {
+                found = Whose::Old;
+            }
+        }
+        Whose::Other => {}
     };
     if platform == "dsh" {
         look(&json!({"command": git_ok(tree, &["config", "--local", "--get", "hook.dw-dsh-push.command"]).unwrap_or_default()}));
@@ -180,7 +185,7 @@ fn wired(platform: &str, settings: &[&str], at: &Place, tree: &Path) -> Result<W
     for name in settings {
         each(&json(&tree.join(name))?.unwrap_or_default(), "", &mut |_, h| look(h));
     }
-    Ok(found)
+    Ok((found, all))
 }
 
 pub fn settings_of(platform: &str) -> &'static [&'static str] {
@@ -438,10 +443,19 @@ fn prepared(at: &Place, tree: &Path, pack: &Pack, n: usize) -> Result<Vec<(PathB
             if !data.is_object() {
                 return Err(format!("{} 不是設定檔的樣子，沒有動它", tree.join(file).display()));
             }
+            strip(&mut data, &at.director, &[Whose::Old]);
             merge(&mut data, made.get("settings").unwrap_or(&Value::Null));
             put(&stage.join(file), &written(&data))?;
             dw(&exe, &["switch", "--pack", &flat(&pack.root)], &stage, &at.director)?;
             out.push((tree.join(file), read(&stage.join(file))?.unwrap_or_default()));
+            for path in settings_of(&pack.platform).iter().filter(|f| **f != file).map(|f| tree.join(f)) {
+                let Some(mut data) = json(&path)? else { continue };
+                let was = data.clone();
+                strip(&mut data, &at.director, &[Whose::Old]);
+                if data != was {
+                    out.push((path, written(&data)));
+                }
+            }
         } else if let Some(keys) = made.get("git").and_then(Value::as_object) {
             git_ok(&stage, &["init", "-q"]).ok_or("這台電腦沒有 git：DeepSeek 只有推送前的檢查，要靠 git 才接得上。先裝 git（git-scm.com），再跑一次同一行")?;
             for (key, value) in keys {
@@ -483,9 +497,14 @@ pub fn install(words: &Words) -> Result<(String, i32), String> {
     let (mut fresh, mut old) = (Vec::new(), false);
     for tree in &at.trees {
         match wired(&pack.platform, files, &at, tree)? {
-            Whose::Other => fresh.push(tree.clone()),
-            Whose::Old => old = true,
-            Whose::Dw => {}
+            (Whose::Other, _) => fresh.push(tree.clone()),
+            (Whose::Old, all) => {
+                old = true;
+                if !all {
+                    fresh.push(tree.clone()); // written in a way dw would leave as it is: they are taken out, and the folder is wired as a new one
+                }
+            }
+            (Whose::Dw, _) => {}
         }
     }
     if let Err(wrong) = starts(&pack) {
@@ -636,6 +655,11 @@ fn work(at: &Place, pack: &Pack, fresh: &[PathBuf], missing: &[&(&str, From)], j
     Ok(told)
 }
 
+/// Is a hook still there that goes through dw? The others are as they were already.
+fn has_dw(at: &Place, tree: &Path) -> bool {
+    ["cld", "cdx", "agy", "dsh"].iter().any(|p| !matches!(wired(p, settings_of(p), at, tree), Ok((Whose::Old | Whose::Other, _))))
+}
+
 /// Back to what was there before this install: the files it changed, and the version before when there was one.
 fn back(at: &Place, journal: &mut Journal) -> Result<Vec<String>, String> {
     let dwd = at.director.join("dw");
@@ -646,7 +670,7 @@ fn back(at: &Place, journal: &mut Journal) -> Result<Vec<String>, String> {
     if before.is_some() && before != version && uses(&dwd) == version {
         told.push(dw(&exe, &["rollback"], &at.project, &at.director)?);
     } else if before.is_none() && old {
-        for tree in &at.trees {
+        for tree in at.trees.iter().filter(|t| has_dw(at, t)) {
             told.push(dw(&exe, &["rollback", "--off"], tree, &at.director)?);
         }
     }
@@ -698,7 +722,10 @@ mod tests {
     #[test]
     fn whose_hook() {
         let d = Path::new("/p/DIRECTOR");
-        for (line, want) in [("python \"/p/DIRECTOR/tools/a.py\"", Whose::Old), ("sh /p/DIRECTOR/dw/guard.sh x", Whose::Dw), ("python DIRECTOR/tools/a.py", Whose::Old), ("python /other/DIRECTOR/tools/a.py", Whose::Other), ("x.sh", Whose::Other)] {
+        for (line, want) in [("python \"/p/DIRECTOR/tools/a.py\"", Whose::Old), ("sh /p/DIRECTOR/dw/guard.sh x", Whose::Dw), ("python DIRECTOR/tools/a.py", Whose::Old), ("python 'DIRECTOR\\tools\\a.py'", Whose::Old), ("DIRECTOR/adapters/a.sh", Whose::Old),
+            ("python \"$CLAUDE_PROJECT_DIR/DIRECTOR/tools/a.py\"", Whose::Old), ("python \"${CLAUDE_PROJECT_DIR}\"/DIRECTOR/tools/a.py", Whose::Old), ("x --log=/p/DIRECTOR/tools/a", Whose::Old),
+            ("python /other/DIRECTOR/tools/a.py", Whose::Other), ("python /copy/p/DIRECTOR/tools/a.py", Whose::Other), ("python \"/a b/p/DIRECTOR/tools/a.py\"", Whose::Other),
+            ("python OLD_DIRECTOR/tools/a.py", Whose::Other), ("python tools/a.py", Whose::Other), ("x.sh", Whose::Other)] {
             assert_eq!(whose(&json!({"command": line}), d), want, "{line}");
         }
     }

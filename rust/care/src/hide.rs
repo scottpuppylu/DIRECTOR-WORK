@@ -1,6 +1,6 @@
 //! Keeps what belongs to this computer out of git: a line in the exclude file all working folders share, and DIRECTOR/.gitignore.
 //! Without it the records of a project get committed. Called by dw install; dw install --hide adds one more.
-use crate::disk::{git, git_ok, put, read};
+use crate::disk::{git, git_ok, put, read, same};
 use std::path::{Path, PathBuf};
 
 const HEAD: &str = "# DW bootstrap_repo: local-only files (all worktrees of this repo)\n"; // the words of 6.x: written once, also after an upgrade
@@ -34,8 +34,10 @@ fn entry(given: &str, repo: &Path) -> Result<(String, String), String> {
     let mut line = if cfg!(windows) { text.replace('\\', "/") } else { text.to_string() };
     let root = repo.to_string_lossy().replace('\\', "/");
     let drive = cfg!(windows) && (line.as_bytes().get(1..3) == Some(b":/") || line.starts_with("//"));
-    if drive || format!("{line}/").starts_with(&format!("{}/", root.trim_end_matches('/'))) {
-        let rest = line.get(..root.len()).filter(|head| if cfg!(windows) { head.eq_ignore_ascii_case(&root) } else { *head == root }).and_then(|_| line.get(root.len()..));
+    // the same folder under another name: a link, a short name of Windows
+    let other = if Path::new(&line).is_absolute() { Path::new(&line).ancestors().find(|a| same(a, repo)).and_then(|a| line.get(a.to_string_lossy().len()..)).map(str::to_string) } else { None };
+    if drive || other.is_some() || format!("{line}/").starts_with(&format!("{}/", root.trim_end_matches('/'))) {
+        let rest = line.get(..root.len()).filter(|head| if cfg!(windows) { head.eq_ignore_ascii_case(&root) } else { *head == root }).and_then(|_| line.get(root.len()..)).or(other.as_deref());
         line = rest.filter(|r| r.is_empty() || r.starts_with('/')).ok_or_else(|| format!("{given} 在專案外面，給專案裡的路徑"))?.to_string();
         if line.is_empty() {
             line = "/".into();

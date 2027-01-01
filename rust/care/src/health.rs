@@ -1,7 +1,7 @@
 //! dw health: does DW really stop what it must stop here, and what has the user to do? It asks the hooks as the platform would; that a file is there proves nothing.
 //! What it can put right itself it does. It says three things at most; all of them stand in DIRECTOR/dw/health.txt.
 use crate::Words;
-use crate::disk::{Place, Whose, each, flat, git, git_ok, json, place, put, said, whose};
+use crate::disk::{Place, Whose, each, flat, git, git_ok, json, place, put, said, same, whose};
 use crate::install::{cut_off, dw, lock, settings_of, sweep};
 use serde_json::{Value, json};
 use std::fs;
@@ -316,7 +316,7 @@ fn tree_without(look: &Look) -> Vec<Found> {
 }
 
 fn in_git(look: &Look) -> Vec<Found> {
-    if look.at.git.is_none() || !look.at.director.starts_with(&look.at.project) {
+    if look.at.git.is_none() || !look.at.director.ancestors().any(|a| same(a, &look.at.project)) {
         return Vec::new();
     }
     let names = [Some("DIRECTOR/"), settings_of(look.platform).first().copied()];
