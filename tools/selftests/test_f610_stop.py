@@ -90,7 +90,8 @@ def test_f610_572_a_file_in_use_is_not_empty(tmp):
         except PermissionError:
             check("f610 572 a file that stays in use is an error, the old one is whole and nothing is left over", json.loads(real_read(state / "x.json", encoding="utf-8")) == {"a": 1} and not list(state.glob(".dw-*")))
         left["put"] = 0
-        module = mutant(TOOLS / "notices.py", [("            if last and change:\n                raise\n", "")], "f610_572_empty")
+        module = mutant(TOOLS / "notices.py", [("            if last and change:\n                raise\n", ""),  # 6.2.0: and what is there is read again when it is written
+                                                   ("write_kept(path, data, json.loads(AS_READ.get(str(path)) or \"null\"))", "write_json_atomic(path, data)")], "f610_572_empty")
         left["read"] = 9
         module.post(state, "four", "fourth")
         left["read"] = 0

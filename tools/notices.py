@@ -80,7 +80,7 @@ def read_box(state_dir, change=False):
 def write_box(state_dir, box):
     folder = pathlib.Path(state_dir)
     _load("_runtime").ready_state_dir(folder)
-    _load("_common").write_json_atomic(folder / BOX, box)
+    keep(folder / BOX, box)
 
 
 def digest(text):
@@ -290,6 +290,16 @@ def file_marks(paths):
     return "|".join(f"{p.name} {p.stat().st_mtime_ns} {p.stat().st_size}" for p in dict.fromkeys(map(pathlib.Path, paths)) if p.is_file())
 
 
+AS_READ = {}  # 6.2.0: {file: its text as it was read}; the base of _common.write_kept()
+
+
+def keep(path, data):
+    """Only what changed since read_json() goes into the file: two hooks of one moment took each other's notes away."""
+    path = pathlib.Path(path)
+    _load("_common").write_kept(path, data, json.loads(AS_READ.get(str(path)) or "null"))
+    AS_READ[str(path)] = json.dumps(data, ensure_ascii=False)
+
+
 def read_json(path, change=False):
     """What the file holds, {} when there is none. KI-572: one that is there and cannot be read now (another program has it open) is read again; for who
     writes it back (CHANGE) it is an error then, not empty, or all that waits in it would be gone."""
@@ -297,7 +307,9 @@ def read_json(path, change=False):
     for last in (False, True):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) else {}
+            data = data if isinstance(data, dict) else {}
+            AS_READ[str(path)] = json.dumps(data, ensure_ascii=False)
+            return data
         except (FileNotFoundError, NotADirectoryError, ValueError):
             return {}
         except OSError:
@@ -309,7 +321,7 @@ def read_json(path, change=False):
 
 def write_json(state_dir, name, data):
     _load("_runtime").ready_state_dir(pathlib.Path(state_dir))
-    _load("_common").write_json_atomic(pathlib.Path(state_dir) / name, data)
+    keep(pathlib.Path(state_dir) / name, data)
 
 
 def few(state_dir, who, lines, most=LINES):

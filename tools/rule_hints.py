@@ -221,24 +221,38 @@ def settings(repo):
     return merged, language, roles
 
 
+def _records():
+    """_common.py, loaded once: a hook reads some ten records."""
+    if "module" not in _ONCE:
+        _ONCE["module"] = _load("_common")
+    return _ONCE["module"]
+
+
+_ONCE = {}
+AS_READ = {}  # 6.2.0: {file: its text as this program last read or wrote it, None: it could not be read}
+
+
 def _read_json(path, default):
     try:
-        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-        return data if isinstance(data, type(default)) else default
-    except (OSError, ValueError):
+        data = _records().read_kept(path, default)
+    except OSError:
+        AS_READ[str(path)] = None  # it is there: what is written next is added to it
         return default
+    AS_READ[str(path)] = json.dumps(data, ensure_ascii=False)
+    return data
 
 
 def _write_json(path, data):
+    """Only what changed since _read_json() goes into the file (_common.write_kept). -> False when it could not be written; that is noted beside it."""
+    path, common = pathlib.Path(path), _records()
     try:
-        path = pathlib.Path(path)
         _load("hints")._ready_state_dir(path.parent)  # 5.0.0 C4B B3
-        temp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        with open(temp, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(data, ensure_ascii=False))
-        os.replace(temp, path)
-    except OSError:
-        pass
+        common.write_kept(path, data, json.loads(AS_READ.get(str(path)) or "null"))
+    except OSError as error:
+        common.not_written(path, error)
+        return False
+    AS_READ[str(path)] = json.dumps(data, ensure_ascii=False)
+    return True
 
 
 def _round(state_dir, session):

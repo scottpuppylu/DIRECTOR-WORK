@@ -1043,8 +1043,10 @@ def note_unread(text, hook=None, config=None):
         home = None if os.environ.get(SAMPLE_ENV) or not text.strip() else tool_home(os.getcwd(), config)
         path = home and ready_state_dir(home / STATE_DIR_NAME) / UNREAD
         if path and not (path.is_file() and path.stat().st_size > UNREAD_BYTES):
-            with open(path, "a", encoding="utf-8", newline="\n") as out:
-                out.write(json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "hook": hook or pathlib.Path(sys.argv[0]).stem, "length": len(text)}) + "\n")
+            spec = importlib.util.spec_from_file_location("dw_common", pathlib.Path(__file__).with_name("_common.py"))
+            common = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(common)
+            common.add_line(path, json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "hook": hook or pathlib.Path(sys.argv[0]).stem, "length": len(text)}))
     except Exception:  # noqa: BLE001 - a record is never worth a broken hook
         pass
 

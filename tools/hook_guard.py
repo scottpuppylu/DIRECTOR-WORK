@@ -2005,8 +2005,7 @@ def auto_pause(flag, conf, rule):
     state = pathlib.Path(str(flag) + ".denies")
     now = datetime.datetime.now().astimezone()
     try:
-        with open(state, "a", encoding="utf-8", newline="\n") as out:
-            out.write(f"{now.timestamp():.3f} {rule}\n")
+        load_common().add_line(state, f"{now.timestamp():.3f} {rule}")
         recent = []
         for line in state.read_text(encoding="utf-8", errors="replace").splitlines():
             stamp, _, rid = line.partition(" ")
@@ -6953,8 +6952,7 @@ def block_log(path, call, decision, rule, data=None, unseen=None):
     try:
         target = pathlib.Path(os.path.expanduser(path))
         target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        load_common().add_line(target, json.dumps(entry, ensure_ascii=False))
     except Exception:  # noqa: BLE001 - a record, never a reason to block or allow
         pass
 

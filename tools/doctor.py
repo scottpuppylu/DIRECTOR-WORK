@@ -1732,8 +1732,7 @@ def rules_load_record(log):
             raise ValueError("not an object")
         data["recorded_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         pathlib.Path(log).parent.mkdir(parents=True, exist_ok=True)
-        with open(log, "a", encoding="utf-8", newline="\n") as stream:
-            stream.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
+        load("_common").add_line(log, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
     except (OSError, ValueError) as error:
         sys.stderr.write(f"~ WARN RULES_LOAD_RECORD not written: {type(error).__name__}: {error}\n")
     return 0

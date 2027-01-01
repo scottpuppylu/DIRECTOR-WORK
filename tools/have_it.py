@@ -692,10 +692,11 @@ def list_given(state, session, ever=False):
 def give_list(state, session, director, repo, line=None, also=()):
     """The list, noted as given to SESSION, with the marks ALSO."""
     text, book = ways(director, repo, line=line), _seen(state, SAID_LINES) or {}
+    base = dict(book)
     book[session] = [*(book.get(session) or []), LIST_MARK, *also]
     book[f"{session} list"] = [LIST_EVER]
     _load("_runtime").ready_state_dir(pathlib.Path(state))
-    _load("_common").write_json_atomic(pathlib.Path(state) / SAID_LINES, dict(list(book.items())[-60:]))
+    _load("_common").write_kept(pathlib.Path(state) / SAID_LINES, dict(list(book.items())[-60:]), base)
     return text
 
 
@@ -1053,11 +1054,12 @@ def said_again(director, key):
     column = next((n for n, cell_ in enumerate(head.split("|")) if cell_.strip().startswith("再犯次數")), None)
     state = pathlib.Path(director) / ".dw_state"
     book = _seen(state, AGAIN) or {}
+    base = json.loads(json.dumps(book))
     book["log"] = [*(book.get("log") or []), [datetime.datetime.now().astimezone().isoformat(timespec="seconds"), key, row[3]]]
     if column is None:
         book.setdefault("times", {})[key] = row[2] + 1
     _load("_runtime").ready_state_dir(state)
-    _load("_common").write_json_atomic(state / AGAIN, book)
+    _load("_common").write_kept(state / AGAIN, book, base)
     if column is None:
         return row[2] + 1
     cells = lines[at].split("|")

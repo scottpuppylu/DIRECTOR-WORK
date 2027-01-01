@@ -169,8 +169,7 @@ def write_record(root, cands):
     entry = {"at": now.isoformat(timespec="seconds"), "at_epoch": round(now.timestamp(), 3), "result": "CLEAN",
              "paths": [c if MCP_TARGET.fullmatch(c) else os.path.realpath(c).replace("\\", "/") for c in cands]}
     path = pathlib.Path(root) / RECORD
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    dw_common().add_line(path, json.dumps(entry, ensure_ascii=False))
     return path
 
 
