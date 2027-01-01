@@ -7889,7 +7889,7 @@ def run_action(text, shell, folder, data, profile="worker"):
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
     if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
         return {"kind": "run", "gone": False, "folder": folder, "names": [line], "words": list(map(str, rest)),
-                "head": None if hit[0] in ("data", "leak") else first_words(hit[1], name, rest),  # data, a credential file: never for good
+                "head": None if hit[0] in ("data", "leak", "skip") else first_words(hit[1], name, rest),  # data, a credential file, a check put aside: never for good
                 **({"whole": True} if name == "gh" and same_anywhere(rest, text) else {})}, ""
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean"):
         return None, WIPE  # as 5.1.0: no yes lets it through, for nobody can name what is lost
@@ -8433,7 +8433,7 @@ def not_let(notes):
 NOT_YET = "還沒問：先問他（工作線、子代理回報總監），不要換寫法或工具去做同一件事。"
 
 
-FIRST = {"delete": "問他的時候，把每個完整路徑寫進問題：沒寫，他同意了也登記不起來。", "send": "先做只有他看得到的預覽，給他看過再公開。", "pay": "先把資料和總金額備好，一次問完；等他回答時其他事繼續做。", "config": "先把要改什麼備好，一次問完；等他回答時其他事繼續做。",
+FIRST = {"delete": "問他的時候，把每個完整路徑寫進問題，沒寫就登記不起來。", "send": "先做只有他看得到的預覽，給他看過再公開。", "pay": "先把資料和總金額備好，一次問完；等他回答時其他事繼續做。", "config": "先把要改什麼備好，一次問完；等他回答時其他事繼續做。",
          "purpose": "先另開一份試做，兩個成果給他比，再問要不要換。",
          "leak": "多半不用問：只送要的欄位（curl -d @payload.json），檔名寫進 .gitignore 再 git add，進版本的放 .env.example。真的要送這個檔才問他。",
          "skip": "多半不用問：拿掉跳過的寫法再做一次；檢查沒過就修它指的地方，檢查自己壞了就先修檢查。真的要跳過才問他。"}
