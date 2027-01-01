@@ -804,50 +804,88 @@ LISTED_ONLY = re.compile(r"\s*(?:ls|dir|find|stat|get-childitem|gci|git\s+(?:sta
 ALL_BYTES = 512 << 20
 
 
+BLOCK = 16 << 20
+
+
+def blocks_back(handle, low, high):
+    """The bytes from LOW to HIGH in pieces that end at a line, the last piece first."""
+    room = BLOCK
+    while high > low:
+        at = max(low, high - room)
+        handle.seek(at)
+        data = handle.read(high - at)
+        cut = data.find(b"\n", 0, len(data) - 1) + 1 if at > low else 0
+        if at > low and not cut:  # one line is longer than this
+            room *= 2
+            continue
+        yield data[cut:]
+        high, room = at + cut, BLOCK
+
+
 def in_record(path, texts, names, most=ALL_BYTES):
-    """(did one of TEXTS come from anybody but the assistant, the NAMES of files a call was given or the user named, is a part of the record gone). The
-    whole file, a line at a time; only a line that holds one of them is parsed."""
-    forms = lambda x: {json.dumps(x, ensure_ascii=plain)[1:-1].encode("utf-8") for plain in (True, False)}  # noqa: E731
-    texts, names = [(t, forms(t)) for t in texts], [(n, forms(n)) for n in names]
-    size, used, held = os.path.getsize(path), set(), False
-    cut = size > most
+    """(did one of TEXTS come from anybody but the assistant, NAMES of files a call was given or the user named, is a part of the record gone). 6.2.0: the newest
+    part first, and no further than the first that is found: what is shown was mostly printed just now. It is looked for in a whole piece at a time, and only a
+    line that holds it is parsed; every line was looked at once for every sentence, 10 seconds for 40 sentences in 700 MB."""
+    forms = lambda x: [json.dumps(x, ensure_ascii=plain)[1:-1].encode("utf-8") for plain in (False, True)]  # noqa: E731
+    wanted = [(x, kind, *forms(x)) for kind, xs in (("text", texts), ("name", names)) for x in xs]
+    size = os.path.getsize(path)
+    low = max(0, size - most)
 
     def strings(value):
         for item in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
             yield from strings(item)
         if isinstance(value, str):
             yield value
+
+    def proof(raw, said, near):
+        """(a text of SAID, the names of NEAR) this line of the record proves."""
+        if b'"api-request-blob"' in raw[:400]:
+            return False, set()
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            return False, set()
+        if not isinstance(entry, dict):
+            return False, set()
+        message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
+        parts = [c for c in message.get("content") if isinstance(c, dict)] if isinstance(message.get("content"), list) else []
+        if (message.get("role") or entry.get("type") or entry.get("role")) == "assistant":
+            used = set()
+            for c in parts:
+                given = c.get("input") if c.get("type") == "tool_use" and c.get("name") != "Glob" and isinstance(c.get("input"), dict) else {}
+                if not LISTED_ONLY.fullmatch(str(given.get("command") or "")):
+                    used.update(n for n in near if any(n in x for x in strings(given)))
+            return False, used
+        whole = "\n".join(strings(entry))
+        if any(t in whole for t in said):
+            return True, set()
+        answered = any(c.get("type") == "tool_result" for c in parts)
+        return False, {n for n in near if n in whole and not answered or re.search(re.escape(n) + r"[:-]\d+[:-]", whole)}  # the user, or a search that shows its lines
+
     with open(path, "rb") as handle:
-        handle.seek(max(0, size - most))
-        for raw in handle:
+        for data in blocks_back(handle, low, size):
+            escaped, lines = b"\\u" in data, {}
+            for x, kind, plain, ascii_ in wanted:
+                for form in (plain, ascii_) if escaped and ascii_ != plain else (plain,):
+                    at = data.find(form)
+                    while at >= 0:
+                        first, last = data.rfind(b"\n", 0, at) + 1, data.find(b"\n", at)
+                        last = len(data) if last < 0 else last
+                        lines.setdefault((first, last), {"text": set(), "name": set()})[kind].add(x)
+                        at = data.find(form, last)
+            for (first, last), held in sorted(lines.items(), reverse=True):
+                seen, used = proof(data[first:last], held["text"], held["name"])
+                if seen or used:
+                    return seen, used, size > most
+        handle.seek(low)
+        cut = size > most
+        for raw in handle:  # what came before is not in this file, when it was pressed together before the first result
             if b'"api-request-blob"' in raw[:400]:
                 continue
-            held = held or b'"tool_result"' in raw
-            if not held and (b'"compact_boundary"' in raw or re.search(rb'"isCompactSummary":\s*true', raw)):
-                cut = True  # what came before is not in this file
-            said, near = ([x for x, how in rows if any(f in raw for f in how)] for rows in (texts, names))
-            if not said and not near:
-                continue
-            try:
-                entry = json.loads(raw)
-            except ValueError:
-                continue
-            message = entry.get("message") if isinstance(entry, dict) and isinstance(entry.get("message"), dict) else {}
-            if not isinstance(entry, dict):
-                continue
-            parts = [c for c in message.get("content") if isinstance(c, dict)] if isinstance(message.get("content"), list) else []
-            if (message.get("role") or entry.get("type") or entry.get("role")) == "assistant":
-                for c in parts:
-                    given = c.get("input") if c.get("type") == "tool_use" and c.get("name") != "Glob" and isinstance(c.get("input"), dict) else {}
-                    if not LISTED_ONLY.fullmatch(str(given.get("command") or "")):
-                        used.update(n for n in near if any(n in x for x in strings(given)))
-                continue
-            whole = "\n".join(strings(entry))
-            if any(t in whole for t in said):
-                return True, used, cut
-            answered = any(c.get("type") == "tool_result" for c in parts)
-            used.update(n for n in near if n in whole and not answered or re.search(re.escape(n) + r"[:-]\d+[:-]", whole))  # the user, or a search that shows its lines
-    return False, used, cut
+            if cut or b'"tool_result"' in raw:
+                break
+            cut = b'"compact_boundary"' in raw or re.search(rb'"isCompactSummary":\s*true', raw) is not None
+    return False, set(), cut
 
 
 def shown_from_nowhere(message, settings, base, transcript):

@@ -128,6 +128,7 @@ DECIDED = r"保留|不用|不做|已放進"
 SETTLED = re.compile(rf"[\s*`]*(?:{DECIDED})[\s*`]*(?:[（(:：].*)?", re.I | re.S)
 KEPT = re.compile(r"(?:backups?|archived?|archives|keep|attic)[/_-]", re.I)  # a branch whose name says it stays on purpose
 CHERRY_LIMIT = 8
+IN_TRUNK = "in_trunk.json"  # what git said about a branch: the same answer as long as both commits are the same
 SWITCH_WORDS = {"flag", "flags", "feature", "features", "switch", "switches", "toggle", "toggles"}
 SWITCH_TYPES = {".json", ".yaml", ".yml", ".toml", ".ini", ".cfg"}
 OFF_LINE = re.compile(r"^\s*[\"']?([A-Za-z][\w.-]*)[\"']?\s*[:=]\s*[\"']?(?:false|off|disabled)[\"']?\s*,?\s*(?:[#;/].*)?$", re.I)
@@ -1513,6 +1514,39 @@ def decided_row(lines_of, today, home=None):
     return False
 
 
+def in_trunk(repo, branches, home):
+    """A question: is every commit of BRANCH in the trunk under another number? 6.2.0: asked once for the two commits; git worked it out again for eight branches
+    at every start of a conversation, 1.4 to 2.1 seconds in one project. An answer git did not give is not kept."""
+    common, path = _load("_common"), _load("_runtime").state_home(home) / IN_TRUNK if home else None
+    _, trunk = git(repo.folder, "rev-parse", "--verify", "-q", f"refs/heads/{repo.trunk}")
+    trunk = trunk.strip()
+    try:
+        book = common.read_kept(path, {}) if path else {}
+    except OSError:
+        book = {}
+    known, answers = book.get(trunk) if isinstance(book.get(trunk), dict) else {}, {}
+
+    def ask(branch):
+        at = branches.get(branch)
+        if trunk and at and isinstance(known.get(at), bool):
+            answers[at] = known[at]
+            return known[at]
+        code, picked = git(repo.folder, "cherry", f"refs/heads/{repo.trunk}", f"refs/heads/{branch}", timeout=10)
+        found = code == 0 and not any(l.startswith("+") for l in picked.splitlines())
+        if trunk and at and code == 0:
+            answers[at] = found
+        return found
+
+    def keep():
+        if path and trunk and answers and answers != known:
+            try:
+                _load("_runtime").ready_state_dir(path.parent)
+                common.write_json_atomic(path, {trunk: answers})  # only of this trunk, only what was asked now
+            except OSError:
+                pass  # asked again next time
+    return ask, keep
+
+
 def check_results(repo, conf, register, records, today, home=None):
     """KI-342: (undecided results, number looked at, number of branches kept on purpose)."""
     days = conf.get("results_days") if isinstance(conf.get("results_days"), int) else 7
@@ -1525,9 +1559,10 @@ def check_results(repo, conf, register, records, today, home=None):
             named.setdefault(word, []).append(line)
     if repo.trunk:
         _, out = git(repo.folder, "for-each-ref", "--sort=-committerdate", "--no-merged", f"refs/heads/{repo.trunk}",
-                     "--format=%(refname:short)\t%(committerdate:short)", "refs/heads")
-        for line in out.splitlines():
-            branch, _, stamp = line.partition("\t")
+                     "--format=%(refname:short)\t%(committerdate:short)\t%(objectname)", "refs/heads")
+        found = [line.split("\t") for line in out.splitlines() if line.count("\t") == 2]
+        picked, keep = in_trunk(repo, {branch: at for branch, _, at in found}, home)
+        for branch, stamp, _ in found:
             if KEPT.match(branch) or any(fnmatch.fnmatchcase(branch, str(g)) for g in fine):
                 kept += 1
                 continue
@@ -1537,10 +1572,10 @@ def check_results(repo, conf, register, records, today, home=None):
                 continue
             if asked < CHERRY_LIMIT:  # a slow question: only for the newest ones, the ones that are shown
                 asked += 1
-                code, picked = git(repo.folder, "cherry", f"refs/heads/{repo.trunk}", f"refs/heads/{branch}", timeout=10)
-                if code == 0 and not any(l.startswith("+") for l in picked.splitlines()):
+                if picked(branch):
                     continue  # every commit is in the trunk under another number
             left.append(f"分支 {branch}（{stamp}）")
+        keep()
     for header, cells in section(register, "成果"):
         what = cell(header, cells, "成果") or cells[0]
         if len([c for c in cells if not blank(c)]) < 2 or what.startswith("<"):

@@ -360,8 +360,8 @@ def test_fix8_a_proof_nobody_saw(tmp):
     args = ["--hook", "stop", "--config", root / "DIRECTOR/director_work.json"]
     got = [sf_hook_400("stop_gate.py", args, dict(call, last_assistant_message=t), root)[0] for t in (text, text + "\n再說一次。", text.replace("9.99", "8.88"))]
     check("fix8 proof: the hook stops once for one output, and again for another one", got == [2, 0, 2], got)
-    for what, swap in (("the look into the record is gone", ("    if seen or used:\n", "    if True:\n")),
-                       ("the user's and the tools' text does not count", ("            if any(t in whole for t in said):", "            if False:"))):
+    for what, swap in (("the look into the record is gone", ("    if seen or used:\n        return {}\n", "    if True:\n        return {}\n")),
+                       ("the user's and the tools' text does not count", ("        if any(t in whole for t in said):", "        if False:"))):
         module = mutant(TOOLS / "stop_gate.py", [swap], "fix8shown")
         if module:
             killed(f"fix8 proof: {what}", wrong(module))
