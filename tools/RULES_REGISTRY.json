@@ -87,6 +87,16 @@
    "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
    "other_languages": "same"
   },
+  "G60": {
+   "basis": "fact",
+   "basis_on": "送出去的是哪個檔、資料夾裡有沒有密碼檔、git 收了沒；文字裡提到檔名不算",
+   "other_languages": "same"
+  },
+  "G61": {
+   "basis": "fact",
+   "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
+   "other_languages": "same"
+  },
   "builtin": {
    "basis": "fact",
    "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算",
@@ -3568,6 +3578,40 @@
    "other_languages": "same",
    "basis": "fact",
    "basis_on": "指令名稱和參數的語法；引號、註解裡的字不算"
+  },
+  {
+   "id": "G60",
+   "layer": "base",
+   "source": "tools/hook_guard.py#guard",
+   "sentence": "送出密碼檔或金鑰檔、把它放進版本紀錄前先問使用者，同意只算那一行指令。",
+   "form": "ask",
+   "purpose": "送出去的金鑰收不回來，要到每個地方換掉（KI-680）。",
+   "enforced_by": [
+    "tools/hook_guard.py:rule_decision",
+    "test_620_what_leaves_and_what_is_skipped"
+   ],
+   "added": "6.2.0",
+   "ki": "KI-680",
+   "other_languages": "same",
+   "basis": "fact",
+   "basis_on": "送出去的是哪個檔、資料夾裡有沒有密碼檔、git 收了沒；文字裡提到檔名不算"
+  },
+  {
+   "id": "G61",
+   "layer": "base",
+   "source": "tools/hook_guard.py#guard",
+   "sentence": "提交、合併、推送前的檢查不跳過；真的要跳過先問使用者。",
+   "form": "ask",
+   "purpose": "檢查會抓到的錯，跳過之後已經提交或推出去了（KI-681）。",
+   "enforced_by": [
+    "tools/hook_guard.py:rule_decision",
+    "test_620_what_leaves_and_what_is_skipped"
+   ],
+   "added": "6.2.0",
+   "ki": "KI-681",
+   "other_languages": "same",
+   "basis": "fact",
+   "basis_on": "指令名稱、參數和環境變數的語法；引號、註解裡的字不算"
   },
   {
    "id": "KI-485",

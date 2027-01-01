@@ -2124,7 +2124,7 @@ def test_hook_rules(tmp):
                 # 5.0.0 (KI-165; C1A rulings 19-20 for G11): a G10 / G11 ask with no delete_guard record is a deny
                 want = "deny" if rule["id"] in ("G10", "G11") and decision == "ask" else decision
                 # 6.0.0 (KI-418): what waits for the user's yes stops for the Director too, in every mode; G42 waits to be registered
-                want = {"G20": "deny", "G45": "deny", "G53": "deny", "G59": "deny", "G42": "look"}.get(rule["id"], want) if decision == "ask" else want
+                want = {"G20": "deny", "G45": "deny", "G53": "deny", "G59": "deny", "G60": "deny", "G61": "deny", "G42": "look"}.get(rule["id"], want) if decision == "ask" else want
                 want = "deny" if rule["id"] == "G55" and n == 0 else want  # 6.1.0 (KI-504): a line of his that goes stops
                 check(f"{rule['id']} example_block {n}", call, profile, "silent" if decision == "none" else f"{want}:{rule['id']}")
             for n, call in enumerate(rule["example_allow"] if isinstance(rule["example_allow"], list) else [rule["example_allow"]]):
@@ -34884,7 +34884,7 @@ def test_ki_220_substitutions_and_unknown_reads(tmp):
          [("            listed = bool(items) and all((w.quoted or w.alts) and not w.unknown for w in items)\n",
            "            listed = False\n")]),
         ("ki220_one_pipe", "a command inside a $(...) cuts the pipe of the line",
-         [('        level = getattr(args, "depth", 0)', "        level = 0")]),
+         [('        level, before, args = found.pop(0)', "        _, before, args = found.pop(0)\n        level = 0")]),
         ("ki220_no_ps_strings", "quoted strings piped in PowerShell are not handed on",
          [("            piped += [a for w in args for a in word_alts(w) if a]\n", "            pass\n")]),
         ("ki220_no_braces_in_script", "{} inside the script of sh -c is not replaced",

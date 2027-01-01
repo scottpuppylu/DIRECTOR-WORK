@@ -467,11 +467,11 @@ The six things asked first are: spending, going public, deleting, loosening safe
   <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="assets/readme/decide-en-narrow-dark.svg">
   <source media="(max-width: 600px)" srcset="assets/readme/decide-en-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/decide-en-wide-dark.svg">
-  <img src="assets/readme/decide-en-wide-light.svg" alt="How one command, git push origin main, is decided. First it is taken apart to see what will really run; then it is compared with 23 rules and recognised as a push; then the consent record is looked up. The first time there is none: it stops and prints why. You say yes, and the director records your words. The second time it is found and the push goes through. A command that matches no rule just runs; other risky ones run with a one-line reminder." width="100%">
+  <img src="assets/readme/decide-en-wide-light.svg" alt="How one command, git push origin main, is decided. First it is taken apart to see what will really run; then it is compared with 25 rules and recognised as a push; then the consent record is looked up. The first time there is none: it stops and prints why. You say yes, and the director records your words. The second time it is found and the push goes through. A command that matches no rule just runs; other risky ones run with a one-line reminder." width="100%">
 </picture>
 </p>
 
-There are 23 rules, and each says what it protects. The decision needs no network and no second model.
+There are 25 rules, and each says what it protects. The decision needs no network and no second model.
 
 When it stops, the AI reads the reason and the next step. This is what is really printed, shortened. It says: not run yet, a push needs the user's yes and none is on record; ask once, and do not try the same thing in another form.
 
@@ -952,7 +952,7 @@ The full record: [`CHANGELOG.md`](CHANGELOG.md).
 
 **Go straight to the file for what you want to change.**
 
-| 23 | 100 | 900+ | 2 | 0 |
+| 25 | 100 | 900+ | 2 | 0 |
 |:-:|:-:|:-:|:-:|:-:|
 | guard rules | tools | tests | operating systems for every version | extra packages |
 

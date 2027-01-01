@@ -519,6 +519,7 @@ REF_BARE, REF_QUOTED, REF_MID, REF_END = "", "", "", ""
 DYN, PS_COMMA = "", ""
 REF = re.compile("([])([^]*)([^]*)")
 BRACE_TEXT = {ord(BRACE_OPEN): "{", ord(BRACE_COMMA): ",", ord(BRACE_CLOSE): "}"}
+ESCAPED = "\ue009"  # 6.2.0 (KI-674): an unquoted \ of bash before a character it does not change
 BASH_NAME = re.compile(r"[A-Za-z_]\w*")
 PS_NAME = re.compile(r"(?:[A-Za-z]\w*:)?[A-Za-z_]\w*")
 PS_SET = re.compile(r"\$(?:\{([^}]*)\}|((?:[A-Za-z]\w*:)?[A-Za-z_]\w*))(?:=(.*))?", re.S)
@@ -535,6 +536,7 @@ class Word(str):
     dynamic = False
     unknown = False
     plain = False  # 6.0.0 (KI-437): every $ in it was in '...' or escaped: a character of the name, not a variable
+    bare = None  # 6.2.0 (KI-674): what bash makes of a word with a \ before a plain character (r\m is rm); the word keeps the \ (C:\x is meant as a path)
 
 
 class Nested(list):
@@ -631,8 +633,10 @@ def expand_word(text, quoted, values, shell):
     out = []
     for piece in pieces:
         piece = piece.translate(BRACE_TEXT)
+        bare = REF.sub(lambda m: m.group(2), piece.replace(ESCAPED, "")) if ESCAPED in piece else None
+        piece = piece.replace(ESCAPED, "\\")
         word = Word(REF.sub(lambda m: m.group(2), piece).replace(PS_COMMA, ","))
-        word.quoted, word.dynamic = quoted, dynamic
+        word.quoted, word.dynamic, word.bare = quoted, dynamic, bare
         word.unknown = dynamic or any(m.group(3) in values and values[m.group(3)] is None for m in REF.finditer(piece))
         if REF.search(piece) or PS_COMMA in piece:
             alts = ref_alts(piece, values)
@@ -729,7 +733,7 @@ def ref_at(command, i, shell, quoted):
 ANSI_C = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v",
           "\\": "\\", "'": "'", '"': '"', "?": "?"}
 ANSI_C_CODE = re.compile(r"x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})")
-MARKS = BRACE_OPEN + BRACE_COMMA + BRACE_CLOSE + REF_BARE + REF_QUOTED + REF_MID + REF_END + DYN + PS_COMMA
+MARKS = BRACE_OPEN + BRACE_COMMA + BRACE_CLOSE + REF_BARE + REF_QUOTED + REF_MID + REF_END + DYN + PS_COMMA + ESCAPED
 
 
 def ansi_c(command, i):
@@ -854,9 +858,14 @@ def parse_seps(command, shell="bash", values=None, top=None):
         elif c in quotes:
             quote, st["quoted"] = c, True
             add("")
+        elif shell == "bash" and c == esc and re.match(r"\r?\n", command[i + 1:i + 3]):
+            i += 2 + (nxt == "\r")  # 6.2.0 (KI-674): the line goes on, also in the middle of a word
+            continue
         elif c == esc and nxt and (shell != "bash" or nxt in " \t'\"\\" or nxt in "".join(separators)):
             add(nxt)
             i += 1
+        elif shell == "bash" and c == esc and nxt:
+            add(ESCAPED)
         elif shell == "bash" and (c == "`" or command.startswith("$(", i) and not command.startswith("$((", i)):
             end = matching_end(command, i + (c == "$"))
             add(substitution(command[i + 2 - (c == "`"):end - 1], REF_BARE, command[i:end]))
@@ -1267,6 +1276,7 @@ ANY_ASSIGN = {"bash": re.compile(r"\s*(?:(?:export|readonly|local|declare)\s+(?:
 BASH_INNER_VAR = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
 SAFE_WORD = re.compile(r"[\w@%+=:,./~\\-]+")
 BASH_VAR_HEAD = re.compile(r"(\s*(?:[A-Za-z_]\w*=\S*\s+)*)(\"?\$\{?([A-Za-z_]\w*)\}?\"?)(?=\s|$)", re.S)
+NAMES_HEAD = re.compile(r"\s*(?:[A-Za-z_]\w*=\S*\s+)*(\"?(?:\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_]\w*)){2,}\"?)(?=\s|$)", re.S)
 PS_VAR_HEAD = re.compile(r"(\s*[&.]\s*)(\"?\$(?:env:)?\{?([A-Za-z_]\w*)\}?\"?)(?=\s|$)", re.I | re.S)
 
 
@@ -1369,6 +1379,8 @@ def resolve_names(command, shell="bash"):
             values[fold(m.group(1))] = bash_value(m.group(2), values) if shell == "bash" else m.group(2)
         elif any_set:
             values[fold(any_set.group(1))] = None  # set at run time ($(...), a command): unknown, even $PY
+        elif shell == "bash" and NAMES_HEAD.match(text):  # 6.2.0 (KI-674): $A$B; what the line set is put in by simple_commands
+            missing = missing or next((a or b for a, b in BASH_INNER_VAR.findall(NAMES_HEAD.match(text).group(1)) if values.get(a or b) is None), None)
         pieces.append(before + text)
     return "".join(pieces), missing
 
@@ -1718,7 +1730,9 @@ WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")  # Monitor runs a shell command; checked as Bash
 PATH_FIELDS = ("file_path", "notebook_path", "path")
 PATTERN_FIELDS = {"Grep": "glob", "Glob": "pattern"}  # a file pattern under the search path, checked like a path
-OPTS_WITH_VALUE = {"git": GIT_OPTS_WITH_VALUE, "gh": {"-R", "--repo"}, "aws": {"--profile", "--region", "--output", "--endpoint-url", "--query", "--color", "--ca-bundle",
+SSH_OPTS = {"-i", "-F", "-J", "-o", "-P", "-p", "-l", "-c", "-S"}  # 6.2.0: the key a login uses is not read by the one who runs it
+OPTS_WITH_VALUE = {"ssh": SSH_OPTS, "scp": SSH_OPTS, "sftp": SSH_OPTS, "rsync": {"--exclude", "--exclude-from", "-e", "--rsh"}, "tar": {"--exclude"},
+                   "git": GIT_OPTS_WITH_VALUE,"gh": {"-R", "--repo"}, "aws": {"--profile", "--region", "--output", "--endpoint-url", "--query", "--color", "--ca-bundle",
                            "--cli-read-timeout", "--cli-connect-timeout", "--cli-binary-format"},
                    "az": {"--subscription", "--output", "-o", "--query", "--name", "-n", "--resource-group", "-g"},
                    "gcloud": {"--project", "--account", "--configuration", "--format", "--filter", "--region", "--zone", "--location", "--verbosity"},
@@ -1892,7 +1906,7 @@ def rule_problems(rule, seen):
         out += [f"{rid}: match {m['kind']} needs a list {key}" for key in KINDS[m["kind"]] if not string_list(m.get(key))]
         if "args" in m and not (isinstance(m["args"], list) and all(string_list(alts) for alts in m["args"])):
             out.append(f"{rid}: args must be a list of word lists")
-        for key in ("bare", "shell_write", "shown", "sql"):
+        for key in ("bare", "shell_write", "shown", "sql", "sends", "adds"):
             if key in m and not isinstance(m[key], bool):
                 out.append(f"{rid}: {key} must be true or false")
         if m["kind"] == "mcp" and not (string_list(m.get("words", m.get("tools"))) and string_list(m.get("tools", m.get("words")))):
@@ -1900,14 +1914,14 @@ def rule_problems(rule, seen):
         for key in ("path_args", "path_except"):
             if key in m and not string_list(m[key], empty=key == "path_except"):
                 out.append(f"{rid}: {key} must be a list of globs")
-        for key in ("cmd", "arg_search", "word_search", "args_search") if m["kind"] == "shell" else ():
+        for key in ("cmd", "arg_search", "word_search", "args_search", "env_search") if m["kind"] == "shell" else ():
             if not string_list(m.get(key, []), empty=True):
                 out.append(f"{rid}: {key} must be a list of regexes")
                 continue
             for pattern in m.get(key, []):
                 try:
                     re.compile(pattern)
-                except re.error as error:
+                except BAD_REGEX as error:
                     out.append(f"{rid}: {key} {pattern!r} is not a regex: {error}")
         for key in ("flags", "not_flags", "except"):
             if key not in m:
@@ -1918,7 +1932,7 @@ def rule_problems(rule, seen):
             for flag in m[key] if key != "except" else []:
                 try:
                     re.compile(flag)
-                except re.error as error:
+                except BAD_REGEX as error:
                     out.append(f"{rid}: flag {flag!r} is not a regex: {error}")
     for key in ("example_block", "example_allow"):
         examples = rule.get(key)
@@ -1932,7 +1946,7 @@ def rule_problems(rule, seen):
             for pattern in rule["unless_line"]:
                 try:
                     re.compile(pattern)
-                except re.error as error:
+                except BAD_REGEX as error:
                     out.append(f"{rid}: unless_line {pattern!r} is not a regex: {error}")
     if "overrides" in rule and not string_list(rule["overrides"]):
         out.append(f"{rid}: overrides must be a list of rule ids")
@@ -1969,7 +1983,7 @@ def pause_problems(pause):
     for pattern in [x for v in shell.values() for x in v]:
         try:
             re.compile(pattern)
-        except re.error as error:
+        except BAD_REGEX as error:
             out.append(f"pause: allow_shell {pattern!r} is not a regex: {error}")
     return out
 
@@ -3554,6 +3568,9 @@ class Args(list):
     text = False  # 5.1.0 (KI-296): 'set' alone is text in PowerShell (ps_shown reads & 'printenv')
     first = ""  # 6.0.0 (KI-369): the command name as written, for $T='x', which is no command
     cmd = False  # 6.0.0: a command of cmd.exe, which cuts its words at , ; and = too
+    fed = ()  # 6.2.0 (KI-680): the commands before it in its pipe, as (name, Args)
+    lead = ()  # 6.2.0 (KI-681): the NAME=value words in front of it
+    values = None  # 6.2.0 (KI-681): the names the line has set (parse_seps)
 
 
 PIPE_RESET = ("", ";", "&&", "||", "&", "\n", "$(", "`")
@@ -3699,6 +3716,97 @@ def run_values(name, rest, values):
     return out
 
 
+SHELL_WORD = re.compile(r"(?<![\w.-])(?:ba|z|da|k)?sh(?:\.exe)?(?![\w.-])")
+READ_WORD = re.compile(r"(?:/[\w.+-]+)+|-{0,2}[A-Za-z][\w-]*")
+DEFAULT_HEAD = re.compile(r"\$\{([A-Za-z_]\w*):?[-=]([^{}$`]+)\}")
+ALIAS_MAKERS = ("set-alias", "sal", "new-alias", "nal")
+
+
+def as_read(word):
+    """6.2.0 (KI-674): a bash word as bash reads it, when a \\ stands before a plain character and what is left is a program, a word or an
+    option: r\\m is rm. alts keeps the word as written. A path with a \\ (C:\\x, docs\\a.md) stays as it is: it is meant as one."""
+    bare = getattr(word, "bare", None)
+    if not bare or not READ_WORD.fullmatch(bare):
+        return word
+    out = Word(bare)
+    out.quoted, out.dynamic, out.unknown, out.alts = word.quoted, word.dynamic, word.unknown, (bare, str(word))
+    return out
+
+
+def name_means(args, values, shell):
+    """6.2.0 (KI-674): the commands a line runs when its first word is not the name of the program: an alias set earlier on the line, a name
+    put together from variables ($A$B, r$B), ${NAME:-rm}. [] when the first word is the name."""
+    head, rest = args[0], list(args[1:])
+    key = "alias " + (head.lower() if shell == "powershell" else head)
+    if key in values and not getattr(head, "quoted", False):
+        said = values[key]
+        made = [words for words in parse(said[0], shell) if words]
+        out = [*made[:-1], [*made[-1], *rest]] if made else []
+        return out if out and "alias " + str(out[-1][0]) != key else []
+    if shell != "bash" or "$" not in head or getattr(head, "unknown", False) or getattr(head, "plain", False):
+        return []
+    default = DEFAULT_HEAD.fullmatch(head)
+    if default:
+        put = values.get(default.group(1))
+        return [[*(Word(w) for w in (put[0] if put else default.group(2)).split()), *rest]]
+    alts = list(getattr(head, "alts", ()))
+    if not alts or any("$" in a for a in alts):
+        return []
+    # one value split at blanks (rm -rf), or one of several (for a in rm ls): both are read
+    return [[*map(Word, alts), *rest], *([Word(a), *rest] for a in alts[1:] if not a.startswith("-"))]
+
+
+def note_alias(name, rest, values, shell):
+    """6.2.0 (KI-674): keeps the names alias / Set-Alias give a command, for the rest of the line; KI-680: and the files a variable was read from."""
+    if shell == "powershell" and name.startswith("$") and rest[:1] == ["="] and len(rest) > 2:
+        values["held " + name.strip("${}")] = [str(w) for w in rest[2:] if not w.startswith("-")]
+    elif shell == "bash" and name in ("read", "mapfile", "readarray") and "<" in rest:
+        cut = rest.index("<")
+        values.update({"held " + str(w): [str(f) for f in rest[cut + 1:cut + 2]] for w in rest[:cut] if BASH_NAME.fullmatch(w)})
+    if shell == "bash" and name == "alias":
+        for word in rest:
+            key, sign, said = str(word).partition("=")
+            if sign and key and said:
+                values["alias " + key] = [said]
+    elif shell == "powershell" and name in ALIAS_MAKERS:
+        given, free, k = {}, [], 0
+        while k < len(rest):
+            option = ps_param(rest[k], ("name", "value", "option", "scope", "description", "force", "passthru")) if rest[k].startswith("-") else None
+            if option and option[0] in ("force", "passthru"):
+                k += 1
+            elif option:
+                given[option[0]] = option[1] or (str(rest[k + 1]) if k + 1 < len(rest) else "")
+                k += 1 if option[1] else 2
+            else:
+                free.append(str(rest[k]))
+                k += 1
+        alias = given.get("name") or (free.pop(0) if free else "")
+        said = given.get("value") or (free.pop(0) if free else "")
+        if alias and said:
+            values["alias " + alias.lower()] = [said]
+
+
+def shell_input(command):
+    """6.2.0 (KI-674): the scripts a line hands a shell on its input: bash <<E ... E, sh -s <<E, bash <<< 'text'. A shell with -c or with a
+    script file reads its input as data."""
+    for text, bodies in line_segments(command, "bash"):
+        for words in parse(text, "bash"):
+            args = strip_wrappers([as_read(w) for w in words], "bash")[0]
+            if not args or command_name(args[0]) not in SHELL_NAMES:
+                continue
+            given = [str(w) for w in args[1:]]
+            here = next((k for k, w in enumerate(given) if w.startswith("<<")), len(given))
+            flags = [w for w in given[:here] if w.startswith("-")]
+            if any(re.fullmatch(r"-[a-z]*c[a-z]*", w) for w in flags):
+                continue
+            if len(flags) < here and not any(re.fullmatch(r"-[a-z]*s[a-z]*", w) for w in flags):
+                continue
+            yield from map(str, bodies)
+            told = given[here] if here < len(given) else ""
+            if told.startswith("<<<"):
+                yield told[3:] or "".join(given[here + 1:here + 2])
+
+
 def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
     """(name, args) of every simple command of a line, also those a wrapper runs (bash -c, cmd /c, eval, ...).
     5.0.0 KI-212: after then / do / ! and wrapper options (strip_wrappers), the commands find -exec runs, and with
@@ -3706,20 +3814,32 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
     earlier on the line are kept in values for the rest of it. 5.1.0 (KI-296): scripts: a list that gets each
     PowerShell script of the line (ps_shown reads them whole); args.ps marks a command of one."""
     values = {} if values is None else values
-    pipes = {}
+    pipes, feeds = {}, {}
     if shell == "powershell" and scripts is not None:
         scripts.append(command)
-    for before, args in parse_seps(command, shell, values):
-        level = getattr(args, "depth", 0)  # 5.0.0 KI-220: a command inside a $(...) has a pipe of its own
+    found = [(getattr(args, "depth", 0), before, args) for before, args in parse_seps(command, shell, values)]
+    if shell == "bash" and "<<" in command and depth < 8 and SHELL_WORD.search(command):
+        for script in shell_input(command):
+            yield from simple_commands(script, shell, depth + 1, values, scripts)
+    while found:
+        level, before, args = found.pop(0)  # 5.0.0 KI-220: a command inside a $(...) has a pipe of its own
         if before in PIPE_RESET:
-            pipes[level] = []
-        piped = pipes.setdefault(level, [])
-        args, wrappers = strip_wrappers(args, shell)
+            pipes[level], feeds[level] = [], []
+        piped, fed = pipes.setdefault(level, []), feeds.setdefault(level, [])
+        lead = tuple(str(w) for w in itertools.takewhile(lambda w: re.match(r"[A-Za-z_]\w*=", w), args)) if shell == "bash" else ()
+        args, wrappers = strip_wrappers([as_read(w) for w in args] if shell == "bash" else args, shell)
         if not args:
             continue
+        stands_for = name_means(args, values, shell)
+        if stands_for:
+            found[:0] = [(level, before if k == 0 else ";", words) for k, words in enumerate(stands_for)]
+            continue
         name, rest = command_name(args[0]), Args(args[1:])
+        note_alias(name, rest, values, shell)
         rest.ps, rest.cmd, rest.first = shell == "powershell", shell == "cmd", str(args[0])
         rest.text = rest.ps and not rest and getattr(args[0], "quoted", False)
+        rest.fed, rest.lead, rest.values = tuple(fed), lead, values
+        fed.append((name, rest))
         if "xargs" in wrappers or shell == "powershell":
             rest.piped = tuple(piped)
         yield name, rest
@@ -3775,6 +3895,112 @@ def fed_text(line, shell):
             yield name, Args(["\n".join(told)])
 
 
+# 6.2.0 (KI-680): options whose value stays here: what signs in, what is written, what is left out, a text
+KEPT_HERE = {"-i", "-o", "--output", "--output-document", "--cacert", "--cert", "--key", "-E", "--netrc-file", "-K", "--config", "--kubeconfig", "--env-file", "--exclude",
+             "--exclude-from", "--identity-file", "-CAfile", "-cert", "-key", "-out"}
+KEPT_TEXT = {"wget": {"-O"}, "git":{"-m", "--message", "--author", "--date"}, "gh": {"-t", "--title", "-b", "--body", "-n", "--notes", "-d", "--desc", "-R", "--repo"}}
+NET_SENDS = re.compile(r"(?i)\.(?:Upload(?:File|String|Data)|PostAsync|PutAsync|SendAsync)(?:TaskAsync|Async)?\(|\[(?:System\.)?IO\.File\]::Read")
+LOCAL_URL = re.compile(r"(?i)^['\"]?(?:https?://)?(?:localhost|127\.0\.0\.1|\[::1\])(?=[:/'\"]|$)")
+
+
+def set_before(rest):
+    """NAME=value of each variable set in front of a command or earlier on the line."""
+    return [*getattr(rest, "lead", ()), *(f"{str(k).removeprefix('env:')}={v[0]}" for k, v in (getattr(rest, "values", None) or {}).items() if v and " " not in k)]
+
+
+def sent_words(name, rest):
+    """6.2.0 (KI-680): the files a program that sends may send: its words, what stands after @, < or = in one (f=@.env, -d@.env, src=.env), and the files read by
+    the commands before it in its pipe. Not an option's value that stays here (KEPT_HERE), not a text with blanks, not a file on the other machine (host:/x/.env)
+    and nothing at all when the only address is this machine."""
+    urls = [w for w in rest if re.match(r"(?i)https?://", w) or LOCAL_URL.match(w)]
+    if urls and all(LOCAL_URL.match(u) for u in urls):
+        return []
+    out, skip, copied = [], False, False
+    for word in rest:
+        if copied:  # scp host:/app/.env .env brings it here: what stands after the other machine is where it goes
+            break
+        copied = name in COPIES and not skip and bool(re.match(r"(?i)(?!file:)(?:[\w.@-]{2,}:|[a-z][\w+.-]*://)", word))
+        if skip:
+            skip = False
+            continue
+        head, sign, _ = word.partition("=")
+        if head in KEPT_HERE or head in KEPT_TEXT.get(name, ()):
+            skip = not sign
+            continue
+        for key in re.findall(r"\$\{?(\w+)", word):  # a name that holds what was read from a file: read x < .env; $b = Get-Content .env
+            out += (getattr(rest, "values", None) or {}).get("held " + (key.lower() if rest.ps else key)) or ()
+        for text in word_alts(word) if name not in ("sftp", "ftp", "lftp") else re.split(r"[\s;]+", word):  # these take their own commands: put .env
+            if re.search(r"\s", text) or re.match(r"(?i)(?!file:)[a-z][\w+.-]*://", text):
+                continue
+            pieces = [text.removeprefix("file://"), *re.split(r"[@<=,;'\"{}]+", text)[1:], *([text[2:]] if re.match(r"-\w[^-\w]", text) else [])]
+            out += [p for p in pieces if p and not p.startswith("-") and not re.match(r"[\w.-]{2,}:", p)]
+    out += [w for n, words in getattr(rest, "fed", ()) for w in path_candidates(n, words)]
+    return [*out, *getattr(rest, "piped", ())]
+
+
+# 6.2.0 (KI-680): what is looked for inside a folder; a .pem or a secrets.* there is mostly a certificate of a package or a source file
+IN_FOLDERS = ("**/.env", "**/.env.*", "**/.envrc", "**/id_rsa", "**/id_ecdsa", "**/id_ed25519", "**/.aws/credentials", "**/.git-credentials", "**/.pypirc", "**/.netrc",
+              "**/_netrc", "**/.claude/.credentials.json", "**/credentials.json")
+NOT_SECRET = ("**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist")
+COPIES = {"scp", "rsync", "rclone", "aws", "gsutil", "azcopy", "s3cmd", "mc", "docker", "podman", "kubectl", "oc"}  # source first, then where it goes
+FOLDER_SENDERS = COPIES - {"docker", "podman", "kubectl", "oc"}
+PACKERS = {"tar", "zip", "7z"}
+
+
+def secrets_below(folder, home, left=3000):
+    """The credential files in a folder, four levels down, LEFT entries at most; what a package manager or git put there is not looked at."""
+    found, todo = [], [(folder, 0)]
+    while todo and left > 0:
+        here, deep = todo.pop(0)
+        try:
+            entries = sorted(os.scandir(here), key=lambda e: e.name)
+        except OSError:
+            continue
+        for entry in entries:
+            left -= 1
+            if entry.is_dir(follow_symlinks=False):
+                if deep < 3 and entry.name not in (".git", "node_modules", ".venv", "venv", "site-packages", "__pycache__"):
+                    todo.append((entry.path, deep + 1))
+            elif globs_match(IN_FOLDERS, NOT_SECRET, rule_path(entry.path, None), home):
+                found.append(entry.path)
+    return found
+
+
+def sent_folder(name, rest, cwd, home):
+    """A folder that is sent as a whole and holds a credential file no --exclude names."""
+    packed = [w for n, words in getattr(rest, "fed", ()) if n in PACKERS for w in path_candidates(n, words)]
+    words = packed if packed else sent_words(name, rest) if name in FOLDER_SENDERS else []
+    folders = {arg_path(w, cwd) for w in words if cwd and not WILDCARD.search(w)}
+    text = [w for n, words in (*getattr(rest, "fed", ()), (name, rest)) for w in words]
+    left_out = [v.strip("'\"/") for w, after in zip(text, [*text[1:], ""]) if re.match(r"-x$|--exclude(?:=|$)", w) for v in [w.partition("=")[2] or after]]
+    return any(not any(fnmatch.fnmatch(pathlib.PurePath(f).name, pathlib.PurePath(p).name) for p in left_out if p)
+               for folder in folders if os.path.isdir(folder) for f in secrets_below(folder, home))
+
+
+def added_secrets(rest, cwd, home):
+    """`git add` of a folder, of -A or of * that would put a credential file into the version for the first time: it is there, git does not know it yet and, without
+    -f, no .gitignore holds it back. Asked only when the folder has such a file."""
+    folder = git_place(rest, cwd)
+    words = git_split(rest)[1]
+    if not folder:
+        return False
+    flags = [w for w in words if w.startswith("-")]
+    named = [w for w in words if not w.startswith("-")]
+    force = any(w == "--force" or re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", w) for w in flags)
+    places = [arg_path(w.rstrip("*") or ".", folder) for w in named] or ([folder] if any(w == "--all" or re.fullmatch(r"-[A-Za-z]*A[A-Za-z]*", w) for w in flags) else [])
+    for place in places:
+        for file in secrets_below(place, home) if os.path.isdir(place) else ():
+            if git_text(folder, "ls-files", "--error-unmatch", "--", file) is None and (force or git_text(folder, "check-ignore", "-q", "--", file) is None):
+                return True
+    return False
+
+
+def sent_environment(name, rest):
+    """6.2.0 (KI-680): all variables go into the pipe of a program that sends: printenv | curl -d @-."""
+    return any(n in ("env", "printenv", "set") and not w or n in ("get-childitem", "gci", "dir", "ls") and any(re.fullmatch(r"(?i)env:[\\/]?", x) for x in w)
+               for n, w in getattr(rest, "fed", ()))
+
+
 def shell_match(m, name, rest, cwd=None, home=""):
     """cmd: regexes for the whole command name (lower case); args: the first non-option words in turn; flags /
     not_flags: regexes, some / no word must match whole; bare: no words at all; arg_search: a regex found in some word;
@@ -3793,8 +4019,17 @@ def shell_match(m, name, rest, cwd=None, home=""):
         return False
     if m.get("arg_search") and not any(re.search(r, a) for r in m["arg_search"] for a in searched(m, rest)):
         return False
-    if m.get("path_args") and not any(path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home)
-                                      for a in path_candidates(name, rest)):
+    if m.get("env_search") and not any(re.search(r, a) for r in m["env_search"] for a in (*set_before(rest), *(w for w in rest if w.startswith("--")))):
+        return False
+    if m.get("sends"):
+        if m.get("path_args") and not sent_environment(name, rest) and not any(
+                path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home) for a in sent_words(name, rest)) and not sent_folder(name, rest, cwd, home):
+            return False
+    elif m.get("adds"):
+        if not added_secrets(rest, cwd, home):
+            return False
+    elif m.get("path_args") and not any(path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home)
+                                        for a in path_candidates(name, rest)):
         return False
     hit = lambda key: any(re.fullmatch(f, a, re.I) for f in m.get(key, []) for a in rest)
     return (not m.get("flags") or hit("flags")) and not hit("not_flags")
@@ -6773,8 +7008,10 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     # 5.1.0 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
     other = {r["id"]: [ps_shown(s, [r], cwd, home) for s in scripts] for r in data["rules"] if scripts and r not in secret
              and any(m.get("shown") for m in as_list(r["match"]))}
-    clients = [c for r in data["rules"] for m in as_list(r["match"]) if m.get("sql") for c in m["cmd"]] if shell_call and re.search(r"<<|\||@['\"]", source) else []
+    clients = [c for r in data["rules"] for m in as_list(r["match"]) if m.get("sql") or m.get("sends") for c in m["cmd"]] if shell_call and re.search(r"<<|\||@['\"]", source) else []
     fed = list(fed_text(source, shell)) if clients and re.search(rf"(?i)(?<![\w-])(?:{'|'.join(clients)})(?![\w-])", source) else []  # 6.0.0 (KI-475)
+    if shell_call and shell == "powershell" and NET_SENDS.search(source):
+        fed.append((".net", Args([source])))  # 6.2.0 (KI-680): (New-Object Net.WebClient).UploadFile(...) is code, not a command with words
     coded = python_secret(source, shell, None if source != command else commands, cwd, secret_by_name(secret, cwd, home)) if secret and shell_call else None  # 6.1.0 (KI-563)
     for rule in data["rules"]:
         decision = rule_decision(rule, profile)
@@ -6806,7 +7043,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
             continue
         for m in as_list(rule["match"]):
             if (m["kind"] == "shell" and rule.get("category") != "secret"
-                    and any(shell_match(m, n, r, cwd, home) for n, r in (commands + fed if m.get("sql") else commands)
+                    and any(shell_match(m, n, r, cwd, home) for n, r in (commands + fed if m.get("sql") or m.get("sends") else commands)
                             if not (read and m.get("shown") and getattr(r, "ps", False)))
                     or m["kind"] == "path" and path_match(m, tool, targets, home)
                     or m["kind"] == "path" and m.get("shell_write") and shell_write_match(m, commands, line_targets + inline, cwd, home, command if shell_call else "")
@@ -7315,9 +7552,13 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
         return command, [], notes
     consent = load_consent()
     out, done = "", []
+    skips, home = [m for r in (data or {}).get("rules", ()) if r.get("category") == "skip" for m in as_list(r["match"]) if m.get("env_search")], rule_path(str(pathlib.Path.home()), None)
+    skips = skips and any(shell_match(m, n, rest, call.get("cwd"), home) for n, rest in simple_commands(command, shell) if n == "git" for m in skips)
     for sep, text, action, _, length, _ in pieces:
         out += sep
-        if action:
+        if action and action["kind"] == "push" and skips:  # 6.2.0 (KI-681): a yes for the push is none for `export HUSKY=0` before it
+            notes.append("這一行先關掉了推送前的檢查，同意過的推送不含這個：拿掉它再推；真的要跳過，寫成 `HUSKY=0 git push …` 一行去問")
+        elif action:
             try:
                 why = action_facts(action, call)
                 if action.get("own"):
@@ -7349,8 +7590,9 @@ SIX = {"force_push": "推送", "push": "推送", "send": "公開或送出", "del
        "rewrite": "改寫歷史", "approval": "改使用者同意的紀錄", "self": "改這個守門", "config": "放寬安全",
        # 6.0.0 (KI-475): gone at once, with no recycle bin and nothing in git
        "data": "刪除資料庫、儲存區或雲端上的東西", "overwrite": "丟掉還沒提交的修改", "mirror": "用鏡像複製刪掉目的地的檔案",
-       "purpose": "換大方向或拿掉他明說要的"}
-RUN_KINDS = ("send", "delete", "tag", "data")  # a yes can be recorded for exactly this line (send, tag, data) or for these files (delete)
+       "purpose": "換大方向或拿掉他明說要的",
+       "leak": "送出密碼或金鑰檔", "skip": "跳過提交或推送前的檢查"}  # 6.2.0 (KI-680, KI-681)
+RUN_KINDS = ("send", "delete", "tag", "data", "leak", "skip")  # a yes can be recorded for exactly this line (send, tag, data, leak, skip) or for these files (delete)
 MCP_ASKED = ("delete", "send", "pay", "config")  # of an MCP tool the Director registers what it does (mcp_question)
 LOOSER = {"bypassPermissions", "dontAsk", "auto", "acceptEdits"}
 
@@ -7647,7 +7889,7 @@ def run_action(text, shell, folder, data, profile="worker"):
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
     if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
         return {"kind": "run", "gone": False, "folder": folder, "names": [line], "words": list(map(str, rest)),
-                "head": None if hit[0] == "data" else first_words(hit[1], name, rest),  # data: never for good
+                "head": None if hit[0] in ("data", "leak") else first_words(hit[1], name, rest),  # data, a credential file: never for good
                 **({"whole": True} if name == "gh" and same_anywhere(rest, text) else {})}, ""
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean"):
         return None, WIPE  # as 5.1.0: no yes lets it through, for nobody can name what is lost
@@ -8192,7 +8434,9 @@ NOT_YET = "還沒問：先問他（工作線、子代理回報總監），不要
 
 
 FIRST = {"delete": "問他的時候，把每個完整路徑寫進問題：沒寫，他同意了也登記不起來。", "send": "先做只有他看得到的預覽，給他看過再公開。", "pay": "先把資料和總金額備好，一次問完；等他回答時其他事繼續做。", "config": "先把要改什麼備好，一次問完；等他回答時其他事繼續做。",
-         "purpose": "先另開一份試做，兩個成果給他比，再問要不要換。"}
+         "purpose": "先另開一份試做，兩個成果給他比，再問要不要換。",
+         "leak": "多半不用問：只送要的欄位（curl -d @payload.json），檔名寫進 .gitignore 再 git add，進版本的放 .env.example。真的要送這個檔才問他。",
+         "skip": "多半不用問：拿掉跳過的寫法再做一次；檢查沒過就修它指的地方，檢查自己壞了就先修檢查。真的要跳過才問他。"}
 
 
 COPY = "先跑這一行，不用問，照抄："
@@ -8886,7 +9130,7 @@ def unseen_delete(command, shell, data):
     subcommand stands (tool rm x, tool notes delete 3), or None. What it takes away cannot be told from the word, so nobody is stopped: the
     model is told to look first."""
     known = TEXT_COMMANDS | READ_ONLY | READ_JOIN | WRAPPERS | set(SHELL_NAMES) | set(READS_CODE) | PATTERN_FIRST | {"git", "find", "powershell", "pwsh", "cmd", "wsl", "ssh"}
-    rules = [m for r in data["rules"] for m in as_list(r["match"]) if m["kind"] == "shell" and not m.get("deploys")]  # deploys: what else it does nobody looked at
+    rules = [m for r in data["rules"] for m in as_list(r["match"]) if m["kind"] == "shell" and not m.get("deploys") and not m.get("sends")]  # deploys, sends: what else it does nobody looked at
     made = set(re.findall(r"(?:^|[\s;&|(){}])(?:function\s+)?([\w.-]+)\s*\(\s*\)", command)) if shell == "bash" else set()
     for name, rest in simple_commands(FD_DUP.sub(" ", command), shell):
         if not re.fullmatch(r"[a-z][\w.-]*", name) or name in known or name in made or shell == "powershell" and re.fullmatch(r"[a-z]+-[a-z]+", name):
@@ -8931,9 +9175,13 @@ def load_runtime():
     return module
 
 
+BAD_REGEX = (re.error, OverflowError, RecursionError, TypeError)
+
+
 def danger_rules(conf):
     """(rules, problems): runtime.danger rules plus extra_rules, without the ids in off; a rule that cannot be
-    compiled is left out and named in problems."""
+    compiled is left out and named in problems. 6.2.0: whatever the reason, a number too large or too many brackets included, and the rules
+    after it stay; one whose unless cannot be compiled stays too, without that exception."""
     rules, problems, off = [], [], set(conf.get("off") or [])
     for rule in list(conf.get("rules") or []) + list(conf.get("extra_rules") or []):
         if not (isinstance(rule, dict) and isinstance(rule.get("id"), str) and isinstance(rule.get("match"), str)):
@@ -8943,10 +9191,14 @@ def danger_rules(conf):
             continue
         try:
             match = re.compile(rule["match"], re.I)
-            unless = re.compile(rule["unless"], re.I) if rule.get("unless") else None
-        except re.error as error:
+        except BAD_REGEX as error:
             problems.append(f"{rule['id']}: bad regex: {error}")
             continue
+        try:
+            unless = re.compile(rule["unless"], re.I) if rule.get("unless") else None
+        except BAD_REGEX as error:
+            unless = None
+            problems.append(f"{rule['id']}: bad regex in unless, the rule holds without it: {error}")
         rules.append({"id": rule["id"], "what": rule.get("what") or rule["id"], "match": match, "unless": unless,
                       "paths": [p for p in rule.get("paths") or [] if isinstance(p, str)], "reason": rule.get("reason") or ""})
     return rules, problems

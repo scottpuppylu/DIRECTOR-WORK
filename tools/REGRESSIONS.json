@@ -5407,6 +5407,14 @@
       "expect": "safe_hook_guard.py --restore and install.py name a settings file nobody can read and a hook whose program is gone; an install cut off while it wrote its lock note does not leave the next one BUSY"
     },
     {
+      "name": "test_620_what_leaves_and_what_is_skipped",
+      "ki": "KI-680",
+      "added": "6.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "each way a credential file leaves the machine or enters a version is asked about, each way around the checks before a commit, a merge or a push too; the same words in a text, a login, a download, a localhost address or a folder without such a file are not"
+    },
+    {
       "name": "test_b20_guard_data_is_asked_first",
       "ki": "KI-475",
       "added": "6.0.0",
