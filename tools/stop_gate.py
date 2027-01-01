@@ -1336,7 +1336,7 @@ def keep_for_agent(call, base, lines, now, said=()):
     try:
         session, state = str(call.get("session_id") or "-"), rt.state_home(base)
         rt.keep_for_model(state, f"stop:{session}", lines, session, now, "上一次停下時的提醒（使用者看得到，你當時收不到）：", said)
-        sibling("notices").project_check(state, now=now)
+        sibling("notices").project_check(state, now=now, apart=True)
         sibling("heard").hear(state.parent, call)  # KI-375: for the start of the next round
     except Exception:  # noqa: BLE001 - a reminder never changes what the gate decided
         pass

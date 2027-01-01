@@ -39263,8 +39263,8 @@ def test_ki_240_doctor_reads_variant_hooks(tmp):
     check("ki-240 doctor CLI: NOT_ENFORCED install line, then the 重建: line with {repo} filled in, exit 1",
           at is not None and code == 1 and lines[at + 1].strip()
           == f"重建: python -I -X utf8 {repo2.as_posix()}/DIRECTOR/tools/install.py install --execute", out[-800:])
-    module = mutant(TOOLS / "doctor.py", [("            if not pathlib.Path(where).exists():",
-                                           "            if False:")], "ki240_no_exists")
+    module = mutant(TOOLS / "doctor.py", [("            elif wired or not pathlib.Path(where).exists():",
+                                           "            elif False:")], "ki240_no_exists")
     if module is not None:
         killed("ki-240: without the existence check a missing variant hook passes",
                not [g for g in module.install_gaps(d / "proj3", variant=tools_dir, director=d / "proj3" / "DIRECTOR")
@@ -44324,12 +44324,16 @@ def test_ki_359_reminders_reach_the_agent(tmp):
         lines = lambda event, *a, **k: "\n".join(module.hook_lines(event, call(event, *a, **k), root))  # noqa: E731
         out, first = [], lines("PostToolUse", agent_id="x")
         out += ["a subagent got it"] if first else []
-        out += [] if "REQUEST_OVERDUE" in lines("PostToolUse") else ["no Stop hook: the lists were not looked at"]
+        said, until = lines("PostToolUse"), time.time() + 30
+        while "REQUEST_OVERDUE" not in said and time.time() < until and (root / "DIRECTOR/.dw_state/project_check.txt").is_file():  # 6.2.0: the look is a program of its own
+            time.sleep(.1)
+            said = lines("PostToolUse")
+        out += [] if "REQUEST_OVERDUE" in said else ["no Stop hook: the lists were not looked at"]
         out += ["said twice"] if "REQUEST_OVERDUE" in lines("PreToolUse") else []
         out += [] if "REQUEST_OVERDUE" in lines("PreToolUse", "other") else ["another session of the project did not get it"]
         return out
     check("ki359 the box", not (left := wrong(load_tool_240("rule_hints"))), left)
-    module = mutant(TOOLS / "rule_hints.py", [("            if notices.project_check(state, now=now):", "            if False:")], "ki359")
+    module = mutant(TOOLS / "rule_hints.py", [("            if notices.project_check(state, now=now, apart=True):", "            if False:")], "ki359")
     if module:
         killed("ki359 the lists", wrong(module))
     notices = load_tool_240("notices")
@@ -46850,11 +46854,11 @@ def test_ki_408_one_consent_cell(tmp):
         k.grant(lines[:1], push, consent=consent)
         ok, text = go(lines, push, consent)
         out += ["cut without a word"] * (ok or "名字先不要" in text or not re.search(r"還有 \d+ 句沒看過", text) or "consent.py" not in text or " show" not in text)
-        code, printed = p520_main(consent, ["read", "--upto", lines[-1]["uuid"], "--verdict", "同意", "--words", "弄好", *here])
         yes = ["read", "--upto", lines[-1]["uuid"], "--verdict", "同意", "--words", "只是把背景講清楚", *here]
-        out += ["同意 before it was shown"] * (p520_main(consent, yes)[0] == 0 or go(lines, push, consent)[0])
-        printed = p520_main(consent, ["show", *here])[1]
-        out += ["show"] * ("名字先不要" not in printed or "全部看完了" not in printed)
+        code, printed = p520_main(consent, yes)
+        out += ["同意 before it was shown"] * (code == 0 or go(lines, push, consent)[0])
+        out += ["the refusal shows it"] * ("名字先不要" not in printed)  # 6.2.0 (KI-656): what he was not shown stands in the refusal itself
+        out += ["show"] * ("全部看完了" not in p520_main(consent, ["show", *here])[1])
         out += ["同意 after it was shown"] * (p520_main(consent, yes)[0] != 0 or not go(lines, push, consent)[0])
         # the same for the message of the grant itself, and for a text of another tool
         k.forget()

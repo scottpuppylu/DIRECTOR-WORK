@@ -82,8 +82,8 @@ they were not used) or `BORROWED: NONE <reason>` on the line. Without one it pri
 exit 1 like every other warning); a report with no RESEARCH line or RESEARCH: N/A is not asked.
 
 Warnings left lying (6.2.0, KI-651): before work goes out (--log, --order) the project's lists are looked at (notices.py, every half hour at most).
-What is new there is only said and changes no exit code. The same warning about the same thing for more than 24 hours: with --order `FAIL WARNING_LEFT`,
-exit 1 (with --log alone it is only said), with each one, how long it lies there and what to do: deal with it, or keep a reason and a day (`notices.py answer CODE --until DAY --text WHY`).
+What is open there is only said and changes no exit code. The same warning about the same thing for more than 24 hours is listed first (`~ WARN WARNING_LEFT`), with
+how long it lies there and what to do: deal with it, or keep a reason and a day (`notices.py answer CODE --until DAY --text WHY`).
 
 Exit 0 (warnings included) unless --strict, then 1 on a warning; the reminders new in 6.0.0 (HAVE_IT_MISSING,
 STOPPED_WORK, ORDER_BLANK) never count for it; 1 on a spec gate failure; 2 on an input error
@@ -374,24 +374,22 @@ def project_says(log, config=None):
     return rows, note
 
 
-def left_lying(homes, config=None, going_out=True):
-    """6.2.0 (KI-651): ([what to print], does work stay here) for the DIRECTOR folders HOMES. GOING_OUT: orders are about to be handed out; a look at the
-    log alone only says it. Any error is said and stops nothing."""
-    out, stops = [], False
+def left_lying(homes, config=None):
+    """6.2.0 (KI-651): what to print about the warnings of the DIRECTOR folders HOMES that nobody dealt with. Said only: work goes out (DD-4188). Any error is said too."""
+    out = []
     for home in dict.fromkeys(pathlib.Path(h).resolve() for h in homes if h):
         try:
             notices = neighbour("notices")
             state = notices.home(home) or home / ".dw_state"
             notices.project_check(state, config)
             left = notices.left_text(state, None, config)
-            if left:
-                out, stops = [*out, f"{'FAIL' if going_out else '~ WARN'} {left}"], going_out
+            out += [f"~ WARN {left}"] if left else []
             book = notices.read_json(state / notices.PROBLEMS)  # what has no other line of this check
             out += [line for row in book.values() if row.get("open") and row.get("from") in ("papers", "rules", "looks", "doctor")
                     for line in row.get("lines") or [] if not left]
         except Exception as error:  # noqa: BLE001 - said, never a stop
             out.append(f"~ NOTE NOT_CHECKED 放著沒處理的警告（{type(error).__name__}）")
-    return out, stops
+    return out
 
 
 def blank_order(path):
@@ -1051,10 +1049,8 @@ def main(argv=None):
         homes = [pathlib.Path(a.log).parent] if a.log and pathlib.Path(a.log).is_file() else []
         with contextlib.suppress(Exception):
             homes += [neighbour("_runtime").tool_home(pathlib.Path(path).resolve().parent, a.config) for path in a.order if pathlib.Path(path).is_file()]
-        said, held = left_lying([h for h in homes if h and any((pathlib.Path(h) / n).exists() for n in ("director_work.json", "orders", ".dw_state"))], a.config, bool(a.order))
+        said = left_lying([h for h in homes if h and any((pathlib.Path(h) / n).exists() for n in ("director_work.json", "orders", ".dw_state"))], a.config)
         print("".join(f"{line}\n" for line in said), end="")
-    else:
-        held = False
     if a.log:
         try:
             own = None if a.table else adapter_table()  # 3.0.0 B11
@@ -1188,7 +1184,7 @@ def main(argv=None):
     if a.order:  # 6.0.0 (KI-384): the name of this check made people think the order itself had been read
         print("ORDER_LOOKED_AT: 檔案在不在、同號或蓋掉別的工單、有沒有查過現成的、停做的項目、最像的同類、以前的結論、引用的決定、欄位和驗收內容、LANG 行、轉述的話和 TRACES_TO 有沒有出處、改防護時的誤擋說明")
         print("ORDER_NOT_LOOKED_AT: 寫的內容好不好、對不對：總監自己讀")
-    return 1 if failed or held or (warned and a.strict) else 0
+    return 1 if failed or (warned and a.strict) else 0
 
 
 if __name__ == "__main__":

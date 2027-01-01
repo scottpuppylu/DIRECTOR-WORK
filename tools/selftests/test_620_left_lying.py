@@ -1,4 +1,4 @@
-"""6.2.0 KI-651 to KI-654: a warning of the project that nobody deals with holds up the next piece of work, a day later and not before; what is over is no
+"""6.2.0 KI-651 to KI-654: a warning of the project that nobody deals with is listed when work goes out, a day later and not before, and holds nothing (DD-4188); what is over is no
 longer said; a check that is switched off says which one does it now. Each test also runs the tool without the change and has to see the old fault."""
 
 
@@ -26,9 +26,9 @@ def l620_hand_out(root, hints=None, tool="Agent", given=None, **more):
     return said["text"] if said and said["stop"] else ""
 
 
-def l620_held(root, *given, **more):
-    """Is the work held for a warning that was left lying (and not for another reason, such as the same work twice)?"""
-    return "WARNING_LEFT" in l620_hand_out(root, *given, **more)
+def l620_listed(root):
+    """What is listed before work goes out of the warnings that were left lying."""
+    return load_tool_240("notices").left_text(root / "DIRECTOR" / ".dw_state")
 
 
 def l620_age(root, hours):
@@ -44,57 +44,68 @@ def l620_age(root, hours):
 OVERDUE = "| 編號 | 要求 | 在成品裡怎麼看到 | 狀態 | 證據 | 負責人 | 期限 |\n|---|---|---|---|---|---|---|\n| R-7 | 手機版要能滑動 | 手機打開 | 未生效 | - | 總監 | 2026-01-01 |\n"
 
 
-def test_620_651_a_warning_left_for_a_day_holds_the_next_work(tmp):
-    """KI-651, the case of 2026-12-29: the same warning every round for weeks, passed over, with no consequence."""
+def test_620_651_a_warning_left_for_a_day_is_listed(tmp):
+    """KI-651, the case of 2026-12-29: the same warning every round for weeks, passed over. It is listed before work goes out, with how long it lies there; work goes out."""
     import datetime
     root = l620_project(tmp, "l651", {"DIRECTOR/REQUESTS.md": OVERDUE})
     notices, state = load_tool_240("notices"), root / "DIRECTOR" / ".dw_state"
+    order = root / "DIRECTOR/orders/WO-1.md"
+    order.parent.mkdir(parents=True)
+    order.write_text("LANG: zh-TW\n# WO-1 首頁標題\n把首頁的標題換成新的字型。\n完成條件：三種寬度各一張圖。\n", encoding="utf-8")
+    sent = lambda module=None: run("dispatch_check.py", "--order", order, "--repo", root)  # noqa: E731
+    listed = lambda: notices.left_text(state)  # noqa: E731
     check("651 the lists are looked at", notices.project_check(state))
-    check("651 the first day: work goes out", l620_hand_out(root) == "", l620_hand_out(root))
     check("651 and it was said", "REQUEST_OVERDUE" in "\n".join(notices.take(state, "s-1")))
     l620_age(root, 23)
-    check("651 23 hours: work goes out", not l620_held(root))
+    check("651 23 hours: not listed", listed() == "", listed())
+    before = sent()
     l620_age(root, 2)
-    said = l620_hand_out(root)
-    check("651 25 hours: held, with the thing, how long, and both ways on", all(w in said for w in ("WARNING_LEFT", "REQUEST_OVERDUE R-7", "放了 25 小時", "answer 代號", "--until")), said)
-    check("651 the same again is held again", "WARNING_LEFT" in l620_hand_out(root))
-    for tool, given in (("Edit", {"file_path": str(root / "DIRECTOR/RESUME_STATE.md"), "old_string": "a", "new_string": "b"}), ("Bash", {"command": "git commit -m save"}), ("Read", {"file_path": "x"})):
-        check(f"651 {tool} is not held", "WARNING_LEFT" not in l620_hand_out(root, tool=tool, given=given))
-    check("651 an agent that only reads is no work handed out", not l620_held(root, given=dict(L620_WORK, subagent_type="Explore")))
-    check("651 a subagent is not asked", not l620_held(root, agent_id="a1"))
+    said = listed()
+    check("651 25 hours: listed, with the thing, how long, and both ways on", all(w in said for w in ("WARNING_LEFT", "REQUEST_OVERDUE R-7", "放了 25 小時", "answer 代號", "--until")), said)
+    check("651 work goes out", l620_hand_out(root) == "", l620_hand_out(root))
+    code, out = sent()
+    check(f"651 the check of an order lists it and ends as before ({before[0]}, {code})", code == before[0] and "~ WARN WARNING_LEFT" in out and "FAIL WARNING_LEFT" not in out and "WARNING_LEFT" not in before[1], out)
     day = lambda n: (datetime.date.today() + datetime.timedelta(days=n)).isoformat()  # noqa: E731
     answer = lambda *more: run("notices.py", "answer", "REQUEST_OVERDUE", *more, "--repo", root)  # noqa: E731
     for name, more in (("no reason", ("--text", " ", "--until", day(2))), ("a dash", ("--text", "—", "--until", day(2))), ("today", ("--text", "等素材", "--until", day(0))),
                        ("years away", ("--text", "等素材", "--until", day(400))), ("no date", ("--text", "等素材", "--until", "soon")), ("not named", ("--text", "等素材", "--until", day(2), "--item", "R-9"))):
         code, out = answer(*more)
-        check(f"651 {name}: not kept, still held", code == 2 and "NOT_KEPT" in out and "WARNING_LEFT" in l620_hand_out(root), out)
+        check(f"651 {name}: not kept, still listed", code == 2 and "NOT_KEPT" in out and "WARNING_LEFT" in listed(), out)
     code, out = answer("--text", "等使用者給手機的照片")
-    check("651 a reason without a day: kept as before, and work is still held", code == 0 and "KEPT" in out and "WARNING_LEFT" in l620_hand_out(root), out)
+    check("651 a reason without a day: kept as before, and still listed", code == 0 and "KEPT" in out and "WARNING_LEFT" in listed(), out)
     code, out = answer("--text", "等使用者給手機的照片", "--until", day(2), "--item", "R-7")
-    check("651 a reason and a day: work goes out", code == 0 and not l620_held(root), out)
+    check("651 a reason and a day: not listed", code == 0 and listed() == "", out)
     book = json.loads((state / "problems.json").read_text(encoding="utf-8"))
     book["REQUEST_OVERDUE"]["waits"]["R-7"]["until"] = day(0)
     (state / "problems.json").write_text(json.dumps(book), encoding="utf-8")
-    said = l620_hand_out(root)
-    check("651 the day came: held again, and it says so", "WARNING_LEFT" in said and "日期到了" in said, said)
+    check("651 the day came: listed again, and it says so", "WARNING_LEFT" in listed() and "日期到了" in listed(), listed())
     book["REQUEST_OVERDUE"]["waits"]["R-7"].update(until=day(5), why=" ")
     (state / "problems.json").write_text(json.dumps(book), encoding="utf-8")
-    check("651 a blank reason written into the file by hand is none", "WARNING_LEFT" in l620_hand_out(root))
-    code, out = run("dispatch_check.py", "--order", root / "DIRECTOR/REQUESTS.md")
-    check(f"651 the check before an order goes out holds it too ({code})", code == 1 and "FAIL WARNING_LEFT" in out and "REQUEST_OVERDUE R-7" in out, out)
+    check("651 a blank reason written into the file by hand is none", "WARNING_LEFT" in listed())
     (root / "DIRECTOR/REQUESTS.md").write_text(OVERDUE.replace("2026-01-01", "2099-01-01"), encoding="utf-8")
-    check("651 dealt with a moment ago: looked at again, work goes out", not l620_held(root))
+    check("651 dealt with a moment ago: looked at again, not listed", listed() == "", listed())
     check("651 and it is gone from the book", not json.loads((state / "problems.json").read_text(encoding="utf-8"))["REQUEST_OVERDUE"].get("open"))
     (root / "DIRECTOR/REQUESTS.md").write_text(OVERDUE, encoding="utf-8")
     notices.project_check(state, now=datetime.datetime.now() + datetime.timedelta(hours=1))
     l620_age(root, 30)
     (root / "DIRECTOR/REQUESTS.md").write_text(OVERDUE.replace("R-7", "R-8"), encoding="utf-8")
-    check("651 another thing of the same kind has its own day", not l620_held(root))
-    lazy = mutant(TOOLS / "rule_hints.py", [("    if left:  # never the same key", "    if False:  # never the same key")], "651")
-    (root / "DIRECTOR/REQUESTS.md").write_text(OVERDUE, encoding="utf-8")
-    notices.project_check(state, now=datetime.datetime.now() + datetime.timedelta(hours=2))
-    l620_age(root, 30)
-    check("651 killed: without the question nothing ever happens", lazy is None or not l620_held(root, lazy) and "WARNING_LEFT" in l620_hand_out(root))
+    check("651 another thing of the same kind has its own day", listed() == "", listed())
+
+
+def test_620_the_half_hour_look_is_not_waited_for(tmp):
+    """6.2.0: after a tool call the lists of the project were looked at while the user waited, 2 to 5 seconds of every half hour. Now in a program of its own."""
+    root = l620_project(tmp, "apart", {"DIRECTOR/REQUESTS.md": OVERDUE})
+    notices, state = load_tool_240("notices"), root / "DIRECTOR" / ".dw_state"
+    asked_here = []
+    notices.asked = lambda *a: asked_here.append(a) or []
+    check("620 apart: it is started", notices.project_check(state, apart=True) and not asked_here, asked_here)
+    ends = time.time() + 60
+    while time.time() < ends and "REQUEST_OVERDUE" not in str(notices.read_box(state).get("project")):
+        time.sleep(0.2)
+    check("620 apart: what it finds is there for the next call", "REQUEST_OVERDUE" in str(notices.read_box(state).get("project")), notices.read_box(state))
+    check("620 apart: once in half an hour", not notices.project_check(state, apart=True))
+    for name in ("rule_hints.py", "stop_gate.py"):
+        check(f"620 apart: {name} does not wait", "project_check(state, now=now, apart=True)" in (TOOLS / name).read_text(encoding="utf-8"))
 
 
 def test_620_651_a_check_that_is_off_names_who_does_it(tmp):
@@ -121,9 +132,9 @@ def test_620_651_a_check_that_is_off_names_who_does_it(tmp):
     check("651 a rule done another way is not off", runtime.rules_off(director) == [])
     write()
     notices.project_check(director / ".dw_state")
-    check("651 off: the first day it is only said", not l620_held(root) and "RULE_OFF_ALONE" in "\n".join(notices.take(director / ".dw_state", "s-1")))
+    check("651 off: the first day it is said, not listed", not l620_listed(root) and "RULE_OFF_ALONE" in "\n".join(notices.take(director / ".dw_state", "s-1")))
     l620_age(root, 25)
-    check("651 off: a day later it holds the next work", "RULE_OFF_ALONE order_first" in l620_hand_out(root))
+    check("651 off: a day later it is listed", "RULE_OFF_ALONE order_first" in l620_listed(root))
 
 
 def test_620_653_a_paper_nobody_can_read_is_not_ok(tmp):
@@ -147,9 +158,9 @@ def test_620_653_a_paper_nobody_can_read_is_not_ok(tmp):
     check("653 the set-up check says no OK over it either, with the exit code of before", code == 0 and out.getvalue().startswith("NOT_CHECKED setup") and "KNOWN_ISSUES.md" in out.getvalue(), out.getvalue())
     notices = load_tool_240("notices")
     notices.project_check(director / ".dw_state")
-    check("653 the first day it is only said", not l620_held(root))
+    check("653 the first day it is said, not listed", not l620_listed(root))
     l620_age(root, 25)
-    check("653 a day later it holds the next work", "PAPER_MISSING" in l620_hand_out(root))
+    check("653 a day later it is listed", "PAPER_MISSING" in l620_listed(root))
     old = l620_project(tmp, "l653old", {"DIRECTOR/orders/WO-001.md": "DW_RULES = 5.4.0\n\n# WO-001\n"})
     (old / "DIRECTOR/KNOWN_ISSUES.md").unlink(missing_ok=True)
     check("653 an older project that never had one is not asked", gate.papers_left(old / "DIRECTOR") == [], gate.papers_left(old / "DIRECTOR"))
@@ -264,24 +275,19 @@ def test_620_652_the_guard_is_where_the_settings_say(tmp):
 
 def test_620_an_older_project_goes_on(tmp):
     """The set-up of 6.1.1, with a check switched off and nothing said about another one, a registered paper that is not there: the commands that passed still
-    pass, the first day is only words, and one reason lets work go out."""
-    import datetime
+    pass, also when its warnings were left lying for a day."""
     root = l620_project(tmp, "lold", {"CLAUDE.md": "這個專案自己查工單\n", "DIRECTOR/orders/WO-001.md": "DW_RULES = 5.4.0\nLANG = zh-TW\n\n# WO-001\n\n做首頁的標題\n換成新的字型\n拍三張圖\n", "DIRECTOR/DIRECTOR_LOG.md": "# log\n"},
                         {"project_rules": [{"rule": "order_first", "use": "off", "source": "CLAUDE.md:1"}, {"rule": "requests_file", "use": "off", "source": "CLAUDE.md:1"}]})
-    director, day = root / "DIRECTOR", (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+    director = root / "DIRECTOR"
     calls = {"papers": ("gate_check.py", "--papers", director), "log": ("dispatch_check.py", "--log", director / "DIRECTOR_LOG.md"), "strict": ("dispatch_check.py", "--log", director / "DIRECTOR_LOG.md", "--strict"),
              "requests": ("request_ledger.py", "check", "--director", director), "order": ("dispatch_check.py", "--order", director / "orders/WO-001.md")}
     codes = {name: run(*call)[0] for name, call in calls.items()}
     before = L620_CODES
     check("an older project: the exit codes of 6.1.1", codes == before, (codes, before))
-    check("an older project: the first day work goes out", not l620_held(root))
     l620_age(root, 25)
     after = {name: run(*call)[0] for name, call in calls.items()}
-    check("an older project: a day later only the order that goes out is held", {k: v for k, v in after.items() if k != "order"} == {k: v for k, v in before.items() if k != "order"} and after["order"] == 1, after)
-    check("an older project: and the work", "RULE_OFF_ALONE" in l620_hand_out(root))
-    for code in [c for c, row in json.loads((director / ".dw_state/problems.json").read_text(encoding="utf-8")).items() if row.get("open") and row.get("since")]:
-        run("notices.py", "answer", code, "--text", "下週一起補", "--until", day, "--repo", root)
-    check("an older project: with a reason it goes out", not l620_held(root) and run(*calls["order"])[0] == before["order"], run(*calls["order"]))
+    check("an older project: a day later too", after == before, (after, before))
+    check("an older project: the warnings are listed and work goes out", "RULE_OFF_ALONE" in l620_listed(root) and l620_hand_out(root) == "", l620_hand_out(root))
 
 
 L620_CODES = {"papers": 0, "log": 0, "strict": 0, "requests": 0, "order": 0}  # what the same calls gave with 6.1.1

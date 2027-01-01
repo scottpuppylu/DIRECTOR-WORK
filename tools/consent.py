@@ -3232,6 +3232,7 @@ def judgements(cwd):
     """{"rows": {key: row}, "asked": {conversation: {tool: ...}}} of the project of CWD; empty when there is none."""
     place = home(cwd)
     data, new = judged_file(place / JUDGED), False
+    JUDGED_WAS[str(place / JUDGED)] = json.dumps(data)
     for spare in stand_ins(place):
         if (spare / JUDGED).is_file():
             try:
@@ -3244,10 +3245,21 @@ def judgements(cwd):
                 data["rows"].setdefault(key, row)
     if new and cannot_write(place) is None:  # looked up once: from now on it stands in .git
         try:
-            write_file(place / JUDGED, {k: v for k, v in data.items() if k != "unproven"})
+            write_judged(place / JUDGED, {k: v for k, v in data.items() if k != "unproven"})
         except OSError:
             pass
     return data
+
+
+JUDGED_WAS = {}  # what each of these files said when this program read it
+
+
+def write_judged(path, data):
+    """6.2.0: two tools at work at once each wrote the whole file, and the judgement of one was gone."""
+    was = JUDGED_WAS.get(str(path))
+    if was is None:
+        return write_file(path, data)
+    JUDGED_WAS[str(path)] = json.dumps(_load("_common").write_kept(path, data, json.loads(was)))
 
 
 def judged_file(path):
@@ -3314,7 +3326,7 @@ def keep_judgements(cwd, data):
     def write(path, beside):
         more = {"rows": {**data["rows"], **{k: r for k, r in left["rows"].items() if not data["rows"].get(k, {}).get("judgement")}}, "small": [*left["small"], *data["small"]]} \
             if beside and left else {}
-        write_file(path, {**data, **more})
+        write_judged(path, {**data, **more})
     try:
         return put(home(cwd), JUDGED, write)
     finally:

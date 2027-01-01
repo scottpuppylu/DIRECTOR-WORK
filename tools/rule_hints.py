@@ -1032,9 +1032,6 @@ def before_work(tool, given, talk):
     lost = keep_old(tool, given, command, repo, state, session)
     if lost:
         return {"text": lost, "stop": True, "key": f"old:{lost}"}
-    left = "" if talk.get("agent_id") else quietly(left_lying, tool, given, payload, repo, state, instead="")
-    if left:  # never the same key: it holds until the warning is dealt with or has a reason to wait
-        return {"text": left, "stop": True, "key": f"left:{datetime.datetime.now().timestamp()}"}
     if looked:  # KI-556: what is left asks for a second look at most; the guard does not wait for it when its time ends
         looked()
     if talk.get("agent_id"):
@@ -1055,17 +1052,6 @@ def before_work(tool, given, talk):
     _write_json(state / STOPPED, dict([*book.items(), *((f"{session}:{key}", now.isoformat(timespec="seconds")) for row in found for key in row[1])][-400:]))
     hints = _load("hints")
     return {"text": hints.line_of("、".join(said), hints.Ask(text + end)), "stop": stop, "key": "|".join(key for row in found for key in row[1])}
-
-
-def left_lying(tool, given, payload, repo, state):
-    """6.2.0 (KI-651): what is said when work is handed out while a warning of the project lies there for a day; "": go on. Asked only when work goes to
-    somebody who can write, in a conversation that gets the reminders."""
-    if not handed_text(tool, given, payload):
-        return ""
-    roles = settings(repo)[2]
-    if (roles.get("director_sessions") or roles.get("identity_env")) and not _is_director(payload, roles):
-        return ""
-    return _load("notices").left_text(state)
 
 
 def first_look(repo, text, path="", there=False, transcript=None):
@@ -1562,7 +1548,7 @@ def waiting_notes(event, payload, repo, session, pending=None, now=None):
         if state is None:
             return []
         if event == "PostToolUse":
-            if notices.project_check(state, now=now):
+            if notices.project_check(state, now=now, apart=True):
                 _load("heard").hear(state.parent, payload, skip=True)  # KI-375: a project may have no Stop hook
         rows = notices.waiting(state, session)
         if not rows:

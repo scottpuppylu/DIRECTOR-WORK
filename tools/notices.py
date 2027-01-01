@@ -23,8 +23,8 @@ in a box in the state folder, and the next hook whose text does reach the agent 
   track(state_dir, lines)            KI-395: counts what the project's lists report. A problem that is still there on another day asks for
                                      who does it or why nobody does; one that went away counts as handled
   left_text(state_dir)               6.2.0 (KI-651): the WARN lines about the same thing (its code and what it names) that nobody dealt with in WARN_HOURS,
-                                     looked at again first; "" when there is none. Work is not handed out while there is one: rule_hints.py before_work()
-                                     and dispatch_check.py ask. Dealt with, or `answer ... --until DAY`: it goes; on that DAY it is back
+                                     looked at again first; "" when there is none. dispatch_check.py prints it before work goes out and holds nothing.
+                                     Dealt with, or `answer ... --until DAY`: it is gone; on that DAY it is back
 
   python -I -X utf8 tools/notices.py report [--repo DIR]                    each check: how often it spoke, how often what it named was handled, what
                                                                             nobody took. Advice only: nothing is switched off, no safety guard is in it
@@ -43,6 +43,7 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -468,7 +469,7 @@ def left_rows(state_dir, now=None):
 
 def left_text(state_dir, now=None, config=None):
     """6.2.0 (KI-651): what is said when work is handed out while a warning was left lying; "": nothing was. Costs one small file unless there is one.
-    Is there one, the lists are looked at again first (KI-654): what was dealt with a minute ago stops nobody."""
+    Is there one, the lists are looked at again first (KI-654): what was dealt with a minute ago is not said."""
     try:
         state = pathlib.Path(state_dir)
         rows = left_rows(state, now)
@@ -489,10 +490,10 @@ def left_text(state_dir, now=None, config=None):
         said = [f"- {code} {name}（放了 {hours} 小時{'；當時寫先等到 ' + str(wait.get('until')) + '，日期到了' if isinstance(wait, dict) else ''}）：{' '.join(what.split())[:160]}"
                 for code, name, hours, what, wait in rows]
         health = "PROTECTION_OFF 的修好後跑一次 dw.py health 才會消掉。" if any(row[0] == "PROTECTION_OFF" for row in rows) else ""
-        return (f"WARNING_LEFT 這次先不派：{len(rows)} 個警告放超過 {WARN_HOURS} 小時沒處理{unsure}。\n" + "\n".join(said) +
-                f"\n處理掉就能派，程式會自己重查。{health}真的要等，寫原因和重看日期（最多 {WAIT_MOST} 天），寫完就能派：\n"
+        return (f"WARNING_LEFT {len(rows)} 個警告放超過 {WARN_HOURS} 小時沒處理{unsure}（只列出來，照樣派）：\n" + "\n".join(said) +
+                f"\n處理掉就不再列，程式會自己重查。{health}真的要等，寫原因和重看日期（最多 {WAIT_MOST} 天）：\n"
                 f"  {tool} answer 代號 --item 名稱 --until YYYY-MM-DD --text \"為什麼先等\" --repo {_load('_common').shell_folder(state.parent)}\n"
-                "不寫 --item 就是那個代號的全部。存檔、收尾、回答不受影響。")
+                "不寫 --item 就是那個代號的全部。")
     except Exception:  # noqa: BLE001 - a reminder that cannot be made never stops the work
         return ""
 
@@ -629,8 +630,9 @@ def still_open(state_dir, rows, now=None):
         return rows
 
 
-def project_check(state_dir, config=None, now=None):
-    """Look at the project's lists when the last look is CHECK_EVERY seconds old; post what is open. True: it looked."""
+def project_check(state_dir, config=None, now=None, apart=False):
+    """Look at the project's lists when the last look is CHECK_EVERY seconds old; post what is open. True: it looked. APART (6.2.0): in a program of its own,
+    for a hook the user waits for: the look took 2 to 5 seconds of every half hour; what it finds is said at the next call."""
     try:
         tick, stamp = pathlib.Path(state_dir) / TICK, (now or datetime.datetime.now()).timestamp()
         if tick.is_file() and 0 <= stamp - tick.stat().st_mtime < CHECK_EVERY:
@@ -639,6 +641,20 @@ def project_check(state_dir, config=None, now=None):
         _load("_runtime").ready_state_dir(tick.parent)
         tick.write_text("", encoding="utf-8")
         os.utime(tick, (stamp, stamp))
+        if apart and abs(stamp - time.time()) < 60:
+            how = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+            subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(HERE / "notices.py"), "look", "--repo", str(director)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=str(HERE), **how)
+            return True
+        return look(state_dir, config, now)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def look(state_dir, config=None, now=None):
+    """The look itself, whenever the last one was. True: it looked."""
+    try:
+        director = pathlib.Path(state_dir).parent
         found = asked(director, config, now)
         if "request_ledger" not in _load("tool_use").decided(config or director / "director_work.json"):
             _load("tool_use").record(director, "request_ledger")
@@ -651,10 +667,10 @@ def project_check(state_dir, config=None, now=None):
 def main(argv=None):
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("report", "answer"))
+    ap.add_argument("action", choices=("report", "answer", "look"), help="look: what project_check starts in a program of its own")
     ap.add_argument("code", nargs="?", help="answer: the code of the problem, as the reminder names it")
     ap.add_argument("--text", help="answer: who does it, or why nobody does")
-    ap.add_argument("--until", metavar="YYYY-MM-DD", help=f"answer: it waits until this day, {WAIT_MOST} days away at most; then work can be handed out meanwhile")
+    ap.add_argument("--until", metavar="YYYY-MM-DD", help=f"answer: it waits until this day, {WAIT_MOST} days away at most; it is not listed meanwhile")
     ap.add_argument("--item", help="answer --until: only this one of the things the reminder names (default: all of them)")
     ap.add_argument("--repo", default=".", help="a folder of the project (default: the current one)")
     a = ap.parse_args(argv)
@@ -665,6 +681,8 @@ def main(argv=None):
     if a.action == "report":
         print("\n".join(report(state)))
         return 0
+    if a.action == "look":
+        return 0 if look(state) else 1
     book = read_json(state / PROBLEMS)
     if not (a.code and (a.text or "").strip()) or not (book.get(a.code) or {}).get("open"):
         print(f"NOTICES: NOT_KEPT {'needs CODE and --text' if not (a.code and (a.text or '').strip()) else f'{a.code} is no open problem here'}")

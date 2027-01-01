@@ -1363,7 +1363,7 @@ def test_610_558_words_that_take_nothing_back(tmp):
             check(f"610 558 {n}: he is read first, and the line to run names the answer", not went and said[:12] in out and "--verdict 沒收回" in out, out)
             if said is long_one:
                 code, out = k.command("read", "--upto", later, "--verdict", "沒收回")
-                check("610 558: not before all of it was shown", code == 1 and "沒看過" in out and not k.push()[0], out)
+                check("610 558: not before all of it was shown", code == 1 and "沒有給你看過" in out and said[-12:] in out and not k.push()[0], out)
                 k.command("show"), k.command("show")
             code, out = k.command("read", "--upto", later, "--verdict", "沒收回")
             check(f"610 558 {n}: kept without a sentence of his, resting on the yes", code == 0 and "沒收回：依據仍是原本的「推 main」" in out and said[:12] not in out and "同意：" not in out, out)

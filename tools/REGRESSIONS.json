@@ -5399,6 +5399,14 @@
       "expect": "a verdict with an empty missing line is reminded."
     },
     {
+      "name": "test_620_repair_says_what_is_still_broken",
+      "ki": "KI-683",
+      "added": "6.2.0",
+      "layer": "base",
+      "suite": "tools/selftest.py",
+      "expect": "safe_hook_guard.py --restore and install.py name a settings file nobody can read and a hook whose program is gone; an install cut off while it wrote its lock note does not leave the next one BUSY"
+    },
+    {
       "name": "test_b20_guard_data_is_asked_first",
       "ki": "KI-475",
       "added": "6.0.0",

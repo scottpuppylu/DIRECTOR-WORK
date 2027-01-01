@@ -12,7 +12,8 @@
 
 ```text
 請當這個專案的總監，用 DIRECTOR-WORK 這套流程：https://github.com/scottpuppylu/DIRECTOR-WORK
-1. 先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
+1. 專案裡已經有 DIRECTOR/tools/dw.py：現在就跑 `python -I -X utf8 DIRECTOR/tools/dw.py start`，照它印的做，以後每個新對話也先跑這一行。
+   還沒有：先讀那個 repo 的 START.md，照它選對版本再往下做。讀不到就告訴我，不要憑記憶裝。
 2. 先問我要一般模式還是小白模式，我選了再開始其餘建置。小白模式同一輪就開始問我想做什麼。
 3. 我同意你先發布一頁只有我看得到的「待決頁」並置頂，也同意先在專案的 DIRECTOR/ 寫最少的狀態檔。
 4. 開工前先跟我談需求，寫成專案初衷卡給我確認。

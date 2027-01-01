@@ -1022,6 +1022,7 @@ def his_about_file(director, repo, path, most=2):
         return []
     state, out, known = pathlib.Path(director) / ".dw_state", [], {r[0]: r for r in asked_for(director)}
     book, looks = _seen(state, "request_files.json") or {}, 0
+    base = dict(book)
     for cells in ledger.request_rows(read(listed)):
         if len(cells) != 7 or cells[3] != "已生效" or cells[0] not in known:
             continue
@@ -1037,7 +1038,7 @@ def his_about_file(director, repo, path, most=2):
         out += [known[cells[0]]] if named else []
     if looks:
         _load("_runtime").ready_state_dir(state)
-        _load("_common").write_json_atomic(state / "request_files.json", book)
+        _load("_common").write_kept(state / "request_files.json", book, base)
     return [(r[0], r[6], r[2], r[3], r[5]) for r in out[:most]]
 
 

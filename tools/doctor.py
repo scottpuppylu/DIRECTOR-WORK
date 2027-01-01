@@ -874,6 +874,28 @@ def license_items(path, today, days=3):
     return out
 
 
+LOST_DAYS = 7
+
+
+def lost_rows(repo, now=None):
+    """6.2.0: one WARN row for each record file something could not be written to lately: how often, when last, and why. A failed write costs its own
+    action nothing and was seen by nobody."""
+    state = load("_runtime").project_state(repo)
+    path = state and pathlib.Path(state) / load("_common").NOT_WRITTEN
+    if not path or not path.is_file():
+        return []
+    since, found = (now or datetime.datetime.now()).astimezone() - datetime.timedelta(days=LOST_DAYS), {}
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[-2000:]:
+        try:
+            row = json.loads(line)
+            if datetime.datetime.fromisoformat(row["at"]).astimezone() >= since:
+                found.setdefault(str(row["file"]), []).append(row)
+        except (ValueError, KeyError, TypeError):
+            continue
+    return [("WARN", "records", f"{name} 最近 {LOST_DAYS} 天有 {len(rows)} 次沒寫進去，最後一次 {rows[-1]['at']}（{rows[-1].get('why')}）；看磁碟空間、資料夾權限、有沒有程式一直開著它")
+            for name, rows in found.items()]
+
+
 def health_rows(repo, memory_index=None, audit=None, time_files=(), now=None):
     """5.0.0 C3W hook #3: three things for the reader, never a stop (each is a WARN or an INFO, counted as warn only):
       size       memory_size_check.size_limits(REPO, memory_index=...) (KI-170): the must-read chain, each platform
@@ -881,6 +903,7 @@ def health_rows(repo, memory_index=None, audit=None, time_files=(), now=None):
       overrides  rule_change.overrides(AUDIT) (KI-161 ②): a project rule that won over DW's default; one on a safety
                  rule (delete, secret, push, publish, pay) is a WARN, the others INFO
       trash      delete_guard.trash_places(REPO) (6.2.0, KI-655): how much each recycle folder holds and since when
+      lost       records that could not be written in the last LOST_DAYS days (_common.not_written, 6.2.0) are a WARN
       times      check_future_time.scan(TIME_FILES) (KI-179): a record time later than now is a WARN
     Returns [(status, name, detail)]; a tool that fails gives one WARN row with its error, never an exception."""
     rows = []
@@ -896,6 +919,10 @@ def health_rows(repo, memory_index=None, audit=None, time_files=(), now=None):
         rows += [("INFO", "trash", line) for line in load("delete_guard").trash_places(repo)]
     except Exception as error:  # noqa: BLE001 - never stops doctor
         rows.append(("WARN", "trash", f"not looked at ({type(error).__name__}: {str(error)[:200]})"))
+    try:
+        rows += lost_rows(repo, now)
+    except Exception as error:  # noqa: BLE001 - never stops doctor
+        rows.append(("WARN", "records", f"not looked at ({type(error).__name__}: {str(error)[:200]})"))
     if audit:
         try:
             found = load("rule_change").overrides(audit)

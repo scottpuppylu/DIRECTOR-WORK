@@ -91,3 +91,47 @@ def test_620_a_writer_that_is_ended(tmp):
     took, data = time.monotonic() - start, json.loads((folder / "book.json").read_text(encoding="utf-8"))
     check("ki620 ended writers take nothing with them", sum(k.startswith("old-") for k in data) == 300 and "after" in data and len(data) > 301, len(data))
     check("ki620 and nobody waits for them", took < 2, took)
+
+
+def test_620_what_was_judged_meanwhile_stays(tmp):
+    """Two conversations answer at the same time: what a program read before the other one wrote does not put the older file back."""
+    consent, ledger = load_tool_240("consent"), load_tool_240("request_ledger")
+    (tmp / "DIRECTOR/.dw_state").mkdir(parents=True)
+    (tmp / "DIRECTOR/director_work.json").write_text("{}", encoding="utf-8")
+    git225(tmp, "init", "-q")
+    row = lambda words: {"about": "x", "at": "2027-01-01T00:00:00+08:00", "judgement": "同意", "words": words}  # noqa: E731
+    first = consent.judgements(str(tmp))
+    first["rows"]["J-1"] = row("一")
+    consent.keep_judgements(str(tmp), first)
+    mine, other = consent.judgements(str(tmp)), load_tool_240("consent")
+    theirs = other.judgements(str(tmp))
+    theirs["rows"]["J-2"] = row("二")
+    theirs["rows"].pop("J-1")
+    other.keep_judgements(str(tmp), theirs)
+    mine["rows"]["J-3"] = row("三")
+    consent.keep_judgements(str(tmp), mine)
+    check("620 judged: both are there, and what the other took away stays away", sorted(consent.judgements(str(tmp))["rows"]) == ["J-2", "J-3"], consent.judgements(str(tmp))["rows"])
+    path, state = ledger.mentions_state(tmp / "DIRECTOR")
+    common = load_tool_240("_common")
+    common.write_kept(path, {"own": {}, "read": {"M-1": {"answer": "a"}}, "seen": {}})
+    real, asked = ledger.mentions_state, [("M-2", "D-2", "D-1", [], "line")]
+
+    def late(director):
+        found = real(director)
+        common.write_kept(path, {"own": {}, "read": {"M-1": {"answer": "a"}, "M-3": {"answer": "c"}}, "seen": {}}, {"own": {}, "read": {"M-1": {"answer": "a"}}, "seen": {}})
+        return found
+    ledger.mentions_state = late
+    ledger.answer_mentions(tmp / "DIRECTOR", asked, ["M-2"], "b")
+    check("620 answered: both answers are there", sorted(real(tmp / "DIRECTOR")[1]["read"]) == ["M-1", "M-2", "M-3"], real(tmp / "DIRECTOR")[1])
+
+
+def test_620_a_record_that_was_not_written_is_said(tmp):
+    doctor, common, state = load_tool_240("doctor"), load_tool_240("_common"), tmp / "DIRECTOR/.dw_state"
+    state.mkdir(parents=True)
+    (tmp / "DIRECTOR/director_work.json").write_text("{}", encoding="utf-8")
+    said = lambda: [d for _, n, d in doctor.health_rows(tmp) if n == "records"]  # noqa: E731
+    check("620 lost: nothing to say", said() == [], said())
+    common.add_line(state / common.NOT_WRITTEN, json.dumps({"at": "2026-01-01T00:00:00+08:00", "file": "old.json", "why": "x"}))
+    for _ in range(2):
+        common.not_written(state / "prompts.json", PermissionError(13, "busy"))
+    check("620 lost: the file, how often and why; what is long ago is not said", len(said()) == 1 and "prompts.json" in said()[0] and "2 次" in said()[0] and "PermissionError" in said()[0], said())
