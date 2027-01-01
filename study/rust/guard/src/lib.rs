@@ -1,0 +1,19 @@
+//! Block 5: what an action would do that cannot be taken back, and which rule speaks about it.
+pub mod host;
+pub mod cmds;
+pub mod code;
+pub mod lex;
+pub mod paths;
+pub mod tables;
+pub mod word;
+pub mod world;
+pub mod rule;
+pub mod writes;
+pub mod ps_shown;
+pub mod traced;
+pub mod sh_shown;
+pub mod decide;
+pub mod check;
+pub mod deletes;
+pub mod mask;
+pub mod bin;

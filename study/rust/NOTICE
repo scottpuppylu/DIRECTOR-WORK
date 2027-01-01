@@ -1,0 +1,48 @@
+dw (rust/) is part of DIRECTOR-WORK: MIT, see ../LICENSE. These parts come from others. check/licences.py compares this list with what is built.
+
+Crates from crates.io, unchanged, at the versions in Cargo.lock. Where a crate offers MIT or another licence, DIRECTOR-WORK uses it under MIT;
+the text of the MIT licence stands in ../NOTICE.
+
+bitflags 2.13.4         MIT OR Apache-2.0   Copyright (c) 2014 The Rust Project Developers          https://github.com/bitflags/bitflags
+block-buffer 0.12.3     MIT OR Apache-2.0   Copyright (c) 2018-2025 The RustCrypto Project Developers   https://github.com/RustCrypto/utils
+cfg-if 1.0.5            MIT OR Apache-2.0   Copyright (c) 2014 Alex Crichton                            https://github.com/rust-lang/cfg-if
+const-oid 0.10.3        Apache-2.0 OR MIT   Copyright (c) 2020-2026 The RustCrypto Project Developers   https://github.com/RustCrypto/formats
+cpufeatures 0.3.2       MIT OR Apache-2.0   Copyright (c) 2020-2026 The RustCrypto Project Developers   https://github.com/RustCrypto/utils
+crypto-common 0.2.2     MIT OR Apache-2.0   Copyright (c) 2021-2026 RustCrypto Developers               https://github.com/RustCrypto/traits
+digest 0.11.3           MIT OR Apache-2.0   Copyright (c) 2017-2025 RustCrypto Developers               https://github.com/RustCrypto/traits
+hybrid-array 0.4.16     MIT OR Apache-2.0   Copyright (c) 2022-2026 The RustCrypto Project Developers   https://github.com/RustCrypto/hybrid-array
+itoa 1.0.19             MIT OR Apache-2.0   the licence file names no holder                            https://github.com/dtolnay/itoa
+libc 0.2.192            MIT OR Apache-2.0   Copyright (c) The Rust Project Developers                   https://github.com/rust-lang/libc
+memchr 2.8.4            Unlicense OR MIT    Copyright (c) 2015 Andrew Gallant                           https://github.com/BurntSushi/memchr
+optional 0.5.0          MIT OR Apache-2.0   the licence file names no holder                            https://github.com/llogiq/optional
+serde_core 1.0.230      MIT OR Apache-2.0   the licence file names no holder                            https://github.com/serde-rs/serde
+serde_json 1.0.158      MIT OR Apache-2.0   the licence file names no holder                            https://github.com/serde-rs/json
+sha2 0.11.3             MIT OR Apache-2.0   Copyright (c) 2016-2026 The RustCrypto Project Developers   https://github.com/RustCrypto/hashes
+typenum 1.20.1          MIT OR Apache-2.0   Copyright (c) 2014 Paho Lurie-Gregg                         https://github.com/paholg/typenum
+zmij 1.0.23             MIT                 the licence file names no holder                            https://github.com/dtolnay/zmij
+
+The standard library of Rust is linked in as well: MIT OR Apache-2.0, Copyright (c) The Rust Project Contributors, https://github.com/rust-lang/rust
+
+src/facts.rs, stamp(): the civil-from-days algorithm of Howard Hinnant, public domain, https://howardhinnant.github.io/date_algorithms.html
+
+rules/ : how a pattern of Python's `re` is read and run. It holds parts of others, changed; the texts stand in rules/licences/.
+
+rules/src/engine/       rustpython-sre_engine 0.6.0, https://github.com/RustPython/RustPython
+                        MIT, Copyright (c) 2025 RustPython Team; licences/sre_engine.txt
+                        Changed: a limit of steps, and the answers of CPython 3.11.
+rules/src/compile/      python_re.rs of https://github.com/TrogonStack/trogonai, commit 9cedb076ca
+                        Apache-2.0; licences/LICENSE-APACHE
+                        Changed: no matcher; the INFO block, the flags, bytes patterns and group names are added; the tables are made from CPython 3.11.9.
+                        It is a port of CPython's Lib/re: PSF License Version 2, Copyright (c) 2001-2023 Python Software Foundation; licences/LICENSE-PYTHON
+                        Lib/re carries this notice: Secret Labs' Regular Expression Engine, Copyright (c) 1997-2001 by Secret Labs AB. All rights reserved.
+                        This version of the SRE library can be redistributed under CNRI's Python 1.6 license. For any other use, please contact Secret Labs AB
+                        (info at pythonware.com). Portions of this engine have been developed in cooperation with CNRI. Hewlett-Packard provided funding for 1.6
+                        integration and other compatibility work.
+rules/src/compile/tables.rs, rules/src/engine/unicode.rs
+                        data of the Unicode Character Database 14.0.0 as CPython holds it, Copyright (c) 1991-2021 Unicode, Inc., https://www.unicode.org/license.txt
+
+guard/src/deletes.rs, stamp(): the civil-from-days algorithm of Howard Hinnant, as above.
+
+Parts of DIRECTOR-WORK itself, MIT, named here because check/licences.py lists everything that is linked:
+dw-guard 7.0.0-alpha.0
+dw-rules 7.0.0-alpha.0  (with the parts of others named above)

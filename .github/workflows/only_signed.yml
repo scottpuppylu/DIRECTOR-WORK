@@ -1,0 +1,101 @@
+# Study E26. NOT PUSHED: the director reads it first.
+# Question: on a Windows that only lets signed programs run, which of the four ways to judge an action still works?
+# The rule is Windows' own Smart App Control policy without its cloud reputation, put on a throw-away GitHub machine.
+# Nothing here belongs on a person's computer, and it does not turn any protection off.
+name: only signed
+on:
+  workflow_dispatch:
+  push:
+    branches: [study/only-signed]
+permissions:
+  contents: read
+jobs:
+  only-signed:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}\target
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Build dw.exe here, so that no cloud reputation can know it
+        shell: cmd
+        working-directory: study\rust
+        run: |
+          cargo +stable build --release -p mini --bin dw || exit /b 1
+          if not exist ..\guard\versions\v1 mkdir ..\guard\versions\v1
+          copy /y "%CARGO_TARGET_DIR%\release\dw.exe" ..\guard\versions\v1\dw.exe
+
+      - name: Get Claude Code for its offline plugin test (no sign-in, no model)
+        shell: cmd
+        run: npm install --prefix study\cc --no-audit --no-fund @anthropic-ai/claude-code@2.1.358
+
+      - name: Who signed what
+        shell: powershell
+        run: |
+          $list = 'study\guard\versions\v1\dw.exe', (Get-Command node).Source, (Get-Command python).Source, (Get-Command git).Source,
+            "$env:ProgramFiles\Git\bin\bash.exe", "$env:ProgramFiles\Git\usr\bin\cat.exe",
+            'study\cc\node_modules\@anthropic-ai\claude-code-win32-x64\claude.exe', "$env:windir\System32\cmd.exe"
+          New-Item -ItemType Directory -Force study\results | Out-Null
+          Get-AuthenticodeSignature $list | Format-Table Status, @{n='Signer';e={$_.SignerCertificate.Subject}}, Path -AutoSize | Out-String -Width 250 |
+            Tee-Object study\results\signers.txt
+
+      - name: Without the rule
+        shell: cmd
+        run: call study\try.cmd 1_before
+
+      - name: Make the two policies
+        shell: powershell
+        run: |
+          $worker = (Get-Process Runner.Worker).Path
+          .\study\policy.ps1 -Out "$pwd\study\policy" -Runner (Split-Path (Split-Path $worker))
+
+      # Windows Server 2025 loads and removes an unsigned policy without a restart.
+      - name: The rule in audit mode (it only writes down what it would stop)
+        shell: cmd
+        run: |
+          citool --update-policy "%CD%\study\policy\audit.cip" -json || exit /b 1
+          call study\try.cmd 2_audit
+          citool --remove-policy {5E26A001-0000-4000-8000-000000000001} -json
+          wevtutil qe Microsoft-Windows-CodeIntegrity/Operational /q:"*[System[(EventID=3076)]]" /f:text /rd:true /c:300 > study\results\2_audit_events.txt
+          exit /b 0
+
+      # One step puts the rule on, tries, and takes it off, so the machine is never left with it.
+      # The second process takes it off after 6 minutes if this step is stuck.
+      - name: The rule for real
+        shell: cmd
+        run: |
+          start "" /b cmd /d /c "ping -n 360 127.0.0.1 >nul & citool --remove-policy {5E26A001-0000-4000-8000-000000000002} -json >nul"
+          citool --update-policy "%CD%\study\policy\enforce.cip" -json || exit /b 1
+          call study\try.cmd 3_enforced
+          citool --list-policies > study\results\3_policies.txt
+          citool --remove-policy {5E26A001-0000-4000-8000-000000000002} -json
+          wevtutil qe Microsoft-Windows-CodeIntegrity/Operational /q:"*[System[(EventID=3077)]]" /f:text /rd:true /c:300 > study\results\3_enforced_events.txt
+          exit /b 0
+
+      - name: After the rule is gone
+        if: always()
+        shell: cmd
+        run: call study\try.cmd 4_after
+
+      # Without this the result would prove nothing: the unsigned file has to be stopped.
+      - name: Did the rule do its work
+        if: always()
+        shell: powershell
+        run: |
+          foreach ($n in '1_before', '2_audit', '3_enforced', '4_after') {
+            "### $n", '```', (Get-Content "study\results\$n.txt" -Encoding utf8 -ErrorAction SilentlyContinue | Out-String), '```' | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+          Select-String -Path study\results\3_enforced_events.txt -Pattern 'attempted to load' | ForEach-Object { $_.Line } | Sort-Object -Unique
+          $line = Select-String -Path study\results\3_enforced.txt -Pattern '^stop \| dw\.exe \| exit (-?\d+)'
+          if (-not $line) { throw 'no result for dw.exe' }
+          if ($line.Matches[0].Groups[1].Value -in '0', '2') { throw 'dw.exe still ran: the rule was not in force, the other results prove nothing' }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: only-signed
+          path: study/results

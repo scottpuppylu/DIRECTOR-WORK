@@ -1,0 +1,4 @@
+*.wasm binary
+try.cmd text eol=crlf
+# read byte for byte, on every system
+guard/* text eol=lf

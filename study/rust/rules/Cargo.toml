@@ -1,0 +1,16 @@
+[package]
+name = "dw-rules"
+version = "7.0.0-alpha.0"
+edition = "2024"
+license = "MIT AND Apache-2.0 AND PSF-2.0"
+publish = false
+
+[dependencies]
+bitflags = "=2.13.4"
+optional = "=0.5.0"
+
+[lib]
+name = "rules"
+
+[dev-dependencies]
+serde_json = "=1.0.158"

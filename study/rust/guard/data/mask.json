@@ -1,0 +1,124 @@
+{
+ "whole": [
+  {
+   "kind": "private_key",
+   "pattern": "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\\Z)",
+   "flags": 16
+  },
+  {
+   "kind": "aws_access_key",
+   "pattern": "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b",
+   "flags": 0
+  },
+  {
+   "kind": "github_token",
+   "pattern": "\\bgh[pousr]_[A-Za-z0-9]{36,}\\b",
+   "flags": 0
+  },
+  {
+   "kind": "github_pat",
+   "pattern": "\\bgithub_pat_[A-Za-z0-9_]{22,}",
+   "flags": 0
+  },
+  {
+   "kind": "anthropic_key",
+   "pattern": "\\bsk-ant-[A-Za-z0-9_-]{20,}",
+   "flags": 0
+  },
+  {
+   "kind": "openai_key",
+   "pattern": "\\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}",
+   "flags": 0
+  },
+  {
+   "kind": "slack_token",
+   "pattern": "\\bxox[abprs]-[A-Za-z0-9-]{10,}",
+   "flags": 0
+  },
+  {
+   "kind": "google_api_key",
+   "pattern": "\\bAIza[0-9A-Za-z_-]{35}\\b",
+   "flags": 0
+  },
+  {
+   "kind": "npm_token",
+   "pattern": "\\bnpm_[A-Za-z0-9]{36}\\b",
+   "flags": 0
+  },
+  {
+   "kind": "jwt",
+   "pattern": "\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}",
+   "flags": 0
+  }
+ ],
+ "tail": [
+  {
+   "kind": "bearer",
+   "pattern": "(?i)(\\bauthorization(?:\\\\?[\"'])?\\s*[:=]\\s*(?:\\\\?[\"'])?(?:bearer|basic|token)\\s+)([^\\s\"'\\\\]+)",
+   "flags": 2
+  },
+  {
+   "kind": "bearer",
+   "pattern": "(\\bBearer\\s+)([A-Za-z0-9._~+/-]{8,}=*)",
+   "flags": 0
+  },
+  {
+   "kind": "url_password",
+   "pattern": "(?i)(\\b[a-z][a-z0-9+.-]*://(?!(?:localhost|[\\w-]+(?:\\.[\\w-]+)+):\\d{1,5}[?#][\\w.-]+=)[^/\\s:@]+:)([^/\\s@]+)(?=@)",
+   "flags": 2
+  },
+  {
+   "kind": "cli_flag",
+   "pattern": "(?i)((?<![\\w-])--?[\\w.-]*?(?:p[a@4]ssw[o0]?r?d|passphrase|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|auth)(?:[_.-][\\w.-]*)?\\s+)(?!-)(\\\\\"[^\\n]*?\\\\\"|\\\\'[^\\n]*?\\\\'|\\\\[\"'][^\\n]*|(?!\\\\)\"[^\"\\n]*\"?|'[^'\\n]*'?|[^\\s\"',;]+)",
+   "flags": 2
+  },
+  {
+   "kind": "p_flag",
+   "pattern": "(\\b(?:mysql|mysqldump|mysqladmin|mysqlsh|mariadb|sshpass)\\b[^\\n|;&]*?\\s-p\\s*)(?!-)(\\\\\"[^\\n]*?\\\\\"|\\\\'[^\\n]*?\\\\'|\\\\[\"'][^\\n]*|(?!\\\\)\"[^\"\\n]*\"?|'[^'\\n]*'?|[^\\s\"',;]+)",
+   "flags": 0
+  },
+  {
+   "kind": "user_password",
+   "pattern": "((?:--user|--proxy-user)(?:\\s+|=)[\"']?[^\\s:\"'@/]+:|\\bcurl\\b[^\\n|;&]*?\\s-[uU]\\s*[\"']?[^\\s:\"'@/]+:)([^\\s\"'@\\\\]+)",
+   "flags": 0
+  },
+  {
+   "kind": "assignment",
+   "pattern": "(?i)(\\b[\\w.-]*?(?:p[a@4]ssw[o0]?r?d|passphrase|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|auth)(?:[_.-][\\w.-]*)?(?:\\\\?[\"'])?\\s*[:=]\\s*)(\\\\\"[^\\n]*?\\\\\"|\\\\'[^\\n]*?\\\\'|\\\\[\"'][^\\n]*|(?!\\\\)\"[^\"\\n]*\"?|'[^'\\n]*'?|[^\\s\"',;]+)",
+   "flags": 2
+  }
+ ],
+ "mask": {
+  "pattern": "\\[MASKED:\\w+\\]",
+  "flags": 0
+ },
+ "reads_env": {
+  "pattern": "(?:process\\.env|import\\.meta\\.env)(?:\\.[A-Za-z_]\\w*(?=[\\s;,)\\]}]|$)|\\[)|os\\.environ(?:\\[|\\.get\\()|(?:os\\.|System\\.)?getenv\\(|Deno\\.env\\.get\\(|Environment\\.GetEnvironmentVariable\\(|\\$\\{[A-Za-z_]\\w*\\}(?=[\\s;,)\\]}]|$)|\\$[A-Z_][A-Z0-9_]+(?=[\\s;,)\\]}]|$)|\\$env:[A-Za-z_]\\w*(?=[\\s;,)\\]}]|$)|\\{\\{\\s*[A-Za-z_][\\w.]*\\s*\\}\\}(?=[\\s;,)\\]}]|$)",
+  "flags": 0
+ },
+ "type": {
+  "pattern": "(?:str|string|String|bytes|int|bool|boolean|any|Any|number|Optional\\[\\w+\\])(?=\\s*(?:[;,)\\]}|=?]|$))",
+  "flags": 8
+ },
+ "calls": {
+  "pattern": "(?:await\\s+)?[A-Za-z_$]+(?:\\??\\.[A-Za-z_$][\\w$]*)*\\((?:[^()\\n]|\\([^()\\n]*\\))*(?:\\)(?=[\\s;,.)\\]}\\[?]|$)|(?=\\n|$))",
+  "flags": 8
+ },
+ "new": {
+  "pattern": "new\\s+[A-Za-z_$][\\w$.]*\\(",
+  "flags": 0
+ },
+ "nothing": {
+  "pattern": "(?:None|none|null|nil|undefined|true|false|True|False)(?=[\\s;,)\\]}]|$)",
+  "flags": 8
+ },
+ "plain_file": {
+  "pattern": "(?:.*\\.)?env(?:\\..*)?|.*\\.(?:ini|cfg|conf|properties|toml)",
+  "flags": 2
+ },
+ "field": {
+  "pattern": "[\\w.-]*?(?:p[a@4]ssw[o0]?r?d|passphrase|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|auth)(?:[_.-][\\w.-]*)?|(?:proxy[_-])?authorization|(?:set[_-])?cookie",
+  "flags": 2
+ },
+ "end": "(?=[\\s;,)\\]}]|$)"
+}
