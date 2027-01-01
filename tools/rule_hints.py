@@ -200,7 +200,8 @@ def _load(name):
 def _config_path(repo):
     for path in (pathlib.Path(repo) / "director_work.json", pathlib.Path(repo) / "DIRECTOR" / "director_work.json"):
         if path.is_file():
-            return path
+            below = _load("_runtime").set_up_below(path.parent, repo) / path.name  # 6.2.0: DIRECTOR/<name>/, when that is the one it was set up with
+            return below if below.is_file() else path
     return None
 
 
@@ -900,13 +901,27 @@ def refused(row):
     return False
 
 
+ORDER_NAMED = re.compile(r"(?<![\w-])WO[-_][\w-]*\w", re.I)
+
+
+def order_named(text):
+    """The first work order TEXT names, WO-042 for WO-042_switches.md; ""."""
+    found = ORDER_NAMED.search(text)
+    name = found[0].upper().replace("_", "-") if found else ""
+    number = re.match(r"WO-\d+(?![^\W_])", name)
+    return number[0] if number else name
+
+
 def handed_before(state, text, call=None):
     """What was handed out before in the same words, as (when, its beginning); None: nothing. CALL: the host's id of the call in hand: a project may have
     two guards, and the second one is not to take the note of the first for an earlier dispatch (KI-640)."""
-    have, begin = _load("have_it"), text[:600]
+    have, begin, mine = _load("have_it"), text[:600], order_named(text)
     if len(have.pairs(begin)) >= 12:
         for row in reversed(_read_json(state / HANDED, [])):
             if call and row.get("id") == call:
+                continue
+            theirs = row.get("order") or order_named(row["text"])
+            if mine and theirs and mine != theirs:  # 6.2.0: two orders are two things, also when both briefs begin in the same words
                 continue
             if have.much_the_same(begin, row["text"]) and have.much_the_same(row["text"], begin) and not (row.get("id") and refused(row)):
                 return row["at"][5:16].replace("T", " "), row["text"]
@@ -1201,7 +1216,7 @@ def _handed(state, text, now, payload=None):
         if call and any(row.get("id") == call for row in rows):
             return
         _load("_runtime").ready_state_dir(state)
-        _write_json(state / HANDED, [*rows, {"at": now.astimezone().isoformat(timespec="minutes"), "text": text[:600],
+        _write_json(state / HANDED, [*rows, {"at": now.astimezone().isoformat(timespec="minutes"), "text": text[:600], **({"order": order_named(text)} if order_named(text) else {}),
                                              **({"id": call, "talk": str(payload.get("transcript_path") or "")} if call else {})}][-60:])
 
 

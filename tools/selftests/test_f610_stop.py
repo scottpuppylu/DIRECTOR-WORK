@@ -355,7 +355,7 @@ def test_f610_522_what_the_result_is_worth(tmp):
         change()
         check(f"f610 522 the {('report', 'order', 'commit')[n]} changed: the old result is none", "不算通過" in told(10 + n, version=old))
         old = dw.version_of(report, order)
-    module = mutant(TOOLS / "dw.py", [('same = version == row.get("version")', "same = True")], "f610_any_version")
+    module = mutant(TOOLS / "dw.py", [("same = version == kept", "same = True")], "f610_any_version")
     if module is not None:
         told(20, version=["x"])
         module.start = lambda *a, **k: False
