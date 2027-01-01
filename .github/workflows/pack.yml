@@ -1,0 +1,152 @@
+# 7.0.0: the packs of the five editions, on the three systems, and the whole way three kinds of people go with them: install, a new version, back, remove.
+# One job builds and tests the programs of a system; then each edition has a job of its own (so an edition never waits for another). Nothing is published here.
+# The adapters of a platform still stand in the repository of its edition: read from there, at the commit of its 6.2.0. Third-party actions are pinned to a commit SHA;
+# the comment names the release.
+name: pack
+
+on:
+  push:
+    branches: [next/7.0.0, next/7.0.0-care, try/700-pack]
+    paths: ["rust/**", "tools/**", "docs/**", "templates/**", ".github/workflows/pack.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-musl}  # no library of the system in it: it starts on every Linux, old ones too
+          - {system: mac-arm64, os: macos-15, target: aarch64-apple-darwin}
+          - {system: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc}
+    name: programs ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"  # the one check of DeepSeek in the tests; all others run where no Python can be found
+      - name: Rust, the version of rust-toolchain.toml
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --component clippy --no-self-update
+          rustup target add --toolchain 1.101.0 ${{ matrix.target }}
+          git --version
+      - name: Build (locked versions)
+        run: cargo build --release --locked --target ${{ matrix.target }} -p dw -p dw-care -p dw-pack
+      - name: Tests (the whole road, an install cut off at every step)
+        run: |
+          cargo build --locked -p dw
+          cargo test --locked --no-fail-fast -p dw-care -p dw-pack
+      - name: clippy, no warning
+        run: cargo clippy --all-targets --locked -p dw-care -p dw-pack -- -D warnings
+      - name: It starts on a Linux that is old, and on one that has another C library
+        if: runner.os == 'Linux'
+        run: for image in debian:11-slim alpine:3; do docker run --rm -v "$PWD/target/${{ matrix.target }}/release:/p:ro" "$image" /p/dw version; done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: programs-${{ matrix.system }}
+          if-no-files-found: error
+          path: |
+            rust/target/${{ matrix.target }}/release/dw
+            rust/target/${{ matrix.target }}/release/dw.exe
+            rust/target/${{ matrix.target }}/release/dw-care
+            rust/target/${{ matrix.target }}/release/dw-care.exe
+            rust/target/${{ matrix.target }}/release/dw-pack
+            rust/target/${{ matrix.target }}/release/dw-pack.exe
+
+  edition:
+    needs: programs
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [base, cld, cdx, agy, dsh]
+        system: [linux-x64, mac-arm64, windows-x64]
+        include:
+          - {system: linux-x64, os: ubuntu-24.04}
+          - {system: mac-arm64, os: macos-15}
+          - {system: windows-x64, os: windows-latest}
+          - {edition: cld, repo: cld-DIRECTOR-WORKER, commit: c421e312283512784be0093583c575edfce71301}
+          - {edition: cdx, repo: cdx-DIRECTOR-WORKER, commit: 208f5c32261ea635893681ef588b552391f10c89}
+          - {edition: agy, repo: agy-DIRECTOR-WORKER, commit: 88f8715f4141a942614fb6055ede976617eeedf4}
+          - {edition: dsh, repo: dsh-DIRECTOR-WORKER, commit: 03f1c787466a618f81bb89ee9c6a0d91a227fbad}
+    name: ${{ matrix.edition }} ${{ matrix.system }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      X: ${{ matrix.system == 'windows-x64' && '.exe' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        if: matrix.repo
+        with:
+          repository: ${{ github.repository_owner }}/${{ matrix.repo }}
+          ref: ${{ matrix.commit }}
+          path: edition
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"  # only for the checks inside the pack, until they stand in dw
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: programs-${{ matrix.system }}
+          path: programs
+      - name: The pack, twice, byte for byte the same; and the version after it
+        env:
+          EDITION: ${{ matrix.edition }}
+          SYSTEM: ${{ matrix.system }}
+          ALSO: ${{ matrix.repo && '--also edition' || '' }}
+        run: |
+          [ -n "$X" ] || chmod +x programs/*
+          v=$(programs/dw-pack$X next --edition "$EDITION"); next=$v
+          [ "$EDITION" = base ] || next=${v%.*}.$((${v##*.} + 1))
+          make() { programs/dw-pack$X make --edition "$EDITION" --version "$1" --system "$SYSTEM" $ALSO --program dw$X=programs/dw$X --program dw-care$X=programs/dw-care$X --out "$RUNNER_TEMP/$2"; }
+          make "$v" one; make "$v" two; make "$next" next
+          diff -r "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
+          cat "$RUNNER_TEMP"/one/INSTALL-*.md
+      - name: The line of the page as it is pasted, and everything that can go wrong on the way
+        if: matrix.edition != 'base'
+        run: bash rust/pack/tests/line.sh "$RUNNER_TEMP/one" "$RUNNER_TEMP/line" sh
+      - name: The same in PowerShell, where no script may run
+        if: matrix.edition != 'base' && runner.os == 'Windows'
+        run: bash rust/pack/tests/line.sh "$RUNNER_TEMP/one" "$RUNNER_TEMP/lineps" ps
+      - name: Three kinds of people, install, new version, back, remove
+        if: matrix.edition != 'base'
+        run: python -I -X utf8 rust/pack/tests/people.py programs "$RUNNER_TEMP"/one/dw-*-${{ matrix.system }} "$RUNNER_TEMP"/next/dw-*-${{ matrix.system }} "$RUNNER_TEMP/people"
+      - name: The same with the git and the Python a Mac has by itself
+        if: matrix.edition != 'base' && runner.os == 'macOS'
+        run: |
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin; git --version; python3 --version
+          python3 -I -X utf8 rust/pack/tests/people.py programs "$RUNNER_TEMP"/one/dw-*-mac-arm64 "$RUNNER_TEMP"/next/dw-*-mac-arm64 "$RUNNER_TEMP/people own"
+      - name: The same on a Linux from 2022, with its own git and Python
+        if: matrix.edition != 'base' && runner.os == 'Linux'
+        run: |
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive -v "$PWD:/repo:ro" -v "$RUNNER_TEMP:/t" ubuntu:22.04 sh -ec '
+            apt-get -qq update; apt-get -qq install -y git python3 >/dev/null; git --version; python3 --version
+            python3 -I -X utf8 /repo/rust/pack/tests/people.py /repo/programs /t/one/dw-*-linux-x64 /t/next/dw-*-linux-x64 "/tmp/people own"'
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: pack-${{ matrix.edition }}-${{ matrix.system }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/one/*.tar.gz
+            ${{ runner.temp }}/one/*.sha256
+            ${{ runner.temp }}/one/INSTALL-*.md

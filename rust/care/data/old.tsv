@@ -1,0 +1,62 @@
+# Where the tools of 6.2.0 of this part went, with every option. to: the words now; GONE: no longer needed, and why; NEXT: not moved yet, 6.2.0 still does it (never to be read as done).
+# tool	options	to	why
+bootstrap_repo	--repo	dw install --project	an install does it by itself
+bootstrap_repo	--add	dw install --hide
+bootstrap_repo	--check	dw install --hide .. --dry-run
+install	sub:manifest --rules --json	PACK in the pack	the list is made with the pack, by dw-pack; nobody makes a second one
+install	sub:install --to --execute	dw install --project --pack	--dry-run is asked for, the list is printed in any case
+install	--skip-optional --adopt --clean-stale	GONE	a version has a folder of its own: no file of the project lies in it, nothing is to be kept or cleaned
+install	sub:rollback --version --repo --platform-done	dw install --undo	one step back at a time
+install	sub:check	dw health
+setup_project_settings	--repo	dw install --project	all working folders of the repository at once
+setup_project_settings	--apply	dw install
+setup_project_settings	--hooks --guard-profile --guard-only --guard-mode --audit-log --runtime-guard --loop-guard --loop-config --resume-inject --resume-max-bytes --inject-scan --stop-gate --lang-hook	tools/FIRST.json of the pack	one way to be wired: what the version needs. What a project wants otherwise stands in director_work.json
+setup_project_settings	--guard-review --no-guard-review --no-resume-inject --no-inject-scan --stop-gate-only --only-this --skip	GONE	switches to leave protection out; a hook the user has changed himself stays as it is
+setup_project_settings	--protect-director --director-worktree --session-map --pause-flag	NEXT	who the director is: with the guard
+setup_project_settings	--plugins-off --window --backup-dir --config	NEXT
+setup_project_settings	--agents --no-agents	NEXT	the two subagent files
+setup_project_settings	--lang-hook-user	GONE	nothing is written into the settings of the user any more
+hooks	action --repo --tools --brief --only-this --new-worktree --worktree-hook	dw install --project	one program for every platform; a new working folder is found by dw health
+hooks	--live --guard-row --home --managed --claude-version	dw health	the hooks are asked, as the platform does it
+hooks	--beginner	NEXT
+cdx_setup		dw install
+agy_setup	--to --version --execute --repo --director --rules --init-director --copy-tools --no-copy-tools --apply --force --enable	dw install --project --pack
+agy_setup	--guard-mode --profile --protect --audit-log --resume-file --bridge-state --enforce-resume --sessions --lang-hook --stop-gate --round-guard --danger-guard --usage-line --pause-hook --rules-load-log --director-no-edit --runtime-guard	tools/FIRST.json of the pack
+agy_setup	--back-to	dw install --undo
+agy_setup	--user-snippet --apply-user-snippet	GONE	nothing is written into the settings of the user any more
+agy_setup	--plugin --beginner --general --director-session --revoke-session --overwrite-utf8 --exclude-agents --rules-file --no-rules --split-agents-md	NEXT	the plug-in and the rule file of Antigravity
+install_deepseek	--to --rules --execute	dw install --project --pack
+install_deepseek	--no-push-check	GONE	the only check of this platform before an action: it is not left out
+install_deepseek	sub:rollback --version	dw install --undo
+dsh_push_check	--repo	dw install --project	dw install puts it in and takes it out
+dsh_push_check	sub:hook remote url	dw hook --platform dsh	the base calls it; the judgement is the guard's
+base_sync_check	--base --base-commit --variant --registry --sync --latest --max-behind --strict --shared	GONE	there is one core; dw-pack makes each pack twice and compares
+variant_info	key --tools-dir	tools/EDITION.json of the pack	written by dw-pack out of editions.json
+agy_version	--root	dw-pack ready --repo	one rule for all editions
+agy_version	--no-git-tags	GONE	the tags are always looked at
+ds_version	sub:check --repo --head	dw-pack ready --repo	always the commit, never the working tree
+ds_version	sub:next	dw-pack next
+ds_version	--remote	NEXT	the tags of the other side, with the push
+weird_inputs	out_dir --deep --long	tools/templates/weird_inputs/ of the pack	the files themselves
+release	--repo --version --today --release-day	dw-pack ready
+release	--config --merge --execute --tests-here --first-release --director --decisions --ledger-repo --ledger-registry --ledger --reason	NEXT	check/release.py (tools list: stays our own tool)
+doctor	--repo --probe --director --home --managed	dw health --project	asks the hooks; a file that is there proves nothing
+doctor	--health --local-checks --launch-days --variant-tools --path-claude --fs-root --egress --dns-name --licenses --license-days --licenses-only --lang-config --today --version-lag --config --upstream --latest --local-version --gh --rules-load --rules-load-record --guard-table --guard-doc --block-overrides --memory-index --audit-log --time-file --now	NEXT
+guard_check	scope --rules --ledger --changed-since --director --repo --config	NEXT
+setup_check	dirs --strict	NEXT
+agy_doctor	--repo --plugin --config --brain-root --beginner --probe-hooks --licenses --license-days --licenses-only --json	NEXT
+agy_setup_check	directors --repo --beginner --strict --json	NEXT
+dsh_doctor	--tools-dir --sessions-root --cache-root --profile-config --config --json --licenses --license-days --licenses-only --today --rules-load --project --events --last --record-out	NEXT
+dsh_setup_check	dirs --json --strict	NEXT
+agy_rules_sync	--base --out --check --write	NEXT	dw-pack makes the rule files
+agents_section	--base --out --check --write	NEXT	dw-pack makes the rule files
+ci_timeout	--repo --config --apply	NEXT
+handoff	action --session --hook --director --repo --key --answers --inventory --code-inventory	NEXT
+desktop		NEXT
+memory_size_check	--file --glob --workstreams --kind --config --max-bytes --max-line-bytes --top --chain --must-read --beginner --rules-file --min-margin	NEXT
+resume_archive	file --execute --config --keep-recent --done --today	NEXT
+migrate_check	--project --config --write --answer --words	NEXT
+reset_time	--official --message --estimate --now --margin --config --json	NEXT
+wake_os	--config --record --audit --no-audit --at --reason --key --open --max-days --task --all --grace-min	NEXT
+dsh_wake	--director --record --wake-at --open --why --max-days --task --all	NEXT
+worktree	sub:open repo --order --branch --base --root --brief dir sub:status sub:cwd ws sub:temp work_dir sub:same a b sub:merged --into sub:try branches sub:unlisted --register --trunk --config	NEXT

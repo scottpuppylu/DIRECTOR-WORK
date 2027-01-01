@@ -1,0 +1,864 @@
+{
+ "hide": [
+  {
+   "name": "300: check, run, rerun, check",
+   "runs": [
+    {
+     "check": 1
+    },
+    {},
+    {},
+    {
+     "check": 1
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {
+       ".claude/settings.local.json": "TODO",
+       "DIRECTOR/": "TODO"
+      },
+      "lines": []
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "300: from a linked worktree",
+   "worktree": 1,
+   "runs": [
+    {
+     "at": "{wt}",
+     "check": 1
+    },
+    {
+     "at": "{wt}"
+    },
+    {},
+    {
+     "at": "{wt}",
+     "check": 1
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {
+       ".claude/settings.local.json": "TODO",
+       "DIRECTOR/": "TODO"
+      },
+      "lines": []
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "300: an old last line without a line end",
+   "exclude": "keep-me",
+   "runs": [
+    {
+     "add": [
+      "CLAUDE.local.md"
+     ]
+    },
+    {
+     "add": [
+      "CLAUDE.local.md"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE",
+       "CLAUDE.local.md": "DONE"
+      },
+      "lines": [
+       "keep-me",
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "CLAUDE.local.md"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK",
+       "CLAUDE.local.md": "OK"
+      },
+      "lines": [
+       "keep-me",
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "CLAUDE.local.md"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "300: '' is no file to hide",
+   "runs": [
+    {
+     "add": [
+      ""
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {},
+      "lines": []
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "300: '!x' is no file to hide",
+   "runs": [
+    {
+     "add": [
+      "!x"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {},
+      "lines": []
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "300: '# x' is no file to hide",
+   "runs": [
+    {
+     "add": [
+      "# x"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {},
+      "lines": []
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "300: 'a\\nb' is no file to hide",
+   "runs": [
+    {
+     "add": [
+      "a\nb"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {},
+      "lines": []
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "300: a tracked file",
+   "files": {
+    "tracked.local": "x\n"
+   },
+   "tracked": [
+    "tracked.local"
+   ],
+   "runs": [
+    {
+     "add": [
+      "tracked.local"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {
+       "tracked.local": "FAIL",
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "300: a .gitignore that takes it back",
+   "files": {
+    ".gitignore": "!reincluded.local\n"
+   },
+   "tracked": [
+    ".gitignore"
+   ],
+   "runs": [
+    {
+     "add": [
+      "reincluded.local"
+     ]
+    },
+    {
+     "add": [
+      "reincluded.local"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE",
+       "reincluded.local": "FAIL"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "reincluded.local"
+      ]
+     },
+     {
+      "fine": false,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK",
+       "reincluded.local": "FAIL"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "reincluded.local"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "sub 300: from a folder below",
+   "files": {
+    "a/b/x": ""
+   },
+   "runs": [
+    {
+     "at": "{repo}/a/b"
+    },
+    {
+     "at": "{repo}/a/b"
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "r3: DIRECTOR/ is tracked",
+   "files": {
+    "DIRECTOR/BRIEF.md": "x\n"
+   },
+   "tracked": [
+    "DIRECTOR/BRIEF.md"
+   ],
+   "runs": [
+    {}
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {
+       "DIRECTOR/": "FAIL",
+       ".claude/settings.local.json": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "r3: DIRECTOR/ ignores itself",
+   "files": {
+    "DIRECTOR/.gitignore": "*\n",
+    "DIRECTOR/RESUME_STATE.md": "x\n"
+   },
+   "runs": [
+    {
+     "check": 1
+    },
+    {}
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {
+       "DIRECTOR/": "OK",
+       ".claude/settings.local.json": "TODO"
+      },
+      "lines": []
+     },
+     {
+      "fine": true,
+      "rows": {
+       "DIRECTOR/": "OK",
+       ".claude/settings.local.json": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": "*\n"
+   }
+  },
+  {
+   "name": "B13: a leading slash",
+   "runs": [
+    {
+     "add": [
+      "/.claude/hooks/x.py"
+     ]
+    },
+    {
+     "add": [
+      "/.claude/hooks/x.py"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE",
+       "/.claude/hooks/x.py": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "/.claude/hooks/x.py"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK",
+       "/.claude/hooks/x.py": "OK"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "/.claude/hooks/x.py"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "B13: a whole path inside",
+   "runs": [
+    {
+     "add": [
+      "{repo}/.claude/hooks/z.py"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE",
+       "/.claude/hooks/z.py": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "/.claude/hooks/z.py"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "B13: the project itself",
+   "runs": [
+    {
+     "add": [
+      "/"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {},
+      "lines": []
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "B13 Windows: a whole path outside",
+   "only": "nt",
+   "runs": [
+    {
+     "add": [
+      "{out}/x.py"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {},
+      "lines": []
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "B13 Windows: backslashes",
+   "only": "nt",
+   "runs": [
+    {
+     "add": [
+      ".claude\\hooks\\y.py"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE",
+       ".claude/hooks/y.py": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       ".claude/hooks/y.py"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "B9b: anchored folder",
+   "runs": [
+    {
+     "add": [
+      "/lib/"
+     ]
+    },
+    {
+     "add": [
+      "/lib/"
+     ]
+    }
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE",
+       "/lib/": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "/lib/"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK",
+       "/lib/": "OK"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/",
+       "/lib/"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": null
+   }
+  },
+  {
+   "name": "ki095: DIRECTOR/ is there",
+   "files": {
+    "DIRECTOR/a.md": "x\n"
+   },
+   "runs": [
+    {
+     "check": 1
+    },
+    {},
+    {}
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": false,
+      "rows": {
+       ".claude/settings.local.json": "TODO",
+       "DIRECTOR/": "TODO",
+       "DIRECTOR/.gitignore": "TODO"
+      },
+      "lines": []
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE",
+       "DIRECTOR/.gitignore": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     },
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "OK",
+       "DIRECTOR/": "OK"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": "*\n"
+   }
+  },
+  {
+   "name": "ki095: its own .gitignore stays",
+   "files": {
+    "DIRECTOR/.gitignore": "notes.md\n"
+   },
+   "runs": [
+    {}
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     }
+    ],
+    "seen": [],
+    "own": "notes.md\n"
+   }
+  },
+  {
+   "name": "ki095: a deeper DIRECTOR/ is seen",
+   "files": {
+    "sub/DIRECTOR/x.txt": "x\n"
+   },
+   "runs": [
+    {}
+   ],
+   "seen": [
+    "sub/DIRECTOR/x.txt"
+   ],
+   "answer": {
+    "runs": [
+     {
+      "fine": true,
+      "rows": {
+       ".claude/settings.local.json": "DONE",
+       "DIRECTOR/": "DONE"
+      },
+      "lines": [
+       ".claude/settings.local.json",
+       "/DIRECTOR/"
+      ]
+     }
+    ],
+    "seen": [
+     "sub/DIRECTOR/x.txt"
+    ],
+    "own": null
+   }
+  }
+ ],
+ "scripts": [
+  {
+   "line": "\"C:/Python/python.exe\" -I -X utf8 \"{repo}/a b/tool.py\" --x",
+   "answer": [
+    "{repo}/a b/tool.py"
+   ]
+  },
+  {
+   "line": "python '{repo}/it'\\''s/lost.py'",
+   "answer": [
+    "{repo}/it's/lost.py"
+   ]
+  },
+  {
+   "line": "python tools/x.py",
+   "answer": [
+    "{repo}/tools/x.py"
+   ]
+  },
+  {
+   "line": "python \"$CLAUDE_PROJECT_DIR/h/y.py\"",
+   "answer": [
+    "{repo}/h/y.py"
+   ]
+  },
+  {
+   "line": "python \"${CLAUDE_PROJECT_DIR}/h/y.py\" \"z/w.py\"",
+   "answer": [
+    "{repo}/h/y.py",
+    "{repo}/z/w.py"
+   ]
+  },
+  {
+   "line": "python $OTHER/x.py",
+   "answer": []
+  },
+  {
+   "line": "python ~/x.py",
+   "answer": []
+  },
+  {
+   "line": "python <PATH>/x.py",
+   "answer": []
+  },
+  {
+   "line": "python \"%CLAUDE_PROJECT_DIR%/p.py\"",
+   "answer": [
+    "{repo}/p.py"
+   ]
+  },
+  {
+   "line": "node x.js",
+   "answer": []
+  },
+  {
+   "line": "python -m x",
+   "answer": []
+  },
+  {
+   "line": "sh -c 'echo py'",
+   "answer": []
+  },
+  {
+   "line": "python a.py b.py",
+   "answer": [
+    "{repo}/a.py",
+    "{repo}/b.py"
+   ]
+  },
+  {
+   "line": "python x.pyw",
+   "answer": []
+  },
+  {
+   "line": "echo .py",
+   "answer": []
+  },
+  {
+   "line": "python -c \"import runpy\" \"q/r.py\"",
+   "answer": [
+    "{repo}/q/r.py"
+   ]
+  },
+  {
+   "line": "& 'C:\\Python\\python.exe' '-I' '{repo}/s t/u.py'",
+   "answer": [
+    "{repo}/s t/u.py"
+   ]
+  },
+  {
+   "line": "python --log=\"l/m.py\" n.py",
+   "answer": [
+    "{repo}/l/m.py",
+    "{repo}/n.py"
+   ]
+  },
+  {
+   "line": "python tools\\back\\slash.py",
+   "answer": [
+    "{repo}/tools/back/slash.py"
+   ]
+  }
+ ]
+}

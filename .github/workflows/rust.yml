@@ -1,0 +1,57 @@
+# 7.0.0: the program dw (rust/) on the three systems: build, tests, clippy, and the whole way with the Python tools of this repository.
+# Only on next/7.0.0, and only when something of it changed: the workflows of 6.2.0 (selftest.yml, try.yml) are not touched and do not wait for it.
+# Third-party actions are pinned to a commit SHA; the comment names the release.
+name: rust
+
+on:
+  push:
+    branches: [next/7.0.0]
+    paths: ["rust/**", "tools/safe_hook_guard.py", "tools/hook_guard.py", "tools/guard_rules.json", ".github/workflows/rust.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dw:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Rust, the version of rust-toolchain.toml
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --component clippy --no-self-update
+          rustc --version
+      - name: Build (locked versions)
+        run: cargo build --release --locked
+      - name: Tests
+        run: cargo test --locked
+      - name: clippy, no warning
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: The licences of every crate that is built
+        run: python -I -X utf8 check/licences.py
+      - name: The tools of this repository through dw, every file taken away once
+        run: python -I -X utf8 check/broken.py --dw target/release/dw --work "$RUNNER_TEMP/broken" --few
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        if: success()
+        with:
+          name: dw-${{ matrix.os }}
+          path: |
+            rust/target/release/dw
+            rust/target/release/dw.exe

@@ -1,0 +1,16 @@
+dw[^"a-z]*current
+dw[^"a-z]*guard
+dw[^"a-z]*checks-
+dw[^"a-z]*stop_words
+dw[^"a-z]*own_files
+dw[^"a-z]*spare
+dw[^"a-z]*versions
+dw[^"a-z]*sessions
+dw[^"a-z]*repair
+\.claude[^"a-z]*settings
+\.codex[^"a-z]*hooks
+\.codex[^"a-z]*config
+\.agents[^"a-z]*hooks
+guard_rules\.json
+hook_guard\.py
+director_work\.json

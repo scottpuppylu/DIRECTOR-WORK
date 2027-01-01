@@ -1,0 +1,7 @@
+{
+  "base": {"mark": "", "platform": "", "name": "DIRECTOR-WORK", "repo": "scottpuppylu/DIRECTOR-WORK"},
+  "cld": {"mark": "cld", "platform": "cld", "name": "DIRECTOR-WORK for Claude Code", "repo": "scottpuppylu/cld-DIRECTOR-WORKER"},
+  "cdx": {"mark": "cdx", "platform": "cdx", "name": "DIRECTOR-WORK for Codex", "repo": "scottpuppylu/cdx-DIRECTOR-WORKER"},
+  "agy": {"mark": "agy", "platform": "agy", "name": "DIRECTOR-WORK for Antigravity", "repo": "scottpuppylu/agy-DIRECTOR-WORKER"},
+  "dsh": {"mark": "ds", "platform": "dsh", "name": "DIRECTOR-WORK for DeepSeek", "repo": "scottpuppylu/dsh-DIRECTOR-WORKER"}
+}

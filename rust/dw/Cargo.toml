@@ -1,0 +1,16 @@
+[package]
+name = "dw"
+version = "7.0.0-alpha.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde_json = "=1.0.158" # not preserve_order: it brings a crate under the Zlib licence
+sha2 = "=0.11.3"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "warn"

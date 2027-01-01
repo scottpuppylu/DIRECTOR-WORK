@@ -1,0 +1,27 @@
+# What a pack holds: the only list there is. dw-pack makes the packs from it and writes PACK into each one; dw install reads that PACK.
+# who: all, or an edition (cld cdx agy dsh); "-": left out of every pack. from: a file, a folder (ends with /), or a beginning (ends with *). to: where it stands in the pack.
+# Everything stands below tools/ and adapters/, because these two folders (and dw) are what dw puts into the project.
+# who	from	to	why
+-	tools/selftests/		our own tests
+-	tools/samples/		made for our own tests
+-	adapters/*/selftest*		our own tests
+-	adapters/*/fixtures/		our own tests
+-	adapters/*/base_sync_check.py		there is one core now: nothing to keep in step
+-	templates/weird_inputs.py		its files themselves are in the pack: tools/templates/weird_inputs/
+all	tools/	tools/	the checks (Python, until blocks 2 to 6 stand in dw)
+all	docs/	tools/docs/	the rules to read
+all	templates/	tools/templates/	the forms to fill in
+-	rust/pack/data/weird_inputs/.gitattributes		only for our own repository
+all	rust/pack/data/weird_inputs/	tools/templates/weird_inputs/	odd inputs for a worker who tests his own work
+all	rust/care/data/first.json	tools/FIRST.json	which hooks a platform gets the first time
+all	START.md	tools/docs/START.md	where a new project begins
+all	BOOTSTRAP.md	tools/docs/BOOTSTRAP.md	where a new project begins
+all	PURPOSE.md	tools/docs/PURPOSE.md	what DW is for
+all	director_work.example.json	tools/templates/director_work.json	the settings a new project begins with
+all	LICENSE	tools/LICENSE	the licence goes with every copy
+all	NOTICE	tools/NOTICE	the licences of others go with every copy
+all	rust/NOTICE	tools/NOTICE-dw	the licences of what is built into dw
+cld	adapters/claude/	adapters/claude/	Claude Code
+cdx	adapters/codex/	adapters/codex/	Codex
+agy	adapters/antigravity/	adapters/antigravity/	Antigravity
+dsh	adapters/deepseek/	adapters/deepseek/	DeepSeek

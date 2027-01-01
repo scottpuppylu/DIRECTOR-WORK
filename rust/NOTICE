@@ -1,0 +1,42 @@
+dw (rust/) is part of DIRECTOR-WORK: MIT, see ../LICENSE. These parts come from others. check/licences.py compares this list with what is built.
+
+Crates from crates.io, unchanged, at the versions in Cargo.lock. Where a crate offers MIT or another licence, DIRECTOR-WORK uses it under MIT;
+the text of the MIT licence stands in ../NOTICE.
+
+adler2 2.0.1            0BSD OR MIT OR Apache-2.0  Copyright (C) Jonas Schievink   https://github.com/oyvindln/adler2
+block-buffer 0.12.3     MIT OR Apache-2.0   Copyright (c) 2018-2025 The RustCrypto Project Developers   https://github.com/RustCrypto/utils
+cfg-if 1.0.5            MIT OR Apache-2.0   Copyright (c) 2014 Alex Crichton                            https://github.com/rust-lang/cfg-if
+const-oid 0.10.3        Apache-2.0 OR MIT   Copyright (c) 2020-2026 The RustCrypto Project Developers   https://github.com/RustCrypto/formats
+cpufeatures 0.3.2       MIT OR Apache-2.0   Copyright (c) 2020-2026 The RustCrypto Project Developers   https://github.com/RustCrypto/utils
+crc32fast 1.5.6         MIT OR Apache-2.0   the licence file names no holder                        https://github.com/srijs/rust-crc32fast
+crypto-common 0.2.2     MIT OR Apache-2.0   Copyright (c) 2021-2026 RustCrypto Developers               https://github.com/RustCrypto/traits
+digest 0.11.3           MIT OR Apache-2.0   Copyright (c) 2017-2025 RustCrypto Developers               https://github.com/RustCrypto/traits
+flate2 1.2.0            MIT OR Apache-2.0   Copyright (c) 2014-2026 Alex Crichton                   https://github.com/rust-lang/flate2-rs
+hybrid-array 0.4.16     MIT OR Apache-2.0   Copyright (c) 2022-2026 The RustCrypto Project Developers   https://github.com/RustCrypto/hybrid-array
+itoa 1.0.19             MIT OR Apache-2.0   the licence file names no holder                            https://github.com/dtolnay/itoa
+libc 0.2.192            MIT OR Apache-2.0   Copyright (c) The Rust Project Developers                   https://github.com/rust-lang/libc
+memchr 2.8.4            Unlicense OR MIT    Copyright (c) 2015 Andrew Gallant                           https://github.com/BurntSushi/memchr
+miniz_oxide 0.9.1       MIT OR Zlib OR Apache-2.0  Copyright (c) 2017 Frommi   https://github.com/Frommi/miniz_oxide
+proc-macro2 1.0.113     MIT OR Apache-2.0   the licence file names no holder                        https://github.com/dtolnay/proc-macro2
+quote 1.0.47            MIT OR Apache-2.0   the licence file names no holder                        https://github.com/dtolnay/quote
+serde 1.0.230           MIT OR Apache-2.0   the licence file names no holder                        https://github.com/serde-rs/serde
+serde_core 1.0.230      MIT OR Apache-2.0   the licence file names no holder                            https://github.com/serde-rs/serde
+serde_derive 1.0.230    MIT OR Apache-2.0   the licence file names no holder                        https://github.com/serde-rs/serde
+serde_json 1.0.158      MIT OR Apache-2.0   the licence file names no holder                            https://github.com/serde-rs/json
+sha2 0.11.3             MIT OR Apache-2.0   Copyright (c) 2016-2026 The RustCrypto Project Developers   https://github.com/RustCrypto/hashes
+simd-adler32 0.3.10     MIT                 Copyright (c) 2021 Marvin Countryman                    https://github.com/mcountryman/simd-adler32
+syn 3.0.15              MIT OR Apache-2.0   the licence file names no holder                        https://github.com/dtolnay/syn
+typenum 1.20.1          MIT OR Apache-2.0   Copyright (c) 2014 Paho Lurie-Gregg                         https://github.com/paholg/typenum
+unicode-ident 1.0.27    (MIT OR Apache-2.0) AND Unicode-3.0  the licence file names no holder; its tables: Copyright (c) 1991-2023 Unicode, Inc.   https://github.com/dtolnay/unicode-ident
+zmij 1.0.23             MIT                 the licence file names no holder                            https://github.com/dtolnay/zmij
+
+proc-macro2, quote, serde_derive, syn and unicode-ident run only while dw is built; nothing of them stands in the program.
+
+Our own:
+dw-care 7.0.0           MIT                 part of DIRECTOR-WORK (care/)
+dw-kit 7.0.0            MIT                 part of DIRECTOR-WORK (kit/)
+dw-pack 7.0.0           MIT                 part of DIRECTOR-WORK (pack/): our own tool, in no pack; adler2, crc32fast, flate2, miniz_oxide and simd-adler32 are linked only into it
+
+The standard library of Rust is linked in as well: MIT OR Apache-2.0, Copyright (c) The Rust Project Contributors, https://github.com/rust-lang/rust
+
+src/facts.rs, stamp(): the civil-from-days algorithm of Howard Hinnant, public domain, https://howardhinnant.github.io/date_algorithms.html

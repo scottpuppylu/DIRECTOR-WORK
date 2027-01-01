@@ -1,0 +1,344 @@
+[
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.18",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+ds.18",
+   "6.2.0+ds.17"
+  ],
+  "tags": [
+   "v6.2.0+ds.17"
+  ],
+  "fine": true
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.1",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+ds.1",
+   "6.2.0+ds.17"
+  ],
+  "tags": [
+   "v6.2.0+ds.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.17",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+ds.17",
+   "6.2.0+ds.17"
+  ],
+  "tags": [
+   "v6.2.0+ds.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.18",
+  "base": "6.2.0",
+  "heads": [
+   "7.0.0+ds.18",
+   "6.2.0+ds.17"
+  ],
+  "tags": [
+   "v6.2.0+ds.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.18",
+  "base": "7.0.0",
+  "heads": [
+   "6.2.0+ds.17"
+  ],
+  "tags": [
+   "v6.2.0+ds.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.18",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+ds.18"
+  ],
+  "tags": [
+   "v6.2.0+ds.19"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.9",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+ds.9",
+   "3.0.0-ds.8"
+  ],
+  "tags": [
+   "v3.0.0-ds.8"
+  ],
+  "fine": true
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0-ds.18",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0-ds.18",
+   "6.2.0+ds.17"
+  ],
+  "tags": [
+   "v6.2.0+ds.17"
+  ],
+  "fine": true,
+  "changed": "the mark - of 3.x is no name for a new version in any edition"
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.20",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+ds.20",
+   "6.2.0+ds.17"
+  ],
+  "tags": [
+   "v6.2.0+ds.17"
+  ],
+  "fine": true,
+  "changed": "one number was left out: a release is missing, or the number is wrong"
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.0",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+ds.0"
+  ],
+  "tags": [],
+  "fine": false
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+ds.018",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+ds.018",
+   "6.2.0+ds.17"
+  ],
+  "tags": [
+   "v6.2.0+ds.17"
+  ],
+  "fine": true,
+  "changed": "a number with a 0 before it is read as another one by others"
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0"
+  ],
+  "tags": [],
+  "fine": false
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0.0+other.18",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+other.18",
+   "6.2.0+ds.17"
+  ],
+  "tags": [],
+  "fine": false
+ },
+ {
+  "edition": "dsh",
+  "version": "7.0+ds.18",
+  "base": "7.0",
+  "heads": [
+   "7.0+ds.18"
+  ],
+  "tags": [],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.18",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+agy.18",
+   "6.2.0+agy.17"
+  ],
+  "tags": [
+   "v6.2.0+agy.17"
+  ],
+  "fine": true
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.1",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+agy.1",
+   "6.2.0+agy.17"
+  ],
+  "tags": [
+   "v6.2.0+agy.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.17",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+agy.17",
+   "6.2.0+agy.17"
+  ],
+  "tags": [
+   "v6.2.0+agy.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.18",
+  "base": "6.2.0",
+  "heads": [
+   "7.0.0+agy.18",
+   "6.2.0+agy.17"
+  ],
+  "tags": [
+   "v6.2.0+agy.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.18",
+  "base": "7.0.0",
+  "heads": [
+   "6.2.0+agy.17"
+  ],
+  "tags": [
+   "v6.2.0+agy.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.18",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+agy.18"
+  ],
+  "tags": [
+   "v6.2.0+agy.19"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.9",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+agy.9",
+   "3.0.0-agy.8"
+  ],
+  "tags": [
+   "v3.0.0-agy.8"
+  ],
+  "fine": true
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0-agy.18",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0-agy.18",
+   "6.2.0+agy.17"
+  ],
+  "tags": [
+   "v6.2.0+agy.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.20",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+agy.20",
+   "6.2.0+agy.17"
+  ],
+  "tags": [
+   "v6.2.0+agy.17"
+  ],
+  "fine": true,
+  "changed": "one number was left out: a release is missing, or the number is wrong"
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.0",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+agy.0"
+  ],
+  "tags": [],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+agy.018",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+agy.018",
+   "6.2.0+agy.17"
+  ],
+  "tags": [
+   "v6.2.0+agy.17"
+  ],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0"
+  ],
+  "tags": [],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0.0+other.18",
+  "base": "7.0.0",
+  "heads": [
+   "7.0.0+other.18",
+   "6.2.0+agy.17"
+  ],
+  "tags": [],
+  "fine": false
+ },
+ {
+  "edition": "agy",
+  "version": "7.0+agy.18",
+  "base": "7.0",
+  "heads": [
+   "7.0+agy.18"
+  ],
+  "tags": [],
+  "fine": false
+ }
+]

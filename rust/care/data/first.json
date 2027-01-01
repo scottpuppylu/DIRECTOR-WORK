@@ -1,0 +1,322 @@
+{
+ "cld": {
+  "file": ".claude/settings.local.json",
+  "settings": {
+   "autoCompactWindow": 400000,
+   "env": {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000",
+    "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "1"
+   },
+   "hooks": {
+    "PreToolUse": [
+     {
+      "matcher": "*",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/tools/safe_hook_guard.py\" --rules \"{director}/tools/guard_rules.json\" --profile worker --audit \"{git}/director-audit/{name}-{container}.jsonl\"",
+        "onFailure": "block",
+        "timeout": 90
+       }
+      ]
+     },
+     {
+      "matcher": "*",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/tools/safe_hook_guard.py\" --hook pre-tool --hook-format pretool-json --config \"{director}/director_work.json\"",
+        "onFailure": "block",
+        "timeout": 90
+       }
+      ]
+     },
+     {
+      "matcher": "*",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/adapters/claude/spec_gate_hook.py\" --tools \"{director}/tools\" --brief \"{director}/BRIEF.md\" --director \"{director}\"",
+        "onFailure": "block",
+        "timeout": 90
+       }
+      ]
+     }
+    ],
+    "PostToolUseFailure": [
+     {
+      "matcher": "*",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/adapters/claude/post_tool_hook.py\" --audit \"{director}/tools/audit_log.py\" --log \"{git}/director-audit/{name}-{container}.jsonl\" --inject \"{director}/tools/inject_scan.py\"",
+        "timeout": 60
+       }
+      ]
+     }
+    ],
+    "SessionStart": [
+     {
+      "matcher": "resume|compact",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/tools/fast_start.py\" \"{director}/tools/resume_inject.py\" --file \"{director}/RESUME_STATE.md\"",
+        "timeout": 60
+       }
+      ]
+     },
+     {
+      "matcher": "startup|clear",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/tools/fast_start.py\" \"{director}/tools/handoff.py\" takeover --hook --director \"{director}\"",
+        "timeout": 60
+       }
+      ]
+     }
+    ],
+    "PreCompact": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 -c \"import atexit,os,runpy,sys;atexit.register(os._exit,0);atexit.register(sys.stdout.flush);del sys.argv[0];runpy.run_path(sys.argv[0],run_name='__main__')\" \"{director}/tools/resume_inject.py\" --file \"{director}/RESUME_STATE.md\"",
+        "timeout": 60
+       }
+      ]
+     }
+    ],
+    "PostToolUse": [
+     {
+      "matcher": "*",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/adapters/claude/post_tool_hook.py\" --audit \"{director}/tools/audit_log.py\" --log \"{git}/director-audit/{name}-{container}.jsonl\" --inject \"{director}/tools/inject_scan.py\"",
+        "timeout": 60
+       }
+      ]
+     }
+    ],
+    "Stop": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/adapters/claude/hook_json.py\" --event Stop \"{director}/tools/stop_gate.py\" --hook stop --config \"{director}/director_work.json\"",
+        "timeout": 60
+       }
+      ]
+     }
+    ],
+    "UserPromptSubmit": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -X utf8 \"{director}/adapters/claude/approval_hook.py\" --tools \"{director}/tools\" --brief \"{director}/BRIEF.md\" --director \"{director}\"",
+        "timeout": 60
+       }
+      ]
+     }
+    ]
+   },
+   "permissions": {
+    "deny": [
+     "Read(//**/.env)",
+     "Read(//**/.env.local)",
+     "Read(//**/.env.production)",
+     "Read(//**/*.pem)",
+     "Read(//**/*.key)",
+     "Read(//**/*.p12)",
+     "Read(//**/*.pfx)",
+     "Read(//**/id_rsa)",
+     "Read(//**/id_ed25519)",
+     "Read(~/.ssh/**)",
+     "Read(~/.aws/credentials)",
+     "Read(~/.config/gh/hosts.yml)",
+     "Read(~/AppData/Roaming/GitHub CLI/hosts.yml)",
+     "Read(~/.git-credentials)",
+     "Read(~/.netrc)",
+     "Read(~/.claude/.credentials.json)",
+     "Read(//**/*.clixml)"
+    ]
+   }
+  }
+ },
+ "cdx": {
+  "needs_git": true,
+  "file": ".codex/hooks.json",
+  "settings": {
+   "hooks": {
+    "PreToolUse": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -B -X utf8 \"{director}/adapters/codex/cdx_hook.py\" --director \"{director}\"",
+        "statusMessage": "cdxdw PreToolUse",
+        "timeout": 40,
+        "onFailure": "block"
+       }
+      ],
+      "matcher": ".*"
+     }
+    ],
+    "SessionStart": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -B -X utf8 \"{director}/adapters/codex/cdx_hook.py\" --director \"{director}\"",
+        "statusMessage": "cdxdw SessionStart",
+        "timeout": 40
+       }
+      ],
+      "matcher": "^(startup|resume|clear|compact|fork)$"
+     }
+    ],
+    "PostCompact": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -B -X utf8 \"{director}/adapters/codex/cdx_hook.py\" --director \"{director}\"",
+        "statusMessage": "cdxdw PostCompact",
+        "timeout": 40
+       }
+      ],
+      "matcher": "^(manual|auto)$"
+     }
+    ],
+    "SubagentStart": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -B -X utf8 \"{director}/adapters/codex/cdx_hook.py\" --director \"{director}\"",
+        "statusMessage": "cdxdw SubagentStart",
+        "timeout": 40
+       }
+      ],
+      "matcher": ".*"
+     }
+    ],
+    "UserPromptSubmit": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -B -X utf8 \"{director}/adapters/codex/cdx_hook.py\" --director \"{director}\"",
+        "statusMessage": "cdxdw UserPromptSubmit",
+        "timeout": 40
+       }
+      ]
+     }
+    ],
+    "Stop": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -B -X utf8 \"{director}/adapters/codex/cdx_hook.py\" --director \"{director}\"",
+        "statusMessage": "cdxdw Stop",
+        "timeout": 40
+       }
+      ]
+     }
+    ],
+    "PostToolUse": [
+     {
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -I -B -X utf8 \"{director}/adapters/codex/cdx_hook.py\" --director \"{director}\"",
+        "statusMessage": "cdxdw PostToolUse",
+        "timeout": 40
+       }
+      ],
+      "matcher": "^(apply_patch|Edit|Write|exec|js)$"
+     }
+    ]
+   }
+  }
+ },
+ "agy": {
+  "file": ".agents/hooks.json",
+  "settings": {
+   "agydw-spec-gate": {
+    "PreToolUse": [
+     {
+      "matcher": "*",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -B -I -X utf8 \"{director}/adapters/antigravity/spec_gate_hook.py\" --brief \"{director}/BRIEF.md\" --director \"{director}\" --tools \"{director}/tools\" --audit \"{director}/audit/{worktree}.jsonl\" --bridge-state \"{director}/.bridge_state\"",
+        "timeout": 90
+       }
+      ]
+     }
+    ]
+   },
+   "agydw-guard": {
+    "PreToolUse": [
+     {
+      "matcher": "run_command|read_file|view_file|view_file_outline|view_code_item|list_dir|grep_search|find_by_name|write_file|write_to_file|edit_file|replace_file_content|multi_replace_file_content|send_message|post_message|call_mcp_tool|mcp_.*|run_workflow|manage_task|invoke_subagent|swarm",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -B -I -X utf8 \"{director}/adapters/antigravity/agy_guard.py\" --rules \"{director}/tools/guard_rules.json\" --profile worker --mode remind --protect \"{director}\" --pause-flag \"{director}/PAUSE\" --sessions \"{director}/.sessions.json\" --audit \"{director}/audit/{worktree}.jsonl\" --bridge-state \"{director}/.bridge_state\" --config \"{director}/director_work.json\" --b7-pre-tool --director-no-edit --usage-line --pause-hook \"{director}/PAUSE\"",
+        "timeout": 90
+       }
+      ]
+     }
+    ]
+   },
+   "agydw-audit-and-bridge": {
+    "SessionStart": [
+     {
+      "type": "command",
+      "command": "python -B -I -X utf8 \"{director}/adapters/antigravity/agy_hook_bridge.py\" session-start --resume \"{director}/RESUME_STATE.md\" --state-dir \"{director}/.bridge_state\" --config \"{director}/director_work.json\" --repo \"{project}\" --banner",
+      "timeout": 60
+     }
+    ],
+    "PostToolUse": [
+     {
+      "matcher": "*",
+      "hooks": [
+       {
+        "type": "command",
+        "command": "python -B -I -X utf8 \"{director}/adapters/antigravity/agy_hook_bridge.py\" post-tool --audit-log \"{director}/audit/{worktree}.jsonl\" --state-dir \"{director}/.bridge_state\" --inject-scan",
+        "timeout": 60
+       }
+      ]
+     }
+    ],
+    "PreInvocation": [
+     {
+      "type": "command",
+      "command": "python -B -I -X utf8 \"{director}/adapters/antigravity/agy_hook_bridge.py\" pre-invocation --state-dir \"{director}/.bridge_state\" --resume \"{director}/RESUME_STATE.md\" --config \"{director}/director_work.json\" --brief \"{director}/BRIEF.md\" --tools \"{director}/tools\" --sessions \"{director}/.sessions.json\" --lang-hook",
+      "timeout": 60
+     }
+    ],
+    "Stop": [
+     {
+      "type": "command",
+      "command": "python -B -I -X utf8 \"{director}/adapters/antigravity/agy_hook_bridge.py\" stop-check --resume \"{director}/RESUME_STATE.md\" --repo \"{project}\" --state-dir \"{director}/.bridge_state\" --config \"{director}/director_work.json\" --lang-hook --stop-gate --round-guard --sessions \"{director}/.sessions.json\"",
+      "timeout": 60
+     }
+    ]
+   }
+  }
+ },
+ "dsh": {
+  "needs_git": true,
+  "git": {
+   "hook.dw-dsh-push.event": "pre-push",
+   "hook.dw-dsh-push.command": "[ -z \"$DSH_SESSION_ID\" ] || python -I -X utf8 '{director}/adapters/deepseek/dsh_push_check.py' hook"
+  }
+ }
+}

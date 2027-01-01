@@ -1,0 +1,49 @@
+\<rm\>
+\<rmdir\>
+\<rd\>
+\<del\>
+\<erase\>
+\<unlink
+\<shred\>
+\<truncate\>
+\<dd\>
+\<ri\>
+\<wipe
+remove-item
+clear-content
+clear-recyclebin
+\<rmtree\>
+rmsync
+:delete(
+-delete\>
+rsync .*--del
+git .*reset
+git .*restore
+git .*checkout
+git .*clean
+git .*stash
+git .*switch
+git .*apply
+git .*branch.*-d
+git .*reflog
+git .*update-ref
+git .*worktree.*remove
+\<push\>
+send-pack
+\.env
+\.pem
+\.netrc
+\.npmrc
+id_rsa
+id_ed25519
+credentials
+\.ssh
+secrets\.
+"tool_name" *: *"mcp__
+cp .*/dev/null 
+git .*show.*>
+api .*force
+curl .* -T
+curl .*-d.*\$
+"name" *: *"mcp_
+"name" *: *"call_mcp_tool"
