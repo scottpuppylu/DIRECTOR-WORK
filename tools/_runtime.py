@@ -907,11 +907,21 @@ def project_state(folder, passed=False):
         for name in ("DIRECTOR_LOG.md", CONFIG_NAME):
             for director in (place, place / "DIRECTOR"):
                 if (director / name).is_file():
-                    return director / STATE_DIR_NAME if far == passed else None
+                    return (director if passed else set_up_below(director, folder)) / STATE_DIR_NAME if far == passed else None
         if (place / ".git").exists():
             break
     kept = None if passed else read_memory(folder).get("config")  # KI-592: the DIRECTOR stands outside the repository, where the setup wrote it down
     return pathlib.Path(kept).parent / STATE_DIR_NAME if isinstance(kept, str) and kept and pathlib.Path(kept).is_file() else None
+
+
+def set_up_below(director, folder):
+    """6.2.0: DIRECTOR, or the folder below it (DIRECTOR/<name>/) that this repository was set up with. An older DIRECTOR_LOG.md above that one was
+    taken for the project's: the checks wrote their records in one folder and the guards read the other, and said the check was not done."""
+    if not any(director.glob("*/" + CONFIG_NAME)):
+        return director
+    kept = read_memory(folder).get("config")
+    kept = pathlib.Path(kept) if isinstance(kept, str) and kept else None
+    return kept.parent if kept and kept.is_file() and kept.parent.parent.resolve() == director.resolve() else director
 
 
 def project_over(folder, old=False):
@@ -946,16 +956,17 @@ def state_home(folder):
         new = None  # without git, a settings file somewhere above says nothing about this folder: it may be another project's
     if new is None:
         new = (top or folder) / STATE_DIR_NAME
-    if new == old or not old.is_dir():
-        return new
-    try:
-        taken = json.loads((new / ADOPTED).read_text(encoding="utf-8")) if (new / ADOPTED).is_file() else {}
-        if old.as_posix() not in taken:
-            adopt(old, new)
-            taken[old.as_posix()] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
-            whole_file(new / ADOPTED, json.dumps(taken, ensure_ascii=False, indent=1))
-    except (OSError, ValueError, AttributeError, TypeError):
-        return old
+    above = new.parent.parent  # 6.2.0: what was written one DIRECTOR too high (set_up_below)
+    wrong = [above / STATE_DIR_NAME] if above.name == "DIRECTOR" and set_up_below(above, folder) == new.parent else []
+    for kept in dict.fromkeys(p for p in (*wrong, old) if p != new and p.is_dir()):
+        try:
+            taken = json.loads((new / ADOPTED).read_text(encoding="utf-8")) if (new / ADOPTED).is_file() else {}
+            if kept.as_posix() not in taken:
+                adopt(kept, new)
+                taken[kept.as_posix()] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+                whole_file(new / ADOPTED, json.dumps(taken, ensure_ascii=False, indent=1))
+        except (OSError, ValueError, AttributeError, TypeError):
+            return kept
     return new
 
 

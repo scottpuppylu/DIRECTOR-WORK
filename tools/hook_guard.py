@@ -9559,6 +9559,8 @@ def project_file(path, config=None):
     folders = [d for t in tops for d in (t / "DIRECTOR",) if any((d / n).exists() for n in ("director_work.json", "DIRECTOR_LOG.md", "orders"))]
     if config and pathlib.Path(config).is_file():
         folders.append(pathlib.Path(os.path.realpath(config)).parent)
+    elif folders:  # 6.2.0: the orders stand in the DIRECTOR/<name>/ this repository was set up with
+        folders += [load_runtime().set_up_below(d, top) for d in folders]
     return (rel, top, list(dict.fromkeys(folders))) if folders else None
 
 
