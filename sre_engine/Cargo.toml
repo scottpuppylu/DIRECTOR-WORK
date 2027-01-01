@@ -1,0 +1,14 @@
+# rustpython-sre_engine 0.6.0 (MIT) with a step limit added; see the note at the top of src/engine.rs
+[package]
+name = "sre_engine"
+version = "0.6.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+bitflags = "=2.13.4"
+num_enum = { version = "=0.7.7", default-features = false }
+optional = "=0.5.0"
+rustpython-unicode = "=0.6.0"
+rustpython-wtf8 = "=0.6.0"

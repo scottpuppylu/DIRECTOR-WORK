@@ -1,0 +1,35 @@
+name: three systems
+on:
+  workflow_dispatch:
+  push:
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11.9"
+      - name: Rust, the version of rust-toolchain.toml
+        shell: bash
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          rustc --version
+      - name: Build (locked versions)
+        run: cargo build --release --locked
+      - name: Compare with Python, appending, start-up
+        run: python -I -X utf8 -B check/run.py out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.os }}
+          path: |
+            out/summary.md
+            out/rules.bin

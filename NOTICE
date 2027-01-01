@@ -1,0 +1,26 @@
+This folder holds a trial of DIRECTOR-WORK (MIT, see LICENSE). Parts of it come from others:
+
+sre_engine/   rustpython-sre_engine 0.6.0, https://github.com/RustPython/RustPython
+              MIT, Copyright (c) 2025 RustPython Team; text in sre_engine/LICENSE
+              Changed: src/engine.rs has a step limit (State::fuel, State::stopped, State::burn), and answers put
+              back to CPython 3.11's (see the note at the top of that file).
+
+recompile/    from rsworkspace/crates/platform/trogon-claude-agent-sdk/src/python_re.rs of
+              https://github.com/TrogonStack/trogonai, commit 9cedb076ca
+              Apache-2.0; text in recompile/LICENSE-APACHE
+              Changed: the matcher is removed; the INFO block, the flags argument, bytes patterns and group names are
+              added; CPython 3.11.9 is followed where 3.12 differs; the tables are made from CPython 3.11.9.
+
+              That file is itself a port of CPython's Lib/re (_parser.py, _compiler.py)
+              PSF License Version 2, Copyright (c) 2001-2023 Python Software Foundation; text in recompile/LICENSE-PYTHON
+              Lib/re carries this notice: Secret Labs' Regular Expression Engine,
+              Copyright (c) 1997-2001 by Secret Labs AB. All rights reserved.
+              This version of the SRE library can be redistributed under CNRI's Python 1.6 license. For any other use,
+              please contact Secret Labs AB (info at pythonware.com). Portions of this engine have been developed in
+              cooperation with CNRI. Hewlett-Packard provided funding for 1.6 integration and other compatibility work.
+
+              src/tables.rs holds data of the Unicode Character Database, version 14.0.0,
+              Copyright (c) 1991-2021 Unicode, Inc., under the Unicode license (https://www.unicode.org/license.txt)
+
+Crates fetched from crates.io at the versions in Cargo.lock: serde_json, bitflags, num_enum, optional, rustpython-unicode,
+rustpython-wtf8 and what they need; each carries its own licence (MIT, Apache-2.0, Zlib, Unicode-3.0).
