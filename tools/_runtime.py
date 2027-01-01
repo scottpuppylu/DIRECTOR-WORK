@@ -77,12 +77,11 @@ DEFAULTS = {
                   # 5.1.0 (KI-323): minutes after the reset to wake, 2-60; None = the tools' own (stop_gate 2, reset_time 3)
                   "wake_margin_min": None,
                   "max_blocks": 1, "dispatch_log": None, "legal_marker": "BLOCKED_ON_PO",
-                  # N13: work changed and not checked stops once (false: off); done_claim: the words where no conversation can be read
+                  # N13: work changed and not checked stops once (false: off); 6.2.0: done_claim and po_source_strict change nothing
                   "done_needs_output": True, "done_claim": None,
                   # 4.0.0 B9a (P2-4): with no transcript, a file named as output must be newer than this many seconds
                   "output_fresh_s": 3600,
-                  # 4.0.0 B8c: wake timers the wake tools set (leftovers lists them); a closing message that cites
-                  # a PO instruction with no source reminds (6.0.0: po_source_strict changes nothing)
+                  # 4.0.0 B8c: wake timers the wake tools set (leftovers lists them)
                   "timer_registry": ".dw_state/wake_timers.json", "po_source_strict": False},
     "stop_tree": {"log": "stop_tree.log", "pid_file": "dw_pids.txt", "match": []},
     # 4.0.0 B7 (N6): what stop_gate.py leftovers looks for before a piece of work ends

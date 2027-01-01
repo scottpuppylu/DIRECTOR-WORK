@@ -50,7 +50,6 @@ state_dir defaults to <repo>/.dw_state.
   H-544, H-529  542   have_it.first_look(): what he said about the matter at hand, with number and date; the project's own line that says it is there    UserPromptSubmit, PreToolUse
   H-559   559   the_list(): what is there, one line each, to choose from by its meaning (have_it.ways()): once, before the first
                 new script or table, plan or work that goes out; later one line that reminds of it    PreToolUse
-  PO_FILE 540   an instruction of the user's is written into a DIRECTOR file with no source                 PreToolUse
   TODO, TODO_INLINE, PLAN, LOG_TIME  540   what the check before a stop says of these files, before they are written    PreToolUse
   H-405   405   work goes out for an order that has no file, or that dispatch_check.py --order did not see since it was last changed    PreToolUse, Stop
   H-455   455   the Director's own conversation changed a file of the project (by an edit or by a command: what changed on the disk) that no
@@ -1474,10 +1473,6 @@ def for_event(event, payload, repo, *, state_dir=None, audit=None, now=None, pen
                     have.SCRIPT.search(path) and pathlib.PurePath(path).parent.name.lower() in have.TOOL_FOLDERS
                 one += quietly(first_look, repo, text if whole else "", os.path.join(payload.get("cwd") or repo, path), True, payload.get("transcript_path"))
                 found += quietly(_load("stop_gate").written_lines, _load("notices").home(payload.get("cwd") or repo), *text_after(tool_input, payload.get("cwd") or repo, event == "PostToolUse"), now)
-                if path.lower().endswith(".md") and "/DIRECTOR/" in f"/{path}" and not PO_PENDING.search(path):
-                    said = quietly(_load("stop_gate").po_flagged, text, [pathlib.Path(payload.get("cwd") or repo)])
-                    if said:
-                        found.append(("PO_FILE", ask("寫進檔案的使用者指示沒有寫出處：", said[0][1], "是他自己在哪裡說的？", "同一行加「出處：…」", "他沒說過就拿掉")))
             if RECORD_FILE.search(path) and text:
                 stamps = _load("check_future_time").future_stamps(text, now)
                 if stamps:
