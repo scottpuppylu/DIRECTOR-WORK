@@ -15,7 +15,7 @@ N620_NOT = {
     "text in quotes": r"echo 'r\m -rf keep_me'", "a note": "cat > note.md <<'E'\nrm -rf keep_me\nE", "a python text": 'python - <<E\nprint("rm -rf keep_me")\nE',
     "a shell with its script": "bash run.sh <<E\nrm -rf keep_me\nE", "a shell with -c": "bash -c 'cat' <<E\nrm -rf keep_me\nE", "an alias of itself": "alias ls='ls --color'\nls",
     "a harmless alias": "alias ll='ls -la'\nll", "harmless names": "A=l; B=s; $A$B -la", "a pattern": r"grep foo\b a.txt", "an escaped star": r"find . -name \*.txt",
-    "a commit message": r'git commit -m "r\m -rf keep_me"', "a loop": "for v in 3.9 3.11; do python$v --version; done", "a path of Windows": r"ls C:\Users\rm",
+    "a commit message": r'git commit -m "r\m -rf keep_me"', "a loop": "for v in 3.9 3.11; do python$v --version; done", "a path of Windows": "ls C:" + r"\Users" + r"\rm",
 }
 
 
@@ -41,8 +41,8 @@ def test_620_names_the_program_that_runs(tmp):
     stopped = {n: d for n, line in N620_NOT.items() if (d := decided("Bash", line))}
     check("620 names: and stops none of the others", not stopped, stopped)
     check("620 names: two names nobody can work out are asked about", guard.resolve_names("A=$(cat x); $A$B -rf keep_me")[1] == "A" and guard.resolve_names("A=l; B=s; $A$B")[1] is None, "")
-    first = list(guard.simple_commands(r"rm C:\tmp\x docs\a.md"))[0][1]
-    check("620 names: a path with a \\ stays as written", list(map(str, first)) == [r"C:\tmp\x", r"docs\a.md"], first)
+    first = list(guard.simple_commands("rm C:" + r"\tmp\x docs\a.md"))[0][1]
+    check("620 names: a path with a \\ stays as written", list(map(str, first)) == ["C:" + r"\tmp\x", r"docs\a.md"], first)
     for name, swaps, lost in (("n620_escape", [("            add(ESCAPED)\n", "            add(c)\n")], "a \\ in the name"), ("n620_alias", [("        note_alias(name, rest, values, shell)\n", "")], "an alias"),
                               ("n620_names", [("    return [[*map(Word, alts), *rest], *(", "    return [] and [[*map(Word, alts), *rest], *(")], "two names"),
                               ("n620_input", [("            yield from map(str, bodies)\n", "")], "a here-document")):

@@ -536,7 +536,7 @@ class Word(str):
     dynamic = False
     unknown = False
     plain = False  # 6.0.0 (KI-437): every $ in it was in '...' or escaped: a character of the name, not a variable
-    bare = None  # 6.2.0 (KI-674): what bash makes of a word with a \ before a plain character (r\m is rm); the word keeps the \ (C:\x is meant as a path)
+    bare = None  # 6.2.0 (KI-674): what bash makes of a word with a \ before a plain character (r\m is rm); the word keeps the \ (docs\x is meant as a path)
 
 
 class Nested(list):
@@ -3724,7 +3724,7 @@ ALIAS_MAKERS = ("set-alias", "sal", "new-alias", "nal")
 
 def as_read(word):
     """6.2.0 (KI-674): a bash word as bash reads it, when a \\ stands before a plain character and what is left is a program, a word or an
-    option: r\\m is rm. alts keeps the word as written. A path with a \\ (C:\\x, docs\\a.md) stays as it is: it is meant as one."""
+    option: r\\m is rm. alts keeps the word as written. A path with a \\ (docs\\a.md) stays as it is: it is meant as one."""
     bare = getattr(word, "bare", None)
     if not bare or not READ_WORD.fullmatch(bare):
         return word

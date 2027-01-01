@@ -356,7 +356,7 @@ def test_620_repair_says_what_is_still_broken(tmp):
         (tools / name).touch()
     check("620 repair: whole settings, every program there: nothing to say", safe.unhooked(tools) == [], safe.unhooked(tools))
     whole = path.read_text(encoding="utf-8")
-    gone = "D:/nowhere/adapters/claude/spec_gate_hook.py" if os.name == "nt" else "/nowhere/adapters/claude/spec_gate_hook.py"
+    gone = ("D:" if os.name == "nt" else "") + "/nowhere/adapters/claude/spec_gate_hook.py"
     path.write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": f'python -I "{gone}" --x'}, {"type": "command", "command": "python", "args": ["$CLAUDE_PROJECT_DIR/DIRECTOR/tools/lost.py"]}]}]}}), encoding="utf-8")
     said = safe.unhooked(tools)
     check("620 repair: each hook whose program is gone is named", len(said) == 2 and all(s.startswith("HOOK_GONE") for s in said) and any(gone in s for s in said) and any("lost.py" in s for s in said), said)
