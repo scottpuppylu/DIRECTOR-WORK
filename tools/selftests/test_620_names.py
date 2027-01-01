@@ -49,3 +49,19 @@ def test_620_names_the_program_that_runs(tmp):
         module = mutant(TOOLS / "hook_guard.py", swaps, name)
         if module is not None:
             killed(name, lost in missed(module))
+
+
+def test_620_one_broken_rule_takes_no_other_with_it(tmp):
+    """6.2.0: a rule of a project that cannot be compiled is named and left out; the ones after it hold. A broken exception leaves the rule without one."""
+    guard = load_tool_240("hook_guard")
+    good = {"id": "GOOD", "match": "drop it"}
+    for what, text in (("a number too large", "a{99999999999}"), ("too many brackets", "(" * 3000 + ")" * 3000), ("a bracket nobody closes", "(")):
+        rules, problems = guard.danger_rules({"extra_rules": [{"id": "BAD", "match": text}, good]})
+        check(f"620 rules: {what}: the next rule holds, the broken one is named", [r["id"] for r in rules] == ["GOOD"] and len(problems) == 1 and problems[0].startswith("BAD"), problems)
+        rules, problems = guard.danger_rules({"extra_rules": [dict(good, unless=text)]})
+        check(f"620 rules: {what} in the exception: the rule holds without it", [(r["id"], r["unless"]) for r in rules] == [("GOOD", None)] and "unless" in problems[0], problems)
+    table = json.loads((TOOLS / "guard_rules.json").read_text(encoding="utf-8"))
+    first = table["rules"][0]
+    table["rules"] = [dict(first, match={"kind": "shell", "cmd": ["git"], "arg_search": ["a{99999999999}"]})]
+    said = [p for p in guard.rule_problems(table["rules"][0], set()) if "not a regex" in p]
+    check("620 rules: the table check names it too", len(said) == 1, said)

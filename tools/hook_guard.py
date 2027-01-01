@@ -1919,7 +1919,7 @@ def rule_problems(rule, seen):
             for pattern in m.get(key, []):
                 try:
                     re.compile(pattern)
-                except re.error as error:
+                except BAD_REGEX as error:
                     out.append(f"{rid}: {key} {pattern!r} is not a regex: {error}")
         for key in ("flags", "not_flags", "except"):
             if key not in m:
@@ -1930,7 +1930,7 @@ def rule_problems(rule, seen):
             for flag in m[key] if key != "except" else []:
                 try:
                     re.compile(flag)
-                except re.error as error:
+                except BAD_REGEX as error:
                     out.append(f"{rid}: flag {flag!r} is not a regex: {error}")
     for key in ("example_block", "example_allow"):
         examples = rule.get(key)
@@ -1944,7 +1944,7 @@ def rule_problems(rule, seen):
             for pattern in rule["unless_line"]:
                 try:
                     re.compile(pattern)
-                except re.error as error:
+                except BAD_REGEX as error:
                     out.append(f"{rid}: unless_line {pattern!r} is not a regex: {error}")
     if "overrides" in rule and not string_list(rule["overrides"]):
         out.append(f"{rid}: overrides must be a list of rule ids")
@@ -1981,7 +1981,7 @@ def pause_problems(pause):
     for pattern in [x for v in shell.values() for x in v]:
         try:
             re.compile(pattern)
-        except re.error as error:
+        except BAD_REGEX as error:
             out.append(f"pause: allow_shell {pattern!r} is not a regex: {error}")
     return out
 
@@ -9038,9 +9038,13 @@ def load_runtime():
     return module
 
 
+BAD_REGEX = (re.error, OverflowError, RecursionError, TypeError)
+
+
 def danger_rules(conf):
     """(rules, problems): runtime.danger rules plus extra_rules, without the ids in off; a rule that cannot be
-    compiled is left out and named in problems."""
+    compiled is left out and named in problems. 6.2.0: whatever the reason, a number too large or too many brackets included, and the rules
+    after it stay; one whose unless cannot be compiled stays too, without that exception."""
     rules, problems, off = [], [], set(conf.get("off") or [])
     for rule in list(conf.get("rules") or []) + list(conf.get("extra_rules") or []):
         if not (isinstance(rule, dict) and isinstance(rule.get("id"), str) and isinstance(rule.get("match"), str)):
@@ -9050,10 +9054,14 @@ def danger_rules(conf):
             continue
         try:
             match = re.compile(rule["match"], re.I)
-            unless = re.compile(rule["unless"], re.I) if rule.get("unless") else None
-        except re.error as error:
+        except BAD_REGEX as error:
             problems.append(f"{rule['id']}: bad regex: {error}")
             continue
+        try:
+            unless = re.compile(rule["unless"], re.I) if rule.get("unless") else None
+        except BAD_REGEX as error:
+            unless = None
+            problems.append(f"{rule['id']}: bad regex in unless, the rule holds without it: {error}")
         rules.append({"id": rule["id"], "what": rule.get("what") or rule["id"], "match": match, "unless": unless,
                       "paths": [p for p in rule.get("paths") or [] if isinstance(p, str)], "reason": rule.get("reason") or ""})
     return rules, problems
