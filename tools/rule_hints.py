@@ -939,6 +939,15 @@ def handed_text(tool, given, payload):
 KEEP_MOST = 50 * 1024 * 1024  # a larger file is not copied while a hook runs
 
 
+def in_git_as_it_is(path):
+    """6.2.0: is this file committed somewhere with the content it has now? Then git has it, whatever the folder above is (a DIRECTOR outside the repository)."""
+    if not any((p / ".git").exists() for p in path.parents):
+        return False
+    asked = (("rev-parse", "--verify", "-q", f"HEAD:./{path.name}"), ("hash-object", "--", path.name))  # not `status`: a file can be marked as not to be looked at
+    done = [subprocess.run(["git", "-C", str(path.parent), *a], capture_output=True, timeout=10) for a in asked]
+    return all(d.returncode == 0 and d.stdout.strip() for d in done) and done[0].stdout == done[1].stdout
+
+
 def keep_old(tool, given, command, cwd, state, session):
     """KI-544 for a project with no git: what is written over cannot be had back, so the version of before this conversation is put into the recycle folder first, as
     NAME.old-TIME (delete_guard.py --trash-list, --restore), and nobody is asked. "" or why a file could not be kept."""
@@ -955,12 +964,16 @@ def keep_old(tool, given, command, cwd, state, session):
     for given_name in dict.fromkeys(pathlib.Path(os.path.normpath(pathlib.Path(cwd) / have.here(n.strip("\"'"), bool(command) and tool != "PowerShell"))) for n in names):
         path = below(top, given_name) if given_name.is_file() else None
         key = f"{session}:{os.path.normcase(path)}" if path else ""
-        if path is None or key in book or {common.TRASH_DIR, state.name} & set(path.parts):
+        if path is None or key in book or {common.TRASH_DIR, state.name} & set(path.parts) or quietly(in_git_as_it_is, path, instead=False):
             continue
         try:
             if path.stat().st_size > KEEP_MOST:
                 raise OSError("too large")
             old = path.with_name(f"{path.name}.old-{datetime.datetime.now():%m%d-%H%M%S}")
+            try:  # 6.2.0: two checks look at one action at the same time; the one that makes this name keeps the version, and says so when it cannot
+                os.close(os.open(old, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            except FileExistsError:
+                continue
             shutil.copy2(path, old)
             common.trash(old, top, use_system=False)
         except OSError:

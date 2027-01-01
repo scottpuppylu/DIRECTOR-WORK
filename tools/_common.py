@@ -246,11 +246,12 @@ def trash(path, root, use_system=None, now=None, **more):
         base = pathlib.Path(root).resolve() / TRASH_DIR
         if base == source or base in source.parents:
             raise ValueError(f"{source} is inside the trash; it is not moved again")
-        n = 1
-        while (base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}").exists():
-            n += 1
-        folder = base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}"
-        folder.mkdir(parents=True)
+        base.mkdir(parents=True, exist_ok=True)
+        for n in itertools.count(1):  # 6.2.0: made, not looked for first: two programs at the same second took the same number and one of them failed
+            folder = base / f"{stamp:%Y%m%dT%H%M%SZ}-{n}"
+            with contextlib.suppress(FileExistsError):
+                folder.mkdir()
+                break
         if not (base / ".gitignore").exists():  # 6.1.0 (KI-544): git add -A must not take what was thrown away
             (base / ".gitignore").write_text("*\n", encoding="utf-8")
         stored = folder / source.name
