@@ -129,9 +129,9 @@ jobs:
       - name: The same in PowerShell, where no script may run
         if: matrix.edition != 'base' && runner.os == 'Windows'
         run: bash rust/pack/tests/line.sh "$RUNNER_TEMP/one" "$RUNNER_TEMP/lineps" ps
-      - name: Three kinds of people, install, new version, back, remove
+      - name: Three kinds of people, install, new version, back, remove; and one who has 6.2.0
         if: matrix.edition != 'base'
-        run: python -I -X utf8 rust/pack/tests/people.py programs "$RUNNER_TEMP"/one/dw-*-${{ inputs.system }} "$RUNNER_TEMP"/next/dw-*-${{ inputs.system }} "$RUNNER_TEMP/people"
+        run: python -I -X utf8 rust/pack/tests/people.py programs "$RUNNER_TEMP"/one/dw-*-${{ inputs.system }} "$RUNNER_TEMP"/next/dw-*-${{ inputs.system }} "$RUNNER_TEMP/people" --six edition
       - name: The same with the git and the Python a Mac has by itself
         if: matrix.edition != 'base' && runner.os == 'macOS'
         run: |

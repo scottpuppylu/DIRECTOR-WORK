@@ -31,18 +31,6 @@ pub fn same(a: &Path, b: &Path) -> bool {
     fs::canonicalize(a).ok().is_some_and(|a| fs::canonicalize(b).is_ok_and(|b| a == b))
 }
 
-/// The name git gives the folder once there is a git in it: no link, no short name of Windows.
-fn real(path: PathBuf) -> PathBuf {
-    let Ok(found) = fs::canonicalize(&path) else { return path };
-    if !cfg!(windows) {
-        return found;
-    }
-    match found.to_str().and_then(|t| t.strip_prefix(r"\\?\")) {
-        Some(t) if t.as_bytes().get(1) == Some(&b':') => t.into(),
-        _ => path, // a folder of the network, under the letter the user gave it
-    }
-}
-
 /// For the test of an install that is killed: a debug build ends before its n-th change. A release build knows no such word.
 pub fn step() {
     #[cfg(debug_assertions)]
@@ -131,7 +119,7 @@ pub fn place(project: &Path, director: Option<&Path>) -> Result<Place, String> {
     if !given.is_dir() {
         return Err(format!("{} 不是資料夾", given.display()));
     }
-    let project = git_ok(&given, &["rev-parse", "--show-toplevel"]).filter(|t| !t.is_empty()).map(PathBuf::from).unwrap_or_else(|| real(given));
+    let project = git_ok(&given, &["rev-parse", "--show-toplevel"]).filter(|t| !t.is_empty()).map(PathBuf::from).unwrap_or(given);
     let director = match director {
         Some(d) => std::path::absolute(d).map_err(|e| why(d, e))?,
         None => project.join("DIRECTOR"),

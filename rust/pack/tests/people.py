@@ -1,7 +1,8 @@
-"""people.py PROGRAMS PACK NEXT WORK [PERSON ...]: three kinds of people on one platform, with the packs a release would have; the same on Windows, Mac and Linux.
+"""people.py PROGRAMS PACK NEXT WORK [--six EDITION] [PERSON ...]: three kinds of people on one platform, with the packs a release would have; the same on Windows, Mac and Linux.
 new: an empty folder without git. eng: a repository with settings and hooks of its own. take: work half done, a second working folder, somebody's own pre-push check.
 Each goes the whole way: install, health, a new version, back to the one before, remove. After it every file of his is as it was, byte for byte, with its rights, and his own
-user folder holds nothing new. PROGRAMS: the folder with dw-care. The user folder is a throw-away one. Standard library only."""
+user folder holds nothing new. --six: one more, whose project has the real 6.2.0, put in by its own installer from the folder EDITION: 7 comes, goes back to 6.2.0 byte for
+byte, comes again, and takes both with it when it is removed. PROGRAMS: the folder with dw-care. The user folder is a throw-away one. Standard library only."""
 import hashlib
 import json
 import os
@@ -63,13 +64,42 @@ class Person:
         return done.stdout
 
 
+def from_six(person, platform, edition, care, step, pack):
+    """He has 6.2.0. What its checks write down while they are asked is no part of the question."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "check"))
+    import lab
+    root = person.root
+    notes = ("DIRECTOR/dw/", "DIRECTOR/.gitignore", "DIRECTOR/.dw_state", "DIRECTOR/.bridge_state", "DIRECTOR/audit", "DIRECTOR/evidence")
+    now = lambda: ({k: v for k, v in snap(root).items() if not k.startswith(notes) and "__pycache__" not in k}, person.git("config", "--local", "--list"))  # noqa: E731
+    clean = now()
+    lab.install(platform, edition, root, person.env)
+    wired = lambda: [f for f in FILES.values() if "/DIRECTOR/" in (root / f).read_text("utf-8").replace("\\", "/")] + [k for k in now()[1].splitlines() if k.startswith("hook.dw-")]  # noqa: E731
+    was = now()
+    step("6.2.0 is in, by its own installer", bool(wired()) and (root / "DIRECTOR/tools").is_dir(), ", ".join(wired()))
+    good = "DW_INSTALL: " + ("WAIT_FOR_YOU" if platform in ("cdx", "agy") else "OK")
+    code, said, took = care("install", "--pack", pack)
+    step("6.2.0 -> 7", code == 0 and good in said, said, took)
+    code, said, took = care("install", "--undo")
+    wrong = [k for k in {*was[0], *now()[0]} if was[0].get(k) != now()[0].get(k)]
+    step("back to 6.2.0, byte for byte", code == 0 and was == now(), said if was == now() else f"{said}\n{wrong[:8]}", took)
+    code, said, took = care("install", "--pack", pack)
+    step("6.2.0 -> 7 once more", code == 0 and good in said, said, took)
+    code, said, took = care("remove")
+    step("remove takes both", code == 0 and not wired() and not (root / "DIRECTOR/dw").exists() and not (root / "DIRECTOR/tools").exists(), f"{wired()} {said}", took)
+    lost = [k for k in clean[0] if k not in FILES.values() and clean[0][k] != now()[0].get(k)]
+    his = [f for f in FILES.values() if "echo mine" not in (root / f).read_text("utf-8")]
+    step("his own files and hooks", not lost and not his, ", ".join(lost + his))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
+    edition = pathlib.Path(sys.argv.pop(sys.argv.index("--six") + 1)).resolve() if "--six" in sys.argv else None
     programs, pack, following, work = (pathlib.Path(a).resolve() for a in sys.argv[1:5])
     platform = json.loads((pack / "tools/EDITION.json").read_text("utf-8"))["platform"]
     versions = [(p / "PACK").read_text("utf-8").split("\t")[2] for p in (pack, following)]
     bad = 0
-    for who in sys.argv[5:] or ["new", "eng", "take"]:
+    people = [a for a in sys.argv[5:] if a != "--six"] or ["new", "eng", "take"]
+    for who in people + ["six"] * bool(edition and "six" not in people):
         person = Person(who, work, platform)
         root, trees = person.root, [person.root] + [person.base / "other"] * (who == "take")
         zero, home, config = [snap(t) for t in trees], snap(person.home), person.git("config", "--local", "--list") if who != "new" else ""
@@ -85,6 +115,10 @@ def main():
             bad += not fine
             last = said.splitlines()[-1] if said else ""
             print(f"{'ok  ' if fine else 'FAIL'} {platform} {who} {what} {took:.1f} s: {last[:150]}" + ("" if fine else f"\n----\n{said}\n----"), flush=True)
+
+        if who == "six":
+            from_six(person, platform, edition, care, step, pack)
+            continue
 
         def uses():
             return (root / "DIRECTOR/dw/current").read_text("utf-8").splitlines()[0].strip()
