@@ -13,7 +13,7 @@ One AI acts as your director: it hands out the work, checks it and delivers it. 
 ```text
 Be the director of this project. Use this process: https://github.com/scottpuppylu/DIRECTOR-WORK
 1. If DIRECTOR/tools/dw.py is here, run `python -I -X utf8 DIRECTOR/tools/dw.py start` first, in every chat.
-   If not, read START.md there; it picks the version. If you cannot, tell me; never install from memory.
+   If not, read START.md there; it picks the version. If you cannot, tell me; never install from memory. No git here? Run `git init` first.
 2. Ask me: general mode (一般模式) or beginner mode (小白模式)? Beginner: ask what I want in the same reply.
 3. You may publish and pin one private "decisions page" that only I can see, and write the minimum
    state files in this project's DIRECTOR/ folder.
@@ -675,7 +675,7 @@ It makes a `DIRECTOR/` folder in the project and adds a section at the top of th
 | Upgrade, or go back one version | `install.py install --execute`, `install.py rollback --execute`; the old package is kept as a backup. Steps: [`docs/15`](docs/15_upgrading.md) |
 | A version for a new platform | Start from the [platform template](templates/VARIANT_README.md) and the [sync table](templates/VARIANT_SYNC.md) |
 
-**Remove it completely**: tell the director “take DW out of this project; first list the files you will touch”. It does three things: it takes DW's hooks out of the settings of the AI tool (the file as it was before is kept in `.git/director-settings-backup/`), takes the DW section off the top of the rule file, and deletes `DIRECTOR/`. To keep the records, move `DIRECTOR/` away first.
+**Remove it completely**: tell the director “take DW out of this project; first list the files you will touch”. In this order, `DIRECTOR/` last: (1) it lists every working folder with `git worktree list` and in each one takes the hooks that point into `DIRECTOR/` out of the settings of the AI tool, and keeps your own; (2) it deletes the other files DW wrote and takes the DW section out of the rule file (with Claude Code also `.claude/agents/dw-*.md` and `.git/hooks/post-checkout`); (3) only when no folder has a hook left that points into `DIRECTOR/`, it deletes `DIRECTOR/`. The other way round, a folder that still has the hooks may not even let you send a message. To keep the records, move `DIRECTOR/` away first.
 
 <a id="p15"></a>
 
@@ -1018,7 +1018,7 @@ Paste this into a new AI chat. It takes you through the rest.
 
 ```text
 Be the director of this project. Use this process: https://github.com/scottpuppylu/DIRECTOR-WORK
-Read START.md there first and follow it. Reply in my language.
+Read START.md there first and follow it. No git in this folder? Run `git init` here first. Reply in my language.
 ```
 
 To take all the agreements along, [copy the full version from the top](#start).
