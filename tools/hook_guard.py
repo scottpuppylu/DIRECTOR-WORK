@@ -519,6 +519,7 @@ REF_BARE, REF_QUOTED, REF_MID, REF_END = "", "", "", ""
 DYN, PS_COMMA = "", ""
 REF = re.compile("([])([^]*)([^]*)")
 BRACE_TEXT = {ord(BRACE_OPEN): "{", ord(BRACE_COMMA): ",", ord(BRACE_CLOSE): "}"}
+ESCAPED = "\ue009"  # 6.2.0 (KI-674): an unquoted \ of bash before a character it does not change
 BASH_NAME = re.compile(r"[A-Za-z_]\w*")
 PS_NAME = re.compile(r"(?:[A-Za-z]\w*:)?[A-Za-z_]\w*")
 PS_SET = re.compile(r"\$(?:\{([^}]*)\}|((?:[A-Za-z]\w*:)?[A-Za-z_]\w*))(?:=(.*))?", re.S)
@@ -535,6 +536,7 @@ class Word(str):
     dynamic = False
     unknown = False
     plain = False  # 6.0.0 (KI-437): every $ in it was in '...' or escaped: a character of the name, not a variable
+    bare = None  # 6.2.0 (KI-674): what bash makes of a word with a \ before a plain character (r\m is rm); the word keeps the \ (C:\x is meant as a path)
 
 
 class Nested(list):
@@ -631,8 +633,10 @@ def expand_word(text, quoted, values, shell):
     out = []
     for piece in pieces:
         piece = piece.translate(BRACE_TEXT)
+        bare = REF.sub(lambda m: m.group(2), piece.replace(ESCAPED, "")) if ESCAPED in piece else None
+        piece = piece.replace(ESCAPED, "\\")
         word = Word(REF.sub(lambda m: m.group(2), piece).replace(PS_COMMA, ","))
-        word.quoted, word.dynamic = quoted, dynamic
+        word.quoted, word.dynamic, word.bare = quoted, dynamic, bare
         word.unknown = dynamic or any(m.group(3) in values and values[m.group(3)] is None for m in REF.finditer(piece))
         if REF.search(piece) or PS_COMMA in piece:
             alts = ref_alts(piece, values)
@@ -729,7 +733,7 @@ def ref_at(command, i, shell, quoted):
 ANSI_C = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "v": "\v",
           "\\": "\\", "'": "'", '"': '"', "?": "?"}
 ANSI_C_CODE = re.compile(r"x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})")
-MARKS = BRACE_OPEN + BRACE_COMMA + BRACE_CLOSE + REF_BARE + REF_QUOTED + REF_MID + REF_END + DYN + PS_COMMA
+MARKS = BRACE_OPEN + BRACE_COMMA + BRACE_CLOSE + REF_BARE + REF_QUOTED + REF_MID + REF_END + DYN + PS_COMMA + ESCAPED
 
 
 def ansi_c(command, i):
@@ -854,9 +858,14 @@ def parse_seps(command, shell="bash", values=None, top=None):
         elif c in quotes:
             quote, st["quoted"] = c, True
             add("")
+        elif shell == "bash" and c == esc and re.match(r"\r?\n", command[i + 1:i + 3]):
+            i += 2 + (nxt == "\r")  # 6.2.0 (KI-674): the line goes on, also in the middle of a word
+            continue
         elif c == esc and nxt and (shell != "bash" or nxt in " \t'\"\\" or nxt in "".join(separators)):
             add(nxt)
             i += 1
+        elif shell == "bash" and c == esc and nxt:
+            add(ESCAPED)
         elif shell == "bash" and (c == "`" or command.startswith("$(", i) and not command.startswith("$((", i)):
             end = matching_end(command, i + (c == "$"))
             add(substitution(command[i + 2 - (c == "`"):end - 1], REF_BARE, command[i:end]))
@@ -1267,6 +1276,7 @@ ANY_ASSIGN = {"bash": re.compile(r"\s*(?:(?:export|readonly|local|declare)\s+(?:
 BASH_INNER_VAR = re.compile(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))")
 SAFE_WORD = re.compile(r"[\w@%+=:,./~\\-]+")
 BASH_VAR_HEAD = re.compile(r"(\s*(?:[A-Za-z_]\w*=\S*\s+)*)(\"?\$\{?([A-Za-z_]\w*)\}?\"?)(?=\s|$)", re.S)
+NAMES_HEAD = re.compile(r"\s*(?:[A-Za-z_]\w*=\S*\s+)*(\"?(?:\$(?:\{[A-Za-z_]\w*\}|[A-Za-z_]\w*)){2,}\"?)(?=\s|$)", re.S)
 PS_VAR_HEAD = re.compile(r"(\s*[&.]\s*)(\"?\$(?:env:)?\{?([A-Za-z_]\w*)\}?\"?)(?=\s|$)", re.I | re.S)
 
 
@@ -1369,6 +1379,8 @@ def resolve_names(command, shell="bash"):
             values[fold(m.group(1))] = bash_value(m.group(2), values) if shell == "bash" else m.group(2)
         elif any_set:
             values[fold(any_set.group(1))] = None  # set at run time ($(...), a command): unknown, even $PY
+        elif shell == "bash" and NAMES_HEAD.match(text):  # 6.2.0 (KI-674): $A$B; what the line set is put in by simple_commands
+            missing = missing or next((a or b for a, b in BASH_INNER_VAR.findall(NAMES_HEAD.match(text).group(1)) if values.get(a or b) is None), None)
         pieces.append(before + text)
     return "".join(pieces), missing
 
@@ -3699,6 +3711,92 @@ def run_values(name, rest, values):
     return out
 
 
+SHELL_WORD = re.compile(r"(?<![\w.-])(?:ba|z|da|k)?sh(?:\.exe)?(?![\w.-])")
+READ_WORD = re.compile(r"(?:/[\w.+-]+)+|-{0,2}[A-Za-z][\w-]*")
+DEFAULT_HEAD = re.compile(r"\$\{([A-Za-z_]\w*):?[-=]([^{}$`]+)\}")
+ALIAS_MAKERS = ("set-alias", "sal", "new-alias", "nal")
+
+
+def as_read(word):
+    """6.2.0 (KI-674): a bash word as bash reads it, when a \\ stands before a plain character and what is left is a program, a word or an
+    option: r\\m is rm. alts keeps the word as written. A path with a \\ (C:\\x, docs\\a.md) stays as it is: it is meant as one."""
+    bare = getattr(word, "bare", None)
+    if not bare or not READ_WORD.fullmatch(bare):
+        return word
+    out = Word(bare)
+    out.quoted, out.dynamic, out.unknown, out.alts = word.quoted, word.dynamic, word.unknown, (bare, str(word))
+    return out
+
+
+def name_means(args, values, shell):
+    """6.2.0 (KI-674): the commands a line runs when its first word is not the name of the program: an alias set earlier on the line, a name
+    put together from variables ($A$B, r$B), ${NAME:-rm}. [] when the first word is the name."""
+    head, rest = args[0], list(args[1:])
+    key = "alias " + (head.lower() if shell == "powershell" else head)
+    if key in values and not getattr(head, "quoted", False):
+        said = values[key]
+        made = [words for words in parse(said[0], shell) if words]
+        out = [*made[:-1], [*made[-1], *rest]] if made else []
+        return out if out and "alias " + str(out[-1][0]) != key else []
+    if shell != "bash" or "$" not in head or getattr(head, "unknown", False) or getattr(head, "plain", False):
+        return []
+    default = DEFAULT_HEAD.fullmatch(head)
+    if default:
+        put = values.get(default.group(1))
+        return [[*(Word(w) for w in (put[0] if put else default.group(2)).split()), *rest]]
+    alts = list(getattr(head, "alts", ()))
+    if not alts or any("$" in a for a in alts):
+        return []
+    # one value split at blanks (rm -rf), or one of several (for a in rm ls): both are read
+    return [[*map(Word, alts), *rest], *([Word(a), *rest] for a in alts[1:] if not a.startswith("-"))]
+
+
+def note_alias(name, rest, values, shell):
+    """6.2.0 (KI-674): keeps the names alias / Set-Alias give a command, for the rest of the line."""
+    if shell == "bash" and name == "alias":
+        for word in rest:
+            key, sign, said = str(word).partition("=")
+            if sign and key and said:
+                values["alias " + key] = [said]
+    elif shell == "powershell" and name in ALIAS_MAKERS:
+        given, free, k = {}, [], 0
+        while k < len(rest):
+            option = ps_param(rest[k], ("name", "value", "option", "scope", "description", "force", "passthru")) if rest[k].startswith("-") else None
+            if option and option[0] in ("force", "passthru"):
+                k += 1
+            elif option:
+                given[option[0]] = option[1] or (str(rest[k + 1]) if k + 1 < len(rest) else "")
+                k += 1 if option[1] else 2
+            else:
+                free.append(str(rest[k]))
+                k += 1
+        alias = given.get("name") or (free.pop(0) if free else "")
+        said = given.get("value") or (free.pop(0) if free else "")
+        if alias and said:
+            values["alias " + alias.lower()] = [said]
+
+
+def shell_input(command):
+    """6.2.0 (KI-674): the scripts a line hands a shell on its input: bash <<E ... E, sh -s <<E, bash <<< 'text'. A shell with -c or with a
+    script file reads its input as data."""
+    for text, bodies in line_segments(command, "bash"):
+        for words in parse(text, "bash"):
+            args = strip_wrappers([as_read(w) for w in words], "bash")[0]
+            if not args or command_name(args[0]) not in SHELL_NAMES:
+                continue
+            given = [str(w) for w in args[1:]]
+            here = next((k for k, w in enumerate(given) if w.startswith("<<")), len(given))
+            flags = [w for w in given[:here] if w.startswith("-")]
+            if any(re.fullmatch(r"-[a-z]*c[a-z]*", w) for w in flags):
+                continue
+            if len(flags) < here and not any(re.fullmatch(r"-[a-z]*s[a-z]*", w) for w in flags):
+                continue
+            yield from map(str, bodies)
+            told = given[here] if here < len(given) else ""
+            if told.startswith("<<<"):
+                yield told[3:] or "".join(given[here + 1:here + 2])
+
+
 def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
     """(name, args) of every simple command of a line, also those a wrapper runs (bash -c, cmd /c, eval, ...).
     5.0.0 KI-212: after then / do / ! and wrapper options (strip_wrappers), the commands find -exec runs, and with
@@ -3709,15 +3807,24 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
     pipes = {}
     if shell == "powershell" and scripts is not None:
         scripts.append(command)
-    for before, args in parse_seps(command, shell, values):
-        level = getattr(args, "depth", 0)  # 5.0.0 KI-220: a command inside a $(...) has a pipe of its own
+    found = [(getattr(args, "depth", 0), before, args) for before, args in parse_seps(command, shell, values)]
+    if shell == "bash" and "<<" in command and depth < 8 and SHELL_WORD.search(command):
+        for script in shell_input(command):
+            yield from simple_commands(script, shell, depth + 1, values, scripts)
+    while found:
+        level, before, args = found.pop(0)  # 5.0.0 KI-220: a command inside a $(...) has a pipe of its own
         if before in PIPE_RESET:
             pipes[level] = []
         piped = pipes.setdefault(level, [])
-        args, wrappers = strip_wrappers(args, shell)
+        args, wrappers = strip_wrappers([as_read(w) for w in args] if shell == "bash" else args, shell)
         if not args:
             continue
+        stands_for = name_means(args, values, shell)
+        if stands_for:
+            found[:0] = [(level, before if k == 0 else ";", words) for k, words in enumerate(stands_for)]
+            continue
         name, rest = command_name(args[0]), Args(args[1:])
+        note_alias(name, rest, values, shell)
         rest.ps, rest.cmd, rest.first = shell == "powershell", shell == "cmd", str(args[0])
         rest.text = rest.ps and not rest and getattr(args[0], "quoted", False)
         if "xargs" in wrappers or shell == "powershell":
