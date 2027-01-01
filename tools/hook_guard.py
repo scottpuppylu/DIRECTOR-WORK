@@ -1730,7 +1730,9 @@ WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")  # Monitor runs a shell command; checked as Bash
 PATH_FIELDS = ("file_path", "notebook_path", "path")
 PATTERN_FIELDS = {"Grep": "glob", "Glob": "pattern"}  # a file pattern under the search path, checked like a path
-OPTS_WITH_VALUE = {"git": GIT_OPTS_WITH_VALUE, "gh": {"-R", "--repo"}, "aws": {"--profile", "--region", "--output", "--endpoint-url", "--query", "--color", "--ca-bundle",
+SSH_OPTS = {"-i", "-F", "-J", "-o", "-P", "-p", "-l", "-c", "-S"}  # 6.2.0: the key a login uses is not read by the one who runs it
+OPTS_WITH_VALUE = {"ssh": SSH_OPTS, "scp": SSH_OPTS, "sftp": SSH_OPTS, "rsync": {"--exclude", "--exclude-from", "-e", "--rsh"}, "tar": {"--exclude"},
+                   "git": GIT_OPTS_WITH_VALUE,"gh": {"-R", "--repo"}, "aws": {"--profile", "--region", "--output", "--endpoint-url", "--query", "--color", "--ca-bundle",
                            "--cli-read-timeout", "--cli-connect-timeout", "--cli-binary-format"},
                    "az": {"--subscription", "--output", "-o", "--query", "--name", "-n", "--resource-group", "-g"},
                    "gcloud": {"--project", "--account", "--configuration", "--format", "--filter", "--region", "--zone", "--location", "--verbosity"},
@@ -1904,7 +1906,7 @@ def rule_problems(rule, seen):
         out += [f"{rid}: match {m['kind']} needs a list {key}" for key in KINDS[m["kind"]] if not string_list(m.get(key))]
         if "args" in m and not (isinstance(m["args"], list) and all(string_list(alts) for alts in m["args"])):
             out.append(f"{rid}: args must be a list of word lists")
-        for key in ("bare", "shell_write", "shown", "sql"):
+        for key in ("bare", "shell_write", "shown", "sql", "sends", "adds"):
             if key in m and not isinstance(m[key], bool):
                 out.append(f"{rid}: {key} must be true or false")
         if m["kind"] == "mcp" and not (string_list(m.get("words", m.get("tools"))) and string_list(m.get("tools", m.get("words")))):
@@ -1912,7 +1914,7 @@ def rule_problems(rule, seen):
         for key in ("path_args", "path_except"):
             if key in m and not string_list(m[key], empty=key == "path_except"):
                 out.append(f"{rid}: {key} must be a list of globs")
-        for key in ("cmd", "arg_search", "word_search", "args_search") if m["kind"] == "shell" else ():
+        for key in ("cmd", "arg_search", "word_search", "args_search", "env_search") if m["kind"] == "shell" else ():
             if not string_list(m.get(key, []), empty=True):
                 out.append(f"{rid}: {key} must be a list of regexes")
                 continue
@@ -3566,6 +3568,9 @@ class Args(list):
     text = False  # 5.1.0 (KI-296): 'set' alone is text in PowerShell (ps_shown reads & 'printenv')
     first = ""  # 6.0.0 (KI-369): the command name as written, for $T='x', which is no command
     cmd = False  # 6.0.0: a command of cmd.exe, which cuts its words at , ; and = too
+    fed = ()  # 6.2.0 (KI-680): the commands before it in its pipe, as (name, Args)
+    lead = ()  # 6.2.0 (KI-681): the NAME=value words in front of it
+    values = None  # 6.2.0 (KI-681): the names the line has set (parse_seps)
 
 
 PIPE_RESET = ("", ";", "&&", "||", "&", "\n", "$(", "`")
@@ -3752,7 +3757,12 @@ def name_means(args, values, shell):
 
 
 def note_alias(name, rest, values, shell):
-    """6.2.0 (KI-674): keeps the names alias / Set-Alias give a command, for the rest of the line."""
+    """6.2.0 (KI-674): keeps the names alias / Set-Alias give a command, for the rest of the line; KI-680: and the files a variable was read from."""
+    if shell == "powershell" and name.startswith("$") and rest[:1] == ["="] and len(rest) > 2:
+        values["held " + name.strip("${}")] = [str(w) for w in rest[2:] if not w.startswith("-")]
+    elif shell == "bash" and name in ("read", "mapfile", "readarray") and "<" in rest:
+        cut = rest.index("<")
+        values.update({"held " + str(w): [str(f) for f in rest[cut + 1:cut + 2]] for w in rest[:cut] if BASH_NAME.fullmatch(w)})
     if shell == "bash" and name == "alias":
         for word in rest:
             key, sign, said = str(word).partition("=")
@@ -3804,7 +3814,7 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
     earlier on the line are kept in values for the rest of it. 5.1.0 (KI-296): scripts: a list that gets each
     PowerShell script of the line (ps_shown reads them whole); args.ps marks a command of one."""
     values = {} if values is None else values
-    pipes = {}
+    pipes, feeds = {}, {}
     if shell == "powershell" and scripts is not None:
         scripts.append(command)
     found = [(getattr(args, "depth", 0), before, args) for before, args in parse_seps(command, shell, values)]
@@ -3814,8 +3824,9 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
     while found:
         level, before, args = found.pop(0)  # 5.0.0 KI-220: a command inside a $(...) has a pipe of its own
         if before in PIPE_RESET:
-            pipes[level] = []
-        piped = pipes.setdefault(level, [])
+            pipes[level], feeds[level] = [], []
+        piped, fed = pipes.setdefault(level, []), feeds.setdefault(level, [])
+        lead = tuple(str(w) for w in itertools.takewhile(lambda w: re.match(r"[A-Za-z_]\w*=", w), args)) if shell == "bash" else ()
         args, wrappers = strip_wrappers([as_read(w) for w in args] if shell == "bash" else args, shell)
         if not args:
             continue
@@ -3827,6 +3838,8 @@ def simple_commands(command, shell="bash", depth=0, values=None, scripts=None):
         note_alias(name, rest, values, shell)
         rest.ps, rest.cmd, rest.first = shell == "powershell", shell == "cmd", str(args[0])
         rest.text = rest.ps and not rest and getattr(args[0], "quoted", False)
+        rest.fed, rest.lead, rest.values = tuple(fed), lead, values
+        fed.append((name, rest))
         if "xargs" in wrappers or shell == "powershell":
             rest.piped = tuple(piped)
         yield name, rest
@@ -3882,6 +3895,112 @@ def fed_text(line, shell):
             yield name, Args(["\n".join(told)])
 
 
+# 6.2.0 (KI-680): options whose value stays here: what signs in, what is written, what is left out, a text
+KEPT_HERE = {"-i", "-o", "--output", "--output-document", "--cacert", "--cert", "--key", "-E", "--netrc-file", "-K", "--config", "--kubeconfig", "--env-file", "--exclude",
+             "--exclude-from", "--identity-file", "-CAfile", "-cert", "-key", "-out"}
+KEPT_TEXT = {"wget": {"-O"}, "git":{"-m", "--message", "--author", "--date"}, "gh": {"-t", "--title", "-b", "--body", "-n", "--notes", "-d", "--desc", "-R", "--repo"}}
+NET_SENDS = re.compile(r"(?i)\.(?:Upload(?:File|String|Data)|PostAsync|PutAsync|SendAsync)(?:TaskAsync|Async)?\(|\[(?:System\.)?IO\.File\]::Read")
+LOCAL_URL = re.compile(r"(?i)^['\"]?(?:https?://)?(?:localhost|127\.0\.0\.1|\[::1\])(?=[:/'\"]|$)")
+
+
+def set_before(rest):
+    """NAME=value of each variable set in front of a command or earlier on the line."""
+    return [*getattr(rest, "lead", ()), *(f"{str(k).removeprefix('env:')}={v[0]}" for k, v in (getattr(rest, "values", None) or {}).items() if v and " " not in k)]
+
+
+def sent_words(name, rest):
+    """6.2.0 (KI-680): the files a program that sends may send: its words, what stands after @, < or = in one (f=@.env, -d@.env, src=.env), and the files read by
+    the commands before it in its pipe. Not an option's value that stays here (KEPT_HERE), not a text with blanks, not a file on the other machine (host:/x/.env)
+    and nothing at all when the only address is this machine."""
+    urls = [w for w in rest if re.match(r"(?i)https?://", w) or LOCAL_URL.match(w)]
+    if urls and all(LOCAL_URL.match(u) for u in urls):
+        return []
+    out, skip, copied = [], False, False
+    for word in rest:
+        if copied:  # scp host:/app/.env .env brings it here: what stands after the other machine is where it goes
+            break
+        copied = name in COPIES and not skip and bool(re.match(r"(?i)(?!file:)(?:[\w.@-]{2,}:|[a-z][\w+.-]*://)", word))
+        if skip:
+            skip = False
+            continue
+        head, sign, _ = word.partition("=")
+        if head in KEPT_HERE or head in KEPT_TEXT.get(name, ()):
+            skip = not sign
+            continue
+        for key in re.findall(r"\$\{?(\w+)", word):  # a name that holds what was read from a file: read x < .env; $b = Get-Content .env
+            out += (getattr(rest, "values", None) or {}).get("held " + (key.lower() if rest.ps else key)) or ()
+        for text in word_alts(word) if name not in ("sftp", "ftp", "lftp") else re.split(r"[\s;]+", word):  # these take their own commands: put .env
+            if re.search(r"\s", text) or re.match(r"(?i)(?!file:)[a-z][\w+.-]*://", text):
+                continue
+            pieces = [text.removeprefix("file://"), *re.split(r"[@<=,;'\"{}]+", text)[1:], *([text[2:]] if re.match(r"-\w[^-\w]", text) else [])]
+            out += [p for p in pieces if p and not p.startswith("-") and not re.match(r"[\w.-]{2,}:", p)]
+    out += [w for n, words in getattr(rest, "fed", ()) for w in path_candidates(n, words)]
+    return [*out, *getattr(rest, "piped", ())]
+
+
+# 6.2.0 (KI-680): what is looked for inside a folder; a .pem or a secrets.* there is mostly a certificate of a package or a source file
+IN_FOLDERS = ("**/.env", "**/.env.*", "**/.envrc", "**/id_rsa", "**/id_ecdsa", "**/id_ed25519", "**/.aws/credentials", "**/.git-credentials", "**/.pypirc", "**/.netrc",
+              "**/_netrc", "**/.claude/.credentials.json", "**/credentials.json")
+NOT_SECRET = ("**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist")
+COPIES = {"scp", "rsync", "rclone", "aws", "gsutil", "azcopy", "s3cmd", "mc", "docker", "podman", "kubectl", "oc"}  # source first, then where it goes
+FOLDER_SENDERS = COPIES - {"docker", "podman", "kubectl", "oc"}
+PACKERS = {"tar", "zip", "7z"}
+
+
+def secrets_below(folder, home, left=3000):
+    """The credential files in a folder, four levels down, LEFT entries at most; what a package manager or git put there is not looked at."""
+    found, todo = [], [(folder, 0)]
+    while todo and left > 0:
+        here, deep = todo.pop(0)
+        try:
+            entries = sorted(os.scandir(here), key=lambda e: e.name)
+        except OSError:
+            continue
+        for entry in entries:
+            left -= 1
+            if entry.is_dir(follow_symlinks=False):
+                if deep < 3 and entry.name not in (".git", "node_modules", ".venv", "venv", "site-packages", "__pycache__"):
+                    todo.append((entry.path, deep + 1))
+            elif globs_match(IN_FOLDERS, NOT_SECRET, rule_path(entry.path, None), home):
+                found.append(entry.path)
+    return found
+
+
+def sent_folder(name, rest, cwd, home):
+    """A folder that is sent as a whole and holds a credential file no --exclude names."""
+    packed = [w for n, words in getattr(rest, "fed", ()) if n in PACKERS for w in path_candidates(n, words)]
+    words = packed if packed else sent_words(name, rest) if name in FOLDER_SENDERS else []
+    folders = {arg_path(w, cwd) for w in words if cwd and not WILDCARD.search(w)}
+    text = [w for n, words in (*getattr(rest, "fed", ()), (name, rest)) for w in words]
+    left_out = [v.strip("'\"/") for w, after in zip(text, [*text[1:], ""]) if re.match(r"-x$|--exclude(?:=|$)", w) for v in [w.partition("=")[2] or after]]
+    return any(not any(fnmatch.fnmatch(pathlib.PurePath(f).name, pathlib.PurePath(p).name) for p in left_out if p)
+               for folder in folders if os.path.isdir(folder) for f in secrets_below(folder, home))
+
+
+def added_secrets(rest, cwd, home):
+    """`git add` of a folder, of -A or of * that would put a credential file into the version for the first time: it is there, git does not know it yet and, without
+    -f, no .gitignore holds it back. Asked only when the folder has such a file."""
+    folder = git_place(rest, cwd)
+    words = git_split(rest)[1]
+    if not folder:
+        return False
+    flags = [w for w in words if w.startswith("-")]
+    named = [w for w in words if not w.startswith("-")]
+    force = any(w == "--force" or re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", w) for w in flags)
+    places = [arg_path(w.rstrip("*") or ".", folder) for w in named] or ([folder] if any(w == "--all" or re.fullmatch(r"-[A-Za-z]*A[A-Za-z]*", w) for w in flags) else [])
+    for place in places:
+        for file in secrets_below(place, home) if os.path.isdir(place) else ():
+            if git_text(folder, "ls-files", "--error-unmatch", "--", file) is None and (force or git_text(folder, "check-ignore", "-q", "--", file) is None):
+                return True
+    return False
+
+
+def sent_environment(name, rest):
+    """6.2.0 (KI-680): all variables go into the pipe of a program that sends: printenv | curl -d @-."""
+    return any(n in ("env", "printenv", "set") and not w or n in ("get-childitem", "gci", "dir", "ls") and any(re.fullmatch(r"(?i)env:[\\/]?", x) for x in w)
+               for n, w in getattr(rest, "fed", ()))
+
+
 def shell_match(m, name, rest, cwd=None, home=""):
     """cmd: regexes for the whole command name (lower case); args: the first non-option words in turn; flags /
     not_flags: regexes, some / no word must match whole; bare: no words at all; arg_search: a regex found in some word;
@@ -3900,8 +4019,17 @@ def shell_match(m, name, rest, cwd=None, home=""):
         return False
     if m.get("arg_search") and not any(re.search(r, a) for r in m["arg_search"] for a in searched(m, rest)):
         return False
-    if m.get("path_args") and not any(path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home)
-                                      for a in path_candidates(name, rest)):
+    if m.get("env_search") and not any(re.search(r, a) for r in m["env_search"] for a in (*set_before(rest), *(w for w in rest if w.startswith("--")))):
+        return False
+    if m.get("sends"):
+        if m.get("path_args") and not sent_environment(name, rest) and not any(
+                path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home) for a in sent_words(name, rest)) and not sent_folder(name, rest, cwd, home):
+            return False
+    elif m.get("adds"):
+        if not added_secrets(rest, cwd, home):
+            return False
+    elif m.get("path_args") and not any(path_word_hit(m["path_args"], m.get("path_except", []), a, cwd, home)
+                                        for a in path_candidates(name, rest)):
         return False
     hit = lambda key: any(re.fullmatch(f, a, re.I) for f in m.get(key, []) for a in rest)
     return (not m.get("flags") or hit("flags")) and not hit("not_flags")
@@ -6880,8 +7008,10 @@ def decide(data, profile, call, rules_path, full=None, held=None):
     # 5.1.0 (KI-296): another rule with a "shown" match (G57) is read the same way, on its own
     other = {r["id"]: [ps_shown(s, [r], cwd, home) for s in scripts] for r in data["rules"] if scripts and r not in secret
              and any(m.get("shown") for m in as_list(r["match"]))}
-    clients = [c for r in data["rules"] for m in as_list(r["match"]) if m.get("sql") for c in m["cmd"]] if shell_call and re.search(r"<<|\||@['\"]", source) else []
+    clients = [c for r in data["rules"] for m in as_list(r["match"]) if m.get("sql") or m.get("sends") for c in m["cmd"]] if shell_call and re.search(r"<<|\||@['\"]", source) else []
     fed = list(fed_text(source, shell)) if clients and re.search(rf"(?i)(?<![\w-])(?:{'|'.join(clients)})(?![\w-])", source) else []  # 6.0.0 (KI-475)
+    if shell_call and shell == "powershell" and NET_SENDS.search(source):
+        fed.append((".net", Args([source])))  # 6.2.0 (KI-680): (New-Object Net.WebClient).UploadFile(...) is code, not a command with words
     coded = python_secret(source, shell, None if source != command else commands, cwd, secret_by_name(secret, cwd, home)) if secret and shell_call else None  # 6.1.0 (KI-563)
     for rule in data["rules"]:
         decision = rule_decision(rule, profile)
@@ -6913,7 +7043,7 @@ def decide(data, profile, call, rules_path, full=None, held=None):
             continue
         for m in as_list(rule["match"]):
             if (m["kind"] == "shell" and rule.get("category") != "secret"
-                    and any(shell_match(m, n, r, cwd, home) for n, r in (commands + fed if m.get("sql") else commands)
+                    and any(shell_match(m, n, r, cwd, home) for n, r in (commands + fed if m.get("sql") or m.get("sends") else commands)
                             if not (read and m.get("shown") and getattr(r, "ps", False)))
                     or m["kind"] == "path" and path_match(m, tool, targets, home)
                     or m["kind"] == "path" and m.get("shell_write") and shell_write_match(m, commands, line_targets + inline, cwd, home, command if shell_call else "")
@@ -7422,9 +7552,13 @@ def released(call, command, shell, now=None, data=None, profile="worker"):
         return command, [], notes
     consent = load_consent()
     out, done = "", []
+    skips, home = [m for r in (data or {}).get("rules", ()) if r.get("category") == "skip" for m in as_list(r["match"]) if m.get("env_search")], rule_path(str(pathlib.Path.home()), None)
+    skips = skips and any(shell_match(m, n, rest, call.get("cwd"), home) for n, rest in simple_commands(command, shell) if n == "git" for m in skips)
     for sep, text, action, _, length, _ in pieces:
         out += sep
-        if action:
+        if action and action["kind"] == "push" and skips:  # 6.2.0 (KI-681): a yes for the push is none for `export HUSKY=0` before it
+            notes.append("這一行先關掉了推送前的檢查，同意過的推送不含這個：拿掉它再推；真的要跳過，寫成 `HUSKY=0 git push …` 一行去問")
+        elif action:
             try:
                 why = action_facts(action, call)
                 if action.get("own"):
@@ -7456,8 +7590,9 @@ SIX = {"force_push": "推送", "push": "推送", "send": "公開或送出", "del
        "rewrite": "改寫歷史", "approval": "改使用者同意的紀錄", "self": "改這個守門", "config": "放寬安全",
        # 6.0.0 (KI-475): gone at once, with no recycle bin and nothing in git
        "data": "刪除資料庫、儲存區或雲端上的東西", "overwrite": "丟掉還沒提交的修改", "mirror": "用鏡像複製刪掉目的地的檔案",
-       "purpose": "換大方向或拿掉他明說要的"}
-RUN_KINDS = ("send", "delete", "tag", "data")  # a yes can be recorded for exactly this line (send, tag, data) or for these files (delete)
+       "purpose": "換大方向或拿掉他明說要的",
+       "leak": "送出密碼或金鑰檔", "skip": "跳過提交或推送前的檢查"}  # 6.2.0 (KI-680, KI-681)
+RUN_KINDS = ("send", "delete", "tag", "data", "leak", "skip")  # a yes can be recorded for exactly this line (send, tag, data, leak, skip) or for these files (delete)
 MCP_ASKED = ("delete", "send", "pay", "config")  # of an MCP tool the Director registers what it does (mcp_question)
 LOOSER = {"bypassPermissions", "dontAsk", "auto", "acceptEdits"}
 
@@ -7754,7 +7889,7 @@ def run_action(text, shell, folder, data, profile="worker"):
                 "called": {full: [word, full.rstrip("/").rsplit("/", 1)[-1]] for word, full in named}}, ""
     if hit and not (hit[0] == "send" and nobody_sees(name, rest)):
         return {"kind": "run", "gone": False, "folder": folder, "names": [line], "words": list(map(str, rest)),
-                "head": None if hit[0] == "data" else first_words(hit[1], name, rest),  # data: never for good
+                "head": None if hit[0] in ("data", "leak") else first_words(hit[1], name, rest),  # data, a credential file: never for good
                 **({"whole": True} if name == "gh" and same_anywhere(rest, text) else {})}, ""
     if name == "git" and git_loses(rest, folder) and git_split(rest)[0] in ("reset", "clean"):
         return None, WIPE  # as 5.1.0: no yes lets it through, for nobody can name what is lost
@@ -8299,7 +8434,9 @@ NOT_YET = "還沒問：先問他（工作線、子代理回報總監），不要
 
 
 FIRST = {"delete": "問他的時候，把每個完整路徑寫進問題：沒寫，他同意了也登記不起來。", "send": "先做只有他看得到的預覽，給他看過再公開。", "pay": "先把資料和總金額備好，一次問完；等他回答時其他事繼續做。", "config": "先把要改什麼備好，一次問完；等他回答時其他事繼續做。",
-         "purpose": "先另開一份試做，兩個成果給他比，再問要不要換。"}
+         "purpose": "先另開一份試做，兩個成果給他比，再問要不要換。",
+         "leak": "多半不用問：只送要的欄位（curl -d @payload.json），檔名寫進 .gitignore 再 git add，進版本的放 .env.example。真的要送這個檔才問他。",
+         "skip": "多半不用問：拿掉跳過的寫法再做一次；檢查沒過就修它指的地方，檢查自己壞了就先修檢查。真的要跳過才問他。"}
 
 
 COPY = "先跑這一行，不用問，照抄："
@@ -8993,7 +9130,7 @@ def unseen_delete(command, shell, data):
     subcommand stands (tool rm x, tool notes delete 3), or None. What it takes away cannot be told from the word, so nobody is stopped: the
     model is told to look first."""
     known = TEXT_COMMANDS | READ_ONLY | READ_JOIN | WRAPPERS | set(SHELL_NAMES) | set(READS_CODE) | PATTERN_FIRST | {"git", "find", "powershell", "pwsh", "cmd", "wsl", "ssh"}
-    rules = [m for r in data["rules"] for m in as_list(r["match"]) if m["kind"] == "shell" and not m.get("deploys")]  # deploys: what else it does nobody looked at
+    rules = [m for r in data["rules"] for m in as_list(r["match"]) if m["kind"] == "shell" and not m.get("deploys") and not m.get("sends")]  # deploys, sends: what else it does nobody looked at
     made = set(re.findall(r"(?:^|[\s;&|(){}])(?:function\s+)?([\w.-]+)\s*\(\s*\)", command)) if shell == "bash" else set()
     for name, rest in simple_commands(FD_DUP.sub(" ", command), shell):
         if not re.fullmatch(r"[a-z][\w.-]*", name) or name in known or name in made or shell == "powershell" and re.fullmatch(r"[a-z]+-[a-z]+", name):
