@@ -1,7 +1,7 @@
 //! dw install: the first time, and every new version. Says what it is going to change, does it, looks whether it works, and goes back by itself when it does not.
 //! It writes into the project only, never into the settings of the user (they hold for every project: that step is the user's own).
 //! The version itself is put in by `dw switch` of the version that comes (store.rs of dw); here is what stands around it.
-use crate::disk::{Place, Whose, each, flat, git, git_ok, json, place, put, read, sha, step, turns, whose, why, written};
+use crate::disk::{Place, Whose, each, flat, git, git_ok, json, place, private, put, read, sha, step, turns, whose, why, written};
 use crate::{Words, health, hide};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -415,7 +415,14 @@ pub fn dw(exe: &Path, words: &[&str], project: &Path, director: &Path) -> Result
             let _ = fs::set_permissions(exe, fs::Permissions::from_mode(mode | 0o755)); // dw 7.0.0 writes its second program without the right to run
         }
     }
+    // dw 7.0.0 writes a file of settings anew and forgets who may read it
+    #[cfg(unix)]
+    let rights: Vec<(PathBuf, fs::Permissions)> = ["cld", "cdx", "agy"].iter().flat_map(|p| settings_of(p)).map(|f| project.join(f)).filter_map(|p| fs::metadata(&p).ok().map(|m| (p, m.permissions()))).collect();
     let done = Command::new(exe).args(words).arg("--project").arg(project).arg("--director").arg(director).output().map_err(|e| format!("{} 開不起來：{e}", exe.display()))?;
+    #[cfg(unix)]
+    for (path, had) in rights.into_iter().filter(|(p, _)| p.is_file()) {
+        fs::set_permissions(&path, had).map_err(|e| why(&path, e))?;
+    }
     let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
     if done.status.success() { Ok(text(&done.stdout)) } else { Err(format!("{}{}", text(&done.stdout), text(&done.stderr)).trim_start_matches("DW: ").to_string()) }
 }
@@ -437,7 +444,7 @@ fn prepared(at: &Place, tree: &Path, pack: &Pack, n: usize) -> Result<Vec<(PathB
     let exe = pack.root.join(PROGRAM);
     let result = (|| {
         let mut out = Vec::new();
-        fs::create_dir_all(&stage).map_err(|e| why(&stage, e))?;
+        private(&stage)?;
         if let Some(file) = made.get("file").and_then(Value::as_str) {
             let mut data = json(&tree.join(file))?.unwrap_or_else(|| Value::Object(Map::new()));
             if !data.is_object() {
@@ -538,6 +545,9 @@ pub fn install(words: &Words) -> Result<(String, i32), String> {
         return Ok((lines.join("\n"), 0));
     }
     let _lock = lock(&dwd)?;
+    for copies in ["install", "before"] {
+        private(&dwd.join(copies))?;
+    }
     if cut_off(&dwd)
         && let Some((_, folder)) = last(&dwd)
     {

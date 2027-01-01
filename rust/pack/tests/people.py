@@ -72,6 +72,8 @@ def from_six(person, platform, edition, care, step, pack):
     notes = ("DIRECTOR/dw/", "DIRECTOR/.gitignore", "DIRECTOR/.dw_state", "DIRECTOR/.bridge_state", "DIRECTOR/audit", "DIRECTOR/evidence")
     now = lambda: ({k: v for k, v in snap(root).items() if not k.startswith(notes) and "__pycache__" not in k}, person.git("config", "--local", "--list"))  # noqa: E731
     clean = now()
+    rights = lambda: [f"{f} {oct((root / f).stat().st_mode & 0o777)}" for f in FILES.values() if oct((root / f).stat().st_mode & 0o777) != clean[0][f][1]]  # noqa: E731
+    write(root / ".git/info/exclude", "".join(f"{f}\n" for f in ["DIRECTOR/", *FILES.values()]))  # the first step of its START.md: git sees none of it
     lab.install(platform, edition, root, person.env)
     wired = lambda: [f for f in FILES.values() if "/DIRECTOR/" in (root / f).read_text("utf-8").replace("\\", "/")] + [k for k in now()[1].splitlines() if k.startswith("hook.dw-")]  # noqa: E731
     was = now()
@@ -79,8 +81,9 @@ def from_six(person, platform, edition, care, step, pack):
     good = "DW_INSTALL: " + ("WAIT_FOR_YOU" if platform in ("cdx", "agy") else "OK")
     code, said, took = care("install", "--pack", pack)
     step("6.2.0 -> 7", code == 0 and good in said, said, took)
+    step("nobody else may read his settings now", not rights(), ", ".join(rights()))
     code, said, took = care("install", "--undo")
-    wrong = [k for k in {*was[0], *now()[0]} if was[0].get(k) != now()[0].get(k)]
+    wrong = [f"{k} {was[0].get(k)} -> {now()[0].get(k)}" for k in {*was[0], *now()[0]} if was[0].get(k) != now()[0].get(k)]
     step("back to 6.2.0, byte for byte", code == 0 and was == now(), said if was == now() else f"{said}\n{wrong[:8]}", took)
     code, said, took = care("install", "--pack", pack)
     step("6.2.0 -> 7 once more", code == 0 and good in said, said, took)
@@ -88,7 +91,7 @@ def from_six(person, platform, edition, care, step, pack):
     step("remove takes both", code == 0 and not wired() and not (root / "DIRECTOR/dw").exists() and not (root / "DIRECTOR/tools").exists(), f"{wired()} {said}", took)
     lost = [k for k in clean[0] if k not in FILES.values() and clean[0][k] != now()[0].get(k)]
     his = [f for f in FILES.values() if "echo mine" not in (root / f).read_text("utf-8")]
-    step("his own files and hooks", not lost and not his, ", ".join(lost + his))
+    step("his own files and hooks", not lost and not his and not rights(), ", ".join(lost + his + rights()))
 
 
 def main():

@@ -72,6 +72,14 @@ pub fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// A folder only he can look into: copies of his settings lie there, and those may hold what nobody else may read.
+pub fn private(folder: &Path) -> Result<(), String> {
+    fs::create_dir_all(folder).map_err(|e| why(folder, e))?;
+    #[cfg(unix)]
+    fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(|e| why(folder, e))?;
+    Ok(())
+}
+
 /// A file that is not there is None; one that cannot be read is an error, never "not there".
 pub fn read(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match fs::read(path) {

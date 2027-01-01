@@ -302,6 +302,17 @@ fn six_in_every_way_it_can_be_written() {
         let text = json!({"z": 1, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [old, his]}]}}).to_string();
         let files = [".claude/settings.local.json", ".claude/settings.json"].map(|f| lab.root.join(f));
         files.iter().for_each(|f| fs::write(f, &text).unwrap());
+        #[cfg(unix)]
+        files.iter().for_each(|f| fs::set_permissions(f, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap());
+        // only he may read them: that stays so, and holds for every copy that is kept of them
+        let secret = |when: &str| {
+            #[cfg(unix)]
+            for at in files.iter().cloned().chain(["install", "before"].map(|d| root.join("DIRECTOR/dw").join(d)).into_iter().filter(|d| d.exists())) {
+                let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&at).unwrap().permissions());
+                assert_eq!(mode & 0o077, 0, "{way}, {when}: {} {mode:o}", at.display());
+            }
+            let _ = when;
+        };
         let zero = lab.snap();
         let count = |want: disk::Whose| {
             let mut all = [0, 0];
@@ -316,11 +327,14 @@ fn six_in_every_way_it_can_be_written() {
         assert!(last_line(&said, "cld"), "{way}: {said}");
         assert_eq!((count(disk::Whose::Old), count(disk::Whose::Other)), ([0, 0], [1, 1]), "{way}: {said}");
         assert!(count(disk::Whose::Dw)[0] >= 1, "{way}");
+        secret("7 is in");
         lab.ok(&["install", "--undo"]);
         assert!(lab.snap() == zero, "{way}: byte for byte");
+        secret("back");
         lab.ok(&["install", "--pack", &pack]);
         lab.ok(&["remove"]);
         assert_eq!((count(disk::Whose::Old), count(disk::Whose::Dw), count(disk::Whose::Other)), ([0, 0], [0, 0], [1, 1]), "{way}");
+        secret("removed");
     }
 }
 
