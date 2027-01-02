@@ -760,7 +760,7 @@
  ],
  "scripts": [
   {
-   "line": "\"C:/Python/python.exe\" -I -X utf8 \"{repo}/a b/tool.py\" --x",
+   "line": "\"<C>/Python/python.exe\" -I -X utf8 \"{repo}/a b/tool.py\" --x",
    "answer": [
     "{repo}/a b/tool.py"
    ]
@@ -842,7 +842,7 @@
    ]
   },
   {
-   "line": "& 'C:\\Python\\python.exe' '-I' '{repo}/s t/u.py'",
+   "line": "& '<C>\\Python\\python.exe' '-I' '{repo}/s t/u.py'",
    "answer": [
     "{repo}/s t/u.py"
    ]
@@ -858,6 +858,1486 @@
    "line": "python tools\\back\\slash.py",
    "answer": [
     "{repo}/tools/back/slash.py"
+   ]
+  }
+ ],
+ "tidy": [
+  {
+   "text": "A: b\n\n## Log\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n- [x] no day at all\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "A: b\n\n## Log\n> RESUME_ARCHIVED: [x] 2026-12-10 part | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=34ec34a880b745e9\n> RESUME_ARCHIVED: [x] 2026-12-11 part | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=0d3f6297e6e434d0\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n- [x] no day at all\n",
+    "moved": [
+     [
+      4,
+      4
+     ],
+     [
+      5,
+      5
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "A: b\n\n## Log\n- [x] no day at all\n\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "A: b\n\n## Log\n- [x] no day at all\n\n> RESUME_ARCHIVED: [x] 2026-12-10 part | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=34ec34a880b745e9\n> RESUME_ARCHIVED: [x] 2026-12-11 part | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=0d3f6297e6e434d0\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+    "moved": [
+     [
+      6,
+      6
+     ],
+     [
+      7,
+      7
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "A: b\n\n## Log\nUPDATED: 2026-12-30\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "A: b\n\n## Log\nUPDATED: 2026-12-30\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "A: b\n\n## Log\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n\n  UPDATED: 2026-12-30\n- [x] 2026-10-01 old\n\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "A: b\n\n## Log\n> RESUME_ARCHIVED: [x] 2026-12-10 part | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=34ec34a880b745e9\n> RESUME_ARCHIVED: [x] 2026-12-11 part | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=0d3f6297e6e434d0\n> RESUME_ARCHIVED: [x] 2026-12-12 part | 2026-12-12 | RESUME_HISTORY_20270102.md | sha256=8f982c278c33ed25\n- [x] 2026-12-13 part\n\n  UPDATED: 2026-12-30\n- [x] 2026-10-01 old\n\n> RESUME_ARCHIVED: [x] 2026-12-10 part | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=34ec34a880b745e9\n> RESUME_ARCHIVED: [x] 2026-12-11 part | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=0d3f6297e6e434d0\n> RESUME_ARCHIVED: [x] 2026-12-12 part | 2026-12-12 | RESUME_HISTORY_20270102.md | sha256=8f982c278c33ed25\n- [x] 2026-12-13 part\n",
+    "moved": [
+     [
+      4,
+      4
+     ],
+     [
+      5,
+      5
+     ],
+     [
+      6,
+      6
+     ],
+     [
+      12,
+      12
+     ],
+     [
+      13,
+      13
+     ],
+     [
+      14,
+      14
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "A: b\n\n## 待辦\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n\n## Log\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "A: b\n\n## 待辦\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n\n## Log\n> RESUME_ARCHIVED: [x] 2026-12-10 part | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=34ec34a880b745e9\n> RESUME_ARCHIVED: [x] 2026-12-11 part | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=0d3f6297e6e434d0\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+    "moved": [
+     [
+      10,
+      10
+     ],
+     [
+      11,
+      11
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n\n> RESUME_ARCHIVED: [x] 2026-12-10 part | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=34ec34a880b745e9\n> RESUME_ARCHIVED: [x] 2026-12-11 part | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=0d3f6297e6e434d0\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+    "moved": [
+     [
+      6,
+      6
+     ],
+     [
+      7,
+      7
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "# T\n- [x] 2026-12-10 part\n- [x] 2026-12-11 part\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "# T\n> RESUME_ARCHIVED: [x] 2026-12-10 part | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=34ec34a880b745e9\n> RESUME_ARCHIVED: [x] 2026-12-11 part | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=0d3f6297e6e434d0\n- [x] 2026-12-12 part\n- [x] 2026-12-13 part\n",
+    "moved": [
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "- x2026-10-055  OPEN question\n  more of it 2026.11.15\n  - [ ] 2026.11.27 UPDATED: 2026-12-30\n## Log\n[X]12-22 blocked by rain\n> 2026.11.11: DONE  現況不明\n- [x] 2026-12-08 UPDATED: 2026-12-30\n> **DONE** 2026/12/15 UPDATED: 2026-12-30\n  more of it ordinary\n",
+   "keep": 10,
+   "done": [
+    [
+     25,
+     27
+    ],
+    [
+     23,
+     23
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "- x2026-10-055  OPEN question\n  more of it 2026.11.15\n  - [ ] 2026.11.27 UPDATED: 2026-12-30\n## Log\n[X]12-22 blocked by rain\n> 2026.11.11: DONE  現況不明\n- [x] 2026-12-08 UPDATED: 2026-12-30\n> **DONE** 2026/12/15 UPDATED: 2026-12-30\n  more of it ordinary\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "1. 12-09  待辦: ask\n1. [X]20261223 TODO later\n  more of it 2026/12/24\n\n1. 2026/12/28 DONE:  blocked by rain\n* DONEx  現況不明\n12) DONE: 2026-12-12 built the field\n  more of it 12-01\n- [ ]  UPDATED: 2026-12-30\n- 2026.11.17:  OPEN question\n  more of it blocked by rain\n1. [x]  待辦: ask\n  more of it ordinary\n\n",
+   "keep": 3,
+   "done": [
+    [
+     7,
+     9
+    ],
+    [
+     9,
+     11
+    ]
+   ],
+   "rule": "ordinary、field",
+   "answer": {
+    "text": "1. 12-09  待辦: ask\n1. [X]20261223 TODO later\n  more of it 2026/12/24\n\n1. 2026/12/28 DONE:  blocked by rain\n* DONEx  現況不明\n12) DONE: 2026-12-12 built the field\n  more of it 12-01\n- [ ]  UPDATED: 2026-12-30\n- 2026.11.17:  OPEN question\n  more of it blocked by rain\n1. [x]  待辦: ask\n  more of it ordinary\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\r\nDOING: now Before: (2026-12-18 10:00) state 0 Before: (2026-12-17 10:00) state 1 Before: (2026-12-16 10:00) state 2 Before: (12-15 10:00) state 3 Before: (2026-12-14 10:00) state 4 Before: (2026-12-13 10:00) state 5\r\nNEXT_STEP: now Before: (12-21 10:00) state 0\r\nCOMMS: now Before: (12-12 10:00) state 0\r\n",
+   "keep": 1,
+   "done": [
+    [
+     9,
+     9
+    ],
+    [
+     23,
+     25
+    ]
+   ],
+   "rule": "off",
+   "answer": {
+    "text": "PROGRESS: now\r\nDOING: now Before: (2026-12-18 10:00) state 0 [RESUME_ARCHIVED: 5 older entries | 2026-12-17 | RESUME_HISTORY_20270102.md | sha256=b04b85904e721d06]\r\nNEXT_STEP: now Before: (12-21 10:00) state 0\r\nCOMMS: now Before: (12-12 10:00) state 0\r\n",
+    "moved": [
+     [
+      2,
+      2
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "  - 12-04  TODO later\r\n1. 2026.11.22 修好了護網 | 三題\r\n- [ ]  TODO later\r\n  more of it 2026.11.19\r\n20261222 done  OPEN question\r\nDONE 20261223 OPEN question\r\n### Log\r\n\r\n> [ ] 2026-13-03 OPEN question\r\n1. 2026.11.6:  現況不明\r\n- 2026/12/19 done  ordinary\r\n\r\n## [x] old\r\n* DONEx 2026/12/25 UPDATED: 2026-12-30\r\n1. DONEx x2026-10-125 OPEN question\r\n* [X] built the field\r\n\r\n## DONE\r\n\r\n- 20261203: [x]  TODO later\r\n> done 2026-12-19 built the field\r\n  more of it 2026-13-06\r\n1. 20261207:  現況不明\r\n  - (2026-12-24 10:53) done  修好了護網 | 三題\r\n  - DONE  OPEN question\r\nx2026-10-015 現況不明\r\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\r\n",
+   "keep": 2,
+   "done": [],
+   "rule": "off",
+   "answer": {
+    "text": "  - 12-04  TODO later\r\n1. 2026.11.22 修好了護網 | 三題\r\n- [ ]  TODO later\r\n  more of it 2026.11.19\r\n20261222 done  OPEN question\r\nDONE 20261223 OPEN question\r\n### Log\r\n\r\n> [ ] 2026-13-03 OPEN question\r\n1. 2026.11.6:  現況不明\r\n- 2026/12/19 done  ordinary\r\n\r\n## [x] old\r\n* DONEx 2026/12/25 UPDATED: 2026-12-30\r\n1. DONEx x2026-10-125 OPEN question\r\n* [X] built the field\r\n\r\n## DONE\r\n\r\n- 20261203: [x]  TODO later\r\n> done 2026-12-19 built the field\r\n  more of it 2026-13-06\r\n1. 20261207:  現況不明\r\n  - (2026-12-24 10:53) done  修好了護網 | 三題\r\n  - DONE  OPEN question\r\nx2026-10-015 現況不明\r\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\r\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "1. 2026-12-07: done  blocked by rain\n1. DONE: 2026-13-24 blocked by rain\n  - (2026-12-23 10:40) DONE  blocked by rain\n  - 2026.11.25:  UPDATED: 2026-12-30\n\n",
+   "keep": 3,
+   "done": [],
+   "rule": "off",
+   "answer": {
+    "text": "1. 2026-12-07: done  blocked by rain\n1. DONE: 2026-13-24 blocked by rain\n  - (2026-12-23 10:40) DONE  blocked by rain\n  - 2026.11.25:  UPDATED: 2026-12-30\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now\nNEXT_STEP: now Before: (2026-12-15 10:00) state 0 Before: (12-14 10:00) state 1 Before: (12-13 10:00) state 2 Before: (12-12 10:00) state 3 Before: (12-11 10:00) state 4 Before: (2026-12-10 10:00) state 5\nCOMMS: now Before: (12-13 10:00) state 0 Before: (12-12 10:00) state 1 Before: (2026-12-11 10:00) state 2 Before: (2026-12-10 10:00) state 3\n#DONE\n- 12-11 [ ]  修好了護網 | 三題\n- DONE x2026-10-245 blocked by rain\n  more of it 修好了護網 | 三題\n  - (2026-12-03 10:37) done  UPDATED: 2026-12-30\n  more of it x2026-10-075\n\n> DONE:  ordinary\n*  UPDATED: 2026-12-30\n> [ ]  blocked by rain\n  more of it 2026-12-21\n12) 20261202 DONEx  UPDATED: 2026-12-30\n-  現況不明\n  more of it blocked by rain\n",
+   "keep": 1,
+   "done": [
+    [
+     19,
+     19
+    ],
+    [
+     6,
+     6
+    ]
+   ],
+   "rule": "off",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now\nNEXT_STEP: now Before: (2026-12-15 10:00) state 0 [RESUME_ARCHIVED: 5 older entries | 12-14 | RESUME_HISTORY_20270102.md | sha256=c34eb6d9d809b545]\nCOMMS: now Before: (12-13 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 12-12 | RESUME_HISTORY_20270102.md | sha256=a3a0f6144d07066d]\n#DONE\n- 12-11 [ ]  修好了護網 | 三題\n- DONE x2026-10-245 blocked by rain\n  more of it 修好了護網 | 三題\n  - (2026-12-03 10:37) done  UPDATED: 2026-12-30\n  more of it x2026-10-075\n\n> DONE:  ordinary\n*  UPDATED: 2026-12-30\n> [ ]  blocked by rain\n  more of it 2026-12-21\n12) 20261202 DONEx  UPDATED: 2026-12-30\n-  現況不明\n  more of it blocked by rain\n",
+    "moved": [
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-15 10:00) state 0 Before: (2026-12-14 10:00) state 1 Before: (2026-12-13 10:00) state 2 Before: (2026-12-30 10:00) state 3\nDOING: now Before: (2026-12-18 10:00) state 0 Before: (12-17 10:00) state 1 Before: (2026-12-16 10:00) state 2 Before: (2026-12-15 10:00) state 3 Before: (2026-12-14 10:00) state 4 Before: (12-13 10:00) state 5\nNEXT_STEP: now Before: (2026-12-30 10:00) state 0 Before: (12-24 10:00) state 1 Before: (2026-12-23 10:00) state 2 Before: (2026-12-22 10:00) state 3\nCOMMS: now Before: (12-13 10:00) state 0 Before: (12-12 10:00) state 1 Before: (2026-12-11 10:00) state 2 Before:  Before: (12-09 10:00) state 4 Before: (12-08 10:00) state 5\n\n# Log\n\n12) 2026-12-21: done  ordinary\n12) x2026-10-115:  built the field\n  more of it UPDATED: 2026-12-30\n(2026-12-22 10:56) **DONE**  修好了護網 | 三題\n  more of it 2026-13-07\n12)  built the field\n  more of it (2026-12-09 10:57)\n- 2026-12-12 DONE  UPDATED: 2026-12-30\n\n1. 2026/12/6: **DONE**  TODO later\n> 20261224: done  待辦: ask\n- (2026-12-06 10:49) [X] UPDATED: 2026-12-30\n> 2026-12-14 **DONE**  修好了護網 | 三題\n  more of it 待辦: ask\n\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\n",
+   "keep": 10,
+   "done": [],
+   "rule": "ordinary、field",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-15 10:00) state 0 Before: (2026-12-14 10:00) state 1 Before: (2026-12-13 10:00) state 2 Before: (2026-12-30 10:00) state 3\nDOING: now Before: (2026-12-18 10:00) state 0 Before: (12-17 10:00) state 1 Before: (2026-12-16 10:00) state 2 Before: (2026-12-15 10:00) state 3 Before: (2026-12-14 10:00) state 4 Before: (12-13 10:00) state 5\nNEXT_STEP: now Before: (2026-12-30 10:00) state 0 Before: (12-24 10:00) state 1 Before: (2026-12-23 10:00) state 2 Before: (2026-12-22 10:00) state 3\nCOMMS: now Before: (12-13 10:00) state 0 Before: (12-12 10:00) state 1 Before: (2026-12-11 10:00) state 2 Before:  Before: (12-09 10:00) state 4 Before: (12-08 10:00) state 5\n\n# Log\n\n12) 2026-12-21: done  ordinary\n12) x2026-10-115:  built the field\n  more of it UPDATED: 2026-12-30\n(2026-12-22 10:56) **DONE**  修好了護網 | 三題\n  more of it 2026-13-07\n12)  built the field\n  more of it (2026-12-09 10:57)\n- 2026-12-12 DONE  UPDATED: 2026-12-30\n\n1. 2026/12/6: **DONE**  TODO later\n> 20261224: done  待辦: ask\n- (2026-12-06 10:49) [X] UPDATED: 2026-12-30\n> 2026-12-14 **DONE**  修好了護網 | 三題\n  more of it 待辦: ask\n\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-12 10:00) state 0 Before: (2026-12-11 10:00) state 1 Before: (12-10 10:00) state 2 Before: (12-09 10:00) state 3 Before: (2026-12-08 10:00) state 4 Before: (12-07 10:00) state 5\nDOING: now Before: (2026-12-28 10:00) state 0 Before: (12-30 10:00) state 1 Before: (12-26 10:00) state 2 Before: (12-25 10:00) state 3 Before: (2026-12-24 10:00) state 4 Before: (12-23 10:00) state 5\nNEXT_STEP: now Before: (2026-12-21 10:00) state 0\nCOMMS: now Before: (2026-12-25 10:00) state 0 Before: (2026-12-24 10:00) state 1 Before: (12-23 10:00) state 2 Before: (12-22 10:00) state 3\n### 2026-12-01 DONE\n>  修好了護網 | 三題\n12) (2026-12-16 10:49) done  UPDATED: 2026-12-30\n  more of it built the field\n- 2026/12/10 done  TODO later\n\n  - [X]2026-13-22 blocked by rain\n\n#DONE\n\n- DONE: (2026-12-21 10:16) 待辦: ask\n  more of it 修好了護網 | 三題\n  - DONE:  UPDATED: 2026-12-30\n  - 2026-13-02:  TODO later\n\n* DONE:  ordinary\n- **DONE**  現況不明\n  more of it 20261213\n\n",
+   "keep": 10,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-12 10:00) state 0 Before: (2026-12-11 10:00) state 1 Before: (12-10 10:00) state 2 Before: (12-09 10:00) state 3 Before: (2026-12-08 10:00) state 4 Before: (12-07 10:00) state 5\nDOING: now Before: (2026-12-28 10:00) state 0 Before: (12-30 10:00) state 1 Before: (12-26 10:00) state 2 Before: (12-25 10:00) state 3 Before: (2026-12-24 10:00) state 4 Before: (12-23 10:00) state 5\nNEXT_STEP: now Before: (2026-12-21 10:00) state 0\nCOMMS: now Before: (2026-12-25 10:00) state 0 Before: (2026-12-24 10:00) state 1 Before: (12-23 10:00) state 2 Before: (12-22 10:00) state 3\n### 2026-12-01 DONE\n>  修好了護網 | 三題\n12) (2026-12-16 10:49) done  UPDATED: 2026-12-30\n  more of it built the field\n- 2026/12/10 done  TODO later\n\n  - [X]2026-13-22 blocked by rain\n\n#DONE\n\n- DONE: (2026-12-21 10:16) 待辦: ask\n  more of it 修好了護網 | 三題\n  - DONE:  UPDATED: 2026-12-30\n  - 2026-13-02:  TODO later\n\n* DONE:  ordinary\n- **DONE**  現況不明\n  more of it 20261213\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-20 10:00) state 0 Before: (12-19 10:00) state 1 Before:  Before: (2026-12-17 10:00) state 3 Before: (2026-12-16 10:00) state 4 Before: (2026-12-15 10:00) state 5\r\nDOING: now Before: (2026-12-22 10:00) state 0 Before: (12-21 10:00) state 1 Before: (12-20 10:00) state 2 Before: (2026-12-19 10:00) state 3 Before: (2026-12-18 10:00) state 4 Before: (2026-12-17 10:00) state 5\r\nNEXT_STEP: now Before: (2026-12-16 10:00) state 0\r\nCOMMS: now\r\n\r\n### Open points\r\n1. (2026-12-12 10:55): done  blocked by rain\r\n\r\n",
+   "keep": 2,
+   "done": [
+    [
+     18,
+     19
+    ],
+    [
+     8,
+     8
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-20 10:00) state 0 Before: (12-19 10:00) state 1 Before:  Before: (2026-12-17 10:00) state 3 Before: (2026-12-16 10:00) state 4 Before: (2026-12-15 10:00) state 5\r\nDOING: now Before: (2026-12-22 10:00) state 0 Before: (12-21 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 12-20 | RESUME_HISTORY_20270102.md | sha256=ceb4db19edb5852c]\r\nNEXT_STEP: now Before: (2026-12-16 10:00) state 0\r\nCOMMS: now\r\n\r\n### Open points\r\n1. (2026-12-12 10:55): done  blocked by rain\r\n\r\n",
+    "moved": [
+     [
+      2,
+      2
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-21 10:00) state 0 Before: (12-20 10:00) state 1 Before: (12-19 10:00) state 2 Before: (12-18 10:00) state 3\nDOING: now Before: (2026-12-28 10:00) state 0 Before: (2026-12-27 10:00) state 1 Before: (12-26 10:00) state 2 Before: (12-25 10:00) state 3\nNEXT_STEP: now Before: (12-17 10:00) state 0\nCOMMS: now Before: (12-17 10:00) state 0 Before: (2026-12-16 10:00) state 1 Before: (12-15 10:00) state 2 Before: (2026-12-14 10:00) state 3\n* 2026-12-03 DONE:  現況不明\n  - 12-25  現況不明\n  - [ ] 2026/12/2 UPDATED: 2026-12-30\n[x] x2026-10-185 待辦: ask\n\n### DONE\n* 12-21: done  TODO later\n  more of it 待辦: ask\n12) done  built the field\n* 12-14 DONE  修好了護網 | 三題\n  more of it built the field\n* 2026-12-20 [x]  現況不明\n\n### Log\n\n12) 2026-13-23: DONE:  ordinary\n  more of it 12-03\n- 20261210: [x]  built the field\n  more of it 修好了護網 | 三題\n20261219 built the field\n2026/12/2 [x]  現況不明\n  more of it (2026-12-25 10:57)\n1. DONE:  現況不明\n- **DONE** 2026/12/15 ordinary\n  more of it 現況不明\n\n  - (2026-12-08 10:54) done  UPDATED: 2026-12-30\n  more of it 現況不明\n12) 12-23 [X] UPDATED: 2026-12-30\n* 2026/12/11: DONEx  built the field\n  more of it built the field\n12) 12-22 DONEx  TODO later\n\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-21 10:00) state 0 Before: (12-20 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 12-19 | RESUME_HISTORY_20270102.md | sha256=eefa47ca479ab5d0]\nDOING: now Before: (2026-12-28 10:00) state 0 Before: (2026-12-27 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 12-26 | RESUME_HISTORY_20270102.md | sha256=ac82a6ef333cf38f]\nNEXT_STEP: now Before: (12-17 10:00) state 0\nCOMMS: now Before: (12-17 10:00) state 0 Before: (2026-12-16 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 12-15 | RESUME_HISTORY_20270102.md | sha256=351497b6defddefd]\n* 2026-12-03 DONE:  現況不明\n  - 12-25  現況不明\n  - [ ] 2026/12/2 UPDATED: 2026-12-30\n[x] x2026-10-185 待辦: ask\n\n### DONE\n* 12-21: done  TODO later\n  more of it 待辦: ask\n12) done  built the field\n* 12-14 DONE  修好了護網 | 三題\n  more of it built the field\n* 2026-12-20 [x]  現況不明\n\n### Log\n\n12) 2026-13-23: DONE:  ordinary\n  more of it 12-03\n> RESUME_ARCHIVED: 20261210: [x] built the field | 2026-12-25 | RESUME_HISTORY_20270102.md | sha256=df5045b4e82f989b\n1. DONE:  現況不明\n> RESUME_ARCHIVED: DONE** 2026/12/15 ordinary | 2026-12-15 | RESUME_HISTORY_20270102.md | sha256=e3d07afeec331a83\n\n  - (2026-12-08 10:54) done  UPDATED: 2026-12-30\n  more of it 現況不明\n12) 12-23 [X] UPDATED: 2026-12-30\n* 2026/12/11: DONEx  built the field\n  more of it built the field\n12) 12-22 DONEx  TODO later\n\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      22,
+      26
+     ],
+     [
+      28,
+      29
+     ]
+    ],
+    "ask": [
+     [
+      34,
+      35
+     ]
+    ]
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-25 10:00) state 0\nDOING: now\nNEXT_STEP: now Before: (2026-12-28 10:00) state 0\nCOMMS: now Before: (2026-12-21 10:00) state 0 Before: (2026-12-20 10:00) state 1 Before: (2026-12-19 10:00) state 2 Before: (12-18 10:00) state 3\n\n[X]2026/12/7 現況不明\n  more of it (2026-12-20 10:35)\n* 2026.11.22 ordinary\n  more of it 修好了護網 | 三題\n  - [X] UPDATED: 2026-12-30\n  more of it 2026-12-27\n\n# 未結\n  - 2026-12-02 [ ]  修好了護網 | 三題\n  more of it 修好了護網 | 三題\n\n12) x2026-10-105 [x]  OPEN question\n  more of it blocked by rain\n  - 2026-13-13: DONE  blocked by rain\n  more of it 2026-12-07\n  - done 12-04 built the field\n  more of it (2026-12-19 10:56)\n  - [x]  ordinary\n\n#未結\n12) DONE  待辦: ask\n  - **DONE**  blocked by rain\n12) 2026-12-18 **DONE**  OPEN question\n  - 20261223: [ ]  修好了護網 | 三題\n  more of it x2026-10-095\n- 2026/12/16: [x]  待辦: ask\n\n### DONE\n* 2026-12-22 現況不明\n  more of it x2026-10-035\n",
+   "keep": 10,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-25 10:00) state 0\nDOING: now\nNEXT_STEP: now Before: (2026-12-28 10:00) state 0\nCOMMS: now Before: (2026-12-21 10:00) state 0 Before: (2026-12-20 10:00) state 1 Before: (2026-12-19 10:00) state 2 Before: (12-18 10:00) state 3\n\n[X]2026/12/7 現況不明\n  more of it (2026-12-20 10:35)\n* 2026.11.22 ordinary\n  more of it 修好了護網 | 三題\n  - [X] UPDATED: 2026-12-30\n  more of it 2026-12-27\n\n# 未結\n  - 2026-12-02 [ ]  修好了護網 | 三題\n  more of it 修好了護網 | 三題\n\n12) x2026-10-105 [x]  OPEN question\n  more of it blocked by rain\n  - 2026-13-13: DONE  blocked by rain\n  more of it 2026-12-07\n  - done 12-04 built the field\n  more of it (2026-12-19 10:56)\n  - [x]  ordinary\n\n#未結\n12) DONE  待辦: ask\n  - **DONE**  blocked by rain\n12) 2026-12-18 **DONE**  OPEN question\n  - 20261223: [ ]  修好了護網 | 三題\n  more of it x2026-10-095\n- 2026/12/16: [x]  待辦: ask\n\n### DONE\n* 2026-12-22 現況不明\n  more of it x2026-10-035\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-23 10:00) state 0 Before: (12-22 10:00) state 1 Before: (12-21 10:00) state 2 Before: (2026-12-20 10:00) state 3 Before: (2026-12-19 10:00) state 4 Before: (2026-12-18 10:00) state 5\nDOING: now Before: (12-28 10:00) state 0 Before: (2026-12-27 10:00) state 1 Before: (2026-12-26 10:00) state 2 Before: (12-25 10:00) state 3 Before: (12-30 10:00) state 4 Before: (12-23 10:00) state 5\nNEXT_STEP: now\nCOMMS: now Before: (2026-12-16 10:00) state 0\n\n#DONE\n> 2026-12-28: [ ]  TODO later\n> [X] UPDATED: 2026-12-30\n  - done  blocked by rain\n  more of it UPDATED: 2026-12-30\n2026/12/6 DONEx  built the field\n  more of it 2026-12-27\n* DONEx 20261213 待辦: ask\n  more of it (2026-12-26 10:32)\n*  UPDATED: 2026-12-30\n  more of it TODO later\n\n## Open points\n 現況不明\n  more of it 12-04\n1. [ ]  待辦: ask\n  more of it 20261215\nx2026-10-115 [ ]  TODO later\n\n# [x] old\n  - (2026-12-19 10:46) OPEN question\n  more of it UPDATED: 2026-12-30\n1. 2026-12-04  現況不明\n- 2026-13-18: **DONE**  blocked by rain\n\n",
+   "keep": 2,
+   "done": [
+    [
+     10,
+     12
+    ],
+    [
+     20,
+     20
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-23 10:00) state 0 Before: (12-22 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 12-21 | RESUME_HISTORY_20270102.md | sha256=2955f594476dd28a]\nDOING: now Before: (12-28 10:00) state 0 Before: (2026-12-27 10:00) state 1 Before: (2026-12-26 10:00) state 2 Before: (12-25 10:00) state 3 Before: (12-30 10:00) state 4 Before: (12-23 10:00) state 5\nNEXT_STEP: now\nCOMMS: now Before: (2026-12-16 10:00) state 0\n\n#DONE\n> 2026-12-28: [ ]  TODO later\n> [X] UPDATED: 2026-12-30\n  - done  blocked by rain\n  more of it UPDATED: 2026-12-30\n2026/12/6 DONEx  built the field\n  more of it 2026-12-27\n* DONEx 20261213 待辦: ask\n  more of it (2026-12-26 10:32)\n*  UPDATED: 2026-12-30\n  more of it TODO later\n\n## Open points\n 現況不明\n  more of it 12-04\n1. [ ]  待辦: ask\n  more of it 20261215\nx2026-10-115 [ ]  TODO later\n\n# [x] old\n  - (2026-12-19 10:46) OPEN question\n  more of it UPDATED: 2026-12-30\n1. 2026-12-04  現況不明\n- 2026-13-18: **DONE**  blocked by rain\n\n",
+    "moved": [
+     [
+      1,
+      1
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now Before: (2026-12-08 10:00) state 0 Before: (12-07 10:00) state 1 Before: (2026-12-06 10:00) state 2 Before: (12-05 10:00) state 3 Before: (2026-12-04 10:00) state 4 Before: (12-03 10:00) state 5\nNEXT_STEP: now Before: (2026-12-12 10:00) state 0 Before: (12-11 10:00) state 1 Before: (2026-12-10 10:00) state 2 Before: (2026-12-09 10:00) state 3\nCOMMS: now Before: (2026-12-30 10:00) state 0\n\n# Open points\n\n12-14: [ ]  現況不明\n  more of it 20261207\n> (2026-12-10 10:29): DONE  built the field\n> [X] ordinary\n  -  修好了護網 | 三題\n- 20261204  built the field\n\n### 2026-12-01 DONE\n\n- **DONE**  UPDATED: 2026-12-30\n1. 2026-13-21  待辦: ask\n  more of it 2026-13-09\n2026/12/24 [x]  TODO later\n* (2026-12-05 10:44): **DONE**  OPEN question\ndone  OPEN question\n\n",
+   "keep": 2,
+   "done": [],
+   "rule": "ordinary、field",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now Before: (2026-12-08 10:00) state 0 Before: (12-07 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 2026-12-06 | RESUME_HISTORY_20270102.md | sha256=9c8de27091e2ea17]\nNEXT_STEP: now Before: (2026-12-12 10:00) state 0 Before: (12-11 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=e8fe54fa6b9c47f1]\nCOMMS: now Before: (2026-12-30 10:00) state 0\n\n# Open points\n\n12-14: [ ]  現況不明\n  more of it 20261207\n> (2026-12-10 10:29): DONE  built the field\n> [X] ordinary\n  -  修好了護網 | 三題\n- 20261204  built the field\n\n### 2026-12-01 DONE\n\n- **DONE**  UPDATED: 2026-12-30\n1. 2026-13-21  待辦: ask\n  more of it 2026-13-09\n2026/12/24 [x]  TODO later\n* (2026-12-05 10:44): **DONE**  OPEN question\ndone  OPEN question\n\n",
+    "moved": [
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-19 10:00) state 0 Before: (2026-12-18 10:00) state 1 Before: (12-17 10:00) state 2 Before: (12-16 10:00) state 3\nDOING: now Before: (2026-12-14 10:00) state 0\nNEXT_STEP: now Before: (2026-12-08 10:00) state 0 Before: (2026-12-07 10:00) state 1 Before: (12-06 10:00) state 2 Before: (12-05 10:00) state 3\nCOMMS: now Before: (12-25 10:00) state 0 Before: (2026-12-24 10:00) state 1 Before: (12-23 10:00) state 2 Before: (2026-12-22 10:00) state 3 Before: (12-21 10:00) state 4 Before: (2026-12-20 10:00) state 5\n\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-19 10:00) state 0 Before: (2026-12-18 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 12-17 | RESUME_HISTORY_20270102.md | sha256=42ae0cebab63fb1a]\nDOING: now Before: (2026-12-14 10:00) state 0\nNEXT_STEP: now Before: (2026-12-08 10:00) state 0 Before: (2026-12-07 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 12-06 | RESUME_HISTORY_20270102.md | sha256=19ea56b8b8b904f2]\nCOMMS: now Before: (12-25 10:00) state 0 Before: (2026-12-24 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 12-23 | RESUME_HISTORY_20270102.md | sha256=94f245dfa1ca1a6e]\n\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-11 10:00) state 0 Before: (2026-12-10 10:00) state 1 Before: (12-09 10:00) state 2 Before: (12-08 10:00) state 3 Before: (2026-12-07 10:00) state 4 Before: (2026-12-06 10:00) state 5\nDOING: now Before: (12-11 10:00) state 0\nNEXT_STEP: now\nCOMMS: now Before: (12-12 10:00) state 0\n\n## 2026-12-01 DONE\n12) [ ] 20261223 UPDATED: 2026-12-30\n  - 20261201: done  ordinary\n> [X]2026.11.23 ordinary\n- done 2026.11.20 built the field\n1. x2026-10-105 [X] ordinary\n\n### [x] old\n\n1. 2026.11.25 ordinary\n[x]  blocked by rain\n  - 12-22 DONEx  OPEN question\n* 2026/12/16: DONE  UPDATED: 2026-12-30\n  more of it UPDATED: 2026-12-30\n\n",
+   "keep": 10,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-11 10:00) state 0 Before: (2026-12-10 10:00) state 1 Before: (12-09 10:00) state 2 Before: (12-08 10:00) state 3 Before: (2026-12-07 10:00) state 4 Before: (2026-12-06 10:00) state 5\nDOING: now Before: (12-11 10:00) state 0\nNEXT_STEP: now\nCOMMS: now Before: (12-12 10:00) state 0\n\n## 2026-12-01 DONE\n12) [ ] 20261223 UPDATED: 2026-12-30\n  - 20261201: done  ordinary\n> [X]2026.11.23 ordinary\n- done 2026.11.20 built the field\n1. x2026-10-105 [X] ordinary\n\n### [x] old\n\n1. 2026.11.25 ordinary\n[x]  blocked by rain\n  - 12-22 DONEx  OPEN question\n* 2026/12/16: DONE  UPDATED: 2026-12-30\n  more of it UPDATED: 2026-12-30\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-25 10:00) state 0\nDOING: now Before: (2026-12-18 10:00) state 0 Before:  Before: (2026-12-16 10:00) state 2 Before: (2026-12-15 10:00) state 3 Before: (2026-12-14 10:00) state 4 Before: (12-13 10:00) state 5\nNEXT_STEP: now\nCOMMS: now Before: (2026-12-09 10:00) state 0 Before: (2026-12-08 10:00) state 1 Before: (2026-12-07 10:00) state 2 Before: (12-06 10:00) state 3 Before: (2026-12-05 10:00) state 4 Before: \n\n> DONE x2026-10-145 UPDATED: 2026-12-30\n* 2026-13-01 **DONE**  修好了護網 | 三題\n12-23  UPDATED: 2026-12-30\n- DONEx 12-24 UPDATED: 2026-12-30\n  more of it (2026-12-11 10:25)\n# DONE\n2026.11.23: [x]  built the field\n  more of it 2026-13-25\n1. done 12-06 ordinary\n* DONEx  blocked by rain\n* **DONE**  修好了護網 | 三題\nx2026-10-275: done  blocked by rain\n  more of it (2026-12-23 10:55)\n  - **DONE** 20261210 OPEN question\n  more of it built the field\n\n",
+   "keep": 10,
+   "done": [
+    [
+     13,
+     14
+    ],
+    [
+     28,
+     29
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-25 10:00) state 0\nDOING: now Before: (2026-12-18 10:00) state 0 Before:  Before: (2026-12-16 10:00) state 2 Before: (2026-12-15 10:00) state 3 Before: (2026-12-14 10:00) state 4 Before: (12-13 10:00) state 5\nNEXT_STEP: now\nCOMMS: now Before: (2026-12-09 10:00) state 0 Before: (2026-12-08 10:00) state 1 Before: (2026-12-07 10:00) state 2 Before: (12-06 10:00) state 3 Before: (2026-12-05 10:00) state 4 Before: \n\n> DONE x2026-10-145 UPDATED: 2026-12-30\n* 2026-13-01 **DONE**  修好了護網 | 三題\n12-23  UPDATED: 2026-12-30\n- DONEx 12-24 UPDATED: 2026-12-30\n  more of it (2026-12-11 10:25)\n# DONE\n2026.11.23: [x]  built the field\n  more of it 2026-13-25\n1. done 12-06 ordinary\n* DONEx  blocked by rain\n* **DONE**  修好了護網 | 三題\nx2026-10-275: done  blocked by rain\n  more of it (2026-12-23 10:55)\n  - **DONE** 20261210 OPEN question\n  more of it built the field\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "# Log\n\n  - DONE  OPEN question\n  - 12-10: [ ]  OPEN question\n  - 20261210 [x]  現況不明\n20261222 DONE  現況不明\n  more of it OPEN question\n- 2026/12/1: DONE:  UPDATED: 2026-12-30\n  more of it 20261217\n1. DONE:  修好了護網 | 三題\n\n#Open points\n\n12) (2026-12-21 10:28): **DONE**  OPEN question\n  more of it 待辦: ask\n> DONEx  blocked by rain\n12) DONE 2026-12-21 現況不明\n> 2026/12/2 DONEx  現況不明\n1. DONE: 2026-13-16 待辦: ask\n12) (2026-12-08 10:25) DONEx  待辦: ask\n",
+   "keep": 3,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "# Log\n\n  - DONE  OPEN question\n  - 12-10: [ ]  OPEN question\n  - 20261210 [x]  現況不明\n20261222 DONE  現況不明\n  more of it OPEN question\n- 2026/12/1: DONE:  UPDATED: 2026-12-30\n  more of it 20261217\n1. DONE:  修好了護網 | 三題\n\n#Open points\n\n12) (2026-12-21 10:28): **DONE**  OPEN question\n  more of it 待辦: ask\n> DONEx  blocked by rain\n12) DONE 2026-12-21 現況不明\n> 2026/12/2 DONEx  現況不明\n1. DONE: 2026-13-16 待辦: ask\n12) (2026-12-08 10:25) DONEx  待辦: ask\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "# DONE\n\n  - **DONE** 2026.11.28 修好了護網 | 三題\n- 2026-12-01 DONE  OPEN question\n  - DONE  blocked by rain\n  more of it 2026.11.16\n20261212 **DONE**  修好了護網 | 三題\n\n",
+   "keep": 3,
+   "done": [
+    [
+     10,
+     11
+    ],
+    [
+     4,
+     5
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "# DONE\n\n  - **DONE** 2026.11.28 修好了護網 | 三題\n- 2026-12-01 DONE  OPEN question\n  - DONE  blocked by rain\n  more of it 2026.11.16\n20261212 **DONE**  修好了護網 | 三題\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-28 10:00) state 0\nDOING: now\nNEXT_STEP: now\nCOMMS: now Before: (12-13 10:00) state 0\n\n# Open points\n12) **DONE** (2026-12-16 10:45) 待辦: ask\n  more of it built the field\n\n",
+   "keep": 10,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-28 10:00) state 0\nDOING: now\nNEXT_STEP: now\nCOMMS: now Before: (12-13 10:00) state 0\n\n# Open points\n12) **DONE** (2026-12-16 10:45) 待辦: ask\n  more of it built the field\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now Before: (12-11 10:00) state 0 Before: (12-10 10:00) state 1 Before: (12-09 10:00) state 2 Before: (2026-12-08 10:00) state 3 Before: (2026-12-07 10:00) state 4 Before: (12-06 10:00) state 5\nNEXT_STEP: now Before: \nCOMMS: now\n\n",
+   "keep": 3,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now Before: (12-11 10:00) state 0 Before: (12-10 10:00) state 1 Before: (12-09 10:00) state 2 [RESUME_ARCHIVED: 3 older entries | 2026-12-08 | RESUME_HISTORY_20270102.md | sha256=43431376841620aa]\nNEXT_STEP: now Before: \nCOMMS: now\n\n",
+    "moved": [
+     [
+      2,
+      2
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-19 10:00) state 0 Before: (2026-12-18 10:00) state 1 Before: (2026-12-17 10:00) state 2 Before: (2026-12-30 10:00) state 3\nDOING: now Before: (12-27 10:00) state 0 Before: (12-26 10:00) state 1 Before: (2026-12-25 10:00) state 2 Before: (2026-12-24 10:00) state 3 Before: (2026-12-23 10:00) state 4 Before: (2026-12-22 10:00) state 5\nNEXT_STEP: now\nCOMMS: now Before: (2026-12-20 10:00) state 0 Before: (2026-12-19 10:00) state 1 Before: (2026-12-18 10:00) state 2 Before: (2026-12-17 10:00) state 3\n",
+   "keep": 3,
+   "done": [
+    [
+     4,
+     6
+    ],
+    [
+     5,
+     5
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-19 10:00) state 0 Before: (2026-12-18 10:00) state 1 Before: (2026-12-17 10:00) state 2 Before: (2026-12-30 10:00) state 3\nDOING: now Before: (12-27 10:00) state 0 Before: (12-26 10:00) state 1 Before: (2026-12-25 10:00) state 2 [RESUME_ARCHIVED: 3 older entries | 2026-12-24 | RESUME_HISTORY_20270102.md | sha256=f55fd9650021b1e3]\nNEXT_STEP: now\nCOMMS: now Before: (2026-12-20 10:00) state 0 Before: (2026-12-19 10:00) state 1 Before: (2026-12-18 10:00) state 2 [RESUME_ARCHIVED: 1 older entries | 2026-12-17 | RESUME_HISTORY_20270102.md | sha256=c16054208fe587a7]\n",
+    "moved": [
+     [
+      2,
+      2
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-24 10:00) state 0 Before: (2026-12-23 10:00) state 1 Before: (2026-12-22 10:00) state 2 Before: (12-21 10:00) state 3\nDOING: now Before: (2026-12-26 10:00) state 0\nNEXT_STEP: now\nCOMMS: now Before: (12-10 10:00) state 0 Before: (2026-12-09 10:00) state 1 Before: (2026-12-08 10:00) state 2 Before: (12-07 10:00) state 3\n### 2026-12-01 DONE\n12) DONEx  待辦: ask\nx2026-10-285 blocked by rain\n- 2026-12-17: DONE  現況不明\n  - 2026/12/8: DONEx  TODO later\n  more of it 2026-12-26\n  - 12-03:  UPDATED: 2026-12-30\n> done x2026-10-275 UPDATED: 2026-12-30\n  more of it blocked by rain\n### [x] old\n* done  TODO later\n1. 12-25: [x]  TODO later\n  more of it 待辦: ask\n> 2026-13-04: [X] 現況不明\n  more of it UPDATED: 2026-12-30\n  - (2026-12-24 10:41): [X] OPEN question\n12) x2026-10-255 [x]  built the field\n[x]  ordinary\n",
+   "keep": 1,
+   "done": [],
+   "rule": "off",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-24 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 2026-12-23 | RESUME_HISTORY_20270102.md | sha256=8a1555e22c796f89]\nDOING: now Before: (2026-12-26 10:00) state 0\nNEXT_STEP: now\nCOMMS: now Before: (12-10 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 2026-12-09 | RESUME_HISTORY_20270102.md | sha256=743a4b82c7a48af8]\n### 2026-12-01 DONE\n12) DONEx  待辦: ask\nx2026-10-285 blocked by rain\n- 2026-12-17: DONE  現況不明\n  - 2026/12/8: DONEx  TODO later\n  more of it 2026-12-26\n  - 12-03:  UPDATED: 2026-12-30\n> done x2026-10-275 UPDATED: 2026-12-30\n  more of it blocked by rain\n### [x] old\n* done  TODO later\n1. 12-25: [x]  TODO later\n  more of it 待辦: ask\n> 2026-13-04: [X] 現況不明\n  more of it UPDATED: 2026-12-30\n  - (2026-12-24 10:41): [X] OPEN question\n12) x2026-10-255 [x]  built the field\n[x]  ordinary\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "## 未結\r\n1. 2026.11.16 DONEx  built the field\r\n12)  現況不明\r\n  - 2026.11.5  ordinary\r\n\r\n12)  修好了護網 | 三題\r\n> 20261214:  UPDATED: 2026-12-30\r\n  - 2026-13-14: [ ]  待辦: ask\r\n  more of it 2026/12/12\r\n- DONEx  OPEN question\r\n1. **DONE**  UPDATED: 2026-12-30\r\n* DONE 12-01 現況不明\r\n\r\n",
+   "keep": 2,
+   "done": [
+    [
+     26,
+     27
+    ],
+    [
+     2,
+     2
+    ]
+   ],
+   "rule": "off",
+   "answer": {
+    "text": "## 未結\r\n1. 2026.11.16 DONEx  built the field\r\n12)  現況不明\r\n  - 2026.11.5  ordinary\r\n\r\n12)  修好了護網 | 三題\r\n> 20261214:  UPDATED: 2026-12-30\r\n  - 2026-13-14: [ ]  待辦: ask\r\n  more of it 2026/12/12\r\n- DONEx  OPEN question\r\n1. **DONE**  UPDATED: 2026-12-30\r\n* DONE 12-01 現況不明\r\n\r\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-16 10:00) state 0 Before: (12-15 10:00) state 1 Before: (2026-12-14 10:00) state 2 Before: (2026-12-13 10:00) state 3 Before: (2026-12-12 10:00) state 4 Before: (2026-12-11 10:00) state 5\nDOING: now Before: (2026-12-10 10:00) state 0 Before: (12-09 10:00) state 1 Before: (12-08 10:00) state 2 Before: (2026-12-07 10:00) state 3 Before: (2026-12-06 10:00) state 4 Before: (2026-12-05 10:00) state 5\nNEXT_STEP: now Before: (12-15 10:00) state 0 Before: (2026-12-14 10:00) state 1 Before: (12-13 10:00) state 2 Before: (12-12 10:00) state 3\nCOMMS: now\n\n## 未結\n> [ ] 12-23 TODO later\n12) 20261222 修好了護網 | 三題\n  more of it 12-08\n\n# DONE\n- [ ]  blocked by rain\n> 2026-13-18:  ordinary\nx2026-10-175: [ ]  blocked by rain\n12) 2026/12/9: DONEx  blocked by rain\n\n#未結\n12) 2026/12/22:  UPDATED: 2026-12-30\n  - 2026-12-11 TODO later\n* DONE:  TODO later\n- **DONE**  OPEN question\n12) DONEx  built the field\n2026-13-06 [X] OPEN question\n\n## [x] old\n\n* x2026-10-205: DONE:  built the field\n  more of it TODO later\n- x2026-10-245 DONE:  修好了護網 | 三題\n>  OPEN question\n  more of it 12-27\n\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0",
+   "keep": 3,
+   "done": [],
+   "rule": "ordinary、field",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-16 10:00) state 0 Before: (12-15 10:00) state 1 Before: (2026-12-14 10:00) state 2 [RESUME_ARCHIVED: 3 older entries | 2026-12-13 | RESUME_HISTORY_20270102.md | sha256=719804bc14868906]\nDOING: now Before: (2026-12-10 10:00) state 0 Before: (12-09 10:00) state 1 Before: (12-08 10:00) state 2 [RESUME_ARCHIVED: 3 older entries | 2026-12-07 | RESUME_HISTORY_20270102.md | sha256=4b89b7eeaf532bc9]\nNEXT_STEP: now Before: (12-15 10:00) state 0 Before: (2026-12-14 10:00) state 1 Before: (12-13 10:00) state 2 [RESUME_ARCHIVED: 1 older entries | 12-12 | RESUME_HISTORY_20270102.md | sha256=475e9464a2189432]\nCOMMS: now\n\n## 未結\n> [ ] 12-23 TODO later\n12) 20261222 修好了護網 | 三題\n  more of it 12-08\n\n# DONE\n- [ ]  blocked by rain\n> 2026-13-18:  ordinary\nx2026-10-175: [ ]  blocked by rain\n12) 2026/12/9: DONEx  blocked by rain\n\n#未結\n12) 2026/12/22:  UPDATED: 2026-12-30\n  - 2026-12-11 TODO later\n* DONE:  TODO later\n- **DONE**  OPEN question\n12) DONEx  built the field\n2026-13-06 [X] OPEN question\n\n## [x] old\n\n* x2026-10-205: DONE:  built the field\n  more of it TODO later\n- x2026-10-245 DONE:  修好了護網 | 三題\n>  OPEN question\n  more of it 12-27\n\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "#Log\n12) [ ] 2026-13-04 built the field\n  more of it OPEN question\n\n## 未結\n* [X]2026.11.19 現況不明\n12) [x]  現況不明\n**DONE**  修好了護網 | 三題\n- 2026-12-14 [ ]  built the field\n\n### Log\n  - [x]  修好了護網 | 三題\n>  OPEN question\n  more of it TODO later\n- 12-23  OPEN question\n  more of it 2026.11.19\n> DONE  待辦: ask\n  more of it 2026/12/13\n\n# 未結\n* [ ] 2026.11.9 blocked by rain\n* x2026-10-155  ordinary\n> DONE: 12-06 ordinary\n  more of it built the field\n20261201: [X] TODO later\n[ ] 2026-13-09 待辦: ask\n* 12-03 ordinary\n  more of it 2026.11.14\n\n",
+   "keep": 10,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "#Log\n12) [ ] 2026-13-04 built the field\n  more of it OPEN question\n\n## 未結\n* [X]2026.11.19 現況不明\n12) [x]  現況不明\n**DONE**  修好了護網 | 三題\n- 2026-12-14 [ ]  built the field\n\n### Log\n  - [x]  修好了護網 | 三題\n>  OPEN question\n  more of it TODO later\n- 12-23  OPEN question\n  more of it 2026.11.19\n> DONE  待辦: ask\n  more of it 2026/12/13\n\n# 未結\n* [ ] 2026.11.9 blocked by rain\n* x2026-10-155  ordinary\n> DONE: 12-06 ordinary\n  more of it built the field\n20261201: [X] TODO later\n[ ] 2026-13-09 待辦: ask\n* 12-03 ordinary\n  more of it 2026.11.14\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now Before: (12-25 10:00) state 0 Before: (2026-12-24 10:00) state 1 Before: (12-23 10:00) state 2 Before: (12-22 10:00) state 3 Before: (2026-12-21 10:00) state 4 Before: \nNEXT_STEP: now Before: (12-12 10:00) state 0 Before: (12-11 10:00) state 1 Before: (2026-12-10 10:00) state 2 Before: (2026-12-09 10:00) state 3\nCOMMS: now Before: \n\n",
+   "keep": 1,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now Before: (12-25 10:00) state 0 Before: (2026-12-24 10:00) state 1 Before: (12-23 10:00) state 2 Before: (12-22 10:00) state 3 Before: (2026-12-21 10:00) state 4 Before: \nNEXT_STEP: now Before: (12-12 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 12-11 | RESUME_HISTORY_20270102.md | sha256=d08e33b60d65ad1e]\nCOMMS: now Before: \n\n",
+    "moved": [
+     [
+      3,
+      3
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-26 10:00) state 0 Before: (2026-12-25 10:00) state 1 Before: (2026-12-24 10:00) state 2 Before: (12-23 10:00) state 3\r\nDOING: now Before: (12-19 10:00) state 0\r\nNEXT_STEP: now Before: (2026-12-19 10:00) state 0 Before: (2026-12-18 10:00) state 1 Before: (12-17 10:00) state 2 Before: (2026-12-16 10:00) state 3 Before: (2026-12-15 10:00) state 4 Before: (12-14 10:00) state 5\r\nCOMMS: now Before: (12-13 10:00) state 0 Before: (12-12 10:00) state 1 Before: (12-11 10:00) state 2 Before: (2026-12-10 10:00) state 3 Before: (12-09 10:00) state 4 Before: (12-08 10:00) state 5\r\n### 未結\r\n\r\n1. 12-26: [x]  built the field\r\n  - 20261205 [x]  built the field\r\n12) x2026-10-245: [X] TODO later\r\n\r\n# [x] old\r\n\r\n- 2026-12-22: DONE  TODO later\r\n  more of it 2026-13-02\r\n- 2026-13-01 DONEx  OPEN question\r\n  - DONE:  UPDATED: 2026-12-30\r\n\r\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-26 10:00) state 0 Before: (2026-12-25 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-24 | RESUME_HISTORY_20270102.md | sha256=591f3c7aaeaa3fde]\r\nDOING: now Before: (12-19 10:00) state 0\r\nNEXT_STEP: now Before: (2026-12-19 10:00) state 0 Before: (2026-12-18 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 12-17 | RESUME_HISTORY_20270102.md | sha256=0be499803a4afe5e]\r\nCOMMS: now Before: (12-13 10:00) state 0 Before: (12-12 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 12-11 | RESUME_HISTORY_20270102.md | sha256=b5b9aea9dbf14224]\r\n### 未結\r\n\r\n1. 12-26: [x]  built the field\r\n  - 20261205 [x]  built the field\r\n12) x2026-10-245: [X] TODO later\r\n\r\n# [x] old\r\n\r\n- 2026-12-22: DONE  TODO later\r\n  more of it 2026-13-02\r\n- 2026-13-01 DONEx  OPEN question\r\n  - DONE:  UPDATED: 2026-12-30\r\n\r\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-18 10:00) state 0 Before: (2026-12-17 10:00) state 1 Before: (2026-12-16 10:00) state 2 Before: (12-15 10:00) state 3\nDOING: now Before: (12-26 10:00) state 0\nNEXT_STEP: now Before: (2026-12-26 10:00) state 0 Before: (12-25 10:00) state 1 Before: (2026-12-24 10:00) state 2 Before: (12-23 10:00) state 3\nCOMMS: now Before: (12-17 10:00) state 0 Before: (12-16 10:00) state 1 Before: (2026-12-15 10:00) state 2 Before: (2026-12-14 10:00) state 3\n\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-18 10:00) state 0 Before: (2026-12-17 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-16 | RESUME_HISTORY_20270102.md | sha256=b625970c66bb91e8]\nDOING: now Before: (12-26 10:00) state 0\nNEXT_STEP: now Before: (2026-12-26 10:00) state 0 Before: (12-25 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-24 | RESUME_HISTORY_20270102.md | sha256=591f3c7aaeaa3fde]\nCOMMS: now Before: (12-17 10:00) state 0 Before: (12-16 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-15 | RESUME_HISTORY_20270102.md | sha256=a5d8597bcda44eb6]\n\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-08 10:00) state 0\nDOING: now Before: (2026-12-15 10:00) state 0 Before: (2026-12-14 10:00) state 1 Before: (12-13 10:00) state 2 Before: \nNEXT_STEP: now Before: (12-11 10:00) state 0 Before: (2026-12-10 10:00) state 1 Before: (2026-12-09 10:00) state 2 Before: (2026-12-08 10:00) state 3\nCOMMS: now Before: (12-19 10:00) state 0 Before: (12-30 10:00) state 1 Before: (2026-12-30 10:00) state 2 Before: (2026-12-30 10:00) state 3 Before: (2026-12-15 10:00) state 4 Before: (2026-12-14 10:00) state 5\n\n# Open points\n\n12) DONE:  OPEN question\n[ ] 2026/12/7 built the field\n  more of it x2026-10-105\n1. 20261209 ordinary\n* [X]20261207 待辦: ask\n  more of it 12-01\n> 2026-12-01 DONE  blocked by rain\n> [x] 20261206 blocked by rain\n  more of it 12-26\n\n## 2026-12-01 DONE\n\n  - 12-09 DONE:  TODO later\n  - [x]  blocked by rain\n  more of it UPDATED: 2026-12-30\n2026.11.16: [ ]  built the field\n\n#未結\n1. 2026-13-03: done  TODO later\n  more of it 2026-12-12\n12) DONE  blocked by rain\n> 2026-12-10 DONE:  現況不明\n> 2026-13-22: DONE:  現況不明\n> 12-25:  ordinary\n  more of it 2026-12-09\n12) 2026/12/8: [X] ordinary\n\n1. done  TODO later\n- [X]20261224 TODO later\n* 12-23 done  OPEN question\n12) done 2026/12/24 修好了護網 | 三題\n  more of it 2026-13-25\n* [ ] 20261220 待辦: ask\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-08 10:00) state 0\nDOING: now Before: (2026-12-15 10:00) state 0 Before: (2026-12-14 10:00) state 1 Before: (12-13 10:00) state 2 Before: \nNEXT_STEP: now Before: (12-11 10:00) state 0 Before: (2026-12-10 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-09 | RESUME_HISTORY_20270102.md | sha256=68dff5c5c731990d]\nCOMMS: now Before: (12-19 10:00) state 0 Before: (12-30 10:00) state 1 Before: (2026-12-30 10:00) state 2 Before: (2026-12-30 10:00) state 3 Before: (2026-12-15 10:00) state 4 Before: (2026-12-14 10:00) state 5\n\n# Open points\n\n12) DONE:  OPEN question\n[ ] 2026/12/7 built the field\n  more of it x2026-10-105\n1. 20261209 ordinary\n* [X]20261207 待辦: ask\n  more of it 12-01\n> 2026-12-01 DONE  blocked by rain\n> [x] 20261206 blocked by rain\n  more of it 12-26\n\n## 2026-12-01 DONE\n\n  - 12-09 DONE:  TODO later\n  - [x]  blocked by rain\n  more of it UPDATED: 2026-12-30\n2026.11.16: [ ]  built the field\n\n#未結\n1. 2026-13-03: done  TODO later\n  more of it 2026-12-12\n12) DONE  blocked by rain\n> 2026-12-10 DONE:  現況不明\n> 2026-13-22: DONE:  現況不明\n> 12-25:  ordinary\n  more of it 2026-12-09\n12) 2026/12/8: [X] ordinary\n\n1. done  TODO later\n- [X]20261224 TODO later\n* 12-23 done  OPEN question\n12) done 2026/12/24 修好了護網 | 三題\n  more of it 2026-13-25\n* [ ] 20261220 待辦: ask\n",
+    "moved": [
+     [
+      3,
+      3
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "### Log\n-  UPDATED: 2026-12-30\n* 2026-13-16  修好了護網 | 三題\n12) 2026-12-12 DONE  待辦: ask\n2026/12/12 **DONE**  現況不明\n  more of it 2026/12/26\n1. (2026-12-26 10:40)  blocked by rain\n\n# [x] old\n12) done  UPDATED: 2026-12-30\n> 2026-13-16 DONE  blocked by rain\n\n# 未結\n\n20261220: DONE  TODO later\n  more of it x2026-10-255\n12) 2026/12/28: **DONE**  built the field\n- (2026-12-09 10:17) TODO later\n1. 2026.11.15 DONEx  修好了護網 | 三題\n  more of it 2026.11.21\n\n### Open points\n> [X]2026-13-25 現況不明\n- x2026-10-105 DONE:  修好了護網 | 三題\n  - 12-13: [ ]  OPEN question\n  - DONE: 2026-12-21 修好了護網 | 三題\n[x]  ordinary\n  more of it 修好了護網 | 三題\n\n### 未結\n\n[X] OPEN question\n  more of it 20261220\n  - DONE 2026-13-14 OPEN question\n\n",
+   "keep": 10,
+   "done": [],
+   "rule": "off",
+   "answer": {
+    "text": "### Log\n-  UPDATED: 2026-12-30\n* 2026-13-16  修好了護網 | 三題\n12) 2026-12-12 DONE  待辦: ask\n2026/12/12 **DONE**  現況不明\n  more of it 2026/12/26\n1. (2026-12-26 10:40)  blocked by rain\n\n# [x] old\n12) done  UPDATED: 2026-12-30\n> 2026-13-16 DONE  blocked by rain\n\n# 未結\n\n20261220: DONE  TODO later\n  more of it x2026-10-255\n12) 2026/12/28: **DONE**  built the field\n- (2026-12-09 10:17) TODO later\n1. 2026.11.15 DONEx  修好了護網 | 三題\n  more of it 2026.11.21\n\n### Open points\n> [X]2026-13-25 現況不明\n- x2026-10-105 DONE:  修好了護網 | 三題\n  - 12-13: [ ]  OPEN question\n  - DONE: 2026-12-21 修好了護網 | 三題\n[x]  ordinary\n  more of it 修好了護網 | 三題\n\n### 未結\n\n[X] OPEN question\n  more of it 20261220\n  - DONE 2026-13-14 OPEN question\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-28 10:00) state 0 Before: (2026-12-27 10:00) state 1 Before: (2026-12-26 10:00) state 2 Before: (2026-12-25 10:00) state 3\nDOING: now Before: (2026-12-11 10:00) state 0 Before: (12-10 10:00) state 1 Before: (12-09 10:00) state 2 Before: (2026-12-08 10:00) state 3 Before: (12-07 10:00) state 4 Before: (2026-12-06 10:00) state 5\nNEXT_STEP: now Before: (2026-12-10 10:00) state 0 Before: (12-09 10:00) state 1 Before: (2026-12-08 10:00) state 2 Before: (12-07 10:00) state 3 Before: (2026-12-06 10:00) state 4 Before: (2026-12-05 10:00) state 5\nCOMMS: now\n\n",
+   "keep": 1,
+   "done": [
+    [
+     1,
+     1
+    ],
+    [
+     16,
+     17
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-28 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 2026-12-27 | RESUME_HISTORY_20270102.md | sha256=e37373a165ac3a18]\nDOING: now Before: (2026-12-11 10:00) state 0 [RESUME_ARCHIVED: 5 older entries | 12-10 | RESUME_HISTORY_20270102.md | sha256=1e270490cffaee0d]\nNEXT_STEP: now Before: (2026-12-10 10:00) state 0 [RESUME_ARCHIVED: 5 older entries | 12-09 | RESUME_HISTORY_20270102.md | sha256=4dce3b58f7e6f534]\nCOMMS: now\n\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now Before: (2026-12-09 10:00) state 0 Before: (12-08 10:00) state 1 Before: (2026-12-07 10:00) state 2 Before: (12-06 10:00) state 3 Before: (2026-12-05 10:00) state 4 Before: (12-04 10:00) state 5\nNEXT_STEP: now\nCOMMS: now Before: (2026-12-24 10:00) state 0 Before: (12-23 10:00) state 1 Before: (12-22 10:00) state 2 Before: (12-21 10:00) state 3 Before: (12-20 10:00) state 4 Before: (12-19 10:00) state 5\n## Log\n  - [X] 修好了護網 | 三題\n  more of it blocked by rain\n  - done 2026.11.15 現況不明\n\n# 未結\n\n* 12-17  blocked by rain\n  more of it ordinary\n12-01:  OPEN question\n12) 12-18 [X] ordinary\n\n## Log\n\n- 12-07  built the field\n\n1. 20261206 built the field\n* [x]  待辦: ask\n  more of it built the field\n* 2026-12-03: DONEx  TODO later\n12) [X] OPEN question\n12) 2026/12/22 [ ]  OPEN question\n\n## 未結\n\n* [x]  blocked by rain\n1. DONE: 12-28 修好了護網 | 三題\n  more of it blocked by rain\n> 2026.11.13: DONEx  blocked by rain\n*  修好了護網 | 三題\n12) 12-03: DONE  ordinary\n",
+   "keep": 1,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now Before: (2026-12-09 10:00) state 0 [RESUME_ARCHIVED: 5 older entries | 12-08 | RESUME_HISTORY_20270102.md | sha256=dfe55d7f5e0bb49c]\nNEXT_STEP: now\nCOMMS: now Before: (2026-12-24 10:00) state 0 [RESUME_ARCHIVED: 5 older entries | 12-23 | RESUME_HISTORY_20270102.md | sha256=1a78092f21634c25]\n## Log\n> RESUME_ARCHIVED: [X] 修好了護網 / 三題 | 2026-11-15 | RESUME_HISTORY_20270102.md | sha256=ac12ec9312f7daca\n\n# 未結\n\n* 12-17  blocked by rain\n  more of it ordinary\n12-01:  OPEN question\n12) 12-18 [X] ordinary\n\n## Log\n\n- 12-07  built the field\n\n1. 20261206 built the field\n* [x]  待辦: ask\n  more of it built the field\n* 2026-12-03: DONEx  TODO later\n12) [X] OPEN question\n12) 2026/12/22 [ ]  OPEN question\n\n## 未結\n\n* [x]  blocked by rain\n1. DONE: 12-28 修好了護網 | 三題\n  more of it blocked by rain\n> 2026.11.13: DONEx  blocked by rain\n*  修好了護網 | 三題\n12) 12-03: DONE  ordinary\n",
+    "moved": [
+     [
+      2,
+      2
+     ],
+     [
+      4,
+      4
+     ],
+     [
+      6,
+      8
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-21 10:00) state 0 Before: (12-20 10:00) state 1 Before: (2026-12-19 10:00) state 2 Before: (12-18 10:00) state 3\nDOING: now Before: (2026-12-22 10:00) state 0\nNEXT_STEP: now Before: (12-23 10:00) state 0\nCOMMS: now Before: (12-18 10:00) state 0\n\n#Log\n- (2026-12-27 10:27): DONEx  built the field\n- 2026-13-01  TODO later\n> 2026.11.22: DONEx  UPDATED: 2026-12-30\n  more of it ordinary\n\n1. (2026-12-05 10:35) DONE  ordinary\n* 20261213:  OPEN question\n\n12) done 12-20 UPDATED: 2026-12-30\n1. DONE  UPDATED: 2026-12-30\n12) done 2026.11.26 UPDATED: 2026-12-30\n  more of it 2026/12/17\n\n### 2026-12-01 DONE\n> 2026.11.8  UPDATED: 2026-12-30\n  more of it OPEN question\n  - DONE  TODO later\n  more of it built the field\n> 2026.11.4 **DONE**  blocked by rain\n  - [ ] 2026.11.27 ordinary\n  - done 2026.11.20 現況不明\n  - done  ordinary\n\n(2026-12-07 10:42)  待辦: ask\n- 12-09 [x]  現況不明\n1. 20261219:  ordinary\n  more of it 20261225\n  - 2026-12-21: [x]  UPDATED: 2026-12-30\n",
+   "keep": 3,
+   "done": [
+    [
+     15,
+     16
+    ],
+    [
+     6,
+     8
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-21 10:00) state 0 Before: (12-20 10:00) state 1 Before: (2026-12-19 10:00) state 2 [RESUME_ARCHIVED: 1 older entries | 12-18 | RESUME_HISTORY_20270102.md | sha256=a8eda240fe4b033a]\nDOING: now Before: (2026-12-22 10:00) state 0\nNEXT_STEP: now Before: (12-23 10:00) state 0\nCOMMS: now Before: (12-18 10:00) state 0\n\n#Log\n> RESUME_ARCHIVED: (2026-12-27 10:27): DONEx built the field | 2026-12-27 | RESUME_HISTORY_20270102.md | sha256=f9e86966d6b7fc5e\n- 2026-13-01  TODO later\n> 2026.11.22: DONEx  UPDATED: 2026-12-30\n  more of it ordinary\n\n> RESUME_ARCHIVED: (2026-12-05 10:35) DONE ordinary | 2026-12-05 | RESUME_HISTORY_20270102.md | sha256=0e3c450c808acd07\n* 20261213:  OPEN question\n\n12) done 12-20 UPDATED: 2026-12-30\n1. DONE  UPDATED: 2026-12-30\n12) done 2026.11.26 UPDATED: 2026-12-30\n  more of it 2026/12/17\n\n### 2026-12-01 DONE\n> 2026.11.8  UPDATED: 2026-12-30\n  more of it OPEN question\n  - DONE  TODO later\n  more of it built the field\n> 2026.11.4 **DONE**  blocked by rain\n  - [ ] 2026.11.27 ordinary\n  - done 2026.11.20 現況不明\n  - done  ordinary\n\n(2026-12-07 10:42)  待辦: ask\n- 12-09 [x]  現況不明\n1. 20261219:  ordinary\n  more of it 20261225\n  - 2026-12-21: [x]  UPDATED: 2026-12-30\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      7,
+      7
+     ],
+     [
+      12,
+      12
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now\nNEXT_STEP: now Before: (2026-12-20 10:00) state 0 Before: (2026-12-19 10:00) state 1 Before: (12-30 10:00) state 2 Before: (12-17 10:00) state 3\nCOMMS: now\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\n",
+   "keep": 3,
+   "done": [],
+   "rule": "ordinary、field",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now\nNEXT_STEP: now Before: (2026-12-20 10:00) state 0 Before: (2026-12-19 10:00) state 1 Before: (12-30 10:00) state 2 Before: (12-17 10:00) state 3\nCOMMS: now\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-13 10:00) state 0\nDOING: now Before: (2026-12-16 10:00) state 0 Before: (2026-12-15 10:00) state 1 Before: (2026-12-14 10:00) state 2 Before: (2026-12-13 10:00) state 3 Before: (2026-12-12 10:00) state 4 Before: (12-11 10:00) state 5\nNEXT_STEP: now Before: (12-22 10:00) state 0\nCOMMS: now Before: (12-14 10:00) state 0 Before: (2026-12-13 10:00) state 1 Before: (2026-12-12 10:00) state 2 Before: (2026-12-30 10:00) state 3\n",
+   "keep": 1,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-13 10:00) state 0\nDOING: now Before: (2026-12-16 10:00) state 0 [RESUME_ARCHIVED: 5 older entries | 2026-12-15 | RESUME_HISTORY_20270102.md | sha256=7c23d695ada1c018]\nNEXT_STEP: now Before: (12-22 10:00) state 0\nCOMMS: now Before: (12-14 10:00) state 0 Before: (2026-12-13 10:00) state 1 Before: (2026-12-12 10:00) state 2 Before: (2026-12-30 10:00) state 3\n",
+    "moved": [
+     [
+      2,
+      2
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-22 10:00) state 0 Before:  Before: (2026-12-20 10:00) state 2 Before: (12-19 10:00) state 3\nDOING: now Before: \nNEXT_STEP: now Before: (2026-12-25 10:00) state 0 Before: (12-24 10:00) state 1 Before: (12-23 10:00) state 2 Before: (2026-12-22 10:00) state 3 Before: (2026-12-21 10:00) state 4 Before: (12-20 10:00) state 5\nCOMMS: now\n\n* DONE:  現況不明\n1. DONEx 2026-12-18 OPEN question\n* DONE (2026-12-13 10:18) built the field\n  more of it x2026-10-065\n1. 12-15: DONE:  修好了護網 | 三題\n# [x] old\n\n- 2026-12-09: [ ]  ordinary\n  more of it 待辦: ask\n* (2026-12-02 10:44): [X] ordinary\n> 2026-12-17 現況不明\n- (2026-12-05 10:50): [ ]  TODO later\n  more of it x2026-10-265\n- DONE: 20261203 built the field\n\n",
+   "keep": 2,
+   "done": [],
+   "rule": "off",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-22 10:00) state 0 Before:  Before: (2026-12-20 10:00) state 2 Before: (12-19 10:00) state 3\nDOING: now Before: \nNEXT_STEP: now Before: (2026-12-25 10:00) state 0 Before: (12-24 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 12-23 | RESUME_HISTORY_20270102.md | sha256=534661cda8077723]\nCOMMS: now\n\n* DONE:  現況不明\n1. DONEx 2026-12-18 OPEN question\n* DONE (2026-12-13 10:18) built the field\n  more of it x2026-10-065\n1. 12-15: DONE:  修好了護網 | 三題\n# [x] old\n\n> RESUME_ARCHIVED: 2026-12-09: [ ] ordinary | 2026-12-09 | RESUME_HISTORY_20270102.md | sha256=83ac1c8acba9e4c6\n* (2026-12-02 10:44): [X] ordinary\n> 2026-12-17 現況不明\n- (2026-12-05 10:50): [ ]  TODO later\n  more of it x2026-10-265\n> RESUME_ARCHIVED: DONE: 20261203 built the field | 2026-12-03 | RESUME_HISTORY_20270102.md | sha256=6726796ce7c9482a\n\n",
+    "moved": [
+     [
+      3,
+      3
+     ],
+     [
+      13,
+      14
+     ],
+     [
+      19,
+      19
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-23 10:00) state 0 Before: (12-22 10:00) state 1 Before: (2026-12-21 10:00) state 2 Before: (2026-12-20 10:00) state 3 Before: (2026-12-19 10:00) state 4 Before: (2026-12-18 10:00) state 5\r\nDOING: now Before: (2026-12-23 10:00) state 0 Before: (12-22 10:00) state 1 Before:  Before: (12-20 10:00) state 3 Before: (2026-12-19 10:00) state 4 Before: (2026-12-18 10:00) state 5\r\nNEXT_STEP: now Before: (2026-12-25 10:00) state 0 Before: (12-30 10:00) state 1 Before:  Before: (2026-12-22 10:00) state 3\r\nCOMMS: now Before: (2026-12-27 10:00) state 0 Before: (2026-12-26 10:00) state 1 Before: (2026-12-25 10:00) state 2 Before: (2026-12-24 10:00) state 3\r\n\r\n12) 2026/12/14:  blocked by rain\r\nDONE: x2026-10-245 built the field\r\n1. DONEx  現況不明\r\n- DONE  TODO later\r\n",
+   "keep": 1,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-23 10:00) state 0 [RESUME_ARCHIVED: 5 older entries | 12-22 | RESUME_HISTORY_20270102.md | sha256=64bbff7e29161cac]\r\nDOING: now Before: (2026-12-23 10:00) state 0 Before: (12-22 10:00) state 1 Before:  Before: (12-20 10:00) state 3 Before: (2026-12-19 10:00) state 4 Before: (2026-12-18 10:00) state 5\r\nNEXT_STEP: now Before: (2026-12-25 10:00) state 0 Before: (12-30 10:00) state 1 Before:  Before: (2026-12-22 10:00) state 3\r\nCOMMS: now Before: (2026-12-27 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 2026-12-26 | RESUME_HISTORY_20270102.md | sha256=92727d988681fc25]\r\n\r\n12) 2026/12/14:  blocked by rain\r\nDONE: x2026-10-245 built the field\r\n1. DONEx  現況不明\r\n- DONE  TODO later\r\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "## Log\n* [X] 待辦: ask\n> DONE:  built the field\n> 2026-13-10: [X] blocked by rain\n\n[X]2026-12-01 待辦: ask\n* (2026-12-28 10:49): [X] 現況不明\n# 2026-12-01 DONE\n\n  -  現況不明\n  more of it 待辦: ask\n1. **DONE**  修好了護網 | 三題\n> 2026/12/23: DONEx  ordinary\n",
+   "keep": 10,
+   "done": [
+    [
+     27,
+     29
+    ],
+    [
+     7,
+     8
+    ]
+   ],
+   "rule": "off",
+   "answer": {
+    "text": "## Log\n* [X] 待辦: ask\n> DONE:  built the field\n> 2026-13-10: [X] blocked by rain\n\n[X]2026-12-01 待辦: ask\n* (2026-12-28 10:49): [X] 現況不明\n# 2026-12-01 DONE\n\n  -  現況不明\n  more of it 待辦: ask\n1. **DONE**  修好了護網 | 三題\n> 2026/12/23: DONEx  ordinary\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-15 10:00) state 0 Before: (2026-12-14 10:00) state 1 Before: (12-13 10:00) state 2 Before: (2026-12-12 10:00) state 3\nDOING: now Before: (2026-12-20 10:00) state 0 Before: (2026-12-30 10:00) state 1 Before: (2026-12-18 10:00) state 2 Before: (12-17 10:00) state 3\nNEXT_STEP: now Before: (2026-12-20 10:00) state 0 Before: (12-19 10:00) state 1 Before: (2026-12-18 10:00) state 2 Before: (2026-12-17 10:00) state 3 Before:  Before: (2026-12-15 10:00) state 5\nCOMMS: now Before: (2026-12-23 10:00) state 0\n\n# DONE\n\n> done  OPEN question\n* **DONE** 12-16 修好了護網 | 三題\n  more of it UPDATED: 2026-12-30\n> DONEx  UPDATED: 2026-12-30\n\n",
+   "keep": 1,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-15 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 2026-12-14 | RESUME_HISTORY_20270102.md | sha256=b3c9b88f2c30e701]\nDOING: now Before: (2026-12-20 10:00) state 0 Before: (2026-12-30 10:00) state 1 Before: (2026-12-18 10:00) state 2 Before: (12-17 10:00) state 3\nNEXT_STEP: now Before: (2026-12-20 10:00) state 0 Before: (12-19 10:00) state 1 Before: (2026-12-18 10:00) state 2 Before: (2026-12-17 10:00) state 3 Before:  Before: (2026-12-15 10:00) state 5\nCOMMS: now Before: (2026-12-23 10:00) state 0\n\n# DONE\n\n> done  OPEN question\n* **DONE** 12-16 修好了護網 | 三題\n  more of it UPDATED: 2026-12-30\n> DONEx  UPDATED: 2026-12-30\n\n",
+    "moved": [
+     [
+      1,
+      1
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now\nNEXT_STEP: now Before: (12-08 10:00) state 0\nCOMMS: now Before: (2026-12-14 10:00) state 0\n#Log\n\n1. DONE:  現況不明\n  more of it built the field\n- DONE (2026-12-28 10:35) 待辦: ask\n- x2026-10-245: DONE  現況不明\n2026-13-01: [x]  待辦: ask\n  more of it built the field\n  - DONE:  UPDATED: 2026-12-30\n  more of it 20261222\n> DONEx  現況不明\n\n  - [x] 12-09 修好了護網 | 三題\n  more of it 修好了護網 | 三題\n1. DONE 20261203 TODO later\n",
+   "keep": 3,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now\nNEXT_STEP: now Before: (12-08 10:00) state 0\nCOMMS: now Before: (2026-12-14 10:00) state 0\n#Log\n\n1. DONE:  現況不明\n  more of it built the field\n- DONE (2026-12-28 10:35) 待辦: ask\n- x2026-10-245: DONE  現況不明\n2026-13-01: [x]  待辦: ask\n  more of it built the field\n  - DONE:  UPDATED: 2026-12-30\n  more of it 20261222\n> DONEx  現況不明\n\n  - [x] 12-09 修好了護網 | 三題\n  more of it 修好了護網 | 三題\n1. DONE 20261203 TODO later\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-18 10:00) state 0\nDOING: now Before:  Before: (2026-12-07 10:00) state 1 Before: (2026-12-06 10:00) state 2 Before: (2026-12-05 10:00) state 3\nNEXT_STEP: now\nCOMMS: now Before: (12-15 10:00) state 0\n#[x] old\n\n- 2026-13-09: DONE:  UPDATED: 2026-12-30\n\n1. 2026-13-01: DONE:  現況不明\n  - [X] blocked by rain\n1. 12-08: [X] blocked by rain\n  more of it built the field\n12) 2026/12/4 DONE:  ordinary\n",
+   "keep": 1,
+   "done": [
+    [
+     8,
+     8
+    ],
+    [
+     21,
+     23
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-18 10:00) state 0\nDOING: now Before:  Before: (2026-12-07 10:00) state 1 Before: (2026-12-06 10:00) state 2 Before: (2026-12-05 10:00) state 3\nNEXT_STEP: now\nCOMMS: now Before: (12-15 10:00) state 0\n#[x] old\n\n- 2026-13-09: DONE:  UPDATED: 2026-12-30\n\n1. 2026-13-01: DONE:  現況不明\n  - [X] blocked by rain\n1. 12-08: [X] blocked by rain\n  more of it built the field\n> RESUME_ARCHIVED: 2026/12/4 DONE: ordinary | 2026-12-04 | RESUME_HISTORY_20270102.md | sha256=dd2b2a6ec1cccc91\n",
+    "moved": [
+     [
+      13,
+      13
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "# [x] old\r\n1. 2026-12-28: **DONE**  待辦: ask\r\n  more of it UPDATED: 2026-12-30\r\n\r\n12) **DONE**  ordinary\r\n\r\n  - [ ] 2026-13-14 現況不明\r\n* **DONE** 2026/12/6 TODO later\r\n  more of it 待辦: ask\r\n12) DONE  built the field\r\n  more of it 待辦: ask\r\n\r\n# 未結\r\n\r\nDONE  現況不明\r\n[ ]  修好了護網 | 三題\r\n* done x2026-10-155 UPDATED: 2026-12-30\r\n> DONE 2026.11.4 OPEN question\r\n\r\n# DONE\r\n\r\n* 12-22: [x]  built the field\r\n2026-13-25 [x]  ordinary\r\n> x2026-10-075  built the field\r\n> [X] UPDATED: 2026-12-30\r\n  - DONE 2026-12-28 blocked by rain\r\n\r\n",
+   "keep": 3,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "# [x] old\r\n1. 2026-12-28: **DONE**  待辦: ask\r\n  more of it UPDATED: 2026-12-30\r\n\r\n12) **DONE**  ordinary\r\n\r\n  - [ ] 2026-13-14 現況不明\r\n* **DONE** 2026/12/6 TODO later\r\n  more of it 待辦: ask\r\n12) DONE  built the field\r\n  more of it 待辦: ask\r\n\r\n# 未結\r\n\r\nDONE  現況不明\r\n[ ]  修好了護網 | 三題\r\n* done x2026-10-155 UPDATED: 2026-12-30\r\n> DONE 2026.11.4 OPEN question\r\n\r\n# DONE\r\n\r\n* 12-22: [x]  built the field\r\n2026-13-25 [x]  ordinary\r\n> x2026-10-075  built the field\r\n> [X] UPDATED: 2026-12-30\r\n  - DONE 2026-12-28 blocked by rain\r\n\r\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-30 10:00) state 0 Before: (2026-12-27 10:00) state 1 Before: (2026-12-26 10:00) state 2 Before: (2026-12-25 10:00) state 3\nDOING: now Before: (12-26 10:00) state 0 Before: (12-25 10:00) state 1 Before: (12-24 10:00) state 2 Before: (12-23 10:00) state 3 Before: (12-30 10:00) state 4 Before: (12-30 10:00) state 5\nNEXT_STEP: now Before: (12-24 10:00) state 0 Before: (12-23 10:00) state 1 Before: (2026-12-22 10:00) state 2 Before: (2026-12-21 10:00) state 3 Before: (12-20 10:00) state 4 Before: (2026-12-19 10:00) state 5\nCOMMS: now Before: (12-20 10:00) state 0 Before: (12-19 10:00) state 1 Before: (2026-12-18 10:00) state 2 Before: (12-17 10:00) state 3\n\n",
+   "keep": 3,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-30 10:00) state 0 Before: (2026-12-27 10:00) state 1 Before: (2026-12-26 10:00) state 2 [RESUME_ARCHIVED: 1 older entries | 2026-12-25 | RESUME_HISTORY_20270102.md | sha256=e92fca50f2146524]\nDOING: now Before: (12-26 10:00) state 0 Before: (12-25 10:00) state 1 Before: (12-24 10:00) state 2 Before: (12-23 10:00) state 3 Before: (12-30 10:00) state 4 Before: (12-30 10:00) state 5\nNEXT_STEP: now Before: (12-24 10:00) state 0 Before: (12-23 10:00) state 1 Before: (2026-12-22 10:00) state 2 [RESUME_ARCHIVED: 3 older entries | 2026-12-21 | RESUME_HISTORY_20270102.md | sha256=72e33db2e552f422]\nCOMMS: now Before: (12-20 10:00) state 0 Before: (12-19 10:00) state 1 Before: (2026-12-18 10:00) state 2 [RESUME_ARCHIVED: 1 older entries | 12-17 | RESUME_HISTORY_20270102.md | sha256=aa5776e92d91dd80]\n\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (2026-12-18 10:00) state 0 Before: (2026-12-17 10:00) state 1 Before:  Before: (12-15 10:00) state 3 Before: (2026-12-14 10:00) state 4 Before: (2026-12-13 10:00) state 5\nDOING: now Before: (12-13 10:00) state 0 Before: (2026-12-12 10:00) state 1 Before: (12-11 10:00) state 2 Before: (12-10 10:00) state 3 Before: (12-09 10:00) state 4 Before: (2026-12-08 10:00) state 5\nNEXT_STEP: now\nCOMMS: now Before: (12-26 10:00) state 0 Before: (12-25 10:00) state 1 Before: (12-24 10:00) state 2 Before: (2026-12-23 10:00) state 3 Before: (2026-12-22 10:00) state 4 Before: (12-21 10:00) state 5\n",
+   "keep": 3,
+   "done": [
+    [
+     19,
+     21
+    ],
+    [
+     26,
+     27
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (2026-12-18 10:00) state 0 Before: (2026-12-17 10:00) state 1 Before:  Before: (12-15 10:00) state 3 Before: (2026-12-14 10:00) state 4 Before: (2026-12-13 10:00) state 5\nDOING: now Before: (12-13 10:00) state 0 Before: (2026-12-12 10:00) state 1 Before: (12-11 10:00) state 2 [RESUME_ARCHIVED: 3 older entries | 12-10 | RESUME_HISTORY_20270102.md | sha256=bdb9306697818c19]\nNEXT_STEP: now\nCOMMS: now Before: (12-26 10:00) state 0 Before: (12-25 10:00) state 1 Before: (12-24 10:00) state 2 [RESUME_ARCHIVED: 3 older entries | 2026-12-23 | RESUME_HISTORY_20270102.md | sha256=c918819a590f9b6e]\n",
+    "moved": [
+     [
+      2,
+      2
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now\nNEXT_STEP: now Before: (2026-12-12 10:00) state 0 Before: (2026-12-11 10:00) state 1 Before: (2026-12-10 10:00) state 2 Before: (2026-12-09 10:00) state 3\nCOMMS: now Before: (12-26 10:00) state 0 Before: (2026-12-25 10:00) state 1 Before: (12-24 10:00) state 2 Before: (2026-12-23 10:00) state 3\n### DONE\n\n1. 20261213: [ ]  UPDATED: 2026-12-30\n  more of it 待辦: ask\n(2026-12-17 10:52) **DONE**  OPEN question\n1. (2026-12-01 10:10) [x]  現況不明\n* 20261207:  現況不明\n\n## 未結\n- [x] (2026-12-13 10:24) 修好了護網 | 三題\n12) DONEx  UPDATED: 2026-12-30\n12) 2026-12-12 DONEx  UPDATED: 2026-12-30\n- DONEx 12-04 built the field\n  more of it OPEN question\n12) 12-18 [x]  blocked by rain\n\n#DONE\n\n20261223 待辦: ask\n  more of it x2026-10-215\n2026-13-11:  待辦: ask\n\n  - (2026-12-22 10:45) DONE  TODO later\n1. x2026-10-275 done  ordinary\n> [X]x2026-10-025 OPEN question\n1. 2026-12-15:  built the field\n> 2026.11.28: [x]  UPDATED: 2026-12-30\n\n",
+   "keep": 1,
+   "done": [],
+   "rule": "ordinary、field",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now\nNEXT_STEP: now Before: (2026-12-12 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=6c9433f61d182bd5]\nCOMMS: now Before: (12-26 10:00) state 0 [RESUME_ARCHIVED: 3 older entries | 2026-12-25 | RESUME_HISTORY_20270102.md | sha256=27f5600a61b53809]\n### DONE\n\n1. 20261213: [ ]  UPDATED: 2026-12-30\n  more of it 待辦: ask\n(2026-12-17 10:52) **DONE**  OPEN question\n1. (2026-12-01 10:10) [x]  現況不明\n* 20261207:  現況不明\n\n## 未結\n- [x] (2026-12-13 10:24) 修好了護網 | 三題\n12) DONEx  UPDATED: 2026-12-30\n12) 2026-12-12 DONEx  UPDATED: 2026-12-30\n- DONEx 12-04 built the field\n  more of it OPEN question\n12) 12-18 [x]  blocked by rain\n\n#DONE\n\n20261223 待辦: ask\n  more of it x2026-10-215\n2026-13-11:  待辦: ask\n\n  - (2026-12-22 10:45) DONE  TODO later\n1. x2026-10-275 done  ordinary\n> [X]x2026-10-025 OPEN question\n1. 2026-12-15:  built the field\n> 2026.11.28: [x]  UPDATED: 2026-12-30\n\n",
+    "moved": [
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "# Log\n\n1.  built the field\n  - 2026-13-03  待辦: ask\n12) [X](2026-12-21 10:16) UPDATED: 2026-12-30\n  more of it 12-25\n2026.11.13  現況不明\n12) (2026-12-19 10:27): [X] blocked by rain\n# DONE\n\n- 12-19  UPDATED: 2026-12-30\n- (2026-12-07 10:24) [X] TODO later\n  - 20261217 blocked by rain\n\n## DONE\n- [ ]  OPEN question\n12) 2026-13-26: [X] UPDATED: 2026-12-30\n\n# 2026-12-01 DONE\n* **DONE**  待辦: ask\n  more of it OPEN question\n",
+   "keep": 1,
+   "done": [
+    [
+     2,
+     2
+    ],
+    [
+     18,
+     18
+    ]
+   ],
+   "rule": "off",
+   "answer": {
+    "text": "# Log\n\n1.  built the field\n  - 2026-13-03  待辦: ask\n12) [X](2026-12-21 10:16) UPDATED: 2026-12-30\n  more of it 12-25\n2026.11.13  現況不明\n12) (2026-12-19 10:27): [X] blocked by rain\n# DONE\n\n- 12-19  UPDATED: 2026-12-30\n- (2026-12-07 10:24) [X] TODO later\n  - 20261217 blocked by rain\n\n## DONE\n- [ ]  OPEN question\n12) 2026-13-26: [X] UPDATED: 2026-12-30\n\n# 2026-12-01 DONE\n* **DONE**  待辦: ask\n  more of it OPEN question\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-28 10:00) state 0 Before: (2026-12-27 10:00) state 1 Before: (2026-12-26 10:00) state 2 Before: (2026-12-25 10:00) state 3 Before: (12-24 10:00) state 4 Before: (12-23 10:00) state 5\nDOING: now\nNEXT_STEP: now Before: (12-13 10:00) state 0 Before: (2026-12-12 10:00) state 1 Before: (2026-12-11 10:00) state 2 Before: (12-10 10:00) state 3 Before: (12-09 10:00) state 4 Before: (12-08 10:00) state 5\nCOMMS: now Before: (12-12 10:00) state 0 Before: (2026-12-11 10:00) state 1 Before: (2026-12-10 10:00) state 2 Before: (12-09 10:00) state 3\n\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\n",
+   "keep": 2,
+   "done": [
+    [
+     3,
+     3
+    ],
+    [
+     8,
+     10
+    ]
+   ],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-28 10:00) state 0 Before: (2026-12-27 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 2026-12-26 | RESUME_HISTORY_20270102.md | sha256=73838b522226fcf7]\nDOING: now\nNEXT_STEP: now Before: (12-13 10:00) state 0 Before: (2026-12-12 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 2026-12-11 | RESUME_HISTORY_20270102.md | sha256=18ccd206cd2280e9]\nCOMMS: now Before: (12-12 10:00) state 0 Before: (2026-12-11 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=418deda1c4e1a51a]\n\n> RESUME_ARCHIVED: x | 2026-12-01 | RESUME_HISTORY_20261201.md | sha256=0\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-17 10:00) state 0\nDOING: now Before: (2026-12-09 10:00) state 0 Before: (2026-12-08 10:00) state 1 Before: (12-07 10:00) state 2 Before: (12-06 10:00) state 3 Before: (2026-12-05 10:00) state 4 Before: (2026-12-04 10:00) state 5\nNEXT_STEP: now Before: (2026-12-20 10:00) state 0 Before: (2026-12-19 10:00) state 1 Before: (2026-12-18 10:00) state 2 Before: (2026-12-17 10:00) state 3 Before: (2026-12-16 10:00) state 4 Before: (12-15 10:00) state 5\nCOMMS: now Before: (12-16 10:00) state 0 Before: (2026-12-15 10:00) state 1 Before: (12-14 10:00) state 2 Before: (2026-12-30 10:00) state 3\n\n### DONE\n- 20261210: **DONE**  修好了護網 | 三題\n1. DONE  blocked by rain\n  - DONE  修好了護網 | 三題\n  more of it x2026-10-265\n2026.11.19 UPDATED: 2026-12-30\n\n12) [ ]  待辦: ask\n1.  現況不明\n  - (2026-12-12 10:13): done  OPEN question\n\n# Log\n- [ ]  built the field\n### Log\n\n(2026-12-20 10:20): DONE  blocked by rain\n1. [X] built the field\ndone  現況不明\n- (2026-12-02 10:29):  blocked by rain\n\n#DONE\n* 2026-13-02 DONE  UPDATED: 2026-12-30\n  - 12-16 done  待辦: ask\n  - 20261210 DONE:  待辦: ask\n- [ ] 2026-13-16 ordinary\n  more of it 2026-12-02\n\n",
+   "keep": 10,
+   "done": [],
+   "rule": "off",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-17 10:00) state 0\nDOING: now Before: (2026-12-09 10:00) state 0 Before: (2026-12-08 10:00) state 1 Before: (12-07 10:00) state 2 Before: (12-06 10:00) state 3 Before: (2026-12-05 10:00) state 4 Before: (2026-12-04 10:00) state 5\nNEXT_STEP: now Before: (2026-12-20 10:00) state 0 Before: (2026-12-19 10:00) state 1 Before: (2026-12-18 10:00) state 2 Before: (2026-12-17 10:00) state 3 Before: (2026-12-16 10:00) state 4 Before: (12-15 10:00) state 5\nCOMMS: now Before: (12-16 10:00) state 0 Before: (2026-12-15 10:00) state 1 Before: (12-14 10:00) state 2 Before: (2026-12-30 10:00) state 3\n\n### DONE\n- 20261210: **DONE**  修好了護網 | 三題\n1. DONE  blocked by rain\n  - DONE  修好了護網 | 三題\n  more of it x2026-10-265\n2026.11.19 UPDATED: 2026-12-30\n\n12) [ ]  待辦: ask\n1.  現況不明\n  - (2026-12-12 10:13): done  OPEN question\n\n# Log\n- [ ]  built the field\n### Log\n\n(2026-12-20 10:20): DONE  blocked by rain\n1. [X] built the field\ndone  現況不明\n- (2026-12-02 10:29):  blocked by rain\n\n#DONE\n* 2026-13-02 DONE  UPDATED: 2026-12-30\n  - 12-16 done  待辦: ask\n  - 20261210 DONE:  待辦: ask\n- [ ] 2026-13-16 ordinary\n  more of it 2026-12-02\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-23 10:00) state 0 Before: (2026-12-22 10:00) state 1 Before: (2026-12-21 10:00) state 2 Before: (12-20 10:00) state 3 Before: (12-19 10:00) state 4 Before: (2026-12-18 10:00) state 5\nDOING: now Before: (2026-12-24 10:00) state 0 Before: (2026-12-23 10:00) state 1 Before: (12-22 10:00) state 2 Before: (12-21 10:00) state 3\nNEXT_STEP: now\nCOMMS: now\n\n## 未結\n\n  - DONE:  built the field\n12)  現況不明\n  more of it UPDATED: 2026-12-30\n2026.11.21 OPEN question\n- DONE  UPDATED: 2026-12-30\n- [x]  修好了護網 | 三題\n- 12-02 done  修好了護網 | 三題\n\n### 未結\n\n1. 12-28:  built the field\n1.  built the field\n> 2026-13-08: [x]  blocked by rain\n  - DONEx  ordinary\n  more of it OPEN question\n- **DONE**  待辦: ask\n\n### Log\n\n* 2026-13-19 DONE:  修好了護網 | 三題\n\n#DONE\n\n  - [x]  TODO later\n* (2026-12-08 10:47)  built the field\n1. 2026-12-27: [ ]  blocked by rain\n  more of it ordinary\n  - 12-12 修好了護網 | 三題\n\n### Open points\n  - x2026-10-195 blocked by rain\n1. DONE:  修好了護網 | 三題\n  - **DONE**  built the field\n- DONE 20261202 修好了護網 | 三題\n* (2026-12-27 10:51): **DONE**  現況不明\n\n",
+   "keep": 3,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-23 10:00) state 0 Before: (2026-12-22 10:00) state 1 Before: (2026-12-21 10:00) state 2 [RESUME_ARCHIVED: 3 older entries | 12-20 | RESUME_HISTORY_20270102.md | sha256=9e956b2e68c966b2]\nDOING: now Before: (2026-12-24 10:00) state 0 Before: (2026-12-23 10:00) state 1 Before: (12-22 10:00) state 2 [RESUME_ARCHIVED: 1 older entries | 12-21 | RESUME_HISTORY_20270102.md | sha256=d8768bd7c85592b9]\nNEXT_STEP: now\nCOMMS: now\n\n## 未結\n\n  - DONE:  built the field\n12)  現況不明\n  more of it UPDATED: 2026-12-30\n2026.11.21 OPEN question\n- DONE  UPDATED: 2026-12-30\n- [x]  修好了護網 | 三題\n- 12-02 done  修好了護網 | 三題\n\n### 未結\n\n1. 12-28:  built the field\n1.  built the field\n> 2026-13-08: [x]  blocked by rain\n  - DONEx  ordinary\n  more of it OPEN question\n- **DONE**  待辦: ask\n\n### Log\n\n* 2026-13-19 DONE:  修好了護網 | 三題\n\n#DONE\n\n  - [x]  TODO later\n* (2026-12-08 10:47)  built the field\n1. 2026-12-27: [ ]  blocked by rain\n  more of it ordinary\n  - 12-12 修好了護網 | 三題\n\n### Open points\n  - x2026-10-195 blocked by rain\n1. DONE:  修好了護網 | 三題\n  - **DONE**  built the field\n- DONE 20261202 修好了護網 | 三題\n* (2026-12-27 10:51): **DONE**  現況不明\n\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ]
+    ],
+    "ask": []
+   }
+  },
+  {
+   "text": "## 未結\r\n>  UPDATED: 2026-12-30\r\n  more of it OPEN question\r\n- 20261223 done  待辦: ask\r\n\r\n> done  blocked by rain\r\n  more of it 2026-12-26\r\n* DONE  OPEN question\r\n\r\n1. DONE  TODO later\r\n1. [X]2026-13-03 待辦: ask\r\n  more of it 2026-12-24\r\n1. (2026-12-01 10:14):  UPDATED: 2026-12-30\r\n  more of it ordinary\r\n* 2026/12/23: done  UPDATED: 2026-12-30\r\n OPEN question\r\n\r\n",
+   "keep": 10,
+   "done": [
+    [
+     16,
+     17
+    ],
+    [
+     28,
+     28
+    ]
+   ],
+   "rule": "ordinary、field",
+   "answer": {
+    "text": "## 未結\r\n>  UPDATED: 2026-12-30\r\n  more of it OPEN question\r\n- 20261223 done  待辦: ask\r\n\r\n> done  blocked by rain\r\n  more of it 2026-12-26\r\n* DONE  OPEN question\r\n\r\n1. DONE  TODO later\r\n1. [X]2026-13-03 待辦: ask\r\n  more of it 2026-12-24\r\n1. (2026-12-01 10:14):  UPDATED: 2026-12-30\r\n  more of it ordinary\r\n* 2026/12/23: done  UPDATED: 2026-12-30\r\n OPEN question\r\n\r\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "* DONEx  OPEN question\n  - 2026-13-15:  blocked by rain\n  more of it 2026.11.20\n  - done  ordinary\n  more of it 12-21\n*  blocked by rain\n* [ ]  built the field\n1. DONE 2026-12-03 blocked by rain\n* 2026/12/10 DONEx  ordinary\n12) 2026-13-18 done  待辦: ask\n  more of it 待辦: ask\n### [x] old\n  - [X]2026-12-02 UPDATED: 2026-12-30\n\n* 12-08 DONE  修好了護網 | 三題\n\n",
+   "keep": 10,
+   "done": [],
+   "rule": "off",
+   "answer": {
+    "text": "* DONEx  OPEN question\n  - 2026-13-15:  blocked by rain\n  more of it 2026.11.20\n  - done  ordinary\n  more of it 12-21\n*  blocked by rain\n* [ ]  built the field\n1. DONE 2026-12-03 blocked by rain\n* 2026/12/10 DONEx  ordinary\n12) 2026-13-18 done  待辦: ask\n  more of it 待辦: ask\n### [x] old\n  - [X]2026-12-02 UPDATED: 2026-12-30\n\n* 12-08 DONE  修好了護網 | 三題\n\n",
+    "moved": [],
+    "ask": []
+   }
+  },
+  {
+   "text": "PROGRESS: now\nDOING: now Before: (12-08 10:00) state 0 Before: (2026-12-07 10:00) state 1 Before: (12-06 10:00) state 2 Before: (12-05 10:00) state 3\nNEXT_STEP: now\nCOMMS: now Before: (12-27 10:00) state 0\n\n### 2026-12-01 DONE\n\n12) done x2026-10-235 blocked by rain\n> DONE  現況不明\n12) 2026/12/17 **DONE**  UPDATED: 2026-12-30\n  more of it 現況不明\n- 12-11 [x]  修好了護網 | 三題\n  more of it 12-25\n\n### [x] old\n\n12) [ ]  ordinary\n  more of it 20261210\n12) 2026.11.24:  ordinary\n1. (2026-12-08 10:32): done  現況不明\n  more of it 20261225\n12) DONE: 2026-13-04 修好了護網 | 三題\n\n1. [x] 2026-13-20 ordinary\n\n> DONE: 12-07 修好了護網 | 三題\n- [X] built the field\n  - 2026.11.23 DONEx  修好了護網 | 三題\n\n12) [ ] 12-27 UPDATED: 2026-12-30\n12) DONE: 2026-12-26 修好了護網 | 三題\n> 2026-13-12 [x]  待辦: ask\n  more of it x2026-10-015\n\n",
+   "keep": 2,
+   "done": [],
+   "rule": "ordinary、field",
+   "answer": {
+    "text": "PROGRESS: now\nDOING: now Before: (12-08 10:00) state 0 Before: (2026-12-07 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 12-06 | RESUME_HISTORY_20270102.md | sha256=19ea56b8b8b904f2]\nNEXT_STEP: now\nCOMMS: now Before: (12-27 10:00) state 0\n\n### 2026-12-01 DONE\n\n12) done x2026-10-235 blocked by rain\n> DONE  現況不明\n12) 2026/12/17 **DONE**  UPDATED: 2026-12-30\n  more of it 現況不明\n- 12-11 [x]  修好了護網 | 三題\n  more of it 12-25\n\n### [x] old\n\n> RESUME_ARCHIVED: [ ] ordinary | 2026-12-10 | RESUME_HISTORY_20270102.md | sha256=680a2965cc9af6e6\n> RESUME_ARCHIVED: 2026.11.24: ordinary | 2026-11-24 | RESUME_HISTORY_20270102.md | sha256=9646afbeab425932\n1. (2026-12-08 10:32): done  現況不明\n  more of it 20261225\n12) DONE: 2026-13-04 修好了護網 | 三題\n\n1. [x] 2026-13-20 ordinary\n\n> DONE: 12-07 修好了護網 | 三題\n> RESUME_ARCHIVED: [X] built the field | 2026-11-23 | RESUME_HISTORY_20270102.md | sha256=592c8a3def219e96\n\n12) [ ] 12-27 UPDATED: 2026-12-30\n12) DONE: 2026-12-26 修好了護網 | 三題\n> 2026-13-12 [x]  待辦: ask\n  more of it x2026-10-015\n\n",
+    "moved": [
+     [
+      2,
+      2
+     ],
+     [
+      17,
+      18
+     ],
+     [
+      19,
+      19
+     ],
+     [
+      27,
+      28
+     ]
+    ],
+    "ask": [
+     [
+      31,
+      33
+     ]
+    ]
+   }
+  },
+  {
+   "text": "PROGRESS: now Before: (12-21 10:00) state 0 Before: (12-20 10:00) state 1 Before: (2026-12-19 10:00) state 2 Before: (2026-12-18 10:00) state 3\nDOING: now Before: (12-21 10:00) state 0 Before: (12-20 10:00) state 1 Before: (2026-12-19 10:00) state 2 Before: (2026-12-18 10:00) state 3\nNEXT_STEP: now Before: (12-25 10:00) state 0 Before: (2026-12-24 10:00) state 1 Before: (2026-12-23 10:00) state 2 Before: (12-22 10:00) state 3 Before: (12-21 10:00) state 4 Before: (12-20 10:00) state 5\nCOMMS: now Before: (2026-12-26 10:00) state 0 Before: (12-25 10:00) state 1 Before: (2026-12-24 10:00) state 2 Before: (12-23 10:00) state 3\n",
+   "keep": 2,
+   "done": [],
+   "rule": "",
+   "answer": {
+    "text": "PROGRESS: now Before: (12-21 10:00) state 0 Before: (12-20 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-19 | RESUME_HISTORY_20270102.md | sha256=72b5606f74150040]\nDOING: now Before: (12-21 10:00) state 0 Before: (12-20 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-19 | RESUME_HISTORY_20270102.md | sha256=72b5606f74150040]\nNEXT_STEP: now Before: (12-25 10:00) state 0 Before: (2026-12-24 10:00) state 1 [RESUME_ARCHIVED: 4 older entries | 2026-12-23 | RESUME_HISTORY_20270102.md | sha256=cb8c3d2c4067d6f3]\nCOMMS: now Before: (2026-12-26 10:00) state 0 Before: (12-25 10:00) state 1 [RESUME_ARCHIVED: 2 older entries | 2026-12-24 | RESUME_HISTORY_20270102.md | sha256=591f3c7aaeaa3fde]\n",
+    "moved": [
+     [
+      1,
+      1
+     ],
+     [
+      2,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      4,
+      4
+     ]
+    ],
+    "ask": []
+   }
+  }
+ ],
+ "wake": [
+  {
+   "value": "2027-01-02T05:00:00Z",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02T05:00:00Z",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02T13:00:00+08:00",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02T13:00:00+08:00",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02T13:00+08:00",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02T13:00+08:00",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02 05:00Z",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02 05:00Z",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "1798876800",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-02T08:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T08:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "1798876800",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-02T08:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T08:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "1798876800000",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-02T08:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T08:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "1798876800000",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-02T08:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T08:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "1798876800123",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-02T08:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T08:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "1798876800123",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-02T08:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T08:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02T00:59:59Z",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "2027-01-02T00:59:59Z",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "2027-01-02T01:00:00Z",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "2027-01-02T01:00:00Z",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "0",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "0",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "UNKNOWN",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "UNKNOWN",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "soon",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "soon",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "2027-02-30T05:00Z",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "2027-02-30T05:00Z",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "2027-01-02T05:00:00.5Z",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-02T05:00:00.5Z",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-02T05:00:00Z window=5h",
+    "WAKE_AT: 2027-01-02T05:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-08T10:00:00-05:00",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: 2027-01-08T15:00:00Z window=5h",
+    "WAKE_AT: 2027-01-08T15:02:00Z window=5h"
+   ]
+  },
+  {
+   "value": "2027-01-08T10:00:00-05:00",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: 2027-01-08T15:00:00Z window=5h",
+    "WAKE_AT: 2027-01-08T15:03:00Z window=5h"
+   ]
+  },
+  {
+   "value": "99",
+   "margin": 2,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
+   ]
+  },
+  {
+   "value": "99",
+   "margin": 3,
+   "answer": [
+    "RESET_AT: UNKNOWN window=5h",
+    "WAKE_AT: 2027-01-02T01:30:00Z window=5h poll=30m"
    ]
   }
  ]

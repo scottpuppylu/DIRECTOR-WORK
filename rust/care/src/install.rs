@@ -1,7 +1,7 @@
 //! dw install: the first time, and every new version. Says what it is going to change, does it, looks whether it works, and goes back by itself when it does not.
 //! It writes into the project only, never into the settings of the user (they hold for every project: that step is the user's own).
 //! The version itself is put in by `dw switch` of the version that comes (store.rs of dw); here is what stands around it.
-use crate::disk::{Place, Whose, each, flat, git, git_ok, json, place, private, put, read, sha, step, turns, whose, why, written};
+use crate::disk::{Place, Whose, each, flat, git, git_ok, json, place, private, put, read, same, sha, step, turns, whose, why, written};
 use crate::{Words, health, hide};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -18,6 +18,9 @@ enum From {
 }
 /// After a way back: what is as it was, and what is not.
 const KEPT: &str = "設定已經還原；下載的程式留在 DIRECTOR/dw，下次不用重新下載";
+/// The tokens a conversation can be given before it is summed up.
+pub const WINDOW: std::ops::RangeInclusive<u64> = 100_000..=1_000_000;
+
 const START: [(&str, From); 9] = [
     ("director_work.json", From::Text("{\n  \"schema_version\": 1,\n  \"mode\": \"general\"\n}\n")),
     ("DIRECTOR_LOG.md", From::Text("# DIRECTOR_LOG\n")),
@@ -164,6 +167,33 @@ pub fn merge(has: &mut Value, new: &Value) {
         (Value::Array(h), Value::Array(n)) => n.iter().for_each(|v| if !h.contains(v) { h.push(v.clone()) }),
         _ => {}
     }
+}
+
+/// What the project wants otherwise, in its director_work.json: "window" (how long a conversation gets before it is summed up) and "plugins_off". A value the user has written
+/// into the settings himself stays all the same.
+pub fn wants(platform: &str, conf: &Value, settings: &mut Value) -> Result<(), String> {
+    let Some(all) = settings.as_object_mut().filter(|_| platform == "cld") else { return Ok(()) };
+    if let Some(window) = conf.get("window").filter(|w| !w.is_null()) {
+        let n = window.as_u64().filter(|n| WINDOW.contains(n)).ok_or_else(|| format!("director_work.json 的 window 要寫 {} 到 {} 的整數，現在是 {window}。什麼都沒有改", WINDOW.start(), WINDOW.end()))?;
+        all.insert("autoCompactWindow".into(), n.into());
+        if let Some(env) = all.entry("env").or_insert_with(|| json!({})).as_object_mut() {
+            env.insert("CLAUDE_CODE_AUTO_COMPACT_WINDOW".into(), n.to_string().into());
+        }
+    }
+    let off: Map<String, Value> = conf.get("plugins_off").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).filter(|p| p.contains('@') && !p.starts_with("example-plugin@")).map(|p| (p.to_string(), Value::Bool(false))).collect();
+    if !off.is_empty() {
+        all.insert("enabledPlugins".into(), Value::Object(off));
+    }
+    Ok(())
+}
+
+/// Files a platform reads beside its settings (the two helpers with few tools), one for each working folder: where to -> where from in the pack. One that is there already,
+/// or that the user has for all his projects, stays his; "agents": false in director_work.json leaves them out.
+fn beside(pack: &Pack, at: &Place, conf: &Value) -> Result<Vec<(String, String)>, String> {
+    let all = json(&pack.root.join("tools/FIRST.json"))?.unwrap_or_default();
+    let home = health::user_home();
+    let wanted = all.get(&pack.platform).and_then(|p| p.get("beside")).and_then(Value::as_object).filter(|_| conf.get("agents") != Some(&Value::Bool(false)));
+    Ok(wanted.into_iter().flatten().filter_map(|(to, from)| Some((to.clone(), from.as_str()?.to_string()))).filter(|(to, _)| !home.as_ref().is_some_and(|h| h.join(to).exists() && !same(h, &at.project))).collect())
 }
 
 /// Where the hooks of a working folder stand now: does one go through dw already, or is one of DW 6.x there? And would dw turn all of those into its own?
@@ -440,7 +470,10 @@ pub fn lock(dw: &Path) -> Result<fs::File, String> {
 /// that leads nowhere.
 fn prepared(at: &Place, tree: &Path, pack: &Pack, n: usize) -> Result<Vec<(PathBuf, Vec<u8>)>, String> {
     let stage = at.director.join("dw").join("stage").join(format!("{}-{n}", std::process::id()));
-    let made = first(pack, at, tree)?;
+    let mut made = first(pack, at, tree)?;
+    if let Some(settings) = made.get_mut("settings") {
+        wants(&pack.platform, &json(&at.director.join("director_work.json"))?.unwrap_or_default(), settings)?;
+    }
     let exe = pack.root.join(PROGRAM);
     let result = (|| {
         let mut out = Vec::new();
@@ -615,6 +648,7 @@ fn opens_git(at: &Place, pack: &Pack) -> bool {
 fn work(at: &Place, pack: &Pack, fresh: &[PathBuf], missing: &[&(&str, From)], journal: &mut Journal) -> Result<Vec<String>, String> {
     let (mut told, exe) = (Vec::new(), pack.root.join(PROGRAM));
     let first = settings_of(&pack.platform).first();
+    let beside = beside(pack, at, &json(&at.director.join("director_work.json"))?.unwrap_or_default())?;
     // the version comes in and the new settings are made before one of the real files is touched
     let mut ready = Vec::new();
     for (n, tree) in fresh.iter().enumerate() {
@@ -639,8 +673,15 @@ fn work(at: &Place, pack: &Pack, fresh: &[PathBuf], missing: &[&(&str, From)], j
         put(&at.director.join(".gitignore"), b"*\n")?; // for the day a git is made here
     }
     if at.git.is_some() || opens_git(at, pack) {
-        let rows = hide::hide(&at.project, &first.into_iter().copied().collect::<Vec<_>>(), &[], false)?;
+        let more: Vec<String> = beside.iter().map(|(to, _)| to.clone()).collect();
+        let rows = hide::hide(&at.project, &first.into_iter().copied().collect::<Vec<_>>(), &more, false)?;
         told.extend(rows.iter().filter(|r| r.state == hide::State::Fail).map(hide::Row::line));
+    }
+    for (to, from) in &beside {
+        let bytes = read(&pack.root.join(from))?.ok_or_else(|| format!("這個包裡沒有 {from}"))?;
+        for to in at.trees.iter().map(|t| t.join(to)).filter(|t| t.symlink_metadata().is_err()) {
+            journal.change(&to, &bytes)?;
+        }
     }
     for (tree, all) in ready {
         for (to, bytes) in all {

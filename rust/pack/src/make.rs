@@ -67,9 +67,21 @@ pub fn sha(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+impl Edition {
+    /// How the version is called inside DW: two editions of one number can lie in one project, each in a folder of its own.
+    pub fn name(&self, version: &str) -> String {
+        if self.id == "base" { version.into() } else { format!("{version}+{}", self.id) }
+    }
+    /// The folder in the archive, and the archive.
+    pub fn top(&self, version: &str, system: &str) -> String {
+        if self.id == "base" { format!("dw-{version}-{system}") } else { format!("dw-{version}-{}-{system}", self.id) }
+    }
+}
+
 /// The whole pack in memory. PROGRAMS: dw and what else is built, with the names they get.
 pub fn pack(edition: &Edition, version: &str, repos: &[PathBuf], rev: &str, programs: &[(String, Vec<u8>)]) -> Result<Pack, String> {
-    ready::fits(edition, version)?;
+    ready::fits(version)?;
+    let version = &edition.name(version);
     let (mut sources, mut commits) = (Vec::new(), Vec::new());
     for (n, path) in repos.iter().enumerate() {
         let repo = Repo::of(path);
@@ -162,9 +174,8 @@ pub fn write(out: &Path, top: &str, pack: &Pack) -> Result<(PathBuf, String), St
 /// The hash stands in the line itself. It has to be read from the page of the project, not from beside the archive: who changes one there changes both.
 /// CARE: until dw knows the word install, dw-care does it.
 pub fn line(out: &Path, edition: &crate::Edition, version: &str, system: &str, sum: &str, care: bool) -> Result<(), String> {
-    let word = |k: &str| edition.row.get(k).and_then(serde_json::Value::as_str).unwrap_or("");
-    let (top, file) = (format!("dw-{version}-{system}"), "DIRECTOR/get/dw.tgz");
-    let get = format!("-fsSL --create-dirs -o {file} https://github.com/{}/releases/download/v{}/{}.tar.gz", word("repo"), version.replace('+', "%2B"), top.replace('+', "%2B"));
+    let (top, file) = (edition.top(version, system), "DIRECTOR/get/dw.tgz");
+    let get = format!("-fsSL --create-dirs -o {file} {}/releases/download/v{}/{}.tar.gz", edition.word("repo"), version, top);
     let run = format!("DIRECTOR/get/{top}/{} install", if care { "dw-care" } else { "dw" });
     let check = if system.starts_with("mac") { "shasum -a 256" } else { "sha256sum" };
     let sh = format!("curl {get} && echo '{sum}  {file}' | {check} -c - && tar -xzf {file} -C DIRECTOR/get && {run}");
@@ -172,7 +183,7 @@ pub fn line(out: &Path, edition: &crate::Edition, version: &str, system: &str, s
         run.replace(" install", ".exe install"));
     let all = if system.starts_with("windows") { format!("PowerShell:\n```\n{ps}\n```\nGit Bash:\n```\n{sh}\n```\n") } else { format!("```\n{sh}\n```\n") };
     let name = format!("INSTALL-{system}.md");
-    fs::write(out.join(&name), format!("# {} {version}, {system}: in the folder of the project\n{all}", word("name"))).map_err(|e| format!("{name}: {e}"))
+    fs::write(out.join(&name), format!("# {} {version}, {system}: in the folder of the project\n{all}", edition.word("name"))).map_err(|e| format!("{name}: {e}"))
 }
 
 #[cfg(test)]

@@ -5,17 +5,23 @@ pub mod disk;
 pub mod health;
 pub mod hide;
 pub mod install;
+pub mod more;
 pub mod push;
 pub mod remove;
+pub mod tidy;
+pub mod wake;
+pub mod when;
 
 /// Name, who calls it and when, the words it takes.
-pub const COMMANDS: [(&str, &str, &[&str]); 3] = [
+pub const COMMANDS: [(&str, &str, &[&str]); 5] = [
     ("install", "the user, once for a project and once for each new version; again when health says so. --hide FILE: one more file git must not see, nothing else is done", &["--project", "--director", "--pack", "--dry-run", "--undo", "--hide"]),
-    ("health", "dw install at its end; the look at the start of a conversation, once a day; the user when something seems wrong", &["--project", "--director"]),
+    ("health", "dw install at its end; the look at the start of a conversation, once a day; the user when something seems wrong. --latest: when he asks whether there is a newer version", &["--project", "--director", "--latest"]),
     ("remove", "the user, when he does not want DW in a project any more", &["--project", "--director", "--dry-run"]),
+    ("tidy", "the AI, when health says that what every conversation reads is too long, and when a piece of work is closed", &["--project", "--director", "--file", "--keep", "--done", "--write"]),
+    ("wake", "the AI, when it stops with work left: the time the platform gives for the quota (--reset), or its own (--at). Alone: what is written down", &["--project", "--director", "--window", "--reset", "--at", "--margin", "--off"]),
 ];
 /// The words that stand alone.
-const ALONE: [&str; 2] = ["--dry-run", "--undo"];
+const ALONE: [&str; 5] = ["--dry-run", "--undo", "--latest", "--write", "--off"];
 
 pub struct Words(Vec<(String, Option<String>)>);
 
@@ -55,6 +61,10 @@ pub fn run(name: &str, all: &[String]) -> Option<(String, i32)> {
         health::health(&words)
     } else if name == "remove" {
         remove::remove(&words)
+    } else if name == "tidy" {
+        tidy::tidy(&words)
+    } else if name == "wake" {
+        wake::wake(&words)
     } else if words.has("--hide") {
         hide_it(&words)
     } else {

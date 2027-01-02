@@ -10,7 +10,8 @@
   "tags": [
    "v6.2.0+ds.17"
   ],
-  "fine": true
+  "fine": true,
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "dsh",
@@ -86,7 +87,8 @@
   "tags": [
    "v3.0.0-ds.8"
   ],
-  "fine": true
+  "fine": true,
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "dsh",
@@ -100,7 +102,7 @@
    "v6.2.0+ds.17"
   ],
   "fine": true,
-  "changed": "the mark - of 3.x is no name for a new version in any edition"
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "dsh",
@@ -114,7 +116,7 @@
    "v6.2.0+ds.17"
   ],
   "fine": true,
-  "changed": "one number was left out: a release is missing, or the number is wrong"
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "dsh",
@@ -138,7 +140,7 @@
    "v6.2.0+ds.17"
   ],
   "fine": true,
-  "changed": "a number with a 0 before it is read as another one by others"
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "dsh",
@@ -148,7 +150,8 @@
    "7.0.0"
   ],
   "tags": [],
-  "fine": false
+  "fine": false,
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "dsh",
@@ -182,7 +185,8 @@
   "tags": [
    "v6.2.0+agy.17"
   ],
-  "fine": true
+  "fine": true,
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "agy",
@@ -258,7 +262,8 @@
   "tags": [
    "v3.0.0-agy.8"
   ],
-  "fine": true
+  "fine": true,
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "agy",
@@ -285,7 +290,7 @@
    "v6.2.0+agy.17"
   ],
   "fine": true,
-  "changed": "one number was left out: a release is missing, or the number is wrong"
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "agy",
@@ -318,7 +323,8 @@
    "7.0.0"
   ],
   "tags": [],
-  "fine": false
+  "fine": false,
+  "changed": "the five editions share one number: none has one of its own any more"
  },
  {
   "edition": "agy",

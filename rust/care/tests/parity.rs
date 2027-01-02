@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn questions(kind: &str) -> Vec<Value> {
-    let all: Value = serde_json::from_str(include_str!("data/questions.json")).unwrap();
+    // DW_CARE_QUESTIONS: more of them than stand in the repository (make_questions.py more N FILE)
+    let more = std::env::var("DW_CARE_QUESTIONS").ok().filter(|_| kind == "tidy").map(|f| fs::read_to_string(f).unwrap());
+    let all: Value = serde_json::from_str(more.as_deref().unwrap_or(include_str!("data/questions.json"))).unwrap();
     all[kind].as_array().unwrap().iter().filter(|q| q["only"].is_null() || cfg!(windows)).cloned().collect()
 }
 
@@ -90,12 +92,44 @@ fn what_stays_out_of_git() {
 
 #[test]
 fn which_files_a_hook_runs() {
-    let root = Path::new(if cfg!(windows) { "C:/none/a repo" } else { "/none/a repo" });
+    let root = &Path::new(env!("CARGO_MANIFEST_DIR")).join("none/a repo");
     for q in questions("scripts") {
-        let line = q["line"].as_str().unwrap().replace("{repo}", &flat(root));
+        let line = q["line"].as_str().unwrap().replace("{repo}", &flat(root)).replace("<C>", "C:");
         let mut got: Vec<String> = dw_care::health::scripts(&line, root).iter().map(|p| flat(p).replace(&flat(root), "{repo}")).collect();
         got.sort();
         got.dedup();
         assert_eq!(json!(got), q["answer"], "{line}");
+    }
+}
+
+/// Which parts of a RESUME_STATE.md go, which are asked about, and the file byte for byte as it is afterwards.
+#[test]
+fn what_is_moved() {
+    use dw_care::tidy::{Fate, after, limits, plan};
+    let (mut other, mut all) = (Vec::new(), 0);
+    for (n, q) in questions("tidy").iter().enumerate() {
+        let rule = q["rule"].as_str().unwrap();
+        let conf = json!({"resume": {"keep_recent": q["keep"]}, "project_rules": if rule.is_empty() { json!([]) } else { json!([{"rule": "archive_done", "use": rule}]) }});
+        let done: Vec<(usize, usize)> = serde_json::from_value(q["done"].clone()).unwrap();
+        let text = q["text"].as_str().unwrap();
+        let parts = plan(text, &limits(&conf), "RESUME_HISTORY_20270102.md", &done);
+        assert_eq!(parts.iter().map(|p| p.text.as_str()).collect::<String>(), text, "{n}: the parts are not the file");
+        let of = |fate: Fate| parts.iter().filter(|p| p.fate == fate).map(|p| [p.first, p.last]).collect::<Vec<_>>();
+        let got = json!({"text": after(&parts), "moved": of(Fate::Move), "ask": of(Fate::Ask)});
+        if got != q["answer"] {
+            other.push(format!("{n} {text:?} {conf} {done:?}\n  6.2.0 {}\n  dw    {got}", q["answer"]));
+        }
+        all += 1;
+    }
+    assert!(other.is_empty(), "{} other answers of {all}\n{}", other.len(), other.iter().take(3).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+#[test]
+fn when_to_wake() {
+    for q in questions("wake") {
+        let now = 1_798_851_600; // 2027-01-02T01:00:00Z
+        let value = q["value"].as_str().unwrap();
+        let got = dw_care::wake::lines("5h", dw_care::when::read(value, None), now, q["margin"].as_i64().unwrap(), None);
+        assert_eq!(json!(got), q["answer"], "{value:?}");
     }
 }

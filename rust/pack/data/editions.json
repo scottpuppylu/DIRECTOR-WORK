@@ -1,7 +1,7 @@
 {
-  "base": {"mark": "", "platform": "", "name": "DIRECTOR-WORK", "repo": "scottpuppylu/DIRECTOR-WORK"},
-  "cld": {"mark": "cld", "platform": "cld", "name": "DIRECTOR-WORK for Claude Code", "repo": "scottpuppylu/cld-DIRECTOR-WORKER"},
-  "cdx": {"mark": "cdx", "platform": "cdx", "name": "DIRECTOR-WORK for Codex", "repo": "scottpuppylu/cdx-DIRECTOR-WORKER"},
-  "agy": {"mark": "agy", "platform": "agy", "name": "DIRECTOR-WORK for Antigravity", "repo": "scottpuppylu/agy-DIRECTOR-WORKER"},
-  "dsh": {"mark": "ds", "platform": "dsh", "name": "DIRECTOR-WORK for DeepSeek", "repo": "scottpuppylu/dsh-DIRECTOR-WORKER"}
+  "base": {"platform": "", "name": "DIRECTOR-WORK", "repo": "https://github.com/scottpuppylu/DIRECTOR-WORK"},
+  "cld": {"platform": "cld", "name": "DIRECTOR-WORK for Claude Code", "repo": "https://github.com/scottpuppylu/cld-DIRECTOR-WORKER"},
+  "cdx": {"platform": "cdx", "name": "DIRECTOR-WORK for Codex", "repo": "https://github.com/scottpuppylu/cdx-DIRECTOR-WORKER"},
+  "agy": {"platform": "agy", "name": "DIRECTOR-WORK for Antigravity", "repo": "https://github.com/scottpuppylu/agy-DIRECTOR-WORKER"},
+  "dsh": {"platform": "dsh", "name": "DIRECTOR-WORK for DeepSeek", "repo": "https://github.com/scottpuppylu/dsh-DIRECTOR-WORKER"}
 }

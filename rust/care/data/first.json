@@ -144,6 +144,10 @@
      "Read(//**/*.clixml)"
     ]
    }
+  },
+  "beside": {
+   ".claude/agents/dw-reader.md": "tools/templates/agents/dw-reader.md",
+   ".claude/agents/dw-worker.md": "tools/templates/agents/dw-worker.md"
   }
  },
  "cdx": {

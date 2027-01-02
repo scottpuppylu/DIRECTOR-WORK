@@ -13,13 +13,30 @@ on:
 
 permissions:
   contents: read
+  actions: read  # to ask whether this very commit has passed already
 
 concurrency:
   group: pack-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  asked:
+    name: has this commit passed already
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      run: ${{ steps.ask.outputs.run }}
+    steps:
+      - id: ask  # GitHub's own record. Asked and no answer: everything runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pack.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" --jq '[.workflow_runs[] | select(.conclusion == "success") | .id] | min // empty') || run=
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ -z "$run" ] || echo "This very commit passed in run $run: nothing runs a second time, its packs are there." | tee -a "$GITHUB_STEP_SUMMARY"
   linux-programs:
+    needs: asked
+    if: needs.asked.outputs.run == ''
     name: linux-x64 programs
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -56,6 +73,8 @@ jobs:
             rust/target/${{ env.TARGET }}/release/dw-pack
             rust/target/${{ env.TARGET }}/release/dw-pack.exe
   linux-tests:
+    needs: asked
+    if: needs.asked.outputs.run == ''
     name: linux-x64 tests
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -120,18 +139,17 @@ jobs:
         with:
           name: programs-${{ env.SYSTEM }}
           path: programs
-      - name: The pack, twice, byte for byte the same; and the version after it
+      - name: The pack, twice, byte for byte the same; the one to try first, and the version itself  # both come out of this one run
         env:
           EDITION: ${{ matrix.edition }}
           ALSO: ${{ matrix.repo && '--also edition' || '' }}
         run: |
           [ -n "$X" ] || chmod +x programs/*
-          v=$(programs/dw-pack$X next --edition "$EDITION"); next=$v
-          [ "$EDITION" = base ] || next=${v%.*}.$((${v##*.} + 1))
+          v=$(programs/dw-pack$X next --try yes); next=$(programs/dw-pack$X next)
           make() { programs/dw-pack$X make --edition "$EDITION" --version "$1" --system "$SYSTEM" $ALSO --program dw$X=programs/dw$X --program dw-care$X=programs/dw-care$X --out "$RUNNER_TEMP/$2"; }
           make "$v" one; make "$v" two; make "$next" next
           diff -r "$RUNNER_TEMP/one" "$RUNNER_TEMP/two"
-          cat "$RUNNER_TEMP"/one/INSTALL-*.md
+          cat "$RUNNER_TEMP"/one/INSTALL-*.md "$RUNNER_TEMP"/next/INSTALL-*.md
       - name: The line of the page as it is pasted, and everything that can go wrong on the way
         if: matrix.edition != 'base'
         run: bash rust/pack/tests/line.sh "$RUNNER_TEMP/one" "$RUNNER_TEMP/line" sh
@@ -160,7 +178,12 @@ jobs:
             ${{ runner.temp }}/one/*.tar.gz
             ${{ runner.temp }}/one/*.sha256
             ${{ runner.temp }}/one/INSTALL-*.md
+            ${{ runner.temp }}/next/*.tar.gz
+            ${{ runner.temp }}/next/*.sha256
+            ${{ runner.temp }}/next/INSTALL-*.md
   mac-programs:
+    needs: asked
+    if: needs.asked.outputs.run == ''
     name: mac-arm64 programs
     runs-on: macos-15
     timeout-minutes: 15
@@ -170,6 +193,8 @@ jobs:
       TARGET: aarch64-apple-darwin
     steps: *programs
   mac-tests:
+    needs: asked
+    if: needs.asked.outputs.run == ''
     name: mac-arm64 tests
     runs-on: macos-15
     timeout-minutes: 15
@@ -190,6 +215,8 @@ jobs:
       X: ""
     steps: *edition
   windows-programs:
+    needs: asked
+    if: needs.asked.outputs.run == ''
     name: windows-x64 programs
     runs-on: windows-latest
     timeout-minutes: 15
@@ -199,6 +226,8 @@ jobs:
       TARGET: x86_64-pc-windows-msvc
     steps: *programs
   windows-tests:
+    needs: asked
+    if: needs.asked.outputs.run == ''
     name: windows-x64 tests
     runs-on: windows-latest
     timeout-minutes: 15

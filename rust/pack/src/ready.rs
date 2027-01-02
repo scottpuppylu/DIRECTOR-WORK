@@ -1,12 +1,9 @@
 //! What one second can tell before a release: whose name, which day, which number, which tag. First, because 6.2.0 told a missing address after eight minutes of tests.
-use crate::Edition;
 use crate::git::Repo;
-use std::cmp::Ordering;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
-/// 7.0.0, 7.0.0+cld.12, and the old mark 3.0.0-cld.4.
+/// 7.0.0, 7.0.0-rc.1 to try it first, and what is out there from before: 6.2.0+cld.11, 3.0.0-cld.4.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Version {
     pub base: (u64, u64, u64),
@@ -35,10 +32,30 @@ pub fn version(text: &str) -> Option<Version> {
     (!label.is_empty() && label.bytes().all(|c| c.is_ascii_lowercase())).then(|| Version { base, mark, label: label.into(), serial })
 }
 
-/// Is VERSION a name this edition can have?
-pub fn fits(edition: &Edition, text: &str) -> Result<Version, String> {
-    let v = version(text).filter(|v| v.label == edition.mark && v.mark != '-');
-    v.ok_or_else(|| format!("{text} is no version of {}: it is written {}", edition.id, if edition.mark.is_empty() { "7.0.0".into() } else { format!("7.0.0+{}.12", edition.mark) }))
+impl Version {
+    /// One to try first: 7.0.0-rc.1
+    pub fn first(&self) -> bool {
+        self.mark == '-' && self.label == "rc"
+    }
+    /// Where it stands among the others: 7.0.0-rc.1 before 7.0.0-rc.2 before 7.0.0; the editions of 6.x count as the version they were made of.
+    pub fn place(&self) -> ((u64, u64, u64), bool, u64) {
+        (self.base, !self.first(), if self.first() { self.serial } else { 0 })
+    }
+}
+
+/// Is TEXT the name of a version? The five editions share it: no edition has a number of its own any more.
+pub fn fits(text: &str) -> Result<Version, String> {
+    version(text).filter(|v| v.mark == ' ' || v.first()).ok_or_else(|| format!("{text} is no version: it is written 7.0.0, or 7.0.0-rc.1 for one to try first"))
+}
+
+/// Why V cannot come after OTHERS, if it cannot.
+pub fn not_above(text: &str, v: &Version, others: &[&str]) -> Option<String> {
+    let all: Vec<(&str, Version)> = others.iter().filter_map(|t| Some((*t, version(t)?))).collect();
+    if let Some((name, _)) = all.iter().filter(|(_, o)| o.place() >= v.place()).max_by_key(|(_, o)| o.place()) {
+        return Some(format!("{text} is not above the versions there are ({name})"));
+    }
+    let tries = all.iter().filter(|(_, o)| o.first() && o.base == v.base).map(|(_, o)| o.serial).max().unwrap_or(0);
+    (v.first() && v.serial != tries + 1).then(|| format!("the next one to try of this version is rc.{}", tries + 1))
 }
 
 /// "## 7.0.0+cld.12 (2027-01-07)" -> the version and the day, top first.
@@ -56,7 +73,12 @@ fn headings(changelog: &str) -> Vec<(String, Option<String>)> {
 pub fn public_address(mail: &str) -> bool {
     let mail = mail.to_lowercase();
     let (name, domain) = mail.split_once('@').unwrap_or((&mail, ""));
-    !domain.is_empty() && (name.contains("noreply") || domain.ends_with("users.noreply.github.com") || domain.ends_with(".invalid") || domain == "invalid")
+    !domain.is_empty() && (name.contains("noreply") || nobodys(domain))
+}
+
+/// Does a letter to this domain reach nobody: the one GitHub gives to hide an address, or one that can never be.
+fn nobodys(domain: &str) -> bool {
+    domain.ends_with("users.noreply.github.com") || domain.ends_with(".invalid") || domain == "invalid"
 }
 
 /// What was read; the judgement below is made of nothing else.
@@ -76,7 +98,7 @@ pub struct Seen {
 }
 
 /// (name, what is wrong) for each thing that is not ready. SKIP: a name that is not looked at; only the tests give one, to see that each one counts.
-pub fn judge(edition: &Edition, text: &str, seen: &Seen, skip: &str) -> Vec<(&'static str, String)> {
+pub fn judge(text: &str, seen: &Seen, skip: &str) -> Vec<(&'static str, String)> {
     let mut bad = Vec::new();
     let mut tell = |name: &'static str, wrong: Option<String>| {
         if name != skip && let Some(w) = wrong {
@@ -86,7 +108,7 @@ pub fn judge(edition: &Edition, text: &str, seen: &Seen, skip: &str) -> Vec<(&'s
     tell("account", (!public_address(&seen.mail)).then(|| "git has no name for the release, or one that is not to be public: git config user.email <number>+<name>@users.noreply.github.com".into()));
     tell("github", (!seen.github).then(|| "nobody is signed in to GitHub here: run gh auth login yourself".into()));
     tell("changed", (!seen.changed.is_empty()).then(|| format!("changed and not committed: {}. A release is made of a commit", seen.changed.join(", "))));
-    let v = match fits(edition, text) {
+    let v = match fits(text) {
         Ok(v) => v,
         Err(why) => {
             tell("version", Some(why));
@@ -96,28 +118,17 @@ pub fn judge(edition: &Edition, text: &str, seen: &Seen, skip: &str) -> Vec<(&'s
     let (a, b, c) = v.base;
     tell("base", (seen.base.trim() != format!("{a}.{b}.{c}")).then(|| format!("VERSION of the commit says {}, not {a}.{b}.{c}", seen.base.trim())));
     let heads = headings(&seen.changelog);
-    // one change log for all editions: its top heading is the base version; a log of an edition names the edition's version
+    // the text for 7.0.0 stands there already when 7.0.0-rc.1 goes out
     let top = heads.first().map(|h| h.0.as_str()).unwrap_or("nothing");
     tell("changelog", (top != text && top != format!("{a}.{b}.{c}")).then(|| format!("the first heading of CHANGELOG.md is {top}, not {text}")));
     let there = seen.tags.iter().find(|(name, _)| name.strip_prefix('v') == Some(text));
     let again = there.is_some_and(|(_, at)| *at == seen.commit);
     let day = heads.first().and_then(|h| h.1.clone());
-    tell("date", day.filter(|d| *d != seen.today && !again).map(|d| format!("CHANGELOG.md says {d}, today is {}", seen.today)));
+    tell("date", day.filter(|d| *d != seen.today && !again && !v.first()).map(|d| format!("CHANGELOG.md says {d}, today is {}", seen.today)));
     tell("tag", there.filter(|_| !again).map(|(name, at)| format!("{name} is there already, on another commit ({})", at.get(..8).unwrap_or(at))));
-    let others: Vec<(&str, Version)> = heads.iter().map(|h| h.0.as_str()).chain(seen.tags.iter().filter_map(|(t, _)| t.strip_prefix('v')))
-        .filter(|t| *t != text).filter_map(|t| Some((t, version(t)?))).filter(|(_, o)| o.label == v.label).collect();
-    let high = others.iter().max_by(|x, y| match x.1.serial.cmp(&y.1.serial) {
-        Ordering::Equal => x.1.base.cmp(&y.1.base),
-        other => other,
-    });
-    if let Some((name, h)) = high.filter(|_| !again) {
-        let wrong = if v.label.is_empty() {
-            others.iter().map(|o| o.1.base).max().is_some_and(|m| m >= v.base).then(|| format!("{text} is not above the versions there are ({name})"))
-        } else {
-            (v.serial != h.serial + 1).then(|| format!("the number after {name} is {}: it goes on by one and never begins again", h.serial + 1))
-        };
-        tell("serial", wrong);
-    }
+    // what is out: the tags, and the headings below the top one
+    let others: Vec<&str> = heads.iter().skip(1).map(|h| h.0.as_str()).chain(seen.tags.iter().filter_map(|(t, _)| t.strip_prefix('v'))).filter(|t| *t != text).collect();
+    tell("number", not_above(text, &v, &others).filter(|_| !again));
     bad
 }
 
@@ -139,7 +150,7 @@ pub fn look(repo: &Repo, rev: &str) -> Result<Seen, String> {
 
 fn today(repo: &Repo) -> String {
     // git knows the time zone of this computer; the standard library does not
-    let who = repo.git(&["-c", "user.name=x", "-c", "user.email=x@x.invalid", "var", "GIT_COMMITTER_IDENT"]).unwrap_or_default();
+    let who = repo.git(&["-c", "user.name=x", "-c", "user.email=x@example.com", "var", "GIT_COMMITTER_IDENT"]).unwrap_or_default();
     let mut word = who.trim().rsplit(' ');
     let (zone, secs) = (word.next().unwrap_or("+0000"), word.next().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0));
     let part = |at: std::ops::Range<usize>| zone.get(at).and_then(|t| t.parse::<i64>().ok()).unwrap_or(0);
@@ -167,48 +178,29 @@ fn signed_in() -> bool {
     env("GH_TOKEN").is_some() || env("GITHUB_TOKEN").is_some() || folder.is_some_and(|f| fs::metadata(f.join("hosts.yml")).is_ok_and(|m| m.len() > 0))
 }
 
-/// The next version of an edition: the highest number there is, and one.
-pub fn next(edition: &Edition, seen: &Seen) -> String {
-    let all = headings(&seen.changelog).into_iter().map(|h| h.0).chain(seen.tags.iter().filter_map(|(t, _)| t.strip_prefix('v').map(str::to_string)));
-    let high = all.filter_map(|t| version(&t)).filter(|v| v.label == edition.mark).map(|v| v.serial).max().unwrap_or(0);
-    let base = seen.base.trim();
-    if edition.mark.is_empty() { base.into() } else { format!("{base}+{}.{}", edition.mark, high + 1) }
-}
-
-/// Runs WORDS, unless they passed on this very commit already. Kept in the .git folder; a tree with changes is never remembered, it is no commit.
-pub fn once(repo: &Repo, name: &str, words: &[String]) -> Result<(String, i32), String> {
-    let (program, args) = words.split_first().ok_or("once: nothing to run stands behind --")?;
-    if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
-        return Err("once: --name takes letters, numbers, - and _".into());
-    }
-    let commit = repo.commit("HEAD")?;
-    let clean = || Ok::<bool, String>(repo.git(&["status", "--porcelain"])?.trim().is_empty());
-    let folder = repo.git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
-    let note = Path::new(folder.trim()).join("dw-pack").join(&commit).join(name);
-    let said = words.join("\0");
-    let was = clean()?;
-    if was && fs::read_to_string(&note).is_ok_and(|t| t == said) {
-        return Ok((format!("ONCE: OK {name} passed on {} before, not run again", commit.get(..8).unwrap_or("")), 0));
-    }
-    let code = Command::new(program).args(args).current_dir(&repo.0).status().map_err(|e| format!("{program}: {e}"))?.code().unwrap_or(1);
-    let keep = code == 0 && was && clean()? && repo.commit("HEAD")? == commit;
-    if keep {
-        fs::create_dir_all(note.parent().unwrap_or(&note)).and_then(|()| fs::write(&note, said)).map_err(|e| format!("{}: {e}", note.display()))?;
-    }
-    Ok((format!("ONCE: {} {name} exit {code}{}", if code == 0 { "OK" } else { "FAIL" }, if code == 0 && !keep { " (not kept: the tree has changes)" } else { "" }), code))
+/// The next version: VERSION when nothing above it is out, else one more than the highest. TRY: the next one to try of it.
+pub fn next(seen: &Seen, first: bool) -> Result<String, String> {
+    let out: Vec<Version> = headings(&seen.changelog).into_iter().skip(1).map(|h| h.0).chain(seen.tags.iter().filter_map(|(t, _)| t.strip_prefix('v').map(str::to_string))).filter_map(|t| version(&t)).collect();
+    let own = version(seen.base.trim()).ok_or("VERSION of the commit is no version")?.base;
+    let base = match out.iter().filter(|v| !v.first()).map(|v| v.base).max() {
+        Some((a, b, c)) if (a, b, c) >= own => (a, b, c + 1),
+        _ => own,
+    };
+    let tries = out.iter().filter(|v| v.first() && v.base == base).map(|v| v.serial).max().unwrap_or(0);
+    let name = format!("{}.{}.{}", base.0, base.1, base.2);
+    Ok(if first { format!("{name}-rc.{}", tries + 1) } else { name })
 }
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::edition;
 
     fn good() -> Seen {
         Seen {
             base: "7.0.0\n".into(), changelog: "# log\n## 7.0.0 (2027-01-07)\n### a\n## 6.2.0 (2027-01-02)\n".into(),
             tags: vec![("v6.2.0+cld.11".into(), "a".into()), ("v3.0.0-cld.4".into(), "b".into()), ("v6.2.0+cdx.23".into(), "c".into()), ("v6.2.0".into(), "d".into())],
-            commit: "e".into(), mail: "1+x@users.noreply.github.com".into(), today: "2027-01-07".into(), changed: vec![], github: true,
+            commit: "e".into(), mail: "noreply@example.com".into(), today: "2027-01-07".into(), changed: vec![], github: true,
         }
     }
 
@@ -216,41 +208,42 @@ mod tests {
     /// Each thing that is looked at, the change that makes it wrong, and the version asked for.
     fn wrong() -> Vec<(&'static str, &'static str, Change)> {
         vec![
-            ("account", "7.0.0+cld.12", |s| s.mail = "somebody@example.com".into()),
-            ("account", "7.0.0+cld.12", |s| s.mail.clear()),
-            ("github", "7.0.0+cld.12", |s| s.github = false),
-            ("changed", "7.0.0+cld.12", |s| s.changed = vec!["VERSION".into()]),
-            ("version", "7.0.0+cdx.12", |_| ()),
+            ("account", "7.0.0", |s| s.mail = "somebody@example.com".into()),
+            ("account", "7.0.0", |s| s.mail.clear()),
+            ("github", "7.0.0", |s| s.github = false),
+            ("changed", "7.0.0", |s| s.changed = vec!["VERSION".into()]),
+            ("version", "7.0.0+cld.12", |_| ()),
             ("version", "7.0.0-cld.12", |_| ()),
-            ("version", "7.0.0", |_| ()),
-            ("base", "7.0.0+cld.12", |s| s.base = "6.2.0".into()),
-            ("changelog", "7.0.0+cld.12", |s| s.changelog = "## 6.2.0\n".into()),
-            ("date", "7.0.0+cld.12", |s| s.today = "2027-01-08".into()),
-            ("tag", "7.0.0+cld.12", |s| s.tags.push(("v7.0.0+cld.12".into(), "other".into()))),
-            ("serial", "7.0.0+cld.11", |_| ()),
-            ("serial", "7.0.0+cld.1", |_| ()),
-            ("serial", "7.0.0+cld.13", |_| ()),
+            ("version", "7.0.0-rc.0", |_| ()),
+            ("base", "7.0.0", |s| s.base = "6.2.0".into()),
+            ("changelog", "7.0.0", |s| s.changelog = "## 6.2.0\n".into()),
+            ("date", "7.0.0", |s| s.today = "2027-01-08".into()),
+            ("tag", "7.0.0", |s| s.tags.push(("v7.0.0".into(), "other".into()))),
+            ("number", "7.0.0", |s| s.tags.push(("v7.0.1".into(), "x".into()))),
+            ("number", "7.0.0", |s| s.tags.push(("v7.0.0+cld.1".into(), "x".into()))),
+            ("number", "7.0.0-rc.2", |_| ()),
+            ("number", "7.0.0-rc.1", |s| s.tags.push(("v7.0.0-rc.2".into(), "x".into()))),
         ]
     }
 
     #[test]
     fn ready_and_each_thing_that_is_wrong() {
-        let cld = edition("cld").unwrap();
-        assert_eq!(judge(&cld, "7.0.0+cld.12", &good(), ""), []);
-        assert_eq!(judge(&edition("base").unwrap(), "7.0.0", &good(), ""), []);
+        assert_eq!(judge("7.0.0", &good(), ""), []);
+        assert_eq!(judge("7.0.0-rc.1", &Seen { today: "2027-01-05".into(), ..good() }, ""), [], "one to try goes out before the day of the release");
         for (name, text, change) in wrong() {
             let mut seen = good();
             change(&mut seen);
-            let bad = judge(&cld, text, &seen, "");
+            let bad = judge(text, &seen, "");
             assert!(bad.iter().any(|b| b.0 == name), "{name} {text}: {bad:?}");
-            assert_ne!(judge(&cld, text, &seen, name), bad, "{name} taken out: nobody sees it");
+            assert_ne!(judge(text, &seen, name), bad, "{name} taken out: nobody sees it");
         }
         let mut again = good(); // the same release once more, a day later
-        again.tags.push(("v7.0.0+cld.12".into(), "e".into()));
+        again.tags.push(("v7.0.0".into(), "e".into()));
         again.today = "2027-01-08".into();
-        assert_eq!(judge(&cld, "7.0.0+cld.12", &again, ""), []);
-        assert_eq!(next(&cld, &good()), "7.0.0+cld.12");
-        assert_eq!(next(&edition("dsh").unwrap(), &good()), "7.0.0+ds.1");
+        assert_eq!(judge("7.0.0", &again, ""), []);
+        assert_eq!((next(&good(), false), next(&good(), true)), (Ok("7.0.0".into()), Ok("7.0.0-rc.1".into())));
+        again.tags.push(("v7.0.1-rc.1".into(), "f".into()));
+        assert_eq!((next(&again, false), next(&again, true)), (Ok("7.0.1".into()), Ok("7.0.1-rc.2".into())));
     }
 
     /// The rule of ds_version.py and agy_version.py of 6.2.0, with their answers (tests/make_questions.py); where ours is another, the question says why.
@@ -264,10 +257,21 @@ mod tests {
             seen.base = word("base").into();
             seen.changelog = list("heads").map(|h| format!("## {h} (2027-01-07)\n")).collect();
             seen.tags = list("tags").map(|t| (t.into(), "a".into())).collect();
-            let bad = judge(&edition(word("edition")).unwrap(), word("version"), &seen, "");
-            let want = q.get("fine") == Some(&true.into()) && q.get("changed").is_none();
+            let bad = judge(word("version"), &seen, "");
+            let want = (q.get("fine") == Some(&true.into())) != q.get("changed").is_some();
             assert_eq!(bad.is_empty(), want, "{q}: {bad:?}");
         }
+    }
+
+    #[test]
+    fn whose_address_may_be_seen() {
+        for (domain, fine) in [("users.noreply.github.com", true), ("example.invalid", true), ("invalid", true), ("example.com", false), ("github.com", false), ("", false)] {
+            assert_eq!(nobodys(domain), fine, "{domain}");
+        }
+        for (mail, fine) in [("noreply@example.com", true), ("NoReply@example.com", true), ("somebody@example.com", false), ("noreply", false), ("", false)] {
+            assert_eq!(public_address(mail), fine, "{mail}");
+        }
+        assert!(public_address("somebody@example.invalid"), "the domain is asked too");
     }
 
     #[test]

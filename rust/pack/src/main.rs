@@ -1,33 +1,20 @@
 //! dw-pack: our own tool, never part of a pack. Called by .github/workflows/pack.yml on every push to the release branch, and by the person who releases.
-mod git;
-mod make;
-mod ready;
-
-use git::Repo;
+use dw_pack::git::Repo;
+use dw_pack::{edition, make, out, ready};
 use std::path::PathBuf;
 use std::time::Instant;
 
-const EDITIONS: &str = include_str!("../data/editions.json");
 const HELP: &str = "dw-pack make --edition base|cld|cdx|agy|dsh --version V --system windows-x64|mac-arm64|linux-x64 --out DIR --program NAME=FILE [--program ..] [--repo DIR] [--also DIR] [--rev COMMIT]
                                             the pack of an edition, as a folder and as one .tar.gz; --also: the repository that has the adapters
-dw-pack ready --edition E --version V [--repo DIR]   what one second can tell before a release: name, GitHub, day, number, tag
-dw-pack next --edition E [--repo DIR]                the next version of an edition
-dw-pack once --name N [--repo DIR] -- WORDS          runs WORDS; not again when they passed on this very commit
-  exit codes: 0 done, 1 not done, 64 wrong words; once: the one of WORDS";
-
-pub struct Edition {
-    pub id: &'static str,
-    pub mark: String,
-    /// its line of editions.json: it goes into the pack, and dw install reads the platform there
-    pub row: serde_json::Value,
-}
-
-pub fn edition(name: &str) -> Option<Edition> {
-    let id = ["base", "cld", "cdx", "agy", "dsh"].into_iter().find(|e| *e == name)?;
-    let mut row = serde_json::from_str::<serde_json::Value>(EDITIONS).ok()?.get(id)?.clone();
-    row.as_object_mut()?.insert("id".into(), id.into());
-    Some(Edition { id, mark: row.get("mark")?.as_str()?.to_string(), row })
-}
+dw-pack next [--try yes] [--repo DIR]                the next version; --try yes: the next one to try first (7.0.0-rc.1)
+A release, in this order; every step can be run again:
+dw-pack ready --version V [--repo DIR]               what one second can tell: name, GitHub, day, number, tag
+dw-pack checked --slug OWNER/NAME [--repo DIR]       did pack.yml pass on this very commit? GitHub's record says it: then nothing is run again, and its packs are the ones
+dw-pack sums --packs DIR --slug OWNER/NAME --version V --out OUT [--repo DIR]    passed there, and all fifteen packs of that run: whole, of this commit, and their hashes
+dw-pack notes --edition E --version V --out OUT [--repo DIR]   what stands on the page of the release
+dw-pack publish --edition E --version V --out OUT [--target BRANCH] [--execute]   says what it would do; --execute does it
+dw-pack back --edition E --version V [--execute]     takes a release back: the one before is the latest again, this one nobody sees. Nothing is deleted
+  exit codes: 0 done, 1 not done, 64 wrong words";
 
 struct Words(Vec<String>);
 
@@ -40,7 +27,7 @@ impl Words {
     }
 }
 
-fn run(name: &str, words: &Words, more: &[String]) -> Result<(String, i32), String> {
+fn run(name: &str, words: &Words, execute: bool) -> Result<(String, i32), String> {
     let begun = Instant::now();
     let repo = Repo::of(&PathBuf::from(words.need("--repo").unwrap_or(".")));
     let of = || edition(words.need("--edition")?).ok_or_else(|| "--edition base|cld|cdx|agy|dsh".to_string());
@@ -58,36 +45,44 @@ fn run(name: &str, words: &Words, more: &[String]) -> Result<(String, i32), Stri
             }
             let pack = make::pack(&edition, version, &repos, words.need("--rev").unwrap_or("HEAD"), &programs)?;
             let system = words.need("--system")?;
-            if !["windows-x64", "mac-arm64", "linux-x64"].contains(&system) {
+            if !out::SYSTEMS.contains(&system) {
                 return Err(format!("--system windows-x64|mac-arm64|linux-x64, not {system}"));
             }
             let out = PathBuf::from(words.need("--out")?);
-            let (file, sha) = make::write(&out, &format!("dw-{version}-{system}"), &pack)?;
+            let (file, sha) = make::write(&out, &edition.top(version, system), &pack)?;
             make::line(&out, &edition, version, system, &sha, programs.iter().any(|(n, _)| n.starts_with("dw-care")))?;
             Ok((format!("PACK: OK {} files {} sha256 {sha}", file.display(), pack.len()), 0))
         }
         "ready" => {
-            let (edition, version) = (of()?, words.need("--version")?);
+            let version = words.need("--version")?;
             let seen = ready::look(&repo, words.need("--rev").unwrap_or("HEAD"))?;
-            let bad = ready::judge(&edition, version, &seen, "");
+            let bad = ready::judge(version, &seen, "");
             let mut lines: Vec<String> = bad.iter().map(|(name, why)| format!("NOT READY {name}: {why}")).collect();
             lines.push(format!("READY: {} {version} ({} ms)", if bad.is_empty() { "OK".into() } else { format!("NO {}", bad.len()) }, begun.elapsed().as_millis()));
             Ok((lines.join("\n"), i32::from(!bad.is_empty())))
         }
-        "next" => Ok((ready::next(&of()?, &ready::look(&repo, "HEAD")?), 0)),
-        "once" => ready::once(&repo, words.need("--name")?, more),
+        "next" => Ok((ready::next(&ready::look(&repo, "HEAD")?, words.need("--try").is_ok())?, 0)),
+        "checked" => {
+            let commit = repo.commit(words.need("--rev").unwrap_or("HEAD"))?;
+            Ok(match out::checked(words.need("--slug")?, "pack.yml", &commit)? {
+                Some(run) => (format!("CHECKED: OK {commit} passed in run {run}, nothing has to run again. Its packs: gh run download {run} --repo {} --pattern 'pack-*' --dir PACKS", words.need("--slug")?), 0),
+                None => (format!("CHECKED: NO {commit} has not passed yet"), 1),
+            })
+        }
+        "sums" => Ok((out::sums(&PathBuf::from(words.need("--packs")?), words.need("--slug")?, words.need("--version")?, &repo.commit(words.need("--rev").unwrap_or("HEAD"))?, &PathBuf::from(words.need("--out")?))?, 0)),
+        "notes" => Ok((out::notes(&of()?, words.need("--version")?, &repo, words.need("--rev").unwrap_or("HEAD"), &PathBuf::from(words.need("--out")?))?, 0)),
+        "publish" => Ok((out::publish(&of()?, words.need("--version")?, words.need("--target").unwrap_or("main"), &PathBuf::from(words.need("--out")?), execute)?, 0)),
+        "back" => Ok((out::back(&of()?, words.need("--version")?, execute)?, 0)),
         _ => Err(String::new()),
     }
 }
 
 fn main() {
     let mut all: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
-    let more = match all.iter().position(|w| w == "--") {
-        Some(at) => all.split_off(at).into_iter().skip(1).collect(),
-        None => Vec::new(),
-    };
+    let execute = all.iter().any(|w| w == "--execute");
+    all.retain(|w| w != "--execute");
     let name = if all.is_empty() { String::new() } else { all.remove(0) };
-    let code = match run(&name, &Words(all), &more) {
+    let code = match run(&name, &Words(all), execute) {
         Ok((text, code)) => {
             println!("{text}");
             code

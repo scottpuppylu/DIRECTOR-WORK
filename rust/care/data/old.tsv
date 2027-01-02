@@ -1,4 +1,4 @@
-# Where the tools of 6.2.0 of this part went, with every option. to: the words now; GONE: no longer needed, and why; NEXT: not moved yet, 6.2.0 still does it (never to be read as done).
+# Where the tools of 6.2.0 of this part went, with every option. to: the words now; GONE: no longer needed, and why.
 # tool	options	to	why
 bootstrap_repo	--repo	dw install --project	an install does it by itself
 bootstrap_repo	--add	dw install --hide
@@ -12,19 +12,14 @@ setup_project_settings	--repo	dw install --project	all working folders of the re
 setup_project_settings	--apply	dw install
 setup_project_settings	--hooks --guard-profile --guard-only --guard-mode --audit-log --runtime-guard --loop-guard --loop-config --resume-inject --resume-max-bytes --inject-scan --stop-gate --lang-hook	tools/FIRST.json of the pack	one way to be wired: what the version needs. What a project wants otherwise stands in director_work.json
 setup_project_settings	--guard-review --no-guard-review --no-resume-inject --no-inject-scan --stop-gate-only --only-this --skip	GONE	switches to leave protection out; a hook the user has changed himself stays as it is
-setup_project_settings	--protect-director --director-worktree --session-map --pause-flag	NEXT	who the director is: with the guard
-setup_project_settings	--plugins-off --window --backup-dir --config	NEXT
-setup_project_settings	--agents --no-agents	NEXT	the two subagent files
 setup_project_settings	--lang-hook-user	GONE	nothing is written into the settings of the user any more
 hooks	action --repo --tools --brief --only-this --new-worktree --worktree-hook	dw install --project	one program for every platform; a new working folder is found by dw health
 hooks	--live --guard-row --home --managed --claude-version	dw health	the hooks are asked, as the platform does it
-hooks	--beginner	NEXT
 cdx_setup		dw install
 agy_setup	--to --version --execute --repo --director --rules --init-director --copy-tools --no-copy-tools --apply --force --enable	dw install --project --pack
 agy_setup	--guard-mode --profile --protect --audit-log --resume-file --bridge-state --enforce-resume --sessions --lang-hook --stop-gate --round-guard --danger-guard --usage-line --pause-hook --rules-load-log --director-no-edit --runtime-guard	tools/FIRST.json of the pack
 agy_setup	--back-to	dw install --undo
 agy_setup	--user-snippet --apply-user-snippet	GONE	nothing is written into the settings of the user any more
-agy_setup	--plugin --beginner --general --director-session --revoke-session --overwrite-utf8 --exclude-agents --rules-file --no-rules --split-agents-md	NEXT	the plug-in and the rule file of Antigravity
 install_deepseek	--to --rules --execute	dw install --project --pack
 install_deepseek	--no-push-check	GONE	the only check of this platform before an action: it is not left out
 install_deepseek	sub:rollback --version	dw install --undo
@@ -36,27 +31,92 @@ agy_version	--root	dw-pack ready --repo	one rule for all editions
 agy_version	--no-git-tags	GONE	the tags are always looked at
 ds_version	sub:check --repo --head	dw-pack ready --repo	always the commit, never the working tree
 ds_version	sub:next	dw-pack next
-ds_version	--remote	NEXT	the tags of the other side, with the push
 weird_inputs	out_dir --deep --long	tools/templates/weird_inputs/ of the pack	the files themselves
 release	--repo --version --today --release-day	dw-pack ready
-release	--config --merge --execute --tests-here --first-release --director --decisions --ledger-repo --ledger-registry --ledger --reason	NEXT	check/release.py (tools list: stays our own tool)
 doctor	--repo --probe --director --home --managed	dw health --project	asks the hooks; a file that is there proves nothing
-doctor	--health --local-checks --launch-days --variant-tools --path-claude --fs-root --egress --dns-name --licenses --license-days --licenses-only --lang-config --today --version-lag --config --upstream --latest --local-version --gh --rules-load --rules-load-record --guard-table --guard-doc --block-overrides --memory-index --audit-log --time-file --now	NEXT
-guard_check	scope --rules --ledger --changed-since --director --repo --config	NEXT
-setup_check	dirs --strict	NEXT
-agy_doctor	--repo --plugin --config --brain-root --beginner --probe-hooks --licenses --license-days --licenses-only --json	NEXT
-agy_setup_check	directors --repo --beginner --strict --json	NEXT
-dsh_doctor	--tools-dir --sessions-root --cache-root --profile-config --config --json --licenses --license-days --licenses-only --today --rules-load --project --events --last --record-out	NEXT
-dsh_setup_check	dirs --json --strict	NEXT
-agy_rules_sync	--base --out --check --write	NEXT	dw-pack makes the rule files
-agents_section	--base --out --check --write	NEXT	dw-pack makes the rule files
-ci_timeout	--repo --config --apply	NEXT
-handoff	action --session --hook --director --repo --key --answers --inventory --code-inventory	NEXT
-desktop		NEXT
-memory_size_check	--file --glob --workstreams --kind --config --max-bytes --max-line-bytes --top --chain --must-read --beginner --rules-file --min-margin	NEXT
-resume_archive	file --execute --config --keep-recent --done --today	NEXT
-migrate_check	--project --config --write --answer --words	NEXT
-reset_time	--official --message --estimate --now --margin --config --json	NEXT
-wake_os	--config --record --audit --no-audit --at --reason --key --open --max-days --task --all --grace-min	NEXT
-dsh_wake	--director --record --wake-at --open --why --max-days --task --all	NEXT
-worktree	sub:open repo --order --branch --base --root --brief dir sub:status sub:cwd ws sub:temp work_dir sub:same a b sub:merged --into sub:try branches sub:unlisted --register --trunk --config	NEXT
+setup_project_settings	--protect-director	dw hook	what lies in DIRECTOR/ is on the guard's own list, for every project
+setup_project_settings	--director-worktree --session-map	GONE	the same rules for every conversation: no list of who is who has to be kept
+setup_project_settings	--pause-flag	GONE	no file has to be named: a state of dw stands in one place
+setup_project_settings	--plugins-off --window --config	dw install	director_work.json says it: "plugins_off", "window"
+setup_project_settings	--backup-dir	GONE	every install keeps what it changed, for dw install --undo
+setup_project_settings	--agents --no-agents	dw install	the two files come with it; "agents": false in director_work.json leaves them out
+hooks	--beginner	GONE	there is one way for everybody, no mode for beginners
+agy_setup	--beginner --general	GONE	there is one way for everybody, no mode for beginners
+agy_setup	--plugin	GONE	nobody used it; the hooks stand in the project
+agy_setup	--director-session --revoke-session	GONE	the same rules for every conversation: no list of who is who has to be kept
+agy_setup	--overwrite-utf8	GONE	a file of his that cannot be read is never written over
+agy_setup	--exclude-agents --rules-file --no-rules --split-agents-md	GONE	nothing is written into his rule files: what a conversation has to know comes with its opening
+ds_version	--remote	dw-pack publish	looks at the tags of the other side before anything goes out
+release	--config --execute	dw-pack publish --execute	which repository: editions.json
+release	--merge	GONE	a release is made of one commit that was tried; what is put together afterwards was not
+release	--tests-here	dw-pack checked	GitHub's own record says whether this very commit passed
+release	--first-release	GONE	no release before it is seen from the tags
+release	--director --decisions --ledger-repo --ledger-registry --ledger --reason	dw issues	the list of known issues has a command of its own (--require-clear); the release asks it
+doctor	--health --config	dw health
+doctor	--local-checks	dw health	NOT YET: no part of 7 runs the checks a project has written itself; health says so each time there are some
+doctor	--launch-days	dw health	each working folder without hooks is named, whether a conversation began there or not
+doctor	--variant-tools	GONE	an edition has no second folder of tools
+doctor	--path-claude --fs-root --today --now	GONE	only for tests of the old tool
+doctor	--egress --dns-name	GONE	the container of 5.x is not part of 7; no project used it
+doctor	--licenses --license-days --licenses-only	dw health	"licenses" in director_work.json; told three days before
+doctor	--lang-config	GONE	the language is looked at where a file is written
+doctor	--version-lag --upstream --latest --local-version --gh	dw health --latest	goes out only when it is asked
+doctor	--rules-load --rules-load-record	GONE	nobody used it; the opening itself is what brings the rules
+doctor	--guard-table --guard-doc	GONE	about the repository of DW: what a platform does when a hook is late is a test there
+doctor	--block-overrides --audit-log	GONE	the records of 6.x; 7 has its own, and dw open reads them
+doctor	--memory-index	dw tidy --file
+doctor	--time-file	GONE	a time later than now is said when a report or an order is taken in
+guard_check	scope --director --repo --config	dw health	what has to be stopped is asked, and has to be stopped
+guard_check	--rules --ledger --changed-since	GONE	about the repository of DW itself: its own tests
+setup_check	dirs --strict	dw health	director_work.json, the head of RESUME_STATE.md, and how long it is
+agy_doctor	--repo --probe-hooks	dw health --project	the hooks are always asked
+agy_doctor	--config --licenses --license-days --licenses-only	dw health
+agy_doctor	--plugin --brain-root --beginner --json	GONE	no plug-in, no mode for beginners; nobody read the folder or the JSON
+agy_setup_check	directors --repo --strict	dw health --project
+agy_setup_check	--beginner --json	GONE	no mode for beginners; nobody read the JSON
+dsh_doctor	--project	dw health --project
+dsh_doctor	--config --licenses --license-days --licenses-only	dw health
+dsh_doctor	--tools-dir --sessions-root --cache-root --profile-config --json --today --rules-load --events --last --record-out	GONE	nobody used it in a project
+dsh_setup_check	dirs --strict	dw health
+dsh_setup_check	--json	GONE	nobody read it
+agy_rules_sync	--base --out --check --write	GONE	there is one core: no second copy of the rules that has to be kept in step
+agents_section	--base --out --check --write	GONE	there is one core: no second copy of the rules that has to be kept in step
+ci_timeout	--repo --config --apply	GONE	one line in the workflow, written where the workflow is; GitHub ends a job by itself
+handoff	action --director --repo	dw open	the opening reads the repository and the records as they are: no list that is old the next day
+handoff	--session --hook	dw hook	each new conversation gets it by itself
+handoff	--key --answers	GONE	an exam for who takes over; nobody used it
+handoff	--inventory --code-inventory	GONE	nobody used it
+desktop		GONE	nobody used it; Codex opens its own conversations
+memory_size_check	--file	dw tidy --file
+memory_size_check	--glob --workstreams --kind --config --chain --must-read --rules-file	dw tidy	finds the rule files and every RESUME_STATE*.md by itself, and adds up what is read at the start
+memory_size_check	--max-bytes --max-line-bytes	dw tidy	"resume" in director_work.json
+memory_size_check	--top --min-margin	GONE	what is largest is named when it is too long
+memory_size_check	--beginner	GONE	no mode for beginners
+resume_archive	file	dw tidy --file
+resume_archive	--execute	dw tidy --write
+resume_archive	--config	dw tidy	"resume" in director_work.json
+resume_archive	--keep-recent	dw tidy --keep
+resume_archive	--done	dw tidy --done
+resume_archive	--today	GONE	only for tests
+migrate_check	--project --config	dw install --project	the old files are read as they are; what is wrong in them dw health says
+migrate_check	--write --answer --words	GONE	no file of his has to be changed for 7, and nothing has to be answered on the way
+reset_time	--official --message	dw wake --reset	a number, a time, or the sentence it stands in
+reset_time	--margin	dw wake --margin
+reset_time	--config	dw wake	"wake_margin_min" in director_work.json
+reset_time	--estimate	GONE	a time somebody worked out is not written down as one the platform gave
+reset_time	--now --json	GONE	only for tests
+wake_os	--at	dw wake --at
+wake_os	--key	dw wake --window
+wake_os	--task --all	dw wake --off
+wake_os	--config	dw wake	"wake_file" in director_work.json
+wake_os	--record --audit --no-audit --reason --open --max-days --grace-min	GONE	no task in the system: it could open a window, not go on with the work; one was ever set in a project
+dsh_wake	--director	dw wake --director
+dsh_wake	--wake-at	dw wake --at
+dsh_wake	--task --all	dw wake --off
+dsh_wake	--record --open --why --max-days	GONE	no task in the system: it could open a window, not go on with the work
+worktree	sub:open repo --order --branch --base --root --brief	GONE	git worktree add, or the platform itself; nobody used it
+worktree	dir sub:status sub:cwd ws	dw done	the report is filled in with the folder the work lies in, and another one is said
+worktree	sub:temp work_dir sub:same a b	GONE	nobody used it
+worktree	sub:merged --into	dw open	what is finished and not put in
+worktree	sub:try branches	dw health	tried in git alone: which branches do not go together, and in which files
+worktree	sub:unlisted --register --trunk --config	GONE	a branch is known by its work, not by a list

@@ -353,7 +353,7 @@ fn verdict(found: &[Found]) -> String {
     format!("DW_HEALTH: {word}，{} 件要處理", found.len())
 }
 
-fn user_home() -> Option<PathBuf> {
+pub fn user_home() -> Option<PathBuf> {
     ["USERPROFILE", "HOME"].iter().find_map(std::env::var_os).map(PathBuf::from)
 }
 
@@ -387,6 +387,9 @@ pub fn after_install(at: &Place, platform: &str) -> (bool, Guard, String) {
 pub fn health(words: &Words) -> Result<(String, i32), String> {
     let at = place(Path::new(words.get("--project").unwrap_or(".")), words.get("--director").map(Path::new))?;
     let dwd = at.director.join("dw");
+    if words.has("--latest") {
+        return Ok((crate::more::latest(&at)?, 0));
+    }
     if dwd.is_dir() && let Ok(_held) = lock(&dwd) {
         sweep(&at.director);
     }
@@ -395,5 +398,8 @@ pub fn health(words: &Words) -> Result<(String, i32), String> {
     for platform in if platforms.is_empty() { vec!["cld"] } else { platforms } {
         found.extend(look(&Look { at: &at, platform, home: user_home(), codex: crate::called::codex() }, "").into_iter().filter(|f| !found.contains(f)).collect::<Vec<_>>());
     }
-    Ok((if dwd.is_dir() { told(&found, &dwd) } else { "1. 這個專案沒有裝 DW 7：跑 dw install\nDW_HEALTH: 1 件要處理".into() }, i32::from(!found.is_empty())))
+    let (more, unseen) = crate::more::look(&at, "");
+    found.extend(more);
+    let unseen: String = unseen.iter().map(|u| format!("沒有查到：{u}\n")).collect();
+    Ok((if dwd.is_dir() { unseen + &told(&found, &dwd) } else { "1. 這個專案沒有裝 DW 7：跑 dw install\nDW_HEALTH: 1 件要處理".into() }, i32::from(!found.is_empty())))
 }

@@ -76,14 +76,27 @@ fn codex_trusts(look: &Look) -> Vec<Found> {
 }
 
 /// What an administrator has set for the whole computer goes before every setting of a project.
-fn managed() -> PathBuf {
+fn managed() -> Option<PathBuf> {
     if cfg!(windows) {
-        PathBuf::from(std::env::var_os("ProgramFiles").unwrap_or_else(|| "C:/Program Files".into())).join("ClaudeCode/managed-settings.json")
+        Some(program_files(|name| std::env::var(name).ok())?.join("ClaudeCode/managed-settings.json"))
     } else if cfg!(target_os = "macos") {
-        "/Library/Application Support/ClaudeCode/managed-settings.json".into()
+        Some("/Library/Application Support/ClaudeCode/managed-settings.json".into())
     } else {
-        "/etc/claude-code/managed-settings.json".into()
+        Some("/etc/claude-code/managed-settings.json".into())
     }
+}
+
+/// Windows says where its programs are; where it does not, the usual folder on the drive it stands on. None: nobody says which drive that is, and it is not guessed.
+fn program_files(says: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    let set = |name: &str| says(name).filter(|v| !v.is_empty());
+    set("ProgramW6432").or_else(|| set("ProgramFiles")).or_else(|| set("SystemDrive").map(|drive| format!("{drive}/Program Files"))).map(PathBuf::from)
+}
+
+fn managed_found(file: Option<PathBuf>) -> Vec<Found> {
+    let Some(file) = file else {
+        return vec![Found("NOT_SEEN", "找不到這台電腦的管理設定該在哪裡（Windows 沒有說程式放在哪個槽），所以不確定它有沒有關掉專案的掛鉤：開一個新的終端機視窗，再跑一次 dw health".into())];
+    };
+    managed_says_no(&file).into_iter().collect()
 }
 
 pub fn managed_says_no(file: &Path) -> Option<Found> {
@@ -131,12 +144,27 @@ pub fn called(look: &Look) -> Vec<Found> {
     }
     match look.platform {
         "cdx" => codex_trusts(look),
-        "cld" => managed_says_no(&managed()).into_iter().collect(),
+        "cld" => managed_found(managed()),
         "dsh" => git_calls(look),
         _ => {
             let off = group_off(look);
             let text = "檢查本身會擋，可是還沒看到 Antigravity 來叫過它，所以不確定有沒有在擋：在 Antigravity 打開這個資料夾，問你信不信任時選信任，做一個動作後再跑 dw health";
             if off.is_empty() && !seen(look) { vec![Found("NOT_SEEN", text.into())] } else { off }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_an_administrator_writes() {
+        let of = |all: &'static [(&str, &str)]| program_files(move |name| all.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_string()));
+        assert_eq!(of(&[("ProgramW6432", "a"), ("ProgramFiles", "b"), ("SystemDrive", "d")]), Some("a".into()));
+        assert_eq!(of(&[("ProgramW6432", ""), ("ProgramFiles", "b"), ("SystemDrive", "d")]), Some("b".into()));
+        assert_eq!(of(&[("SystemDrive", "d")]), Some("d/Program Files".into()));
+        assert_eq!(of(&[]), None);
+        assert!(managed_found(None).first().is_some_and(|f| f.0 == "NOT_SEEN"), "a place nobody knows was not looked at");
     }
 }
