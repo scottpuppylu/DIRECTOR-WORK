@@ -51,7 +51,7 @@ release	--config --execute	dw-pack publish --execute	which repository: editions.
 release	--merge	GONE	a release is made of one commit that was tried; what is put together afterwards was not
 release	--tests-here	dw-pack checked	GitHub's own record says whether this very commit passed
 release	--first-release	GONE	no release before it is seen from the tags
-release	--director --decisions --ledger-repo --ledger-registry --ledger --reason	dw issues	the list of known issues has a command of its own (--require-clear); the release asks it
+release	--director --decisions --ledger-repo --ledger-registry --ledger --reason	dw issues	the list of known issues has a command of its own: dw issues --require-clear, by hand before dw-pack ready; dw-pack does not ask it
 doctor	--health --config	dw health
 doctor	--local-checks	dw health	NOT YET: no part of 7 runs the checks a project has written itself; health says so each time there are some
 doctor	--launch-days	dw health	each working folder without hooks is named, whether a conversation began there or not
